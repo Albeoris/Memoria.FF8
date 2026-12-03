@@ -88,8 +88,8 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleGuestItemEffect effect = items.DescribeItem(invocation.GuestAbility);
-        Ff7BattleActionVitals sourceVitals = GuestItemVitals(Actor(invocation.ActorSlot));
-        Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
+        Ff7BattleActionVitals sourceVitals = BattleContactVitals(Actor(invocation.ActorSlot));
+        Ff7BattleActionVitals targetVitals = BattleContactVitals(target);
         Ff7BattleRng? candidateRandom = null;
         Ff7BattleGuestPhysicalHit hit;
         if (effect.OffensiveContact is { } offensive)
@@ -150,8 +150,8 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleGuestPreparedContact prepared = hit.PreparedContact ?? throw new InvalidDataException("The guest item lost its prepared native recovery receipt.");
         Ff7BattleGuestItemEffect effect = hit.ItemEffect ?? throw new InvalidDataException("The guest item lost its original recovery contract.");
-        Ff7BattleActionVitals currentSource = GuestItemVitals(source);
-        Ff7BattleActionVitals currentTarget = GuestItemVitals(target);
+        Ff7BattleActionVitals currentSource = BattleContactVitals(source);
+        Ff7BattleActionVitals currentTarget = BattleContactVitals(target);
         if (prepared.Invocation != GuestInvocation(command, state.Action!.StartedAt) || prepared.TargetBefore.MaxHp != currentTarget.MaxHp || prepared.TargetBefore.MaxMp != currentTarget.MaxMp)
         {
             throw new InvalidDataException("The guest item receipt no longer matches its host recipient.");
@@ -165,6 +165,6 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private Ff7BattleActionVitals GuestItemVitals(Ff7BattleActorState actor)
-        => new(actor.Actor.HitPoints, actor.Actor.MaxHitPoints, actor.Actor.MagicPoints, actor.Actor.MaxMagicPoints, actor.Actor.Statuses, (actor.Actor.Slot >= 4 ? ~Enemy(actor.Actor.Slot).NativeStatusMask : 0) | actor.StatusProtection) { OriginSavedStatuses = GetOriginSavedStatuses(actor.Actor.Slot), AbsoluteAddStatusImmunities = GuestAbsoluteAddStatusImmunities(actor.Actor.Slot) };
+    private Ff7BattleActionVitals BattleContactVitals(Ff7BattleActorState actor)
+        => new(actor.Actor.HitPoints, actor.Actor.MaxHitPoints, actor.Actor.MagicPoints, actor.Actor.MaxMagicPoints, actor.Actor.Statuses, BattleStatusImmunities(actor)) { OriginSavedStatuses = GetOriginSavedStatuses(actor.Actor.Slot), AbsoluteAddStatusImmunities = GuestAbsoluteAddStatusImmunities(actor.Actor.Slot) };
 }

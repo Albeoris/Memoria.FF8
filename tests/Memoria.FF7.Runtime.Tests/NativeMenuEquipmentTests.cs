@@ -44,7 +44,7 @@ internal static class NativeMenuEquipmentTests
         };
         FieldTransactions(installation, fixture);
         CharacterSheetsProjectEquipmentGrants(installation, fixture);
-        CharacterSheetsPreserveAliasesAndUnsupportedEffects(installation, fixture);
+        CharacterSheetsPreserveAliasesAndAccessoryImmunity(installation, fixture);
         MateriaPublishesResidentFlags(installation, fixture);
         RejectedTransactions(installation, fixture);
         WorldTransactions(installation, fixture);
@@ -82,10 +82,10 @@ internal static class NativeMenuEquipmentTests
         record = session.Progress.Characters.Single(character => character.Id == 0).NativeRecord;
         Check(record[29] == 1 && ReadMateria(record, 100) == uint.MaxValue && session.Progress.Materia[^1] == new Ff7MateriaState(52, 0xFFFFFE, 3), "Armor did not return its displaced materia with all AP bits.");
         Check(session.Progress.Inventory.All(item => item.ItemId != 257) && session.Progress.Inventory.Contains(new Ff7InventorySlot(258, 1, 3)), "Armor inventory did not erase spent stock and return the previous armor to its first free native slot.");
-        Check(session.MenuEquipmentChoices(0, Ff7EquipmentSlot.Accessory).Single(choice => choice.ItemId == 298).UnavailableReason is not null, "Accessory effects without battle support must remain unavailable.");
+        Check(session.MenuEquipmentChoices(0, Ff7EquipmentSlot.Accessory).Single(choice => choice.ItemId == 298).UnavailableReason is null, "Star Pendant should be available for its poison immunity.");
         Ff7EquipmentPreview removal = PreviewWithoutChange(session, 0, Ff7EquipmentSlot.Accessory, null);
         Check(removal.Stats.Accessory is null && removal.ReturnedMateria.Count == 0, "Accessory removal must project the empty accessory slot.");
-        Check(!session.TryEquipMenuItem(0, Ff7EquipmentSlot.Accessory, 298) && session.TryEquipMenuItem(0, Ff7EquipmentSlot.Accessory, null), "Equip must permit clearing an accessory without equipping unsupported accessory effects.");
+        Check(session.TryEquipMenuItem(0, Ff7EquipmentSlot.Accessory, null), "Equip must permit clearing the accessory.");
         CheckStats(removal, session, 0);
         Check(session.Progress.Characters.Single(character => character.Id == 0).NativeRecord[30] == byte.MaxValue && session.Progress.Inventory.Contains(new Ff7InventorySlot(288, 1, 6)), "Removing the accessory did not restore it to the first free native inventory slot.");
         Check(ReferenceEquals(dormant, session.Progress.Characters.Single(character => character.Id == 1)) && ReferenceEquals(reserve, session.Progress.Characters.Single(character => character.Id == 2)), "Equip updated a dormant guest or reserve character record.");
@@ -113,15 +113,15 @@ internal static class NativeMenuEquipmentTests
         Ff7CharacterSheetStats current = session.ReadMenuCharacterStats(0) ?? throw new InvalidOperationException("The active resident must have a character sheet.");
         Check(current.GrantedSpells.SequenceEqual(new byte[] { 0 }) && current.GrantedSummons.SequenceEqual(new byte[] { 56 }) && current.GrantedCommands.SequenceEqual(new byte[] { 5 }), "The sheet must read the equipped Cure, Choco/Mog and Steal grants at their saved AP.");
         Check(current.LimitTechniques.SequenceEqual(new byte[] { 130 }), "The sheet must list the learned technique at the chosen Limit level.");
-        Check(current.UnsupportedBattleMateria.SequenceEqual(new[] { 2 }) && current.UnsupportedBattleAccessory is null, "The sheet must identify the unsupported stat-plus effect separately from supported grants.");
+        Check(current.UnsupportedBattleMateria.Count == 0 && current.UnsupportedBattleAccessory is null, "The equipped Speed Plus must be recognized alongside the command grants.");
         Check(snapshot == JsonSerializer.Serialize(session.Capture()), "Reading battle grants and Limit techniques changed the native state.");
         Ff7EquipmentPreview weapon = PreviewWithoutChange(session, 0, Ff7EquipmentSlot.Weapon, 128);
         Check(weapon.Stats.GrantedSpells.SequenceEqual(current.GrantedSpells) && weapon.Stats.GrantedSummons.Count == 0 && weapon.Stats.GrantedCommands.Count == 0 && weapon.Stats.LimitTechniques.SequenceEqual(current.LimitTechniques), "A prospective weapon must remove only the grants of displaced materia.");
         Ff7EquipmentPreview armor = PreviewWithoutChange(session, 0, Ff7EquipmentSlot.Armor, 257);
-        Check(armor.Stats.UnsupportedBattleMateria.Count == 0, "A prospective armor replacing the unsupported materia must clear the note source.");
+        Check(armor.Stats.UnsupportedBattleMateria.Count == 0, "Returning Speed Plus to inventory must preserve a valid sheet.");
     }
 
-    private static void CharacterSheetsPreserveAliasesAndUnsupportedEffects(Ff7Installation installation, Ff7SessionSave fixture)
+    private static void CharacterSheetsPreserveAliasesAndAccessoryImmunity(Ff7Installation installation, Ff7SessionSave fixture)
     {
         Ff7CharacterState physical = fixture.Progress.Characters.Single(character => character.Id == 6);
         byte[] record = physical.NativeRecord.ToArray();
@@ -136,10 +136,10 @@ internal static class NativeMenuEquipmentTests
         };
         using Ff7Session session = Ff7Session.Restore(installation, fixture with { Progress = progress });
         Ff7CharacterSheetStats? current = session.ReadMenuCharacterStats(9);
-        Check(current is { Accessory.ItemId: 298, UnsupportedBattleAccessory: 298 } && session.ReadMenuCharacterStats(6) is null, "The flashback alias must expose its physical record and allow viewing a loaded accessory with unsupported battle effects.");
+        Check(current is { Accessory.ItemId: 298, UnsupportedBattleAccessory: null, Equipment.ImmuneStatuses: Ff7NativeBattleActionResolver.Poison } && session.ReadMenuCharacterStats(6) is null, "The flashback alias must expose its physical record and project its equipped poison immunity.");
         Check(current?.LimitTechniques.Count == 0, "The flashback alias must not expose Limit techniques of the original character.");
         Ff7EquipmentPreview removal = PreviewWithoutChange(session, 9, Ff7EquipmentSlot.Accessory, null);
-        Check(removal.Stats.UnsupportedBattleAccessory is null, "Removing an unsupported accessory must clear the note source.");
+        Check(removal.Stats.Equipment.ImmuneStatuses == 0, "Removing Star Pendant must clear poison immunity.");
         Check(session.TryEquipMenuItem(9, Ff7EquipmentSlot.Accessory, null), "The flashback alias must be able to remove the accessory from its physical record.");
         CheckStats(removal, session, 9);
     }

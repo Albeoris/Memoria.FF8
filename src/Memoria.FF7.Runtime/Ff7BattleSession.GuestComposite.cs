@@ -336,8 +336,8 @@ public sealed partial class Ff7BattleSession
                     int slot = reflected?.TargetSlot ?? selected[index];
                     Ff7BattleActorState source = Actor(command.ActorSlot);
                     Ff7BattleActorState target = Actor(slot);
-                    Ff7BattleActionVitals sourceVitals = GuestItemVitals(source);
-                    Ff7BattleActionVitals targetVitals = GuestItemVitals(target) with { StatusImmunities = (slot >= 4 ? ~Enemy(slot).NativeStatusMask : 0) | target.StatusProtection };
+                    Ff7BattleActionVitals sourceVitals = BattleContactVitals(source);
+                    Ff7BattleActionVitals targetVitals = BattleContactVitals(target);
                     Ff7BattleDamageAction attack = reflected?.Attack ?? ProjectGuestOutgoingAttack(slot, description) with { Split = false };
                     Ff7BattleDamageActor sourceStats = description.Source with { Statuses = source.Actor.Statuses, CurrentHitPoints = source.Actor.HitPoints, OriginSavedStatuses = sourceVitals.OriginSavedStatuses };
                     Ff7BattleActionReceipt receipt = reflected?.Receipt ?? Ff7NativeBattleActionResolver.ResolveGuestContact(ProjectGuestSourceStatusStats(command.ActorSlot, sourceStats), sourceVitals, Stats(target), targetVitals, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot));

@@ -233,7 +233,7 @@ public sealed partial class Ff7BattleSession
         {
             return Ff7NativeBattleCamera.SelectItem(kernel[4].Data.Span.Slice(command.Argument * 28, 28));
         }
-        if (command.CommandId == (byte)Ff7BattleCommand.Attack)
+        if (UsesWeaponDamage(command.CommandId))
         {
             int weapon = characters[command.ActorSlot]!.NativeRecord[28];
             return Ff7NativeBattleCamera.SelectWeapon(kernel[5].Data.Span.Slice(weapon * 44, 44));

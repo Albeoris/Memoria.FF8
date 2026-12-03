@@ -211,7 +211,12 @@ public sealed partial class Ff7BattleSession
 
     private bool GuestRecoveryCommand(Ff7BattleCommand command, ushort argument)
     {
-        return command == Ff7BattleCommand.Magic && argument == 0 || command == Ff7BattleCommand.Item && ReadBattleItem(argument) is not null;
+        if (command == Ff7BattleCommand.Magic && argument < 0x36)
+        {
+            Ff7BattleAttack record = ReadKernelAttack(argument);
+            return Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && record.AdditionalEffect == byte.MaxValue && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
+        }
+        return command == Ff7BattleCommand.Item && ReadBattleItem(argument) is not null;
     }
 
     private void ValidateGuestIncoming(Ff7BattleQueuedCommand command, int targetSlot, Ff7BattleAttack? record)

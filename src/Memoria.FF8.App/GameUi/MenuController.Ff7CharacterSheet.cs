@@ -10,7 +10,10 @@ internal sealed record Ff7CharacterSheet(MenuCharacter Character, IReadOnlyList<
 
 internal sealed record Ff7CharacterSheetSection(string Id, string Heading, IReadOnlyList<Ff7CharacterSheetRow> Rows);
 
-internal sealed record Ff7CharacterSheetRow(string Id, string Label, string Value, int? NumericValue = null);
+internal sealed record Ff7CharacterSheetRow(string Id, string Label, string Value, int? NumericValue = null)
+{
+    public string? AbsentValue { get; init; }
+}
 
 public sealed partial class MenuController
 {
@@ -183,7 +186,7 @@ public sealed partial class MenuController
                 {
                     color = CreateTheme().ReadableAccent(newValue > oldValue ? new UiColor(112, 232, 144) : new UiColor(232, 184, 96));
                 }
-                AddFf7SheetRow(table, (after ?? before)!.Label, before?.Value ?? absent, after?.Value ?? absent, color);
+                AddFf7SheetRow(table, (after ?? before)!.Label, before?.Value ?? after?.AbsentValue ?? absent, after?.Value ?? before?.AbsentValue ?? absent, color);
             }
         }
         if (table.RowDefinitions.Count == headings)

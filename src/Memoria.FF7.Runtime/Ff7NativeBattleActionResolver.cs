@@ -76,6 +76,8 @@ public static class Ff7NativeBattleActionResolver
         return record with { Accuracy = byte.MaxValue, CastingCost = 0 };
     }
 
+    internal static bool IsRevival(Ff7BattleAttack record) => Ff7NativeBattleStatuses.ReadRecordMode(record) == 1 && (ReadStatusMask(record) & Death) != 0 && (record.SpecialFlags & 0x900) != 0x900;
+
     public static bool CanTarget(Ff7BattleActionVitals target, Ff7BattleAttack? record)
     {
         bool dead = (target.Statuses & Death) != 0;
@@ -301,9 +303,7 @@ public static class Ff7NativeBattleActionResolver
         uint mask = ReadStatusMask(record);
         uint supportedStatuses = guestContact ? Ff7GuestBattleStatuses.SupportedHost | Ff7GuestBattleStatuses.SupportedNativeOnly | Ff7NativeBattleStatuses.SupportedRecordStatuses : SupportedRecordStatuses;
         action = ApplyFacingEffect(action, record, targetStats.NativeConditions);
-        // The original 0x87 entry has no handler in any native damage-resolution phase.
-        bool unsupportedEffect = record is { AdditionalEffect: not byte.MaxValue } && record is not ({ DamageCalculation: 0x6D, AdditionalEffect: 0x87 } or { AdditionalEffect: 4, AdditionalEffectModifier: <= 1 } or { AdditionalEffect: 0x06 or 0x07 or 0x19 or 0x1B });
-        if ((mask & ~supportedStatuses) != 0 || unsupportedEffect)
+        if (!SupportsRecordEffects(record, supportedStatuses))
         {
             throw new NotSupportedException($"FFVII attack has unsupported additional effect 0x{record?.AdditionalEffect ?? byte.MaxValue:X2} (modifier 0x{record?.AdditionalEffectModifier ?? byte.MaxValue:X2}, formula 0x{action.Formula:X2}) or status mask 0x{mask:X8}.");
         }
@@ -395,6 +395,25 @@ public static class Ff7NativeBattleActionResolver
                 nextTarget = nextSource;
             }
         }
+        if (damage.Damage != 0 && (action.LinkedMateriaEffects & (Ff7MateriaCommandEffect.AbsorbMp | Ff7MateriaCommandEffect.AbsorbHp)) != 0)
+        {
+            int sign = Math.Sign(damage.Damage);
+            long magnitude = Math.Abs((long)damage.Damage);
+            if ((action.LinkedMateriaEffects & Ff7MateriaCommandEffect.AbsorbMp) != 0)
+            {
+                int amount = (int)Math.Min(magnitude / 100, target.Mp);
+                nextSource = ApplyDamage(nextSource, -sign * amount, true);
+            }
+            if ((action.LinkedMateriaEffects & Ff7MateriaCommandEffect.AbsorbHp) != 0)
+            {
+                int amount = (int)Math.Min(magnitude / 10, target.Hp);
+                nextSource = ApplyDamage(nextSource, -sign * amount, false);
+            }
+            if (sameActor)
+            {
+                nextTarget = nextSource;
+            }
+        }
         return new(nextSource, nextTarget, damage, nextTarget.Statuses & ~target.Statuses, target.Statuses & ~nextTarget.Statuses)
         {
             NativePendingStatuses = pendingStatuses,
@@ -411,6 +430,17 @@ public static class Ff7NativeBattleActionResolver
             return action with { BackAttack = true };
         }
         return action;
+    }
+
+    internal static bool SupportsResidentAttack(Ff7BattleAttack record)
+    {
+        return (record.DamageCalculation == 8 || Ff7NativeBattleDamage.SupportsFormula(record.DamageCalculation)) && SupportsRecordEffects(record, SupportedRecordStatuses);
+    }
+
+    private static bool SupportsRecordEffects(Ff7BattleAttack? record, uint supportedStatuses)
+    {
+        // The original 0x87 entry has no handler in any native damage-resolution phase.
+        return (ReadStatusMask(record) & ~supportedStatuses) == 0 && record is null or { AdditionalEffect: byte.MaxValue } or { DamageCalculation: 0x6D, AdditionalEffect: 0x87 } or { AdditionalEffect: 4, AdditionalEffectModifier: <= 1 } or { AdditionalEffect: 0x06 or 0x07 or 0x19 or 0x1B };
     }
 
     private static uint ReadStatusMask(Ff7BattleAttack? record) => Ff7NativeBattleStatuses.ReadRecordMask(record);

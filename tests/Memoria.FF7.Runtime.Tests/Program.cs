@@ -2999,6 +2999,30 @@ if (args.Contains("--enemy-command-banks-only", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Contains("--native-equipment-battle-only", StringComparer.Ordinal))
+{
+    NativeEquipmentBattleTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-equipment-reaction-battle-only", StringComparer.Ordinal))
+{
+    NativeEquipmentReactionBattleTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-equipment-affinities-only", StringComparer.Ordinal))
+{
+    NativeEquipmentAffinityTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-equipment-reactions-only", StringComparer.Ordinal))
+{
+    NativeEquipmentReactionLoadoutTests.Run();
+    return 0;
+}
+
 if (args.Contains("--stat-accessory-equipment-only", StringComparer.Ordinal))
 {
     NativeAccessoryEquipmentTests.Run();
@@ -3249,6 +3273,10 @@ var tests = new (string Name, Action Run)[]
     ("FFVII Turn Based diagnostic encounter continuation", InstalledOpeningTests.RunTurnAdvanceContinuation),
     ("FFVII Order and PHS native party continuation", NativePartyRecoveryTests.RunMenuParty),
     ("FFVII native Equip transactions and cold continuation", NativeMenuEquipmentTests.Run),
+    ("FFVII native equipment in combat", NativeEquipmentBattleTests.Run),
+    ("FFVII native equipment reactions in combat", NativeEquipmentReactionBattleTests.Run),
+    ("FFVII native equipment affinities", NativeEquipmentAffinityTests.Run),
+    ("FFVII native equipment reaction loadouts", NativeEquipmentReactionLoadoutTests.Run),
     ("FFVII stat accessory equipment and cold continuation", NativeAccessoryEquipmentTests.Run),
     ("FFVII native Limit level selection and cold continuation", NativeLimitMenuTests.Run),
     ("FFVII native field Item and Magic recovery", NativeFieldRecoveryTests.Run),

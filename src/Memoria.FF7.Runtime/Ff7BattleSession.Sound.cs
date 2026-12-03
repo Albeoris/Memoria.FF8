@@ -48,7 +48,7 @@ public sealed partial class Ff7BattleSession
     {
         int sound;
         int hitmark;
-        if (record is null && command.CommandId == (byte)Ff7BattleCommand.Attack)
+        if (record is null && UsesWeaponDamage(command.CommandId))
         {
             ReadOnlySpan<byte> character = characters[command.ActorSlot]!.NativeRecord;
             ReadOnlySpan<byte> weapon = kernel[5].Data.Span.Slice(character[28] * 44, 44);

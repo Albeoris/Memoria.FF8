@@ -18,6 +18,7 @@ public static class Ff7NativeBattleStatuses
     public const uint Reflect = 0x40000;
     public const uint Shield = 0x100000;
     public const uint DeathSentence = 0x200000;
+    public const uint Berserk = 0x800000;
     public const uint Peerless = 0x1000000;
     public const uint Paralysis = 0x2000000;
     public const uint DeathForce = 0x10000000;
@@ -53,7 +54,7 @@ public static class Ff7NativeBattleStatuses
         return ReadRecordMode(record) == 1 && (ReadRecordMask(record) & BeneficialDispelMask) == BeneficialDispelMask;
     }
 
-    public const uint SupportedRecordStatuses = Confusion | Silence | Haste | SlowNumb | Regen | Barrier | MagicBarrier | Reflect | Shield | DeathSentence | Peerless | Paralysis | DeathForce | Resist | Imprisoned;
+    public const uint SupportedRecordStatuses = Confusion | Silence | Haste | SlowNumb | Regen | Barrier | MagicBarrier | Reflect | Shield | DeathSentence | Berserk | Peerless | Paralysis | DeathForce | Resist | Imprisoned;
 
     public static uint ReadRecordMask(Ff7BattleAttack? record)
     {

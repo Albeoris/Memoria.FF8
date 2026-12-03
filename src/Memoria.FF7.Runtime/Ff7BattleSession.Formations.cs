@@ -47,6 +47,7 @@ public sealed partial class Ff7BattleSession
         state = state with
         {
             Tick = previous.Tick,
+            EquipmentOpeningProcessed = false,
             GuestAttackUsed = previous.GuestAttackUsed,
             GuestOriginStatuses = previous.GuestOriginStatuses?.Where(row => row.HostSlot < 3).Select(row => row with { Timers = row.Timers?.ToArray() }).ToArray(),
             OriginStatusClockRemainder = previous.OriginStatusClockRemainder

@@ -4,6 +4,8 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? MagicSequenceId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7EquipmentReactionTrigger? EquipmentReaction { get; init; }
     public int MagicDamageScalePercent { get; init; } = 100;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool MagicSelectionConfirmed { get; init; }
@@ -188,6 +190,10 @@ public static class Ff7BattleCommandQueue
         if (command is null || command.Priority >= PriorityCount || command.ActorSlot is < -1 or > 9 || command.Callback is >= 16 || command.MagicSequenceId is <= 0 || command.MagicDamageScalePercent is < 0 or > 100 || command.MagicDamageScalePercent != 100 && command.CommandId is not (2 or 0x20) || command.Message is not null && (command.CommandId != 0x21 || command.Message.Length == 0 || command.Message[^1] != 0xFF))
         {
             throw new InvalidDataException("FFVII battle command has invalid native fields.");
+        }
+        if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, GroupTarget: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.CommandId is not (1 or 2 or 3 or 6)))
+        {
+            throw new InvalidDataException("A FFVII equipment reaction requires a native actor and its automatic command class.");
         }
         bool guestShape = command is { GuestAbility: 0, CommandId: 1, Argument: 0 } or { GuestAbility: 0, CommandId: 0x14, Argument: 0 } or { GuestAbility: > 0, CommandId: 2 } or { GuestAbility: > 0 and <= byte.MaxValue, CommandId: 4 };
         if (command.CommandId == (byte)Ff7BattleCommand.EnemySkill && (command.ActorSlot < 4 || command.Argument >= 0x18 || command.AttackId != 0x48 + command.Argument))

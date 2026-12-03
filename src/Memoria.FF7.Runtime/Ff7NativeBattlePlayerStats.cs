@@ -6,26 +6,39 @@ namespace Memoria.FF7.Runtime;
 public readonly record struct Ff7BattlePlayerStats(Ff7BattleDamageActor Actor, Ff7BattleDamageAction Attack, byte AttackTargetFlags, ushort AttackElements)
 {
     public ushort AttackFlags { get; init; } = ushort.MaxValue;
+    public IReadOnlyList<Ff7LinkedCommandEffect> LinkedCommandEffects { get; init; } = Array.Empty<Ff7LinkedCommandEffect>();
+    public Ff7EquipmentEffects Equipment { get; init; }
+    public IReadOnlyList<Ff7EquipmentReaction> Reactions { get; init; } = Array.Empty<Ff7EquipmentReaction>();
 }
 
 /// <summary>Projects the equipped PC character record into its native battle damage and weapon inputs.</summary>
 public static class Ff7NativeBattlePlayerStats
 {
-    internal readonly record struct CharacterStats(byte Strength, byte Vitality, byte Magic, byte Spirit, byte Dexterity, byte Luck, byte Attack, byte Accuracy, ushort Defense, byte Evade, byte MagicEvade, byte EquippedMateriaCount);
+    internal readonly record struct CharacterStats(byte Strength, byte Vitality, byte Magic, byte Spirit, byte Dexterity, byte Luck, byte Attack, byte Accuracy, ushort Defense, byte Evade, byte MagicEvade, byte EquippedMateriaCount, byte AttackTargetFlags, Ff7EquipmentEffects Equipment, IReadOnlyList<Ff7EquipmentReaction> Reactions, IReadOnlyList<Ff7LinkedCommandEffect> LinkedCommandEffects);
 
     internal static ushort EffectiveAttackElements(ushort elements, bool ignoreNativeAffinity) => elements == ushort.MaxValue || ignoreNativeAffinity ? (ushort)0 : elements;
-
-    internal static bool IsStatOnlyAccessory(ReadOnlySpan<byte> accessory) => accessory.Length == 16 && accessory[4] == byte.MaxValue && accessory[5] == byte.MaxValue && BinaryPrimitives.ReadUInt32LittleEndian(accessory[8..]) == 0;
 
     internal static bool SupportsMateriaBattleEffects(int id, ReadOnlySpan<byte> materia)
     {
         int kind = materia[13] & 15;
-        return kind is 6 or 9 or 11 || id is 7 or 8 or 9 or 10 || materia[13] == 0 && materia[14] == 12 || kind == 5 && (materia[14] is 0x51 or 0x58);
+        return kind is 6 or >= 8 and <= 12
+            || id is 7 or 8 or 9 or 10
+            || materia[13] is 0x20 or 0x40 && materia[14] is < 6 or 8 or 9
+            || id == 0x0B && materia[13] == 0x30
+            || materia[13] == 0 && materia[14] is 12 or 98
+            || id == 0x0D && materia[13] == 0x20 && materia[14] == 0x53
+            || Ff7NativeEquipmentEffects.SupportsIndependentPassive(materia)
+            || kind == 5 && materia[14] is 0x51 or >= 0x54 and <= 0x5A or 0x5E or 0x5F;
     }
 
     public static Ff7BattlePlayerStats Create(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers)
     {
-        CharacterStats stats = Read(character, kernel, materiaModifiers, requireBattleEffects: true);
+        return Create(character, kernel, materiaModifiers, requireBattleEffects: true);
+    }
+
+    internal static Ff7BattlePlayerStats Create(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers, bool requireBattleEffects)
+    {
+        CharacterStats stats = Read(character, kernel, materiaModifiers, requireBattleEffects);
         ReadOnlySpan<byte> record = character.NativeRecord;
         ReadOnlySpan<byte> weapon = kernel[5].Data.Span.Slice(record[28] * 44, 44);
         uint statuses = (uint)(record[31] & 0x30);
@@ -37,10 +50,10 @@ public static class Ff7NativeBattlePlayerStats
         {
             flags = (ushort)(flags & ~4);
         }
-        Ff7BattleDamageAction weaponAttack = new(weapon[2], 16, stats.Accuracy, LongRange: (weapon[0] & 0x20) == 0, ForceCritical: (flags & 0x2000) == 0, CanBeBlinded: true);
-        ushort elements = BinaryPrimitives.ReadUInt16LittleEndian(weapon[16..]);
+        Ff7BattleDamageAction weaponAttack = new(weapon[2], 16, stats.Accuracy, LongRange: (stats.AttackTargetFlags & 0x20) == 0, ForceCritical: (flags & 0x2000) == 0, CanBeBlinded: true);
+        ushort elements = stats.Equipment.AttackElements;
         weaponAttack = weaponAttack with { NativePhysicalCategory = (flags & 4) == 0, NativeElements = elements == ushort.MaxValue ? (ushort)0 : elements, IgnoreNativeAffinity = (flags & 0x80) == 0 };
-        return new(actor, weaponAttack, weapon[0], elements) { AttackFlags = flags };
+        return new(actor, weaponAttack, stats.AttackTargetFlags, elements) { AttackFlags = flags, Equipment = stats.Equipment, Reactions = stats.Reactions, LinkedCommandEffects = stats.LinkedCommandEffects };
     }
 
     internal static CharacterStats Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers, bool requireBattleEffects)
@@ -70,9 +83,9 @@ public static class Ff7NativeBattlePlayerStats
                 throw new InvalidDataException("FFVII player damage statistics reference an absent accessory record.");
             }
             ReadOnlySpan<byte> accessory = kernel[7].Data.Span.Slice(record[30] * 16, 16);
-            if (requireBattleEffects && !IsStatOnlyAccessory(accessory))
+            if (requireBattleEffects && !Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(accessory[5] == byte.MaxValue ? null : accessory[5]))
             {
-                throw new NotSupportedException($"FFVII battle accessory {record[30]} requires its native affinity, status or special-effect consumer.");
+                throw new NotSupportedException($"FFVII battle accessory {record[30]} requires an unavailable battle command.");
             }
             for (int index = 0; index < 2; index++)
             {
@@ -86,6 +99,9 @@ public static class Ff7NativeBattlePlayerStats
 
         Span<short> equippedBonuses = stackalloc short[6];
         equippedBonuses.Clear();
+        Span<short> percentages = stackalloc short[6];
+        percentages.Clear();
+        byte attackTargetFlags = weapon[0];
         ReadOnlySpan<byte> materia = kernel[8].Data.Span;
         byte equippedMateriaCount = 0;
         for (int offset = 64; offset < 128; offset += 4)
@@ -101,6 +117,16 @@ public static class Ff7NativeBattlePlayerStats
                 throw new InvalidDataException("Equipped FFVII materia references an absent original record.");
             }
             ReadOnlySpan<byte> equipped = materia.Slice(id * 20, 20);
+            int selector = equipped[14];
+            if (equipped[13] is 0x20 or 0x40 && selector < percentages.Length)
+            {
+                uint ap = BinaryPrimitives.ReadUInt32LittleEndian(record[offset..]) >> 8;
+                percentages[selector] = unchecked((short)(percentages[selector] + Ff7NativeMateriaInventory.RankedStatBonus(equipped, ap)));
+            }
+            if (id == 0x0B && equipped[13] == 0x30)
+            {
+                attackTargetFlags &= 0xDF;
+            }
             if (requireBattleEffects && !SupportsMateriaBattleEffects(id, equipped))
             {
                 throw new NotSupportedException($"FFVII battle materia {id} has unsupported equipment effects.");
@@ -125,12 +151,12 @@ public static class Ff7NativeBattlePlayerStats
         {
             int gearAdjusted = Math.Min(255, record[2 + stat] + record[8 + stat] + equipmentBonuses[stat]);
             int materiaBonus = equippedBonuses[stat] < 0 ? equippedBonuses[stat] : equippedBonuses[stat] & 255;
-            stats[stat] = Math.Clamp(gearAdjusted + materiaBonus, 0, 255);
+            stats[stat] = Math.Clamp(gearAdjusted + gearAdjusted * Math.Min((int)percentages[stat], 100) / 100 + materiaBonus, 0, 255);
         }
 
         byte attack = (byte)Math.Clamp(stats[0] + weapon[4], 1, 255);
         ushort defense = (ushort)Math.Min(255, stats[1] + armor[2]);
-        return new((byte)stats[0], (byte)stats[1], (byte)stats[2], (byte)stats[3], (byte)stats[4], (byte)stats[5], attack, weapon[8], defense, armor[4], armor[5], equippedMateriaCount);
+        return new((byte)stats[0], (byte)stats[1], (byte)stats[2], (byte)stats[3], (byte)stats[4], (byte)stats[5], attack, weapon[8], defense, armor[4], armor[5], equippedMateriaCount, attackTargetFlags, Ff7NativeEquipmentEffects.Read(character, kernel), Ff7NativeEquipmentReactions.Read(character, kernel), Ff7NativeLinkedCommandEffects.Read(character, kernel));
     }
 
     private static void AddGearBonuses(Span<byte> bonuses, ReadOnlySpan<byte> modifiers)

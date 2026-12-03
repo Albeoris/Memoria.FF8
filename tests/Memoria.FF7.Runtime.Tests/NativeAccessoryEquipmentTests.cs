@@ -47,9 +47,12 @@ internal static class NativeAccessoryEquipmentTests
         Equip(288, 0);
         Check(Stats(Character()).Actor.Attack == baseline.Actor.Attack + 10, "Original Power Wrist did not contribute Strength+10.");
         Equip(null, byte.MaxValue);
-        string beforeRejected = JsonSerializer.Serialize(session.Capture());
-        Check(session.MenuEquipmentChoices(1, Ff7EquipmentSlot.Accessory).Single(choice => choice.ItemId == 298).UnavailableReason is not null && !session.TryEquipMenuItem(1, Ff7EquipmentSlot.Accessory, 298), "Original Star Pendant must remain unavailable without its status-immunity consumer.");
-        Check(beforeRejected == JsonSerializer.Serialize(session.Capture()), "Rejected status accessory partially changed session state.");
+        string beforePreview = JsonSerializer.Serialize(session.Capture());
+        Ff7EquipmentPreview preview = session.PreviewMenuEquipment(1, Ff7EquipmentSlot.Accessory, 298) ?? throw new InvalidOperationException("Star Pendant must be equippable.");
+        Check(preview.Stats.Equipment.ImmuneStatuses == Ff7NativeBattleActionResolver.Poison, "Star Pendant must preview poison immunity.");
+        Check(beforePreview == JsonSerializer.Serialize(session.Capture()), "Preview applied its status immunity to the live actor.");
+        Equip(298, 10);
+        Check(Stats(Character()).Equipment == preview.Stats.Equipment && session.ReadMenuCharacterStats(1)!.Equipment == preview.Stats.Equipment, "Battle, Status and Equip disagree on the committed Star Pendant.");
         Check(prior == JsonSerializer.Serialize(fixture), "Accessory transactions mutated the prior save.");
         using Ff7Session cold = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(session.Capture()))!);
         Check(JsonSerializer.Serialize(session.Progress) == JsonSerializer.Serialize(cold.Progress), "Accessory inventory/stat state changed during JSON restoration.");

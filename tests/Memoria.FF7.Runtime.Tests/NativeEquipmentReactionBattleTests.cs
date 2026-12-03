@@ -1,0 +1,140 @@
+using System.Buffers.Binary;
+using System.Text.Json;
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
+using Memoria.FF7.Runtime;
+
+internal static class NativeEquipmentReactionBattleTests
+{
+    internal static void Run()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            Console.WriteLine("SKIP installed FFVII equipment reactions: MEMORIA_FF7_GAME_DIR is unset.");
+            return;
+        }
+
+        Ff7Installation installation = Ff7Installation.Discover(directory);
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        IReadOnlyList<short> modifiers = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[300];
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using LgpArchive models = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        Ff7BattleAnimationResources animations = new(models, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+
+        Ff7Progress sneak = Equip(0x1F, 0x31);
+        var sneakStats = Ff7NativeBattlePlayerStats.Create(sneak.Characters[0], kernel, modifiers);
+        Ff7EquipmentReaction opening = sneakStats.Reactions.Single();
+        int openingSeed = Enumerable.Range(0, 256).First(index => (kernel[2].Data.Span[0xE1C + index] * 100 >> 8) < opening.RateOrUses);
+        Ff7BattleSnapshot preOpening = Session(sneak).Capture() with { Intro = new() };
+        preOpening.Random.Indices[preOpening.Random.Stream] = (byte)openingSeed;
+        Ff7BattleSession started = Session(sneak, preOpening);
+        started.Advance(waitForCommand: true);
+        Ff7BattleSnapshot queued = started.Capture();
+        Ff7BattleQueuedCommand? openingCommand = queued.Queue.Slots.OfType<Ff7BattleQueueEntry>().SingleOrDefault(entry => entry.Command.EquipmentReaction == Ff7EquipmentReactionTrigger.BattleStart)?.Command;
+        Check(openingCommand is { Priority: 1, CommandId: 2, TargetMask: 0 } && openingCommand.Argument == opening.Argument, $"Sneak Attack must select its linked magic before the first turn (entry {opening}, active action {queued.Action?.Command}, conditions {queued.Actors[0].Actor.Conditions:X}, statuses {queued.Actors[0].Actor.Statuses:X}).");
+        Ff7BattleSession restored = Session(sneak, RoundTrip(queued));
+        int openingMp = restored.Actors[0].Actor.MagicPoints;
+        ushort openingGauge = restored.Actors[0].Gauge;
+        AdvanceUntil(restored, battle => battle.Actors[0].Actor.MagicPoints < openingMp && battle.Action is null);
+        Check(restored.Actors[0].Actor.MagicPoints == openingMp - Cost(opening.Argument) && restored.Actors[0].Gauge == openingGauge, "A restored Sneak Attack must spend the linked MP once and preserve ATB.");
+        Check(restored.Capture().Queue.Slots.All(slot => slot?.Command.EquipmentReaction is null), "Sneak Attack was requeued after its saved opening.");
+        Ff7BattleSession originGuest = Session(sneak, guestSlots: new HashSet<int> { 0 });
+        originGuest.Advance(waitForCommand: true);
+        Check(originGuest.Capture().Queue.Slots.All(slot => slot?.Command.EquipmentReaction is null), "A guest was given a dormant resident Sneak Attack.");
+
+        Ff7Progress fatal = Equip(0x20, 0x31);
+        Ff7EquipmentReaction final = Ff7NativeBattlePlayerStats.Create(fatal.Characters[0], kernel, modifiers).Reactions.Single();
+        Ff7BattleSession knockedOut = OpenEnemyImpact(fatal, 1, battle => battle.Capture().Actors[0].FinalAttackUses is not null);
+        Ff7BattleSnapshot fatalQueue = knockedOut.Capture();
+        Check(fatalQueue.Actors[0].Actor.HitPoints == 0 && fatalQueue.Actors[0].FinalAttackUses?.GetValueOrDefault(0) == final.RateOrUses - 1, "The KO must consume one allowance from the linked Final Attack entry.");
+        Ff7BattleQueuedCommand deathCommand = fatalQueue.Queue.Slots.OfType<Ff7BattleQueueEntry>().Single(entry => entry.Command.EquipmentReaction == Ff7EquipmentReactionTrigger.OnDeath).Command;
+        Check(deathCommand is { Priority: 0, CommandId: 2, TargetMask: 0 } && deathCommand.Argument == final.Argument, "The KO must queue Final Attack before the terminal outcome with the native retarget mask.");
+        Ff7BattleSession savedDeath = Session(fatal, RoundTrip(fatalQueue));
+        int savedMp = savedDeath.Actors[0].Actor.MagicPoints;
+        AdvanceUntil(savedDeath, battle => battle.Outcome != Ff7BattleOutcome.Fighting);
+        Check(savedDeath.Actors[0].Actor.MagicPoints == savedMp - Cost(final.Argument) && savedDeath.Capture().Actors[0].FinalAttackUses?.GetValueOrDefault(0) == final.RateOrUses - 1, "Final Attack must still cast once after cold restore, before defeat.");
+
+        Ff7Progress counter = Equip(0x0D);
+        Ff7BattleSession hit = OpenEnemyImpact(counter, 100, battle => battle.Capture().Queue.Slots.Any(slot => slot?.Command.EquipmentReaction == Ff7EquipmentReactionTrigger.OnHit));
+        Ff7BattleQueuedCommand counterCommand = hit.Capture().Queue.Slots.OfType<Ff7BattleQueueEntry>().Single(entry => entry.Command.EquipmentReaction == Ff7EquipmentReactionTrigger.OnHit).Command;
+        Check(counterCommand is { Priority: 1, CommandId: 1, TargetMask: 0x10 } && hit.Actors[0].Actor.HitPoints is > 0 and < 100, "Counter Attack must queue the native Attack against the living resident's attacker.");
+
+        Ff7BattleSession Session(Ff7Progress progress, Ff7BattleSnapshot? snapshot = null, IReadOnlySet<int>? guestSlots = null)
+        {
+            return new(formation, progress, kernel, modifiers, 1, snapshot: snapshot, animations: animations, guestEquipmentSlots: guestSlots);
+        }
+
+        Ff7Progress Equip(byte support, byte partner = byte.MaxValue)
+        {
+            Ff7CharacterState[] characters = original.Progress.Characters.ToArray();
+            Ff7CharacterState cloud = characters[0];
+            byte[] record = cloud.NativeRecord.ToArray();
+            ReadOnlyMemory<byte> weapons = kernel[5].Data;
+            record[28] = (byte)Enumerable.Range(0, 32).First(index => (weapons.Span[index * 44 + 28], weapons.Span[index * 44 + 29]) is (6, 7) or (2, 3));
+            record[30] = byte.MaxValue;
+            record.AsSpan(64, 64).Fill(byte.MaxValue);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), 0xFFFFFF00u | support);
+            if (partner != byte.MaxValue)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(68), partner);
+            }
+            characters[0] = cloud with { NativeRecord = record };
+            return original.Progress with { Party = [0, 255, 255], Characters = characters };
+        }
+
+        Ff7BattleSession OpenEnemyImpact(Ff7Progress progress, ushort hp, Func<Ff7BattleSession, bool> success)
+        {
+            Ff7BattleSession initial = Session(progress);
+            Ff7BattleSnapshot start = initial.Capture();
+            start.Actors[0] = start.Actors[0] with { Actor = start.Actors[0].Actor with { HitPoints = hp } };
+            SceneBattleAttack machineGun = initial.Data.Attacks.Single(attack => attack.Id == 0x110);
+            Ff7BattleQueuedCommand command = new(2, 4, 0x20, (ushort)machineGun.Slot, 1, machineGun.Id);
+            start = start with { Queue = Ff7BattleCommandQueue.Enqueue(start.Queue, command) };
+            for (int seed = 0; seed < 8; seed++)
+            {
+                start.Random.Indices[start.Random.Stream] = (byte)seed;
+                Ff7BattleSession attempt = Session(progress, start);
+                for (int tick = 0; tick < 600 && attempt.Outcome == Ff7BattleOutcome.Fighting; tick++)
+                {
+                    attempt.Advance(waitForCommand: true);
+                    if (success(attempt))
+                    {
+                        return attempt;
+                    }
+                    if (attempt.LastHit is { Damage.Missed: true } && attempt.Action is null)
+                    {
+                        break;
+                    }
+                }
+            }
+            throw new InvalidOperationException("The original enemy action did not produce its expected equipment reaction.");
+        }
+
+        int Cost(int attack) => Ff7BattleAttack.Read(kernel[1].Data.Span.Slice(attack * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize)).CastingCost;
+    }
+
+    private static Ff7BattleSnapshot RoundTrip(Ff7BattleSnapshot snapshot)
+    {
+        return JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(snapshot))!;
+    }
+
+    private static void AdvanceUntil(Ff7BattleSession battle, Func<Ff7BattleSession, bool> predicate)
+    {
+        for (int index = 0; index < 600 && !predicate(battle); index++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Check(predicate(battle), "The original queued reaction did not complete.");
+    }
+
+    private static void Check(bool success, string message)
+    {
+        if (!success)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+}

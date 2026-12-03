@@ -16,7 +16,7 @@ public static class Ff7DebugVictory
         return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters).Progress;
     }
 
-    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null)
+    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null)
     {
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(formation);
@@ -42,6 +42,16 @@ public static class Ff7DebugVictory
             throw new InvalidDataException("FFVII victory requires its original growth and equipment kernel sections.");
         }
         Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward);
+        Dictionary<int, Ff7EquipmentPassives> activePassives = [];
+        foreach (int id in progress.Party)
+        {
+            if (id == dormantGuestStoryCharacter || guestStoryCharacters?.Contains(id) == true || Ff7NativeCharacterIdentity.ActiveRecord(progress, id) is not { } resident)
+            {
+                continue;
+            }
+            activePassives.Add(id, Ff7NativeEquipmentEffects.ReadPassives(resident, kernel));
+        }
+        reward = ApplyGilBonus(reward, activePassives.Values.Sum(passive => passive.GilBonusUnits));
         Ff7NativeGrowth growth = new(KernelGrowthTables.Read(kernel[2].Data.Span));
         List<Ff7MateriaState> materia = [.. progress.Materia];
         Dictionary<int, Ff7CharacterState> changed = [];
@@ -56,7 +66,7 @@ public static class Ff7DebugVictory
             }
             Ff7CharacterState character = progress.Characters.Single(character => character.Id == id);
             bool active = progress.Party.Contains(id);
-            if (active && character.HitPoints == 0)
+            if (active && (character.HitPoints == 0 || activePetrified?.Invoke(id) == true))
             {
                 continue;
             }
@@ -65,7 +75,9 @@ public static class Ff7DebugVictory
             {
                 ApplyMateria(character, record, reward.AbilityPoints, kernel, materia, materiaGrowth);
             }
-            record = growth.Apply(record, active ? reward.Experience : reward.Experience / 2, random, character.Level, maximumCharacterLevel, out int level);
+            int experienceUnits = activePassives.GetValueOrDefault(id).ExperienceUnits;
+            uint experience = active ? ScaleReward(reward.Experience, experienceUnits == 0 ? 16 : experienceUnits) : reward.Experience / 2;
+            record = growth.Apply(record, experience, random, character.Level, maximumCharacterLevel, out int level);
             Ff7CharacterState updated = character with { NativeRecord = record, Level = level, Experience = BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(60)), HitPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(44)), MagicPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(48)) };
             changed.Add(id, updated);
             if (updated.Experience != character.Experience || updated.Level != character.Level)
@@ -105,6 +117,10 @@ public static class Ff7DebugVictory
         result.Validate();
         return new(result, reward, characterGrowth, materiaGrowth, items);
     }
+
+    internal static Ff7BattleReward ApplyGilBonus(Ff7BattleReward reward, int bonusUnits) => reward with { Gil = ScaleReward(reward.Gil, Math.Min(32, 16 + bonusUnits)) };
+
+    private static uint ScaleReward(uint reward, int units) => (uint)Math.Min(uint.MaxValue, (ulong)reward * (uint)units / 16);
 
     public static Ff7BattleReward ResolveRewards(SceneFormation formation, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null)
     {

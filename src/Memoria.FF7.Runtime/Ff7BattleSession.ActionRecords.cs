@@ -16,9 +16,10 @@ public sealed partial class Ff7BattleSession
 
     public (ushort Elements, uint Statuses) ReadCommandResistanceProfile(int slot, Ff7BattleCommandOption option)
     {
-        if (option.Command == Ff7BattleCommand.Attack && party[slot] is { } stats)
+        if (UsesWeaponDamage((byte)option.Command) && party[slot] is not null)
         {
-            return (Ff7NativeBattlePlayerStats.EffectiveAttackElements(stats.AttackElements, stats.Attack.IgnoreNativeAffinity), 0);
+            Ff7EquipmentEffects equipment = ResidentEquipment(slot);
+            return (equipment.AttackElements, equipment.AttackStatuses & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
         }
         if (option.Command is not (Ff7BattleCommand.Magic or Ff7BattleCommand.Summon))
         {
@@ -45,7 +46,7 @@ public sealed partial class Ff7BattleSession
             (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
             (byte)Ff7BattleCommand.Item => ReadBattleItem(command.Argument) ?? (selection == AttackRecordSelection.Damage ? throw new InvalidDataException("FFVII action references a non-battle item.") : null),
             (byte)Ff7BattleCommand.Limit => limits[command.Argument - 0x80],
-            (byte)Ff7BattleCommand.Attack => null,
+            (byte)Ff7BattleCommand.Attack or (byte)Ff7BattleCommand.Steal or (byte)Ff7BattleCommand.Mug => null,
             _ when selection != AttackRecordSelection.Damage => null,
             _ => throw new NotSupportedException($"FFVII battle command {command.CommandId:X2} has no action consumer.")
         };

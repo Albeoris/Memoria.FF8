@@ -92,7 +92,7 @@ public sealed partial class Ff7BattleSession
                 Ff7BattleCommand.Magic when guest is null => NativeBattleSpells(slot).SingleOrDefault(spell => spell.AttackId == command.Argument)?.Attack,
                 _ => null
             };
-            action = record is null ? default : Ff7BattleDamageAction.FromAttack(record) with { IsItem = command.Command == Ff7BattleCommand.Item };
+            action = record is null ? default : Ff7BattleDamageAction.FromAttack(record) with { IsItem = command.Command == Ff7BattleCommand.Item, Affinity = ResolveBattleAffinity(targetSlot, record.Elements, Ff7BattleDamageAffinity.Normal) };
             kind = record is null ? Ff7BattleRecoveryKind.None : ClassifyRecovery(action, record);
         }
         Ff7BattleActorState target = Actor(targetSlot);

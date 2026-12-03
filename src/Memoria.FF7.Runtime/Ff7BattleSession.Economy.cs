@@ -111,7 +111,7 @@ public sealed partial class Ff7BattleSession
 
     internal void ApplyPlayerTheftResult(int sourceSlot, int targetSlot, Ff7PlayerTheftResult result)
     {
-        if (sourceSlot is < 0 or >= 3 || targetSlot < 4)
+        if (sourceSlot is < 0 or >= 3 || targetSlot < 4 && result.Outcome != Ff7PlayerTheftOutcome.NothingToSteal)
         {
             throw new InvalidOperationException("FFVII player theft requires an acting party slot and an enemy target.");
         }

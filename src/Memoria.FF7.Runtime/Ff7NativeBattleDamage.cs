@@ -32,6 +32,7 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     internal bool GuestGroupPetrifyMiss { get; init; }
     public ushort NativeElements { get; init; }
     public bool IsItem { get; init; }
+    public Ff7MateriaCommandEffect LinkedMateriaEffects { get; init; }
     public bool IgnoreNativeAffinity { get; init; }
     public bool? NativePhysicalCategory { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -152,11 +153,13 @@ public static class Ff7NativeBattleDamage
         return result;
     }
 
+    internal static bool SupportsFormula(byte formula) => formula is 0x00 or 0x04 or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0x6D or 0x83 or 0xB1;
+
     public static Ff7BattleDamageResult Resolve(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, Ff7BattleRng random)
     {
         ArgumentNullException.ThrowIfNull(random);
         const Ff7BattleDamageAffinity supportedAffinities = Ff7BattleDamageAffinity.Double | Ff7BattleDamageAffinity.Half | Ff7BattleDamageAffinity.Nullify | Ff7BattleDamageAffinity.Absorb;
-        if (action.Formula is not (0x00 or 0x04 or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0x6D or 0x83 or 0xB1) || (action.Affinity & ~supportedAffinities) != 0)
+        if (!SupportsFormula(action.Formula) || (action.Affinity & ~supportedAffinities) != 0)
         {
             throw new NotSupportedException($"FFVII battle HP damage formula 0x{action.Formula:X2} or affinity 0x{(byte)action.Affinity:X2} is unsupported.");
         }

@@ -32,6 +32,17 @@ public static class Ff7NativeBattleCommandGrants
                 throw new InvalidDataException("Equipped command materia references an absent native record.");
             }
             ReadOnlySpan<byte> record = materia.Slice(id * 20, 20);
+            if ((record[13] & 15) == 8)
+            {
+                foreach (byte command in (ReadOnlySpan<byte>)[5, 6, 7, 9, 10, 11, 12])
+                {
+                    if (commands.Add(command))
+                    {
+                        result.Add(new(command, id, 1, slot));
+                    }
+                }
+                continue;
+            }
             if ((record[13] & 15) != 6)
             {
                 continue;

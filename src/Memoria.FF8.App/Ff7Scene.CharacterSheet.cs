@@ -30,10 +30,16 @@ internal sealed partial class Ff7Scene
             SheetStat("magic-attack", "Magic attack", stats.MagicAttack), SheetStat("magic-defense", "Magic defense", stats.MagicDefense),
             SheetStat("magic-defense-percent", "Magic defense %", stats.MagicDefensePercent)
         ];
-        string[] elements = Enumerable.Range(0, 9).Where(index => (stats.WeaponAttackElements & (1 << index)) != 0).Select(index => Ff7ScanElement(index, 100, playerMenu!.SystemText).Name).ToArray();
+        Ff7EquipmentEffects effects = stats.Equipment;
+        string[] elements = Enumerable.Range(0, 16).Where(index => (effects.AttackElements & (1 << index)) != 0).Select(EquipmentElementName).ToArray();
         if (elements.Length != 0)
         {
-            combat.Add(SheetValue("attack-elements", "Attack elements", string.Join(", ", elements)));
+            combat.Add(SheetValue("attack-elements", "Attack elements", string.Join(", ", elements)) with { AbsentValue = SheetText("none", "None") });
+        }
+        AddEquipmentStatusRow(combat, "attack-statuses", "Attack statuses", effects.AttackStatuses);
+        if (stats.LongRangeAttack)
+        {
+            combat.Add(SheetValue("attack-range", "Attack range", SheetText("long-range", "Long range")) with { AbsentValue = SheetText("normal-range", "Normal range") });
         }
         List<Ff7CharacterSheetSection> sections =
         [
@@ -41,6 +47,19 @@ internal sealed partial class Ff7Scene
             SheetSection("combat", "Combat", combat),
             SheetSection("equipment", "Equipment", [GearName("weapon", "Weapon", stats.Weapon), GearName("armor", "Armor", stats.Armor), GearName("accessory", "Accessory", stats.Accessory)])
         ];
+        IReadOnlyList<Ff7CharacterSheetRow> equipmentEffects = ReadEquipmentEffectRows(effects);
+        if (equipmentEffects.Count != 0)
+        {
+            sections.Add(SheetSection("equipment-effects", "Equipment effects", equipmentEffects));
+        }
+        if (stats.Reactions.Count != 0)
+        {
+            sections.Add(SheetSection("equipment-reactions", "Equipment reactions", ReadEquipmentReactionRows(stats.Reactions)));
+        }
+        if (stats.LinkedCommandEffects.Count != 0)
+        {
+            sections.Add(SheetSection("linked-command-effects", "Linked command effects", ReadLinkedCommandEffectRows(stats.LinkedCommandEffects)));
+        }
         List<Ff7CharacterSheetRow> materia = [];
         AddMateria("weapon", stats.Weapon, materia);
         AddMateria("armor", stats.Armor, materia);
@@ -112,6 +131,128 @@ internal sealed partial class Ff7Scene
         return new(character, sections) { MaximumHp = stats.MaximumHitPoints, Notes = notes };
     }
 
+    private IReadOnlyList<Ff7CharacterSheetRow> ReadEquipmentEffectRows(Ff7EquipmentEffects effects)
+    {
+        List<Ff7CharacterSheetRow> rows = [];
+        for (int index = 0; index < 16; index++)
+        {
+            int bit = 1 << index;
+            bool weak = (effects.WeakElements & bit) != 0;
+            bool half = (effects.HalfElements & bit) != 0;
+            string? response = null;
+            if ((effects.NullElements & bit) != 0)
+            {
+                response = SheetText("affinity-null", "Nullifies damage");
+            }
+            else if ((effects.AbsorbElements & bit) != 0)
+            {
+                response = SheetText("affinity-absorb", "Absorbs damage");
+            }
+            else if (weak != half)
+            {
+                response = weak ? SheetText("affinity-weak", "Weak to damage") : SheetText("affinity-half", "Halves damage");
+            }
+            if (response is not null)
+            {
+                rows.Add(new($"element-defense-{index}", EquipmentElementName(index), response) { AbsentValue = SheetText("affinity-normal", "Normal damage") });
+            }
+        }
+        AddEquipmentStatusRow(rows, "protected-statuses", "Protects against", effects.ImmuneStatuses);
+        AddEquipmentStatusRow(rows, "initial-statuses", "Starts battle with", effects.InitialStatuses & ~effects.PermanentStatuses);
+        AddEquipmentStatusRow(rows, "permanent-statuses", "Active while equipped", effects.PermanentStatuses);
+        AddPercentage("cover-chance", "Cover chance", effects.CoverChancePercent, bonus: false);
+        AddPercentage("experience-bonus", "EXP bonus", effects.ExperienceBonusPercent, bonus: true);
+        AddPercentage("gil-bonus", "Party gil bonus", effects.GilBonusPercent, bonus: true);
+        return rows;
+
+        void AddPercentage(string id, string label, int percent, bool bonus)
+        {
+            if (percent > 0)
+            {
+                string number = percent.ToString(CultureInfo.CurrentCulture);
+                rows.Add(new(id, SheetText(id, label), bonus ? $"+{number}%" : $"{number}%", percent) { AbsentValue = "0%" });
+            }
+        }
+    }
+
+    private string EquipmentElementName(int index)
+    {
+        return index < 9 ? Ff7ScanElement(index, 0, playerMenu!.SystemText).Name : playerMenu!.FormatSystemText("ff7.sheet.element-id", "Element {0}", index);
+    }
+
+    private IReadOnlyList<Ff7CharacterSheetRow> ReadEquipmentReactionRows(IReadOnlyList<Ff7EquipmentReaction> reactions)
+    {
+        Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
+        List<Ff7CharacterSheetRow> rows = [];
+        foreach (IGrouping<int, Ff7EquipmentReaction> socket in reactions.GroupBy(entry => entry.Slot))
+        {
+            int occurrence = 0;
+            foreach (Ff7EquipmentReaction entry in socket)
+            {
+                string action = entry.RandomPool switch
+                {
+                    Ff7EquipmentReactionPool.Command => SheetText("random-command", "Random command"),
+                    Ff7EquipmentReactionPool.Magic => SheetText("random-spell", "Random spell"),
+                    Ff7EquipmentReactionPool.Summon => SheetText("random-summon", "Random summon"),
+                    _ => EquipmentActionName(commands, entry.Command, entry.Argument)
+                };
+                string value = entry.Trigger switch
+                {
+                    Ff7EquipmentReactionTrigger.BattleStart => playerMenu!.FormatSystemText("ff7.sheet.reaction-start", "{0} at battle start ({1}%)", action, entry.RateOrUses),
+                    Ff7EquipmentReactionTrigger.OnDeath => playerMenu!.FormatSystemText("ff7.sheet.reaction-death", "{0} on KO (uses: {1})", action, entry.RateOrUses),
+                    _ => playerMenu!.FormatSystemText("ff7.sheet.reaction-hit", "{0} when hit ({1}%)", action, entry.RateOrUses)
+                };
+                value = entry.Availability switch
+                {
+                    Ff7EquipmentReactionAvailability.Unavailable => playerMenu!.FormatSystemText("ff7.sheet.reaction-unavailable", "{0} · Unavailable in battle", value),
+                    Ff7EquipmentReactionAvailability.PartiallyAvailable => playerMenu!.FormatSystemText("ff7.sheet.reaction-partial", "{0} · Some outcomes unavailable", value),
+                    _ => value
+                };
+                rows.Add(new($"reaction-{socket.Key}-{occurrence}", MateriaName(entry.MateriaId), value) { AbsentValue = SheetText("none", "None") });
+                occurrence++;
+            }
+        }
+        return rows;
+    }
+
+    private IReadOnlyList<Ff7CharacterSheetRow> ReadLinkedCommandEffectRows(IReadOnlyList<Ff7LinkedCommandEffect> entries)
+    {
+        Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
+        List<Ff7CharacterSheetRow> rows = [];
+        Add(Ff7MateriaCommandEffect.AbsorbHp, "hp-absorb", 0x1C);
+        Add(Ff7MateriaCommandEffect.AbsorbMp, "mp-absorb", 0x1B);
+        Add(Ff7MateriaCommandEffect.Steal, "steal-as-well", 0x22);
+        Add(Ff7MateriaCommandEffect.AddedCut, "added-cut", 0x21);
+        return rows;
+
+        void Add(Ff7MateriaCommandEffect effect, string id, int materia)
+        {
+            string[] actions = entries.Where(entry => (entry.Effects & effect) != 0).Select(entry => EquipmentActionName(commands, entry.Command, entry.Argument)).Distinct().ToArray();
+            if (actions.Length != 0)
+            {
+                rows.Add(new Ff7CharacterSheetRow(id, MateriaName(materia), string.Join(", ", actions)) with { AbsentValue = SheetText("none", "None") });
+            }
+        }
+    }
+
+    private string EquipmentActionName(Ff7BattleCommandResources commands, byte command, byte argument)
+    {
+        return command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon ? BattleSpellName(argument) : commands.Name(command);
+    }
+
+    private void AddEquipmentStatusRow(List<Ff7CharacterSheetRow> rows, string id, string label, uint statuses)
+    {
+        string[] names = Ff7StatusBadges(statuses).Select(badge =>
+        {
+            string key = badge.Name.ToLowerInvariant().Replace(' ', '-');
+            return key is "ko" or "fury" or "sadness" ? SheetText(key, badge.Name) : SheetText("status-" + key, playerMenu!.SystemText("battle.status." + key, badge.Name));
+        }).ToArray();
+        if (names.Length != 0)
+        {
+            rows.Add(SheetValue(id, label, string.Join(", ", names)) with { AbsentValue = SheetText("none", "None") });
+        }
+    }
+
     private Ff7CharacterSheet? ReadGuestCharacterSheet(MenuCharacter character, int story)
     {
         LiveMenuCatalog catalog = EnsureGuestMenuCatalog();
@@ -126,6 +267,7 @@ internal sealed partial class Ff7Scene
             SheetSection("combat", "Combat", [SheetStat("evasion", "Evasion %", stats["Eva"]), SheetStat("hit", "Hit %", stats["Hit"])]),
             SheetSection("equipment", "Equipment", [SheetValue("weapon", "Weapon", guest.Weapon)])
         ];
+        AddGuestJunctionRows(sections, guest.JunctionEffects);
         if (guest.Commands.Count != 0)
         {
             sections.Add(SheetSection("commands", "Commands", [SheetValue("equipped-commands", "Battle commands", string.Join(", ", guest.Commands))]));
@@ -137,6 +279,41 @@ internal sealed partial class Ff7Scene
         }
         sections.Add(SheetSection("status", "Status", status));
         return new(character, sections) { MaximumHp = stats["HP"] };
+    }
+
+    private void AddGuestJunctionRows(List<Ff7CharacterSheetSection> sections, MenuJunctionEffects junctions)
+    {
+        AddSection(junctions.Elements, true, "junction-elements", "Elemental junctions");
+        AddSection(junctions.Statuses, false, "junction-statuses", "Status junctions");
+
+        void AddSection(IReadOnlyList<MenuJunctionPercentage> effects, bool elemental, string id, string title)
+        {
+            List<Ff7CharacterSheetRow> rows = [];
+            for (int index = 0; index < effects.Count; index++)
+            {
+                MenuJunctionPercentage effect = effects[index];
+                if (effect is { Attack: 0, Defense: 0 })
+                {
+                    continue;
+                }
+                List<string> values = [];
+                if (effect.Attack != 0)
+                {
+                    values.Add(playerMenu!.FormatSystemText("ff7.sheet.junction-attack", "Attack {0}%", effect.Attack));
+                }
+                if (effect.Defense != 0)
+                {
+                    values.Add(playerMenu!.FormatSystemText("ff7.sheet.junction-defense", "Defense {0}%", effect.Defense));
+                }
+                string label = elemental ? TargetScanScreen.Element(index, 0, playerMenu!.SystemText).Name
+                    : TargetScanScreen.Status(index, 0, playerMenu!.SystemText).Name;
+                rows.Add(new($"{id}-{index}", label, string.Join("   ·   ", values)));
+            }
+            if (rows.Count != 0)
+            {
+                sections.Add(SheetSection(id, title, rows));
+            }
+        }
     }
 
     private void AddMateria(string slot, Ff7CharacterSheetEquipment? equipment, List<Ff7CharacterSheetRow> rows)

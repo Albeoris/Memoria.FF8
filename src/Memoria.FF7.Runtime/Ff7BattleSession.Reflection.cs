@@ -21,7 +21,7 @@ public sealed partial class Ff7BattleSession
         {
             return null;
         }
-        Dictionary<int, Ff7BattleActionVitals> vitals = state.Actors.ToDictionary(actor => actor.Actor.Slot, actor => GuestItemVitals(actor) with { StatusImmunities = (actor.Actor.Slot >= 4 ? ~Enemy(actor.Actor.Slot).NativeStatusMask : 0) | actor.StatusProtection });
+        Dictionary<int, Ff7BattleActionVitals> vitals = state.Actors.ToDictionary(actor => actor.Actor.Slot, BattleContactVitals);
         if (sourceOverride is { } sourceVitals)
         {
             vitals[command.ActorSlot] = sourceVitals with { StatusImmunities = vitals[command.ActorSlot].StatusImmunities };

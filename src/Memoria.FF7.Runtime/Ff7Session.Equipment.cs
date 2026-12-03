@@ -168,9 +168,9 @@ public sealed partial class Ff7Session
             {
                 var layout = EquipmentLayout(slot);
                 ReadOnlySpan<byte> accessory = EquipmentRecords(layout.Section, layout.Stride, layout.Count).Slice((incoming.ItemId - layout.FirstItemId) * layout.Stride, layout.Stride);
-                if (!Ff7NativeBattlePlayerStats.IsStatOnlyAccessory(accessory))
+                if (!Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(accessory[5] == byte.MaxValue ? null : accessory[5]))
                 {
-                    return new("ff7.equip.restriction.accessory-effects", "FFVII accessory affinity, status or special effects are unavailable in battle.");
+                    return new("ff7.equip.restriction.accessory-effects", "This accessory requires a battle command that is unavailable.");
                 }
             }
             if (Progress.Materia.Length + DisplacedMateria(character, slot, incoming.ItemId).Count > 200)

@@ -87,6 +87,52 @@ ff7.equip.none-equipped	No gear equipped.	Aucun équipement porté.	Keine Ausrü
 ff7.equip.restriction.no-removable-gear	There is no removable gear in this slot.	Aucun équipement ne peut être retiré de cet emplacement.	An diesem Platz gibt es keine Ausrüstung zum Ablegen.	Non c’è un equipaggiamento rimovibile in questo slot.	No hay equipo que se pueda quitar de esta ranura.	この箇所から外せる装備はありません。	В этом слоте нет снаряжения, которое можно снять.
 ff7.equip.restriction.accessory-removal	Accessory removal is currently unavailable.	Il est actuellement impossible de retirer l’accessoire.	Das Accessoire kann derzeit nicht abgelegt werden.	Al momento non puoi rimuovere l’accessorio.	Ahora mismo no puedes quitar el accesorio.	現在はアクセサリを外せません。	Сейчас нельзя снять аксессуар.
 ff7.equip.restriction.already-equipped	This gear is already equipped.	Cet objet est déjà équipé.	Dieser Gegenstand ist bereits angelegt.	Questo oggetto è già equipaggiato.	Este objeto ya está equipado.	この品はすでに装備しています。	Этот предмет уже экипирован.
-ff7.equip.restriction.accessory-effects	FFVII accessory affinity, status or special effects are unavailable in battle.	Les effets d’affinité, d’état ou les effets spéciaux des accessoires de FFVII sont indisponibles en combat.	Affinitäten, Statuseffekte und Spezialeffekte von FFVII-Accessoires sind im Kampf nicht verfügbar.	Gli effetti di affinità, di stato e speciali degli accessori di FFVII non sono disponibili in battaglia.	Las afinidades, los efectos de estado y los efectos especiales de los accesorios de FFVII no están disponibles en combate.	FFVIIのアクセサリの属性・状態・特殊効果はバトルで利用できません。	Эффекты аксессуаров FFVII, связанные со стихиями или статусами, а также особые эффекты недоступны в бою.
+ff7.equip.restriction.accessory-effects	This accessory requires a battle command that is unavailable.	Cet accessoire nécessite une commande de combat indisponible.	Dieses Accessoire benötigt einen nicht verfügbaren Kampfbefehl.	Questo accessorio richiede un comando di battaglia non disponibile.	Este accesorio requiere un comando de combate que no está disponible.	このアクセサリには利用できないバトルコマンドが必要です。	Для этого аксессуара нужна недоступная боевая команда.
 ff7.equip.restriction.materia-capacity	Make room in materia inventory for the displaced materia.	Libérez de la place dans l’inventaire des matérias pour celles qui seront retirées.	Schaffe im Substanzinventar Platz für die Substanzen, die dabei entfernt werden.	Fai spazio nell’inventario delle materie per quelle che verranno rimosse.	Haz espacio en el inventario de materias para las que se van a quitar.	外れるマテリアを戻せるよう、マテリアの所持枠を空けてください。	Освободите место в запасе материи, чтобы вернуть снятую материю.
 ff7.equip.restriction.inventory-capacity	Make room in item inventory for the equipped gear.	Libérez de la place dans l’inventaire d’objets pour l’équipement porté.	Schaffe im Gegenstandsinventar Platz für die angelegte Ausrüstung.	Fai spazio nell’inventario degli oggetti per l’equipaggiamento attuale.	Haz espacio en el inventario de objetos para el equipo actual.	現在の装備を戻せるよう、アイテムの所持枠を空けてください。	Освободите место в инвентаре, чтобы вернуть текущее снаряжение.
+ff7.sheet.equipment-effects	Equipment effects	Effets de l’équipement	Ausrüstungseffekte	Effetti equipaggiamento	Efectos del equipo	装備効果	Эффекты снаряжения
+ff7.sheet.attack-statuses	Attack statuses	Altérations d’attaque	Angriffszustände	Status d’attacco	Estados de ataque	攻撃時の状態異常	Статусы атаки
+ff7.sheet.protected-statuses	Protects against	Protège contre	Schützt vor	Protegge da	Protege contra	防ぐ状態異常	Защищает от
+ff7.sheet.initial-statuses	Starts battle with	Au début du combat	Zu Kampfbeginn	All’inizio della battaglia	Al inicio del combate	バトル開始時	В начале боя
+ff7.sheet.permanent-statuses	Active while equipped	Tant que l’objet est équipé	Solange ausgerüstet	Finché equipaggiato	Mientras está equipado	装備時に常時有効	Действует, пока надето
+ff7.sheet.affinity-normal	Normal damage	Dégâts normaux	Normaler Schaden	Danni normali	Daño normal	通常ダメージ	Обычный урон
+ff7.sheet.affinity-weak	Weak to damage	Vulnérable	Anfällig	Vulnerabile	Vulnerable	弱点	Уязвимость
+ff7.sheet.affinity-half	Halves damage	Réduit les dégâts de moitié	Halbiert Schaden	Dimezza i danni	Reduce el daño a la mitad	ダメージ半減	Половина урона
+ff7.sheet.affinity-null	Nullifies damage	Annule les dégâts	Neutralisiert Schaden	Annulla i danni	Anula el daño	ダメージ無効	Урон не действует
+ff7.sheet.affinity-absorb	Absorbs damage	Absorbe les dégâts	Absorbiert Schaden	Assorbe i danni	Absorbe el daño	ダメージ吸収	Поглощает урон
+ff7.sheet.status-frog	Frog	Grenouille	Frosch	Rana	Rana	カエル	Лягушка
+ff7.sheet.status-small	Small	Mini	Mini	Mini	Mini	ミニマム	Малый размер
+ff7.sheet.status-slow-numb	Slow-numb	Pétrification lente	Schleichende Versteinerung	Pietrificazione lenta	Petrificación gradual	徐々に石化	Постепенное окаменение
+ff7.sheet.status-barrier	Barrier	Barrière	Barriere	Barriera	Barrera	バリア	Барьер
+ff7.sheet.status-mbarrier	Magic Barrier	Barrière magique	Magiebarriere	Barriera magica	Barrera mágica	マバリア	Магический барьер
+ff7.sheet.status-dual	Dual	Dual	Dual	Dual	Dual	デュアル	Дуал
+ff7.sheet.status-shield	Shield	Bouclier	Schild	Scudo	Escudo	シールド	Щит
+ff7.sheet.status-death-sentence	Death Sentence	Sentence de mort	Todesurteil	Condanna a morte	Condena a muerte	死の宣告	Смертный приговор
+ff7.sheet.status-manipulate	Manipulate	Manipulation	Manipulation	Manipolazione	Manipulación	あやつる	Подчинение
+ff7.sheet.status-peerless	Peerless	Invincible	Unverwundbar	Invincibile	Invencible	無敵	Неуязвимость
+ff7.sheet.status-paralysis	Paralysis	Paralysie	Lähmung	Paralisi	Parálisis	マヒ	Паралич
+ff7.sheet.status-darkness	Darkness	Cécité	Blindheit	Cecità	Ceguera	暗闇	Слепота
+ff7.sheet.status-death-force	Death Force	Force vitale	Todeskralle	Forza vitale	Fuerza vital	デスフォース	Сила смерти
+ff7.sheet.status-resist	Resist	Résistance	Resistenz	Resistenza	Resistencia	レジスト	Сопротивление
+ff7.sheet.status-imprisoned	Imprisoned	Emprisonnement	Gefangen	Prigionia	Encarcelamiento	拘束	Заключение
+ff7.sheet.junction-elements	Elemental junctions	Associations élémentaires	Element-Kopplungen	Junction elementali	Enlaces elementales	属性ジャンクション	Стихийные связи
+ff7.sheet.junction-statuses	Status junctions	Associations d’altérations	Zustands-Kopplungen	Junction di status	Enlaces de estado	ステータスジャンクション	Связи статусов
+ff7.sheet.junction-attack	Attack {0}%	Attaque {0} %	Angriff {0} %	Attacco {0}%	Ataque {0} %	攻撃 {0}%	Атака {0} %
+ff7.sheet.junction-defense	Defense {0}%	Défense {0} %	Abwehr {0} %	Difesa {0}%	Defensa {0} %	防御 {0}%	Защита {0} %
+ff7.sheet.attack-range	Attack range	Portée d’attaque	Angriffsreichweite	Gittata	Alcance de ataque	攻撃範囲	Дальность атаки
+ff7.sheet.long-range	Long range	Longue portée	Große Reichweite	Lunga gittata	Largo alcance	遠距離	Дальняя
+ff7.sheet.normal-range	Normal range	Portée normale	Normale Reichweite	Gittata normale	Alcance normal	通常射程	Обычная
+ff7.sheet.element-id	Element {0}	Élément {0}	Element {0}	Elemento {0}	Elemento {0}	属性 {0}	Элемент {0}
+ff7.sheet.equipment-reactions	Equipment reactions	Réactions de l’équipement	Ausrüstungsreaktionen	Reazioni dell’equipaggiamento	Reacciones del equipo	装備による反応	Реакции экипировки
+ff7.sheet.random-command	Random command	Commande aléatoire	Zufälliger Befehl	Comando casuale	Comando aleatorio	ランダムコマンド	Случайная команда
+ff7.sheet.random-spell	Random spell	Sort aléatoire	Zufälliger Zauber	Magia casuale	Hechizo aleatorio	ランダム魔法	Случайное заклинание
+ff7.sheet.random-summon	Random summon	Invocation aléatoire	Zufällige Beschwörung	Invocazione casuale	Invocación aleatoria	ランダム召喚	Случайный призыв
+ff7.sheet.reaction-start	{0} at battle start ({1}%)	{0} au début du combat ({1} %)	{0} bei Kampfbeginn ({1} %)	{0} a inizio battaglia ({1}%)	{0} al comenzar el combate ({1} %)	戦闘開始時に{0}（{1}%）	{0} в начале боя ({1}%)
+ff7.sheet.reaction-death	{0} on KO (uses: {1})	{0} en cas de K.O. (utilisations : {1})	{0} bei K. o. ({1} Einsätze)	{0} al K.O. (usi: {1})	{0} al caer K. O. (usos: {1})	戦闘不能時に{0}（{1}回）	{0} при нокауте (применений: {1})
+ff7.sheet.reaction-hit	{0} when hit ({1}%)	{0} en cas de coup reçu ({1} %)	{0} bei einem Treffer ({1} %)	{0} quando si viene colpiti ({1}%)	{0} al recibir un golpe ({1} %)	被弾時に{0}（{1}%）	{0} при получении удара ({1}%)
+ff7.sheet.cover-chance	Cover chance	Chance de couverture	Deckungschance	Probabilità di protezione	Probabilidad de cubrir	かばう確率	Шанс прикрытия
+ff7.sheet.experience-bonus	EXP bonus	Bonus d’EXP	EP-Bonus	Bonus ESP	Bonificación de EXP	獲得EXPボーナス	Бонус к опыту
+ff7.sheet.gil-bonus	Party gil bonus	Bonus de gils du groupe	Gil-Bonus der Gruppe	Bonus guil della squadra	Bonificación de guiles del grupo	パーティの獲得ギルボーナス	Бонус к гилам отряда
+ff7.sheet.reaction-unavailable	{0} · Unavailable in battle	{0} · Indisponible en combat	{0} · Im Kampf nicht verfügbar	{0} · Non disponibile in battaglia	{0} · No disponible en combate	{0}・バトルでは使用不可	{0} · Недоступно в бою
+ff7.sheet.reaction-partial	{0} · Some outcomes unavailable	{0} · Certains résultats sont indisponibles	{0} · Einige Ergebnisse sind nicht verfügbar	{0} · Alcuni esiti non sono disponibili	{0} · Algunos resultados no están disponibles	{0}・一部の結果は使用不可	{0} · Некоторые исходы недоступны
+ff7.sheet.linked-command-effects	Linked command effects	Effets des commandes associées	Gekoppelte Befehlseffekte	Effetti dei comandi collegati	Efectos de comandos vinculados	コマンドの連結効果	Эффекты связанных команд

@@ -37,6 +37,7 @@ public sealed partial class Ff7BattleSession
             Ff7BattleAiActor actor = runtime.Actor;
             Ff7BattleDamageActor stats = actor.Slot < 3 ? party[actor.Slot]!.Value.Actor : Ff7NativeBattleDamage.FromEnemy(Enemy(actor.Slot));
             SceneBattleEnemy? enemy = actor.Slot >= 4 ? Enemy(actor.Slot) : null;
+            Ff7EquipmentEffects equipment = ResidentEquipment(actor.Slot);
             uint ElementMask(byte rate) => enemy is null ? 0 : enemy.Affinities.Where(affinity => affinity.Type < 16 && affinity.Rate == rate).Aggregate(0U, (mask, affinity) => mask | 1U << affinity.Type);
             Replace(runtime with
             {
@@ -49,10 +50,10 @@ public sealed partial class Ff7BattleSession
                     Speed = actor.Speed ?? stats.Dexterity,
                     FormationRow = actor.FormationRow ?? (enemy is null ? (byte)0 : unchecked((byte)enemy.Placement.Row)),
                     Variant = enemy is null || actor.Level is not null ? actor.Variant : checked((byte)Data.Enemies.Count(previous => previous.FormationSlot < enemy.FormationSlot && previous.Placement.EnemyId == enemy.Placement.EnemyId)),
-                    ElementHalve = actor.ElementHalve ?? ElementMask(4),
-                    ElementNullify = actor.ElementNullify ?? ElementMask(5),
-                    ElementAbsorb = actor.ElementAbsorb ?? ElementMask(6),
-                    ElementWeakness = actor.ElementWeakness ?? ElementMask(2),
+                    ElementHalve = actor.ElementHalve ?? (ElementMask(4) | equipment.HalfElements),
+                    ElementNullify = actor.ElementNullify ?? (ElementMask(5) | equipment.NullElements),
+                    ElementAbsorb = actor.ElementAbsorb ?? (ElementMask(6) | equipment.AbsorbElements),
+                    ElementWeakness = actor.ElementWeakness ?? (ElementMask(2) | equipment.WeakElements),
                     ExtraElementAbsorb = actor.ExtraElementAbsorb ?? 0,
                     PreviousStatuses = actor.PreviousStatuses ?? (fresh ? 0U : actor.Statuses),
                     CaptureMask = actor.CaptureMask ?? 0,
@@ -185,7 +186,11 @@ public sealed partial class Ff7BattleSession
                 throw new NotSupportedException($"FFVII enemy {Enemy(slot).Placement.EnemyId} has unsupported elemental affinity rate {affinity.Rate}.");
             }
         }
-        Ff7BattleAiActor actor = Actor(slot).Actor;
+        return ReadActorElementAffinity(Actor(slot).Actor, elements);
+    }
+
+    private static Ff7BattleDamageAffinity ReadActorElementAffinity(Ff7BattleAiActor actor, ushort elements)
+    {
         Ff7BattleDamageAffinity result = Ff7BattleDamageAffinity.Normal;
         if (((actor.ElementHalve ?? 0) & elements) != 0)
         {

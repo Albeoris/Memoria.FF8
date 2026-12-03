@@ -283,8 +283,8 @@ public sealed partial class Ff7BattleSession
             Ff7BattleGuestPhysicalHit hit = magic.DescribeMagic(command.GuestAbility);
             hit = hit with { Attack = ApplyMagicSequenceDamage(command, hit.Attack) };
             Ff7BattleActorState source = Actor(command.ActorSlot);
-            Ff7BattleActionVitals sourceVitals = GuestItemVitals(source);
-            Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
+            Ff7BattleActionVitals sourceVitals = BattleContactVitals(source);
+            Ff7BattleActionVitals targetVitals = BattleContactVitals(target);
             ValidateGuestAction(command.GuestAbility, hit);
             Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(invocation.TargetSlot, hit);
             Ff7BattleRng candidateRandom = new(kernel[2].Data.Span, random.Capture());
@@ -302,7 +302,7 @@ public sealed partial class Ff7BattleSession
                 invocation = GuestInvocation(command, Tick);
                 target = Actor(invocation.TargetSlot);
                 targetDescription = DescribeGuestTarget(invocation.TargetSlot);
-                targetVitals = GuestItemVitals(target) with { StatusImmunities = (invocation.TargetSlot >= 4 ? ~Enemy(invocation.TargetSlot).NativeStatusMask : 0) | target.StatusProtection };
+                targetVitals = BattleContactVitals(target);
                 attack = contact.Attack;
                 receipt = contact.Receipt;
             }
@@ -485,7 +485,7 @@ public sealed partial class Ff7BattleSession
             ValidateGuestAction(command.GuestAbility, hit);
             Ff7BattleGuestPreparedContact prepared = hit.PreparedContact ?? throw new InvalidDataException("Guest magic lost its prepared native numeric receipt.");
             Ff7BattleActionVitals currentSource = new(source.Actor.HitPoints, source.Actor.MaxHitPoints, source.Actor.MagicPoints, source.Actor.MaxMagicPoints, source.Actor.Statuses) { OriginSavedStatuses = GetOriginSavedStatuses(command.ActorSlot) };
-            Ff7BattleActionVitals currentTarget = new(target.Actor.HitPoints, target.Actor.MaxHitPoints, target.Actor.MagicPoints, target.Actor.MaxMagicPoints, target.Actor.Statuses, (targetSlot >= 4 ? ~Enemy(targetSlot).NativeStatusMask : 0) | target.StatusProtection) { OriginSavedStatuses = GetOriginSavedStatuses(targetSlot), AbsoluteAddStatusImmunities = GuestAbsoluteAddStatusImmunities(targetSlot) };
+            Ff7BattleActionVitals currentTarget = BattleContactVitals(target);
             if (prepared.Invocation != (GuestInvocation(command, state.Action!.StartedAt) with { TargetSlot = targetSlot }) || (!command.GroupTarget && state.Action.GuestComposite is null && prepared.SourceBefore.Mp != currentSource.Mp) || prepared.SourceBefore.MaxMp != currentSource.MaxMp || (targetSlot != command.ActorSlot && GetGuestProjection(targetSlot) is null && prepared.TargetBefore.MaxHp != currentTarget.MaxHp) || prepared.TargetBefore.MaxMp != currentTarget.MaxMp || prepared.TargetBefore.StatusImmunities != currentTarget.StatusImmunities)
             {
                 throw new InvalidDataException("Guest magic numeric receipt no longer matches its host action and vitals.");
@@ -531,8 +531,8 @@ public sealed partial class Ff7BattleSession
         }
         (source, attack) = ProjectPhysicalFacing(source, target, attack);
         Replace(source);
-        Ff7BattleActionVitals sourceVitals = GuestItemVitals(source);
-        Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
+        Ff7BattleActionVitals sourceVitals = BattleContactVitals(source);
+        Ff7BattleActionVitals targetVitals = BattleContactVitals(target);
         bool playerTheft = targetSlot >= 4 && state.Action?.GuestPlayerTheft == true;
         Ff7BattleDamageActor targetStats = Stats(target);
         Ff7BattleActionReceipt result = Ff7NativeBattleActionResolver.ResolveGuestContact(ProjectGuestSourceStatusStats(command.ActorSlot, hit.Source with { BackRow = (source.Actor.Conditions & 0x40) != 0 }), sourceVitals, targetStats, targetVitals, attack, hit.StatusRecord, random, sameActor: command.ActorSlot == targetSlot, originStatusResistances: GetGuestProjection(targetSlot)?.OriginStatusResistances, requestPlayerTheft: playerTheft);
@@ -577,7 +577,7 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleDamageAction ProjectGuestOutgoingAttack(int targetSlot, Ff7BattleGuestPhysicalHit hit)
     {
-        Ff7BattleDamageAffinity affinity = targetSlot >= 4 ? ResolveNativeEnemyAffinity(targetSlot, hit.Elements) : hit.Attack.Affinity;
+        Ff7BattleDamageAffinity affinity = hit.Attack.IgnoreNativeAffinity ? Ff7BattleDamageAffinity.Normal : ResolveBattleAffinity(targetSlot, hit.Elements, hit.Attack.Affinity);
         int adjustment = GetGuestProjection(targetSlot)?.OriginElementDefenses is { } defenses ? Ff7GuestBattleElements.DefenseAdjustment(hit.Elements, defenses) : 0;
         return hit.Attack with { Affinity = affinity, GuestElementPercent = hit.ElementPercent, GuestElementAdjustment = adjustment, NativeElements = hit.Elements == ushort.MaxValue ? (ushort)0 : hit.Elements };
     }
@@ -615,8 +615,8 @@ public sealed partial class Ff7BattleSession
             (source, attack) = ProjectPhysicalFacing(source, target, attack);
         }
         Ff7BattleDamageActor stats = physical ? hit.Source with { BackRow = (source.Actor.Conditions & 0x40) != 0 } : hit.Source;
-        Ff7BattleActionVitals sourceVitals = GuestItemVitals(source);
-        Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
+        Ff7BattleActionVitals sourceVitals = BattleContactVitals(source);
+        Ff7BattleActionVitals targetVitals = BattleContactVitals(target);
         return new(ProjectGuestSourceStatusStats(sourceSlot, stats), sourceVitals, Stats(target), targetVitals, attack, kernel[2].Data);
     }
 

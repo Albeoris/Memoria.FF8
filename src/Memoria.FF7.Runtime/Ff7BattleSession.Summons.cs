@@ -18,25 +18,31 @@ public sealed partial class Ff7BattleSession
 
     private static int SummonUses(Ff7BattleActorState actor, Ff7BattleSummon summon) => actor.SummonUses?.GetValueOrDefault(summon.AttackId, summon.InitialUses) ?? summon.InitialUses;
 
+    internal bool HasSummonResources(byte argument) => argument is >= 0x38 and < 0x48 && (argument == 0x38 ? HasChocoMogResources : animations is not null);
+
     private byte? ResolveSummon(Ff7BattleQueuedCommand command)
     {
         int slot = command.ActorSlot;
         Ff7BattleActorState source = Actor(slot);
         Ff7BattleSummon? summon = NativeBattleSummons(slot).SingleOrDefault(candidate => candidate.AttackId == command.Argument);
-        if (summon is not { AttackId: 0x38 } || command.TargetMask == 0 || !HasChocoMogResources)
+        if (summon is null || command.TargetMask == 0 || !HasSummonResources(summon.AttackId))
         {
             return null;
         }
         int uses = SummonUses(source, summon);
-        Ff7BattleActionVitals vitals = new(source.Actor.HitPoints, source.Actor.MaxHitPoints, source.Actor.MagicPoints, source.Actor.MaxMagicPoints, source.Actor.Statuses);
+        Ff7BattleActionVitals vitals = BattleContactVitals(source);
         if (uses <= 0 || !Ff7NativeBattleActionResolver.TrySpendCastingCost(vitals, summon.Attack, out vitals, source.Actor.Conditions))
         {
             return null;
         }
 
         Ff7BattleRng transaction = new(kernel[2].Data.Span, random.Capture());
-        byte selected = Ff7NativeBattleSummons.SelectChocoMogAttack(summon, transaction);
-        Ff7BattleAttack record = ReadKernelAttack(selected) with { AdditionalEffect = byte.MaxValue };
+        byte selected = summon.Attack.AdditionalEffect == 2 ? Ff7NativeBattleSummons.SelectChocoMogAttack(summon, transaction) : summon.AttackId;
+        Ff7BattleAttack record = ReadKernelAttack(selected);
+        int hits = record.AdditionalEffect == 0 ? record.AdditionalEffectModifier : 1;
+        bool odin = record.AdditionalEffect == 1;
+        bool phoenix = record.AdditionalEffect == 14;
+        record = record with { AdditionalEffect = byte.MaxValue };
         foreach (Ff7BattleGuestSlotState guest in state.GetGuestSlotStates())
         {
             if ((command.TargetMask & (1 << guest.Binding.HostSlot)) != 0)
@@ -46,19 +52,46 @@ public sealed partial class Ff7BattleSession
         }
 
         Dictionary<byte, int> remaining = source.SummonUses is null ? [] : new(source.SummonUses);
-        remaining[summon.AttackId] = uses - 1;
-        Replace(source with { Defending = false, SummonUses = remaining, Actor = source.Actor with { MagicPoints = vitals.Mp } });
+        remaining[summon.AttackId] = uses == byte.MaxValue ? uses : uses - 1;
+        Replace(source with { Defending = command.EquipmentReaction is not null && source.Defending, SummonUses = remaining, Actor = source.Actor with { MagicPoints = vitals.Mp } });
         random.Adopt(transaction);
-        Ff7BattleDamageAction damage = Ff7BattleDamageAction.FromAttack(record) with { MpTurboLevel = summon.MpTurboLevel };
-        Ff7BattleQueuedCommand resolved = command with { AttackId = selected };
-        foreach (Ff7BattleActorState target in state.Actors)
+        Ff7MateriaCommandEffect linked = Ff7NativeLinkedCommandEffects.ForAction(party[slot]!.Value.LinkedCommandEffects, command.CommandId, command.Argument);
+        bool applied = false;
+        for (int repeat = 0; repeat < hits; repeat++)
         {
-            if ((command.TargetMask & (1 << target.Actor.Slot)) != 0)
+            applied |= ApplySummonHits(selected, record, command.TargetMask);
+        }
+        if (odin && !applied)
+        {
+            selected = 0x61;
+            Ff7BattleAttack lance = ReadKernelAttack(selected);
+            ushort targets = ResolveQueuedTargets(command with { Argument = selected });
+            ApplySummonHits(selected, lance, targets);
+        }
+        if (phoenix)
+        {
+            foreach (Ff7BattleActorState member in state.Actors.Where(actor => actor.Actor.Slot < 3 && (actor.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0).ToArray())
             {
-                ApplyHit(resolved, target.Actor.Slot, damage, record, record.Elements);
+                Ff7BattleActionVitals before = BattleContactVitals(member);
+                Ff7BattleActionVitals after = before with { Hp = before.MaxHp, Statuses = before.Statuses & ~Ff7NativeBattleActionResolver.Death };
+                Ff7BattleActionReceipt revival = new(vitals, after, new(false, false, 0), 0, Ff7NativeBattleActionResolver.Death) { SuppressNumericPopup = true };
+                PublishHit(command with { AttackId = selected }, member, default, revival, runCounters: false);
             }
         }
         return selected;
+
+        bool ApplySummonHits(byte attackId, Ff7BattleAttack attack, ushort targetMask)
+        {
+            bool affected = false;
+            Ff7BattleDamageAction damage = Ff7BattleDamageAction.FromAttack(attack) with { MpTurboLevel = summon.MpTurboLevel, LinkedMateriaEffects = linked };
+            Ff7BattleQueuedCommand resolved = command with { AttackId = attackId };
+            foreach (Ff7BattleActorState target in state.Actors.Where(actor => (targetMask & (1 << actor.Actor.Slot)) != 0 && IsAlive(actor)).ToArray())
+            {
+                ApplyHit(resolved, target.Actor.Slot, damage, attack, attack.Elements);
+                affected |= odin ? (Actor(target.Actor.Slot).Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0 : state.LastHit?.Damage.Missed == false;
+            }
+            return affected;
+        }
     }
 
     private Ff7BattleActionState StartSummonPresentation(Ff7BattleActionState action)
@@ -180,7 +213,7 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            if (actor.Actor.Slot >= 3 || uses.Any(pair => pair.Key != 0x38 || pair.Value < 0 || !NativeBattleSummons(actor.Actor.Slot).Any(summon => summon.AttackId == pair.Key && pair.Value <= summon.InitialUses)))
+            if (actor.Actor.Slot >= 3 || uses.Any(pair => pair.Key is < 0x38 or >= 0x48 || pair.Value < 0 || !NativeBattleSummons(actor.Actor.Slot).Any(summon => summon.AttackId == pair.Key && pair.Value <= summon.InitialUses)))
             {
                 throw new InvalidDataException("FFVII summon stock does not match its original equipped materia.");
             }
@@ -189,7 +222,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (action.ResolvedSummonAttack is byte selected && (selected is not (0x38 or 0x60) || action.Command is not { CommandId: (byte)Ff7BattleCommand.Summon, Argument: 0x38 } || action.Command.AttackId != selected))
+        if (action.ResolvedSummonAttack is byte selected && (action.Command.CommandId != (byte)Ff7BattleCommand.Summon || action.Command.Argument is < 0x38 or >= 0x48 || selected != action.Command.Argument && (action.Command.Argument, selected) is not ((0x38, 0x60) or (0x3D, 0x61)) || action.Command.AttackId != selected))
         {
             throw new InvalidDataException("FFVII battle snapshot has an invalid resolved summon owner.");
         }

@@ -1,0 +1,48 @@
+using Memoria.FF7.Formats;
+
+namespace Memoria.FF7.Runtime;
+
+public sealed partial class Ff7BattleSession
+{
+    private readonly HashSet<int> guestEquipmentSlots = [];
+
+    private Ff7EquipmentEffects ResidentEquipment(int slot)
+    {
+        return slot is >= 0 and < 3 && !guestEquipmentSlots.Contains(slot) && !IsGuestVitalsSlot(slot) && GetGuestAttack(slot) is null && party[slot] is { } stats ? stats.Equipment : default;
+    }
+
+    private uint BattleStatusImmunities(Ff7BattleActorState actor)
+    {
+        int slot = actor.Actor.Slot;
+        if (slot >= 4)
+        {
+            return ~Enemy(slot).NativeStatusMask | actor.StatusProtection;
+        }
+        Ff7EquipmentEffects equipment = ResidentEquipment(slot);
+        return equipment.ImmuneStatuses | equipment.PermanentStatuses | actor.StatusProtection;
+    }
+
+    private Ff7BattleDamageAffinity ResolveBattleAffinity(int slot, ushort elements, Ff7BattleDamageAffinity fallback)
+    {
+        if (slot >= 4)
+        {
+            return ResolveNativeEnemyAffinity(slot, elements);
+        }
+        if (elements is 0 or ushort.MaxValue || guestEquipmentSlots.Contains(slot) || IsGuestVitalsSlot(slot) || GetGuestAttack(slot) is not null)
+        {
+            return fallback;
+        }
+        return fallback | ReadActorElementAffinity(Actor(slot).Actor, elements);
+    }
+
+    private Ff7BattleAttack? ReadWeaponStatusAttack(Ff7BattleQueuedCommand command, Ff7BattleDamageAction action, ushort flags, ushort elements)
+    {
+        uint statuses = UsesWeaponDamage(command.CommandId) ? ResidentEquipment(command.ActorSlot).AttackStatuses : 0;
+        if (statuses == 0)
+        {
+            return null;
+        }
+        // The native weapon descriptor stages its status mask with a 5-step add chance.
+        return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, 5, byte.MaxValue, 0, statuses, elements, (ushort)(flags | 0x10));
+    }
+}

@@ -127,25 +127,14 @@ public static class Ff7NativePartyRecovery
                 }
                 if (materia[13] is 0x20 or 0x40 && materia[14] is 8 or 9)
                 {
-                    int level = Ff7NativeMateriaInventory.ReadLevel(materia, encoded >> 8);
-                    if (materia[13] == 0x40)
-                    {
-                        while (level > 0 && materia[14 + level] == 255)
-                        {
-                            level--;
-                        }
-                        if (level == 0)
-                        {
-                            throw new InvalidDataException("FFVII vitality materia has no defined bonus at its current level.");
-                        }
-                    }
+                    int bonus = Ff7NativeMateriaInventory.RankedStatBonus(materia, encoded >> 8);
                     if (materia[14] == 8)
                     {
-                        hpPercent = unchecked((short)(hpPercent + materia[14 + level]));
+                        hpPercent = unchecked((short)(hpPercent + bonus));
                     }
                     else
                     {
-                        mpPercent = unchecked((short)(mpPercent + materia[14 + level]));
+                        mpPercent = unchecked((short)(mpPercent + bonus));
                     }
                 }
             }

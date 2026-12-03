@@ -32,6 +32,14 @@ public static class Ff7NativeBattleSummons
                 throw new InvalidDataException("Equipped FFVII materia references an absent original record.");
             }
             ReadOnlySpan<byte> record = materia.Slice((byte)equipped * 20, 20);
+            if ((record[13] & 15) == 12)
+            {
+                for (byte id = 0x38; id < 0x48; id++)
+                {
+                    initialUses[id] = byte.MaxValue;
+                }
+                continue;
+            }
             if ((record[13] & 15) != 11)
             {
                 continue;
@@ -42,7 +50,7 @@ public static class Ff7NativeBattleSummons
                 throw new InvalidDataException("FFVII summon materia references an absent original attack.");
             }
             int rank = Ff7NativeMateriaInventory.ReadLevel(record, equipped >> 8);
-            initialUses[attack] = initialUses.GetValueOrDefault(attack) + rank;
+            initialUses[attack] = Math.Min(byte.MaxValue, initialUses.GetValueOrDefault(attack) + rank);
         }
 
         if (initialUses.Count == 0)
@@ -51,7 +59,7 @@ public static class Ff7NativeBattleSummons
         }
         Span<byte> turboLevels = stackalloc byte[128];
         turboLevels.Clear();
-        Ff7NativeBattleSpells.ReadMpTurbo(characterData, materia, kernel, turboLevels, 11);
+        Ff7NativeBattleSpells.ReadMpTurbo(character, materia, kernel, turboLevels, 11);
         List<Ff7BattleSummon> result = new(initialUses.Count);
         foreach ((byte id, int uses) in initialUses)
         {

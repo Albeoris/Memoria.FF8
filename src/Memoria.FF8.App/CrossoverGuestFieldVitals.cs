@@ -6,7 +6,7 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8;
 
-internal sealed record CrossoverGuestStatus(string Weapon, IReadOnlyDictionary<string, int> Statistics, IReadOnlyList<string> Commands, IReadOnlyList<string> Conditions, int? RemainingExperience);
+internal sealed record CrossoverGuestStatus(string Weapon, IReadOnlyDictionary<string, int> Statistics, IReadOnlyList<string> Commands, IReadOnlyList<string> Conditions, int? RemainingExperience, MenuJunctionEffects JunctionEffects);
 
 internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
 {
@@ -84,7 +84,9 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
         NativeCharacterVital character = vitals.Records[row];
         int weapon = document.BattleLoadouts?.ResolveWeaponId(character.CharacterId) ?? vitals.GetBattleWeapon(row);
         BattleNativePlayerStatRules rules = catalog.ReadStatRules(vitals, row, weapon);
-        IReadOnlyDictionary<string, int> statistics = LiveMenuData.Statistics(rules, character, vitals.GetMagicInventory(row)).ToImmutableDictionary(StringComparer.Ordinal);
+        IReadOnlyList<NativeMagicStock> inventory = vitals.GetMagicInventory(row);
+        BattleNativePlayerStatistics computed = rules.Project(inventory, character.Growth);
+        IReadOnlyDictionary<string, int> statistics = LiveMenuData.Statistics(computed).ToImmutableDictionary(StringComparer.Ordinal);
         string weaponName = catalog.WeaponName(weapon) ?? catalog.FormatSystemText("fallback.weapon.name", "Weapon {0}", weapon);
         int basicCommand = (rules.NativeStatusPassiveFlags.GetValueOrDefault() & 1) != 0 ? 12 : 1;
         ImmutableArray<string>.Builder commands = ImmutableArray.CreateBuilder<string>();
@@ -111,7 +113,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
             }
         }
         int? remainingExperience = rules.Level < vitals.MaximumCharacterLevel ? LiveMenuData.ExperienceToNextLevel(character.Experience, vitals.Definitions.Characters[character.CharacterId], vitals.MaximumCharacterLevel) : null;
-        return new(weaponName, statistics, commands.ToImmutable(), conditions.ToImmutable(), remainingExperience);
+        return new(weaponName, statistics, commands.ToImmutable(), conditions.ToImmutable(), remainingExperience, LiveMenuData.JunctionEffects(rules, character, inventory, computed));
     }
 
     public void Recover(bool clearStatuses) => RecoverCharacters(StoryCharacters, clearStatuses);

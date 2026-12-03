@@ -6,6 +6,23 @@ public static class Ff7NativeMateriaInventory
 {
     internal static int GrowthMultiplier(int growthRate) => growthRate switch { 0 => 0, 2 => 2, 3 => 3, _ => 1 };
 
+    internal static int RankedStatBonus(ReadOnlySpan<byte> materia, uint abilityPoints)
+    {
+        int level = ReadLevel(materia, abilityPoints);
+        if (materia[13] == 0x40)
+        {
+            while (level > 0 && materia[14 + level] == byte.MaxValue)
+            {
+                level--;
+            }
+            if (level == 0)
+            {
+                throw new InvalidDataException("FFVII stat materia has no defined bonus at its current level.");
+            }
+        }
+        return materia[14 + level];
+    }
+
     internal static int ReadLevel(ReadOnlySpan<byte> materia, uint abilityPoints)
     {
         for (int index = 3; index >= 0; index--)
