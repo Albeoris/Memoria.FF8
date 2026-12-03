@@ -115,6 +115,9 @@ public sealed partial class WorldTerrainRenderer
     private readonly record struct ScreenVertex(float X, float Y, float ReciprocalZ, Vector2 UvOverZ, Vector4? ColorOverZ = null, float? NativeOrderingReciprocal = null);
     private readonly record struct RasterTriangle(ScreenVertex A, ScreenVertex B, ScreenVertex C, PixelImage Texture, bool Transparent, TriangleBlend? Blend = null, bool? NativeParticlePass = null, WorldGroundTextureSampler? Sampler = null, Vector3 TerrainNormal = default);
     private readonly List<RasterTriangle> rasterTriangles = [];
+    private Matrix4x4[] worldModelBones = [];
+    private Vector3[] worldModelVertices = [];
+    private readonly TransparentTerrainQueue transparentTerrain = new();
     private readonly record struct StripeTriangle(int TriangleIndex, int Top, int Bottom);
     private List<StripeTriangle>[]? rasterStripes;
 
@@ -198,7 +201,7 @@ public sealed partial class WorldTerrainRenderer
         focal = Height / (2 * MathF.Tan(camera.FieldOfView / 2));
         int segment = WorldAssets.SegmentAt(position.X, position.Z);
         int radius = Math.Min(4, (int)MathF.Ceiling(camera.FarDistance / 512));
-        List<(WorldTriangle Triangle, Vector3 Offset)> transparent = [];
+        transparentTerrain.Clear();
         List<TerrainShadowReceiver>? shadowReceivers = presentation?.Shadows?.Any(shadow => shadow.ShapeId == 1) == true ? new((radius * 2 + 1) * (radius * 2 + 1)) : null;
         for (int row = -radius; row <= radius; row++)
         {
@@ -211,7 +214,7 @@ public sealed partial class WorldTerrainRenderer
                 WorldSegment terrain = assets.GetSegment(mapId, replacements);
                 if (TriangleRenderer is IWorldTerrainRenderer hardware)
                 {
-                    TerrainGeometry geometry = DrawRetainedTerrain(hardware, terrain, offset, transparent);
+                    TerrainGeometry geometry = DrawRetainedTerrain(hardware, terrain, offset, eye);
                     shadowReceivers?.Add(new TerrainShadowReceiver(terrain, offset, (Horizontal(geometry.Minimum + offset), Horizontal(geometry.Maximum + offset))));
                     continue;
                 }
@@ -220,7 +223,7 @@ public sealed partial class WorldTerrainRenderer
                 {
                     if (triangle.Transparent)
                     {
-                        transparent.Add((triangle, offset));
+                        transparentTerrain.Add(triangle, offset, eye);
                     }
                     else
                     {
@@ -248,10 +251,13 @@ public sealed partial class WorldTerrainRenderer
                 DrawStaticModel(draw.Model, draw.Pose, eye);
             }
         }
-        foreach ((WorldTriangle triangle, Vector3 offset) in transparent.OrderByDescending(item => Vector3.DistanceSquared((item.Triangle.A + item.Triangle.B + item.Triangle.C) / 48 + item.Offset, eye)))
+        transparentTerrain.Sort();
+        for (int index = 0; index < transparentTerrain.Count; index++)
         {
-            DrawTerrain(triangle, offset, true);
+            var entry = transparentTerrain[index];
+            DrawTerrain(entry.Triangle, entry.Offset, true);
         }
+        transparentTerrain.Clear();
         if (forest is not null)
         {
             DrawForest(forest, position, forestParticles, camera);
@@ -375,8 +381,23 @@ public sealed partial class WorldTerrainRenderer
 
     private void DrawAvatar(FieldModel model, Vector3 position, float heading, int animationId, float frame, WorldAnimationBlend? animationBlend, float nativePitch = 0, float nativeRoll = 0)
     {
-        Vector3[] pose = animationBlend is WorldAnimationBlend blend ? WorldModelPose.PoseInterpolated(model, animationId, blend.PreviousFrameIndex, blend.CurrentFrameIndex, blend.Blend, heading, nativePitch, nativeRoll) : WorldModelPose.Pose(model, animationId, (int)frame, heading, nativePitch, nativeRoll);
-        Vector3[] vertices = pose.Select(point => point / 16 + position / 16).ToArray();
+        if (worldModelBones.Length < model.Bones.Count)
+        {
+            worldModelBones = new Matrix4x4[model.Bones.Count];
+        }
+        Span<Vector3> vertices = ModelVertexWorkspace(model.Vertices.Count);
+        WorldAnimationBlend blend = animationBlend ?? new((int)frame, (int)frame, 0);
+        WorldModelPose.WritePose(model, animationId, blend.PreviousFrameIndex, blend.CurrentFrameIndex, blend.Blend, heading, nativePitch, nativeRoll, worldModelBones, vertices);
+        Vector3 origin = position / 16;
+        for (int index = 0; index < vertices.Length; index++)
+        {
+            vertices[index] = vertices[index] / 16 + origin;
+        }
+        DrawAvatarFaces(model, vertices);
+    }
+
+    private void DrawAvatarFaces(FieldModel model, ReadOnlySpan<Vector3> vertices)
+    {
         foreach (ModelFace face in model.Faces)
         {
             PixelImage texture = model.Textures[face.Texture];
@@ -396,8 +417,13 @@ public sealed partial class WorldTerrainRenderer
     private void DrawStaticModel(WorldStaticModel model, NativeWorldStaticModelPose pose, Vector3 eye)
     {
         Matrix4x4 rotation = pose.Rotation ?? WorldStaticModelTransform.CreateRotation(model.ShapeId, pose.Angles);
-        Vector3 position = pose.Anchor;
-        Vector3[] vertices = model.NativeVertices.Select(vertex => Vector3.Transform(vertex, rotation)).Select(vertex => new Vector3(vertex.X, -vertex.Y, -vertex.Z) / 16 + position / 16).ToArray();
+        Vector3 origin = pose.Anchor / 16;
+        Span<Vector3> vertices = ModelVertexWorkspace(model.NativeVertices.Count);
+        for (int index = 0; index < vertices.Length; index++)
+        {
+            Vector3 vertex = Vector3.Transform(model.NativeVertices[index], rotation);
+            vertices[index] = new Vector3(vertex.X, -vertex.Y, -vertex.Z) / 16 + origin;
+        }
         IReadOnlyList<PixelImage> textures = assets.ReadAnimatedStaticTextures(model, worldDiscNumber, nativeMainLoopCounter);
         foreach (WorldStaticFace face in model.Faces)
         {
@@ -429,6 +455,15 @@ public sealed partial class WorldTerrainRenderer
                 Draw(c, b, d, texture, face.Transparent, blend);
             }
         }
+    }
+
+    private Span<Vector3> ModelVertexWorkspace(int count)
+    {
+        if (worldModelVertices.Length < count)
+        {
+            worldModelVertices = new Vector3[count];
+        }
+        return worldModelVertices.AsSpan(0, count);
     }
 
     private void Draw(Vertex a, Vertex b, Vertex c, PixelImage texture, bool transparent, TriangleBlend? blend = null, bool filterTexture = false, Vector3 terrainNormal = default)

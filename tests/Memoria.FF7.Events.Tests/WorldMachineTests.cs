@@ -188,6 +188,16 @@ internal static class WorldMachineTests
         Check(host.Requests[3] is { ExecutingModel: 0, ActiveModel: 5, Command.Operation: WorldOperation.Speed } && host.Requests[3].Command.Arguments[0] == 7, "Instructions after identity replacement continue in the same callback against the renamed object.");
         WorldSnapshot snapshot = machine.Capture();
         Check(snapshot.Models is [{ Model: 5, ProgramCounter: 0, Detached: false }, { Model: 0, ProgramCounter: 0, Detached: true }], "Allocation prepends a transport without starting on_load and preserves the detached rider node.");
+        Span<int> attached = stackalloc int[WorldMachine.MaximumResidentModels];
+        int attachedCount = machine.CopyAttachedModelIds(attached);
+        Check(attached[..attachedCount].SequenceEqual([5]), "The live model projection must exclude the detached rider.");
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 256; pass++)
+        {
+            attachedCount = machine.CopyAttachedModelIds(attached);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(bytes == 0 && attachedCount == 1, "A warmed attached-model read must not allocate a world VM snapshot.");
         Host coldHost = new();
         WorldMachine cold = new(new(events), machine.CopyPersistent(), coldHost);
         cold.Restore(JsonSerializer.Deserialize<WorldSnapshot>(JsonSerializer.Serialize(snapshot))!);
@@ -209,6 +219,10 @@ internal static class WorldMachineTests
         WorldEntitySnapshot detached = snapshot.Models.Single(value => value.Detached) with { ProgramCounter = 5, MoveCounter = 7, Priority = 2, ScriptDisabled = true, CalledModel = 3, Calls = [new(5, 3, 1)] };
         cold.Restore(snapshot with { Models = [snapshot.Models[0], detached] });
         cold.RestoreTransportRider(0);
+        attachedCount = cold.CopyAttachedModelIds(attached);
+        Check(attached[..attachedCount].SequenceEqual([0, 5]), "The live projection must observe restored rider prepending and preserve native model order.");
+        attachedCount = machine.CopyAttachedModelIds(attached);
+        Check(attached[..attachedCount].SequenceEqual([5]), "Reattachment on a cold fork must leave the original model list unchanged.");
         Check(cold.Capture().Models[0] is { Model: 0, Detached: false, ProgramCounter: 0, MoveCounter: 0, Priority: 0, ScriptDisabled: false, CalledModel: 0, Calls.Length: 0 }, "Native dismount reinitializes the rider script node and prepends it without replaying on_load or suspended scripts.");
 
         ushort[] existingCode = [0, 0x110, 0, 0x300, 0x110, 3, 0x300, 0x110, 0, 0x330, 0x110, 3, 0x343, 0x203];

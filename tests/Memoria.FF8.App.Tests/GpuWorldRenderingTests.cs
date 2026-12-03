@@ -217,6 +217,151 @@ public sealed class GpuWorldRenderingTests
         }
     }
 
+    private delegate void DrawAnimatedModel(WorldTerrainRenderer renderer, FieldModel model, Vector3 position, float heading, int animation, float frame, WorldAnimationBlend? blend, float pitch, float roll);
+    private delegate void DrawAnimatedFaces(WorldTerrainRenderer renderer, FieldModel model, ReadOnlySpan<Vector3> worldVertices);
+
+    [Fact]
+    public void InstalledRagnarokWorldPoseWorkspacePreservesOrderedPacketsAndDetachedPoses()
+    {
+        using WorldAssets assets = new(TestResources.GameDirectory);
+        FieldModel ship = assets.GetRagnarokModel();
+        RecordingRenderer capture = new();
+        WorldTerrainRenderer renderer = new(assets, 320, 240) { TriangleRenderer = capture };
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(WorldTerrainRenderer).GetField("view", privateInstance)!.SetValue(renderer, Matrix4x4.CreateTranslation(0, 0, -600));
+        typeof(WorldTerrainRenderer).GetField("focal", privateInstance)!.SetValue(renderer, 100f);
+        DrawAnimatedModel draw = typeof(WorldTerrainRenderer).GetMethod("DrawAvatar", privateInstance)!.CreateDelegate<DrawAnimatedModel>();
+        DrawAnimatedFaces drawReference = typeof(WorldTerrainRenderer).GetMethod("DrawAvatarFaces", privateInstance)!.CreateDelegate<DrawAnimatedFaces>();
+        Vector3 position = new(40, 60, 120);
+        int last = Math.Min(1, ship.Animations[0].Frames.Count - 1);
+        WorldAnimationBlend blend = new(0, last, 0.6f);
+        Vector3[] captured = WorldModelPose.Pose(ship, 0, 0, 0.25f);
+        Vector3[] copy = captured.ToArray();
+        TriangleVertex[]? firstPose = null;
+        foreach ((float heading, float pitch, float roll, WorldAnimationBlend? animation) in new (float, float, float, WorldAnimationBlend?)[] { (0.25f, 0, 0, null), (0.55f, -0.07f, 0.15f, blend), (0.25f, 0, 0, null) })
+        {
+            ResetCapture();
+            Reference(heading, pitch, roll, animation);
+            TriangleVertex[] expectedVertices = capture.Vertices.ToArray();
+            TriangleMaterial[] expectedMaterials = capture.Materials.ToArray();
+            Assert.NotEmpty(expectedMaterials);
+            ResetCapture();
+            draw(renderer, ship, position, heading, 0, 0, animation, pitch, roll);
+            Assert.Equal(expectedVertices, capture.Vertices);
+            Assert.Equal(expectedMaterials, capture.Materials);
+            if (firstPose is null)
+            {
+                firstPose = expectedVertices;
+            }
+            else if (animation.HasValue)
+            {
+                Assert.False(firstPose.SequenceEqual(expectedVertices));
+            }
+            else
+            {
+                Assert.Equal(firstPose, expectedVertices);
+            }
+        }
+        Assert.Equal(copy, captured);
+        Assert.NotSame(captured, WorldModelPose.Pose(ship, 0, 0, 0.25f));
+        renderer.TriangleRenderer = new DiscardingRenderer();
+        const int draws = 128;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < draws; index++)
+        {
+            Reference(0.55f, -0.07f, 0.15f, blend);
+        }
+        long referenceBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < draws; index++)
+        {
+            draw(renderer, ship, position, 0.55f, 0, 0, blend, -0.07f, 0.15f);
+        }
+        long currentBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(referenceBytes - currentBytes >= draws * (64 * ship.Bones.Count + 24 * ship.Vertices.Count), $"Detached ship draw allocated {referenceBytes} bytes and reused draw allocated {currentBytes} bytes.");
+        TestContext.Current.TestOutputHelper?.WriteLine($"Installed Ragnarok {ship.Bones.Count} bones, {ship.Vertices.Count} vertices and {ship.Faces.Count} faces: {referenceBytes / draws} -> {currentBytes / draws} managed bytes per animated ship draw.");
+
+        void Reference(float heading, float pitch, float roll, WorldAnimationBlend? animation)
+        {
+            Vector3[] pose = animation is { } sample ? WorldModelPose.PoseInterpolated(ship, 0, sample.PreviousFrameIndex, sample.CurrentFrameIndex, sample.Blend, heading, pitch, roll) : WorldModelPose.Pose(ship, 0, 0, heading, pitch, roll);
+            drawReference(renderer, ship, pose.Select(vertex => vertex / 16 + position / 16).ToArray());
+        }
+
+        void ResetCapture()
+        {
+            capture.Materials.Clear();
+            capture.Vertices.Clear();
+        }
+    }
+
+    [Fact]
+    public void InstalledTransparentTerrainSortPreservesTieOrderAcrossCameraAndWrapChangesWithoutAllocating()
+    {
+        using WorldAssets assets = new(TestResources.GameDirectory);
+        List<(WorldTriangle Triangle, Vector3 Offset)> source = [];
+        const int center = 506;
+        for (int row = -4; row <= 4; row++)
+        {
+            for (int column = -4; column <= 4; column++)
+            {
+                int rawColumn = center % 32 + column;
+                int rawRow = center / 32 + row;
+                int mapId = ((rawRow % 24 + 24) % 24) * 32 + (rawColumn % 32 + 32) % 32;
+                Vector3 offset = new(MathF.Floor(rawColumn / 32f) * 16384, 0, MathF.Floor(rawRow / 24f) * 12288);
+                foreach (WorldTriangle triangle in assets.GetSegment(mapId).Triangles)
+                {
+                    if (triangle.Transparent)
+                    {
+                        source.Add((triangle, offset));
+                    }
+                }
+            }
+        }
+        Assert.NotEmpty(source);
+        var first = source[0];
+        source.Add((first.Triangle with { NativePolygonIndex = -1 }, first.Offset));
+        source.Add((first.Triangle with { NativePolygonIndex = -2 }, first.Offset));
+        source.Add((first.Triangle, first.Offset + new Vector3(-16384, 0, -12288)));
+        WorldTerrainRenderer.TransparentTerrainQueue queue = new();
+        Vector3[] eyes = [new(5130, 40, 2230), new(5512, 60, 3130), new(-20, 100, -18)];
+        foreach (Vector3 eye in eyes)
+        {
+            var expected = Reference(eye);
+            Sort(eye);
+            Assert.Equal(expected, Enumerable.Range(0, queue.Count).Select(index => queue[index]));
+        }
+        const int draws = 32;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int draw = 0; draw < draws; draw++)
+        {
+            GC.KeepAlive(Reference(eyes[draw % eyes.Length]));
+        }
+        long referenceBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        start = GC.GetAllocatedBytesForCurrentThread();
+        for (int draw = 0; draw < draws; draw++)
+        {
+            Sort(eyes[draw % eyes.Length]);
+        }
+        long queuedBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0L, queuedBytes);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{source.Count} original transparent terrain rows with an equal-depth tie: {referenceBytes / draws} -> {queuedBytes / draws} managed bytes per sort.");
+
+        (WorldTriangle Triangle, Vector3 Offset)[] Reference(Vector3 eye)
+        {
+            return source.OrderByDescending(item => Vector3.DistanceSquared((item.Triangle.A + item.Triangle.B + item.Triangle.C) / 48 + item.Offset, eye)).ToArray();
+        }
+
+        void Sort(Vector3 eye)
+        {
+            queue.Clear();
+            foreach ((WorldTriangle triangle, Vector3 offset) in source)
+            {
+                queue.Add(triangle, offset, eye);
+            }
+            queue.Sort();
+        }
+    }
+
     private sealed class DiscardingRenderer : ITriangleRenderer
     {
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)

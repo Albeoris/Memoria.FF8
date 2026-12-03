@@ -26,8 +26,13 @@ public sealed partial class Ff7WorldRuntime
 
     private IEnumerable<Ff7WorldEntity> ActiveWorldEntities()
     {
-        HashSet<int> detached = Machine.Capture().Models.Where(model => model.Detached).Select(model => model.Model).ToHashSet();
-        return entities.Values.Where(entity => !detached.Contains(entity.Model));
+        foreach (Ff7WorldEntity entity in entities.Values)
+        {
+            if (!Machine.IsModelDetached(entity.Model))
+            {
+                yield return entity;
+            }
+        }
     }
 
     private void BoardWorldTransport(int model, int scriptWord)
@@ -113,7 +118,18 @@ public sealed partial class Ff7WorldRuntime
             return [];
         }
         Ff7WorldEntity player = RequireEntity(controlledModel);
-        return NativeWorldCollisionSources().Where(entity => CanWorldModelsCollide(player, entity) && Machine.IsModelScriptEnabled(entity.Model)).ToArray();
+        Span<int> attached = stackalloc int[WorldMachine.MaximumResidentModels];
+        int count = Machine.CopyAttachedModelIds(attached);
+        List<Ff7WorldEntity> sources = [];
+        foreach (int model in attached[..count])
+        {
+            Ff7WorldEntity entity = RequireEntity(model);
+            if (CanWorldModelsCollide(player, entity) && Machine.IsModelScriptEnabled(model))
+            {
+                sources.Add(entity);
+            }
+        }
+        return sources.ToArray();
     }
 
     private void CompleteChocoboDismount(Ff7WorldEntity bird, int riderModel)

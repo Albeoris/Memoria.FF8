@@ -17,7 +17,7 @@ public sealed partial class WorldMachine
                 Entity? found = models.Find(value => value.Model == modelId);
                 if (found is null)
                 {
-                    if (models.Count == 16)
+                    if (models.Count == MaximumResidentModels)
                     {
                         throw new InvalidDataException("FFVII world model pool is exhausted.");
                     }
@@ -50,7 +50,7 @@ public sealed partial class WorldMachine
                 Entity? transport = models.Find(value => value.Model == transportId && !value.Detached);
                 if (transport is null)
                 {
-                    if (models.Count == 16 || rider.Model == transportId)
+                    if (models.Count == MaximumResidentModels || rider.Model == transportId)
                     {
                         throw new InvalidDataException("FFVII world attachment cannot allocate its transport model.");
                     }
@@ -170,14 +170,14 @@ public sealed partial class WorldMachine
     public void Restore(WorldSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.Version != 1 || snapshot.ProgramIdentity != program.Identity || snapshot.Tick < 0 || snapshot.NextRequestId < 1 || snapshot.Local is null || snapshot.Local.Length != 64 || snapshot.Stack is null || snapshot.Stack.Length > 4 || snapshot.System is null || snapshot.System.Model != -1 || snapshot.System.Detached || snapshot.Models is null || snapshot.Models.Length > 16)
+        if (snapshot.Version != 1 || snapshot.ProgramIdentity != program.Identity || snapshot.Tick < 0 || snapshot.NextRequestId < 1 || snapshot.Local is null || snapshot.Local.Length != 64 || snapshot.Stack is null || snapshot.Stack.Length > 4 || snapshot.System is null || snapshot.System.Model != -1 || snapshot.System.Detached || snapshot.Models is null || snapshot.Models.Length > MaximumResidentModels)
         {
             throw new InvalidDataException("FFVII world snapshot has an invalid version or storage shape.");
         }
         Entity newSystem = RestoreEntity(snapshot.System);
         List<Entity> newModels = snapshot.Models.Select(RestoreEntity).ToList();
         Entity[] newFree = (snapshot.FreeModels ?? []).Select(RestoreEntity).ToArray();
-        if (newFree.Length + newModels.Count > 16 || newFree.Any(entity => entity.Model is < 0 or > 255 || entity.Detached))
+        if (newFree.Length + newModels.Count > MaximumResidentModels || newFree.Any(entity => entity.Model is < 0 or > 255 || entity.Detached))
         {
             throw new InvalidDataException("FFVII world free model pool has invalid native nodes.");
         }

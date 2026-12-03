@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -46,6 +47,55 @@ public sealed class Ff7EncounterSettingsTests
         Apply(scene, new("config", "Random encounters", Value: "On"));
         Apply(scene, new("config", "Battle policy", Value: "Full combat"));
         Assert.Equal(saved, session.Progress);
+        Assert.Equal(0, writes());
+    }
+
+    [Fact]
+    public void RepeatedPresentationReadsReuseTheProjectionAndReflectCurrentSessionSettings()
+    {
+        UiPreferences source = new() { FieldFps = 120, WorldFps = 120, AtbMode = BattleAtbMode.Normal };
+        Ff7Progress saved = new() { InitialKernelData = [], Characters = [], Party = [], Inventory = [], Materia = [], FullCombatEnabled = false, RandomEncountersEnabled = false };
+        Ff7Scene scene = CreateScene(source, saved, out Ff7Session session, out Func<int> writes);
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo envelope = typeof(Ff7Scene).GetField("envelope", privateInstance)!;
+        FieldInfo provider = typeof(Ff7Scene).GetField("dialoguePreferences", privateInstance)!;
+        FieldInfo retainedMode = typeof(Ff7Scene).GetField("retainedBattleAtbMode", privateInstance)!;
+        envelope.SetValue(scene, new CombinedSessionSave { TurnBasedBattle = true });
+        UiPreferences initial = scene.PresentationPreferences;
+        Assert.Equal(BattleAtbMode.TurnBased, initial.AtbMode);
+        Assert.Equal("ResearchInstantVictory", initial.BattlePolicy);
+        Assert.False(initial.RandomEncounters);
+        bool stable = true;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int draw = 0; draw < 512; draw++)
+        {
+            stable &= ReferenceEquals(initial, scene.PresentationPreferences);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(stable);
+        Assert.Equal(0L, bytes);
+
+        Apply(scene, new("config", "Random encounters", Value: "On"));
+        Assert.True(scene.PresentationPreferences.RandomEncounters);
+        Assert.False(initial.RandomEncounters);
+        retainedMode.SetValue(scene, BattleAtbMode.TurnBased);
+        envelope.SetValue(scene, new CombinedSessionSave { TurnBasedBattle = false });
+        Assert.Equal(BattleAtbMode.Normal, scene.PresentationPreferences.AtbMode);
+        envelope.SetValue(scene, new CombinedSessionSave());
+        Assert.Equal(BattleAtbMode.TurnBased, scene.PresentationPreferences.AtbMode);
+
+        UiPreferences replacement = source with { FieldFps = 60, WorldFps = 90, BattlePolicy = "NewGameFullCombat", RandomEncounters = true };
+        provider.SetValue(scene, (Func<UiPreferences>)(() => replacement));
+        Assert.Equal(60, scene.PresentationPreferences.FieldFps);
+        Assert.Equal(90, scene.PresentationPreferences.WorldFps);
+        Assert.Equal("ResearchInstantVictory", scene.PresentationPreferences.BattlePolicy);
+        PropertyInfo activeSession = typeof(Ff7Scene).GetProperty(nameof(Ff7Scene.Session))!;
+        activeSession.SetValue(scene, null);
+        Assert.Equal("NewGameFullCombat", scene.PresentationPreferences.BattlePolicy);
+        retainedMode.SetValue(scene, null);
+        Assert.Same(replacement, scene.PresentationPreferences);
+        activeSession.SetValue(scene, session);
+        Assert.Equal("ResearchInstantVictory", scene.PresentationPreferences.BattlePolicy);
         Assert.Equal(0, writes());
     }
 

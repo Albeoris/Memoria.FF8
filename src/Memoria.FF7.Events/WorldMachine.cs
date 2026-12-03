@@ -100,8 +100,30 @@ public sealed partial class WorldMachine
 
     public bool IsModelAttached(int model) => models.Any(entity => entity.Model == model && !entity.Detached);
 
+    public const int MaximumResidentModels = 16;
+
+    /// <summary>Copies attached model identities in native resident order without capturing execution state.</summary>
+    public int CopyAttachedModelIds(Span<int> destination)
+    {
+        EnsureHealthy();
+        int count = 0;
+        foreach (Entity entity in models)
+        {
+            if (!entity.Detached)
+            {
+                if (count == destination.Length)
+                {
+                    throw new ArgumentException("The world model buffer cannot hold every attached model.", nameof(destination));
+                }
+                destination[count++] = entity.Model;
+            }
+        }
+        return count;
+    }
+
     public bool IsModelDetached(int model)
     {
+        EnsureHealthy();
         foreach (Entity entity in models)
         {
             if (entity.Model == model)

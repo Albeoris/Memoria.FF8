@@ -7,7 +7,7 @@ public sealed partial class Ff7WorldRuntime
 {
     internal Ff7AutoPlayWorldControlObservation? ReadAutoPlayChocoboControlCandidate()
     {
-        if (Resources.World != 0 || !initialized || mainState != 1 || !movementEnabled || pendingWorldBattle is not null || dialogue is { Completed: false } || fieldDeparture is not null || mapTransfer is not null || chocobo is not { RiderModel: >= 0 and <= 2, DismountPhase: 0, ReleaseRequested: false } mounted || controlledModel != mounted.Model || !entities.TryGetValue(controlledModel, out Ff7WorldEntity? bird) || bird.AttachedModel != mounted.RiderModel || !Machine.Capture().Models.Any(model => model.Model == mounted.RiderModel && model.Detached) || (0x221B0F03u & (1u << (bird.Terrain & 31))) == 0)
+        if (Resources.World != 0 || !initialized || mainState != 1 || !movementEnabled || pendingWorldBattle is not null || dialogue is { Completed: false } || fieldDeparture is not null || mapTransfer is not null || chocobo is not { RiderModel: >= 0 and <= 2, DismountPhase: 0, ReleaseRequested: false } mounted || controlledModel != mounted.Model || !entities.TryGetValue(controlledModel, out Ff7WorldEntity? bird) || bird.AttachedModel != mounted.RiderModel || !Machine.IsModelDetached(mounted.RiderModel.Value) || (0x221B0F03u & (1u << (bird.Terrain & 31))) == 0)
         {
             return null;
         }

@@ -64,6 +64,33 @@ public sealed class FieldPresentationTests
     }
 
     [Fact]
+    public void Field_actor_interpolation_reuses_its_previous_index_and_refreshes_when_the_owner_or_tick_changes()
+    {
+        object scene = new();
+        FieldActorSample left = Actor(new object(), 10);
+        FieldActorSample right = Actor(new object(), 20) with { Visual = Actor(new object(), 20).Visual with { ObjectId = 7 } };
+        FieldPresentationFrame before = Frame(scene, 7, left) with { Actors = [left, right] };
+        FieldActorSample rightNow = right with { Visual = right.Visual with { X = 60 } };
+        FieldActorSample leftNow = left with { Visual = left.Visual with { X = 30 } };
+        FieldPresentationFrame after = Frame(scene, 8, leftNow) with { Actors = [rightNow, leftNow] };
+        FieldPresentation presentation = Prime(before, after);
+        FieldPresentationSample first = presentation.Sample(after, 0.25f, true);
+        Assert.Equal(new[] { 30f, 15f }, first.Actors.Select(actor => actor.X));
+        Assert.Equal(new[] { 50f, 25f }, presentation.Sample(after, 0.75f, true).Actors.Select(actor => actor.X));
+
+        FieldActorSample moved = leftNow with { Visual = leftNow.Visual with { X = 50 } };
+        FieldPresentationFrame sameTickEdit = after with { Actors = [rightNow, moved] };
+        Assert.Equal(new[] { 60f, 50f }, presentation.Sample(sameTickEdit, 0.5f, true).Actors.Select(actor => actor.X));
+        FieldPresentationFrame next = Frame(scene, 9, moved) with { Actors = [moved with { Visual = moved.Visual with { X = 70 } }] };
+        presentation.Commit(scene, next.Frame, () => next);
+        Assert.Equal(60f, Assert.Single(presentation.Sample(next, 0.5f, true).Actors).X);
+        Assert.Equal(30f, first.Actors[0].X);
+
+        FieldPresentationFrame cold = next with { Owner = new object() };
+        Assert.Equal(70f, Assert.Single(presentation.Sample(cold, 0.5f, true).Actors).X);
+    }
+
+    [Fact]
     public void Springs_interpolate_between_field_callbacks_across_clip_changes()
     {
         object scene = new();

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF8.Resources;
 using System.Runtime.InteropServices;
@@ -143,17 +144,17 @@ public sealed partial class FieldRenderer
         editorActorFaces.Clear();
         RequireRenderTarget();
         presentationFade?.Validate();
-        ActorVisual[] preparedActors = actors.ToArray();
-        foreach (ActorVisual actor in preparedActors.Where(actor => actor.Visible && (uint)actor.ModelId < field.Models.Count && field.Models[actor.ModelId].Bones.Count > 0 && field.Models[actor.ModelId].Faces.Count > 0))
+        ActorVisual[] preparedActors = actors is ImmutableArray<ActorVisual> frozen && !frozen.IsDefault ? ImmutableCollectionsMarshal.AsArray(frozen)! : actors.ToArray();
+        foreach (ActorVisual actor in preparedActors)
         {
-            if (actor.PolygonColor is not Vector3 color || new[] { color.X, color.Y, color.Z }.Any(value => !float.IsFinite(value) || value < 0 || value > 255 || value != MathF.Truncate(value)))
+            if (actor.Visible && (uint)actor.ModelId < field.Models.Count && field.Models[actor.ModelId] is { Bones.Count: > 0, Faces.Count: > 0 } && (actor.PolygonColor is not Vector3 color || !ValidRgb(color, whole: true)))
             {
                 throw new NotSupportedException("Model drawing requires explicit primitive RGB bytes; shadow level or neutral defaults cannot replace them.");
             }
         }
         foreach (ActorVisual actor in preparedActors)
         {
-            if (actor.PresentationPolygonColor is Vector3 color && new[] { color.X, color.Y, color.Z }.Any(value => !float.IsFinite(value) || value < 0 || value > 255))
+            if (actor.PresentationPolygonColor is Vector3 color && !ValidRgb(color, whole: false))
             {
                 throw new ArgumentOutOfRangeException(nameof(actors), "Presentation RGB must contain finite color channels.");
             }
@@ -291,6 +292,13 @@ public sealed partial class FieldRenderer
             revealedSparks.Clear();
         }
         return pixels;
+    }
+
+    private static bool ValidRgb(Vector3 color, bool whole)
+    {
+        return Channel(color.X, whole) && Channel(color.Y, whole) && Channel(color.Z, whole);
+
+        static bool Channel(float value, bool integral) => value is >= 0 and <= 255 && (!integral || value == MathF.Truncate(value));
     }
 
     private void RequireRenderTarget()

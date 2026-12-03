@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
@@ -12,14 +13,41 @@ internal sealed record FieldPresentationSample(IReadOnlyList<ActorVisual> Actors
 /// <summary>Render-only history of completed field callbacks. Drawing never advances the VM or writes actors.</summary>
 internal sealed class FieldPresentation
 {
-    private readonly CommittedPresentationHistory<(object Owner, long Frame), FieldPresentationFrame> history = new(
-        (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.Frame == second.Frame,
-        (first, second) => ReferenceEquals(first.Owner, second.Owner) && second.Frame == first.Frame + 1,
-        (first, second) => first.CameraIndex == second.CameraIndex && first.CameraRevision == second.CameraRevision && first.CameraActorId == second.CameraActorId && SameBackgroundOwner(first.Scroll.NativeWrap, second.Scroll.NativeWrap) && !HasPlacementChange(first, second));
+    private readonly CommittedPresentationHistory<(object Owner, long Frame), FieldPresentationFrame> history;
+    private readonly Dictionary<int, FieldActorSample> previousActors = [];
+    private FieldPresentationFrame? indexedFrame;
+
+    public FieldPresentation()
+    {
+        history = new(
+            (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.Frame == second.Frame,
+            (first, second) => ReferenceEquals(first.Owner, second.Owner) && second.Frame == first.Frame + 1,
+            (first, second) => first.CameraIndex == second.CameraIndex && first.CameraRevision == second.CameraRevision && first.CameraActorId == second.CameraActorId && SameBackgroundOwner(first.Scroll.NativeWrap, second.Scroll.NativeWrap) && !HasPlacementChange(first, second));
+    }
 
     public void Reset()
     {
         history.Reset();
+        IndexPrevious(null);
+    }
+
+    private void IndexPrevious(FieldPresentationFrame? frame)
+    {
+        if (ReferenceEquals(frame, indexedFrame) && (frame is not null || previousActors.Count == 0))
+        {
+            return;
+        }
+        indexedFrame = null;
+        previousActors.Clear();
+        if (frame is not null)
+        {
+            for (int index = 0; index < frame.Actors.Count; index++)
+            {
+                FieldActorSample actor = frame.Actors[index];
+                previousActors.Add(actor.Visual.ObjectId, actor);
+            }
+        }
+        indexedFrame = frame;
     }
 
     public void Commit(object owner, long frame, Func<FieldPresentationFrame> prepare)
@@ -30,22 +58,38 @@ internal sealed class FieldPresentation
     public FieldPresentationSample Sample(FieldPresentationFrame latest, float fraction, bool smoothAnimation)
     {
         var (before, _) = history.Sample((latest.Owner, latest.Frame), fraction, () => latest, current => SameSnapshot(current, latest), reportPreviousCallbackError: true);
-        Dictionary<int, FieldActorSample> oldActors = before?.Actors.ToDictionary(actor => actor.Visual.ObjectId) ?? [];
-        ActorVisual[] actors = latest.Actors.Select(actor => Interpolate(oldActors.GetValueOrDefault(actor.Visual.ObjectId), actor, fraction, smoothAnimation)).ToArray();
+        IndexPrevious(before);
+        ActorVisual[] actors = latest.Actors.Count == 0 ? [] : new ActorVisual[latest.Actors.Count];
+        for (int index = 0; index < actors.Length; index++)
+        {
+            FieldActorSample newest = latest.Actors[index];
+            actors[index] = Interpolate(previousActors.GetValueOrDefault(newest.Visual.ObjectId), newest, fraction, smoothAnimation);
+        }
         FieldBackgroundBlend? background = before is null ? null : new(ToBackground(before.Scroll), ToBackground(latest.Scroll), fraction);
         DrawPointParticleBlend? particles = before?.DrawPointParticles is { } oldParticles && latest.DrawPointParticles is not null ? new(oldParticles, fraction) : null;
         FieldFadeSample? fade = latest.Fade is null ? null : before?.Fade is { } previousFade ? FieldFadeSample.Interpolate(previousFade, latest.Fade, fraction) : FieldFadeSample.FromNative(latest.Fade.Draw);
         IReadOnlyDictionary<int, Vector3>? shades = latest.BackgroundShades?.ToDictionary(pair => pair.Key, pair => before?.BackgroundShades?.TryGetValue(pair.Key, out Vector3 old) == true ? FieldColorInterpolation.Interpolate(old, pair.Value, fraction) : pair.Value);
         FieldParticleBlend? fieldParticles = before?.FieldParticles is { } previousPool && before.FieldParticleSprites is { } previousSprites && latest.FieldParticles is not null ? new(previousPool, previousSprites, fraction) : null;
-        return new FieldPresentationSample(actors, background, particles, fade, shades, fieldParticles);
+        return new FieldPresentationSample(ImmutableCollectionsMarshal.AsImmutableArray(actors), background, particles, fade, shades, fieldParticles);
     }
 
     private static FieldBackgroundSample ToBackground(BackgroundScrollFrame frame) => new(frame.LayerOffsets, frame.ActorOffset, frame.NativeWrap, frame.LayerScales);
 
-    private static bool HasPlacementChange(FieldPresentationFrame before, FieldPresentationFrame after)
+    private bool HasPlacementChange(FieldPresentationFrame before, FieldPresentationFrame after)
     {
-        Dictionary<int, FieldActorSample> actors = before.Actors.ToDictionary(actor => actor.Visual.ObjectId);
-        return after.Actors.Any(actor => actor.Visual.ObjectId == after.CameraActorId && (!actors.TryGetValue(actor.Visual.ObjectId, out FieldActorSample? old) || !ReferenceEquals(old.Owner, actor.Owner) || old.PositionRevision != actor.PositionRevision));
+        IndexPrevious(before);
+        if (after.CameraActorId is int cameraActor)
+        {
+            for (int index = 0; index < after.Actors.Count; index++)
+            {
+                FieldActorSample actor = after.Actors[index];
+                if (actor.Visual.ObjectId == cameraActor && (!previousActors.TryGetValue(cameraActor, out FieldActorSample? old) || !ReferenceEquals(old.Owner, actor.Owner) || old.PositionRevision != actor.PositionRevision))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static bool SameSnapshot(FieldPresentationFrame first, FieldPresentationFrame second)
@@ -68,21 +112,49 @@ internal sealed class FieldPresentation
 
     private static bool SameBackgroundOwner(FieldNativeBackgroundWrapFrame? first, FieldNativeBackgroundWrapFrame? second)
     {
-        return first is null || second is null ? first is null && second is null : first.FieldId == second.FieldId && first.ProgramHash == second.ProgramHash && first.NativeNormalVersion == second.NativeNormalVersion && first.Layers.Select(layer => (layer.Layer, layer.PeriodX, layer.PeriodY)).SequenceEqual(second.Layers.Select(layer => (layer.Layer, layer.PeriodX, layer.PeriodY)));
+        if (ReferenceEquals(first, second))
+        {
+            return true;
+        }
+        if (first is null || second is null || first.FieldId != second.FieldId || first.ProgramHash != second.ProgramHash || first.NativeNormalVersion != second.NativeNormalVersion || first.Layers.Length != second.Layers.Length)
+        {
+            return false;
+        }
+        for (int index = 0; index < first.Layers.Length; index++)
+        {
+            FieldNativeBackgroundWrapLayer left = first.Layers[index];
+            FieldNativeBackgroundWrapLayer right = second.Layers[index];
+            if (left.Layer != right.Layer || left.PeriodX != right.PeriodX || left.PeriodY != right.PeriodY)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static bool SameWrap(FieldNativeBackgroundWrapFrame? first, FieldNativeBackgroundWrapFrame? second)
     {
-        if (first is null || second is null)
-        {
-            return first is null && second is null;
-        }
-        return SameBackgroundOwner(first, second) && first.Left == second.Left && first.Right == second.Right && first.Top == second.Top && first.Bottom == second.Bottom && first.Layers.SequenceEqual(second.Layers) && first.LayerCurrents.IsDefault == second.LayerCurrents.IsDefault && (first.LayerCurrents.IsDefault || first.LayerCurrents.SequenceEqual(second.LayerCurrents));
+        return ReferenceEquals(first, second) || first is not null && second is not null && SameBackgroundOwner(first, second) && first.Left == second.Left && first.Right == second.Right && first.Top == second.Top && first.Bottom == second.Bottom && first.Layers.AsSpan().SequenceEqual(second.Layers.AsSpan()) && first.LayerCurrents.IsDefault == second.LayerCurrents.IsDefault && (first.LayerCurrents.IsDefault || first.LayerCurrents.AsSpan().SequenceEqual(second.LayerCurrents.AsSpan()));
     }
 
     private static bool SameDictionary<T>(IReadOnlyDictionary<int, T>? first, IReadOnlyDictionary<int, T>? second)
     {
-        return first is null || second is null ? first is null && second is null : first.Count == second.Count && first.All(pair => second.TryGetValue(pair.Key, out T? value) && EqualityComparer<T>.Default.Equals(pair.Value, value));
+        if (ReferenceEquals(first, second))
+        {
+            return true;
+        }
+        if (first is null || second is null || first.Count != second.Count)
+        {
+            return false;
+        }
+        foreach ((int key, T expected) in first)
+        {
+            if (!second.TryGetValue(key, out T? value) || !EqualityComparer<T>.Default.Equals(expected, value))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static ActorVisual Interpolate(FieldActorSample? previous, FieldActorSample current, float fraction, bool smoothAnimation)
@@ -144,6 +216,6 @@ internal sealed class FieldPresentation
 
     private static IReadOnlyDictionary<int, Vector3>? Translations(IReadOnlyDictionary<int, Vector3>? first, IReadOnlyDictionary<int, Vector3>? second, float fraction)
     {
-        return first is not null && second is not null && first.Count == second.Count && second.Keys.All(first.ContainsKey) ? second.ToDictionary(pair => pair.Key, pair => Vector3.Lerp(first[pair.Key], pair.Value, fraction)) : second;
+        return first is not null && second is { Count: > 0 } && first.Count == second.Count && second.Keys.All(first.ContainsKey) ? second.ToDictionary(pair => pair.Key, pair => Vector3.Lerp(first[pair.Key], pair.Value, fraction)) : second;
     }
 }

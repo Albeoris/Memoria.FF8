@@ -88,7 +88,36 @@ public sealed partial class WorldTerrainRenderer
         }
     }
 
-    private TerrainGeometry DrawRetainedTerrain(IWorldTerrainRenderer hardware, WorldSegment segment, Vector3 offset, List<(WorldTriangle Triangle, Vector3 Offset)> transparent)
+    internal sealed class TransparentTerrainQueue
+    {
+        private readonly record struct Entry(WorldTriangle Triangle, Vector3 Offset, float Distance, int SourceOrder);
+        private readonly List<Entry> entries = [];
+
+        public int Count => entries.Count;
+        public (WorldTriangle Triangle, Vector3 Offset) this[int index] => (entries[index].Triangle, entries[index].Offset);
+
+        public void Add(WorldTriangle triangle, Vector3 offset, Vector3 eye)
+        {
+            float distance = Vector3.DistanceSquared((triangle.A + triangle.B + triangle.C) / 48 + offset, eye);
+            entries.Add(new(triangle, offset, distance, entries.Count));
+        }
+
+        public void Sort()
+        {
+            entries.Sort(static (first, second) =>
+            {
+                int distance = second.Distance.CompareTo(first.Distance);
+                return distance != 0 ? distance : first.SourceOrder.CompareTo(second.SourceOrder);
+            });
+        }
+
+        public void Clear()
+        {
+            entries.Clear();
+        }
+    }
+
+    private TerrainGeometry DrawRetainedTerrain(IWorldTerrainRenderer hardware, WorldSegment segment, Vector3 offset, Vector3 eye)
     {
         TerrainGeometry geometry = terrainGeometry.GetOrAdd(segment, static (source, owner) => new TerrainGeometry(source, owner), terrainMeshOwner);
         if (!TerrainVisible(geometry.Minimum + offset, geometry.Maximum + offset))
@@ -109,7 +138,7 @@ public sealed partial class WorldTerrainRenderer
         }
         foreach (WorldTriangle triangle in geometry.Transparent)
         {
-            transparent.Add((triangle, offset));
+            transparentTerrain.Add(triangle, offset, eye);
         }
         return geometry;
     }

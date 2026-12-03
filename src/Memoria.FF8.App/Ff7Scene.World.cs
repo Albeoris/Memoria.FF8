@@ -8,6 +8,7 @@ internal sealed partial class Ff7Scene
 {
     private Ff7WorldRuntime? worldPresentationOwner;
     private Ff7WorldPresentation? worldPresentation;
+    private readonly Ff7WorldRenderInterpolation worldInterpolation = new();
     private readonly CommittedPresentationHistory<(Ff7WorldRuntime Owner, long Tick, long RestoreEpoch, long CameraEpoch), Ff7WorldRenderFrame> worldHistory = new(
         (first, second) => first == second,
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.RestoreEpoch == second.RestoreEpoch && first.CameraEpoch == second.CameraEpoch && second.Tick == first.Tick + 1,
@@ -28,6 +29,7 @@ internal sealed partial class Ff7Scene
         worldPresentationOwner = null;
         worldPresentation = null;
         worldHistory.Reset();
+        worldInterpolation.Reset();
     }
 
     internal static Ff7WorldRenderFrame WorldRenderFrame(Ff7WorldProcess state, int? resourceArea = null)
@@ -80,13 +82,66 @@ internal sealed partial class Ff7Scene
         }
         float fraction = PresentationFraction(PresentationPreferences.WorldFps);
         var (previous, current) = worldHistory.Sample(WorldHistoryState(world), fraction, () => WorldRenderFrame(world.CapturePresentation()));
-        Ff7WorldRenderFrame frame = previous is null ? current : Ff7WorldRenderInterpolation.Interpolate(previous, current, fraction);
+        Ff7WorldRenderFrame frame = worldInterpolation.Sample(previous, current, fraction);
         worldPresentation!.Render(triangles, bounds.Width, bounds.Height, frame);
     }
 }
 
-internal static class Ff7WorldRenderInterpolation
+internal sealed class Ff7WorldRenderInterpolation
 {
+    private Ff7WorldRenderFrame? endpoint;
+    private readonly Dictionary<int, Ff7WorldVisual> modelsById = [];
+    private readonly Dictionary<long, Ff7WorldEffectVisual> effectsById = [];
+    private readonly Dictionary<int, Ff7WorldMarshSegment> segmentsById = [];
+    private readonly Dictionary<int, Ff7WorldSnowLayer> snowById = [];
+
+    public void Reset()
+    {
+        endpoint = null;
+        modelsById.Clear();
+        effectsById.Clear();
+        segmentsById.Clear();
+        snowById.Clear();
+    }
+
+    private void Prepare(Ff7WorldRenderFrame previous)
+    {
+        if (ReferenceEquals(previous, endpoint))
+        {
+            return;
+        }
+        Reset();
+        Index(previous.Models, modelsById, static model => model.Model);
+        Index(previous.Effects, effectsById, static effect => effect.Id);
+        Index(previous.MarshSegments, segmentsById, static segment => segment.Index);
+        Index(previous.SnowLayers, snowById, static layer => layer.Layer);
+        endpoint = previous;
+    }
+
+    private static void Index<TId, TRow>(IReadOnlyList<TRow> rows, Dictionary<TId, TRow> index, Func<TRow, TId> id) where TId : notnull
+    {
+        for (int position = 0; position < rows.Count; position++)
+        {
+            TRow row = rows[position];
+            index.Add(id(row), row);
+        }
+    }
+
+    private static IReadOnlyList<TRow> SampleRows<TId, TRow>(IReadOnlyList<TRow> current, Dictionary<TId, TRow> previous, Func<TRow, TId> id, Func<TRow, TRow, float, TRow> sample, float fraction) where TId : notnull
+    {
+        if (current.Count == 0 || previous.Count == 0)
+        {
+            return current;
+        }
+        TRow[] output = new TRow[current.Count];
+        for (int position = 0; position < output.Length; position++)
+        {
+            TRow row = current[position];
+            output[position] = previous.TryGetValue(id(row), out TRow? before) ? sample(before, row, fraction) : row;
+        }
+        return output;
+    }
+
     public static bool Continuous(Ff7WorldRenderFrame previous, Ff7WorldRenderFrame current)
     {
         return previous.Initialized && current.Initialized && previous.ControlledModel == current.ControlledModel && previous.ViewMode == current.ViewMode && previous.WorldMapState == current.WorldMapState && previous.ResourceArea == current.ResourceArea && previous.Models.SingleOrDefault(model => model.Model == previous.ControlledModel) is { } before && current.Models.SingleOrDefault(model => model.Model == current.ControlledModel) is { } after && Compatible(before, after);
@@ -94,17 +149,22 @@ internal static class Ff7WorldRenderInterpolation
 
     public static Ff7WorldRenderFrame Interpolate(Ff7WorldRenderFrame previous, Ff7WorldRenderFrame current, float fraction)
     {
+        return new Ff7WorldRenderInterpolation().Sample(previous, current, fraction);
+    }
+
+    public Ff7WorldRenderFrame Sample(Ff7WorldRenderFrame? previous, Ff7WorldRenderFrame current, float fraction)
+    {
         if (!float.IsFinite(fraction))
         {
             throw new ArgumentOutOfRangeException(nameof(fraction));
         }
         fraction = Math.Clamp(fraction, 0, 1);
-        if (fraction == 1)
+        if (previous is null || fraction == 1)
         {
             return current;
         }
-        Dictionary<int, Ff7WorldVisual> oldModels = previous.Models.ToDictionary(model => model.Model);
-        Ff7WorldVisual[] models = current.Models.Select(model => oldModels.TryGetValue(model.Model, out Ff7WorldVisual? old) && Compatible(old, model) ? InterpolateModel(old, model, fraction) : model).ToArray();
+        Prepare(previous);
+        IReadOnlyList<Ff7WorldVisual> models = SampleRows(current.Models, modelsById, static model => model.Model, static (old, model, alpha) => Compatible(old, model) ? InterpolateModel(old, model, alpha) : model, fraction);
         Ff7WorldCameraView first = previous.Camera;
         Ff7WorldCameraView second = current.Camera;
         Ff7WorldCameraView camera = new(
@@ -114,12 +174,9 @@ internal static class Ff7WorldRenderInterpolation
             Lerp(first.GroundHeight, second.GroundHeight, fraction),
             InterpolateAngle(first.Roll, second.Roll, fraction),
             Lerp(first.Focal, second.Focal, fraction));
-        Dictionary<long, Ff7WorldEffectVisual> oldEffects = previous.Effects.ToDictionary(effect => effect.Id);
-        Ff7WorldEffectVisual[] effects = current.Effects.Select(effect => oldEffects.TryGetValue(effect.Id, out Ff7WorldEffectVisual? old) && old.GroundAligned == effect.GroundAligned ? effect with { Position = System.Numerics.Vector3.Lerp(old.Position, effect.Position, fraction), Angle = InterpolateAngle(old.Angle, effect.Angle, fraction), Color = System.Numerics.Vector4.Lerp(old.Color, effect.Color, fraction), Width = old.Sprite == effect.Sprite ? old.Width + (effect.Width - old.Width) * fraction : effect.Width, Height = old.Sprite == effect.Sprite ? old.Height + (effect.Height - old.Height) * fraction : effect.Height } : effect).ToArray();
-        Dictionary<int, Ff7WorldMarshSegment> oldSegments = previous.MarshSegments.ToDictionary(segment => segment.Index);
-        Ff7WorldMarshSegment[] segments = current.MarshSegments.Select(segment => oldSegments.TryGetValue(segment.Index, out Ff7WorldMarshSegment? old) ? segment with { Position = System.Numerics.Vector3.Lerp(old.Position, segment.Position, fraction), Direction = InterpolateTilt(old.Direction, segment.Direction, fraction) } : segment).ToArray();
-        Dictionary<int, Ff7WorldSnowLayer> oldLayers = previous.SnowLayers.ToDictionary(layer => layer.Layer);
-        Ff7WorldSnowLayer[] layers = current.SnowLayers.Select(layer => oldLayers.TryGetValue(layer.Layer, out Ff7WorldSnowLayer? old) ? layer with { Brightness = old.Brightness + (layer.Brightness - old.Brightness) * fraction, U = InterpolateWrapping(old.U, layer.U, 256, fraction), V = InterpolateWrapping(old.V, layer.V, 256, fraction) } : layer).ToArray();
+        IReadOnlyList<Ff7WorldEffectVisual> effects = SampleRows(current.Effects, effectsById, static effect => effect.Id, static (old, effect, alpha) => old.GroundAligned == effect.GroundAligned ? effect with { Position = System.Numerics.Vector3.Lerp(old.Position, effect.Position, alpha), Angle = InterpolateAngle(old.Angle, effect.Angle, alpha), Color = System.Numerics.Vector4.Lerp(old.Color, effect.Color, alpha), Width = old.Sprite == effect.Sprite ? old.Width + (effect.Width - old.Width) * alpha : effect.Width, Height = old.Sprite == effect.Sprite ? old.Height + (effect.Height - old.Height) * alpha : effect.Height } : effect, fraction);
+        IReadOnlyList<Ff7WorldMarshSegment> segments = SampleRows(current.MarshSegments, segmentsById, static segment => segment.Index, static (old, segment, alpha) => segment with { Position = System.Numerics.Vector3.Lerp(old.Position, segment.Position, alpha), Direction = InterpolateTilt(old.Direction, segment.Direction, alpha) }, fraction);
+        IReadOnlyList<Ff7WorldSnowLayer> layers = SampleRows(current.SnowLayers, snowById, static layer => layer.Layer, static (old, layer, alpha) => layer with { Brightness = old.Brightness + (layer.Brightness - old.Brightness) * alpha, U = InterpolateWrapping(old.U, layer.U, 256, alpha), V = InterpolateWrapping(old.V, layer.V, 256, alpha) }, fraction);
         Memoria.FF7.Resources.Ff7WorldBridgeDeformation? bridge = current.BridgeDeformation is { } after && previous.BridgeDeformation is { } before && before.Index == after.Index ? after with { Tilt = Lerp(before.Tilt, after.Tilt, fraction) } : current.BridgeDeformation;
         return current with { Camera = camera, Models = models, Effects = effects, MarshSegments = segments, SnowLayers = layers, BridgeDeformation = bridge, CloudPhase = InterpolatePeriodic(previous.CloudPhase, current.CloudPhase, 256, fraction), ShakeX = Lerp(previous.ShakeX, current.ShakeX, fraction), ShakeY = Lerp(previous.ShakeY, current.ShakeY, fraction), CurvatureThreshold = Lerp(previous.CurvatureThreshold, current.CurvatureThreshold, fraction), HighwindPropellerBlend = new(previous.HighwindPropellerFrame, current.HighwindPropellerFrame, fraction) };
     }

@@ -176,4 +176,31 @@ public sealed class CommittedPresentationHistoryTests
         Assert.Equal(Vector3.Zero, previous.Effects[0].Position);
         Assert.Equal(Vector4.One, current.Effects[0].Color);
     }
+
+    [Fact]
+    public void Ff7WorldInterpolatedRowsFollowTheCurrentOrderAndReplaceTheirPreviousEndpoint()
+    {
+        Ff7WorldVisual leader = new(0, Vector3.Zero, 0, 0, 0, 2);
+        Ff7WorldEffectVisual particle = new(3, Vector3.Zero, 0, 0, false, 16, 16, Vector4.One);
+        Ff7WorldEffectVisual newcomer = particle with { Id = 4, Position = new(12, 0, 0) };
+        Ff7WorldRenderFrame previous = new(0, true, 1, 0, 0, 0, 0, 0, new(0, 0, 100, 0, 0, 400), [leader], []) { Effects = [particle] };
+        Ff7WorldRenderFrame current = previous with { Models = [leader with { Position = new(20, 0, 0) }], Effects = [newcomer, particle with { Position = new(30, 0, 0) }] };
+        Ff7WorldRenderInterpolation sampler = new();
+        Ff7WorldRenderFrame first = sampler.Sample(previous, current, 0.25f);
+        Assert.Same(newcomer, first.Effects[0]);
+        Assert.Equal(7.5f, first.Effects[1].Position.X);
+        Assert.Equal(5f, first.Models[0].Position.X);
+        Ff7WorldRenderFrame later = sampler.Sample(previous, current, 0.75f);
+        Assert.Equal(22.5f, later.Effects[1].Position.X);
+        Assert.Equal(7.5f, first.Effects[1].Position.X);
+
+        Ff7WorldRenderFrame next = current with { Effects = [particle with { Position = new(40, 0, 0) }], Models = [leader with { Position = new(30, 0, 0) }] };
+        Ff7WorldRenderFrame changed = sampler.Sample(current, next, 0.5f);
+        Assert.Equal(35f, Assert.Single(changed.Effects).Position.X);
+        Assert.Equal(25f, changed.Models[0].Position.X);
+        sampler.Reset();
+        Assert.Same(next, sampler.Sample(null, next, 0.5f));
+        Assert.Same(next, sampler.Sample(current, next, 1));
+    }
+
 }

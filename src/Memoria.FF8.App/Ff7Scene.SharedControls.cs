@@ -13,20 +13,31 @@ internal sealed partial class Ff7Scene
     private bool acceptsInput;
     private bool userPaused;
     private BattleAtbMode? retainedBattleAtbMode;
+    private static readonly GameUi.UiPreferences defaultPresentationPreferences = new();
+    private (GameUi.UiPreferences? Source, string? BattlePolicy, bool RandomEncounters, BattleAtbMode AtbMode, GameUi.UiPreferences? Result) projectedPresentationPreferences;
 
     public bool IsMenuPresentation => IsTitle || debugMenu || IsPlayerMenuOpen || IsShopMenuPresentation || namingMenus?.IsOpen == true;
     public GameUi.UiPreferences PresentationPreferences
     {
         get
         {
-            GameUi.UiPreferences preferences = dialoguePreferences?.Invoke() ?? new GameUi.UiPreferences();
-            if (Session?.Progress is { } progress)
+            GameUi.UiPreferences preferences = dialoguePreferences?.Invoke() ?? defaultPresentationPreferences;
+            Ff7Progress? progress = Session?.Progress;
+            string policy = progress is null ? preferences.BattlePolicy : progress.FullCombatEnabled ? "NewGameFullCombat" : "ResearchInstantVictory";
+            bool encounters = progress?.RandomEncountersEnabled ?? preferences.RandomEncounters;
+            BattleAtbMode mode = ReadBattleAtbMode(envelope.TurnBasedBattle) ?? retainedBattleAtbMode ?? preferences.AtbMode;
+            if (preferences.BattlePolicy == policy && preferences.RandomEncounters == encounters && preferences.AtbMode == mode)
             {
-                preferences = preferences with { BattlePolicy = progress.FullCombatEnabled ? "NewGameFullCombat" : "ResearchInstantVictory", RandomEncounters = progress.RandomEncountersEnabled };
+                return preferences;
             }
-            return ReadBattleAtbMode(envelope.TurnBasedBattle) is { } mode
-                ? preferences with { AtbMode = mode }
-                : retainedBattleAtbMode is { } retained ? preferences with { AtbMode = retained } : preferences;
+            var retained = projectedPresentationPreferences;
+            if (ReferenceEquals(retained.Source, preferences) && retained.BattlePolicy == policy && retained.RandomEncounters == encounters && retained.AtbMode == mode)
+            {
+                return retained.Result!;
+            }
+            GameUi.UiPreferences projected = preferences with { BattlePolicy = policy, RandomEncounters = encounters, AtbMode = mode };
+            projectedPresentationPreferences = (preferences, policy, encounters, mode, projected);
+            return projected;
         }
     }
     public int PresentationFrameLimit => GetPresentationFrameLimit(PresentationPreferences, hostMenuOpen: false);

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -178,19 +179,17 @@ public sealed partial class Ff7WorldRuntime
         UpdateEntity(ResolveWorldModelContact(moved));
     }
 
-    private IEnumerable<Ff7WorldEntity> NativeWorldCollisionSources()
-    {
-        return Machine.Capture().Models.Where(model => !model.Detached).Select(model => RequireEntity(model.Model));
-    }
-
     private Ff7WorldEntity ResolveWorldModelContact(Ff7WorldEntity player)
     {
         if (player.Model == SubmarineModel && Resources.World == 0)
         {
             return player;
         }
-        foreach (Ff7WorldEntity other in NativeWorldCollisionSources())
+        Span<int> attached = stackalloc int[WorldMachine.MaximumResidentModels];
+        int count = Machine.CopyAttachedModelIds(attached);
+        foreach (int model in attached[..count])
         {
+            Ff7WorldEntity other = RequireEntity(model);
             if (!WorldModelsCollide(player, other))
             {
                 continue;

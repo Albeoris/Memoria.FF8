@@ -107,6 +107,43 @@ public sealed class FieldRenderInterpolationTests
         Assert.Equal(expected, capture.Vertices);
     }
 
+    [Fact]
+    public void ImmutableActorSamplesReuseTheirStorageAndPreserveOrderedGeometry()
+    {
+        FieldModel model = new("shadow", [new(-1, 0)], [], [], [], [new([new(Vector3.Zero, [Vector3.Zero])])]);
+        FieldAssets field = CreateField(0) with { Background = [], Models = [model] };
+        CaptureRenderer capture = new();
+        FieldRenderer renderer = new(field) { TriangleRenderer = capture };
+        ActorVisual actor = new(0, 0, 0, 0, 100, 0, 0, 0, true, GroundShadowRadius601To608: 2, GroundShadowLevel609: 128, GroundShadowCentre: new(0, 0, 100));
+        ActorVisual[] mutable = [actor, .. Enumerable.Range(1, 15).Select(id => actor with { ObjectId = id, Visible = false })];
+        IEnumerable<ActorVisual> frozen = ImmutableArray.CreateRange(mutable);
+        Dictionary<int, int> states = [];
+        renderer.Render(states, mutable, TimeSpan.Zero);
+        TriangleVertex[] expected = capture.Vertices.ToArray();
+        Assert.NotEmpty(expected);
+        renderer.Render(states, frozen, TimeSpan.Zero);
+        Assert.Equal(expected, capture.Vertices);
+        long mutableBytes = Measure(mutable);
+        long frozenBytes = Measure(frozen);
+        Assert.True(mutableBytes - frozenBytes >= 1024 * 128, $"Mutable input allocated {mutableBytes} bytes and immutable input allocated {frozenBytes} bytes.");
+
+        mutable[0] = actor with { Visible = false };
+        renderer.Render(states, mutable, TimeSpan.Zero);
+        Assert.Empty(capture.Vertices);
+        renderer.Render(states, frozen, TimeSpan.Zero);
+        Assert.Equal(expected, capture.Vertices);
+
+        long Measure(IEnumerable<ActorVisual> input)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int draw = 0; draw < 128; draw++)
+            {
+                renderer.Render(states, input, TimeSpan.Zero);
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
     private static byte[] Render(FieldRenderer renderer, FieldBackgroundSample sample, FieldBackgroundBlend? blend = null)
     {
         return renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero, backgroundScrollOffsets: sample.LayerOffsets, actorScrollOffset: sample.ActorOffset, nativeWrapFrame: sample.NativeWrap, backgroundBlend: blend);
