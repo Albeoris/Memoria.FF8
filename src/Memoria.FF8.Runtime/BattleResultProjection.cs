@@ -189,7 +189,7 @@ public static partial class BattleResultProjection
         BattleLootOwners loot = new(economy with { Items = items }, ApplyNativeCardChange(result, sourceCards), [], []);
         if (result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && result.RewardPolicy == BattleRewardPolicy.NativeCombat)
         {
-            experience = NativeBattleRewardDistribution.Experience(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience);
+            experience = NativeBattleRewardDistribution.ExperienceForParticipatingParty(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, participatingRows, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience);
             vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, party, result.Tuning.PermanentStatIncrement);
             loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases);
             List<byte> grantedCards = [.. loot.CardsGranted];

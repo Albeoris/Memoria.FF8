@@ -165,6 +165,11 @@ public static class NativeBattleRewardDistribution
 
     public static BattleExperienceAwards Experience(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies = null, GameplayTuning? tuning = null, IReadOnlyList<byte>? battleRows = null, NewGamePlusRewardRules? newGamePlusRewards = null, GuardianForceGrowthRule? guardianGrowth = null, bool suppressGuardianSharedExperience = false, bool suppressCharacterExperience = false)
     {
+        return ExperienceForParticipatingParty(defeats, vitals, definitions, noExperience, remainingEnemies, tuning, battleRows, null, newGamePlusRewards, guardianGrowth, suppressGuardianSharedExperience, suppressCharacterExperience);
+    }
+
+    internal static BattleExperienceAwards ExperienceForParticipatingParty(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies, GameplayTuning? tuning, IReadOnlyList<byte>? battleRows, IReadOnlyList<byte>? participatingRows, NewGamePlusRewardRules? newGamePlusRewards, GuardianForceGrowthRule? guardianGrowth, bool suppressGuardianSharedExperience, bool suppressCharacterExperience)
+    {
         newGamePlusRewards?.Validate();
         tuning ??= new();
         tuning.Validate();
@@ -175,6 +180,7 @@ public static class NativeBattleRewardDistribution
         guardianGrowth?.Validate();
         vitals.Validate();
         IReadOnlyList<byte> party = battleRows ?? vitals.CombatParty.Where(row => row != 255).ToArray();
+        IReadOnlyList<byte> creditOwners = participatingRows ?? party;
         if (party.Count == 0)
         {
             throw new InvalidDataException("Battle experience requires its actual nonempty combat party.");
@@ -194,7 +200,8 @@ public static class NativeBattleRewardDistribution
             }
             ushort sharedBasis = defeat.SharedExperience?.Value ?? definition.SharedExperience;
             shared = Accumulate(shared, ScaledExperience(sharedBasis, defeat.Level, averageLevel, tuning.SharedExperienceScaleLimit), newGamePlusRewards);
-            if (defeat.KillerRow is byte killerRow && !party.Contains(killerRow))
+            // The final slots receive shared EXP, but earlier owners can still have credited a defeat.
+            if (defeat.KillerRow is byte killerRow && !creditOwners.Contains(killerRow))
             {
                 throw new InvalidDataException("Enemy defeat credit belongs to a character outside the actual battle party.");
             }

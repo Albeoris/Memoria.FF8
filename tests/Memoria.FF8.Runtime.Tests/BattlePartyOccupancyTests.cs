@@ -28,14 +28,16 @@ public sealed class BattlePartyOccupancyTests
         Assert.Null(select.Invoke(battle, [vitals, (byte)0]));
     }
 
-    [Fact]
-    public void Replaced_rows_keep_their_copyback_and_only_active_occupants_get_shared_experience()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replaced_rows_keep_their_defeat_credit_and_only_active_occupants_get_shared_experience(bool noExperience)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Create() with { AdditionalCombatParty = [3] };
         vitals = vitals with { Definitions = vitals.Definitions with { Characters = vitals.Definitions.Characters.Select(curve => curve with { HitPointLinear = 50, HitPointDivisor = 100 }).ToImmutableArray() } };
         BattleDefinition definition = Definition(vitals);
         string hash = new('0', 64);
-        BattleEnemyDefeat defeat = new(0, 5, BattleDefeatCredit.Unattributed, null, null, false, -1);
+        BattleEnemyDefeat defeat = new(0, 5, BattleDefeatCredit.Character, 0, null, false, -1) { NativeCommand = 1 };
         BattleResult result = new(new("party-replacement", 511, hash, SceneKind.Field, 74, 0, hash, null),
             BattleOutcome.Victory, [new(0, 0, 10, 5, 0, 0, []), new(1, 1, 10, 8, 0, 0, []), new(2, 2, 10, 10, 0, 0, []), new(3, 3, 10, 10, 0, 0, []), new(4, 4, 10, 7, 0, 0, [])],
             [], [0], BattleResultProjection.EligibleGuardianForces(vitals, [4, 2, 3]), false, BattleRewardPolicy.NativeCombat, [defeat])
@@ -45,7 +47,7 @@ public sealed class BattlePartyOccupancyTests
             PartyOccupancyChanges = [new(BattleRosterSlot.Ally(0), 0, 4, 0), new(BattleRosterSlot.Ally(1), 1, null, 0)]
         };
         NativeEconomy economy = new() { Version = 1, Rule = NativeEconomy.InitializationRule, InitOutSha256 = hash, Items = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ItemSlotCount).ToArray(), Gil = 0, PastGil = 0, EventBankGil72 = 0, EventBankPastGil76 = 0 };
-        BattleEnemyRewardDefinition reward = new(0, 10, 20, 30, 255, false, 0, Enumerable.Repeat(new BattleStock(0, 0), 12).ToImmutableArray());
+        BattleEnemyRewardDefinition reward = new(11, 10, 20, 30, 255, false, 0, Enumerable.Repeat(new BattleStock(0, 0), 12).ToImmutableArray());
         NativeBattleExperienceDefinition experience = new(vitals.KernelSha256, ImmutableArray.CreateRange(new uint[20]));
         string before = JsonSerializer.Serialize(vitals);
 
@@ -53,13 +55,16 @@ public sealed class BattlePartyOccupancyTests
         Assert.Equal(new byte[] { 4, 1, 2 }, projected.CharacterVitals.CombatParty);
         Assert.Equal(new byte[] { 3 }, projected.CharacterVitals.AdditionalCombatParty);
         Assert.Equal(new ushort[] { 5, 8, 10, 10, 7 }, projected.CharacterVitals.Records.Take(5).Select(row => row.HitPoints.Minimum));
-        Assert.Equal(new byte[] { 2, 3, 4 }, projected.Rewards.CharacterExperience.Keys.Order());
+        Assert.Equal(noExperience ? [] : new byte[] { 2, 3, 4 }, projected.Rewards.CharacterExperience.Keys.Order());
+        Assert.Equal((ushort)1, projected.CharacterVitals.Records[0].KillCount);
+        Assert.Equal(vitals.Records[0].Experience, projected.CharacterVitals.Records[0].Experience);
         Assert.Equal(before, JsonSerializer.Serialize(vitals));
         BattleResult roundTrip = JsonSerializer.Deserialize<BattleResult>(JsonSerializer.Serialize(result))!;
         Assert.Equal(JsonSerializer.Serialize(projected), JsonSerializer.Serialize(Apply(roundTrip)));
 
         Assert.Throws<InvalidDataException>(() => Apply(result with { PartyOccupancyChanges = [.. result.PartyOccupancyChanges, result.PartyOccupancyChanges[0]] }));
         Assert.Throws<InvalidDataException>(() => Apply(result with { Party = result.Party.Where(member => member.Row != 0).ToArray() }));
+        Assert.Throws<InvalidDataException>(() => Apply(result with { EnemyDefeats = [defeat with { KillerRow = 5 }] }));
 
         BattleResult reentry = result with
         {
@@ -69,13 +74,18 @@ public sealed class BattlePartyOccupancyTests
         BattleResultOwners reentered = Apply(reentry);
         Assert.Equal(new byte[] { 4, 0, 2 }, reentered.CharacterVitals.CombatParty);
         Assert.Equal((ushort)5, reentered.CharacterVitals.Records[0].HitPoints.Minimum);
-        Assert.Equal(new byte[] { 0, 2, 3, 4 }, reentered.Rewards.CharacterExperience.Keys.Order());
+        Assert.Equal(noExperience ? [] : new byte[] { 0, 2, 3, 4 }, reentered.Rewards.CharacterExperience.Keys.Order());
+        Assert.Equal((ushort)1, reentered.CharacterVitals.Records[0].KillCount);
+        if (!noExperience)
+        {
+            Assert.True(reentered.Rewards.CharacterExperience[0] > reentered.Rewards.CharacterExperience[4]);
+        }
         Assert.Throws<InvalidDataException>(() => Apply(reentry with { PartyOccupancyChanges = reentry.PartyOccupancyChanges.Reverse().ToImmutableArray() }));
         Assert.Throws<InvalidDataException>(() => Apply(reentry with { PartyOccupancyChanges = reentry.PartyOccupancyChanges.SetItem(0, reentry.PartyOccupancyChanges[0] with { OutgoingStatus = 1 }) }));
 
         BattleResultOwners Apply(BattleResult current)
         {
-            return BattleResultProjection.Apply(current, vitals, economy, new Dictionary<int, int> { [0] = 0 }, new Dictionary<int, BattleEnemyRewardDefinition> { [0] = reward }, experience, null, false, admittedBattle: definition);
+            return BattleResultProjection.Apply(current, vitals, economy, new Dictionary<int, int> { [0] = 0 }, new Dictionary<int, BattleEnemyRewardDefinition> { [0] = reward }, experience, null, noExperience, admittedBattle: definition);
         }
     }
 
