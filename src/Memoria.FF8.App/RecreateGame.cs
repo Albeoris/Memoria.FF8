@@ -560,7 +560,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             metrics.Update(updateStarted);
             return;
         }
-        if (!BattleModalBlocksGameplay && gameMenus?.IsNamePrompt != true && (UpdateTextureBrowserUi(input) || UpdateModelBrowserUi(input, gameTime.ElapsedGameTime) || UpdateSceneInspectorUi(input) || UpdateBattleDebugUi(input)))
+        if (fieldEditor is null && !BattleModalBlocksGameplay && gameMenus?.IsNamePrompt != true && (UpdateTextureBrowserUi(input) || UpdateModelBrowserUi(input, gameTime.ElapsedGameTime) || UpdateSceneInspectorUi(input) || UpdateBattleDebugUi(input)))
         {
             movieSkipGesture.Reset();
             fieldAudio?.Update();

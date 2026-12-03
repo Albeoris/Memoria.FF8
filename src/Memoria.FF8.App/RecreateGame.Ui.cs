@@ -161,13 +161,16 @@ internal sealed partial class RecreateGame
             profile.Save(ControlsPreferencesPath);
             keyboard.Profile = profile;
         }, () => keyboard.ControllerPresentation, () => controller!.Generation, () => keyboard.LastInputDevice);
-        gameMenus.BattleDebugRequested += OpenBattleDebug;
-        gameMenus.PerformanceTraceRequested += StartPerformanceTrace;
         gameMenus.QuitRequested += ShowWindowCloseConfirmation;
         gameMenus.ReturnToTitleRequested += ReturnToTitleScreen;
-        gameMenus.ModelBrowserRequested += OpenModelBrowser;
-        gameMenus.TexturesRequested += OpenTextureBrowser;
-        gameMenus.ConnectSceneInspector(() => SceneInspectorAvailable, OpenSceneInspector);
+        if (fieldEditor is null)
+        {
+            gameMenus.BattleDebugRequested += OpenBattleDebug;
+            gameMenus.PerformanceTraceRequested += StartPerformanceTrace;
+            gameMenus.ModelBrowserRequested += OpenModelBrowser;
+            gameMenus.TexturesRequested += OpenTextureBrowser;
+            gameMenus.ConnectSceneInspector(() => SceneInspectorAvailable, OpenSceneInspector);
+        }
         gameMenus.ConnectWorldSwitch(Ff8WorldSwitchUnavailable, OpenCrossoverSetup);
     }
 
