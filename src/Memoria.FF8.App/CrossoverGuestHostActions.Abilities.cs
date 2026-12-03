@@ -32,6 +32,12 @@ internal sealed partial class CrossoverGuestHostActions
 
     private IReadOnlyList<CrossoverGuestAbility> ReadNativeAbilities() => abilityCatalog.Read(encounter.Working, kit, originLimitProgress, limitSelection?.Crisis ?? 0);
 
+    internal IReadOnlyList<BattleNativeCommandBinding> ReadEquippedBattleCommands()
+    {
+        // The crossover carries out a normal weapon attack when Mug occupies the origin attack slot.
+        return kit.Commands.Where(command => command != 0).Select(command => command == 12 ? (byte)1 : command).Distinct().Select(assets.ReadNativeCommand).ToArray();
+    }
+
     private IReadOnlyList<CrossoverGuestAbility> ReadOriginAbilities()
     {
         IReadOnlyList<CrossoverGuestAbility> choices = ProcessAbilities(ReadIntegratedAbilities(ReadNativeAbilities()));
@@ -195,12 +201,13 @@ internal sealed partial class CrossoverGuestHostActions
         if (ProcessActive && processAction is { } activeProcess && ProcessKey(activeProcess) == choice.Key)
         {
             byte processFlags = activeProcess.TargetFlags.GetValueOrDefault();
-            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, CrossoverBattleAbilityRules.HostTargetFlags(processFlags), 1) { Category = "Limit", RequiresMagic = false, AllTargets = (processFlags & 0x30) == 0x20 };
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, CrossoverBattleAbilityRules.HostTargetFlags(processFlags), 1) { Category = "Limit", RequiresMagic = false, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(processFlags), AllTargets = (processFlags & 0x30) == 0x20 };
         }
         if (HandlesOperation(choice.Key))
         {
             bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
-            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, available ? null : "No compatible enemy is available.") { Category = choice.Category, RequiresMagic = true };
+            string? operationReason = choice.RuleUnsupportedReason ?? (available ? null : "No compatible enemy is available.");
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = true };
         }
         if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
         {
@@ -241,7 +248,7 @@ internal sealed partial class CrossoverGuestHostActions
             reason = supported || pending ? null : lastReason ?? "No valid target is available for this ability.";
         }
         byte hostFlags = CrossoverBattleAbilityRules.HostTargetFlags(flags);
-        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending };
+        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(flags), AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending };
     }
 
     public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
@@ -291,13 +298,13 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return ProcessInvocationTargetIsLegal(ability, target.Slot) && ProcessInvocationUnsupportedReason(ReadOriginAbilities().Single(choice => choice.Key == ability)) is null;
         }
-        if (command == Ff7BattleCommand.Magic && IsPresentationOnly(ability))
-        {
-            return true;
-        }
         if (command == Ff7BattleCommand.Magic && HandlesOperation(ability))
         {
             return OperationAvailable(ability, target.Slot);
+        }
+        if (command == Ff7BattleCommand.Magic && IsPresentationOnly(ability))
+        {
+            return true;
         }
         if (command == Ff7BattleCommand.Limit)
         {
@@ -348,6 +355,10 @@ internal sealed partial class CrossoverGuestHostActions
         if ((selected.Actor.Conditions & 8) == 0 && !(revive && target < 3))
         {
             return "The selected actor is not currently targetable.";
+        }
+        if (NativeBattleLimitRules.IsFixedAllyTarget(flags) && target != ActorSlot)
+        {
+            return "The original ability can only target its user.";
         }
         if ((flags & 0x30) == 0x20 || NativeBattleLimitRules.CanSelectEitherSide(flags))
         {

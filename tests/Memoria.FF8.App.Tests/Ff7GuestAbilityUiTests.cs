@@ -99,6 +99,11 @@ public sealed class Ff7GuestAbilityUiTests
         TargetProbe guest = new(encounter, group);
         battle.BindGuestAttack(guest);
         Assert.Equal(0, battle.ReadyPlayer);
+        guest.SelfTargetOnly = true;
+        Ff7BattleCommandOption self = Assert.Single(battle.Commands(0), candidate => candidate.Command == Ff7BattleCommand.Magic);
+        Assert.Equal((ushort)1, self.CandidateTargets);
+        Assert.Equal((ushort)1, self.ValidTargets);
+        guest.SelfTargetOnly = false;
         Ff7BattleCommandOption option = Assert.Single(battle.Commands(0), candidate => candidate.Command == Ff7BattleCommand.Magic);
         Assert.Null(option.UnsupportedReason);
         Assert.Equal((ushort)0x10, option.ValidTargets);
@@ -123,14 +128,14 @@ public sealed class Ff7GuestAbilityUiTests
 
         Ff7BattleCommandOption blocked = Assert.IsType<Ff7BattleCommandOption>(Get("unavailableBattleCommand"));
         Assert.Equal(TargetProbe.Reason, blocked.UnsupportedReason);
-        Assert.Same(option, Get("selectedBattleCommand"));
+        Assert.Equal(option, Assert.IsType<Ff7BattleCommandOption>(Get("selectedBattleCommand")));
         Assert.Equal(selectedTarget, Get("highlightedBattleTarget"));
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
         Assert.Equal(4, guest.MagicStock(TargetProbe.Ability));
         Set("semanticInput", new InputFrame(0, 0, false, true, false, false));
         Assert.Equal(true, Invoke("ReadUnavailableBattleCommand"));
         Assert.Null(Get("unavailableBattleCommand"));
-        Assert.Same(option, Get("selectedBattleCommand"));
+        Assert.Equal(option, Assert.IsType<Ff7BattleCommandOption>(Get("selectedBattleCommand")));
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
         Assert.Equal(false, Invoke("ReadUnavailableBattleCommand"));
         if (!group)
@@ -172,10 +177,11 @@ public sealed class Ff7GuestAbilityUiTests
         public Ff7BattleGuestInvocation? Invocation => null;
         public long HostTick => 0;
         public bool ContactPublished => false;
-        public IReadOnlyList<Ff7BattleGuestAbility> Abilities => [new(Ff7BattleCommand.Magic, Ability, "Native ability", group ? (byte)0x16 : (byte)0x12, 4)];
+        public bool SelfTargetOnly { get; set; }
+        public IReadOnlyList<Ff7BattleGuestAbility> Abilities => [new(Ff7BattleCommand.Magic, Ability, "Native ability", SelfTargetOnly ? (byte)0x10 : group ? (byte)0x16 : (byte)0x12, 4) { SelfTargetOnly = SelfTargetOnly }];
         public bool Supports(Ff7BattleGuestAttackTarget target) => target.Native is not null;
         public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => TargetUnsupportedReason(command, ability, target) is null;
-        public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => target.Slot == 4 ? null : Reason;
+        public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => target.Slot == (SelfTargetOnly ? ActorSlot : 4) ? null : Reason;
         public bool SupportsMagic(ushort ability, Ff7BattleGuestAttackTarget target) => target.Slot == 4;
         public int MagicStock(ushort ability) => 4;
         public Ff7BattleGuestPhysicalHit DescribeMagic(ushort ability) => throw new InvalidOperationException("An unavailable selection must not prepare magic.");

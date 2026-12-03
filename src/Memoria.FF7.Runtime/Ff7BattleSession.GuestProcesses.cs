@@ -34,6 +34,12 @@ public interface IFf7BattleGuestPresentationOnly
     bool IsPresentationOnly(ushort ability);
     string? PresentationOnlyUnsupportedReason(ushort ability, int targetSlot);
     void BeginPresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target);
+
+    string? TryBeginPresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, Func<byte> nextRandomByte)
+    {
+        BeginPresentationOnly(invocation, source, target);
+        return null;
+    }
 }
 
 public sealed partial class Ff7BattleSession
@@ -155,12 +161,22 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
+        if (GuestAbilityRequiresMagic(guest, command.GuestAbility) && (!CanAct(Actor(command.ActorSlot)) || !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses) || !GuestMagicTargetIsLegal(guest, command.GuestAbility, Actor(invocation.TargetSlot))))
+        {
+            FinishTurn(command.ActorSlot);
+            return true;
+        }
         if (presentation.PresentationOnlyUnsupportedReason(command.GuestAbility, invocation.TargetSlot) is { } unsupported)
         {
             RejectGuestAbility(command, unsupported);
             return true;
         }
-        presentation.BeginPresentationOnly(invocation, VisualPlacement(command.ActorSlot), DescribeGuestTarget(invocation.TargetSlot));
+        if (presentation.TryBeginPresentationOnly(invocation, VisualPlacement(command.ActorSlot), DescribeGuestTarget(invocation.TargetSlot), random.NextByte) is { } failure)
+        {
+            state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, failure) };
+            FinishTurn(command.ActorSlot);
+            return true;
+        }
         state = state with { Action = new(command, Tick, -1) { GuestPresentationOnly = true }, GuestAttackUsed = true };
         return true;
     }
@@ -178,6 +194,11 @@ public sealed partial class Ff7BattleSession
         }
         if (step.Completed)
         {
+            if (step.CompletionMessage is { } message)
+            {
+                state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
+            }
+            PublishGuestSourceInteraction(active.Command, GuestInvocation(active.Command, active.StartedAt).TargetSlot);
             CompleteGuestMagic(active.Command);
             state = state with { Action = null };
             CompleteEconomyStatusPhase();

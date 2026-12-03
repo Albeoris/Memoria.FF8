@@ -139,7 +139,7 @@ public sealed partial class BattleSession
             command = command with { NativeDraw = draw.NativeDraw, NativeAction = draw.NativeAction, TargetRequest = draw.TargetRequest };
             if (draw.NativeDraw!.Failed || drawSpell is null)
             {
-                BattleNativeAction stock = NativeStockDrawAction(draw.NativeDraw);
+                BattleNativeAction stock = NativeBattleDrawRules.StockAction(draw.NativeDraw.Selection, draw.NativeDraw.Failed);
                 stockDraw = new(BattleAbility.Draw, command.ActionId, "Draw", BattleActionEffect.Native, 0, false) { NativeAction = stock };
                 drawSpell = null;
                 recipients = [target];

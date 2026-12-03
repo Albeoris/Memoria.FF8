@@ -164,11 +164,19 @@ public static class NativeBattleDrawStock15Controller
         NativeBattleEffectHierarchyCallback Target(NativeBattleEffectHierarchy state, uint address)
         {
             NativeBattleModulePoolTask task = state.Read(address);
-            task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
-            NativeBattleGraphicsModel model = inputs.ReadModel(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner);
-            NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Draw Stock target requires its current pose.");
-            NativeBattlePoseSource source = inputs.ReadPoseSource(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner);
-            task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, source.Sample(sequence.Pose ?? throw new NotSupportedException("Draw Stock target requires its selected pose."), sequence.PoseFrame114 ?? throw new NotSupportedException("Draw Stock target requires its current pose frame."), sequence.PoseFlags109));
+            BattleModelOwner owner = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
+            if (inputs.ReadForeignTarget?.Invoke(owner) is { } foreign)
+            {
+                task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, foreign);
+            }
+            else
+            {
+                task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
+                NativeBattleGraphicsModel model = inputs.ReadModel(owner);
+                NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Draw Stock target requires its current pose.");
+                NativeBattlePoseSource source = inputs.ReadPoseSource(owner);
+                task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, source.Sample(sequence.Pose ?? throw new NotSupportedException("Draw Stock target requires its selected pose."), sequence.PoseFrame114 ?? throw new NotSupportedException("Draw Stock target requires its current pose frame."), sequence.PoseFlags109));
+            }
             state = state.Write(address, task);
             switch (unchecked((sbyte)task.ReadByte(0x29)))
             {

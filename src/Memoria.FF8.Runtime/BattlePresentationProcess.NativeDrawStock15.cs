@@ -28,13 +28,15 @@ public sealed partial class BattlePresentationProcess
         frame = new(memory, effect, random, effect.DrawStock15 ?? throw new NotSupportedException("Draw Stock requires its executed entry state."));
         uint? spriteTemporary = null;
         Func<BattleModelOwner, NativeBattleGraphicsModel> readModel = index => graphics.ActorModels.Get(index);
-        NativeBattleDrawStock15Inputs inputs = new(nativeActionPackets, view, readModel, PoseSource, ReadBone241, Execute) { PackedCamera = camera.CapturePackedView1D97778(), CameraPadding18 = camera.CanonicalViewPadding };
+        NativeBattleDrawStock15Inputs inputs = new(nativeActionPackets, view, readModel, PoseSource, ReadBone241, Execute) { PackedCamera = camera.CapturePackedView1D97778(), CameraPadding18 = camera.CanonicalViewPadding, ReadForeignTarget = ReadForeignTarget };
         frame = NativeBattleDrawStock15Controller.Advance(frame, resources, inputs);
         NativeEffectMemory = frame.Memory;
         nativeCrtRandom = frame.Random;
         return graphics with { OriginalEffect = frame.Effect with { DrawStock15 = frame.State } };
 
         NativeBattlePoseSource PoseSource(BattleModelOwner actor) => NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Draw Stock requires its actual posed model source.");
+
+        NativeBattleEffectActorGeometry? ReadForeignTarget(BattleModelOwner actor) => ReadNativeGraphicsForeignTarget(graphics, actor);
 
         NativeBattleModuleAnchor ReadBone241(BattleModelOwner actor)
         {
@@ -57,7 +59,7 @@ public sealed partial class BattlePresentationProcess
                     graphics = graphics with { PendingContacts = pending };
                     return current with { Memory = NativeEffectMemory ?? throw new InvalidDataException("Draw Stock contact lost its canonical process memory.") };
                 case NativeBattleDrawStock15GenericTask generic:
-                    NativeBattleCuragaControllerInputs genericInputs = new(nativeActionPackets, view, readModel, PoseSource);
+                    NativeBattleCuragaControllerInputs genericInputs = new(nativeActionPackets, view, readModel, PoseSource) { ReadForeignTarget = ReadForeignTarget };
                     NativeBattleCuragaLeafStep advanced = NativeBattleCuragaNodeEngine.AdvanceGeneric87E1A0(current.ToGeneric(), generic.Address, resources.GenericNodes(), genericInputs, new(AdvanceNodes));
                     return current.WithGeneric(advanced.Frame);
 

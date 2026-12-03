@@ -31,6 +31,7 @@ public sealed record Ff7BattleGuestContactContext(Ff7BattleDamageActor Source, F
 public sealed record Ff7BattleGuestAbilityFailure(long Tick, int ActorSlot, ushort Ability, string Reason);
 public sealed record Ff7BattleGuestAttackUpdate(Ff7BattleGuestPhysicalHit? Hit, bool Completed)
 {
+    public string? CompletionMessage { get; init; }
     public IReadOnlyList<int> CompositeContacts { get; init; } = [];
     public IReadOnlyList<Ff7BattleGuestPhysicalHit> GroupHits { get; init; } = [];
     public byte? AttackTargetCue { get; init; }

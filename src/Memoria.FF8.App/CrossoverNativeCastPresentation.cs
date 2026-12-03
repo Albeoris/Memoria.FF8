@@ -21,9 +21,9 @@ internal sealed record CrossoverNativeCastPoll(CrossoverNativeCastState State, b
 /// <summary>Original source sequence and resource handshake, with the host retaining camera and action ownership.</summary>
 internal static class CrossoverNativeCastPresentation
 {
-    public static CrossoverNativeCastState Begin(NativeBattleGraphicsModel model, NativeBattleGraphicsResource resource, ImmutableArray<byte> commandSequences, byte command, ushort action = 0, uint serviceCallback = 0x50A9A0)
+    public static CrossoverNativeCastState Begin(NativeBattleGraphicsModel model, NativeBattleGraphicsResource resource, ImmutableArray<byte> commandSequences, byte command, ushort action = 0, uint serviceCallback = 0x50A9A0, byte? sourceSequence = null)
     {
-        byte sequence = NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action, commandSequences);
+        byte sequence = sourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action, commandSequences);
         bool immediate = serviceCallback is 0x50BDC0 or 0x50BEE0 or 0x50B190 or 0x50BC20;
         if (model is not { ModelId4: >= 0 and <= 10 } || !immediate && (model.Flags0 & 2) == 0 || commandSequences.Length != 39)
         {

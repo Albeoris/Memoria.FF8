@@ -2,6 +2,11 @@ namespace Memoria.FF8.Runtime;
 
 public static class NativeBattleDrawRules
 {
+    public static BattleNativeAction StockAction(byte selection, bool failed = false)
+    {
+        return new(failed ? (byte)0 : (byte)6, failed ? (ushort)9 : selection, -1, -1) { Name = "Draw", MagicId = failed ? (ushort)0 : (ushort)15, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = [] };
+    }
+
     public static NativeCharacterVitals Resolve(NativeCharacterVitals vitals, int row, int spell, int quantity, bool cast, out MagicStockMutation? mutation)
     {
         if (spell is < 1 or > 56 || quantity is < 0 or > 9)

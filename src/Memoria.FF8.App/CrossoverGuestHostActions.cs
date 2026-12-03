@@ -14,6 +14,8 @@ internal sealed record CrossoverGuestFireHostState(Ff7BattleGuestInvocation Invo
     public ImmutableArray<Ff7BattleGuestCompositeContact> CompositePrepared { get; init; } = [];
     public CrossoverGuestItemDebit? ItemCost { get; init; }
     public CrossoverDrawCastReceipt? DrawCast { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CompletionMessage { get; init; }
     public bool PrepaidMagic { get; init; }
 }
 internal sealed record CrossoverGuestCommittedSpell(long Ordinal, ushort Spell, int OriginRow, int DrawQuantity = 0);
@@ -90,13 +92,17 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             BattleNativeAction original = assets.NativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == legacy.Invocation.GuestAbility) ?? throw new InvalidDataException("The recorded guest action has no original source ability.");
             fire = legacy with { Presentation = legacy.Presentation with { Action = original, GlobalRandom = encounter.GlobalRandom } };
         }
-        if (fire is { } active && ((active.Invocation.GuestCommand == 4 && !CrossoverGuestItemInventory.Supports(active.Invocation.GuestAbility)) || active.Presentation.Action is null || (active.DrawCast is not null ? active.DrawCast.Ability : active.Invocation.GuestCommand == 4 ? active.Presentation.Ability : CrossoverGuestAbilityCatalog.Key(active.Presentation.Action.Command, active.Presentation.Ability)) != active.Invocation.GuestAbility || active.Invocation.RequestId != host.RequestId || active.Invocation.FormationId != host.Formation.FormationId || active.Invocation.ActorSlot != ActorSlot || active.Prepared.PreparedContact?.Invocation != active.Invocation || !OwnsActiveCost(active)))
+        if (fire is { } active && ((active.Invocation.GuestCommand == 4 && !CrossoverGuestItemInventory.Supports(active.Invocation.GuestAbility)) || active.Presentation.Action is null || ReadActiveAbility(active) != active.Invocation.GuestAbility || active.Invocation.RequestId != host.RequestId || active.Invocation.FormationId != host.Formation.FormationId || active.Invocation.ActorSlot != ActorSlot || !active.Presentation.Action.PresentationOnly && active.Prepared.PreparedContact?.Invocation != active.Invocation || !OwnsActiveCost(active)))
         {
             throw new InvalidDataException("The saved guest spell owner contradicts its native encounter and committed stock.");
         }
         if (fire is not null)
         {
             fire = fire with { Presentation = CrossoverNativeMagicPresentation.Restore(fire.Presentation) };
+            if (IsDrawStock(fire.Invocation.GuestAbility))
+            {
+                completedDrawStock = fire.Invocation.GuestAbility;
+            }
         }
         // A fresh encounter resets spell-use masks and reservations, leaving the admitted stock and junctions intact.
         if (!useOpeningKit)
@@ -134,6 +140,13 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
 
     private bool OwnsActiveCost(CrossoverGuestFireHostState active)
     {
+        if (IsDrawStock(active.Invocation.GuestAbility))
+        {
+            return active.StockAction is null && active.ItemCost is null && active.DrawCast is null && !active.PrepaidMagic && !active.ContactPublished &&
+                active.CompletionMessage is not null && active.Presentation.Action is { Command: 6, MagicId: 15, PresentationOnly: true } &&
+                active.Invocation.TargetSlot is >= 4 and <= 9 && active.Presentation.BoundContacts is [{ HostSlot: var source }] && source == active.Invocation.TargetSlot &&
+                encounter.CommittedSpells.LastOrDefault() is { DrawQuantity: > 0 } drawStock && drawStock.Ordinal == encounter.NextOrdinal - 1 && drawStock.OriginRow == kit.RecordRow && drawStock.Spell == active.Presentation.Ability;
+        }
         if (active.PrepaidMagic)
         {
             return active.StockAction is null && active.ItemCost is null && host.GuestMagicPrepaidAbility(ActorSlot) == active.Invocation.GuestAbility;
@@ -157,6 +170,19 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             stock.Target.Occurrence == active.Invocation.TargetSlot && stock.Ability.NativeId == active.Invocation.GuestAbility &&
             encounter.CommittedSpells.Any(cost => cost.Ordinal == stock.Ordinal && cost.OriginRow == stock.OriginRow && cost.Spell == stock.Ability.NativeId) &&
             CrossoverBattleBridge.HasCommittedStock(roster, encounter.Working, stock);
+    }
+
+    private static ushort ReadActiveAbility(CrossoverGuestFireHostState active)
+    {
+        if (active.DrawCast is { } draw)
+        {
+            return draw.Ability;
+        }
+        if (active.Presentation.Action is { Command: 6, PresentationOnly: true })
+        {
+            return (ushort)(DrawStockKey | active.Presentation.Ability);
+        }
+        return active.Invocation.GuestCommand == 4 ? active.Presentation.Ability : CrossoverGuestAbilityCatalog.Key(active.Presentation.Action!.Command, active.Presentation.Ability);
     }
 
     private void ValidateItemQueue()
@@ -524,7 +550,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             fire = null;
             selectedContinuation = null;
         }
-        return new(hit, fire is null) { GroupHits = groupHits, CompositeContacts = compositeContacts };
+        return new(hit, fire is null) { GroupHits = groupHits, CompositeContacts = compositeContacts, CompletionMessage = fire is null ? current.CompletionMessage : null };
     }
 
     public void AdvanceIdle(long hostTick, uint statuses, long? reactionTick)

@@ -12,6 +12,14 @@ internal sealed partial class CrossoverGuestHostActions
     private ushort? completedDrawStock;
     public Ff7TargetScan? LastScan { get; private set; }
 
+    private static bool IsDrawStock(ushort ability) => (ability & 0xFF00) == DrawStockKey;
+
+    private BattleNativeAction DrawStockPresentation(ushort ability)
+    {
+        BattleNativeAction action = NativeBattleDrawRules.StockAction((byte)ability);
+        return action with { PresentationOnly = true, PresentationInvocation = new(action.Command, action.ActionId, fireProgram.ReadPlayerCommandSequence(10)) };
+    }
+
     private IReadOnlyList<CrossoverGuestAbility> ReadIntegratedAbilities(IReadOnlyList<CrossoverGuestAbility> original)
     {
         if (!kit.Commands.Contains((byte)6))
@@ -24,25 +32,24 @@ internal sealed partial class CrossoverGuestHostActions
             return original;
         }
         List<CrossoverGuestAbility> choices = original.Where(choice => choice.Command != 6).ToList();
-        if (kit.Commands.Contains((byte)6))
+        foreach (byte magic in enemies.SelectMany(enemy => enemy.DrawSlots).Select(slot => slot.MagicId).Distinct())
         {
-            foreach (byte magic in enemies.SelectMany(enemy => enemy.DrawSlots).Select(slot => slot.MagicId).Distinct().Order())
+            BattleActionDefinition spell = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == magic);
+            int count = encounter.Working.GetMagicCount(kit.RecordRow, magic);
+            string? reason = encounter.Working.GetMagicCapacity(kit.RecordRow, magic) == 0 ? null : "There is no room to stock this spell.";
+            choices.Add(new(DrawStockAbility(magic), 6, "Draw", spell.DisplayName ?? spell.Name, null, count, reason));
+        }
+        foreach (var actor in host.Actors.Where(actor => actor.Actor.Slot >= 4))
+        {
+            if (host.EnemyExtension(actor.Actor.Slot) is not { } profile)
             {
-                BattleActionDefinition spell = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == magic);
-                choices.Add(new((ushort)(DrawStockKey | magic), 6, "Draw", spell.DisplayName ?? spell.Name, null, 1, null));
+                continue;
             }
-            foreach (var actor in host.Actors.Where(actor => actor.Actor.Slot >= 4))
+            foreach (byte magic in profile.DrawSlots.Select(slot => slot.MagicId).Distinct())
             {
-                if (host.EnemyExtension(actor.Actor.Slot) is not { } profile)
-                {
-                    continue;
-                }
-                foreach (var slot in profile.DrawSlots)
-                {
-                    BattleNativeAction action = assets.NativeActions.Single(action => action.Command == 2 && action.ActionId == slot.MagicId);
-                    ushort key = (ushort)(0xD000 | ((actor.Actor.Slot - 4) << 6) | slot.MagicId);
-                    choices.Add(new(key, 6, "Draw Cast", $"{action.Name} ({host.Name(actor.Actor.Slot)})", action, 1, null));
-                }
+                BattleNativeAction action = assets.NativeActions.Single(action => action.Command == 2 && action.ActionId == magic);
+                action = action with { PresentationInvocation = new(6, action.ActionId, fireProgram.ReadPlayerCommandSequence(9)) };
+                choices.Add(new(DrawCastAbility(actor.Actor.Slot, magic), 6, "Draw", action.Name!, action, 1, null));
             }
         }
         return choices;
@@ -50,9 +57,11 @@ internal sealed partial class CrossoverGuestHostActions
 
     public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || (ability & 0xFF00) == DrawStockKey || ability == 50;
 
-    private static bool IsDrawCast(ushort ability) => (ability & 0xFC00) == 0xD000;
-    private static int DrawSource(ushort ability) => 4 + ((ability & 0x3FF) >> 6);
-    private static byte DrawMagic(ushort ability) => (byte)(ability & 63);
+    internal static ushort DrawStockAbility(byte magic) => (ushort)(DrawStockKey | magic);
+    internal static ushort DrawCastAbility(int source, byte magic) => (ushort)(0xD000 | ((source - 4) << 6) | magic);
+    internal static bool IsDrawCast(ushort ability) => (ability & 0xFC00) == 0xD000;
+    internal static int DrawSource(ushort ability) => 4 + ((ability & 0x3FF) >> 6);
+    internal static byte DrawMagic(ushort ability) => (byte)(ability & 63);
 
     public bool PrepareSource(ushort ability, Func<byte> nextRandomByte, out string? failure)
     {

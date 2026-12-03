@@ -120,11 +120,6 @@ public sealed partial class BattleSession
         return quantity > 0 ? Math.Min(100, quantity + definition.Tuning.DrawBonus) : 0;
     }
 
-    private static BattleNativeAction NativeStockDrawAction(BattleNativeDrawContext result)
-    {
-        return new(result.Failed ? (byte)0 : (byte)6, result.Failed ? (ushort)9 : result.Selection, -1, -1) { Name = "Draw", MagicId = result.Failed ? (ushort)0 : (ushort)15, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = System.Collections.Immutable.ImmutableArray<byte>.Empty, SupplementalRecord = System.Collections.Immutable.ImmutableArray<byte>.Empty };
-    }
-
     private void PresentNativeDrawResult(BattleCombatant actor, BattleCombatant source, BattleNativeDrawContext result, bool cast)
     {
         string text = NativeDrawResultText(actor, result, cast);

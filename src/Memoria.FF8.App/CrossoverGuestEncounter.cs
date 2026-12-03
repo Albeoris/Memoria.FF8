@@ -21,6 +21,7 @@ internal sealed class CrossoverGuestEncounter
     public bool LegacyBattleMaskContinuation { get; }
     public CrossoverGuestAudioState Audio { get; set; }
     public CrossoverGuestItemInventory? Items { get; set; }
+    public IReadOnlyList<byte>? ItemOrder { get; }
     public byte? OriginBattleSpeed { get; init; }
     public CrossoverGuestLimitLearningSettlement LimitLearning { get; set; }
 
@@ -36,6 +37,7 @@ internal sealed class CrossoverGuestEncounter
         NextOrdinal = saved?.NextOrdinal ?? 1;
         Audio = saved?.Audio ?? CrossoverGuestAudioState.Create();
         Audio.Validate(roster.EncounterId, host.Tick);
+        ItemOrder = economy?.ItemOrder?.ToArray();
         Items = economy is null ? null : saved?.Items?.Restore(economy, host.RequestId, slots, host.Tick) ?? CrossoverGuestItemInventory.Begin(economy);
         if (saved?.Items is not null && Items is null)
         {

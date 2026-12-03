@@ -1,6 +1,7 @@
 using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Vector3 = System.Numerics.Vector3;
@@ -84,6 +85,64 @@ public sealed class Ff7BattleHudTests
     {
         Ff7BattleCommandOption option = new(command, 1, 0x10, true, true, cost);
         Assert.Equal(expected, Ff7Scene.BattleCommandValue(option, guest));
+    }
+
+    [Fact]
+    public void GuestCommandsFollowEquippedOrderAndKeepEmptyListsAndDistinctDirectCommands()
+    {
+        Ff7BattleCommandOption[] options =
+        [
+            new(Ff7BattleCommand.Attack, 0, 0x10, true, true),
+            new(Ff7BattleCommand.Magic, 1, 0x10, true, true, 6) { Category = "Magic" },
+            new(Ff7BattleCommand.Magic, 0x1902, 0x01, true, false) { Category = "Treatment" },
+            new(Ff7BattleCommand.Magic, 0x2207, 0x10, true, true) { Category = "LV Up" },
+            new(Ff7BattleCommand.Item, 1, 0x01, true, false, 5)
+        ];
+        BattleNativeCommandBinding[] equipped = [new(1, "Attack", 0, 0), new(6, "Draw", 0, 0), new(34, "LV Up", 0, 0), new(2, "Magic", 0, 0), new(3, "GF", 0, 0), new(25, "Treatment", 0, 0)];
+
+        Ff7Scene.BattleMenuGroup[] groups = Ff7Scene.ReadGuestBattleMenuGroups(options, equipped, hasOriginItems: true);
+
+        Assert.Equal(new[] { "Attack", "Draw", "LV Up", "Magic", "GF", "Treatment" }, groups.Select(group => group.Name));
+        Assert.Equal(new[] { false, true, false, true, true, false }, groups.Select(group => group.OpensSubmenu));
+        Assert.Empty(groups[1].Options);
+        Assert.Empty(groups[4].Options);
+        Assert.Equal((ushort)0x2207, Assert.Single(groups[2].Options).Argument);
+        Assert.Equal((ushort)0x1902, Assert.Single(groups[5].Options).Argument);
+        Assert.DoesNotContain(groups, group => group.Category.Command == Ff7BattleCommand.Item);
+    }
+
+    [Fact]
+    public void GuestActionPagesKeepFourRowsAndPointToTheActualChoice()
+    {
+        Ff7Scene.BattleChoiceRow[] choices = Enumerable.Range(0, 10).Select(index => new Ff7Scene.BattleChoiceRow($"Choice {index}")).ToArray();
+        int selected = Ff7Scene.MoveGuestBattlePageChoice(3, choices.Length, 0, 1);
+        Assert.Equal(0, selected);
+        selected = Ff7Scene.MoveGuestBattlePageChoice(selected, choices.Length, 1, 0);
+        Assert.Equal(4, selected);
+        selected = Ff7Scene.MoveGuestBattlePageChoice(selected, choices.Length, 0, 1);
+        Assert.Equal(5, selected);
+        selected = Ff7Scene.MoveGuestBattlePageChoice(selected, choices.Length, 1, 0);
+        Assert.Equal(9, selected);
+        Assert.Equal(1, Ff7Scene.MoveGuestBattlePageChoice(selected, choices.Length, 1, 0));
+        BattleUiTests.TestCanvas canvas = new();
+        List<int> visible = [];
+
+        Ff7Scene.DrawBattleChoices(canvas, new UiTheme(), new BattleHudLayout(new(0, 0, 960, 672)), 1, "MAGIC", choices, selected, onRow: (index, _) => visible.Add(index), guestPages: true);
+
+        Assert.Equal(new[] { 8, 9 }, visible);
+        Assert.Contains("Choice 9", canvas.Texts);
+        Assert.DoesNotContain("Choice 7", canvas.Texts);
+    }
+
+    [Theory]
+    [InlineData("GF", 20, "20 HP")]
+    [InlineData("GF", 0, "0 HP")]
+    [InlineData("Magic", int.MaxValue, "∞")]
+    [InlineData("Treatment", 1, "")]
+    public void GuestActionValuesUseTheSourceResource(string category, int stock, string expected)
+    {
+        Ff7BattleCommandOption option = new(Ff7BattleCommand.Magic, 1, 0x10, true, true, stock) { Category = category };
+        Assert.Equal(expected, Ff7Scene.BattleCommandValue(option, guest: true));
     }
 
     [Fact]

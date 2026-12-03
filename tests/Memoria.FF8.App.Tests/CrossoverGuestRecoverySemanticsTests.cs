@@ -54,12 +54,16 @@ public sealed class CrossoverGuestRecoverySemanticsTests
         slots[4] = new(2, 2);
         slots[8] = new(33, 1);
         slots[12] = new(71, 1);
+        slots[14] = new(9, 1);
         BattleNativeAction[] actions = [Action(2, 4, 20), Action(33, 32, 8), Action(71, 4, 0) with { Command = 2 }, Action(9, 32, 16)];
-        Assert.Equal(new ushort[] { 2, 33 }, CrossoverGuestHostActions.ReadOriginItemIds(slots, actions));
+        byte[] order = Enumerable.Range(0, 32).Select(rank => (byte)rank).ToArray();
+        (order[1], order[8]) = (order[8], order[1]);
+        Assert.Equal(new ushort[] { 9, 2 }, CrossoverGuestHostActions.ReadOriginItemIds(slots, actions, order));
+        Assert.Equal(new ushort[] { 2, 9 }, CrossoverGuestHostActions.ReadOriginItemIds(slots, actions, null));
         Assert.False(CrossoverGuestItemInventory.Supports(0));
         Assert.False(CrossoverGuestItemInventory.Supports(256));
         Assert.True(CrossoverGuestItemInventory.Supports(2));
-        GameplaySaveEconomy economy = new(slots, null, 0, 0, 0, 0);
+        GameplaySaveEconomy economy = new(slots, order, 0, 0, 0, 0);
         Ff7BattleGuestItemSelection selection = new(7, 10, 0, 4, 2);
         CrossoverGuestItemInventory reserved = CrossoverGuestItemInventory.Begin(economy).Reserve(selection);
         CrossoverGuestItemInventory restored = JsonSerializer.Deserialize<CrossoverGuestItemInventory>(JsonSerializer.Serialize(reserved))!.Restore(economy, 7, [0], 10);

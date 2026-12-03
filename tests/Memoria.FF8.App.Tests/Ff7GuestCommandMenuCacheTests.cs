@@ -246,16 +246,12 @@ public sealed class Ff7GuestCommandMenuCacheTests
     [InlineData("zombie")]
     public void AutomaticScopePreservesFullMenuDecisionWithoutOffensiveAbilityProbes(string condition)
     {
-        using Fixture fixture = new();
+        using Fixture fixture = new(knockedOutAlly: condition == "revive");
         fixture.Guest.ExpandedCatalog = true;
         fixture.Guest.OriginItems = true;
         if (condition == "injured")
         {
             fixture.ChangeActor(0, actor => actor with { Actor = actor.Actor with { HitPoints = 100, MaxHitPoints = 486 } });
-        }
-        if (condition == "revive")
-        {
-            fixture.AddKnockedOutAlly();
         }
         if (condition == "zombie")
         {
@@ -470,7 +466,7 @@ public sealed class Ff7GuestCommandMenuCacheTests
             set => StateField.SetValue(Battle, value);
         }
 
-        public Fixture(bool doubleCast = false, bool bindGuest = true)
+        public Fixture(bool doubleCast = false, bool bindGuest = true, bool knockedOutAlly = false)
         {
             string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
             Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory), "Select the installed original FFVII resources.");
@@ -483,7 +479,8 @@ public sealed class Ff7GuestCommandMenuCacheTests
             archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
             magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
             Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
-            Ff7BattleSession initial = new(formation, original.Progress, Kernel, executable.NativeMateriaStatModifiers, 1, animations: animations, limits: Limits);
+            Ff7Progress progress = knockedOutAlly ? original.Progress with { Party = [0, 1, 255] } : original.Progress;
+            Ff7BattleSession initial = new(formation, progress, Kernel, executable.NativeMateriaStatModifiers, 1, animations: animations, limits: Limits);
             Guid encounter = Guid.NewGuid();
             if (bindGuest)
             {
@@ -498,10 +495,14 @@ public sealed class Ff7GuestCommandMenuCacheTests
                 Economy = snapshot.Economy! with { Inventory = Ff7NativeBattleInventory.Create(inventory, Kernel) },
                 Actors = snapshot.Actors.Select(actor => actor with { Gauge = actor.Actor.Slot == 0 ? ushort.MaxValue : (ushort)0, AwaitingTurn = actor.Actor.Slot == 0 }).ToArray()
             };
-            Battle = new(formation, original.Progress, Kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, limits: Limits);
+            Battle = new(formation, progress, Kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, limits: Limits);
             // Exercise defensive copying of a mutable host input after validating the guest save contract.
             ChangeActor(0, actor => actor with { AllUses = new() { [42] = 1 } });
             ChangeActor(4, actor => actor with { Actor = actor.Actor with { HitPoints = 100, MaxHitPoints = 100, MagicPoints = 10, MaxMagicPoints = 10, Statuses = 0, Conditions = actor.Actor.Conditions | 8u } });
+            if (knockedOutAlly)
+            {
+                ChangeActor(1, actor => actor with { Actor = actor.Actor with { HitPoints = 0, Statuses = actor.Actor.Statuses | 1 } });
+            }
             Guest = new(encounter);
             if (bindGuest)
             {
@@ -513,14 +514,6 @@ public sealed class Ff7GuestCommandMenuCacheTests
         public void ChangeActor(int slot, Func<Ff7BattleActorState, Ff7BattleActorState> change)
         {
             State = State with { Actors = State.Actors.Select(actor => actor.Actor.Slot == slot ? change(actor) : actor).ToArray() };
-        }
-
-        public void AddKnockedOutAlly()
-        {
-            Array stats = (Array)typeof(Ff7BattleSession).GetField("party", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Battle)!;
-            stats.SetValue(stats.GetValue(0), 1);
-            Ff7BattleActorState source = State.Actors.Single(actor => actor.Actor.Slot == 0);
-            State = State with { Actors = State.Actors.Append(source with { Identity = 1, AwaitingTurn = false, Actor = source.Actor with { Slot = 1, HitPoints = 0, Statuses = 1 } }).ToArray() };
         }
 
         public void Dispose()

@@ -979,7 +979,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         acceptedShotDebits--;
     }
 
-    public bool IsPresentationOnly(ushort ability) => processAction is { PresentationOnly: true } action && ProcessKey(action) == ability;
+    public bool IsPresentationOnly(ushort ability) => IsDrawStock(ability) || processAction is { PresentationOnly: true } action && ProcessKey(action) == ability;
 
     public string? PresentationOnlyUnsupportedReason(ushort ability, int targetSlot)
     {
@@ -987,12 +987,17 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             return "The native source actor is not ready.";
         }
+        if (IsDrawStock(ability) && !OperationAvailable(ability, targetSlot))
+        {
+            return "The Draw source is no longer available.";
+        }
         try
         {
-            BattleNativeAction action = NativeAbility(ability);
+            BattleNativeAction action = IsDrawStock(ability) ? DrawStockPresentation(ability) : NativeAbility(ability);
             var source = host.VisualPlacement(ActorSlot);
             CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
-            NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(ReadProcessParticipantOwner(targetSlot), 0, 1, 0, 0, 0, 0);
+            BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(targetSlot) : ReadPresentationOwner(targetSlot);
+            NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
             CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, targetSlot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action));
             return fireProgram.TryPreflight(state, () => ReadAbilityAnchor(placement, targetSlot), () => ReadAbilityTransform(placement, targetSlot), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix), readForeignGeometry is null && encounter.GuestAt(targetSlot) is null ? null : () => ReadAbilityForeign(placement, targetSlot), out string? reason, readGroupForeign: readForeignGeometry is null ? null : slot => ReadAbilityForeign(placement, slot)) ? null : reason;
         }
@@ -1004,16 +1009,38 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public void BeginPresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target)
     {
-        BattleNativeAction action = NativeAbility(invocation.GuestAbility);
+        fire = PreparePresentationOnly(invocation, source, target, NativeAbility(invocation.GuestAbility));
+        processBackground = null;
+    }
+
+    public string? TryBeginPresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, Func<byte> nextRandomByte)
+    {
+        if (!IsDrawStock(invocation.GuestAbility))
+        {
+            BeginPresentationOnly(invocation, source, target);
+            return null;
+        }
+        CrossoverGuestFireHostState pending = PreparePresentationOnly(invocation, source, target, DrawStockPresentation(invocation.GuestAbility));
+        string result = ExecuteOperation(invocation.GuestAbility, target.Slot, nextRandomByte);
+        if (completedDrawStock != invocation.GuestAbility)
+        {
+            return result;
+        }
+        fire = pending with { CompletionMessage = result };
+        return null;
+    }
+
+    private CrossoverGuestFireHostState PreparePresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, BattleNativeAction action)
+    {
         if (!action.PresentationOnly || Invocation is not null || attack.Visual is not { } visual)
         {
             throw new InvalidOperationException("The native presentation-only phase has no ready source owner.");
         }
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
-        NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(ReadProcessParticipantOwner(target.Slot), 0, 1, 0, 0, 0, 0);
+        BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(target.Slot) : ReadPresentationOwner(target.Slot);
+        NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
         CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action));
-        processBackground = null;
         BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
-        fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), new(0, 0, 0), 0), null, presentation, false);
+        return new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), new(0, 0, 0), 0), null, presentation, false);
     }
 }

@@ -12,6 +12,102 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverEnemyDrawTests
 {
     [Fact]
+    public void Stock_draw_plays_the_original_extraction_from_the_selected_host_enemy()
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7) && !string.IsNullOrWhiteSpace(ff8), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using GameAssets game = new(ff8!);
+        using BattleAssets assets = new(ff8!);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(scene => scene.FormationId == 303);
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId);
+        MethodInfo readVisual = typeof(Ff7Scene).GetMethod("BattleActorVisual", BindingFlags.Static | BindingFlags.NonPublic)!;
+        NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
+        int row = origin.FindPhysicalRow(0);
+        int drawCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)6) + 20;
+        origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)drawCommand } };
+        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, assets, 0);
+        const byte fire = 1;
+        const short guardHound = 17;
+        Ff7EnemyExtensionCatalog catalog = new([new(1, "test.draw", [new() { EnemyId = guardHound, DrawTiers = [new(0, [new(fire, 0)])] }])]);
+        Ff7Progress progress = original.Progress with { Party = [0, 255, 255] };
+        var materia = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
+        Ff7BattleSession host = new(formation, progress, kernel, materia, 1, animations: animations, enemyExtensions: catalog);
+        CrossoverBattleRoster roster = CrossoverBattleRoster.Create(Guid.NewGuid(), host.Capture(), [new(0, 0, 0)], []);
+        Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
+        host.BindGuestVitals(new(roster.EncounterId, new('A', 64), 0, 0, 0, row, kit.HitPoints, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense));
+        CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, game.ReadNewGameGlobalRandom(), () => host.Data.Cameras[0], _ => 128);
+        attack.PrepareStanding(host.VisualPlacement(0));
+        CrossoverGuestHostActions actions = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets);
+        Bind();
+        for (int tick = 0; tick < 1000 && host.ReadyPlayer != 0; tick++)
+        {
+            host.Advance();
+        }
+        Assert.Equal(0, host.ReadyPlayer);
+        Ff7BattleActorState donor = Assert.Single(host.Actors, actor => actor.Actor.Slot >= 4 && actor.Identity == guardHound);
+        int targetSlot = donor.Actor.Slot;
+        ushort ability = CrossoverGuestHostActions.DrawStockAbility(fire);
+        Assert.True(host.SubmitGuestMagic(0, targetSlot, ability));
+        string? lastMessage = null;
+        for (int tick = 0; tick < 1000 && host.Action is not { GuestPresentationOnly: true } && host.GuestAbilityFailure is null; tick++)
+        {
+            host.Advance();
+            lastMessage = host.Message ?? lastMessage;
+        }
+        Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
+        Assert.True(actions.ActiveAbility is not null, $"Draw did not start by tick {host.Tick}. Outcome {host.Outcome}, ready player {host.ReadyPlayer}, last message {lastMessage}.");
+        CrossoverGuestFireHostState started = Assert.IsType<CrossoverGuestFireHostState>(actions.ActiveAbility);
+        Assert.Equal(targetSlot, started.Invocation.TargetSlot);
+        Assert.Equal(new BattleNativePresentationInvocation(6, fire, game.ReadNativeBattleCommandSequences()[10]), started.Presentation.Action!.ReadPresentationInvocation());
+        Assert.Equal((ushort)15, started.Presentation.Action.MagicId);
+        int stocked = actions.WorkingStock.GetMagicCount(row, fire);
+        Assert.InRange(stocked, 1, 9);
+        Ff7BattleSnapshot checkpoint = host.Capture();
+        CrossoverGunbladeHostSnapshot actorSnapshot = attack.Capture();
+        CrossoverGuestHostActionsSnapshot snapshot = actions.Capture();
+        host = new(formation, progress, kernel, materia, 1, snapshot: checkpoint, animations: animations, enemyExtensions: catalog);
+        attack = new(roster, kit, assets, game, game.ReadNewGameGlobalRandom(), () => host.Data.Cameras[0], _ => 128, actorSnapshot);
+        actions = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, snapshot);
+        Bind();
+        Assert.Equal(started.Invocation, actions.Invocation);
+
+        bool rendered = false;
+        for (int tick = 0; tick < 300 && actions.Invocation is not null; tick++)
+        {
+            host.Advance();
+            if (actions.ActiveAbility is not { Presentation.Effect.Graphics.OriginalEffect.DrawStock15: not null } active)
+            {
+                continue;
+            }
+            Assert.False(active.ContactPublished);
+            Assert.Equal(stocked, actions.WorkingStock.GetMagicCount(row, fire));
+            if (!rendered && actions.EffectVisual is { Ordering: { } ordering } visual && ordering.Packets.Any(packet => packet.PilotGeometry?.Identity.Effect == 15))
+            {
+                rendered = visual.Draw(new CrossoverEffectViewportCapture(), host.GuestRenderCameraOutput, 320, 240) > 0;
+            }
+        }
+        Assert.True(rendered);
+        Assert.Null(actions.Invocation);
+        Assert.Null(host.Action);
+        Assert.Equal(donor.Actor.HitPoints, host.Actors.Single(actor => actor.Actor.Slot == targetSlot).Actor.HitPoints);
+        Assert.Equal(stocked, actions.WorkingStock.GetMagicCount(row, fire));
+        Assert.Equal(stocked, Assert.Single(actions.Capture().CommittedSpells!.Value).DrawQuantity);
+
+        void Bind()
+        {
+            actions.BindForeignGeometry(slot => renderer.CaptureActorGeometry((Ff7BattleActorVisual)readVisual.Invoke(null, [host, host.Actors.Single(actor => actor.Actor.Slot == slot)])!));
+            host.BindGuestAttack(actions);
+        }
+    }
+
+    [Fact]
     public void Original_Scan_spends_one_stock_and_keeps_literature_separate_from_statistics_without_rng()
     {
         string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -170,6 +266,7 @@ public sealed class CrossoverEnemyDrawTests
         }
         Assert.Null(host.GuestAbilityFailure);
         CrossoverGuestFireHostState active = Assert.IsType<CrossoverGuestFireHostState>(actions.ActiveAbility);
+        Assert.Equal(new BattleNativePresentationInvocation(6, spellId, game.ReadNativeBattleCommandSequences()[9]), active.Presentation.Action!.ReadPresentationInvocation());
         Assert.Equal(4, active.DrawCast!.SourceSlot);
         Assert.Equal(spellId, active.DrawCast.Magic);
         Assert.InRange(active.DrawCast.Quantity, 1, 9);

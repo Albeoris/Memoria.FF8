@@ -71,14 +71,15 @@ public sealed class NativeBattleDrawCastCameraTests
             {
                 world.ApplyBattleInput(new(BattleInputKind.Tick));
                 restored?.Tick();
-                if (battle.ActiveAction is { Ability: BattleAbility.Draw } action && battle.Presentation?.Graphics.ActionGraphics?.Header is { } header)
+                if (battle.ActiveAction is { Ability: BattleAbility.Draw, NativeDraw: { } result } && battle.Presentation?.Graphics.ActionGraphics?.Header is { } header)
                 {
-                    draw = true;
-                    Assert.False(action.NativeDraw!.Failed);
-                    if (restored is null)
+                    Assert.False(result.Failed);
+                    BattleSnapshot checkpoint = battle.CaptureForContinuation();
+                    NativeBattleActionHeaderSlot packet = checkpoint.ReadFixturePresentation().NativeActionPackets!.ReadHeader(header);
+                    if (packet.Command == 6 && packet.Action == result.Selection && restored is null)
                     {
-                        BattleSnapshot checkpoint = battle.CaptureForContinuation();
-                        Assert.Equal((byte)0, checkpoint.ReadFixturePresentation().NativeActionPackets!.ReadHeader(header).ReadRepeatModeMinusOne());
+                        draw = true;
+                        Assert.Equal((byte)0, packet.ReadRepeatModeMinusOne());
                         Assert.Equal(new BattleEnemyActorModel(new(target.Id)), Assert.Single(checkpoint.ReadFixturePresentation().NativeActionPackets!.ReadHeaderContacts(header)).Primary.Recipient);
                         NativeBattleRestorationPresentationTests.Publish(evidence, id + "-mid-draw", checkpoint, null);
                         restored = battle.ForkForContinuation();

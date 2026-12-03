@@ -24,12 +24,17 @@ internal static class CrossoverGuestAbilityCatalog
         List<CrossoverGuestAbility> choices = [];
         if (kit.Commands.Contains((byte)2))
         {
-            foreach (BattleNativeAction action in nativeActions.Where(action => action.Command == 2 && action.ActionId != 0))
+            Dictionary<ushort, BattleNativeAction> spells = nativeActions.Where(action => action.Command == 2 && action.ActionId != 0).ToDictionary(action => action.ActionId);
+            foreach (NativeMagicStock stock in vitals.GetMagicInventory(kit.RecordRow))
             {
-                MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, action.ActionId, MagicCastContext.Battle, characterId: kit.CharacterId);
-                if (quote.Allowed && quote.Available > 0)
+                if (!spells.TryGetValue(stock.SpellId, out BattleNativeAction? action))
                 {
-                    choices.Add(Choice(action, "Magic", quote.Available));
+                    continue;
+                }
+                MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, action.ActionId, MagicCastContext.Battle, characterId: kit.CharacterId);
+                if (quote.Capacity > 0)
+                {
+                    choices.Add(Choice(action, "Magic", quote.Available) with { RuleUnsupportedReason = quote.Allowed ? null : quote.Reason ?? "This spell has no remaining stock." });
                 }
             }
         }
@@ -38,20 +43,21 @@ internal static class CrossoverGuestAbilityCatalog
             foreach (int id in vitals.Records[kit.RecordRow].Junction.GuardianForceAssignments)
             {
                 NativeGuardianForceVital gf = vitals.GuardianForces[id];
-                if ((gf.Flags & 1) == 0 || gf.HitPoints == 0)
+                if ((gf.Flags & 1) == 0)
                 {
                     continue;
                 }
                 BattleActionDefinition definition = BattlePartyProjection.ProjectGuardianForceAction(vitals, actionDefinitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == id));
                 BattleNativeAction action = definition.NativeAction ?? throw new InvalidDataException("The assigned GF has no original action record.");
-                choices.Add(Choice(action, "GF", 1) with { Name = definition.DisplayName ?? definition.Name, AbilityLevel = definition.Level, DamagePercent = definition.DamagePercent });
+                choices.Add(Choice(action, "GF", gf.HitPoints) with { Name = definition.DisplayName ?? definition.Name, AbilityLevel = definition.Level, DamagePercent = definition.DamagePercent, RuleUnsupportedReason = gf.HitPoints == 0 ? "This Guardian Force is knocked out." : null });
             }
         }
         foreach (byte command in kit.Commands.Distinct().Where(command => command is not (0 or 1 or 2 or 3 or 4 or 12)))
         {
             BattleNativeCommandBinding binding = readCommand(command);
             BattleNativeAction? action = nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null);
-            choices.Add(action is null ? Invocation(binding, "Command", "This command requires its native selection process.") : Choice(action, "Command", 1) with { Name = binding.Name, RuleUnsupportedReason = "This equipped command requires native command operations beyond the shared ability transaction." });
+            string category = command == 6 ? "Draw" : binding.Name;
+            choices.Add(action is null ? Invocation(binding, category, "This command requires its native selection process.") : Choice(action, category, 1) with { Name = binding.Name, RuleUnsupportedReason = "This equipped command requires native command operations beyond the shared ability transaction." });
         }
         if (crisisLevel != 0)
         {

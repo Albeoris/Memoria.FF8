@@ -58,7 +58,7 @@ public sealed class CrossoverGuestAbilityCatalogTests
     }
 
     [Fact]
-    public void Guardian_choices_require_assignment_acquisition_and_remaining_hp()
+    public void Guardian_choices_retain_knocked_out_junctions_as_unavailable()
     {
         NativeCharacterVitals vitals = (NativeCharacterVitals)RuntimeHelpers.GetUninitializedObject(typeof(NativeCharacterVitals));
         vitals = vitals with
@@ -69,12 +69,17 @@ public sealed class CrossoverGuestAbilityCatalogTests
         };
         BattleActionDefinition[] definitions = Enumerable.Range(0, 3).Select(id => new BattleActionDefinition(BattleAbility.GuardianForce, id, $"GF {id}", BattleActionEffect.Native, 0, false) { NativeAction = Action(254, (ushort)(64 + id), 0) }).ToArray();
         CrossoverFf8BattleKit kit = Kit(0, 5) with { Commands = [3] };
-        CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read([], definitions, Binding, vitals, kit, null, 0));
+        IReadOnlyList<CrossoverGuestAbility> choices = CrossoverGuestAbilityCatalog.Read([], definitions, Binding, vitals, kit, null, 0);
+        Assert.Equal(new ushort[] { 0xFE40, 0xFE42 }, choices.Select(choice => choice.Key));
+        CrossoverGuestAbility choice = choices[0];
         Assert.Equal((ushort)0xFE40, choice.Key);
         Assert.Equal("GF", choice.Category);
         Assert.Equal("GF 0", choice.Name);
+        Assert.Equal(20, choice.Stock);
         Assert.Equal(2, choice.AbilityLevel);
         Assert.Equal(20, choice.DamagePercent);
+        Assert.Equal(0, choices[1].Stock);
+        Assert.Equal("This Guardian Force is knocked out.", choices[1].RuleUnsupportedReason);
         Assert.Empty(CrossoverGuestAbilityCatalog.Read([], definitions, Binding, vitals, kit with { Commands = [] }, null, 0));
         vitals = vitals with { Records = [vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 0 } }] };
         Assert.Empty(CrossoverGuestAbilityCatalog.Read([], definitions, Binding, vitals, kit, null, 0));
@@ -133,7 +138,7 @@ public sealed class CrossoverGuestAbilityCatalogTests
         int magicAbility = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
         vitals.Records[row] = vitals.Records[row] with { Junction = vitals.Records[row].Junction with { Commands = (uint)magicAbility } };
         vitals = vitals with { MagicSystem = vitals.MagicSystem with { SharedMagicStock = true } };
-        ushort[] spells = assets.NativeActions.Where(action => action.Command == 2 && action.ActionId > 0 && action.ActionId < vitals.MagicSystem.SharedBattleMasks.Length).Select(action => action.ActionId).ToArray();
+        ushort[] spells = assets.NativeActions.Where(action => action.Command == 2 && action.ActionId > 0 && action.ActionId < vitals.MagicSystem.SharedBattleMasks.Length).Select(action => action.ActionId).Reverse().ToArray();
         foreach (ushort spell in spells)
         {
             vitals = vitals.ChangeMagicStock(row, spell, 4, MagicOperationReason.ScriptReward, out _);

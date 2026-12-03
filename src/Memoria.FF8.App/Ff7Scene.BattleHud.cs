@@ -53,18 +53,22 @@ internal sealed partial class Ff7Scene
             {
                 DrawBattleTargets(canvas, theme, layout, textScale, sceneBounds, battle, ready, current);
             }
+            else if (DrawGuestDrawMenu(canvas, theme, layout, textScale, sceneBounds, battle, ready, menu))
+            {
+            }
             else if (battleCommandPage is { } page)
             {
                 bool guest = IsMixedBattleSlot(ready);
                 Ff7BattleCommandOption[] options = menu.OptionsFor(page);
                 BattleChoiceRow[] actions = options.Select(option => new BattleChoiceRow(CommandName(option, ready), option.CapabilityPending ? "Checking…" : BattleCommandValue(option, guest), option.UnsupportedReason is not null)).ToArray();
                 int index = Array.FindIndex(options, option => option.Argument == highlightedBattleArgument);
-                DrawBattleChoices(canvas, theme, layout, textScale, page.Name.ToUpperInvariant(), actions, Math.Max(0, index), page.Command == Ff7BattleCommand.Magic, (row, bounds) => battlePointerRows.Add((bounds, ready, page, options[row].Argument, null)));
+                string caption = menu.Groups.FirstOrDefault(group => group.Category == page).Name ?? page.Name;
+                DrawBattleChoices(canvas, theme, layout, textScale, caption.ToUpperInvariant(), actions, Math.Max(0, index), menu.Guest is null && page.Command == Ff7BattleCommand.Magic, (row, bounds) => battlePointerRows.Add((bounds, ready, page, options[row].Argument, null)), guestPages: menu.Guest is not null, onPage: (direction, bounds) => battlePointerRows.Add((bounds, ready, page, direction < 0 ? PreviousGuestBattlePagePointer : NextGuestBattlePagePointer, null)));
             }
             else
             {
                 BattleMenuGroup[] groups = menu.Groups;
-                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Category.Command == Ff7BattleCommand.Limit && group.Options.Length == 1 ? CommandName(group.Options[0], ready) : group.Category.Name, Unsupported: group.Options.All(option => option.UnsupportedReason is not null))).ToArray();
+                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Category.Command == Ff7BattleCommand.Limit && group.Options.Length == 1 ? CommandName(group.Options[0], ready) : group.Name, Unsupported: group.Options.Length != 0 && group.Options.All(option => option.UnsupportedReason is not null))).ToArray();
                 int index = Array.FindIndex(groups, group => group.Category == highlightedBattleCategory);
                 DrawBattleChoices(canvas, theme, layout, textScale, "COMMAND", categories, Math.Max(0, index), onRow: (row, bounds) => battlePointerRows.Add((bounds, ready, groups[row].Category, null, null)));
             }
@@ -83,6 +87,9 @@ internal sealed partial class Ff7Scene
         {
             Ff7BattleCommand.Summon => $"{option.Cost} MP  ×{option.RemainingUses}",
             Ff7BattleCommand.Magic when !guest => option.Cost > 0 ? $"{option.Cost} MP" : "",
+            Ff7BattleCommand.Magic when option.Category is "GF" => $"{option.Cost} HP",
+            Ff7BattleCommand.Magic when option.Category is not (null or "Magic") => "",
+            Ff7BattleCommand.Magic when option.Cost == int.MaxValue => "∞",
             Ff7BattleCommand.Magic or Ff7BattleCommand.Item => option.Cost.ToString(),
             _ => ""
         };
@@ -118,10 +125,16 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    internal static void DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null)
+    internal static void DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null, bool guestPages = false, Action<int, UiRect>? onPage = null)
     {
         if (choices.Count == 0)
         {
+            if (guestPages)
+            {
+                float emptyCaptionSize = UiTheme.DefaultCaptionFontSize * layout.Scale * textScale;
+                UiRect empty = BattleHudLayout.CommandPanel(194, 0, theme.CaptionContentHeight(emptyCaptionSize) / layout.Scale);
+                theme.Panel(canvas, layout.Rect(empty.X, empty.Y, empty.Width, empty.Height), caption, emptyCaptionSize);
+            }
             return;
         }
         selected = Math.Min(selected, choices.Count - 1);
@@ -152,7 +165,16 @@ internal sealed partial class Ff7Scene
             panel = BattleHudLayout.CommandPanel(columnWidth, choices.Count, contentOffset);
         }
         theme.Panel(canvas, layout.Rect(panel.X, panel.Y, panel.Width, panel.Height), caption, captionSize);
-        int start = magic ? 0 : BattleHudLayout.CommandStart(selected, choices.Count);
+        if (guestPages && choices.Count > BattleHudLayout.VisibleCommandRows && onPage is not null)
+        {
+            UiRect previous = layout.Rect(panel.Right - 48, panel.Y, 24, contentOffset);
+            UiRect next = layout.Rect(panel.Right - 24, panel.Y, 24, contentOffset);
+            canvas.AlignedText("‹", captionSize, previous, theme.Foreground, UiAlignment.Center);
+            canvas.AlignedText("›", captionSize, next, theme.Foreground, UiAlignment.Center);
+            onPage(-1, previous);
+            onPage(1, next);
+        }
+        int start = magic ? 0 : guestPages ? selected / BattleHudLayout.VisibleCommandRows * BattleHudLayout.VisibleCommandRows : BattleHudLayout.CommandStart(selected, choices.Count);
         int end = magic ? choices.Count : Math.Min(choices.Count, start + BattleHudLayout.VisibleCommandRows);
         for (int index = start; index < end; index++)
         {
@@ -198,7 +220,7 @@ internal sealed partial class Ff7Scene
         canvas.Text("Confirm or Cancel to return", fontSize, layout.Rect(128, y + height - hintHeight / scale - 14, 704, hintHeight / scale), theme.Foreground);
     }
 
-    private void DrawBattleTargets(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Rectangle sceneBounds, Ff7BattleSession battle, int ready, Ff7BattleCommandOption action)
+    private void DrawBattleTargets(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Rectangle sceneBounds, Ff7BattleSession battle, int ready, Ff7BattleCommandOption action, bool selectingDrawSource = false)
     {
         List<Ff7BattleActorState> targets = BattleTargets(battle, action);
         if (targets.Count == 0)
@@ -217,22 +239,18 @@ internal sealed partial class Ff7Scene
         }
         bool group = battleTargetGroup && action.GroupUses > 0 || !action.SelectSingle;
         bool enemies = rows[selected].Slot >= 4;
-        float viewportX = sceneBounds.Width / (float)triangles.Target.Width;
-        float viewportY = sceneBounds.Height / (float)triangles.Target.Height;
-        UiRect viewport = new(sceneBounds.X, sceneBounds.Y, sceneBounds.Width, sceneBounds.Height);
         for (int index = 0; index < rows.Length; index++)
         {
             int slot = rows[index].Slot;
-            if (!battle.CursorSuppressedByAction && (index == selected || group && (action.AllTargets || (slot >= 4) == enemies)) && battleRenderer!.TryGetActorBounds(slot, out System.Numerics.Vector4 model))
+            if (index == selected || group && (action.AllTargets || (slot >= 4) == enemies))
             {
-                UiRect projected = new(viewport.X + model.X * viewportX, viewport.Y + model.Y * viewportY, (model.Z - model.X) * viewportX, (model.W - model.Y) * viewportY);
-                BattleHudElement.DrawModelPointer(canvas, theme, viewport, layout.Scale, projected);
+                DrawBattleActorPointer(canvas, theme, layout, sceneBounds, battle, slot);
             }
         }
         UiRect panel = DrawBattleTargetChoices(canvas, theme, layout, textScale, rows, selected, group, action.AllTargets, battle.Tick / (double)Ff7BattleSession.LogicUpdatesPerSecond, (row, bounds) => battlePointerRows.Add((bounds, ready, BattleCategory(action), action.Argument, BattleTargetIdentity(targets[row]))));
         float scale = layout.Scale;
         string title = CommandName(action, ready);
-        bool multicast = action.Command == Ff7BattleCommand.Magic && battle.GuestMagicCastCounts(ready, action.Argument).LastOrDefault(1) > 1;
+        bool multicast = !selectingDrawSource && action.Command == Ff7BattleCommand.Magic && battle.GuestMagicCastCounts(ready, action.Argument).LastOrDefault(1) > 1;
         if (multicast)
         {
             title += $" ×{battleMagicCastCount} ({battleMagicTargets.Count + 1}/{battleMagicCastCount})";
@@ -279,12 +297,29 @@ internal sealed partial class Ff7Scene
         {
             int slot = target.Actor.Slot;
             string name = battle.Name(slot);
+            if (selectingDrawSource)
+            {
+                return new(slot, name, Statuses: target.Actor.Statuses);
+            }
             if (battle.IsGuestTargetCapabilityPending(ready, action.Command, action.Argument, slot))
             {
                 return new(slot, $"{name} (checking…)", Statuses: target.Actor.Statuses);
             }
             return new(slot, name, battle.GuestAbilityTargetUnsupportedReason(ready, action.Command, action.Argument, slot), target.Actor.Statuses);
         }
+    }
+
+    private void DrawBattleActorPointer(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, Rectangle sceneBounds, Ff7BattleSession battle, int slot)
+    {
+        if (battle.CursorSuppressedByAction || battleRenderer?.TryGetActorBounds(slot, out System.Numerics.Vector4 model) != true)
+        {
+            return;
+        }
+        float viewportX = sceneBounds.Width / (float)triangles.Target.Width;
+        float viewportY = sceneBounds.Height / (float)triangles.Target.Height;
+        UiRect viewport = new(sceneBounds.X, sceneBounds.Y, sceneBounds.Width, sceneBounds.Height);
+        UiRect projected = new(viewport.X + model.X * viewportX, viewport.Y + model.Y * viewportY, (model.Z - model.X) * viewportX, (model.W - model.Y) * viewportY);
+        BattleHudElement.DrawModelPointer(canvas, theme, viewport, layout.Scale, projected);
     }
 
     internal static UiRect DrawBattleTargetChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, IReadOnlyList<BattleTargetRow> targets, int selected, bool group, bool allTargets = false, double presentationSeconds = 0, Action<int, UiRect>? onRow = null)
