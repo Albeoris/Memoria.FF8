@@ -102,8 +102,8 @@ internal sealed partial class Ff7Scene
                 NativeShopTransaction bought = shop.Buy(action.Value, quantity, out accepted);
                 return accepted ? (bought, (long)bought.Gil - shop.Gil) : null;
             case PlayerActionKind.SellShopItem:
-                NativeShopTransaction sold = (shop with { Gil = 0 }).Sell(action.Value, quantity, out accepted, gilCeiling: uint.MaxValue);
-                return accepted ? (sold, sold.Gil) : null;
+                NativeShopTransaction sold = shop.Sell(action.Value, quantity, out accepted, out uint proceeds);
+                return accepted ? (sold, proceeds) : null;
             default:
                 throw new ArgumentException("Guest shop trade requires a native buy or sell action.", nameof(action));
         }

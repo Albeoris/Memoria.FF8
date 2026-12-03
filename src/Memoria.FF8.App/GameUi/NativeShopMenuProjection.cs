@@ -65,7 +65,8 @@ public static class NativeShopMenuProjection
         ArgumentNullException.ThrowIfNull(shop);
         ArgumentNullException.ThrowIfNull(catalog);
         shop.Validate();
-        MenuData data = new() { Location = catalog.ShopName(shop.Catalog), Currency = shop.Gil, SourceDescription = catalog.SystemText("shop.title", "Shop"), UnavailableReason = catalog.SystemText("shop.action-unavailable", "This shop action is unavailable.") };
+        string shopName = catalog.ShopName(shop.Catalog);
+        MenuData data = new() { Location = shopName, ShopHeading = shopName, Currency = shop.Gil, SourceDescription = catalog.SystemText("shop.title", "Shop"), UnavailableReason = catalog.SystemText("shop.action-unavailable", "This shop action is unavailable.") };
         foreach (byte itemId in shop.AvailableItems.Concat(Enumerable.Range(1, shop.Definitions.Prices.Length - 1).Where(id => shop.Counts[id] > 0).Select(id => (byte)id)).Distinct())
         {
             string id = $"item-{itemId}";

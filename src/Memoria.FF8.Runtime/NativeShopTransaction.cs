@@ -103,7 +103,12 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
         return this with { Gil = unchecked(Gil - cost), Counts = Counts.SetItem(itemId, unchecked((byte)(Counts[itemId] + quantity))) };
     }
 
-    public NativeShopTransaction Sell(int itemId, int quantity, out bool accepted, uint gilCeiling = NativeEconomy.GilCeiling)
+    public NativeShopTransaction Sell(int itemId, int quantity, out bool accepted)
+    {
+        return Sell(itemId, quantity, out accepted, out _);
+    }
+
+    public NativeShopTransaction Sell(int itemId, int quantity, out bool accepted, out uint proceeds)
     {
         Validate();
         int maximum = itemId > 0 && itemId < Definitions.Prices.Length ? Counts[itemId] : 0;
@@ -116,10 +121,11 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
         accepted = quantity > 0 && quantity <= maximum;
         if (!accepted)
         {
+            proceeds = 0;
             return this;
         }
-        uint income = Definitions.SellPrice(itemId, AbilityMask) * (uint)quantity;
-        return this with { Gil = Math.Min(unchecked(Gil + income), gilCeiling), Counts = Counts.SetItem(itemId, unchecked((byte)(Counts[itemId] - quantity))) };
+        proceeds = Definitions.SellPrice(itemId, AbilityMask) * (uint)quantity;
+        return this with { Gil = Math.Min(unchecked(Gil + proceeds), NativeEconomy.GilCeiling), Counts = Counts.SetItem(itemId, unchecked((byte)(Counts[itemId] - quantity))) };
     }
 
     public NativeEconomy Commit(NativeEconomy economy, NativeItemOrderAliases? aliases = null)

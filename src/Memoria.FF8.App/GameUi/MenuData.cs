@@ -46,10 +46,12 @@ public sealed class MenuData
     public Dictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
     public HashSet<string> SupportedActions { get; } = new(StringComparer.Ordinal);
     public string Location { get; set; } = "Unavailable";
+    public string? ShopHeading { get; set; }
     public long? Currency { get; set; }
     public TimeSpan? PlayTime { get; set; }
     public int? SeeDRank { get; set; }
     public bool ShowSeeDRank { get; set; } = true;
+    internal string? SeeDTestUnavailableReason { get; set; }
     public string SourceDescription { get; set; } = "No live menu provider";
     public string UnavailableReason { get; set; } = "";
     public NativeCommandSeal CommandSeals { get; set; }

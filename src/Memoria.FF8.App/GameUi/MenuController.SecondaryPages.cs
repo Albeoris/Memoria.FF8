@@ -99,7 +99,8 @@ public sealed partial class MenuController
         MenuItem? selected = Data.Items.FirstOrDefault(item => item.Id == SelectedEntry?.Id);
         var page = Grid([1.8f * Math.Max(1, TextScale), 5.8f, 0.65f], [3, 1.7f], 5);
         string help = ScreenId == "shop-buy" ? SystemText("ui.buildsecondaryshop.help.choose.an.item.to.purchase", "Choose an item to purchase.") : ScreenId == "shop-sell" ? SystemText("ui.buildsecondaryshop.help.choose.an.item.to.sell", "Choose an item to sell.") : ScreenId == "shop-junk" ? SystemText("ui.buildsecondaryshop.help.select.a.weapon.to.remodel", "Select a weapon to remodel.") : SystemText("ui.buildsecondaryshop.help.select.a.shop.command", "Select a shop command.");
-        Place(page, SecondaryHeader(IsDemo || IsFixtureContext ? SystemText("ui.buildsecondaryshop.header.shop", "Shop") : Data.Location, ScreenId == "shop-buy" ? SystemText("ui.buildsecondaryshop.header.buy", "Buy") : ScreenId == "shop-sell" ? SystemText("ui.buildsecondaryshop.header.sell", "Sell") : SystemText("ui.buildsecondaryshop.header.shop", "Shop"), selected?.Description ?? help), 0, 0, 1, 2);
+        string heading = IsDemo || IsFixtureContext ? SystemText("ui.buildsecondaryshop.header.shop", "Shop") : Data.ShopHeading ?? Data.Location;
+        Place(page, SecondaryHeader(heading, ScreenId == "shop-buy" ? SystemText("ui.buildsecondaryshop.header.buy", "Buy") : ScreenId == "shop-sell" ? SystemText("ui.buildsecondaryshop.header.sell", "Sell") : SystemText("ui.buildsecondaryshop.header.shop", "Shop"), selected?.Description ?? help), 0, 0, 1, 2);
         UiList commands = SecondaryCommands();
         if (ScreenId is "shop-buy" or "shop-sell")
         {

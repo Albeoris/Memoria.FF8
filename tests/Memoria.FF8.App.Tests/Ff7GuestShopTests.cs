@@ -42,12 +42,16 @@ public sealed class Ff7GuestShopTests
         using SpriteBatch batch = new(device.Device);
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false);
         MenuController guest = OpenGuestMenu(scene, batch, installation, ff8Root!, document, startingGil);
+        string fieldLocation = guest.Data.Location;
         Ff7Session session = scene.Session!;
         Choose(guest, "main", "ability");
         Choose(guest, "ability", "ability-95");
         Assert.Equal("0", Assert.Single(guest.Entries).Id);
+        string vendorHeading = Assert.Single(guest.Data.CallableShops).Label;
         Choose(guest, "ability-call-shop", "0");
         Assert.Equal("shop", guest.ScreenId);
+        Assert.Equal(fieldLocation, guest.Data.Location);
+        Assert.Equal(vendorHeading, guest.Data.ShopHeading);
         Assert.Equal((long)startingGil, guest.Data.Currency);
         MenuItem offered = Assert.Single(guest.Data.Items, row => row.Id == $"item-{item}");
         Assert.Equal((int)price, offered.Price);
@@ -97,6 +101,22 @@ public sealed class Ff7GuestShopTests
         Assert.Equal(uint.MaxValue, saturated.Ff7!.Progress.Gil);
         Assert.Equal(originalStock, CountStock(saturated));
 
+        guest.Back();
+        Assert.Equal("ability-call-shop", guest.ScreenId);
+        guest.Execute(new("call-shop-open", "0"));
+        Assert.Equal("shop", guest.ScreenId);
+        Choose(guest, "shop", "shop-buy");
+        guest.Back();
+        Assert.Equal("shop", guest.ScreenId);
+        Assert.Contains("ability-shop-close", guest.Data.SupportedActions);
+        guest.Close();
+        Assert.False(guest.IsOpen);
+        CombinedSessionSave closed = scene.Capture();
+        guest.Execute(new("call-shop-open", "0"));
+        Assert.Equal(closed.Ff8Payload, scene.Capture().Ff8Payload);
+        guest.Open("ability-call-shop");
+        Assert.Equal("0", Assert.Single(guest.Entries).Id);
+
         static int CountStock(CombinedSessionSave save) => CrossoverSaveAdapter.ReadFf8(save).Economy.Items.Where(stock => stock.ItemId == item).Sum(stock => stock.Count);
     }
 
@@ -138,9 +158,16 @@ public sealed class Ff7GuestShopTests
         Choose(guest, "ability", "ability-96");
         Assert.Equal("shop-junk", guest.ScreenId);
         Assert.Equal((long)startingGil, guest.Data.Currency);
+        Choose(guest, "shop-junk", "character-0");
         MenuEntry offer = Assert.Single(guest.Entries, entry => entry.Id == "weapon-1");
         Assert.Equal(affordable, offer.Enabled);
-        Choose(guest, "shop-junk", "weapon-1", allowDisabled: !affordable);
+        guest.SelectEntry("shop-junk", offer.Id, allowDisabled: !affordable);
+        Assert.Equal(offer.Id, guest.SelectedEntry?.Id);
+        guest.Navigate(MenuInput.Confirm);
+        if (!affordable)
+        {
+            Assert.Equal(offer.DisabledReason ?? offer.Help, guest.Message);
+        }
         CombinedSessionSave restored = RoundTrip(scene.Capture());
         GameplaySaveComponentDocument upgraded = CrossoverSaveAdapter.ReadFf8(restored);
         Assert.Equal(affordable ? startingGil - price : startingGil, restored.Ff7!.Progress.Gil);

@@ -294,17 +294,25 @@ public sealed class Ff7PlayerMenuTests
     [Fact]
     public void GuestTutorialExplainsWhySeeDTestsAreUnavailable()
     {
-        MenuController menu = new(() => new MenuData());
-        Ff7Scene.RegisterGuestTutorial(menu);
+        const string reason = "Return to the FFVIII world to take a SeeD test.";
+        MenuData guest = new() { SeeDTestUnavailableReason = reason };
+        MenuController menu = new(() => guest);
         menu.Open("tutorial");
         MenuEntry seed = Assert.Single(menu.Entries, entry => entry.Id == "tutorial-seed");
         Assert.False(seed.Enabled);
-        Assert.Equal("Return to the FFVIII world to take a SeeD test.", seed.DisabledReason);
+        Assert.Equal(reason, seed.DisabledReason);
         menu.SelectEntry("tutorial", "tutorial-seed", allowDisabled: true);
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("tutorial", menu.ScreenId);
         Assert.Equal(seed.DisabledReason, menu.Message);
         Assert.Contains(menu.Entries, entry => entry.Id == "tutorial-menu" && entry.Enabled);
+
+        MenuController native = new(() => new MenuData());
+        native.Open("tutorial");
+        Assert.True(Assert.Single(native.Entries, entry => entry.Id == "tutorial-seed").Enabled);
+        native.SelectEntry("tutorial", "tutorial-seed");
+        native.Navigate(MenuInput.Confirm);
+        Assert.Equal("tutorial-seed", native.ScreenId);
     }
 
     [Fact]

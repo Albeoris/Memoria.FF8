@@ -281,6 +281,13 @@ public sealed partial class MenuController
         }
     }
 
+    private static string? AbilityShopDestination(MenuAction? action) => action?.Kind switch
+    {
+        "call-shop-open" => "shop",
+        "junk-shop-open" => "shop-junk",
+        _ => null
+    };
+
     private void CloseAbilityShop()
     {
         if (IsOpen && ScreenId.StartsWith("shop", StringComparison.Ordinal) && Data.SupportedActions.Contains("ability-shop-close"))
@@ -897,7 +904,7 @@ public sealed partial class MenuController
                 _selections[ScreenId] = Data.Characters.Count;
             }
         }
-        if (entry.Destination != null)
+        if (entry.Destination != null && (IsDemo || AbilityShopDestination(entry.Action) is null))
         {
             Push(entry.Destination);
         }
@@ -1186,6 +1193,11 @@ public sealed partial class MenuController
         }
         if (!IsDemo)
         {
+            string? abilityShop = AbilityShopDestination(action);
+            if (abilityShop is not null && !IsOpen)
+            {
+                return;
+            }
             if (action.Kind is "magic-use" or "magic-transfer")
             {
                 if (Magic is not { Quantity: > 0 } selectedMagic)
@@ -1229,6 +1241,10 @@ public sealed partial class MenuController
             };
             _liveAction(action);
             _liveData = null;
+            if (abilityShop is not null && Data.SupportedActions.Contains("ability-shop-close"))
+            {
+                Push(abilityShop);
+            }
             if (action.Kind == "angelo-learn" && ScreenId == "status-angelo-warning")
             {
                 Back();

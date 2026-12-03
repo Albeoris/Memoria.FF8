@@ -67,29 +67,8 @@ internal sealed partial class Ff7Scene
         ConnectMenuLanguage(guestPlayerMenu);
         guestPlayerMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
         RegisterGuestMainMenu(guestPlayerMenu);
-        RegisterGuestTutorial(guestPlayerMenu);
         guestPlayerMenu.ScreenOpened += VisitGuestMenuScreen;
         return guestPlayerMenu;
-    }
-
-    internal static void RegisterGuestTutorial(MenuController menu)
-    {
-        MenuScreenDefinition tutorial = menu.Definitions.Single(screen => screen.Id == "tutorial");
-        menu.Register(new()
-        {
-            Id = tutorial.Id,
-            Title = tutorial.Title,
-            TitleText = tutorial.TitleText,
-            Help = tutorial.Help,
-            HelpText = tutorial.HelpText,
-            Layout = tutorial.Layout,
-            Columns = tutorial.Columns,
-            MainCommand = tutorial.MainCommand,
-            GalleryEligible = tutorial.GalleryEligible,
-            Entries = controller => tutorial.Entries(controller).Select(entry => entry.Id == "tutorial-seed" ? entry with { Enabled = false, DisabledReason = controller.SystemText("ff7.guest.tutorial.seed.unavailable", "Return to the FFVIII world to take a SeeD test.") } : entry).ToArray(),
-            Details = tutorial.Details,
-            BuildContent = tutorial.BuildContent
-        });
     }
 
     private MenuData ReadGuestMenuData()
@@ -100,15 +79,14 @@ internal sealed partial class Ff7Scene
         IReadOnlyDictionary<int, string> names = Ff7CharacterPresentationIdentity.ReadFf8Names(progress);
         if (ReadGuestShopMenuData(state, names) is { } shop)
         {
-            string shopName = shop.Location;
             ApplyPlayerMenuContext(shop, guestPlayerMenu!);
-            shop.Location = shopName;
             return shop;
         }
         MenuData data = LiveMenuData.Build(state with { InputConfiguration = null }, names, guestMenuCatalog, placeId: progress.SceneFacts?.PlaceId);
         NativeRefinementMenuProjection.Augment(data, state, guestMenuAssets!.ReadNativeRefinementDefinitions(), guestMenuCatalog!);
         NativeShopMenuProjection.AugmentAbilities(data, state, guestMenuCatalog!, GuestMenuRules, ability => GuestShopOwnerUnavailableReason(state, ability));
         ApplyPlayerMenuContext(data, guestPlayerMenu!);
+        data.SeeDTestUnavailableReason = guestPlayerMenu!.SystemText("ff7.guest.tutorial.seed.unavailable", "Return to the FFVIII world to take a SeeD test.");
         data.SupportedActions.Add(SwitchPartyMenuAction);
         return data;
     }
