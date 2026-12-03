@@ -8,7 +8,7 @@ namespace Memoria.FF8;
 
 internal sealed record CrossoverGuestStatus(string Weapon, IReadOnlyDictionary<string, int> Statistics, IReadOnlyList<string> Commands, IReadOnlyList<string> Conditions, int? RemainingExperience, MenuJunctionEffects JunctionEffects);
 
-internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
+internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
 {
     private readonly CrossoverSuspendedGuestState owner;
     private readonly ImmutableArray<Ff7MixedCombatBinding> bindings;
@@ -124,7 +124,9 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
     public void SubtractHitPoints(short amount) => SubtractHitPoints(StoryCharacters.Single(), amount);
     public void SubtractHitPoints(int storyCharacter, short amount) => Update([storyCharacter], amount, false, subtract: true);
 
-    private void Update(IReadOnlyCollection<int> storyCharacters, short? amount, bool clearStatuses, bool subtract = false)
+    public void SetFieldHitPoints(int storyCharacter, ushort hitPoints) => Update([storyCharacter], null, false, selectedHp: hitPoints);
+
+    private void Update(IReadOnlyCollection<int> storyCharacters, short? amount, bool clearStatuses, bool subtract = false, ushort? selectedHp = null)
     {
         GameplaySaveComponentDocument? document = null;
         NativeCharacterVitals? vitals = null;
@@ -141,7 +143,11 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
             int row = ReadGuestRow(vitals, binding.OriginCharacter);
             NativeCharacterVital saved = document.Characters.Records[row];
             ushort maximum = CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter);
-            ushort hp = maximum;
+            if (selectedHp > maximum)
+            {
+                throw new InvalidDataException("Field recovery exceeds the current guest maximum HP.");
+            }
+            ushort hp = selectedHp ?? maximum;
             if (amount is short delta)
             {
                 hp = subtract ? Ff7NativePartyRecovery.SubtractHitPointWord(saved.HitPoints.Minimum, delta) : checked((ushort)Math.Clamp((int)saved.HitPoints.Minimum + delta, 0, maximum));

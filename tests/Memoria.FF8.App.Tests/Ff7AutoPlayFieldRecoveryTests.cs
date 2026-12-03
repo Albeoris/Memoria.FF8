@@ -9,7 +9,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff7AutoPlayFieldRecoveryTests
 {
     [Fact]
-    public void YoungCloudCanUseHisOwnLifeMateriaWhileKnockedOutInTheField()
+    public void KnockedOutYoungCloudCanBrowseLifeButCannotSpendItOnHimself()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(directory is not null, "Select the original FFVII installation.");
@@ -33,11 +33,12 @@ public sealed class Ff7AutoPlayFieldRecoveryTests
         using Ff7Session session = Ff7Session.Restore(installation, saved with { Progress = progress, Vm = saved.Vm with { PersistentVariables = variables }, Process = saved.Process with { MenuDisabled = false, PlayerLocked = false } });
         Assert.True(session.CanUsePlayerMenu, $"Field menu unavailable on {saved.FieldName} with command {session.Host.Process.GlobalCommand}.");
         Assert.Contains(session.ReadFieldMagic(9), spell => spell.AttackId == 7);
-        Assert.True(session.CanCastFieldMagic(9, 7, 9));
-        Assert.True(Ff7Scene.TryApplyAutoPlayFieldRecovery(session));
-        Ff7CharacterState healed = Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!;
-        Assert.Equal(BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(56)) / 4, healed.HitPoints);
-        Assert.Equal(66, healed.MagicPoints);
+        Assert.False(session.ReadFieldMagicOptions(9).Single(option => option.Spell.AttackId == 7).CanTarget(9));
+        Assert.False(session.CanCastFieldMagic(9, 7, 9));
+        Assert.False(Ff7Scene.TryApplyAutoPlayFieldRecovery(session));
+        Ff7CharacterState knockedOut = Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!;
+        Assert.Equal(0, knockedOut.HitPoints);
+        Assert.Equal(100, knockedOut.MagicPoints);
         Assert.Equal(saved.Progress.Characters.Single(character => character.Id == 0).HitPoints, session.Progress.Characters.Single(character => character.Id == 0).HitPoints);
     }
 

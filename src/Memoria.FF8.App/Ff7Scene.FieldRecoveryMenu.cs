@@ -74,12 +74,11 @@ internal sealed partial class Ff7Scene
                 return new MenuEntry(id, label, $"{help}   Cannot be cast from the field menu.", Enabled: false);
             }
 
-            bool usable = option.ValidTargets != 0;
-            if (!usable)
+            if (character.HitPoints == 0)
             {
-                help += character.MagicPoints < spell.Attack.CastingCost ? "   Not enough MP." : "   No eligible party member.";
+                help += "   This party member is knocked out.";
             }
-            return new MenuEntry(id, label, help, Action: new("ff7-field-magic-select", id), Enabled: usable);
+            return new MenuEntry(id, label, help, Action: new("ff7-field-magic-select", id), Enabled: option.CanSelectTarget);
         }).ToArray();
     }
 
@@ -87,18 +86,15 @@ internal sealed partial class Ff7Scene
     {
         Ff7Session session = Session!;
         Ff7FieldMagicOption spell = magic ? session.ReadFieldMagicOptions(selectedNativeMenuCharacter).SingleOrDefault(option => option.Spell.AttackId == nativeRecoveryId) : default;
+        bool insufficientMp = magic && spell.Spell is { } equipped &&
+            Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, selectedNativeMenuCharacter) is { } caster && caster.MagicPoints < equipped.Attack.CastingCost;
         return menu.Data.Characters.Where(character => character.InParty).Select(character =>
         {
             int id = NativeMenuCharacterId(character.Id);
-            if (IsGuestStoryCharacter(id))
-            {
-                return new MenuEntry(character.Id, character.Name, "Use the Final Fantasy VIII page for this guest.", Enabled: false);
-            }
-
             bool usable = magic ? spell.CanTarget(id) : session.CanUseFieldItem(nativeRecoveryId, id);
             string help = usable
                 ? magic ? BattleSpellName(nativeRecoveryId) : menuText!.ItemNames[nativeRecoveryId]
-                : "Cannot use this on this party member.";
+                : insufficientMp ? "Not enough MP." : "Cannot use this on this party member.";
             string label = $"{character.Name}   {menu.Ff7SheetHitPoints(character)}";
             if (menu.Ff7SheetMagicPoints(character) is { } mp)
             {
@@ -132,7 +128,7 @@ internal sealed partial class Ff7Scene
                 return true;
             case "ff7-field-magic-select":
                 nativeRecoveryId = int.Parse(action.SubjectId.AsSpan("spell-".Length), CultureInfo.InvariantCulture);
-                if (session.ReadFieldMagicOptions(selectedNativeMenuCharacter).Any(option => option.Spell.AttackId == nativeRecoveryId && option.ValidTargets != 0))
+                if (session.ReadFieldMagicOptions(selectedNativeMenuCharacter).Any(option => option.Spell.AttackId == nativeRecoveryId && option.CanSelectTarget))
                 {
                     OpenNativeFieldRecoveryTargets(menu, "ff7-magic-target");
                 }

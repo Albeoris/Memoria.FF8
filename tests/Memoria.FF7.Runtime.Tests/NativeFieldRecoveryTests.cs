@@ -101,7 +101,8 @@ internal static class NativeFieldRecoveryTests
         Check(!originalOption.CanTarget(-1) && !originalOption.CanTarget(255), "Absent party IDs must not alias a target bit.");
         Check(Ff7NativeFieldRecovery.ReadMagicOptions(original, 0, kernel, [0], canCast: true).Count == 0, "A guest cannot provide native field menu rows.");
         Check(Ff7NativeFieldRecovery.ReadMagicOptions(original, 0, kernel, [1], canCast: true).Single().ValidTargets == 1, "A guest cannot appear in the target mask.");
-        Check(Ff7NativeFieldRecovery.ReadMagicOptions(original, 0, kernel, null, canCast: false).Single().ValidTargets == 0, "Browsing a disabled menu must preserve the installed spell and reject all targets.");
+        Ff7FieldMagicOption disabled = Ff7NativeFieldRecovery.ReadMagicOptions(original, 0, kernel, null, canCast: false).Single();
+        Check(!disabled.CanSelectTarget && disabled.ValidTargets == 0, "Browsing a disabled menu must preserve the installed spell and reject all targets.");
         Check(Ff7NativeFieldRecovery.CanCastMagic(original, 0, spell.AttackId, 0, kernel, null), "Preview must admit native self-cure.");
         Check(Ff7NativeFieldRecovery.TryCastMagic(original, 0, 0, 1, kernel, modifiers, null, out Ff7Progress cast), "Cure must restore a living target.");
         CheckVitals(cast.Characters[0], 40, 24);
@@ -110,6 +111,11 @@ internal static class NativeFieldRecoveryTests
 
         Check(Ff7NativeFieldRecovery.TryCastMagic(original, 0, 0, 0, kernel, modifiers, null, out Ff7Progress self), "Cure must atomically debit and heal its own caster.");
         CheckVitals(self.Characters[0], 366, 24);
+
+        caster.NativeRecord[30] = 25;
+        Check(Ff7NativeFieldRecovery.TryCastMagic(original, 0, 0, 0, kernel, modifiers, null, out Ff7Progress withSpecialAccessory), "Field Cure must include the accessory's native extra Magic before the percentage.");
+        CheckVitals(withSpecialAccessory.Characters[0], 450, 24);
+        caster.NativeRecord[30] = 0;
         CheckVitals(caster, 40, 30);
         CheckVitals(target, 10, 30);
 
@@ -125,7 +131,7 @@ internal static class NativeFieldRecoveryTests
         Check(Ff7NativeFieldRecovery.CanCastMagic(tooLittleMp, 0, 0, 1, kernel, null), "Unlinked Cure needs five MP.");
         depleted.NativeRecord[68] = 26;
         Ff7FieldMagicOption repriced = Ff7NativeFieldRecovery.ReadMagicOptions(tooLittleMp, 0, kernel, null, canCast: true).Single();
-        Check(repriced.Spell.Attack.CastingCost == 6 && repriced.ValidTargets == 0, "A fresh projection must apply the new linked MP cost before admitting the same spell ID.");
+        Check(repriced.Spell.Attack.CastingCost == 6 && repriced.CanSelectTarget && repriced.ValidTargets == 0, "A fresh projection must apply the new linked MP cost before admitting the same spell ID.");
         Check(!Ff7NativeFieldRecovery.CanCastMagic(tooLittleMp, 0, 0, 1, kernel, null), "Preview must read the new linked MP cost before admitting the same spell ID.");
         Check(!Ff7NativeFieldRecovery.TryCastMagic(tooLittleMp, 0, 0, 1, kernel, modifiers, null, out Ff7Progress unchanged) && ReferenceEquals(tooLittleMp, unchanged), "Cure needs at least its exact MP cost.");
         caster.NativeRecord[64] = byte.MaxValue;
@@ -135,16 +141,47 @@ internal static class NativeFieldRecoveryTests
             "A previous Cure preview must not admit or charge an unequipped spell.");
         caster.NativeRecord[64] = 55;
         Ff7FieldMagicOption replacement = Ff7NativeFieldRecovery.ReadMagicOptions(original, 0, kernel, null, canCast: true).Single();
-        Check(replacement.Spell.AttackId == 7 && replacement.ValidTargets == 0, "A replacement Life materia must keep its own current target and MP restrictions.");
+        Check(replacement.Spell.AttackId == 7 && replacement.CanSelectTarget && replacement.ValidTargets == 0, "A replacement Life materia must keep its own current target and MP restrictions.");
         Check(!Ff7NativeFieldRecovery.CanCastMagic(original, 0, spell.AttackId, 1, kernel, null), "A replacement Life materia cannot admit its previously equipped Cure.");
 
         Ff7CharacterState down = Character(0, 0, 34);
+        Ff7CharacterState allyDown = Character(1, 0, 60);
         down.NativeRecord[64] = 55;
-        Ff7Progress downed = Progress(down, target, reserve);
+        allyDown.NativeRecord[64] = 55;
+        Ff7Progress downed = Progress(down, allyDown, reserve);
         Ff7FieldMagicOption life = Ff7NativeFieldRecovery.ReadMagicOptions(downed, 0, kernel, null, canCast: true).Single();
-        Check(life.CanTarget(0) && !life.CanTarget(1), "The native menu must allow a downed caster to target themselves with Life at the exact MP cost.");
-        Check(Ff7NativeFieldRecovery.TryCastMagic(downed, 0, 7, 0, kernel, modifiers, null, out Ff7Progress revived), "Original field Life can spend the downed caster's remaining MP.");
-        CheckVitals(revived.Characters[0], 250, 0);
+        Check(life.Spell.AttackId == 7 && !life.CanSelectTarget && life.ValidTargets == 0, "A knocked-out caster can browse their equipped Life without a target selection.");
+        foreach (int targetId in new[] { 0, 1 })
+        {
+            Check(!Ff7NativeFieldRecovery.CanCastMagic(downed, 0, 7, targetId, kernel, null), "A knocked-out caster cannot select Life.");
+            Check(!Ff7NativeFieldRecovery.TryCastMagic(downed, 0, 7, targetId, kernel, modifiers, null, out unchanged) && ReferenceEquals(downed, unchanged), "A knocked-out caster cannot spend MP or apply a recovery effect.");
+        }
+        CheckVitals(down, 0, 34);
+
+        Ff7CharacterState living = Character(1, 40, 34);
+        living.NativeRecord[64] = 55;
+        Ff7Progress withLivingCaster = Progress(down, living, reserve);
+        Check(Ff7NativeFieldRecovery.ReadMagicOptions(withLivingCaster, 1, kernel, null, canCast: true).Single().ValidTargets == 1, "A living caster can target the knocked-out ally with Life at exact cost.");
+        Check(Ff7NativeFieldRecovery.TryCastMagic(withLivingCaster, 1, 7, 0, kernel, modifiers, null, out Ff7Progress revived), "A living ally can revive the same knocked-out character.");
+        CheckVitals(revived.Characters[0], 250, 34);
+        CheckVitals(revived.Characters[1], 40, 0);
+
+        Ff7CharacterState sephiroth = Character(7, 40, 34);
+        sephiroth.NativeRecord[64] = 55;
+        Ff7Progress flashback = Progress(down, sephiroth, reserve) with { Party = [0, 10, 255] };
+        Check(Ff7NativeFieldRecovery.TryCastMagic(flashback, 10, 7, 0, kernel, modifiers, null, out revived), "Sephiroth can cast Life at exact cost.");
+        CheckVitals(Ff7NativeCharacterIdentity.ActiveRecord(revived, 10)!, 40, 34);
+        CheckVitals(revived.Characters[0], 250, 34);
+        byte[] lowMpRecord = sephiroth.NativeRecord.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(lowMpRecord.AsSpan(48), 33);
+        Ff7CharacterState lowMp = sephiroth with { MagicPoints = 33, NativeRecord = lowMpRecord };
+        Ff7Progress insufficient = flashback with { Characters = [down, lowMp, reserve] };
+        Ff7FieldMagicOption insufficientLife = Ff7NativeFieldRecovery.ReadMagicOptions(insufficient, 10, kernel, null, canCast: true).Single();
+        Check(insufficientLife.CanSelectTarget && insufficientLife.ValidTargets == 0, "Entering Life targeting as Sephiroth does not imply the cast can be paid.");
+        Check(!Ff7NativeFieldRecovery.CanCastMagic(insufficient, 10, 7, 0, kernel, null), "Sephiroth must still have enough MP to cast.");
+        Ff7Progress cid = flashback with { Party = [0, 7, 255] };
+        Check(Ff7NativeFieldRecovery.TryCastMagic(cid, 7, 7, 0, kernel, modifiers, null, out revived), "Cid's physical record can also cast Life as Cid.");
+        CheckVitals(Ff7NativeCharacterIdentity.ActiveRecord(revived, 7)!, 40, 0);
         Console.WriteLine("PASS FFVII native field recovery preview, admission and spending");
     }
 

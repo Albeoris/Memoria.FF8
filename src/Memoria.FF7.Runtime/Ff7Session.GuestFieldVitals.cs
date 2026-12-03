@@ -46,6 +46,11 @@ public interface IFf7GuestFieldVitals
     }
 }
 
+public interface IFf7GuestFieldRecovery : IFf7GuestFieldVitals
+{
+    void SetFieldHitPoints(int storyCharacter, ushort hitPoints);
+}
+
 public enum Ff7GuestEncounterRate
 {
     Normal,

@@ -73,17 +73,39 @@ public static class Ff7NativeBattlePlayerStats
         }
         ReadOnlySpan<byte> weapon = kernel[5].Data.Span.Slice(record[28] * 44, 44);
         ReadOnlySpan<byte> armor = kernel[6].Data.Span.Slice(record[29] * 36, 36);
+        ReadOnlySpan<byte> accessory = ReadAccessory(record[30], record[30] == byte.MaxValue ? default : kernel[7].Data.Span);
+        Span<int> stats = stackalloc int[6];
+        (byte equippedMateriaCount, byte attackTargetFlags) = ReadAttributes(record, weapon, armor, accessory, kernel[8].Data.Span, materiaModifiers, stats, requireBattleEffects, fieldMenu: false);
+        byte attack = (byte)Math.Clamp(stats[0] + weapon[4], 1, 255);
+        ushort defense = (ushort)Math.Min(255, stats[1] + armor[2]);
+        return new((byte)stats[0], (byte)stats[1], (byte)stats[2], (byte)stats[3], (byte)stats[4], (byte)stats[5], attack, weapon[8], defense, armor[4], armor[5], equippedMateriaCount, attackTargetFlags, Ff7NativeEquipmentEffects.Read(character, kernel), Ff7NativeEquipmentReactions.Read(character, kernel), Ff7NativeLinkedCommandEffects.Read(character, kernel));
+    }
+
+    internal static int ReadFieldMagicAttribute(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers)
+    {
+        ReadOnlySpan<byte> record = character.NativeRecord;
+        if (record.Length != 132 || record[28] >= 128 || record[29] >= 32 || materiaModifiers.Count != 17 * 8)
+        {
+            throw new InvalidDataException("FFVII field recovery requires the original character, equipment and materia stat modifiers.");
+        }
+
+        ReadOnlySpan<byte> weapon = ReadStatSection(kernel, 5, 128 * 44).Slice(record[28] * 44, 44);
+        ReadOnlySpan<byte> armor = ReadStatSection(kernel, 6, 32 * 36).Slice(record[29] * 36, 36);
+        ReadOnlySpan<byte> accessory = ReadAccessory(record[30], record[30] == byte.MaxValue ? default : ReadStatSection(kernel, 7, 32 * 16));
+        ReadOnlySpan<byte> materia = ReadStatSection(kernel, 8, 96 * 20);
+        Span<int> stats = stackalloc int[6];
+        ReadAttributes(record, weapon, armor, accessory, materia, materiaModifiers, stats, requireBattleEffects: false, fieldMenu: true);
+        return stats[2];
+    }
+
+    private static (byte EquippedMateriaCount, byte AttackTargetFlags) ReadAttributes(ReadOnlySpan<byte> record, ReadOnlySpan<byte> weapon, ReadOnlySpan<byte> armor, ReadOnlySpan<byte> accessory, ReadOnlySpan<byte> materia, IReadOnlyList<short> materiaModifiers, Span<int> stats, bool requireBattleEffects, bool fieldMenu)
+    {
         Span<byte> equipmentBonuses = stackalloc byte[6];
         equipmentBonuses.Clear();
         AddGearBonuses(equipmentBonuses, weapon[20..]);
         AddGearBonuses(equipmentBonuses, armor[24..]);
-        if (record[30] != byte.MaxValue)
+        if (!accessory.IsEmpty)
         {
-            if (kernel[7].Data.Length != 32 * 16 || record[30] >= 32)
-            {
-                throw new InvalidDataException("FFVII player damage statistics reference an absent accessory record.");
-            }
-            ReadOnlySpan<byte> accessory = kernel[7].Data.Span.Slice(record[30] * 16, 16);
             if (requireBattleEffects && !Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(accessory[5] == byte.MaxValue ? null : accessory[5]))
             {
                 throw new NotSupportedException($"FFVII battle accessory {record[30]} requires an unavailable battle command.");
@@ -103,7 +125,6 @@ public static class Ff7NativeBattlePlayerStats
         Span<short> percentages = stackalloc short[6];
         percentages.Clear();
         byte attackTargetFlags = weapon[0];
-        ReadOnlySpan<byte> materia = kernel[8].Data.Span;
         byte equippedMateriaCount = 0;
         for (int offset = 64; offset < 128; offset += 4)
         {
@@ -119,7 +140,7 @@ public static class Ff7NativeBattlePlayerStats
             }
             ReadOnlySpan<byte> equipped = materia.Slice(id * 20, 20);
             int selector = equipped[14];
-            if (equipped[13] is 0x20 or 0x40 && selector < percentages.Length)
+            if (selector < percentages.Length && (fieldMenu ? equipped[13] == 0x20 && selector == 2 : equipped[13] is 0x20 or 0x40))
             {
                 uint ap = BinaryPrimitives.ReadUInt32LittleEndian(record[offset..]) >> 8;
                 percentages[selector] = unchecked((short)(percentages[selector] + Ff7NativeMateriaInventory.RankedStatBonus(equipped, ap)));
@@ -147,17 +168,38 @@ public static class Ff7NativeBattlePlayerStats
             }
         }
 
-        Span<int> stats = stackalloc int[6];
         for (int stat = 0; stat < stats.Length; stat++)
         {
-            int gearAdjusted = Math.Min(255, record[2 + stat] + record[8 + stat] + equipmentBonuses[stat]);
+            int fieldAccessoryBonus = fieldMenu && record[30] == 25 ? (stat == 5 ? 10 : 15) : 0;
+            int gearAdjusted = Math.Min(255, record[2 + stat] + record[8 + stat] + equipmentBonuses[stat] + fieldAccessoryBonus);
             int materiaBonus = equippedBonuses[stat] < 0 ? equippedBonuses[stat] : equippedBonuses[stat] & 255;
             stats[stat] = Math.Clamp(gearAdjusted + gearAdjusted * Math.Min((int)percentages[stat], 100) / 100 + materiaBonus, 0, 255);
         }
 
-        byte attack = (byte)Math.Clamp(stats[0] + weapon[4], 1, 255);
-        ushort defense = (ushort)Math.Min(255, stats[1] + armor[2]);
-        return new((byte)stats[0], (byte)stats[1], (byte)stats[2], (byte)stats[3], (byte)stats[4], (byte)stats[5], attack, weapon[8], defense, armor[4], armor[5], equippedMateriaCount, attackTargetFlags, Ff7NativeEquipmentEffects.Read(character, kernel), Ff7NativeEquipmentReactions.Read(character, kernel), Ff7NativeLinkedCommandEffects.Read(character, kernel));
+        return (equippedMateriaCount, attackTargetFlags);
+    }
+
+    private static ReadOnlySpan<byte> ReadAccessory(int id, ReadOnlySpan<byte> accessories)
+    {
+        if (id == byte.MaxValue)
+        {
+            return default;
+        }
+        if (accessories.Length != 32 * 16 || id >= 32)
+        {
+            throw new InvalidDataException("FFVII player statistics reference an absent accessory record.");
+        }
+        return accessories.Slice(id * 16, 16);
+    }
+
+    private static ReadOnlySpan<byte> ReadStatSection(IReadOnlyList<KernelSection> kernel, ushort type, int length)
+    {
+        ReadOnlySpan<byte> data = kernel.Single(section => section.Type == type).Data.Span;
+        if (data.Length != length)
+        {
+            throw new InvalidDataException("FFVII player statistics require the original kernel records.");
+        }
+        return data;
     }
 
     private static void AddGearBonuses(Span<byte> bonuses, ReadOnlySpan<byte> modifiers)

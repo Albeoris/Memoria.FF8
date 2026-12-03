@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Memoria.FF7.Runtime;
 
 namespace Memoria.FF8;
@@ -11,9 +10,8 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
-        IReadOnlyList<int>? guests = session.GuestFieldVitals?.StoryCharacters;
-        var targets = session.Progress.Party.Where(id => id != 255 && guests?.Contains(id) != true).Select(id => (Identity: id, Record: Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, id)!)).ToArray();
-        AutoPlayBattleRecoveryTarget[] vitals = targets.Select(target => new AutoPlayBattleRecoveryTarget((uint)target.Record.HitPoints, BinaryPrimitives.ReadUInt16LittleEndian(target.Record.NativeRecord.AsSpan(56)), target.Record.HitPoints == 0)).ToArray();
+        var targets = session.Progress.Party.Select(identity => (Identity: identity, Vitals: session.ReadFieldRecoveryHitPoints(identity))).Where(target => target.Vitals.HasValue).ToArray();
+        AutoPlayBattleRecoveryTarget[] vitals = targets.Select(target => new AutoPlayBattleRecoveryTarget((uint)target.Vitals!.Value.Hp, (uint)target.Vitals.Value.MaximumHp, target.Vitals.Value.Hp == 0)).ToArray();
         if (vitals.All(target => !target.KnockedOut && (target.MaximumHitPoints == 0 || (ulong)target.HitPoints * 2 > target.MaximumHitPoints)))
         {
             return false;
@@ -30,7 +28,7 @@ internal sealed partial class Ff7Scene
                 {
                     if (spell.CanTarget(target.Identity))
                     {
-                        options.Add(new(commands.Count, targetIndex, target.Record.HitPoints == 0));
+                        options.Add(new(commands.Count, targetIndex, vitals[targetIndex].KnockedOut));
                         commands.Add((null, caster.Identity, spell.Spell.AttackId, target.Identity));
                     }
                 }
@@ -39,14 +37,14 @@ internal sealed partial class Ff7Scene
             {
                 if (item.ItemId is 0 or 1 or 2 or 5 or 7 && session.CanUseFieldItem(item.ItemId, target.Identity))
                 {
-                    options.Add(new(commands.Count, targetIndex, target.Record.HitPoints == 0));
+                    options.Add(new(commands.Count, targetIndex, vitals[targetIndex].KnockedOut));
                     commands.Add((item.ItemId, -1, -1, target.Identity));
                 }
             }
         }
         if (AutoPlayBattlePolicy.ChooseRecovery(vitals, options) is not { } selected)
         {
-            return TryReplaceAutoPlayKnockedOutPartyMember(session, targets);
+            return TryReplaceAutoPlayKnockedOutPartyMember(session, targets.Where(target => target.Vitals!.Value.Hp == 0).Select(target => target.Identity));
         }
         var command = commands[selected.CommandIndex];
         bool applied = command.Item is int itemId ? session.TryUseFieldItem(itemId, command.Target) : session.TryCastFieldMagic(command.Caster, command.Spell, command.Target);
@@ -57,18 +55,18 @@ internal sealed partial class Ff7Scene
         return true;
     }
 
-    private static bool TryReplaceAutoPlayKnockedOutPartyMember(Ff7Session session, IReadOnlyList<(int Identity, Ff7CharacterState Record)> targets)
+    private static bool TryReplaceAutoPlayKnockedOutPartyMember(Ff7Session session, IEnumerable<int> knockedOut)
     {
         if (!session.CanUseMenuPhs)
         {
             return false;
         }
         IReadOnlyList<int> guests = session.GuestFieldVitals?.StoryCharacters ?? [];
-        foreach (var active in targets.Where(target => target.Record.HitPoints == 0))
+        foreach (int active in knockedOut.Where(identity => !guests.Contains(identity)))
         {
             foreach (Ff7CharacterState reserve in session.Progress.Characters.Where(character => character.HitPoints > 0 && !Ff7NativeCharacterIdentity.IsPartyMember(session.Progress.Party, character.Id) && !guests.Contains(character.Id)).OrderByDescending(character => character.HitPoints).ThenBy(character => character.Id))
             {
-                if (session.TryReplaceMenuPartyMember(active.Identity, reserve.Id))
+                if (session.TryReplaceMenuPartyMember(active, reserve.Id))
                 {
                     session.PublishNativeMenuPartyStatistics();
                     session.CompleteWorldPlayerMenu();

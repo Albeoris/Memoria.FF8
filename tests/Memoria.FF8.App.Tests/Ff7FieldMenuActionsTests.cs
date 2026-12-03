@@ -410,6 +410,60 @@ public sealed class Ff7FieldMenuActionsTests
         Assert.Equal(Ff7SaveMenuOutcome.Cancelled, restored.Host.Process.Menu?.SaveOutcome);
         Assert.Null(scene.ActivePlayerMenu);
 
+        byte[] knockedOutRecord = native.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(knockedOutRecord.AsSpan(44), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(knockedOutRecord.AsSpan(48), 34);
+        BinaryPrimitives.WriteUInt32LittleEndian(knockedOutRecord.AsSpan(64), 55);
+        Ff7CharacterState knockedOut = cloud with { NativeRecord = knockedOutRecord, HitPoints = 0, MagicPoints = 34 };
+        Ff7Progress recovery = progress with { Characters = progress.Characters.Select(character => character.Id == 0 ? knockedOut : character).ToArray() };
+        scene.Continue(new() { ActiveGame = SessionGame.Ff7, Ff7 = source with { Progress = recovery } });
+        Press(Keys.V);
+        menu = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
+        Choose("main", "magic");
+        Assert.True(Assert.Single(menu.Entries, entry => entry.Id == "ff7-character/0").Enabled);
+        Choose("ff7-magic", "ff7-character/0");
+        var life = Assert.Single(menu.Entries, entry => entry.Id == "spell-7");
+        Assert.False(life.Enabled);
+        Assert.Contains("knocked out", life.Help);
+        menu.SelectEntry("ff7-magic-character", "spell-7", allowDisabled: true);
+        Press(Keys.X);
+        Assert.Equal("ff7-magic-character", menu.ScreenId);
+        Assert.Equal(0, Resident().HitPoints);
+        Assert.Equal(34, Resident().MagicPoints);
+
+        byte[] lowMpRecord = knockedOutRecord.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(lowMpRecord.AsSpan(44), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(lowMpRecord.AsSpan(48), 33);
+        Ff7CharacterState lowMp = cloud with { NativeRecord = lowMpRecord, HitPoints = 1, MagicPoints = 33 };
+        Ff7CharacterState barret = progress.Characters.Single(character => character.Id == 1);
+        byte[] barretRecord = barret.NativeRecord.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(barretRecord.AsSpan(44), 0);
+        Ff7CharacterState fallenAlly = barret with { NativeRecord = barretRecord, HitPoints = 0 };
+        byte[] partyVariables = source.Vm.PersistentVariables.ToArray();
+        partyVariables[0x109] = 0;
+        partyVariables[0x10A] = 1;
+        partyVariables[0x10B] = 255;
+        Ff7Progress insufficientMp = progress with
+        {
+            Party = [0, 1, 255],
+            Characters = progress.Characters.Select(character => character.Id switch { 0 => lowMp, 1 => fallenAlly, _ => character }).ToArray()
+        };
+        scene.Continue(new() { ActiveGame = SessionGame.Ff7, Ff7 = source with { Progress = insufficientMp, Vm = source.Vm with { PersistentVariables = partyVariables } } });
+        Press(Keys.V);
+        menu = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
+        Choose("main", "magic");
+        Choose("ff7-magic", "ff7-character/0");
+        Choose("ff7-magic-character", "spell-7");
+        Assert.Equal("ff7-magic-target", menu.ScreenId);
+        var ally = Assert.Single(menu.Entries, entry => entry.Id == "ff7-character/1");
+        Assert.False(ally.Enabled);
+        Assert.Equal("Not enough MP.", ally.Help);
+        menu.SelectEntry("ff7-magic-target", "ff7-character/1", allowDisabled: true);
+        Press(Keys.X);
+        Assert.Equal("ff7-magic-target", menu.ScreenId);
+        Assert.Equal(33, Resident().MagicPoints);
+        Assert.Equal(0, scene.Session!.Progress.Characters.Single(character => character.Id == 1).HitPoints);
+
         Ff7CharacterState Resident() => scene.Session!.Progress.Characters.Single(character => character.Id == 0);
 
         void Choose(string screen, string entry)
