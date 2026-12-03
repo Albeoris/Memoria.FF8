@@ -103,6 +103,10 @@ internal sealed partial class AutoPlayController
     private string? CastlePreparationPassage(GameWorld world, string visit, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> available)
     {
         int field = world.Events.FieldId;
+        if (run.CastlePrisonSupportWorldCourse)
+        {
+            return CastlePrisonSupportWorldPassage(world, available);
+        }
         if (WantsCastlePrisonSupportCourse || WantsCastlePrisonSupportRecovery)
         {
             return CastlePrisonSupportPassage(world, available);
@@ -508,7 +512,11 @@ internal sealed partial class AutoPlayController
     {
         SaveLocationEntry();
         PlayerAction action;
-        if (run.CastlePrisonArmorTraining)
+        if (run.CastlePrisonSupportWorldCourse)
+        {
+            action = world.PlanAutoPlayEncounterTraining(!NeedsCastlePrisonSupportWorldCourse, CanUseDesertTrainingPortal(session.State.EventMemory));
+        }
+        else if (run.CastlePrisonArmorTraining)
         {
             if (castlePrisonArmorReturning != run.CastleWardTrainingComplete)
             {

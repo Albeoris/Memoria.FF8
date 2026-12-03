@@ -4,6 +4,11 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
+internal sealed partial class AutoPlayRunState
+{
+    public bool CastlePrisonSupportWorldCourse { get; set; }
+}
+
 internal sealed partial class AutoPlayController
 {
     private const int PrisonSupportMember = 4;
@@ -11,6 +16,63 @@ internal sealed partial class AutoPlayController
     private const string CastleSupportBridgeProgram = "BF9C46F332AB39157B5819688D87928E411760078252A153E2D0793979F2695F";
     private static readonly byte[] PrisonSupportParty = [0, 1, PrisonSupportMember];
     private bool castleSupportSouth = true;
+
+    private const int PrisonSupportExperienceTarget = 45000;
+    private const int PrisonTravelGuardian = 5;
+    private const int PrisonTravelAbility = 80;
+
+    private bool NeedsCastlePrisonSupportWorldCourse => session.State.CharacterVitals is { } vitals &&
+        (vitals.Records[PrisonSupportMember].Experience < PrisonSupportExperienceTarget ||
+            vitals.GuardianForceAbilities(PrisonTravelGuardian).Any(ability => ability is { Ability: PrisonTravelAbility, Learned: false }));
+
+    private bool PrepareCastlePrisonSupportWorldCourse(GameWorld world)
+    {
+        if (StopBeforeBattleFormation != 441 || !StrategicCombatEnabled || !run.CastlePrisonArmorTraining || !HasCastlePrisonSupportParty ||
+            ReadStoryWord(session.State) != 4050 || WantsCastlePrisonSupportCourse)
+        {
+            return false;
+        }
+        if (!run.CastlePrisonSupportWorldCourse && !WantsCastlePrisonSupportRecovery && world.Events.FieldId is >= 556 and < 596 and not 572 &&
+            NeedsCastlePrisonSupportWorldCourse)
+        {
+            run.CastlePrisonSupportWorldCourse = true;
+        }
+        if (!run.CastlePrisonSupportWorldCourse)
+        {
+            return false;
+        }
+        if (!NeedsCastlePrisonSupportWorldCourse && session.State.Scene == SceneKind.Field && world.Events.FieldId == 596)
+        {
+            run.CastlePrisonSupportWorldCourse = false;
+            return false;
+        }
+        if (session.State.Scene != SceneKind.WorldMap || world.WorldScene is not { CurrentDialogue: null, State.DrawPoint: null } || world.HasPendingBattle)
+        {
+            return false;
+        }
+        if (world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
+        {
+            return true;
+        }
+        if (session.State.CharacterVitals is { } vitals && vitals.GuardianForces[PrisonTravelGuardian] is { HitPoints: > 0, Learning: not PrisonTravelAbility } &&
+            vitals.GuardianForceAbilities(PrisonTravelGuardian).Any(ability => ability is { Ability: PrisonTravelAbility, Learned: false }))
+        {
+            return Apply(new(PlayerActionKind.SelectGuardianForceLearning, PrisonTravelGuardian, Text: FormattableString.Invariant($"{PrisonTravelAbility}"))).Accepted;
+        }
+        return false;
+    }
+
+    private string? CastlePrisonSupportWorldPassage(GameWorld world, Func<string, bool> available)
+    {
+        return world.Events.FieldId switch
+        {
+            596 when available("596:gateway:0") => "596:gateway:0",
+            598 when NeedsCastlePrisonSupportWorldCourse => CastleTrainingPortalPassage(world, available, armor: false),
+            598 => new[] { "598:gateway:0", "598:gateway:1", "598:line:8", "598:line-action:8", "598:line:17", "598:line-action:17" }.FirstOrDefault(available),
+            969 => new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available),
+            _ => CastlePrisonSupportPassage(world, available)
+        };
+    }
 
     private bool WantsCastlePrisonSupportCourse =>
         StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonArmorTraining &&

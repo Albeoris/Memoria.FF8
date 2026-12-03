@@ -106,14 +106,14 @@ internal sealed partial class AutoPlayController
             world.Events.Scene.NativeRandomFieldBattle is { Result: null } fieldBattle && fieldBattle.Request == request &&
             session.State.PendingBattleEncounter is { ScriptedOwner: null };
         bool sealedOptionalFieldEncounter = optionalFieldEncounter && session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true;
-        bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && (WantsCastlePrisonSupportCourse || WantsCastlePrisonSupportRecovery || WantsCastlePrisonRelic(world) ||
+        bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && (run.CastlePrisonSupportWorldCourse || WantsCastlePrisonSupportCourse || WantsCastlePrisonSupportRecovery || WantsCastlePrisonRelic(world) ||
             WantsCastleResurrection(world, VisitKey()) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
         bool optionalWorldEncounter = session.State.RandomEncounters?.Pending is { Scene: SceneKind.WorldMap } worldRequest &&
             session.State.PendingBattleEncounter is { SourceScene: SceneKind.WorldMap, ScriptedOwner: null } worldOccurrence &&
             world.Events.PendingMenuBattle is null && worldOccurrence.Formation == worldRequest.Formation && worldOccurrence.SourceFrame == worldRequest.Frame &&
             worldOccurrence.SourceHash == worldRequest.SourceHash && session.State.SavedWorld?.FootReturn is { WorldMode: 3 } departure &&
             departure.SourceWorldFrame == worldRequest.Frame;
-        bool trainingEncounter = optionalWorldEncounter && run.CastleWardTraining && !run.CastleWardTrainingComplete;
+        bool trainingEncounter = optionalWorldEncounter && (run.CastlePrisonSupportWorldCourse && NeedsCastlePrisonSupportWorldCourse || run.CastleWardTraining && !run.CastleWardTrainingComplete);
         bool preparedSphinx = run.CastleWardLoadoutPrepared && world.Events.PendingInteractiveBattle is
             { FieldId: 570, ObjectId: 6, ScriptId: 27, Operation: 124, Encounter: 363, ProgramHash: AutoPlayTraversalPolicy.SphinxMagicProgram };
         bool castleFinale = world.Events.PendingInteractiveBattle is

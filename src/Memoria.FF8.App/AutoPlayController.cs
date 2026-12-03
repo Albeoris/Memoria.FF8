@@ -908,7 +908,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return;
         }
-        if (TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
+        if (PrepareCastlePrisonSupportWorldCourse(world) || TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
         {
             return;
         }
@@ -2268,7 +2268,7 @@ internal sealed partial class AutoPlayController : IDisposable
                 return;
             }
         }
-        bool wardTraining = run.CastleWardTraining && ReadStoryWord(session.State) == 4050;
+        bool wardTraining = (run.CastleWardTraining || run.CastlePrisonSupportWorldCourse) && ReadStoryWord(session.State) == 4050;
         if (wardTraining && run.ActiveVisit is null && run.ActiveEvent is null)
         {
             FollowCastleWardTrainingWalk(world.WorldScene, current);
