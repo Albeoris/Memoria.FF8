@@ -96,11 +96,20 @@ internal sealed partial class GameWorld
         {
             return false;
         }
-        foreach ((int guardian, int destination) in new[] { (1, 1), (6, 0) })
+        foreach ((int guardian, int destination) in new[] { (1, 1), (6, 0), (2, 0), (5, 1) })
         {
             int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << guardian) != 0);
             if (owner >= 0 && owner != destination &&
                 Apply(new(PlayerActionKind.ReassignGuardianForce, destination, Text: FormattableString.Invariant($"{guardian}"), Quantity: owner)).Accepted)
+            {
+                return true;
+            }
+        }
+        foreach ((int row, int slot, int spell) in new[] { (0, 1, 3), (0, 2, 24), (1, 0, 26), (1, 1, 12), (1, 2, 23) })
+        {
+            if (vitals.JunctionMagicSlotAvailable(row, slot) && vitals.GetMagicCount(row, spell) > 0 &&
+                vitals.Records[row].Junction.MagicJunctions[slot] != spell &&
+                Apply(new(PlayerActionKind.ReassignJunctionMagic, row, Text: FormattableString.Invariant($"{spell}"), Quantity: slot)).Accepted)
             {
                 return true;
             }
