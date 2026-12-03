@@ -14,10 +14,13 @@ public sealed record FieldScriptAction
     public FieldScriptVariableRef? Read { get; init; }
     public FieldScriptVariableRef? Write { get; init; }
     public string? Text { get; init; }
+    public FieldScriptCall? Call { get; init; }
 }
 
 public sealed record FieldScriptEdit
 {
+    public string? Title { get; init; }
+    public string? AuthoringSource { get; init; }
     public required int ScriptPointer { get; init; }
     public required int Operation { get; init; }
     public IReadOnlyList<uint> Expect { get; init; } = [];
@@ -43,6 +46,7 @@ public sealed record FieldScriptPatch
     public IReadOnlyList<FieldScriptEdit> Edits { get; init; } = [];
     public IReadOnlyList<FieldScriptVariant> Variants { get; init; } = [];
     public IReadOnlyList<FieldScriptVariableDeclaration> Variables { get; init; } = [];
+    public IReadOnlyList<FieldScriptActor> Actors { get; init; } = [];
     public Dictionary<string, Dictionary<string, string>> Dialogue { get; init; } = new(StringComparer.Ordinal);
 }
 
@@ -115,15 +119,46 @@ public static class FieldScriptMods
         {
             throw new InvalidDataException("Dialogue uses named nonempty records with language-specific text.");
         }
-        if (patch.Variables.Count == 0 && patch.Dialogue.Count == 0 && patch.Edits.Count == 0 && patch.Variants.All(variant => variant.Edits.Count == 0))
+        ValidateActors(patch);
+        if (patch.Actors.Count == 0 && patch.Variables.Count == 0 && patch.Dialogue.Count == 0 && patch.Edits.Count == 0 && patch.Variants.All(variant => variant.Edits.Count == 0))
         {
-            throw new InvalidDataException("A field script must contain an edit, variable declaration or authored message.");
+            throw new InvalidDataException("A field script must contain an edit, actor, variable declaration or authored message.");
         }
         foreach (IReadOnlyList<FieldScriptEdit> edits in patch.Variants.Select(variant => variant.Edits).Append(patch.Edits))
         {
-            if (edits.Count > 4096 || edits.Any(edit => edit is null || edit.Expect is null || edit.Actions is null || edit.Expect.Count > 4096 || edit.Actions.Count > 4096 || edit.Actions.Any(action => action is null) || edit.Expect.Count == 0 && (edit.Anchor is null || edit.Actions.Count == 0)))
+            if (edits.Count > 4096 || edits.Any(edit => edit is null || edit.Title is { Length: > 128 } || edit.AuthoringSource is { Length: > 65536 } || edit.Expect is null || edit.Actions is null || edit.Expect.Count > 4096 || edit.Actions.Count > 4096 || edit.Actions.Any(action => action is null) || edit.Expect.Count == 0 && (edit.Anchor is null || edit.Actions.Count == 0)))
             {
                 throw new InvalidDataException("Each field-script edit requires an expected span or a verified insertion anchor.");
+            }
+        }
+    }
+
+    private static void ValidateActors(FieldScriptPatch patch)
+    {
+        if (patch.Actors is null || patch.Actors.Count > 255 || patch.Actors.Any(actor => actor is null || !FieldScriptVariableState.ValidName(actor.Name))
+            || patch.Actors.Select(actor => actor.Name).Distinct(StringComparer.Ordinal).Count() != patch.Actors.Count)
+        {
+            throw new InvalidDataException("Field actors require distinct stable names within a package.");
+        }
+        foreach (FieldScriptActor actor in patch.Actors)
+        {
+            if (actor.DisplayName is { Length: > 128 } || actor.Model is not { FieldId: null or >= 0 and <= ushort.MaxValue, ModelId: >= 0 and < ushort.MaxValue, IdleAnimation: >= 0 and <= byte.MaxValue, WalkAnimation: >= 0 and <= byte.MaxValue, RunAnimation: >= 0 and <= byte.MaxValue }
+                || actor.Placement is not { Triangle: >= 0 and < ushort.MaxValue, X: >= short.MinValue and <= short.MaxValue, Y: >= short.MinValue and <= short.MaxValue, Z: >= short.MinValue and <= short.MaxValue, Direction: >= 0 and <= byte.MaxValue })
+            {
+                throw new InvalidDataException($"Actor '{actor.Name}' requires a native model, clips, and a valid walkmesh placement.");
+            }
+            if (actor.Visibility is { } visibility && (visibility.StoryMinimum is < 0 or > ushort.MaxValue || visibility.StoryMaximum is < 0 or > ushort.MaxValue || visibility.StoryMinimum > visibility.StoryMaximum
+                || visibility.PartyMember is < 0 or >= byte.MaxValue || visibility.Variable is string variable && !patch.Variables.Any(entry => entry.Scope == FieldScriptVariableScope.Global && entry.Name == variable)))
+            {
+                throw new InvalidDataException($"Actor '{actor.Name}' has an invalid visibility bound or undeclared global variable.");
+            }
+            if (actor.Handlers is null || actor.Handlers.Count > 128 || actor.Handlers.Count(handler => handler?.Event is null) > 124
+                || actor.Handlers.Any(handler => handler is null || !FieldScriptVariableState.ValidName(handler.Name) || handler.Event is FieldScriptActorEvent @event && !Enum.IsDefined(@event)
+                    || handler.Actions is null || handler.Actions.Count > 4096 || handler.Actions.Any(action => action is null))
+                || actor.Handlers.Select(handler => handler.Name).Distinct(StringComparer.Ordinal).Count() != actor.Handlers.Count
+                || actor.Handlers.Where(handler => handler.Event.HasValue).Select(handler => handler.Event).Distinct().Count() != actor.Handlers.Count(handler => handler.Event.HasValue))
+            {
+                throw new InvalidDataException($"Actor '{actor.Name}' requires distinct named handlers and at most one handler per native event.");
             }
         }
     }
@@ -157,6 +192,7 @@ public static class FieldScriptMods
             WriteIndented = true
         };
         options.Converters.Add(new JsonStringEnumConverter<FieldScriptVariableScope>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+        options.Converters.Add(new JsonStringEnumConverter<FieldScriptActorEvent>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         return options;
     }
 }

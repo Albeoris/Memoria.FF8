@@ -29,7 +29,7 @@ public sealed partial class EventEngine
             }
             return;
         }
-        if (NativeRuntimeProfile is not { IsVerified: true } || !program.NativeObjects.Take(program.NativeActorCount).Contains(fiber.ObjectId) || actor.NativeAnimationHeader is not { Version: 1, BoundModelId: >= -1, Frame: not null, Terminal: not null, Flags: ushort flags } header || (flags & 0x07FF) != 0)
+        if (NativeRuntimeProfile is not { IsVerified: true } || !program.NativeActorObjects.Contains(fiber.ObjectId) || actor.NativeAnimationHeader is not { Version: 1, BoundModelId: >= -1, Frame: not null, Terminal: not null, Flags: ushort flags } header || (flags & 0x07FF) != 0)
         {
             throw new NotSupportedException("Gameplay native animation wait requires its known logical phase and completion state.");
         }

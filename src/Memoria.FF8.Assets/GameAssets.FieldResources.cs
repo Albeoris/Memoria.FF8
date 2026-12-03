@@ -2,12 +2,14 @@ using Albeoris.Games.FF8.Msd;
 using Albeoris.Games.FF8.TextEncoding;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Assets;
 
 public sealed record FieldLogicResources(int Id, string Name, byte[] Program, IReadOnlyList<string> Messages, FieldInformation Information)
 {
     public bool HasColorCorrections { get; init; } = true;
+    public IReadOnlyList<FieldScriptActorBinding> ScriptActors { get; init; } = [];
 }
 
 public sealed partial class GameAssets
@@ -61,7 +63,8 @@ public sealed partial class GameAssets
         FieldInformation information = FieldInformation.Read(informationBytes);
         byte[] rawMessages = ReadMember(name + ".msd");
         string[] messages = MsdFile.Read(rawMessages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray();
-        ReadFieldScriptResources(name, program, rawMessages)?.Apply(messages);
+        FieldScriptResources? scriptResources = ReadFieldScriptResources(name, program, rawMessages);
+        scriptResources?.Apply(messages);
         NativeEncounterTables.ReadField(ReadMember(name + ".rat"), ReadMember(name + ".mrt"));
         byte[]? colors = ReadOptionalFieldColors(() => ReadMember(name + ".pcb"));
         if (NativeRuntimeProfile is { IsVerified: true })
@@ -71,7 +74,7 @@ public sealed partial class GameAssets
             NativeFieldRegistrationLoaderInputs loader = ReadNativeFieldRegistrationInputs(id, informationBytes, program, colors, allocationPrefix);
             loader.Validate(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(program)));
         }
-        return new(id, name, program, messages, information) { HasColorCorrections = colors is not null };
+        return new(id, name, program, messages, information) { HasColorCorrections = colors is not null, ScriptActors = scriptResources?.Actors ?? [] };
     }
 
     private static byte[]? ReadOptionalFieldColors(Func<byte[]> read)

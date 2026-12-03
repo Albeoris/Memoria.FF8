@@ -269,6 +269,6 @@ internal sealed partial class GameWorld
 
     private IReadOnlyDictionary<FieldBackgroundKey, bool>? SceneBackgroundVisibility()
     {
-        return inspectionBackgrounds.Count == 0 ? null : inspectionBackgrounds;
+        return DecorationVisibility() ?? (inspectionBackgrounds.Count == 0 ? null : inspectionBackgrounds);
     }
 }

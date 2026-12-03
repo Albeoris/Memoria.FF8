@@ -77,7 +77,7 @@ public sealed partial class EventEngine
             bool hasUnregisteredDefaultBlink = scene is { NativeFieldRegistration: null, NativeEyeProcess: null } && actor.NativeEyeBlinkParameter611 == 128;
             if (eyes is { Mode: 0x80000, BoundModelId: null, BackendHighNibble114: null, Patch: null } && actor.NativeEyeBlinkParameter611 is not null &&
                 (actor.NativeAnimationHeader?.BoundModelId is null || hasUnregisteredDefaultBlink) &&
-                program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId))
+                program!.NativeActorObjects.Contains(actor.ObjectId))
             {
                 continue;
             }
@@ -85,7 +85,7 @@ public sealed partial class EventEngine
             {
                 continue;
             }
-            if (eyes.BoundModelId != actor.NativeAnimationHeader?.BoundModelId || eyes.BoundModelId is not int model || ReadNativeEyes?.Invoke(model) is not { } definition || !program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId))
+            if (eyes.BoundModelId != actor.NativeAnimationHeader?.BoundModelId || eyes.BoundModelId is not int model || ReadNativeEyes?.Invoke(model) is not { } definition || !program!.NativeActorObjects.Contains(actor.ObjectId))
             {
                 throw new InvalidDataException("Saved native eye copy lost its original registered resource.");
             }

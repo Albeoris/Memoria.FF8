@@ -1,4 +1,4 @@
-﻿using Albeoris.Games.FF8.Jsm;
+using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Events;
@@ -515,7 +515,7 @@ public sealed partial class EventEngine
             return UnsupportedBackgroundShade(fiber, operation.Opcode);
         }
         ActorState caller = actors[fiber.ObjectId];
-        if (operation.Opcode == Jsm.Opcode.SETROOTTRANS && (fiber.Stack.Count == 0 || FieldId < 72 || caller.ModelId < 0 || program is null || !program.NativeObjects.Take(program.NativeActorCount).Contains(fiber.ObjectId) || Scene.NativeActorLayoutVersion == 1 && !Scene.NativeActorObjectIds.Contains(fiber.ObjectId)))
+        if (operation.Opcode == Jsm.Opcode.SETROOTTRANS && (fiber.Stack.Count == 0 || FieldId < 72 || caller.ModelId < 0 || program is null || !program.NativeActorObjects.Contains(fiber.ObjectId) || Scene.NativeActorLayoutVersion == 1 && !Scene.NativeActorObjectIds.Contains(fiber.ObjectId)))
         {
             return "Unsupported SETROOTTRANS requires one operand and a modeled native actor in an ordinary field; PC and operand preserved";
         }
@@ -643,7 +643,7 @@ public sealed partial class EventEngine
                 return $"Unsupported {operation.Opcode} native target or operand stack is outside the verified request bounds";
             }
             int targetId = program.NativeObjects[operation.Parameter];
-            if (Scene.NativeActorLayoutVersion == 1 && operation.Parameter < program.NativeActorCount && !Scene.NativeActorObjectIds.Contains(targetId))
+            if (Scene.NativeActorLayoutVersion == 1 && program.NativeActorObjects.Contains(targetId) && !Scene.NativeActorObjectIds.Contains(targetId))
             {
                 // Native null table slots consume their two operands and return3.
                 return null;

@@ -1,4 +1,5 @@
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Platform;
 using System.Text.Json;
 
 namespace Memoria.FF8.Events;
@@ -27,18 +28,18 @@ public sealed partial class EventEngine
         RestoreCore(snapshot, restoreSharedState: false, prepared);
     }
 
-    public void LoadField(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null, FieldScriptBindingTable? scriptBindings = null)
+    public void LoadField(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null, FieldScriptBindingTable? scriptBindings = null, IReadOnlyList<FieldScriptActorBinding>? scriptActors = null)
     {
-        LoadField(fieldId, jsm, fieldMessages, arrival, previousFieldId, nativeRuntimeProfile, worldEntityAllocationContext, inheritedPlaceId, restoringCheckpoint, fieldLoadReason, preparedRestore: null, scriptBindings: scriptBindings);
+        LoadField(fieldId, jsm, fieldMessages, arrival, previousFieldId, nativeRuntimeProfile, worldEntityAllocationContext, inheritedPlaceId, restoringCheckpoint, fieldLoadReason, preparedRestore: null, scriptBindings: scriptBindings, scriptActors: scriptActors);
     }
 
-    public void LoadField(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival, int? previousFieldId, NativeFieldRuntimeProfile? nativeRuntimeProfile, JsonElement? worldEntityAllocationContext, ushort? inheritedPlaceId, bool restoringCheckpoint, byte? fieldLoadReason, PreparedFieldRestore? preparedRestore, FieldScriptBindingTable? scriptBindings = null)
+    public void LoadField(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival, int? previousFieldId, NativeFieldRuntimeProfile? nativeRuntimeProfile, JsonElement? worldEntityAllocationContext, ushort? inheritedPlaceId, bool restoringCheckpoint, byte? fieldLoadReason, PreparedFieldRestore? preparedRestore, FieldScriptBindingTable? scriptBindings = null, IReadOnlyList<FieldScriptActorBinding>? scriptActors = null)
     {
         if (preparedRestore is not null && (!restoringCheckpoint || worldEntityAllocationContext is not JsonElement source || !preparedRestore.Matches(source)))
         {
             throw new InvalidOperationException("The prepared field checkpoint does not match the allocation source.");
         }
-        LoadFieldCore(fieldId, jsm, fieldMessages, arrival, previousFieldId, nativeRuntimeProfile, worldEntityAllocationContext, inheritedPlaceId, restoringCheckpoint, fieldLoadReason, preparedRestore, scriptBindings);
+        LoadFieldCore(fieldId, jsm, fieldMessages, arrival, previousFieldId, nativeRuntimeProfile, worldEntityAllocationContext, inheritedPlaceId, restoringCheckpoint, fieldLoadReason, preparedRestore, scriptBindings, scriptActors);
         if (!restoringCheckpoint)
         {
             OperationCompleted?.Invoke();

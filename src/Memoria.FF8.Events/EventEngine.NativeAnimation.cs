@@ -301,7 +301,7 @@ public sealed partial class EventEngine
         {
             return;
         }
-        foreach (int objectId in program!.NativeObjects.Take(program.NativeActorCount))
+        foreach (int objectId in program!.NativeActorObjects)
         {
             ActorState actor = saved.Actors[objectId];
             NativeActorAnimationHeader header = actor.NativeAnimationHeader ?? throw new InvalidDataException("Saved physical actor lost its allocated native animation header.");

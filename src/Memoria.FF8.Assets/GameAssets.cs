@@ -327,7 +327,7 @@ public sealed partial class GameAssets : IDisposable
         string[] fieldMessages = MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray();
         FieldScriptResources? scriptResources = ReadFieldScriptResources(name, program, messages);
         scriptResources?.Apply(fieldMessages);
-        FieldAssets result = new(fieldId, name, program, fieldMessages, tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash, ScriptBindings = scriptResources?.Bindings };
+        FieldAssets result = new(fieldId, name, program, fieldMessages, tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash, ScriptBindings = scriptResources?.Bindings, ScriptActors = scriptResources?.Actors ?? [] };
         if (NativeRuntimeProfile is { IsVerified: true } registrationProfile && nativeDirectory.Count == models.Count)
         {
             byte[] ReadLayoutMember(string member) => member[name.Length..] switch

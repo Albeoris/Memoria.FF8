@@ -231,7 +231,7 @@ public sealed partial class EventEngine
             {
                 throw new InvalidDataException("Saved movie actor lifecycle disagrees with its prepared index or current service.");
             }
-            IEnumerable<int> movieObjects = saved.Scene.NativeActorLayoutVersion == 1 ? saved.Scene.NativeActorObjectIds : program.NativeObjects.Take(program.NativeActorCount);
+            IEnumerable<int> movieObjects = saved.Scene.NativeActorLayoutVersion == 1 ? saved.Scene.NativeActorObjectIds : program.NativeActorObjects;
             if (movieObjects.Any(id => (uint)id >= saved.Actors.Length || saved.Actors[id].NativeMovementBaseSpeed is null))
             {
                 throw new InvalidDataException("Saved native movie actor writes have missing WORD512 allocation authority.");
@@ -254,7 +254,7 @@ public sealed partial class EventEngine
         {
             ValidateGameplayActorReconstruction(saved.Actors[index], saved.Frame, saved.Scene.NativeFieldInitialization);
             Vector3? color = saved.Actors[index].PolygonColor;
-            if (color is Vector3 rgb && !ValidNativePolygonColor(rgb) || NativeRuntimeProfile is { IsVerified: true } && program.NativeObjects.Take(program.NativeActorCount).Contains(index) && color is null)
+            if (color is Vector3 rgb && !ValidNativePolygonColor(rgb) || NativeRuntimeProfile is { IsVerified: true } && program.NativeActorObjects.Contains(index) && color is null)
             {
                 throw new InvalidDataException("Saved native actor must preserve its explicit BYTE394/395/396 RGB; generic defaults and nonbyte values are unsupported.");
             }
@@ -426,7 +426,7 @@ public sealed partial class EventEngine
         }
         foreach (ActorState actor in saved.Actors)
         {
-            bool allocated = saved.Scene.NativeFieldInitialization?.IsFrom(NativeRuntimeProfile, saved.FieldId, saved.ProgramHash) == true && program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId);
+            bool allocated = saved.Scene.NativeFieldInitialization?.IsFrom(NativeRuntimeProfile, saved.FieldId, saved.ProgramHash) == true && program!.NativeActorObjects.Contains(actor.ObjectId);
             if (allocated && actor.NativePartyFlags is null)
             {
                 throw new InvalidDataException("Saved allocated actor lost its required executed DWORD352 masks4/64.");
@@ -480,11 +480,11 @@ public sealed partial class EventEngine
         {
             throw new InvalidDataException("Saved field allocation clock differs from its preserved ordinary/movie field callback count.");
         }
-        if (saved.Scene.NativeActorLayoutVersion is < 0 or > 1 || saved.Scene.NativeActorObjectIds.Distinct().Count() != saved.Scene.NativeActorObjectIds.Count || saved.Scene.NativeActorObjectIds.Any(id => !program.NativeObjects.Take(program.NativeActorCount).Contains(id)) || saved.Scene.NativeActorLayoutVersion == 0 && saved.Scene.NativeActorObjectIds.Count != 0)
+        if (saved.Scene.NativeActorLayoutVersion is < 0 or > 1 || saved.Scene.NativeActorObjectIds.Distinct().Count() != saved.Scene.NativeActorObjectIds.Count || saved.Scene.NativeActorObjectIds.Any(id => !program.NativeActorObjects.Contains(id)) || saved.Scene.NativeActorLayoutVersion == 0 && saved.Scene.NativeActorObjectIds.Count != 0)
         {
             throw new InvalidDataException("Saved native actor layout does not match the original actor pointer-table prefix.");
         }
-        if (saved.Scene.NativeActorLayoutVersion == 1 && (!saved.DefaultsStarted || !saved.Scene.NativeActorObjectIds.SequenceEqual(program.NativeObjects.Take(program.NativeActorCount).Where(saved.Scene.NativeActorObjectIds.Contains))))
+        if (saved.Scene.NativeActorLayoutVersion == 1 && (!saved.DefaultsStarted || !saved.Scene.NativeActorObjectIds.SequenceEqual(program.NativeActorObjects.Where(saved.Scene.NativeActorObjectIds.Contains))))
         {
             throw new InvalidDataException("Saved compact native actor layout has invalid initialization timing or native order.");
         }
@@ -520,7 +520,7 @@ public sealed partial class EventEngine
         {
             throw new InvalidDataException("Saved native field-load policy has invalid completion or trace state.");
         }
-        if (HasNativeUnboundFieldLoad(saved.Scene) && saved.Scene.NativeActorObjectIds.Count == 0 && program.NativeObjects.Take(program.NativeActorCount).Any(id => saved.Actors[id].Active))
+        if (HasNativeUnboundFieldLoad(saved.Scene) && saved.Scene.NativeActorObjectIds.Count == 0 && program.NativeActorObjects.Any(id => saved.Actors[id].Active))
         {
             throw new InvalidDataException("Saved unbound field load omits an active original native actor.");
         }

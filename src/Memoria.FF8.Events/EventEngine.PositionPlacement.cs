@@ -5,7 +5,7 @@ public sealed partial class EventEngine
     private string? UnsupportedNativeSet(Fiber fiber)
     {
         ActorState actor = actors[fiber.ObjectId];
-        if (fiber.Stack.Count < 2 || NativeRuntimeProfile is not { IsVerified: true } || program is null || !program.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId))
+        if (fiber.Stack.Count < 2 || NativeRuntimeProfile is not { IsVerified: true } || program is null || !program.NativeActorObjects.Contains(actor.ObjectId))
         {
             return "Native SET requires two original operands and a verified allocated actor body";
         }

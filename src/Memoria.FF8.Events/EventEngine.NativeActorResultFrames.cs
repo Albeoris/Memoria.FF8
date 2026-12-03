@@ -121,7 +121,7 @@ public sealed partial class EventEngine
         }
         JsmProgram scripts = program!;
         // Signed indices -128..-1 read through the preceding allocated actor; 0..127 stay inside this actor.
-        int physicalIndex = scripts.NativeObjects.Take(scripts.NativeActorCount).ToList().IndexOf(fiber.ObjectId);
+        int physicalIndex = scripts.NativeActorObjects.ToList().IndexOf(fiber.ObjectId);
         return physicalIndex > 0 && !scripts.Operations.Any(operation => operation.Opcode switch
         {
             Jsm.Opcode.REQ or Jsm.Opcode.REQSW or Jsm.Opcode.REQEW => (uint)operation.Parameter >= scripts.NativeObjects.Count || scripts.NativeObjects[operation.Parameter] == fiber.ObjectId,

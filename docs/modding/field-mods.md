@@ -23,6 +23,18 @@ Put each script contribution in `field-scripts/<field-name>.json`. Its `schemaVe
 
 The [corridor script](<../../Mods/Memoria/Training Center Rescue/field-scripts/bgroad_3.json>) and [clearing script](<../../Mods/Memoria/Training Center Rescue/field-scripts/bgmon_6.json>) are complete examples with choices, party movement, a field transition, battle and reward.
 
+### New script actors and handlers
+
+The optional `actors` list in a field script contributes independent field objects. Each actor has a stable `name` within its package, an optional `displayName`, a `model` and a `placement`. Choose `modelId` from the installed field, or supply `fieldId` in the model object to borrow a model from another field. The model's `idleAnimation`, `walkAnimation` and `runAnimation` select its installed clips and default to zero. Set `placement` to the installed walkmesh `triangle` and its integer `x`, `y`, `z` coordinates. Optional `direction` uses native headings from 0 through 255. The package stores these references and the compiler reads the resources from the installation.
+
+An optional `visibility` applies during field initialization. Use inclusive `storyMinimum` or `storyMaximum` bounds, `partyMember` for a native character ID, or `variable` for a declared package global with optional `equalsValue` (default 1). The actor is visible when all supplied conditions pass. An authored script can later use ordinary `HIDE`, `SHOW`, `TALKOFF` and `TALKON` actions to respond to events.
+
+Give each entry in `handlers` a stable `name` and an `actions` list. An optional `event` of `initialize`, `update`, `talk` or `contact` reserves the corresponding native slot. The initialization handler runs after model and position setup. The update handler starts with the field's native default scripts and can yield or loop. Ordinary interaction dispatch selects the talk handler, and physical push contact dispatch selects the contact handler. Omit `event` for an explicitly called handler. Local jump labels in a new handler belong to that handler. Message and variable references use the same definitions as guarded edits.
+
+An existing guarded edit or a new handler can call a package actor by name. For example, `{ "opcode": "REQEW", "call": { "actor": "pupil", "handler": "greeting", "priority": 4 } }` dispatches the handler and waits for it to finish. `REQ` starts a request and `REQSW` waits for it to start. To target an installed handler, supply its logical `objectId` and local `slot` in place of `actor` and `handler`. Use `GJMP` with a named handler declared with `"subroutine": true` to run a body in the caller's actor context and return to it. Native global jump targets use the original RET9 return contract.
+
+Enabled packages can use the same actor name independently. The linker resolves each named reference within its package and preserves the raw object references and script-pointer ordinals of the installed field. Authored actors and handlers receive generated runtime IDs for the current package composition. Use their names for references in package files. To continue a save taken with an active modified field, enable the same field script and actor bindings. Start a fresh field entry when testing a structural edit to those bindings.
+
 ## Scene files
 
 Use `fields/<field-name>.json`. Each file declares its target field ID and name, with `schemaVersion` set to `1`. JSON uses camelCase member names; unknown members and unsupported values are rejected. A package becomes usable when it supplies a valid scene patch. A README or unrelated JSON file does not make a package usable.

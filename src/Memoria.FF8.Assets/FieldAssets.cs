@@ -14,6 +14,7 @@ public sealed record FieldAssets(int Id, string Name, byte[] Jsm, IReadOnlyList<
     public Memoria.FF8.Runtime.NativeFieldEncounterDefinition? RandomEncounters { get; init; }
     public Memoria.FF8.Runtime.NativeFieldRegistrationResources? NativeRegistration { get; init; }
     public Memoria.FF8.Runtime.FieldScriptBindingTable? ScriptBindings { get; init; }
+    public IReadOnlyList<Memoria.FF8.Platform.FieldScriptActorBinding> ScriptActors { get; init; } = [];
 
     public FieldCamera GetCamera(int index)
     {

@@ -56,7 +56,7 @@ public sealed partial class EventEngine
         {
             throw new NotSupportedException("Native movie actor writes require the allocated field program.");
         }
-        IEnumerable<int> nativeObjects = Scene.NativeActorLayoutVersion == 1 ? Scene.NativeActorObjectIds : program.NativeObjects.Take(program.NativeActorCount);
+        IEnumerable<int> nativeObjects = Scene.NativeActorLayoutVersion == 1 ? Scene.NativeActorObjectIds : program.NativeActorObjects;
         List<(ActorState, short, short, short)> result = [];
         foreach (int objectId in nativeObjects)
         {

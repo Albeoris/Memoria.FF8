@@ -30,7 +30,7 @@ public sealed partial class EventEngine
         {
             return;
         }
-        int[] allocated = program!.NativeObjects.Take(program.NativeActorCount).ToArray();
+        int[] allocated = program!.NativeActorObjects.ToArray();
         int[] targets = request.ActorLayoutVersion == 0 ? allocated : saved.Scene.NativeActorObjectIds.ToArray();
         if (request.Version != 1 || NativeRuntimeProfile is not { IsVerified: true } || request.FieldId != saved.FieldId || request.ProgramHash != saved.ProgramHash || request.ExecutableHash != NativeRuntimeProfile.ExecutableHash || request.ObjectId < 0 || request.ScriptId < 0 || request.Operation < 0 || request.Frame < 0 || request.Frame > saved.Frame || request.ActorLayoutVersion is < 0 or > 1 || request.ActorLayoutVersion > saved.Scene.NativeActorLayoutVersion || request.Targets is null || !request.Targets.SequenceEqual(targets) || request.ClearedMask != 0x80)
         {

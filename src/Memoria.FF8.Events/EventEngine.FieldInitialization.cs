@@ -39,7 +39,7 @@ public sealed partial class EventEngine
         IEnumerable<int> order = program!.NativeObjects.Where(id => program.Objects[id].BackgroundModuleIndex is not null)
             .Concat(program.NativeObjects.Where(id => program.Objects[id].IsArea))
             .Concat(program.NativeObjects.Where(id => program.Objects[id].IsDoor))
-            .Concat(program.NativeObjects.Take(program.NativeActorCount));
+            .Concat(program.NativeActorObjects);
         synchronousFieldInitialization = true;
         try
         {

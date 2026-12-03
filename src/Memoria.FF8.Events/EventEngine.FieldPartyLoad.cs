@@ -22,7 +22,7 @@ public sealed partial class EventEngine
 
     private NativeFieldPartyLoad? PrepareNativeFieldPartyLoad()
     {
-        int[] retained = program!.NativeObjects.Take(program.NativeActorCount).Where(id => actors[id].Active).ToArray();
+        int[] retained = program!.NativeActorObjects.Where(id => actors[id].Active).ToArray();
         if (NativeRuntimeProfile is { IsVerified: true } && pendingArrival is not null && retained.Length == 0)
         {
             //52BC00 leaves all bindingsFF when compaction retains no actors.
@@ -185,7 +185,7 @@ public sealed partial class EventEngine
         {
             return null;
         }
-        int[] retained = program.NativeObjects.Take(program.NativeActorCount).Where(id => actors[id].Active).ToArray();
+        int[] retained = program.NativeActorObjects.Where(id => actors[id].Active).ToArray();
         int leaderIndex = Array.FindIndex(retained, id => actors[id].CharacterId == 0);
         if (leaderIndex < 0)
         {

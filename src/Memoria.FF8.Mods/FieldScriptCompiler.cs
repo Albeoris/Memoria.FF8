@@ -13,6 +13,7 @@ namespace Memoria.FF8.Mods;
 public sealed record FieldScriptCompilation(byte[] Program, byte[] Messages, FieldScriptBindingTable? Bindings)
 {
     public IReadOnlyDictionary<int, string> TextOverlays { get; init; } = new Dictionary<int, string>();
+    public IReadOnlyList<FieldScriptActorBinding> Actors { get; init; } = [];
     internal IReadOnlyDictionary<(string Package, string Text), int> MessageIds { get; init; } = new Dictionary<(string, string), int>();
 }
 
@@ -22,7 +23,7 @@ public static partial class FieldScriptCompiler
 {
     private sealed record ResolvedEdit(OwnedFieldScriptPatch Owner, FieldScriptEdit Edit, string Package);
     private sealed record BranchFixup(int Operation, int? BaselineTarget, Dictionary<string, int>? Labels, string? Label, int? HighByte);
-    private sealed record PreparedPlan(ResolvedEdit[] Edits, IReadOnlyDictionary<(string Package, string Text), int> MessageIds, byte[] Messages, IReadOnlyDictionary<int, string> TextOverlays, FieldScriptBinding[] Bindings);
+    private sealed record PreparedPlan(ResolvedEdit[] Edits, IReadOnlyDictionary<(string Package, string Text), int> MessageIds, byte[] Messages, IReadOnlyDictionary<int, string> TextOverlays, FieldScriptBinding[] Bindings, ActorPlan Actors);
 
     public static string ExportSource(byte[] program, string fieldName, FieldHints? hints = null) => FieldScriptSource.Export(program, fieldName, hints);
 
@@ -46,7 +47,7 @@ public static partial class FieldScriptCompiler
         return Array.AsReadOnly(instructions);
     }
 
-    public static FieldScriptCompilation Compile(byte[] program, byte[] msd, int fieldId, string fieldName, string language, IReadOnlyList<OwnedFieldScriptPatch> patches, string? contentLanguage = null)
+    public static FieldScriptCompilation Compile(byte[] program, byte[] msd, int fieldId, string fieldName, string language, IReadOnlyList<OwnedFieldScriptPatch> patches, string? contentLanguage = null, Func<FieldScriptActorModel, int>? resolveActorModel = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(msd);
@@ -63,17 +64,17 @@ public static partial class FieldScriptCompiler
             throw new InvalidDataException("The selected base field uses a reserved field-script binding operand.");
         }
         string hash = Convert.ToHexString(SHA256.HashData(program));
-        PreparedPlan plan = PreparePlan(file, msd, fieldId, fieldName, baseLanguage, textLanguage, hash, patches);
+        PreparedPlan plan = PreparePlan(file, msd, fieldId, fieldName, baseLanguage, textLanguage, hash, patches, resolveActorModel);
         byte[] effective = Link(file, plan);
         if (effective.AsSpan().SequenceEqual(file.Write()))
         {
             effective = program;
         }
         FieldScriptBindingTable? bindings = plan.Bindings.Length > 0 ? new(1, Convert.ToHexString(SHA256.HashData(effective)), plan.Bindings) : null;
-        return new(effective, plan.Messages, bindings) { TextOverlays = plan.TextOverlays, MessageIds = plan.MessageIds };
+        return new(effective, plan.Messages, bindings) { TextOverlays = plan.TextOverlays, MessageIds = plan.MessageIds, Actors = plan.Actors.Bindings };
     }
 
-    private static PreparedPlan PreparePlan(JsmFile file, byte[] msd, int fieldId, string fieldName, string baseLanguage, string textLanguage, string hash, IReadOnlyList<OwnedFieldScriptPatch> patches)
+    private static PreparedPlan PreparePlan(JsmFile file, byte[] msd, int fieldId, string fieldName, string baseLanguage, string textLanguage, string hash, IReadOnlyList<OwnedFieldScriptPatch> patches, Func<FieldScriptActorModel, int>? resolveActorModel)
     {
         Dictionary<(string Package, string Text), int> messageIds = [];
         Dictionary<int, string> textOverlays = [];
@@ -81,6 +82,7 @@ public static partial class FieldScriptCompiler
         List<FieldScriptBinding> bindings = [];
         List<FieldScriptBinding> declarations = [];
         List<ResolvedEdit> edits = [];
+        List<(OwnedFieldScriptPatch Owner, string Package, FieldScriptActor Actor)> actors = [];
         System.Text.Encoding encoding = NativeTextEncoding.CreateField(baseLanguage, fieldName);
         int messageCount = MsdFile.Read(msd, encoding).Texts.Count;
         foreach (OwnedFieldScriptPatch owner in patches.OrderBy(item => item.PackageId, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.RelativePath, StringComparer.Ordinal))
@@ -101,12 +103,14 @@ public static partial class FieldScriptCompiler
             }
             declarations.AddRange(patch.Variables.OrderBy(variable => variable.Scope).ThenBy(variable => variable.Name, StringComparer.Ordinal).Select(variable => new FieldScriptBinding(package, variable.Name, variable.Scope, variable.Initial)));
             IReadOnlyList<FieldScriptEdit> selected = SelectEdits(owner, hash, baseLanguage);
+            actors.AddRange(patch.Actors.OrderBy(actor => actor.Name, StringComparer.Ordinal).Select(actor => (owner, package, actor)));
+            FieldScriptAction[] actions = selected.SelectMany(edit => edit.Actions).Concat(patch.Actors.SelectMany(ActorActions)).ToArray();
             foreach (FieldScriptEdit edit in selected)
             {
                 ValidateAnchor(file, owner, edit);
                 edits.Add(new(owner, edit, package));
             }
-            foreach (string key in selected.SelectMany(edit => edit.Actions).Select(action => action.Text).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            foreach (string key in actions.Select(action => action.Text).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
                 if (!patch.Dialogue.TryGetValue(key, out Dictionary<string, string>? translations) || FindLocale(translations, baseLanguage) is not string baseline)
                 {
@@ -127,7 +131,7 @@ public static partial class FieldScriptCompiler
                     textOverlays.Add(id, visibleText);
                 }
             }
-            foreach (FieldScriptVariableRef reference in selected.SelectMany(edit => edit.Actions).SelectMany(action => new[] { action.Read, action.Write }).OfType<FieldScriptVariableRef>().Distinct().OrderBy(reference => reference.Scope).ThenBy(reference => reference.Name, StringComparer.Ordinal))
+            foreach (FieldScriptVariableRef reference in actions.SelectMany(action => new[] { action.Read, action.Write }).OfType<FieldScriptVariableRef>().Distinct().OrderBy(reference => reference.Scope).ThenBy(reference => reference.Name, StringComparer.Ordinal))
             {
                 FieldScriptVariableDeclaration declaration = patch.Variables.SingleOrDefault(value => value.Name == reference.Name && value.Scope == reference.Scope)
                     ?? throw Problem(owner, $"Named variable '{reference.Scope}:{reference.Name}' is missing from this package document.");
@@ -151,7 +155,7 @@ public static partial class FieldScriptCompiler
                 throw Problem(next.Owner, $"Operation {next.Edit.Operation} overlaps an edit owned by {previous.Owner.PackageId}:{previous.Owner.RelativePath}.");
             }
         }
-        return new(sorted, messageIds, AppendMessages(msd, messages, encoding), textOverlays, bindings.ToArray());
+        return new(sorted, messageIds, AppendMessages(msd, messages, encoding), textOverlays, bindings.ToArray(), PlanActors(file, actors, resolveActorModel));
     }
 
     private static IReadOnlyList<FieldScriptEdit> SelectEdits(OwnedFieldScriptPatch owner, string hash, string language)
@@ -203,8 +207,15 @@ public static partial class FieldScriptCompiler
         Dictionary<string, Dictionary<string, int>> packageLabels = new(StringComparer.Ordinal);
         int nextEdit = 0;
         int position = 0;
+        List<ScriptPointer> appendedPointers = [];
+        ScriptPointer? appendedEnd = null;
         while (position < file.Code.Length)
         {
+            if (position == file.End.Position && plan.Actors.Additions.Length > 0)
+            {
+                AppendActorScripts(plan, words, branches, bindingOperands, appendedPointers);
+                appendedEnd = file.End with { Position = words.Count };
+            }
             positions[position] = words.Count;
             if (nextEdit < plan.Edits.Length && plan.Edits[nextEdit].Edit.Operation == position)
             {
@@ -220,7 +231,7 @@ public static partial class FieldScriptCompiler
                     {
                         throw Problem(selected.Owner, $"Invalid or duplicate label '{label}' at original operation {position}.");
                     }
-                    AddAction(words, branches, labels, selected, action, bindingOperands, plan.MessageIds, file.Scripts.Length);
+                    AddAction(words, branches, labels, selected.Owner, selected.Package, action, bindingOperands, plan, file.Scripts.Length);
                 }
                 if (selected.Edit.Expect.Count > 0)
                 {
@@ -237,6 +248,11 @@ public static partial class FieldScriptCompiler
             words.Add(original);
             position++;
         }
+        if (file.End.Position == file.Code.Length && plan.Actors.Additions.Length > 0)
+        {
+            AppendActorScripts(plan, words, branches, bindingOperands, appendedPointers);
+            appendedEnd = file.End with { Position = words.Count };
+        }
         positions[^1] = words.Count;
         foreach (BranchFixup branch in branches)
         {
@@ -249,51 +265,56 @@ public static partial class FieldScriptCompiler
             int parameter = branch.HighByte is int high ? (((high << 16) | (ushort)displacement) << 8) >> 8 : displacement;
             words[branch.Operation] = words[branch.Operation] with { Parameter = parameter };
         }
-        ScriptPointer[] pointers = file.Scripts.Select(pointer => pointer with { Position = ResolvePosition(positions, pointer.Position) }).ToArray();
-        ScriptPointer end = file.End with { Position = ResolvePosition(positions, file.End.Position) };
+        ScriptPointer[] pointers = file.Scripts.Select(pointer => pointer with { Position = ResolvePosition(positions, pointer.Position) }).Concat(appendedPointers).ToArray();
+        ScriptPointer end = appendedEnd ?? file.End with { Position = ResolvePosition(positions, file.End.Position) };
         if (pointers.Where((pointer, index) => pointer.Position >= (index + 1 < pointers.Length ? pointers[index + 1].Position : end.Position)).Any())
         {
             throw new InvalidDataException("Edited scripts must retain nonempty native bodies.");
         }
-        return (file with { Code = words.ToArray(), Scripts = pointers, End = end }).Write();
+        return (file with { Code = words.ToArray(), Scripts = pointers, End = end, Groups = file.Groups.Concat(plan.Actors.Additions.Select(actor => actor.Group)).ToArray() }).Write();
     }
 
-    private static void AddAction(List<Word> words, List<BranchFixup> branches, Dictionary<string, int> labels, ResolvedEdit selected, FieldScriptAction action,
-        IReadOnlyDictionary<(string Package, FieldScriptVariableScope Scope, string Name), int> bindingOperands, IReadOnlyDictionary<(string Package, string Text), int> messageIds, int scriptCount)
+    private static void AddAction(List<Word> words, List<BranchFixup> branches, Dictionary<string, int> labels, OwnedFieldScriptPatch owner, string package, FieldScriptAction action,
+        IReadOnlyDictionary<(string Package, FieldScriptVariableScope Scope, string Name), int> bindingOperands, PreparedPlan plan, int scriptCount)
     {
         int forms = (action.Opcode is null ? 0 : 1) + (action.Read is null ? 0 : 1) + (action.Write is null ? 0 : 1) + (action.Text is null ? 0 : 1);
         if (forms > 1 || action.Opcode is null && (action.Parameter is not null || action.Target is not null || action.BranchHighByte is not null))
         {
-            throw Problem(selected.Owner, "An action must be a label or use exactly one operation form.");
+            throw Problem(owner, "An action must be a label or use exactly one operation form.");
+        }
+        if (action.Call is not null)
+        {
+            AddCall(words, owner, package, action, plan.Actors);
+            return;
         }
         if ((action.Read ?? action.Write) is FieldScriptVariableRef reference)
         {
-            int operand = bindingOperands[(selected.Package, reference.Scope, reference.Name)];
+            int operand = bindingOperands[(package, reference.Scope, reference.Name)];
             words.Add(new(action.Read is not null ? Opcode.PSHM_L : Opcode.POPM_L, operand));
             return;
         }
         if (action.Text is string key)
         {
-            words.Add(new(Opcode.PSHN_L, messageIds[(selected.Package, key)]));
+            words.Add(new(Opcode.PSHN_L, plan.MessageIds[(package, key)]));
             return;
         }
         if (action.Opcode is null)
         {
             if (action.Label is null)
             {
-                throw Problem(selected.Owner, "An action without an operation requires a label.");
+                throw Problem(owner, "An action without an operation requires a label.");
             }
             return;
         }
         if (!Enum.TryParse(action.Opcode, false, out Opcode opcode) || !Enum.IsDefined(opcode) || opcode == Opcode.LBL || !opcode.ToString().Equals(action.Opcode, StringComparison.Ordinal))
         {
-            throw Problem(selected.Owner, $"Unsupported authored opcode '{action.Opcode}'.");
+            throw Problem(owner, $"Unsupported authored opcode '{action.Opcode}'.");
         }
         if (opcode is Opcode.JMP or Opcode.JPF)
         {
             if (action.Target is not string target || action.Parameter is not null || action.BranchHighByte is < 0 or > 255)
             {
-                throw Problem(selected.Owner, "Relative jumps require a symbolic target and an optional branch high byte.");
+                throw Problem(owner, "Relative jumps require a symbolic target and an optional branch high byte.");
             }
             branches.Add(TryReadBaseline(target, out int baseline)
                 ? new BranchFixup(words.Count, baseline, null, null, action.BranchHighByte)
@@ -305,7 +326,7 @@ public static partial class FieldScriptCompiler
         {
             if (action.Parameter is not null || action.BranchHighByte is not null || !TryReadBaseline(action.Target, out int pointer) || (uint)pointer >= scriptCount)
             {
-                throw Problem(selected.Owner, "Global jumps require an @scriptPointer target.");
+                throw Problem(owner, "Global jumps require an @scriptPointer target.");
             }
             words.Add(new(opcode, pointer));
             return;
@@ -313,7 +334,7 @@ public static partial class FieldScriptCompiler
         var word = new Word(opcode, action.Parameter);
         if (action.Target is not null || action.BranchHighByte is not null || IsPrivateOperand(word))
         {
-            throw Problem(selected.Owner, "Only branches accept symbolic targets and private memory operands require a declared variable.");
+            throw Problem(owner, "Only branches accept symbolic targets and private memory operands require a declared variable.");
         }
         _ = word.Encode();
         words.Add(word);

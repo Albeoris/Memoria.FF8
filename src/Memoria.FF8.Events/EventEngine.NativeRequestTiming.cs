@@ -36,7 +36,7 @@ public sealed partial class EventEngine
         return null;
     }
 
-    private bool IsNativeSelfRequest(Fiber fiber, JsmOperation operation) => NativeRuntimeProfile is { IsVerified: true } && !fiber.Initialization && operation.Opcode == Jsm.Opcode.REQ && (uint)operation.Parameter < program!.NativeActorCount && program.NativeObjects[operation.Parameter] == fiber.ObjectId && Scene.NativeActorObjectIds.Contains(fiber.ObjectId);
+    private bool IsNativeSelfRequest(Fiber fiber, JsmOperation operation) => NativeRuntimeProfile is { IsVerified: true } && !fiber.Initialization && operation.Opcode == Jsm.Opcode.REQ && (uint)operation.Parameter < program!.NativeObjects.Count && program.NativeObjects[operation.Parameter] == fiber.ObjectId && Scene.NativeActorObjectIds.Contains(fiber.ObjectId);
 
     private bool NativeRequestEndsTurn(Fiber fiber, JsmOperation operation)
     {

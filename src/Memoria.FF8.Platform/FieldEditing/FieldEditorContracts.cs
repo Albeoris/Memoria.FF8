@@ -36,15 +36,31 @@ public sealed record FieldEditorPlayStatus(string Scene, int? FieldId, string? F
 public sealed record FieldEditorScene(int FieldId, string FieldName, long Frame, FieldEditorActor[] Actors, FieldEditorModel[] Models, FieldEditorTriangle[] Triangles, FieldEditorNamedVariable[]? NamedVariables = null)
 {
     public int? LeaderObjectId { get; init; }
+    public FieldEditorDecoration[] Decorations { get; init; } = [];
 }
 
-public sealed record FieldEditorActor(int ObjectId, int ModelId, int AnimationId, float AnimationFrame, FieldEditorPoint Position, int Direction, int Triangle, bool Active, bool Visible);
+public sealed record FieldEditorDecoration(int Layer, int ModuleId, int State, int Depth, int TileCount, bool Visible);
+
+public sealed record FieldEditorDecorationPreview(int ModuleId, int State, bool Isolate);
+
+public sealed record FieldEditorActor(int ObjectId, int ModelId, int AnimationId, float AnimationFrame, FieldEditorPoint Position, int Direction, int Triangle, bool Active, bool Visible)
+{
+    public string? Package { get; init; }
+    public string? Name { get; init; }
+    public string? DisplayName { get; init; }
+}
 
 public sealed record FieldEditorModel(int Id, string Name, int[] AnimationFrames);
 
-public sealed record FieldEditorTriangle(int Id, FieldEditorPoint A, FieldEditorPoint B, FieldEditorPoint C, bool Locked);
+public sealed record FieldEditorTriangle(int Id, FieldEditorPoint A, FieldEditorPoint B, FieldEditorPoint C, bool Locked)
+{
+    public int[] Neighbors { get; init; } = [];
+}
 
-public sealed record FieldEditorPick(int? ActorId, int? TriangleId, FieldEditorPoint? Position);
+public sealed record FieldEditorPick(int? ActorId, int? TriangleId, FieldEditorPoint? Position)
+{
+    public int[] Actors { get; init; } = [];
+}
 
 public sealed record FieldEditorActorPreview(int ObjectId, float? X = null, float? Y = null, float? Z = null, float? Direction = null, int? ModelId = null, int? AnimationId = null, float? Frame = null, bool? Visible = null, bool? Playing = null);
 

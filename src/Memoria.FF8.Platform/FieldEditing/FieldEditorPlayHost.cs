@@ -191,6 +191,8 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
 
     public Task ApplyPreviewAsync(FieldEditorActorPreview preview, CancellationToken token = default) => RequestAsync<bool>("preview", preview, token);
 
+    public Task PreviewDecorationAsync(FieldEditorDecorationPreview? preview, CancellationToken token = default) => RequestAsync<bool>("preview-decoration", preview, token);
+
     public Task ClearPreviewAsync(CancellationToken token = default) => RequestAsync<bool>("clear-preview", null, token);
 
     private void SendControl<T>(string command, T argument)

@@ -100,7 +100,7 @@ public sealed partial class EventEngine
         {
             RestoreGameplayActor(actors[savedActor.ObjectId], savedActor);
         }
-        if (!detached.RegisteredActors.SequenceEqual(program.NativeObjects.Take(program.NativeActorCount).Where(detached.RegisteredActors.Contains)))
+        if (!detached.RegisteredActors.SequenceEqual(program.NativeActorObjects.Where(detached.RegisteredActors.Contains)))
         {
             throw new InvalidDataException("Gameplay retained actor bindings do not match current native object order.");
         }
@@ -374,7 +374,7 @@ public sealed partial class EventEngine
 
     private void ValidateGameplayNativeActorValues(GameplaySaveFieldActor actor)
     {
-        if (!program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId))
+        if (!program!.NativeActorObjects.Contains(actor.ObjectId))
         {
             return;
         }

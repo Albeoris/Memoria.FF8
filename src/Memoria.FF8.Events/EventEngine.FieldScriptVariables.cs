@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Albeoris.Games.FF8.Jsm;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Events;
@@ -13,7 +14,7 @@ public sealed partial class EventEngine
 
     private static bool IsFieldScriptVariableOperation(JsmOperation operation) => operation.Opcode is Jsm.Opcode.PSHM_L or Jsm.Opcode.POPM_L && FieldScriptBindingTable.IsBindingOperand(operation.Parameter);
 
-    private static string? ValidateFieldScriptBindings(JsmProgram program, string hash, FieldScriptBindingTable? bindings)
+    private static string? ValidateFieldScriptBindings(JsmProgram program, string hash, FieldScriptBindingTable? bindings, IReadOnlyList<FieldScriptActorBinding>? actors)
     {
         if (bindings is not null)
         {
@@ -24,13 +25,24 @@ public sealed partial class EventEngine
             }
         }
         int[] operands = program.Operations.Where(IsFieldScriptVariableOperation).Select(operation => operation.Parameter).Distinct().Order().ToArray();
-        if (operands.Length == 0)
+        if (operands.Length > 0 && bindings is null)
         {
-            return null;
+            throw new InvalidDataException("A configured field-script variable is missing its compiled binding table.");
         }
-        FieldScriptBindingTable table = bindings ?? throw new InvalidDataException("A configured field-script variable is missing its compiled binding table.");
-        FieldScriptBinding[] referenced = operands.Select(table.At).ToArray();
-        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(referenced)));
+        FieldScriptBinding[] referenced = bindings is null ? [] : operands.Select(bindings.At).ToArray();
+        if (actors is not { Count: > 0 })
+        {
+            return referenced.Length == 0 ? null : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(referenced)));
+        }
+        if (!actors.Select(actor => actor.ObjectId).SequenceEqual(program.NativeObjects.TakeLast(program.AuthoredActorCount))
+            || actors.Any(actor => actor.Handlers.Any(handler => (uint)handler.ScriptPointer >= program.NativeScriptPointers.Count
+                || (uint)handler.Slot >= program.Objects[actor.ObjectId].Scripts.Count
+                || program.NativeScriptPointers[handler.ScriptPointer].Script != program.Objects[actor.ObjectId].Scripts[handler.Slot])))
+        {
+            throw new InvalidDataException("Authored field actors and handlers do not match the compiled directory.");
+        }
+        var identity = actors.Select(actor => new { actor.Package, actor.Name, actor.ObjectId, actor.ModelFieldId, actor.ModelId, actor.Handlers });
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Variables = referenced, Actors = identity })));
     }
 
     private FieldScriptBinding ReadFieldScriptBinding(JsmOperation operation)
@@ -79,7 +91,7 @@ public sealed partial class EventEngine
         FieldScriptVariableState.Validate(locals);
         if (bindingHash != fieldScriptBindingsSha256)
         {
-            throw new InvalidDataException("A saved field requires its original enabled script-variable bindings.");
+            throw new InvalidDataException("A saved field requires its original enabled field-script bindings.");
         }
         if (locals is { Length: > 0 } && (fieldScriptBindings is null || locals.Any(local => !fieldScriptBindings.Bindings.Any(binding => binding.Scope == FieldScriptVariableScope.Field && binding.Package == local.Package && binding.Name == local.Name))))
         {

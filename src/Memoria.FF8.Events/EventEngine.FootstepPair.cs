@@ -9,7 +9,7 @@ public sealed record NativeFootstepPairState(int Version, byte First392, byte Se
 
 public sealed partial class EventEngine
 {
-    private int[] FootstepCopyTargets() => Scene.NativeActorLayoutVersion == 1 ? Scene.NativeActorObjectIds.ToArray() : program!.NativeObjects.Take(program.NativeActorCount).ToArray();
+    private int[] FootstepCopyTargets() => Scene.NativeActorLayoutVersion == 1 ? Scene.NativeActorObjectIds.ToArray() : program!.NativeActorObjects.ToArray();
 
     private string? UnsupportedFootstepPair(Fiber fiber, JsmOperation operation)
     {
@@ -25,7 +25,7 @@ public sealed partial class EventEngine
         {
             return null;
         }
-        if (!program!.NativeObjects.Take(program.NativeActorCount).Contains(fiber.ObjectId))
+        if (!program!.NativeActorObjects.Contains(fiber.ObjectId))
         {
             return "Native footstep pair requires its original allocated actor BYTE392/393 layout";
         }
@@ -72,7 +72,7 @@ public sealed partial class EventEngine
 
     private void ValidateFootstepPairCheckpoint(Checkpoint saved)
     {
-        int[] allocated = program!.NativeObjects.Take(program.NativeActorCount).ToArray();
+        int[] allocated = program!.NativeActorObjects.ToArray();
         foreach (ActorState actor in saved.Actors)
         {
             if (NativeRuntimeProfile is { IsVerified: true } && allocated.Contains(actor.ObjectId) && actor.NativeFootstepSpecial is null)

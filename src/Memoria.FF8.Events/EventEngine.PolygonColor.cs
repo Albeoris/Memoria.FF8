@@ -14,7 +14,7 @@ public sealed partial class EventEngine
         {
             throw new NotSupportedException("Native polygon color requires its executed normal612-byte actor allocation.");
         }
-        return Scene.NativeActorLayoutVersion == 1 ? Scene.NativeActorObjectIds.ToArray() : program.NativeObjects.Take(program.NativeActorCount).ToArray();
+        return Scene.NativeActorLayoutVersion == 1 ? Scene.NativeActorObjectIds.ToArray() : program.NativeActorObjects.ToArray();
     }
 
     private string? UnsupportedNativePolygonColor(Fiber fiber, JsmOperation operation)

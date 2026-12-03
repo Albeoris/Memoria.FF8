@@ -20,7 +20,7 @@ internal sealed partial class GameWorld
         {
             throw new NotSupportedException("Participant-policy deferral requires the exact original source allocation and current portable guard domain.");
         }
-        JsmProgram program = JsmProgram.Read(Field.Jsm);
+        JsmProgram program = JsmProgram.Read(Field.Jsm, Field.ScriptActors.Count);
         if ((uint)request.CallerObjectId >= program.Objects.Count)
         {
             throw new NotSupportedException("The reached party request has no original source object.");

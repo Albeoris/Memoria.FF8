@@ -13,13 +13,13 @@ public sealed partial class EventEngine
             throw new NotSupportedException("Native kind3 resource reload requires the same retained initialized field/program and ordinary result2/4.");
         }
         NativeFieldRegistrationLoaderInputs loader = resources.Loader ?? throw new NotSupportedException("Native kind3 requires complete original registration inputs.");
-        JsmProgram reloaded = JsmProgram.Read(loader.Program.Data.ToArray());
+        JsmProgram reloaded = JsmProgram.Read(loader.Program.Data.ToArray(), program!.AuthoredActorCount);
         NativeFieldRetainedActor[] actorsToBind = Scene.NativeActorObjectIds.Select(objectId =>
         {
             ActorState actor = actors[objectId];
             EventObject original = program!.Objects[objectId];
             EventObject replacement = reloaded.Objects[objectId];
-            if (original.Label != replacement.Label || original.Scripts.Count != replacement.Scripts.Count || !program.NativeObjects.Take(program.NativeActorCount).Contains(objectId))
+            if (original.Label != replacement.Label || original.Scripts.Count != replacement.Scripts.Count || !program.NativeActorObjects.Contains(objectId))
             {
                 throw new InvalidDataException("Native kind3 cannot replace retained script ranges or compact actors again.");
             }

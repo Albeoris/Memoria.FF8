@@ -4,7 +4,7 @@ namespace Memoria.FF8.Events;
 
 public sealed partial class EventEngine
 {
-    private bool IsAllocatedPhysicalRequestActor(int objectId) => NativeRuntimeProfile is { IsVerified: true } && program!.NativeObjects.Take(program.NativeActorCount).Contains(objectId);
+    private bool IsAllocatedPhysicalRequestActor(int objectId) => NativeRuntimeProfile is { IsVerified: true } && program!.NativeActorObjects.Contains(objectId);
 
     private string? UnsupportedNativeRequestHeaderWrite(Fiber fiber, JsmOperation operation)
     {

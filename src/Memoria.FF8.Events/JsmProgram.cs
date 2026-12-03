@@ -19,12 +19,13 @@ public sealed class JsmProgram
     private readonly Lazy<bool[]> inputQueryReachability;
     private readonly Lazy<bool[]> startQueryReachability;
 
-    private JsmProgram(IReadOnlyList<EventObject> objects, IReadOnlyList<JsmOperation> operations, IReadOnlyList<int> nativeObjects, int nativeActorCount, IReadOnlyList<NativeScriptPointer> nativeScriptPointers)
+    private JsmProgram(IReadOnlyList<EventObject> objects, IReadOnlyList<JsmOperation> operations, IReadOnlyList<int> nativeObjects, IReadOnlyList<int> nativeActorObjects, IReadOnlyList<NativeScriptPointer> nativeScriptPointers, int authoredActorCount)
     {
         Objects = objects;
         Operations = operations;
         NativeObjects = nativeObjects;
-        NativeActorCount = nativeActorCount;
+        NativeActorObjects = nativeActorObjects;
+        AuthoredActorCount = authoredActorCount;
         NativeScriptPointers = nativeScriptPointers;
         inputQueryReachability = new(() => BuildInputQueryReachability(index => IsInputQuery(Operations[index].Opcode)));
         startQueryReachability = new(() => BuildInputQueryReachability(index => index > 0 && IsInputQuery(Operations[index].Opcode) && Operations[index - 1] is { Opcode: Jsm.Opcode.PSHN_L, Parameter: EventEngine.StartButton }));
@@ -33,7 +34,9 @@ public sealed class JsmProgram
     public IReadOnlyList<EventObject> Objects { get; }
     public IReadOnlyList<JsmOperation> Operations { get; }
     public IReadOnlyList<int> NativeObjects { get; }
-    public int NativeActorCount { get; }
+    public int NativeActorCount => NativeActorObjects.Count;
+    public IReadOnlyList<int> NativeActorObjects { get; }
+    public int AuthoredActorCount { get; }
     public IReadOnlyList<NativeScriptPointer> NativeScriptPointers { get; }
 
     internal static bool IsInputQuery(Jsm.Opcode opcode) => opcode is Jsm.Opcode.KEYSCAN or Jsm.Opcode.KEYSCAN2 or Jsm.Opcode.KEYON or Jsm.Opcode.KEYON2;
@@ -101,7 +104,7 @@ public sealed class JsmProgram
 
     public NativeScriptPointer ResolveNativeRequestPointer(int objectId, int localSelector, IReadOnlyCollection<int> retainedActors)
     {
-        if (retainedActors.Distinct().Count() != retainedActors.Count || retainedActors.Any(id => !NativeObjects.Take(NativeActorCount).Contains(id)) || (uint)objectId >= Objects.Count || !retainedActors.Contains(objectId) || !NativeObjects.Take(NativeActorCount).Contains(objectId))
+        if (retainedActors.Distinct().Count() != retainedActors.Count || retainedActors.Any(id => !NativeActorObjects.Contains(id)) || (uint)objectId >= Objects.Count || !retainedActors.Contains(objectId) || !NativeActorObjects.Contains(objectId))
         {
             throw new NotSupportedException("Native request pointer requires its actually retained physical actor.");
         }
@@ -119,7 +122,7 @@ public sealed class JsmProgram
         return entry;
     }
 
-    public static JsmProgram Read(byte[] content)
+    public static JsmProgram Read(byte[] content, int authoredActorCount = 0)
     {
         ArgumentNullException.ThrowIfNull(content);
         if (content.Length < 8)
@@ -127,6 +130,10 @@ public sealed class JsmProgram
             throw new InvalidDataException("JSM header is incomplete.");
         }
         int groupCount = content[0] + content[1] + content[2] + content[3];
+        if ((uint)authoredActorCount > content[3])
+        {
+            throw new InvalidDataException("Authored actors do not fit the JSM actor directory.");
+        }
         int scriptsOffset = BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(4));
         int operationsOffset = BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(6));
         if (8 + groupCount * 2 > scriptsOffset || scriptsOffset > operationsOffset || operationsOffset > content.Length || (content.Length - operationsOffset) % 4 != 0)
@@ -194,7 +201,21 @@ public sealed class JsmProgram
             }
             objects.Add(new EventObject(objects.Count, label, scripts, moduleIndex < 0 ? null : moduleIndex, areaGroups.Contains(group), doorGroups.Contains(group)));
         }
-        return new JsmProgram(objects, operations, nativeGroups.Select(group => objects.Single(obj => obj.Label == group >> 7).Index).ToArray(), content[3], nativeScriptPointers);
+        int[] nativeObjects = nativeGroups.Select(group => objects.Single(obj => obj.Label == group >> 7).Index).ToArray();
+        int[] nativeActors = nativeObjects[..content[3]];
+        if (authoredActorCount > 0)
+        {
+            int authoredStart = nativeActors.Length - authoredActorCount;
+            int[] authored = nativeActors[authoredStart..];
+            if (!authored.SequenceEqual(Enumerable.Range(objects.Count - authoredActorCount, authoredActorCount)))
+            {
+                throw new InvalidDataException("Authored actor groups must append to the stock logical object directory.");
+            }
+            // Stock numeric object references include actors, doors, modules and areas.
+            // Keep every stock raw index and give authored groups a separate suffix.
+            nativeObjects = nativeActors[..authoredStart].Concat(nativeObjects.Skip(nativeActors.Length)).Concat(authored).ToArray();
+        }
+        return new JsmProgram(objects, operations, nativeObjects, nativeActors, nativeScriptPointers, authoredActorCount);
     }
 
     public static int JumpTarget(int operation, int parameter) => unchecked((ushort)(operation + unchecked((short)parameter)));

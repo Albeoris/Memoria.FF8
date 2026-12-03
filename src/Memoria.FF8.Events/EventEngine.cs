@@ -101,7 +101,7 @@ public sealed partial class EventEngine
     public NativeFieldRuntimeProfile? NativeRuntimeProfile { get; private set; }
     public event Action<ScriptCommand>? CommandExecuted;
 
-    private void LoadFieldCore(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, System.Text.Json.JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null, PreparedFieldRestore? preparedRestore = null, FieldScriptBindingTable? scriptBindings = null)
+    private void LoadFieldCore(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, System.Text.Json.JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null, PreparedFieldRestore? preparedRestore = null, FieldScriptBindingTable? scriptBindings = null, IReadOnlyList<Memoria.FF8.Platform.FieldScriptActorBinding>? scriptActors = null)
     {
         if (program is not null && !restoringCheckpoint)
         {
@@ -124,9 +124,9 @@ public sealed partial class EventEngine
         ValidatePreviousWorldEntityLoad(fieldId, jsm, worldEntityAllocationContext, preparedRestore);
         ValidateNativeMusicFieldLoad(nativeRuntimeProfile);
         NativeEventMemory? battleCounterMirrors = PrepareNativeBattleCounterMirrors(nativeRuntimeProfile, restoringCheckpoint);
-        JsmProgram next = JsmProgram.Read(jsm);
+        JsmProgram next = JsmProgram.Read(jsm, scriptActors?.Count ?? 0);
         string nextHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(jsm));
-        string? nextBindingHash = ValidateFieldScriptBindings(next, nextHash, scriptBindings);
+        string? nextBindingHash = ValidateFieldScriptBindings(next, nextHash, scriptBindings, scriptActors);
         if (!restoringCheckpoint && program is not null)
         {
             StopDepartingFieldSounds();
@@ -290,8 +290,8 @@ public sealed partial class EventEngine
         {
             // Original471010 selects clock20 before52BC00 initializes every
             // allocated actor. Executed field scripts may override this default.
-            actors.Add(new ActorState(obj.Index, obj.Label) { MovementSpeed = nativeRuntimeProfile?.AllocatedActorSpeed ?? 1000, NativeMovementBaseSpeed = nativeRuntimeProfile is not null ? checked((short)nativeRuntimeProfile.AllocatedActorSpeed) : null, LineEnabled = nativeRuntimeProfile is null || !obj.IsDoor, NativeMotionAuthority = new NativeMotionAuthority(1, 0, 0), NativeTurnAccumulator474 = nativeRuntimeProfile is not null && next.NativeObjects.Take(next.NativeActorCount).Contains(obj.Index) ? (short?)0 : null, NativeMovementCompletion542 = nativeRuntimeProfile is not null && next.NativeObjects.Take(next.NativeActorCount).Contains(obj.Index) ? (ushort?)0 : null, NativeLandingTriangle508 = nativeRuntimeProfile is not null && next.NativeObjects.Take(next.NativeActorCount).Contains(obj.Index) ? (ushort?)0 : null, NativeDisplayOffset = nativeRuntimeProfile is not null && next.NativeObjects.Take(next.NativeActorCount).Contains(obj.Index) ? NativeDisplayOffsetState.AllocatedZero : null });
-            if (nativeRuntimeProfile is { IsVerified: true } && next.NativeObjects.Take(next.NativeActorCount).Contains(obj.Index))
+            actors.Add(new ActorState(obj.Index, obj.Label) { MovementSpeed = nativeRuntimeProfile?.AllocatedActorSpeed ?? 1000, NativeMovementBaseSpeed = nativeRuntimeProfile is not null ? checked((short)nativeRuntimeProfile.AllocatedActorSpeed) : null, LineEnabled = nativeRuntimeProfile is null || !obj.IsDoor, NativeMotionAuthority = new NativeMotionAuthority(1, 0, 0), NativeTurnAccumulator474 = nativeRuntimeProfile is not null && next.NativeActorObjects.Contains(obj.Index) ? (short?)0 : null, NativeMovementCompletion542 = nativeRuntimeProfile is not null && next.NativeActorObjects.Contains(obj.Index) ? (ushort?)0 : null, NativeLandingTriangle508 = nativeRuntimeProfile is not null && next.NativeActorObjects.Contains(obj.Index) ? (ushort?)0 : null, NativeDisplayOffset = nativeRuntimeProfile is not null && next.NativeActorObjects.Contains(obj.Index) ? NativeDisplayOffsetState.AllocatedZero : null });
+            if (nativeRuntimeProfile is { IsVerified: true } && next.NativeActorObjects.Contains(obj.Index))
             {
                 actors[^1].NativePartyFlags = new NativeActorPartyFlags(false, false);
                 actors[^1].NativeOperandMemory = NativeActorOperandMemory.Allocated();

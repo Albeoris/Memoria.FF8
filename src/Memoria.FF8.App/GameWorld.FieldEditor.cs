@@ -21,15 +21,26 @@ internal sealed partial class GameWorld
     internal FieldEditorScene InspectEditorField()
     {
         FieldAssets field = presentationField ?? Field ?? throw new InvalidOperationException("There is no running field to inspect.");
+        var authored = field.ScriptActors.ToDictionary(binding => binding.ObjectId);
         FieldEditorActor[] actors = Events.Actors.Select(actor =>
         {
             ActorVisual visual = CreateVisual(actor, false);
-            return new FieldEditorActor(actor.ObjectId, visual.ModelId, visual.AnimationId, visual.AnimationFrame, new(visual.X, visual.Y, visual.Z), (int)visual.Direction, actor.WalkmeshTriangle, actor.Active, visual.Visible);
+            var binding = authored.GetValueOrDefault(actor.ObjectId);
+            return new FieldEditorActor(actor.ObjectId, visual.ModelId, visual.AnimationId, visual.AnimationFrame, new(visual.X, visual.Y, visual.Z), (int)visual.Direction, actor.WalkmeshTriangle, actor.Active, visual.Visible)
+            {
+                Package = binding?.Package,
+                Name = binding?.Name,
+                DisplayName = binding?.DisplayName
+            };
         }).ToArray();
         FieldEditorModel[] models = field.Models.Select((model, index) => new FieldEditorModel(index, model.Name, model.Animations.Select(animation => animation.Frames.Count).ToArray())).ToArray();
-        FieldEditorTriangle[] triangles = field.Walkmesh.Triangles.Select((triangle, index) => new FieldEditorTriangle(index, Point(triangle.A), Point(triangle.B), Point(triangle.C), Events.Scene.LockedTriangles.Contains(index))).ToArray();
+        FieldEditorTriangle[] triangles = field.Walkmesh.Triangles.Select((triangle, index) => new FieldEditorTriangle(index, Point(triangle.A), Point(triangle.B), Point(triangle.C), Events.Scene.LockedTriangles.Contains(index)) { Neighbors = [triangle.NeighborA, triangle.NeighborB, triangle.NeighborC] }).ToArray();
         FieldEditorNamedVariable[]? named = field.ScriptBindings?.Bindings.Select(binding => new FieldEditorNamedVariable(binding.Package, binding.Name, Events.ReadEditorNamedVariable(binding), binding.Scope == FieldScriptVariableScope.Field)).ToArray();
-        return new(field.Id, field.Name, Events.Frame, actors, models, triangles, named) { LeaderObjectId = NativeFieldPartyBinding.ResolveActor(Events.Scene, Events.Actors, 0)?.ObjectId };
+        return new(field.Id, field.Name, Events.Frame, actors, models, triangles, named)
+        {
+            LeaderObjectId = NativeFieldPartyBinding.ResolveActor(Events.Scene, Events.Actors, 0)?.ObjectId,
+            Decorations = ReadEditorDecorations()
+        };
 
         static FieldEditorPoint Point(Vector3 value) => new(value.X, value.Y, value.Z);
     }

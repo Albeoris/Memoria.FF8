@@ -142,7 +142,7 @@ public sealed partial class EventEngine
             return false;
         }
         int prefix = 0;
-        foreach (int objectId in program.NativeObjects.Skip(program.NativeActorCount))
+        foreach (int objectId in program.NativeObjects.Except(program.NativeActorObjects))
         {
             EventObject obj = program.Objects[objectId];
             if (obj.IsDoor)

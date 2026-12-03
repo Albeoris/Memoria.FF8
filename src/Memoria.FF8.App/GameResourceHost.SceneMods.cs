@@ -38,7 +38,7 @@ internal sealed partial class GameResourceHost
                         throw new InvalidDataException($"Background group {background.Layer}:{background.ModuleId}:{background.State} does not exist in {target.Name}.");
                     }
                 }
-                JsmProgram program = JsmProgram.Read(target.Jsm);
+                JsmProgram program = JsmProgram.Read(target.Jsm, target.ScriptActors.Count);
                 foreach (FieldActorPatch actor in patch.Actors)
                 {
                     if (!program.Objects.Any(obj => obj.Index == actor.ObjectId))

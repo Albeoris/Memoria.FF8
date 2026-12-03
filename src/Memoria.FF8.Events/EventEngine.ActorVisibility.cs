@@ -10,7 +10,7 @@ public sealed partial class EventEngine
         {
             return null;
         }
-        if (actors[fiber.ObjectId].NativeSavedCollisionDisabled16 is null || !program!.NativeObjects.Take(program.NativeActorCount).Contains(fiber.ObjectId))
+        if (actors[fiber.ObjectId].NativeSavedCollisionDisabled16 is null || !program!.NativeActorObjects.Contains(fiber.ObjectId))
         {
             return "Native HIDE/SHOW requires its allocated actor DWORD352 mask16 and current collision byte588; original PC and contact state preserved";
         }

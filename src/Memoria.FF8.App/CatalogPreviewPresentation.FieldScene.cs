@@ -39,8 +39,8 @@ internal static partial class CatalogPreviewPresentation
         List<FieldModel> models = after.Models.ToList();
         Dictionary<(int Field, int Model), int> importedModels = [];
         FieldActorPatch[] actors = patches.SelectMany(patch => patch.Actors).DistinctBy(actor => actor.ObjectId).ToArray();
-        JsmProgram? originalProgram = actors.Length == 0 ? null : JsmProgram.Read(before.Jsm);
-        JsmProgram? modifiedProgram = originalProgram is null || before.Jsm.AsSpan().SequenceEqual(after.Jsm) ? originalProgram : JsmProgram.Read(after.Jsm);
+        JsmProgram? originalProgram = actors.Length == 0 ? null : JsmProgram.Read(before.Jsm, before.ScriptActors.Count);
+        JsmProgram? modifiedProgram = originalProgram is null || before.Jsm.AsSpan().SequenceEqual(after.Jsm) ? originalProgram : JsmProgram.Read(after.Jsm, after.ScriptActors.Count);
         foreach (FieldActorPatch patch in actors)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -107,7 +107,7 @@ internal static partial class CatalogPreviewPresentation
 
     private static FieldActorSetup? ReadActorSetup(JsmProgram program, int objectId)
     {
-        if ((uint)objectId >= program.Objects.Count || !program.NativeObjects.Take(program.NativeActorCount).Contains(objectId)
+        if ((uint)objectId >= program.Objects.Count || !program.NativeActorObjects.Contains(objectId)
             || program.Objects[objectId].Scripts.FirstOrDefault() is not { } initialize)
         {
             return null;

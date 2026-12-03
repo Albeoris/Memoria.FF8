@@ -8,7 +8,7 @@ internal sealed partial class RecreateGame
 {
     private static int? CatalogFieldActorModel(FieldAssets field, int objectId)
     {
-        JsmProgram program = JsmProgram.Read(field.Jsm);
+        JsmProgram program = JsmProgram.Read(field.Jsm, field.ScriptActors.Count);
         int[] models = program.Objects.Where(obj => obj.Index == objectId)
             .SelectMany(obj => obj.Scripts)
             .SelectMany(script => script.ReachableOperations)

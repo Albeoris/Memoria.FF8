@@ -25,12 +25,19 @@ public sealed partial class FieldRenderer
     /// <summary>Finds the nearest submitted actor triangle under a point in the presented field target.</summary>
     public int? PickEditorActor(Vector2 screen)
     {
+        int[] actors = PickEditorActors(screen);
+        return actors.Length == 0 ? null : actors[0];
+    }
+
+    /// <summary>Finds submitted actors at a point in front-to-back order, using the presented backdrop for occlusion.</summary>
+    public int[] PickEditorActors(Vector2 screen)
+    {
         if (screen.X < clipLeft || screen.X >= clipRight || screen.Y < clipTop || screen.Y >= clipBottom)
         {
-            return null;
+            return [];
         }
-        int? actor = null;
-        float nearest = InspectionCamera is null ? PickEditorBackdropDepth(screen) : float.PositiveInfinity;
+        Dictionary<int, float> samples = [];
+        float backdrop = InspectionCamera is null ? PickEditorBackdropDepth(screen) : float.PositiveInfinity;
         foreach (EditorActorFace face in editorActorFaces)
         {
             float area = Edge(face.A, face.B, face.C.X, face.C.Y);
@@ -50,7 +57,7 @@ public sealed partial class FieldRenderer
             float third = OrthographicScene ? c : c / face.C.Depth;
             float weight = first + second + third;
             float depth = OrthographicScene ? a * face.A.Depth + b * face.B.Depth + c * face.C.Depth : 1 / weight;
-            if (depth >= nearest)
+            if (depth >= backdrop || depth >= samples.GetValueOrDefault(face.Actor, float.PositiveInfinity))
             {
                 continue;
             }
@@ -59,10 +66,9 @@ public sealed partial class FieldRenderer
             {
                 continue;
             }
-            nearest = depth;
-            actor = face.Actor;
+            samples[face.Actor] = depth;
         }
-        return actor;
+        return samples.OrderBy(sample => sample.Value).Select(sample => sample.Key).ToArray();
     }
 
     private float PickEditorBackdropDepth(Vector2 screen)

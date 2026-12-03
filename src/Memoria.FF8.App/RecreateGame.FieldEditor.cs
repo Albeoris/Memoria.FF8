@@ -124,6 +124,15 @@ internal sealed partial class RecreateGame
                 world!.ClearEditorPreview();
                 editorFrameDirty = true;
                 break;
+            case "preview-decoration":
+                EnsureEditorCanPreview();
+                if (fieldEditor?.IsAuthoringPreview != true)
+                {
+                    throw new InvalidOperationException("Decoration pose is available in the authoring viewport.");
+                }
+                world!.PreviewEditorDecoration(FieldEditorWire.Decode<FieldEditorDecorationPreview>(request.Argument));
+                editorFrameDirty = true;
+                break;
             default:
                 throw new ArgumentException("Unsupported viewport command.");
         }
@@ -186,8 +195,9 @@ internal sealed partial class RecreateGame
             return null;
         }
         var pixel = new System.Numerics.Vector2((pointer.X - projection.Fit.X) * projection.Renderer.OutputWidth / (float)projection.Fit.Width, (pointer.Y - projection.Fit.Y) * projection.Renderer.OutputHeight / (float)projection.Fit.Height);
-        int? actor = projection.Renderer.PickEditorActor(pixel);
-        return projection.Renderer.TryPickGround(pixel, out System.Numerics.Vector3 hit, out int triangle) ? new(actor, triangle, new(hit.X, hit.Y, hit.Z)) : actor is null ? null : new(actor, null, null);
+        int[] actors = projection.Renderer.PickEditorActors(pixel);
+        int? actor = actors.Length > 0 ? actors[0] : null;
+        return projection.Renderer.TryPickGround(pixel, out System.Numerics.Vector3 hit, out int triangle) ? new(actor, triangle, new(hit.X, hit.Y, hit.Z)) { Actors = actors } : actor is null ? null : new(actor, null, null) { Actors = actors };
     }
 
     private FieldEditorScreenPoint? ProjectEditorField(FieldEditorPoint position)

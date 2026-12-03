@@ -54,7 +54,7 @@ public sealed partial class EventEngine
         {
             return "Native SETDRAWPOINT needs its actual BYTE88 when the consumed display byte does not determine the Boolean OR result";
         }
-        if (actor.ModelId is < 0 or >= 65535 || actor.NativeMotionAuthority?.Version != 1 || program is null || !program.NativeObjects.Take(program.NativeActorCount).Contains(fiber.ObjectId) || raw is null || new[] { raw.X, raw.Y, raw.Z }.Any(value => (value >> 12) is < short.MinValue or > short.MaxValue))
+        if (actor.ModelId is < 0 or >= 65535 || actor.NativeMotionAuthority?.Version != 1 || program is null || !program.NativeActorObjects.Contains(fiber.ObjectId) || raw is null || new[] { raw.X, raw.Y, raw.Z }.Any(value => (value >> 12) is < short.MinValue or > short.MaxValue))
         {
             return "Native SETDRAWPOINT needs preserved modeled-actor raw placement before resetting its eight anchors";
         }

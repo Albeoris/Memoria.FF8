@@ -25,7 +25,7 @@ public sealed partial class EventEngine
         {
             return "Native DOFFSET during active mode3 requires its physical completion-word reinitialization contract";
         }
-        if (program is null || !program.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId))
+        if (program is null || !program.NativeActorObjects.Contains(actor.ObjectId))
         {
             return "Native display offset requires an original allocated actor record";
         }
@@ -105,7 +105,7 @@ public sealed partial class EventEngine
             {
                 continue;
             }
-            if (state.Version != 1 || !program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId) || state.Mode > 3 || state.Counter > state.Duration || state.Mode == 0 && state.Counter != 0 || state.Mode == 3 && state.Counter != state.Duration || actor.DisplayOffset != new Vector3(state.X, state.Y, state.Z) || saved.Scene.NativeFieldInitialization?.IsFrom(NativeRuntimeProfile, saved.FieldId, saved.ProgramHash) != true)
+            if (state.Version != 1 || !program!.NativeActorObjects.Contains(actor.ObjectId) || state.Mode > 3 || state.Counter > state.Duration || state.Mode == 0 && state.Counter != 0 || state.Mode == 3 && state.Counter != state.Duration || actor.DisplayOffset != new Vector3(state.X, state.Y, state.Z) || saved.Scene.NativeFieldInitialization?.IsFrom(NativeRuntimeProfile, saved.FieldId, saved.ProgramHash) != true)
             {
                 throw new InvalidDataException("Saved display offset has inconsistent native words, mode, mirror or allocation provenance.");
             }

@@ -32,15 +32,32 @@ public sealed class TrainingCenterRescueInstalledTests
         PlayBundledRescue("instant defeat");
     }
 
-    private static void PlayBundledRescue(string route)
+    [Theory]
+    [InlineData("decline")]
+    [InlineData("victory")]
+    public void EditorAuthoredPackageChoosesARescueBranchAndAwardsAtMostOneCard(string route)
+    {
+        string? source = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTHORED_RESCUE_PACKAGE");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(source) && File.Exists(Path.Combine(source, NativeModDescriptor.FileName)), "Set MEMORIA_FF8_AUTHORED_RESCUE_PACKAGE to an editor-authored package directory.");
+        PlayBundledRescue(route, source);
+    }
+
+    private static void PlayBundledRescue(string route, string? authoredSource = null)
     {
         string game = TestResources.GameDirectory;
         string root = TestResources.ArtifactFile(Guid.NewGuid().ToString("N"));
         string mods = Path.Combine(root, "Mods");
-        InstallBundledPackage(mods);
+        bool bundled = authoredSource is null;
+        string source = authoredSource ?? Path.Combine(AppContext.BaseDirectory, "BundledMods", "Memoria", PackageName);
+        NativeModDescriptor descriptor = NativeModDescriptor.Read(Path.Combine(source, NativeModDescriptor.FileName));
+        if (!bundled)
+        {
+            Assert.NotEqual(PackageId, descriptor.Id);
+        }
+        InstallPackage(source, mods, descriptor.Id);
         ModDirectories locations = new(mods, [mods], Path.Combine(root, "settings"), Path.Combine(root, "legacy-mods"));
         using GameResourceHost resources = new(game, applicationBaseDirectory: root, watch: false, modsDirectory: mods, resourceLanguage: "en", modLocations: locations);
-        Assert.Equal(ModEffectiveStatus.Active, resources.Mods.Catalog.Packages.Single(package => package.Id == $"Memoria/{PackageId}").Status);
+        Assert.Equal(descriptor.RuntimePackageId, Assert.Single(resources.Mods.Catalog.Packages, package => package.Status == ModEffectiveStatus.Active).Id);
 
         LaunchOptions options = new() { GameDirectory = game, ModsDirectory = mods, ResourceLanguage = "en", FieldEditorFreshEntry = true, FieldEditorTargetField = Corridor };
         FieldEditorTestState test = new(Story: 17, Party: [0], Bytes: new Dictionary<int, int> { [434] = route == "original" ? 24 : 16 }, Spawn: new(186, new(1234, 76, -242), 192));
@@ -52,6 +69,13 @@ public sealed class TrainingCenterRescueInstalledTests
         };
         session.SetFullBattlePlaythrough(true);
         world.EnsureField();
+        if (!bundled && route == "decline" && Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTHORED_RESCUE_START_SAVE") is { Length: > 0 } startSave)
+        {
+            Assert.False(File.Exists(startSave), "Choose a new path for the pre-invitation standalone save.");
+            Assert.Null(world.Events.CurrentDialogue);
+            Assert.InRange(world.Events.Frame, 0, 1);
+            session.Save(startSave, compact: true);
+        }
         int initialCardCount = CardCount();
 
         if (route == "original")
@@ -66,20 +90,57 @@ public sealed class TrainingCenterRescueInstalledTests
             return;
         }
 
-        StepUntil(() => Dialogue() is not null, 900, "the student's automatic invitation");
-        Assert.Equal((-200, -27), (world.Events.Actors[Student].X, world.Events.Actors[Student].Y));
-        Assert.False(world.Events.Actors[12].Active);
+        bool ranAlone = false;
+        var startingStudent = (world.Events.Actors[Student].X, world.Events.Actors[Student].Y);
+        StepUntil(() =>
+        {
+            ActorState student = world.Events.Actors[Student];
+            if (student is { Active: true, Visible: true } && !world.Events.Actors[12].Visible && (student.X, student.Y) != startingStudent
+                && (student.NativeScriptMovement is { Active: true } || student.MovementTarget is not null))
+            {
+                ranAlone = true;
+            }
+            return Dialogue() is not null;
+        }, 900, "the student's automatic invitation");
+        if (!bundled)
+        {
+            Assert.True(ranAlone, "The inviting student should visibly move alone before speaking.");
+            Assert.Contains("We need a hand!", Dialogue()!.Text, StringComparison.Ordinal);
+        }
+        if (bundled)
+        {
+            Assert.Equal((-200, -27), (world.Events.Actors[Student].X, world.Events.Actors[Student].Y));
+            Assert.False(world.Events.Actors[12].Active);
+        }
         Confirm();
         StepUntil(() => Dialogue() is { FirstChoice: 1, LastChoice: 2 }, 160, "the two-choice question");
         int choice = route == "decline" ? 2 : 1;
         Assert.True(world.Apply(new(PlayerActionKind.Choose, choice)).Accepted);
         StepUntil(() => Dialogue() is { FirstChoice: null }, 160, "the chosen reply");
+        if (!bundled && route == "decline")
+        {
+            Assert.Contains("I will tell an instructor.", Dialogue()!.Text, StringComparison.Ordinal);
+        }
         Confirm();
 
         if (route == "decline")
         {
-            StepUntil(() => !world.Events.Actors[Student].Visible, 1000, "the student to run to the instructor exit");
-            Assert.Equal(1420, world.Events.Actors[Student].X);
+            bool departed = false;
+            var invitationPosition = (world.Events.Actors[Student].X, world.Events.Actors[Student].Y);
+            StepUntil(() =>
+            {
+                ActorState student = world.Events.Actors[Student];
+                departed |= student.Visible && (student.X, student.Y) != invitationPosition;
+                return !student.Visible && world.Events.IsUserControlEnabled && !world.Events.IsDialogueOpen && Stage() == 1;
+            }, 1000, "the declined invitation and run to the instructor exit");
+            if (bundled)
+            {
+                Assert.Equal(1420, world.Events.Actors[Student].X);
+            }
+            else
+            {
+                Assert.True(departed, "The departing student should visibly move after the refusal.");
+            }
             Assert.Equal(Corridor, session.State.FieldId);
             Assert.True(world.Events.IsUserControlEnabled);
             AssertQuiet(40, 1, initialCardCount);
@@ -90,6 +151,11 @@ public sealed class TrainingCenterRescueInstalledTests
         Assert.Equal(2, Stage());
         Assert.All(new[] { 5, 9, 10 }, actor => Assert.True(world.Events.Actors[actor].Active));
         Assert.All(new[] { 2, 3, 4 }, actor => Assert.False(world.Events.Actors[actor].Active));
+        if (!bundled)
+        {
+            FieldEditorScene clearing = world.InspectEditorField();
+            Assert.All(new[] { 5, 9, 10 }, objectId => Assert.Contains(clearing.Actors, actor => actor.ObjectId == objectId && actor is { Active: true, Visible: true, ModelId: >= 0 }));
+        }
         Confirm();
         StepUntil(() => world.Events.PendingInteractiveBattle is not null, 300, "the clearing encounter");
         Assert.Equal(61, world.Events.PendingInteractiveBattle!.Encounter);
@@ -118,9 +184,14 @@ public sealed class TrainingCenterRescueInstalledTests
 
         bool escape = route == "escape";
         CompleteBattle(world, session, escape);
+        int cardsAfterBattle = CardCount();
         StepUntil(() => Dialogue() is not null, 300, "the result dialogue");
-        int expectedCards = full ? 100 : escape ? initialCardCount : 1;
+        int expectedCards = full ? 100 : escape ? initialCardCount : cardsAfterBattle + 1;
         Assert.Equal(expectedCards, CardCount());
+        if (!bundled)
+        {
+            Assert.Contains("Take this card", Dialogue()!.Text, StringComparison.Ordinal);
+        }
         Confirm();
         StepUntil(() => world.Events.FieldId == Corridor && world.Events.NextTrigger.Kind == PlayerTriggerKind.Playable, 700, "the return to the corridor");
         Assert.Equal(17, session.State.WorldEntryMemory!.StoryWord);
@@ -144,13 +215,32 @@ public sealed class TrainingCenterRescueInstalledTests
             StepUntil(() => world.Events.IsUserControlEnabled && !world.Events.IsDialogueOpen, 300, "the player to regain control");
         }
 
-        AssertQuiet(80, 4, 1);
+        AssertQuiet(80, 4, full ? initialCardCount + 1 : expectedCards);
+        if (!bundled)
+        {
+            string save = Path.Combine(root, "completed-rescue.ff8save");
+            session.Save(save, compact: true);
+            GameSession retry = FieldEditorStartup.CreateSession(options with { StatePath = save }, test, out SceneEventState? retryScene, resources);
+            using GameWorld restarted = new(retry, game, resources: resources.Resources, modelOverrides: resources, readSceneMods: () => resources.SceneMods)
+            {
+                EditorInitialScene = retryScene,
+                EditorInitialParty = FieldEditorStartup.FieldParty(options, test)
+            };
+            restarted.EnsureField();
+            for (int callback = 0; callback < 350; callback++)
+            {
+                restarted.Events.Step();
+                Assert.False(restarted.Events.IsDialogueOpen);
+                Assert.False(restarted.HasPendingBattle);
+                Assert.Equal(expectedCards, Math.Max(0, retry.State.CardInventory!.AvailableCount(RewardCard)));
+            }
+        }
 
         DialogueState? Dialogue() => world.Events.CurrentDialogue is { } dialogue && world.Events.CanReceiveDialogueInput(dialogue) ? dialogue : null;
 
-        int Stage() => session.State.FieldScriptGlobals?.SingleOrDefault(item => item.Package == PackageId && item.Name == "rescueStage")?.Value ?? 0;
+        int Stage() => session.State.FieldScriptGlobals?.SingleOrDefault(item => item.Package == descriptor.Id && item.Name == "rescueStage")?.Value ?? 0;
 
-        int CardCount() => session.State.CardInventory!.AvailableCount(RewardCard);
+        int CardCount() => Math.Max(0, session.State.CardInventory!.AvailableCount(RewardCard));
 
         void Confirm()
         {
@@ -219,6 +309,7 @@ public sealed class TrainingCenterRescueInstalledTests
             BattleInput command = escape ? new(BattleInputKind.Tick) : AutoPlayController.PlanBattleInput(battle);
             if (command.Kind == BattleInputKind.Action)
             {
+                Assert.Equal(BattleAbility.Attack, command.Ability);
                 attacks++;
             }
             world.ApplyBattleInput(command);
@@ -233,10 +324,9 @@ public sealed class TrainingCenterRescueInstalledTests
         world.ApplyBattleInput(new(BattleInputKind.Return));
     }
 
-    private static void InstallBundledPackage(string mods)
+    private static void InstallPackage(string source, string mods, string id)
     {
-        string source = Path.Combine(AppContext.BaseDirectory, "BundledMods", "Memoria", PackageName);
-        string destination = Path.Combine(mods, "Memoria", PackageName);
+        string destination = Path.Combine(mods, "Memoria", id);
         foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             string target = Path.Combine(destination, Path.GetRelativePath(source, file));

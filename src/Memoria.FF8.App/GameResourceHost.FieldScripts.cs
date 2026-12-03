@@ -52,7 +52,22 @@ internal sealed partial class GameResourceHost
             try
             {
                 FieldScriptInputs inputs = baselineAssets.ReadFieldScriptInputs(group.Key);
-                FieldScriptCompilation result = FieldScriptCompiler.Compile(inputs.Program, inputs.Messages, inputs.Id, inputs.Name, inputs.Language, owners, contentLanguage);
+                FieldScriptActor[] actors = owners.SelectMany(owner => owner.Patch.Actors).ToArray();
+                FieldScriptActorModels? models = actors.Length > 0 ? baselineAssets.PrepareFieldScriptActorModels(group.Key) : null;
+                if (actors.Length > 0)
+                {
+                    FieldWalkmesh mesh = baselineAssets.ReadFieldWalkmesh(group.Key);
+                    foreach (FieldScriptActor actor in actors)
+                    {
+                        FieldScriptActorPlacement place = actor.Placement;
+                        if (!FieldPartyTraceGeometry.ContainsPoint(mesh, place.Triangle, place.X, place.Y, place.Z))
+                        {
+                            throw new InvalidDataException($"Actor '{actor.Name}' position does not belong to walkmesh triangle {place.Triangle} at the selected height.");
+                        }
+                    }
+                }
+                FieldScriptCompilation result = FieldScriptCompiler.Compile(inputs.Program, inputs.Messages, inputs.Id, inputs.Name, inputs.Language, owners, contentLanguage,
+                    models is null ? null : model => models.Resolve(model.FieldId, model.ModelId, model.IdleAnimation, model.WalkAnimation, model.RunAnimation));
                 string origin = $"{owners[0].PackageId}:{owners[0].RelativePath}";
                 if (!ReferenceEquals(inputs.Program, result.Program))
                 {
@@ -62,9 +77,13 @@ internal sealed partial class GameResourceHost
                 {
                     Add(new ResourceKey($"field/{inputs.Name}/{inputs.Name}.msd"), "msd", result.Messages);
                 }
-                if (result.Bindings is not null || result.TextOverlays.Count > 0)
+                if (models?.Replacement is byte[] one)
                 {
-                    FieldScriptResources resources = FieldScriptResources.Create(result.Program, result.Messages, result.Bindings, result.TextOverlays);
+                    Add(models.Key, "one", one);
+                }
+                if (result.Bindings is not null || result.TextOverlays.Count > 0 || result.Actors.Count > 0)
+                {
+                    FieldScriptResources resources = FieldScriptResources.Create(result.Program, result.Messages, result.Bindings, result.TextOverlays, result.Actors);
                     Add(FieldScriptResources.Key(inputs.Name), "memoria-field-script-v1", resources.Encode());
                 }
                 fields.Add((inputs.Name, owners));
@@ -91,7 +110,8 @@ internal sealed partial class GameResourceHost
                 try
                 {
                     FieldLogicResources resources = candidateAssets.ReadFieldLogicResources(name);
-                    JsmResourceValidationResult result = JsmResourceValidation.Validate(resources.Program, resources.Messages.Count);
+                    JsmProgram program = JsmProgram.Read(resources.Program, resources.ScriptActors.Count);
+                    JsmResourceValidationResult result = JsmResourceValidation.Validate(program, resources.Messages.Count);
                     if (!result.IsValid)
                     {
                         string detail = string.Join(" ", result.Errors.Take(8).Select(issue => $"Script {issue.ScriptId}, operation {issue.Operation}: {issue.Message}"));

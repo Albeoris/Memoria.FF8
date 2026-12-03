@@ -14,7 +14,7 @@ internal sealed partial class GameWorld
 
     internal bool CanCacheAutoPlayUnavailableSource(string eventId, int objectId)
     {
-        return Field is not null && HasCurrentFieldAllocation && CanCacheAutoPlayUnavailableSource(JsmProgram.Read(Field.Jsm), eventId, objectId) && ReadAutoPlayConditions(eventId, objectId).DeferredOperations.Count == 0;
+        return Field is not null && HasCurrentFieldAllocation && CanCacheAutoPlayUnavailableSource(JsmProgram.Read(Field.Jsm, Field.ScriptActors.Count), eventId, objectId) && ReadAutoPlayConditions(eventId, objectId).DeferredOperations.Count == 0;
     }
 
     internal static bool CanCacheAutoPlayUnavailableSource(JsmProgram program, string eventId, int objectId)
@@ -65,7 +65,7 @@ internal sealed partial class GameWorld
 
     private static bool CanCacheAutoPlayWalkRejectionSource(JsmProgram program, string eventId, int objectId, IReadOnlyList<int> boundPartyActors, ISet<int>? inspectedOperations, EventEngine? phase = null)
     {
-        int[] nativeActors = program.NativeObjects.Take(program.NativeActorCount).ToArray();
+        int[] nativeActors = program.NativeActorObjects.ToArray();
         if (boundPartyActors.Count != 3 || boundPartyActors.Any(actor => actor < -1 || actor >= 0 && !nativeActors.Contains(actor)) || boundPartyActors.Where(actor => actor >= 0).Distinct().Count() != boundPartyActors.Count(actor => actor >= 0))
         {
             return false;
@@ -135,7 +135,7 @@ internal sealed partial class GameWorld
 
     internal bool CanCacheAutoPlayWorldUnavailableSource(string eventId, int objectId, NativeWorldTransitionRequest request)
     {
-        return Field is not null && HasCurrentFieldAllocation && Field.Id == request.SourceFieldId && CanCacheAutoPlayWorldUnavailableSource(JsmProgram.Read(Field.Jsm), eventId, objectId, request) && ReadAutoPlayConditions(eventId, objectId).DeferredOperations.Count == 0;
+        return Field is not null && HasCurrentFieldAllocation && Field.Id == request.SourceFieldId && CanCacheAutoPlayWorldUnavailableSource(JsmProgram.Read(Field.Jsm, Field.ScriptActors.Count), eventId, objectId, request) && ReadAutoPlayConditions(eventId, objectId).DeferredOperations.Count == 0;
     }
 
     internal static bool CanCacheAutoPlayWorldUnavailableSource(JsmProgram program, string eventId, int objectId, NativeWorldTransitionRequest request)
@@ -169,7 +169,7 @@ internal sealed partial class GameWorld
         HashSet<EventScript> inspected = [];
         HashSet<(int Address, int Width)> phaseReads = [];
         HashSet<(int Address, int Width)> writes = [];
-        int[] possibleActors = boundPartyActors is null ? program.NativeObjects.Take(program.NativeActorCount).ToArray() : boundPartyActors.Where(actor => actor >= 0).ToArray();
+        int[] possibleActors = boundPartyActors is null ? program.NativeActorObjects.ToArray() : boundPartyActors.Where(actor => actor >= 0).ToArray();
         while (pending.TryDequeue(out EventScript? script))
         {
             if (!inspected.Add(script))

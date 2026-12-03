@@ -273,7 +273,7 @@ public sealed partial class EventEngine
             {
                 return false;
             }
-            targets = program.NativeObjects.Take(program.NativeActorCount).Select(id => program.Objects[id]).ToArray();
+            targets = program.NativeActorObjects.Select(id => program.Objects[id]).ToArray();
         }
         else
         {
@@ -295,7 +295,7 @@ public sealed partial class EventEngine
             reads.Add(new("PSHSM_W", 184, 2));
         }
         List<NativePersistentPredicateRead> protectedReads = [.. reads];
-        HashSet<int> nativeActors = program!.NativeObjects.Take(program.NativeActorCount).ToHashSet();
+        HashSet<int> nativeActors = program!.NativeActorObjects.ToHashSet();
         HashSet<int> excluded = program.Objects.Where(obj => nativeActors.Contains(obj.Index) && obj.Scripts[0].ReachableOperations.Any(index => program.Operations[index].Opcode == Jsm.Opcode.SETPC) && !InitializationNeedsAvailabilityGuards(obj.Scripts[0])).Select(obj => obj.Index).ToHashSet();
         foreach (EventObject obj in program!.Objects)
         {

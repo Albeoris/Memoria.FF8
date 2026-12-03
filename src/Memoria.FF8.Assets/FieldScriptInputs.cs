@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -10,11 +11,13 @@ public sealed record FieldScriptInputs(int Id, string Name, string Language, byt
 /// <summary>Compiled field extensions. A prepared generation contains these together with its JSM and MSD.</summary>
 public sealed record FieldScriptResources(int Version, string ProgramSha256, string MessagesSha256, FieldScriptBindingTable? Bindings, Dictionary<int, string> TextOverlays)
 {
+    public IReadOnlyList<FieldScriptActorBinding> Actors { get; init; } = [];
+
     public static ResourceKey Key(string fieldName) => new($"field/{fieldName}/memoria-script.json");
 
-    public static FieldScriptResources Create(byte[] program, byte[] messages, FieldScriptBindingTable? bindings, IReadOnlyDictionary<int, string> overlays)
+    public static FieldScriptResources Create(byte[] program, byte[] messages, FieldScriptBindingTable? bindings, IReadOnlyDictionary<int, string> overlays, IReadOnlyList<FieldScriptActorBinding>? actors = null)
     {
-        return new(1, Hash(program), Hash(messages), bindings, overlays.ToDictionary());
+        return new(1, Hash(program), Hash(messages), bindings, overlays.ToDictionary()) { Actors = actors ?? [] };
     }
 
     public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(this);
@@ -23,7 +26,10 @@ public sealed record FieldScriptResources(int Version, string ProgramSha256, str
     {
         FieldScriptResources result = JsonSerializer.Deserialize<FieldScriptResources>(data) ?? throw new InvalidDataException("A compiled field extension must contain its resource identities.");
         if (result.Version != 1 || result.ProgramSha256 != Hash(program) || result.MessagesSha256 != Hash(messages) || result.TextOverlays is null
-            || result.TextOverlays.Count > 65536 || result.TextOverlays.Any(pair => pair.Key < 0 || pair.Value is not { Length: > 0 and <= 20000 }))
+            || result.TextOverlays.Count > 65536 || result.TextOverlays.Any(pair => pair.Key < 0 || pair.Value is not { Length: > 0 and <= 20000 })
+            || result.Actors is null || result.Actors.Count > 255 || result.Actors.Any(actor => actor is null || actor.ObjectId < 0 || !FieldScriptVariableState.ValidName(actor.Name)
+                || !FieldScriptVariableState.ValidPackage(actor.Package) || actor.Handlers is null || actor.Handlers.Any(handler => handler is null || !FieldScriptVariableState.ValidName(handler.Name) || handler.Slot < 0 || handler.ScriptPointer < 0))
+            || result.Actors.Select(actor => (actor.Package, actor.Name)).Distinct().Count() != result.Actors.Count)
         {
             throw new InvalidDataException("Compiled field extensions do not match the selected JSM and MSD.");
         }

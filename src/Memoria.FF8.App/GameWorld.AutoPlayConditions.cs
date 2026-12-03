@@ -76,7 +76,7 @@ internal sealed partial class GameWorld
             return;
         }
         autoPlayConditionSource = Field.Jsm;
-        autoPlayConditionProgram = JsmProgram.Read(Field.Jsm);
+        autoPlayConditionProgram = JsmProgram.Read(Field.Jsm, Field.ScriptActors.Count);
         autoPlayConditionProgramHash = Convert.ToHexString(SHA256.HashData(Field.Jsm));
         autoPlayInitializationConditionReads = DiscoverAutoPlayInitializationConditionReads(autoPlayConditionProgram);
         autoPlayNavigationConditionReads = DiscoverAutoPlayConditionReads(autoPlayConditionProgram, autoPlayConditionProgram.Objects.SelectMany(obj => obj.Scripts));

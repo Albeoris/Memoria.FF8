@@ -59,7 +59,7 @@ public sealed record NativeActorOperandMemory([property: JsonRequired] int Versi
 
 public sealed partial class EventEngine
 {
-    private bool HasNativeOperandRecord(int objectId) => NativeRuntimeProfile is { IsVerified: true } && program!.NativeObjects.Take(program.NativeActorCount).Contains(objectId);
+    private bool HasNativeOperandRecord(int objectId) => NativeRuntimeProfile is { IsVerified: true } && program!.NativeActorObjects.Contains(objectId);
 
     private void BindNativeOperandMemory(Fiber fiber)
     {

@@ -1455,7 +1455,7 @@ public sealed partial class EventEngine
         {
             int rawObjectId = objectId;
             objectId = program.NativeObjects[rawObjectId];
-            if (Scene.NativeActorLayoutVersion == 1 && rawObjectId < program.NativeActorCount && !Scene.NativeActorObjectIds.Contains(objectId))
+            if (Scene.NativeActorLayoutVersion == 1 && program.NativeActorObjects.Contains(objectId) && !Scene.NativeActorObjectIds.Contains(objectId))
             {
                 return null;
             }

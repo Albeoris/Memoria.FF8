@@ -11,7 +11,7 @@ public sealed partial class EventEngine
             return null;
         }
         ActorState actor = actors[fiber.ObjectId];
-        if (NativeRuntimeProfile is not { IsVerified: true } || !program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId) || fiber.Stack.Count < 2 || !float.IsFinite(actor.Direction) || actor.Direction != (byte)actor.Direction)
+        if (NativeRuntimeProfile is not { IsVerified: true } || !program!.NativeActorObjects.Contains(actor.ObjectId) || fiber.Stack.Count < 2 || !float.IsFinite(actor.Direction) || actor.Direction != (byte)actor.Direction)
         {
             return "Native directed linear turn requires its authenticated physical actor, exact current BYTE577 and two original DWORD operands";
         }

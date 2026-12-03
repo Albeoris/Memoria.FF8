@@ -64,7 +64,7 @@ public sealed partial class EventEngine
         // Native 52C4E3..52C52D preserves raw pointer-table slots, but rebuilds
         // the separate actor/model array after original initialization.
         Scene.NativeActorObjectIds.Clear();
-        foreach (int objectId in program!.NativeObjects.Take(program.NativeActorCount))
+        foreach (int objectId in program!.NativeActorObjects)
         {
             if (actors[objectId].Active)
             {

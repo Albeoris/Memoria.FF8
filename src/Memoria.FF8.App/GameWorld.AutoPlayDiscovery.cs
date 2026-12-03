@@ -54,7 +54,7 @@ internal sealed partial class GameWorld
 
     internal static IReadOnlyList<AutoPlayTarget> DiscoverAutoPlayTargets(FieldAssets field, EventEngine events, ActorState player)
     {
-        JsmProgram program = JsmProgram.Read(field.Jsm);
+        JsmProgram program = JsmProgram.Read(field.Jsm, field.ScriptActors.Count);
         HashSet<int> reachable = AutoPlayReachableTriangles(field.Walkmesh, player.WalkmeshTriangle, events.Scene.LockedTriangles);
         HashSet<int> excluded = Enumerable.Range(0, field.Walkmesh.Triangles.Count).Where(index => !reachable.Contains(index)).ToHashSet();
         excluded.UnionWith(events.Scene.LockedTriangles);
@@ -337,7 +337,7 @@ internal sealed partial class GameWorld
         {
             return program.NativeScriptPointers.Select(pointer => pointer.Script).ToArray();
         }
-        int[] possibleActors = program.NativeObjects.Take(program.NativeActorCount).ToArray();
+        int[] possibleActors = program.NativeActorObjects.ToArray();
         List<EventScript> requested = [];
         foreach (int objectId in possibleActors)
         {

@@ -34,6 +34,20 @@ public static class FieldPartyTraceGeometry
         return NativeHeight(OriginalPoint(triangle.A), OriginalPoint(triangle.B), OriginalPoint(triangle.C), x, y);
     }
 
+    public static bool ContainsPoint(FieldWalkmesh mesh, int triangleIndex, int x, int y, int z)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        if ((uint)triangleIndex >= mesh.Triangles.Count || triangleIndex > short.MaxValue)
+        {
+            return false;
+        }
+        WalkmeshTriangle triangle = mesh.Triangles[triangleIndex];
+        Point a = OriginalPoint(triangle.A);
+        Point b = OriginalPoint(triangle.B);
+        Point c = OriginalPoint(triangle.C);
+        return ContainsEdge(a, b, x, y) && ContainsEdge(b, c, x, y) && ContainsEdge(c, a, x, y) && NativeHeight(a, b, c, x, y) == z;
+    }
+
     public static int? Resolve(FieldWalkmesh mesh, int x, int y, int z)
     {
         ArgumentNullException.ThrowIfNull(mesh);
