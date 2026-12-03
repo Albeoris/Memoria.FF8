@@ -3,11 +3,13 @@ namespace Memoria.FF8;
 internal sealed class CaptureWriteBudget(long remaining)
 {
     internal long Remaining { get; private set; } = Math.Max(0, remaining);
+    internal bool Exhausted { get; private set; }
 
     internal void Reserve(long bytes)
     {
         if (bytes > Remaining)
         {
+            Exhausted = true;
             throw new IOException("The checkpoint write exceeds the remaining capture byte budget.");
         }
         Remaining -= bytes;

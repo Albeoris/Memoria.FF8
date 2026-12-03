@@ -24,6 +24,9 @@ internal sealed partial class AutoPlayController
     internal string? DiagnosticFailurePath { get; private set; }
 
     private bool captureDirty;
+    private bool campaignCollectionDeferred;
+    private CaptureWriteBudget? campaignWriteBudget;
+    private const long CampaignCollectionWorkingHeadroom = 16L * 1024 * 1024;
     private bool pendingLocationCheckpoint;
     internal const int DefaultCaptureBudgetMiB = 128;
     internal int CaptureBudgetMiB { get; init; } = DefaultCaptureBudgetMiB;
@@ -140,7 +143,12 @@ internal sealed partial class AutoPlayController
         // A reusable store's local ceiling is independent of the aggregate owner grant.
         long local = campaignStore is null ? configuration.Ceiling : RemainingCaptureBytes(directory, configuration.Ceiling);
         string grant = campaignStore is null ? configuration.Ceiling.ToString(CultureInfo.InvariantCulture) : configuration.Grant;
-        return new CaptureWriteBudget(LimitFailureCaptureBytes(additionalDestination ?? directory, local, configuration.Root, grant, allowOwnerDirectory: additionalDestination is not null));
+        CaptureWriteBudget budget = new(LimitFailureCaptureBytes(additionalDestination ?? directory, local, configuration.Root, grant, allowOwnerDirectory: additionalDestination is not null));
+        if (campaignStore is not null && additionalDestination is null)
+        {
+            campaignWriteBudget = budget;
+        }
+        return budget;
     }
 
     internal void SaveOwnedBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget)
@@ -234,6 +242,8 @@ internal sealed partial class AutoPlayController
 
     private void ResetCaptureRoots()
     {
+        campaignCollectionDeferred = false;
+        campaignWriteBudget = null;
         bundleCaptureRoots = null;
         preparationCaptureRoots.Clear();
         fireCavernPreTrialManifest = null;
@@ -766,15 +776,24 @@ internal sealed partial class AutoPlayController
         return references.Where(item => !string.IsNullOrEmpty(item)).Select(item => item!).Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
-    internal void MaintainCapture()
+    internal void MaintainCapture(bool deferWhileHeadroom = false)
     {
-        if (!captureDirty || runDirectory is null)
+        if (runDirectory is null || !captureDirty && (deferWhileHeadroom || !campaignCollectionDeferred))
         {
+            return;
+        }
+        RetireClosedSearchSnapshots(run);
+        if (deferWhileHeadroom && campaignStore is not null && campaignWriteBudget is { Remaining: >= CampaignCollectionWorkingHeadroom })
+        {
+            // Staging continues to reserve real bytes against both ceilings. The last charged
+            // budget determines when to reclaim earlier bundles, without rereading cold roots
+            // on each battle return or recounting the whole store on a display callback.
+            campaignCollectionDeferred = true;
+            captureDirty = false;
             return;
         }
         using IDisposable suspended = idleDeadline.Suspend();
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Capture.Maintain");
-        RetireClosedSearchSnapshots(run);
         HashSet<string> retained = new(CaptureDependencies(run), StringComparer.OrdinalIgnoreCase);
         HashSet<string> standalone = new(StringComparer.OrdinalIgnoreCase);
         void KeepStandalone(CaptureRootSet? roots)
@@ -859,5 +878,7 @@ internal sealed partial class AutoPlayController
             throw new IOException($"Automatic exploration capture reached its {ceiling} byte storage budget. The last committed checkpoint remains available; stop and inspect the active search before continuing.");
         }
         captureDirty = false;
+        campaignCollectionDeferred = false;
+        campaignWriteBudget = null;
     }
 }

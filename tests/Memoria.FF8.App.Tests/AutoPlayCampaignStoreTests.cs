@@ -93,6 +93,68 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.Equal(forward.AppliedBattleResultIds, AutoPlayCheckpointStore.Load(Path.Combine(fixture.Store, manifest.Snapshot!)).AppliedBattleResultIds);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BattleReturnDefersCollectionUntilStoragePressureOrAnExplicitBoundary(bool forceAtBoundary)
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.StartFromCurrentState();
+        string obsolete = controller.LatestCheckpoint!;
+        string newer = controller.SaveBundle("battle-return-0001", state with { AppliedBattleResultIds = ["earned-first"] });
+        controller.MaintainCapture(deferWhileHeadroom: true);
+        Assert.True(File.Exists(obsolete));
+        Assert.True(File.Exists(newer));
+
+        if (forceAtBoundary)
+        {
+            controller.MaintainCapture();
+        }
+        else
+        {
+            fixture.Grant(8 * 1024 * 1024, 20 * 1024 * 1024);
+            newer = controller.SaveBundle("battle-return-0002", state with { AppliedBattleResultIds = ["earned-first", "earned-second"] });
+            controller.MaintainCapture(deferWhileHeadroom: true);
+        }
+
+        Assert.False(File.Exists(obsolete));
+        Assert.Equal(newer, AutoPlayCampaignStore.ReadManifest(Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"))).Path);
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(newer).Json, AutoPlayController.JsonOptions)!;
+        Assert.Contains("earned-first", AutoPlayCheckpointStore.Load(Path.Combine(fixture.Store, saved.Snapshot!)).AppliedBattleResultIds);
+    }
+
+    [Fact]
+    public void AWriteThatOutgrowsDeferredHeadroomRetriesAfterVerifiedCollection()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.StartFromCurrentState();
+        string obsolete = controller.LatestCheckpoint!;
+        string previous = controller.SaveBundle("battle-return-0001", state with { AppliedBattleResultIds = ["earned-first"] });
+        controller.MaintainCapture(deferWhileHeadroom: true);
+        Assert.True(File.Exists(obsolete));
+
+        string orphan = Path.Combine(fixture.Blocks, new string('d', 64) + ".br");
+        File.WriteAllBytes(orphan, new byte[256 * 1024]);
+        long stored = Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+        fixture.Grant(stored + 1, 40_000_000);
+
+        string result = controller.SaveBundle("battle-return-0002", state with { AppliedBattleResultIds = ["earned-first", "earned-second"] });
+
+        Assert.False(File.Exists(orphan));
+        Assert.False(File.Exists(obsolete));
+        Assert.True(File.Exists(previous));
+        Assert.Equal(result, AutoPlayCampaignStore.ReadManifest(Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"))).Path);
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(result).Json, AutoPlayController.JsonOptions)!;
+        Assert.Equal(["earned-first", "earned-second"], AutoPlayCheckpointStore.Load(Path.Combine(fixture.Store, saved.Snapshot!)).AppliedBattleResultIds);
+        Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
+    }
+
     [Fact]
     public void OneWriterOwnsTheFreshDirectoryAndCannotAdoptAnExistingCapture()
     {

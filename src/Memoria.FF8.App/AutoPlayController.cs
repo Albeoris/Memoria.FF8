@@ -595,7 +595,7 @@ internal sealed partial class AutoPlayController : IDisposable
                 {
                     pendingLocationCheckpoint = true;
                 }
-                MaintainCapture();
+                MaintainCapture(deferWhileHeadroom: true);
                 int score = ProgressScore(run);
                 if (score != run.LastProgressScore)
                 {
@@ -3112,7 +3112,18 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             RequireDurableAutoPlayState(state, checkCurrentBattle: false);
             using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Snapshot.Write");
-            SaveOwnedBundle(runDirectory!, snapshot, manifest, state, ReadOwnedCaptureBudget(runDirectory!, owned));
+            CaptureWriteBudget budget = ReadOwnedCaptureBudget(runDirectory!, owned);
+            try
+            {
+                SaveOwnedBundle(runDirectory!, snapshot, manifest, state, budget);
+            }
+            catch (IOException) when (campaignCollectionDeferred && budget.Exhausted)
+            {
+                // The failed staged write has rolled back to the prior committed roots.
+                // Reclaim with full verification and try the same publication once.
+                MaintainCapture();
+                SaveOwnedBundle(runDirectory!, snapshot, manifest, state, ReadOwnedCaptureBudget(runDirectory!, owned));
+            }
         }
         else
         {
@@ -3180,7 +3191,17 @@ internal sealed partial class AutoPlayController : IDisposable
             using MemoryStream compact = new();
             using Stream bounded = new CaptureWriteBudget(owned.Ceiling).Limit(compact);
             new GameSession(state).SaveCompactSnapshot(bounded);
-            AutoPlayCheckpointStore.WriteStaged(compact, path, budget, owned.Ceiling);
+            byte[] content = compact.GetBuffer();
+            int length = checked((int)compact.Length);
+            try
+            {
+                AutoPlayCheckpointStore.WriteStaged(new MemoryStream(content, 0, length, writable: false), path, budget, owned.Ceiling);
+            }
+            catch (IOException) when (campaignCollectionDeferred && budget.Exhausted)
+            {
+                MaintainCapture();
+                AutoPlayCheckpointStore.WriteStaged(new MemoryStream(content, 0, length, writable: false), path, ReadOwnedCaptureBudget(runDirectory!, owned), owned.Ceiling);
+            }
             return;
         }
         string temporary = path + ".tmp";
