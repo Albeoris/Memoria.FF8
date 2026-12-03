@@ -84,14 +84,21 @@ public sealed partial class MenuController
         string hints = showSections
             ? FormatSystemText("settings.workspace.input-hints", "{0} / {1} Move   {2} Select   {3} Sections", moveUp, moveDown, confirm, CurrentBindingText(ControlAction.UiTab))
             : FormatSystemText("settings.workspace.input-hints-basic", "{0} / {1} Move   {2} Select", moveUp, moveDown, confirm);
+        ControlDevice actionDevice = IsControlsBindingList ? _controlsDevice : CurrentControlDevice;
+        bool hasActionBinding = CurrentControls.GetBindings(ControlAction.Card, actionDevice).Count > 0;
+        if (IsControlsBindingList && !hasActionBinding)
+        {
+            hints += "\n" + SystemText("settings.controls.card-actions-unbound", "Card / Actions is unbound. Assign it to open advanced options.");
+        }
         Place(footer, Panel(null, Label(hints, 15, UiTextFlow.Wrap)), 0);
         if (settingsActions.Count > 0)
         {
             string label = settingsActions.Count == 1 ? settingsActions[0].Label : SettingsText("actions", "Actions");
-            ControlDevice device = CurrentControlDevice;
-            if (CurrentControls.GetBindings(ControlAction.Card, device).Count > 0 || device == ControlDevice.Controller && CurrentControls.GetBindings(ControlAction.Card, ControlDevice.Keyboard).Count > 0)
+            bool useKeyboardFallback = !IsControlsBindingList && actionDevice == ControlDevice.Controller && CurrentControls.GetBindings(ControlAction.Card, ControlDevice.Keyboard).Count > 0;
+            if (hasActionBinding || useKeyboardFallback)
             {
-                label = FormatSystemText("settings.workspace.action-binding", "{0} {1}", CurrentBindingText(ControlAction.Card), label);
+                string binding = IsControlsBindingList ? ControlsBindingText(ControlAction.Card, actionDevice) : CurrentBindingText(ControlAction.Card);
+                label = FormatSystemText("settings.workspace.action-binding", "{0} {1}", binding, label);
             }
             IReadOnlyList<SettingsAction> actions = settingsActions;
             Place(footer, SettingsCommand("settings-actions", label, () => InvokeSettingsActions(actions)), 0, 1);

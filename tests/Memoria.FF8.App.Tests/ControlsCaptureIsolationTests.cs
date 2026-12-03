@@ -128,6 +128,10 @@ public sealed class ControlsCaptureIsolationTests
         string[] text = Descendants(menus.BuildView().Root).OfType<UiLabel>().Select(label => label.Text).ToArray();
         Assert.DoesNotContain(text, value => value.Contains("West button", StringComparison.Ordinal));
         Assert.Contains(text, value => value.Contains("unbound", StringComparison.OrdinalIgnoreCase));
+
+        menus.SelectEntry("config-keyboard", nameof(ControlAction.Card));
+        UiButton actions = Assert.Single(Descendants(menus.BuildView().Root).OfType<UiButton>(), button => button.Id == "settings-actions");
+        Assert.DoesNotContain("West button", actions.Text, StringComparison.Ordinal);
     }
 
     private static IEnumerable<UiElement> Descendants(UiElement root)
