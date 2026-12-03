@@ -141,7 +141,10 @@ internal sealed partial class RecreateGame
             return true;
         }
         autoPlayAdvancedThisFrame = true;
-        autoPlay.Advance(256, active => AdvanceAutoPlayBattlePresentation(active, gameTime.ElapsedGameTime), renderedAutoPlay ? (horizontal, vertical) => UpdateMovie(gameTime, new InputFrame(-horizontal, vertical, false, false, false, false), automatic: true) : null, renderedAutoPlay ? PrepareRenderedAutoPlayBattleEntry : null);
+        using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.AutoPlayAdvance))
+        {
+            autoPlay.Advance(256, active => AdvanceAutoPlayBattlePresentation(active, gameTime.ElapsedGameTime), renderedAutoPlay ? (horizontal, vertical) => UpdateMovie(gameTime, new InputFrame(-horizontal, vertical, false, false, false, false), automatic: true) : null, renderedAutoPlay ? PrepareRenderedAutoPlayBattleEntry : null);
+        }
         if (autoPlayBattleEntryPreparation is not null)
         {
             return true;

@@ -15,6 +15,11 @@ internal enum DiagnosticHostPhase
     AutoPlayFreezeManifest,
     AutoPlayApplyPreparedRun,
     AutoPlayBattleAdmissionForeground,
+    AutoPlayAdvance,
+    FieldAllocation,
+    WorldDeparturePreparation,
+    WorldArrivalPreparation,
+    HostContinuations,
     BattlePresentationUpdate,
     Draw,
     BattleSceneRender,
@@ -30,6 +35,11 @@ internal readonly record struct DiagnosticHostFramePhases(long Update, long Batt
     internal long AutoPlayFreezeManifest { get; init; }
     internal long AutoPlayApplyPreparedRun { get; init; }
     internal long AutoPlayBattleAdmissionForeground { get; init; }
+    internal long AutoPlayAdvance { get; init; }
+    internal long FieldAllocation { get; init; }
+    internal long WorldDeparturePreparation { get; init; }
+    internal long WorldArrivalPreparation { get; init; }
+    internal long HostContinuations { get; init; }
     internal DiagnosticNativeFramePhases Native { get; init; }
     internal DiagnosticNativeCpuCycles? NativeCpuCycles { get; init; }
 
@@ -179,6 +189,11 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
             DiagnosticHostPhase.AutoPlayFreezeManifest => current with { AutoPlayFreezeManifest = current.AutoPlayFreezeManifest + elapsed },
             DiagnosticHostPhase.AutoPlayApplyPreparedRun => current with { AutoPlayApplyPreparedRun = current.AutoPlayApplyPreparedRun + elapsed },
             DiagnosticHostPhase.AutoPlayBattleAdmissionForeground => current with { AutoPlayBattleAdmissionForeground = current.AutoPlayBattleAdmissionForeground + elapsed },
+            DiagnosticHostPhase.AutoPlayAdvance => current with { AutoPlayAdvance = current.AutoPlayAdvance + elapsed },
+            DiagnosticHostPhase.FieldAllocation => current with { FieldAllocation = current.FieldAllocation + elapsed },
+            DiagnosticHostPhase.WorldDeparturePreparation => current with { WorldDeparturePreparation = current.WorldDeparturePreparation + elapsed },
+            DiagnosticHostPhase.WorldArrivalPreparation => current with { WorldArrivalPreparation = current.WorldArrivalPreparation + elapsed },
+            DiagnosticHostPhase.HostContinuations => current with { HostContinuations = current.HostContinuations + elapsed },
             DiagnosticHostPhase.Draw => current with { Draw = current.Draw + elapsed },
             DiagnosticHostPhase.BattleSceneRender => current with { BattleSceneRender = current.BattleSceneRender + elapsed },
             DiagnosticHostPhase.PostPresent => current with { PostPresent = current.PostPresent + elapsed },

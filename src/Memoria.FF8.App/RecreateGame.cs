@@ -206,7 +206,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         presentationTiming.BeginPresentationFrame(ActiveBattle, CanAdvanceBattleRenderPhase);
         SynchronizationContext.SetSynchronizationContext(dialogContext);
-        dialogContext.Drain();
+        using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.HostContinuations))
+        {
+            dialogContext.Drain();
+        }
         autoPlay?.PollBackgroundCapture();
         if (autoPlay is { Error: not null } && !autoPlayFailureHeld)
         {
@@ -706,6 +709,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void ConfigureWorldPresentation(GameWorld next)
     {
+        next.HostPhaseTiming = frameCosts is null ? null : diagnosticHostPhaseTiming;
         next.ConfigureMovementSpeeds(uiPreferences.FieldMovementSpeedPercent, uiPreferences.WorldMovementSpeedPercent);
         fieldAudio?.Attach(next.Events);
         drawPointNoticeSeconds = 0;

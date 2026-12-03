@@ -320,6 +320,8 @@ internal sealed partial class GameWorld : IDisposable
 
     internal static bool HasWorldPlaceArrival(SceneEventState departingScene, GameState state) => departingScene.WorldTransitionRequest is not null && state.DepartingWorldState is not null;
 
+    internal DiagnosticHostPhaseTiming? HostPhaseTiming { get; set; }
+
     public WorldMapScene? WorldScene => worldScene;
     public DialogueState? CurrentDialogue => session.State.Scene == SceneKind.WorldMap ? worldScene?.CurrentDialogue : Events.CurrentDialogue;
     public PlayerTrigger NextTrigger => PendingEntityName is { } pendingName ? new(PlayerTriggerKind.Dialogue, session.State.FieldId, Events.Frame, null, pendingName.DefaultName) : session.State.RandomEncounters?.Pending is { } random ? new(PlayerTriggerKind.Battle, random.FieldId, random.Frame, null, null) : worldScene is not null && session.State.Scene == SceneKind.WorldMap ? worldScene.CurrentDialogue is { } dialogue ? new PlayerTrigger(PlayerTriggerKind.Dialogue, session.State.FieldId, worldScene.State.Frame, dialogue.MessageId, dialogue.Text) : new PlayerTrigger(PlayerTriggerKind.WorldMap, session.State.FieldId, worldScene.State.Frame, null, null) : Events.FieldId != session.State.FieldId ? new PlayerTrigger(PlayerTriggerKind.FieldTransition, session.State.FieldId, worldScene?.LastDeparture?.Frame ?? Events.Frame, null, null) : Events.NextTrigger;
@@ -402,6 +404,7 @@ internal sealed partial class GameWorld : IDisposable
 
     private void LoadField(int fieldId, FieldTransition? arrival, System.Text.Json.JsonElement? snapshot, bool restoreDeparting = false)
     {
+        using DiagnosticHostPhaseTiming.Scope timing = HostPhaseTiming?.Measure(DiagnosticHostPhase.FieldAllocation) ?? default;
         ClearSceneInspection();
         ValidateDiscJumpArrival(arrival, snapshot is null);
         if (restoreDeparting && (session.EventRandom is null || session.VibrationProcess is null || session.FieldFade is null || session.ShopHistory is null || session.MenuRandom is null || session.WeaponRecipes is null))

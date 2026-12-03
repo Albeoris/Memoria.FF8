@@ -15,6 +15,7 @@ internal sealed partial class GameWorld
 
     private Action PrepareNativeWorldEntry(NativeWorldTransitionRequest request)
     {
+        using DiagnosticHostPhaseTiming.Scope timing = HostPhaseTiming?.Measure(DiagnosticHostPhase.WorldDeparturePreparation) ?? default;
         ValidateWorldDeparture(request);
         BeforeWorldEntry?.Invoke(request);
         GameState departure = session.State;
@@ -90,6 +91,7 @@ internal sealed partial class GameWorld
 
     private Action PrepareNativeWorldFieldEntry(WorldFieldSelection selection, WorldState finalWorld, short mapLocationId, NativeWorldSalaryState salary)
     {
+        using DiagnosticHostPhaseTiming.Scope timing = HostPhaseTiming?.Measure(DiagnosticHostPhase.WorldArrivalPreparation) ?? default;
         GameState departure = session.State;
         if (departure.Scene != SceneKind.WorldMap || worldScene is null || departure.World is null || departure.WorldControls is null || departure.SavedWorld is null)
         {

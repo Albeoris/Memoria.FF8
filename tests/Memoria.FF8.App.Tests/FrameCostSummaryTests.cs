@@ -38,6 +38,11 @@ public sealed class FrameCostSummaryTests
                 AutoPlayCaptureState = second / 4,
                 AutoPlayFreezeManifest = second / 2,
                 AutoPlayApplyPreparedRun = second,
+                AutoPlayAdvance = second,
+                FieldAllocation = second / 2,
+                WorldDeparturePreparation = second / 4,
+                WorldArrivalPreparation = second / 8,
+                HostContinuations = second / 4,
                 Native = new(2, 0, second / 4, 0, 0, 0, 0, 0, 0, 0, 0)
             };
 
@@ -67,6 +72,11 @@ public sealed class FrameCostSummaryTests
             Assert.Equal(250, updates[0].GetProperty("AutoPlayCaptureStateMilliseconds").GetDouble());
             Assert.Equal(500, updates[0].GetProperty("AutoPlayFreezeManifestMilliseconds").GetDouble());
             Assert.Equal(1000, updates[0].GetProperty("AutoPlayApplyPreparedRunMilliseconds").GetDouble());
+            Assert.Equal(1000, updates[0].GetProperty("AutoPlayAdvanceMilliseconds").GetDouble());
+            Assert.Equal(500, updates[0].GetProperty("FieldAllocationMilliseconds").GetDouble());
+            Assert.Equal(250, updates[0].GetProperty("WorldDeparturePreparationMilliseconds").GetDouble());
+            Assert.Equal(125, updates[0].GetProperty("WorldArrivalPreparationMilliseconds").GetDouble());
+            Assert.Equal(250, updates[0].GetProperty("HostContinuationsMilliseconds").GetDouble());
             Assert.Equal(3000, draws[0].GetProperty("DrawMilliseconds").GetDouble());
             Assert.Equal(2000, draws[0].GetProperty("SceneRenderMilliseconds").GetDouble());
             Assert.Equal(500, draws[0].GetProperty("Field").GetInt32());
