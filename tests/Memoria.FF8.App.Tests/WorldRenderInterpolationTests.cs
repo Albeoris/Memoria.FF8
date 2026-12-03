@@ -166,6 +166,25 @@ public sealed class WorldRenderInterpolationTests
     }
 
     [Fact]
+    public void Previous_model_matching_observes_mutable_lists_and_rejects_duplicate_identity()
+    {
+        FieldModel model = AnimatedModel("mutable previous rows");
+        NativeWorldAnimatedModelDraw first = new(model, new Vector3(10, 0, 0), 0, 0, 0) { ObjectId = new(WorldRenderObjectKind.Allocation, 4) };
+        NativeWorldAnimatedModelDraw last = first with { Position = new(40, 0, 0) };
+        List<NativeWorldAnimatedModelDraw> previousRows = [first, first];
+        WorldRenderFrame previous = Frame(Vector3.Zero) with { AnimatedModels = previousRows };
+        WorldRenderFrame current = Frame(Vector3.Zero) with { AnimatedModels = [last] };
+        Assert.Equal(last, Assert.Single(WorldRenderInterpolation.Interpolate(previous, current, 0.5f).AnimatedModels!));
+
+        previousRows.RemoveAt(1);
+        NativeWorldAnimatedModelDraw blended = Assert.Single(WorldRenderInterpolation.Interpolate(previous, current, 0.5f).AnimatedModels!);
+        Assert.Equal(25, blended.Position.X);
+        previousRows[0] = first with { Position = new(20, 0, 0) };
+        Assert.Equal(30, Assert.Single(WorldRenderInterpolation.Interpolate(previous, current, 0.5f).AnimatedModels!).Position.X);
+        Assert.Equal(25, blended.Position.X);
+    }
+
+    [Fact]
     public void Forest_geometry_interpolates_only_surviving_same_slot_particles_without_editing_native_state()
     {
         NativeWorldForestParticle first = new(0, 5, 10, -20, -30, 0, 0, 4096, 1, 8, true);

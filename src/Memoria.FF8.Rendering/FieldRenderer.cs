@@ -72,6 +72,7 @@ public sealed partial class FieldRenderer
     private readonly List<TileRaster> visibleBackground = [];
     private readonly Dictionary<ushort, int> layoutPalettes = [];
     private Dictionary<int, Vector2> backgroundScrollOffsets = [];
+    private Dictionary<int, Vector2> pendingBackgroundScrollOffsets = [];
     private FieldNativeBackgroundWrapFrame? backgroundWrapFrame;
     private int backgroundCameraIndex;
     private Vector2 backgroundJitter;
@@ -159,8 +160,8 @@ public sealed partial class FieldRenderer
                 throw new ArgumentOutOfRangeException(nameof(actors), "Presentation RGB must contain finite color channels.");
             }
         }
-        IReadOnlyDictionary<int, Vector2> nextOffsets = backgroundScrollOffsets ?? EmptyScrollOffsets;
-        ValidateNativeWrapFrame(nativeWrapFrame, cameraIndex, actorScrollOffset, nextOffsets);
+        IReadOnlyDictionary<int, Vector2> sourceOffsets = backgroundScrollOffsets ?? EmptyScrollOffsets;
+        ValidateNativeWrapFrame(nativeWrapFrame, cameraIndex, actorScrollOffset, sourceOffsets);
         ValidateBackgroundBlend(backgroundBlend, cameraIndex);
         FieldBackgroundBlend? nextPresentationBlend = backgroundBlend is { Fraction: > 0 and < 1, Current.NativeWrap: not null } && !SameWrapFrame(backgroundBlend.Previous.NativeWrap, backgroundBlend.Current.NativeWrap) ? backgroundBlend : null;
         bool interpolationChanged = !SamePresentationBlend(presentationBackgroundBlend, nextPresentationBlend);
@@ -172,17 +173,9 @@ public sealed partial class FieldRenderer
             {
                 throw new NotSupportedException("Native shaken drawing origin exceeds the proved signed11-bit E5 domain.");
             }
-            // 476450 adds shake only to DRAWENV.475480 relocation/culling retains the unshaken camera window.
-            nextOffsets = backgroundLayers.ToDictionary(layer => layer, layer => nextOffsets.GetValueOrDefault(layer) + jitter);
         }
-        PrepareViewportSamples(new FieldBackgroundSample(backgroundScrollOffsets ?? EmptyScrollOffsets, actorScrollOffset, nativeWrapFrame, backgroundLayerScales), backgroundBlend, cameraIndex);
-        ApplyBackgroundBlend(backgroundBlend, ref nextOffsets, ref actorScrollOffset, ref nativeWrapFrame, jitter);
-        Dictionary<int, Vector2> correctedOffsets = new(nextOffsets);
-        foreach (int layer in backgroundLayers)
-        {
-            correctedOffsets[layer] = correctedOffsets.GetValueOrDefault(layer) + new Vector2(viewportLayerCorrections.GetValueOrDefault(layer), 0);
-        }
-        nextOffsets = correctedOffsets;
+        PrepareViewportSamples(new FieldBackgroundSample(sourceOffsets, actorScrollOffset, nativeWrapFrame, backgroundLayerScales), backgroundBlend, cameraIndex);
+        PrepareBackgroundOffsets(sourceOffsets, backgroundBlend, ref actorScrollOffset, ref nativeWrapFrame, jitter);
         presentationBackgroundBlend = nextPresentationBlend;
         camera = field.GetCamera(cameraIndex);
         backgroundColor = backgroundShade ?? new Vector3(128);
@@ -190,10 +183,10 @@ public sealed partial class FieldRenderer
         this.actorScrollOffset = actorScrollOffset + jitter;
         bool layoutChanged = UpdateHorizontalViewport(cameraIndex, actorScrollOffset) || backgroundHardwareLayout != (TriangleRenderer is not null);
         layoutChanged |= RefreshBackgroundTextures();
-        if (!backgroundLayoutValid || interpolationChanged || layoutChanged || this.backgroundScrollOffsets.Count != nextOffsets.Count || nextOffsets.Any(pair => !this.backgroundScrollOffsets.TryGetValue(pair.Key, out Vector2 previous) || previous != pair.Value) || !SameWrapFrame(backgroundWrapFrame, nativeWrapFrame) || backgroundCameraIndex != cameraIndex || backgroundJitter != jitter || backgroundActorOffset != this.actorScrollOffset)
+        if (!backgroundLayoutValid || interpolationChanged || layoutChanged || !SameBackgroundOffsets() || !SameWrapFrame(backgroundWrapFrame, nativeWrapFrame) || backgroundCameraIndex != cameraIndex || backgroundJitter != jitter || backgroundActorOffset != this.actorScrollOffset)
         {
-            PrepareBackgroundRasters(nextOffsets, nativeWrapFrame, jitter, cameraIndex);
-            this.backgroundScrollOffsets = nextOffsets.ToDictionary(pair => pair.Key, pair => pair.Value);
+            PrepareBackgroundRasters(pendingBackgroundScrollOffsets, nativeWrapFrame, jitter, cameraIndex);
+            (this.backgroundScrollOffsets, pendingBackgroundScrollOffsets) = (pendingBackgroundScrollOffsets, this.backgroundScrollOffsets);
             backgroundWrapFrame = nativeWrapFrame;
             backgroundCameraIndex = cameraIndex;
             backgroundJitter = jitter;

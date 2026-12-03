@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
@@ -50,12 +51,10 @@ public static class WorldRenderInterpolation
         for (int index = 0; index < result.Length; index++)
         {
             NativeWorldShadowDraw draw = result[index];
-            NativeWorldShadowDraw[] matches = previous?.Where(item => draw.ObjectId.HasValue && item.ObjectId == draw.ObjectId && item.ShapeId == draw.ShapeId).ToArray() ?? [];
-            if (matches.Length != 1)
+            if (draw.ObjectId is not { } id || FindUnique(previous, (id, draw.ShapeId), static (item, key) => item.ObjectId == key.id && item.ShapeId == key.ShapeId) is not { } before)
             {
                 continue;
             }
-            NativeWorldShadowDraw before = matches[0];
             if (alpha == 0)
             {
                 result[index] = before;
@@ -71,7 +70,7 @@ public static class WorldRenderInterpolation
                 Scale = Lerp(before.Scale, draw.Scale, alpha)
             };
         }
-        return Array.AsReadOnly(result);
+        return ImmutableCollectionsMarshal.AsImmutableArray(result);
     }
 
     private static float Angle(float previous, float current, float alpha) => previous + MathF.IEEERemainder(current - previous, MathF.Tau) * alpha;
@@ -153,8 +152,7 @@ public static class WorldRenderInterpolation
         for (int index = 0; index < result.Length; index++)
         {
             NativeWorldStaticModelDraw draw = result[index];
-            NativeWorldStaticModelDraw[] matches = previous?.Where(item => draw.ObjectId.HasValue && item.ObjectId == draw.ObjectId && ReferenceEquals(item.Model, draw.Model)).ToArray() ?? [];
-            if (matches.Length != 1)
+            if (draw.ObjectId is not { } id || FindUnique(previous, (id, draw.Model), static (item, key) => item.ObjectId == key.id && ReferenceEquals(item.Model, key.Model)) is not { } matched)
             {
                 if (alpha > 0)
                 {
@@ -162,7 +160,7 @@ public static class WorldRenderInterpolation
                 }
                 continue;
             }
-            NativeWorldStaticModelPose before = matches[0].Pose;
+            NativeWorldStaticModelPose before = matched.Pose;
             if (alpha == 0)
             {
                 result[index] = draw with { Pose = before };
@@ -185,8 +183,7 @@ public static class WorldRenderInterpolation
         for (int index = 0; index < result.Length; index++)
         {
             NativeWorldAnimatedModelDraw draw = result[index];
-            NativeWorldAnimatedModelDraw[] matches = previous?.Where(item => draw.ObjectId.HasValue && item.ObjectId == draw.ObjectId && ReferenceEquals(item.Model, draw.Model)).ToArray() ?? [];
-            if (matches.Length != 1)
+            if (draw.ObjectId is not { } id || FindUnique(previous, (id, draw.Model), static (item, key) => item.ObjectId == key.id && ReferenceEquals(item.Model, key.Model)) is not { } before)
             {
                 if (alpha > 0)
                 {
@@ -194,7 +191,6 @@ public static class WorldRenderInterpolation
                 }
                 continue;
             }
-            NativeWorldAnimatedModelDraw before = matches[0];
             bool sameAnimation = before.AnimationId == draw.AnimationId;
             result[index] = sameAnimation && alpha == 0 ? before : draw with
             {
@@ -206,6 +202,29 @@ public static class WorldRenderInterpolation
             };
         }
         return Array.AsReadOnly(result);
+    }
+
+    private static T? FindUnique<T, TKey>(IReadOnlyList<T>? previous, TKey key, Func<T, TKey, bool> matches) where T : struct
+    {
+        if (previous is null)
+        {
+            return null;
+        }
+        T? found = null;
+        for (int index = 0; index < previous.Count; index++)
+        {
+            T item = previous[index];
+            if (!matches(item, key))
+            {
+                continue;
+            }
+            if (found.HasValue)
+            {
+                return null;
+            }
+            found = item;
+        }
+        return found;
     }
 
     private static IReadOnlyList<WorldForestParticleFrame>? Forest(NativeWorldForestState? previous, NativeWorldForestState? current, Vector3 position, float alpha)

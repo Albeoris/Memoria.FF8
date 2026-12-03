@@ -33,9 +33,16 @@ public sealed record NativeFieldTexturePlanes(string ExecutableHash, ImmutableAr
 
     public void Validate()
     {
-        if (ExecutableHash != NativeFieldRuntimeProfile.RemasteredEnImageHash || Slots.IsDefault || Slots.Length != 64 || Sources.IsDefault || Sources.Length != 32 || Slots.Any(slot => slot is null || slot.Pending > 2 || slot.Pending == 0 && slot.Retain))
+        if (ExecutableHash != NativeFieldRuntimeProfile.RemasteredEnImageHash || Slots.IsDefault || Slots.Length != 64 || Sources.IsDefault || Sources.Length != 32)
         {
             throw new InvalidDataException("Native field texture plane state has an invalid profile or physical cache.");
+        }
+        foreach (NativeFieldTexturePlane slot in Slots)
+        {
+            if (slot is null || slot.Pending > 2 || slot.Pending == 0 && slot.Retain)
+            {
+                throw new InvalidDataException("Native field texture plane state has an invalid profile or physical cache.");
+            }
         }
     }
 
@@ -51,11 +58,14 @@ public sealed record NativeFieldTexturePlanes(string ExecutableHash, ImmutableAr
         ArgumentNullException.ThrowIfNull(source);
         Validate();
         int first = CacheSlot(page, true);
-        bool replaced = Sources[page] is { } previous && previous != source;
+        NativeFieldTexturePageIdentity? previous = Sources[page];
+        bool sameSource = previous == source;
+        bool replaced = previous is not null && !sameSource;
         ImmutableArray<NativeFieldTexturePlane> slots = Slots;
         for (int index = first; index <= first + 1; index++)
         {
-            NativeFieldTexturePlane current = slots[index];
+            NativeFieldTexturePlane original = slots[index];
+            NativeFieldTexturePlane current = original;
             if (replaced)
             {
                 current = current with { Closed = false, Pending = current.Retain ? current.Pending : (byte)0 };
@@ -64,9 +74,12 @@ public sealed record NativeFieldTexturePlanes(string ExecutableHash, ImmutableAr
             {
                 current = current with { Closed = current.Pending != 1, Pending = 0, Retain = false };
             }
-            slots = slots.SetItem(index, current);
+            if (current != original)
+            {
+                slots = slots.SetItem(index, current);
+            }
         }
-        return Sources[page] == source && slots.SequenceEqual(Slots) ? this : this with { Slots = slots, Sources = Sources.SetItem(page, source) };
+        return sameSource && slots == Slots ? this : this with { Slots = slots, Sources = sameSource ? Sources : Sources.SetItem(page, source) };
     }
 
     public NativeFieldTexturePlane Get(short x, short y)

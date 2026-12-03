@@ -9,21 +9,69 @@ public sealed partial class WorldTerrainRenderer
 {
     private readonly Dictionary<(byte Red, byte Green, byte Blue), PixelImage> forestTileTextures = [];
 
-    private void DrawForest(NativeWorldForestState forest, Vector3 position, IReadOnlyList<WorldForestParticleFrame>? presentation, WorldCamera camera)
+    private readonly List<(WorldForestParticleFrame Frame, int Order)> forestDrawOrder = [];
+    private readonly List<ForestPacket> forestTransparency = [];
+
+    private readonly record struct ForestPacket(ScreenVertex A, ScreenVertex B, ScreenVertex C, ScreenVertex D, PixelImage Texture, TriangleBlend Blend, int Depth, int Order);
+
+    private void DrawForest(NativeWorldForestState forest, IReadOnlyList<WorldForestParticleFrame>? presentation, WorldCamera camera)
     {
         forest.Validate();
-        if (!forest.Particles.Any(particle => particle.Visible))
+        if (!forest.Particles.Any(static particle => particle.Visible))
         {
             return;
         }
+        try
+        {
+            PrepareForestDrawOrder(forest, presentation);
+            DrawForestPackets(camera);
+        }
+        finally
+        {
+            forestDrawOrder.Clear();
+            forestTransparency.Clear();
+        }
+    }
+
+    private void PrepareForestDrawOrder(NativeWorldForestState forest, IReadOnlyList<WorldForestParticleFrame>? presentation)
+    {
+        if (presentation is not null)
+        {
+            for (int index = 0; index < presentation.Count; index++)
+            {
+                forestDrawOrder.Add((presentation[index], index));
+            }
+        }
+        else
+        {
+            foreach (NativeWorldForestParticle particle in forest.Particles)
+            {
+                if (particle.Visible)
+                {
+                    forestDrawOrder.Add((new(particle, new(particle.X, particle.NativeY, -particle.GraphicsZ), Matrix4x4.Identity, particle.Scale, false), forestDrawOrder.Count));
+                }
+            }
+        }
+        forestDrawOrder.Sort(static (left, right) =>
+        {
+            int slot = right.Frame.Particle.Slot.CompareTo(left.Frame.Particle.Slot);
+            return slot != 0 ? slot : left.Order.CompareTo(right.Order);
+        });
+    }
+
+    private void DrawForestPackets(WorldCamera camera)
+    {
         NativeWorldPathProjectionCertificate projection = camera.ParticleProjection ?? throw new NotSupportedException("World particle drawing requires its retained native camera projection certificate.");
-        short[] inverse = projection.ViewRotation?.ToArray() ?? throw new NotSupportedException("World particle drawing requires a unique native view matrix.");
+        Span<short> inverse = stackalloc short[9];
+        if (!projection.TryWriteViewRotation(inverse))
+        {
+            throw new NotSupportedException("World particle drawing requires a unique native view matrix.");
+        }
         NativeWorldPathPosition nativeTranslation = projection.ViewTranslation ?? throw new NotSupportedException("World particle drawing requires a unique native view translation.");
         Vector3 translation = new(nativeTranslation.X, nativeTranslation.Y, nativeTranslation.Z);
         int nativeFocal = projection.Camera.FootState?.ProjectionDistance ?? 1024;
-        List<(int Depth, Action Draw)> transparent = [];
-        IEnumerable<WorldForestParticleFrame> particles = presentation ?? forest.Particles.Where(particle => particle.Visible).Select(particle => new WorldForestParticleFrame(particle, new Vector3(particle.X, particle.NativeY, -particle.GraphicsZ), Matrix4x4.Identity, particle.Scale, false));
-        foreach (WorldForestParticleFrame visual in particles.OrderByDescending(visual => visual.Particle.Slot))
+        Span<short> rotation = stackalloc short[9];
+        foreach ((WorldForestParticleFrame visual, _) in forestDrawOrder)
         {
             NativeWorldForestParticle particle = visual.Particle;
             NativeWorldForestEffect effect = assets.ForestTables.GetEffect(particle.Type);
@@ -44,7 +92,7 @@ public sealed partial class WorldTerrainRenderer
             }
             int frame = Math.Clamp(particle.Age / effect.FrameDuration, 0, effect.Frames - 1);
             PixelImage texture = assets.GetForestTexture(particle.Type, frame);
-            short[] rotation = NativeWorldParticleMath.Rotation(particle.RotationX, particle.Yaw, particle.Roll);
+            NativeWorldParticleMath.WriteRotation(particle.RotationX, particle.Yaw, particle.Roll, rotation);
             var projected = NativeWorldParticleMath.ProjectQuad(inverse, translation, anchor, rotation, halfSize, effect.DrawMode, nativeFocal);
             int ordering = NativeWorldParticleMath.OrderingDepth(projected[0].Depth, projected[1].Depth, projected[2].Depth, projected[3].Depth, effect.DrawMode);
             if (ordering < 0)
@@ -54,20 +102,12 @@ public sealed partial class WorldTerrainRenderer
             float reciprocal = NativeWorldParticleMath.OrderingReciprocal(ordering);
             Vector4 tint = new(effect.Red / 128f, effect.Green / 128f, effect.Blue / 128f, 1);
             var previousProjected = PreviousParticleQuad(camera, visual, particle, effect);
-            ScreenVertex Vertex(int index, Vector2 uv)
-            {
-                Vector2 point = new(projected[index].X, projected[index].Y);
-                if (previousProjected is not null)
-                {
-                    point = Vector2.Lerp(new Vector2(previousProjected[index].X, previousProjected[index].Y), point, camera.ParticleProjectionBlend);
-                }
-                return new ScreenVertex(ParticleScreenX(point.X), point.Y * Height / 1792f, 1, uv, tint, reciprocal);
-            }
             Vector2 end = new((texture.Width - 1f) / texture.Width, (texture.Height - 1f) / texture.Height);
-            ScreenVertex a = Vertex(0, Vector2.Zero);
-            ScreenVertex b = Vertex(1, new Vector2(end.X, 0));
-            ScreenVertex c = Vertex(2, new Vector2(0, end.Y));
-            ScreenVertex d = Vertex(3, end);
+            float fraction = camera.ParticleProjectionBlend;
+            ScreenVertex a = ParticleVertex(projected[0].X, projected[0].Y, 0, previousProjected, fraction, Vector2.Zero, tint, reciprocal);
+            ScreenVertex b = ParticleVertex(projected[1].X, projected[1].Y, 1, previousProjected, fraction, new Vector2(end.X, 0), tint, reciprocal);
+            ScreenVertex c = ParticleVertex(projected[2].X, projected[2].Y, 2, previousProjected, fraction, new Vector2(0, end.Y), tint, reciprocal);
+            ScreenVertex d = ParticleVertex(projected[3].X, projected[3].Y, 3, previousProjected, fraction, end, tint, reciprocal);
             TriangleBlend blend = effect.BlendMode switch
             {
                 0 => TriangleBlend.HalfAdd,
@@ -76,21 +116,28 @@ public sealed partial class WorldTerrainRenderer
                 3 => TriangleBlend.QuarterAdd,
                 _ => throw new InvalidDataException("Invalid native world particle blend.")
             };
-            void DrawPass(bool stp)
-            {
-                DrawNativeWorldParticleTriangle(a, b, c, texture, blend, stp);
-                DrawNativeWorldParticleTriangle(c, b, d, texture, blend, stp);
-            }
-            DrawPass(false);
-            transparent.Add((ordering, () => DrawPass(true)));
+            ForestPacket packet = new(a, b, c, d, texture, blend, ordering, forestTransparency.Count);
+            DrawForestPacket(packet, stp: false);
+            forestTransparency.Add(packet);
         }
-        foreach (var primitive in transparent.OrderByDescending(primitive => primitive.Depth))
+        forestTransparency.Sort(static (left, right) =>
         {
-            primitive.Draw();
+            int depth = right.Depth.CompareTo(left.Depth);
+            return depth != 0 ? depth : left.Order.CompareTo(right.Order);
+        });
+        foreach (ForestPacket packet in forestTransparency)
+        {
+            DrawForestPacket(packet, stp: true);
         }
     }
 
-    private static (int X, int Y, int Depth)[]? PreviousParticleQuad(WorldCamera camera, WorldForestParticleFrame visual, NativeWorldForestParticle current, NativeWorldForestEffect effect)
+    private void DrawForestPacket(in ForestPacket packet, bool stp)
+    {
+        DrawNativeWorldParticleTriangle(packet.A, packet.B, packet.C, packet.Texture, packet.Blend, stp);
+        DrawNativeWorldParticleTriangle(packet.C, packet.B, packet.D, packet.Texture, packet.Blend, stp);
+    }
+
+    private static NativeWorldParticleQuad? PreviousParticleQuad(WorldCamera camera, WorldForestParticleFrame visual, NativeWorldForestParticle current, NativeWorldForestEffect effect)
     {
         if (camera.PreviousParticleProjection is not { } projection || camera.ParticleProjectionBlend >= 1)
         {
@@ -102,10 +149,15 @@ public sealed partial class WorldTerrainRenderer
         {
             return null;
         }
-        short[] view = projection.ViewRotation?.ToArray() ?? throw new NotSupportedException("Previous particle camera has no unique native matrix.");
+        Span<short> view = stackalloc short[9];
+        if (!projection.TryWriteViewRotation(view))
+        {
+            throw new NotSupportedException("Previous particle camera has no unique native matrix.");
+        }
         NativeWorldPathPosition translation = projection.ViewTranslation ?? throw new NotSupportedException("Previous particle camera has no unique native translation.");
         Vector3 anchor = new(node.Words.X, node.Words.Y, node.Words.Z);
-        short[] rotation = NativeWorldParticleMath.Rotation(particle.RotationX, particle.Yaw, particle.Roll);
+        Span<short> rotation = stackalloc short[9];
+        NativeWorldParticleMath.WriteRotation(particle.RotationX, particle.Yaw, particle.Roll, rotation);
         int halfSize = unchecked(particle.Scale * effect.HalfSize) >> 13;
         return NativeWorldParticleMath.ProjectQuad(view, new Vector3(translation.X, translation.Y, translation.Z), anchor, rotation, halfSize, effect.DrawMode, projection.Camera.FootState?.ProjectionDistance ?? 1024);
     }
@@ -123,7 +175,7 @@ public sealed partial class WorldTerrainRenderer
         }
     }
 
-    private void DrawNativeForestTile((int X, int Y, int Depth) center, int halfSize, NativeWorldForestEffect effect, (int X, int Y, int Depth)[]? previous, float blend)
+    private void DrawNativeForestTile((int X, int Y, int Depth) center, int halfSize, NativeWorldForestEffect effect, NativeWorldParticleQuad? previous, float blend)
     {
         int ordering = center.Depth >> 3;
         if ((center.Depth >> 2) > 8191)
@@ -136,19 +188,10 @@ public sealed partial class WorldTerrainRenderer
             size = 8;
         }
         float reciprocal = NativeWorldParticleMath.OrderingReciprocal(ordering);
-        ScreenVertex Vertex(int index, int x, int y)
-        {
-            Vector2 point = new(x, y);
-            if (previous is not null)
-            {
-                point = Vector2.Lerp(new Vector2(previous[index].X, previous[index].Y), point, blend);
-            }
-            return new ScreenVertex(ParticleScreenX(point.X), point.Y * Height / 1792f, 1, Vector2.Zero, NativeOrderingReciprocal: reciprocal);
-        }
-        ScreenVertex a = Vertex(0, center.X - halfSize, center.Y - halfSize);
-        ScreenVertex b = Vertex(1, center.X - halfSize + size, center.Y - halfSize);
-        ScreenVertex c = Vertex(2, center.X - halfSize, center.Y - halfSize + size);
-        ScreenVertex d = Vertex(3, center.X - halfSize + size, center.Y - halfSize + size);
+        ScreenVertex a = ParticleVertex(center.X - halfSize, center.Y - halfSize, 0, previous, blend, Vector2.Zero, null, reciprocal);
+        ScreenVertex b = ParticleVertex(center.X - halfSize + size, center.Y - halfSize, 1, previous, blend, Vector2.Zero, null, reciprocal);
+        ScreenVertex c = ParticleVertex(center.X - halfSize, center.Y - halfSize + size, 2, previous, blend, Vector2.Zero, null, reciprocal);
+        ScreenVertex d = ParticleVertex(center.X - halfSize + size, center.Y - halfSize + size, 3, previous, blend, Vector2.Zero, null, reciprocal);
         // The native effect table owns these immutable solid colors.
         var color = (effect.Red, effect.Green, effect.Blue);
         if (!forestTileTextures.TryGetValue(color, out PixelImage? texture))
@@ -167,6 +210,16 @@ public sealed partial class WorldTerrainRenderer
             rasterTriangles.Add(new(a, b, c, texture, false));
             rasterTriangles.Add(new(c, b, d, texture, false));
         }
+    }
+
+    private ScreenVertex ParticleVertex(int x, int y, int index, in NativeWorldParticleQuad? previous, float fraction, Vector2 uv, Vector4? tint, float reciprocal)
+    {
+        Vector2 point = new(x, y);
+        if (previous is { } old)
+        {
+            point = Vector2.Lerp(new Vector2(old[index].X, old[index].Y), point, fraction);
+        }
+        return new ScreenVertex(ParticleScreenX(point.X), point.Y * Height / 1792f, 1, uv, tint, reciprocal);
     }
 
     // Native coordinates have eight subpixels per logical pixel. Match the

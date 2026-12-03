@@ -48,6 +48,27 @@ public sealed class WorldShadowPresentationTests
     }
 
     [Fact]
+    public void OriginalShadowFootprintWritesFourDetachedTrianglesWithoutAllocating()
+    {
+        using WorldAssets assets = new(TestResources.GameDirectory);
+        NativeWorldContactShape shape = assets.ReadNativeContactShape(1);
+        NativeWorldShadowDraw draw = new(1, new Vector3(185636, 1000, 123325), 1024, -50, 0.75f);
+        WorldShadowGeometry retained = WorldShadowPresentation.Create(draw, shape);
+        Span<WorldShadowTriangle> buffer = stackalloc WorldShadowTriangle[WorldShadowPresentation.TriangleCount];
+        Assert.Equal(retained.TextureMember, WorldShadowPresentation.Write(draw, shape, buffer));
+        Assert.Equal(retained.Triangles, buffer.ToArray());
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 512; index++)
+        {
+            WorldShadowPresentation.Write(draw with { PresentationYaw = 1024 + index / 16f }, shape, buffer);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, allocated);
+        Assert.NotEqual(retained.Triangles[0], buffer[0]);
+        Assert.Equal(WorldShadowPresentation.Create(draw, shape).Triangles, retained.Triangles);
+    }
+
+    [Fact]
     public void OriginalShadowTextureReachesTheDepthAwareSubtractConsumer()
     {
         using WorldAssets assets = new(TestResources.GameDirectory);
@@ -128,10 +149,7 @@ public sealed class WorldShadowPresentationTests
             (new(0, 0, 0, [touching]), new Vector3(seam, 0, 0)),
             (new(0, 0, 0, [right with { TextureFlags = 0x10 }, right]), new Vector3(seam, 0, 0))
         ];
-        WorldShadowGeometry footprint = new(12,
-        [
-            new(new(new Vector3(seam - 2, 0, -2) * 16, Vector2.Zero), new(new Vector3(seam + 2, 0, -2) * 16, Vector2.UnitX), new(new Vector3(seam, 0, 2) * 16, Vector2.UnitY))
-        ]);
+        WorldShadowTriangle footprint = new(new(new Vector3(seam - 2, 0, -2) * 16, Vector2.Zero), new(new Vector3(seam + 2, 0, -2) * 16, Vector2.UnitX), new(new Vector3(seam, 0, 2) * 16, Vector2.UnitY));
         PixelImage texture = new(1, 1, [new Rgba32(20, 30, 40, 128)]);
 
         CaptureTriangles before = Draw(segments, bounded: false);

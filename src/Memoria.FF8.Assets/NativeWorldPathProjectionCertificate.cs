@@ -98,9 +98,42 @@ public sealed partial class NativeWorldPathProjectionCertificate
     public string? UnsupportedReason { get; private set; }
     public NativeWorldPathPosition? ViewTranslation => UniquePosition(translation);
     public NativeWorldPathPosition? CameraRelativeOffset => UniquePosition(offset);
-    public IReadOnlyList<short>? ViewRotation => view.Unique
-        ? [checked((short)view.First.X.Low), checked((short)view.First.Y.Low), checked((short)view.First.Z.Low), checked((short)view.Second.X.Low), checked((short)view.Second.Y.Low), checked((short)view.Second.Z.Low), checked((short)view.Third.X.Low), checked((short)view.Third.Y.Low), checked((short)view.Third.Z.Low)]
-        : null;
+    public IReadOnlyList<short>? ViewRotation
+    {
+        get
+        {
+            if (!view.Unique)
+            {
+                return null;
+            }
+            short[] words = new short[9];
+            TryWriteViewRotation(words);
+            return words;
+        }
+    }
+
+    /// <summary>Copies the exact native view WORDs when the certificate has no uncertain entries.</summary>
+    public bool TryWriteViewRotation(Span<short> words)
+    {
+        if (words.Length < 9)
+        {
+            throw new ArgumentException("A native view rotation needs nine WORDs.", nameof(words));
+        }
+        if (!view.Unique)
+        {
+            return false;
+        }
+        words[0] = checked((short)view.First.X.Low);
+        words[1] = checked((short)view.First.Y.Low);
+        words[2] = checked((short)view.First.Z.Low);
+        words[3] = checked((short)view.Second.X.Low);
+        words[4] = checked((short)view.Second.Y.Low);
+        words[5] = checked((short)view.Second.Z.Low);
+        words[6] = checked((short)view.Third.X.Low);
+        words[7] = checked((short)view.Third.Y.Low);
+        words[8] = checked((short)view.Third.Z.Low);
+        return true;
+    }
 
     public static NativeWorldPathProjectionCertificate Create(NativeWorldPathCamera camera, NativeWorldPathPosition callbackEntityOrigin, byte entityType)
     {

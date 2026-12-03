@@ -19,17 +19,18 @@ public sealed partial class WorldTerrainRenderer
         {
             return;
         }
+        Span<WorldShadowTriangle> triangles = stackalloc WorldShadowTriangle[WorldShadowPresentation.TriangleCount];
         foreach (NativeWorldShadowDraw shadow in shadows)
         {
-            WorldShadowGeometry geometry = WorldShadowPresentation.Create(shadow, assets.ReadNativeContactShape(shadow.ShapeId));
-            PixelImage texture = assets.ReadNativeSectionTexture(38, geometry.TextureMember);
-            if (shadow.ShapeId == 1 && receivers is not null)
+            int textureMember = WorldShadowPresentation.Write(shadow, assets.ReadNativeContactShape(shadow.ShapeId), triangles);
+            PixelImage texture = assets.ReadNativeSectionTexture(38, textureMember);
+            foreach (WorldShadowTriangle triangle in triangles)
             {
-                DrawTerrainShadow(geometry, texture, receivers);
-                continue;
-            }
-            foreach (WorldShadowTriangle triangle in geometry.Triangles)
-            {
+                if (shadow.ShapeId == 1 && receivers is not null)
+                {
+                    DrawTerrainShadow(triangle, texture, receivers);
+                    continue;
+                }
                 Vertex Convert(WorldShadowVertex vertex)
                 {
                     return new(vertex.Position / 16, vertex.Uv);
@@ -39,50 +40,47 @@ public sealed partial class WorldTerrainRenderer
         }
     }
 
-    private void DrawTerrainShadow(WorldShadowGeometry geometry, PixelImage texture, List<TerrainShadowReceiver> receivers)
+    private void DrawTerrainShadow(WorldShadowTriangle footprint, PixelImage texture, List<TerrainShadowReceiver> receivers)
     {
         // The allocation supplies the footprint, but its selected ground is only one
         // height sample. Clip the footprint to each opaque receiver in the X/Z plane.
-        foreach (WorldShadowTriangle footprint in geometry.Triangles)
+        Vector2 a = Horizontal(footprint.A.Position / 16);
+        Vector2 b = Horizontal(footprint.B.Position / 16);
+        Vector2 c = Horizontal(footprint.C.Position / 16);
+        Vector2 minimum = Vector2.Min(a, Vector2.Min(b, c));
+        Vector2 maximum = Vector2.Max(a, Vector2.Max(b, c));
+        foreach (TerrainShadowReceiver entry in receivers)
         {
-            Vector2 a = Horizontal(footprint.A.Position / 16);
-            Vector2 b = Horizontal(footprint.B.Position / 16);
-            Vector2 c = Horizontal(footprint.C.Position / 16);
-            Vector2 minimum = Vector2.Min(a, Vector2.Min(b, c));
-            Vector2 maximum = Vector2.Max(a, Vector2.Max(b, c));
-            foreach (TerrainShadowReceiver entry in receivers)
+            if (entry.Bounds is { } bounds && !ShadowBoundsOverlap(minimum, maximum, bounds.Minimum, bounds.Maximum))
             {
-                if (entry.Bounds is { } bounds && !ShadowBoundsOverlap(minimum, maximum, bounds.Minimum, bounds.Maximum))
+                continue;
+            }
+            IReadOnlyList<WorldTriangle> triangles = entry.Segment.Triangles;
+            if (triangles is ImmutableArray<WorldTriangle>)
+            {
+                Vector2 offset = Horizontal(entry.Offset);
+                if (entry.Bounds is null)
                 {
-                    continue;
+                    TerrainShadowBounds coarse = terrainShadowBounds.GetValue(entry.Segment, static segment => new(segment.Triangles));
+                    if (!ShadowBoundsOverlap(minimum, maximum, coarse.Minimum + offset, coarse.Maximum + offset))
+                    {
+                        continue;
+                    }
                 }
-                IReadOnlyList<WorldTriangle> triangles = entry.Segment.Triangles;
-                if (triangles is ImmutableArray<WorldTriangle>)
+                TerrainShadowReceiverIndex index = terrainShadowIndices.GetValue(entry.Segment, static segment => new(segment.Triangles));
+                if (index.Root >= 0)
                 {
-                    Vector2 offset = Horizontal(entry.Offset);
-                    if (entry.Bounds is null)
-                    {
-                        TerrainShadowBounds coarse = terrainShadowBounds.GetValue(entry.Segment, static segment => new(segment.Triangles));
-                        if (!ShadowBoundsOverlap(minimum, maximum, coarse.Minimum + offset, coarse.Maximum + offset))
-                        {
-                            continue;
-                        }
-                    }
-                    TerrainShadowReceiverIndex index = terrainShadowIndices.GetValue(entry.Segment, static segment => new(segment.Triangles));
-                    if (index.Root >= 0)
-                    {
-                        DrawIndexedTerrainShadow(index, index.Root, entry, offset, footprint, a, b, c, minimum, maximum, texture);
-                    }
-                    continue;
+                    DrawIndexedTerrainShadow(index, index.Root, entry, offset, footprint, a, b, c, minimum, maximum, texture);
                 }
+                continue;
+            }
 
-                for (int index = 0; index < triangles.Count; index++)
+            for (int index = 0; index < triangles.Count; index++)
+            {
+                WorldTriangle receiver = triangles[index];
+                if (!receiver.Transparent)
                 {
-                    WorldTriangle receiver = triangles[index];
-                    if (!receiver.Transparent)
-                    {
-                        DrawTerrainShadowTriangle(footprint, receiver, entry.Offset, a, b, c, minimum, maximum, texture);
-                    }
+                    DrawTerrainShadowTriangle(footprint, receiver, entry.Offset, a, b, c, minimum, maximum, texture);
                 }
             }
         }

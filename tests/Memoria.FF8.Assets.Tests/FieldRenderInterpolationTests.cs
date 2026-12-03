@@ -58,6 +58,23 @@ public sealed class FieldRenderInterpolationTests
     }
 
     [Fact]
+    public void ReusedScrollWorkspaceObservesMutableLayersAndAlternatingShake()
+    {
+        FieldAssets field = CreateField(0) with { Background = [CreateTile(0, 0), CreateTile(20, 1)] };
+        Dictionary<int, int> states = [];
+        Dictionary<int, Vector2> offsets = new() { [0] = Vector2.Zero, [1] = new(2, 0) };
+        FieldRenderer renderer = new(field, 640, 480);
+        byte[] before = renderer.Render(states, [], TimeSpan.Zero, backgroundScrollOffsets: offsets).ToArray();
+        offsets[1] = new(12, 0);
+        byte[] moved = renderer.Render(states, [], TimeSpan.Zero, backgroundScrollOffsets: offsets, drawingJitterX: 1).ToArray();
+        Assert.False(before.AsSpan().SequenceEqual(moved));
+        byte[] cold = new FieldRenderer(field, 640, 480).Render(states, [], TimeSpan.Zero, backgroundScrollOffsets: offsets, drawingJitterX: 1);
+        Assert.Equal(cold, moved);
+        offsets[1] = new(2, 0);
+        Assert.Equal(before, renderer.Render(states, [], TimeSpan.Zero, backgroundScrollOffsets: offsets));
+    }
+
+    [Fact]
     public void BothNativeEndpointsAreValidatedBeforePresentation()
     {
         FieldAssets field = CreateField(0);

@@ -27,6 +27,29 @@ public sealed class NativeFieldPlaneStateTests
     }
 
     [Fact]
+    public void HeldPlaneBindingsReuseStateWithoutArrayCopiesAndStillConsumePendingWrites()
+    {
+        NativeFieldTexturePageIdentity source = new(7, 9);
+        NativeFieldTexturePlanes held = NativeFieldTexturePlanes.FromReset(NativeFieldRuntimeProfile.RemasteredEnImageHash).Bind(0, source);
+        bool unchanged = true;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int draw = 0; draw < 512; draw++)
+        {
+            unchanged &= ReferenceEquals(held, held.Bind(0, source));
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(unchanged);
+        Assert.Equal(0, allocated);
+
+        NativeFieldTexturePlanes pending = held.Write(0, 0, closed: true);
+        NativeFieldTexturePlanes changed = pending.Bind(0, source);
+        Assert.True(changed.Get(0, 0).Closed);
+        Assert.Equal(0, changed.Get(0, 0).Pending);
+        Assert.False(held.Get(0, 0).Closed);
+        Assert.False(changed.Bind(0, new(7, 10)).Get(0, 0).Closed);
+    }
+
+    [Fact]
     public void FreshVerifiedRegistrationAndOldSnapshotsHaveDistinctKnownness()
     {
         NativeFieldTextureAnimations fresh = NativeFieldTextureAnimations.Register(new('A', 64), [], NativeFieldRuntimeProfile.RemasteredEnImageHash);
@@ -108,9 +131,11 @@ public sealed class NativeFieldPlaneStateTests
         Assert.False(registered.Memory.FieldTexturePlaneCacheFresh);
         Assert.Throws<NotSupportedException>(() => NativeFieldRegistrationMachine.Register(NativeFieldRegistrationEntry.BattleReturn, field.NativeRegistration, actors, registered.Memory with { FieldTextureAnimations = null }));
         uint instance = registered.State.Instances[0].Address;
-        uint bank = BinaryPrimitives.ReadUInt32LittleEndian(registered.Memory.FileStaging!.Read(registered.State.Resources[0].Address + 20, 4));
-        short x = BinaryPrimitives.ReadInt16LittleEndian(registered.Memory.FileStaging.Read(bank + 6, 2));
-        short y = BinaryPrimitives.ReadInt16LittleEndian(registered.Memory.FileStaging.Read(bank + 8, 2));
+        NativeFieldRegisteredTexture texture = registered.State.Resources.Single(resource => resource.ModelId == 3).Textures[0];
+        NativeEyeCopy eye = field.Models[3].NativeEyes!.Copy(closed: true)!;
+        // The source bank provides relative WORD offsets; 532A40 adds the selected texture placement.
+        short x = checked((short)(texture.X + eye.DestinationXWords));
+        short y = checked((short)(texture.Y + eye.DestinationY));
         NativeBattleRetainedMemory initial = Bind(registered.Memory);
         Assert.False(initial.FieldTextureAnimations!.Planes!.IsClosed(x, y));
         NativeBattleFieldResourceReloadResult closed = NativeFieldRegistrationMachine.SetEyes532340(registered.State, initial, 3, 0x200000, null, null);

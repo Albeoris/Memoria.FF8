@@ -61,9 +61,14 @@ public static class WorldStaticModelTransform
 
     public static NativeWorldPathAngles AllocationAngles(byte shape, short nativeX, short nativeY, short nativeZ)
     {
+        return new NativeWorldPathAngles(nativeZ, AllocationYaw(shape, nativeY), nativeX);
+    }
+
+    internal static short AllocationYaw(byte shape, short nativeYaw)
+    {
         int entity = NativeTrainWorldObject.ClassifyShape(shape);
         int yawCorrection = entity is >= 0 and < 10 or 128 || shape is 2 or 3 ? -2048 : entity is >= 32 and <= 40 or 132 ? -1024 : entity == 50 ? 2048 : entity == 48 || shape == 79 ? 1024 : shape == 80 ? 2048 : 0;
-        return new NativeWorldPathAngles(nativeZ, unchecked((short)(nativeY + yawCorrection)), nativeX);
+        return unchecked((short)(nativeYaw + yawCorrection));
     }
 
     public static Matrix4x4 CreateRotation(byte shape, NativeWorldPathAngles angles)

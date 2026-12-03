@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
@@ -25,7 +26,7 @@ public sealed record WorldRenderFrame(Vector3 Position, float Heading, int Anima
     public IReadOnlyList<NativeWorldShadowDraw>? Shadows
     {
         get => shadows;
-        init => shadows = value is null ? null : Array.AsReadOnly(value.ToArray());
+        init => shadows = value is ImmutableArray<NativeWorldShadowDraw> frozen && !frozen.IsDefault ? value : value is null ? null : Array.AsReadOnly(value.ToArray());
     }
     public byte MapDisplayMode { get; init; }
     public byte EntryFadeStrength { get; init; }

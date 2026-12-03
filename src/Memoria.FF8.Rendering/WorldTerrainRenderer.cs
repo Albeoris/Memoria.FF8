@@ -260,7 +260,7 @@ public sealed partial class WorldTerrainRenderer
         transparentTerrain.Clear();
         if (forest is not null)
         {
-            DrawForest(forest, position, forestParticles, camera);
+            DrawForest(forest, forestParticles, camera);
         }
         FieldFadeSample? fade = presentation is { EntryFadeStrength: > 0 } ? new(NativeFadeDrawMode.Subtract, new Vector3(presentation.EntryFadeStrength)) : null;
         if (TriangleRenderer is not null)

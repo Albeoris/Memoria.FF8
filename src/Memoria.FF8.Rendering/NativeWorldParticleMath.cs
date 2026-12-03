@@ -1,11 +1,25 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
+[InlineArray(4)]
+internal struct NativeWorldParticleQuad
+{
+    private (int X, int Y, int Depth) first;
+}
+
 public static class NativeWorldParticleMath
 {
     public static short[] Rotation(short pitch, short yaw, short roll, bool camera = false)
+    {
+        short[] result = new short[9];
+        WriteRotation(pitch, yaw, roll, result, camera);
+        return result;
+    }
+
+    internal static void WriteRotation(short pitch, short yaw, short roll, Span<short> result, bool camera = false)
     {
         int sx = NativeBattleCameraMath.Sine(pitch);
         int cx = NativeBattleCameraMath.Cosine(pitch);
@@ -13,15 +27,16 @@ public static class NativeWorldParticleMath
         int cy = NativeBattleCameraMath.Cosine(yaw);
         int sz = NativeBattleCameraMath.Sine(roll);
         int cz = NativeBattleCameraMath.Cosine(roll);
-        short[] x = [4096, 0, 0, 0, (short)cx, (short)-sx, 0, (short)sx, (short)cx];
-        short[] y = [(short)cy, 0, (short)sy, 0, 4096, 0, (short)-sy, 0, (short)cy];
-        short[] z = [(short)cz, (short)-sz, 0, (short)sz, (short)cz, 0, 0, 0, 4096];
-        return camera ? Multiply(y, Multiply(x, z)) : Multiply(x, Multiply(y, z));
+        ReadOnlySpan<short> x = [4096, 0, 0, 0, (short)cx, (short)-sx, 0, (short)sx, (short)cx];
+        ReadOnlySpan<short> y = [(short)cy, 0, (short)sy, 0, 4096, 0, (short)-sy, 0, (short)cy];
+        ReadOnlySpan<short> z = [(short)cz, (short)-sz, 0, (short)sz, (short)cz, 0, 0, 0, 4096];
+        Span<short> product = stackalloc short[9];
+        Multiply(camera ? x : y, z, product);
+        Multiply(camera ? y : x, product, result);
     }
 
-    private static short[] Multiply(short[] left, short[] right)
+    private static void Multiply(ReadOnlySpan<short> left, ReadOnlySpan<short> right, Span<short> result)
     {
-        short[] result = new short[9];
         for (int row = 0; row < 3; row++)
         {
             for (int column = 0; column < 3; column++)
@@ -30,17 +45,22 @@ public static class NativeWorldParticleMath
                 result[row * 3 + column] = unchecked((short)(int)Math.Round(sum / 4096d));
             }
         }
-        return result;
     }
 
-    public static Vector3 Transform(short[] matrix, Vector3 vector)
+    public static Vector3 Transform(short[] matrix, Vector3 vector) => Transform(matrix.AsSpan(), vector);
+
+    internal static Vector3 Transform(ReadOnlySpan<short> matrix, Vector3 vector)
     {
         if (matrix.Length != 9)
         {
             throw new ArgumentException("A native rotation requires nine WORDs.", nameof(matrix));
         }
-        int Component(int row) => unchecked((int)Math.Round((matrix[row] * (double)vector.X + matrix[row + 1] * (double)vector.Y + matrix[row + 2] * (double)vector.Z) / 4096));
-        return new Vector3(Component(0), Component(3), Component(6));
+        return new Vector3(Component(matrix, vector, 0), Component(matrix, vector, 3), Component(matrix, vector, 6));
+    }
+
+    private static int Component(ReadOnlySpan<short> matrix, Vector3 vector, int row)
+    {
+        return unchecked((int)Math.Round((matrix[row] * (double)vector.X + matrix[row + 1] * (double)vector.Y + matrix[row + 2] * (double)vector.Z) / 4096));
     }
 
     public static (int X, int Y, int Depth) Project(Vector3 cameraPoint, int focalLength)
@@ -76,8 +96,16 @@ public static class NativeWorldParticleMath
 
     public static (int X, int Y, int Depth)[] ProjectQuad(short[] view, Vector3 translation, Vector3 anchor, short[] rotation, int halfSize, byte drawMode, int focalLength)
     {
+        NativeWorldParticleQuad result = ProjectQuad(view.AsSpan(), translation, anchor, rotation.AsSpan(), halfSize, drawMode, focalLength);
+        ReadOnlySpan<(int X, int Y, int Depth)> retained = result;
+        return retained.ToArray();
+    }
+
+    internal static NativeWorldParticleQuad ProjectQuad(ReadOnlySpan<short> view, Vector3 translation, Vector3 anchor, ReadOnlySpan<short> rotation, int halfSize, byte drawMode, int focalLength)
+    {
         static Vector3 Word(Vector3 value) => new(unchecked((short)(int)value.X), unchecked((short)(int)value.Y), unchecked((short)(int)value.Z));
         var center = Project(Transform(view, anchor) + translation, focalLength);
+        NativeWorldParticleQuad result = default;
         if (drawMode == 1)
         {
             short size = unchecked((short)(2 * halfSize));
@@ -85,22 +113,35 @@ public static class NativeWorldParticleMath
             {
                 size = 8;
             }
-            return [(center.X - halfSize, center.Y - halfSize, center.Depth), (center.X - halfSize + size, center.Y - halfSize, center.Depth), (center.X - halfSize, center.Y - halfSize + size, center.Depth), (center.X - halfSize + size, center.Y - halfSize + size, center.Depth)];
+            result[0] = (center.X - halfSize, center.Y - halfSize, center.Depth);
+            result[1] = (center.X - halfSize + size, center.Y - halfSize, center.Depth);
+            result[2] = (center.X - halfSize, center.Y - halfSize + size, center.Depth);
+            result[3] = (center.X - halfSize + size, center.Y - halfSize + size, center.Depth);
+            return result;
         }
         if (drawMode == 2)
         {
             var first = Project(anchor + translation, focalLength);
             var second = Project(Word(anchor + new Vector3(halfSize, 0, 0)) + translation, focalLength);
             short extent = unchecked((short)(second.X - first.X));
-            return [(center.X - extent, center.Y - extent, center.Depth), (center.X + extent, center.Y - extent, center.Depth), (center.X - extent, center.Y + extent, center.Depth), (center.X + extent, center.Y + extent, center.Depth)];
+            result[0] = (center.X - extent, center.Y - extent, center.Depth);
+            result[1] = (center.X + extent, center.Y - extent, center.Depth);
+            result[2] = (center.X - extent, center.Y + extent, center.Depth);
+            result[3] = (center.X + extent, center.Y + extent, center.Depth);
+            return result;
         }
-        Vector3[] corners = drawMode switch
+        ReadOnlySpan<Vector3> corners = drawMode switch
         {
             0 => [new(-halfSize, 0, halfSize), new(halfSize, 0, halfSize), new(-halfSize, 0, -halfSize), new(halfSize, 0, -halfSize)],
             3 => [new(-halfSize, 0, 2 * halfSize), new(halfSize, 0, 2 * halfSize), new(-halfSize, 0, -2 * halfSize), new(halfSize, 0, -2 * halfSize)],
             4 => [new(-halfSize, -halfSize, 0), new(halfSize, -halfSize, 0), new(-halfSize, halfSize, 0), new(halfSize, halfSize, 0)],
             _ => throw new NotSupportedException("Unsupported native world particle plane mode.")
         };
-        return corners.Select(corner => Project(Transform(view, Word(Vector3.Clamp(Transform(rotation, Word(corner)), new Vector3(short.MinValue), new Vector3(short.MaxValue)) + anchor)) + translation, focalLength)).ToArray();
+        for (int index = 0; index < corners.Length; index++)
+        {
+            Vector3 local = Vector3.Clamp(Transform(rotation, Word(corners[index])), new Vector3(short.MinValue), new Vector3(short.MaxValue));
+            result[index] = Project(Transform(view, Word(local + anchor)) + translation, focalLength);
+        }
+        return result;
     }
 }

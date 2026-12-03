@@ -52,6 +52,19 @@ internal static partial class Program
                 engine.Step();
             }
             Require(reset, "Source module never executed BGSHADEOFF.");
+            IReadOnlyDictionary<int, Vector3> held = engine.GetBackgroundModuleShades();
+            long allocationBefore = GC.GetAllocatedBytesForCurrentThread();
+            bool stable = true;
+            for (int draw = 0; draw < 256; draw++)
+            {
+                stable &= ReferenceEquals(held, engine.GetBackgroundModuleShades());
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocationBefore;
+            Require(stable && allocated == 0, $"Repeated shade reads allocated {allocated} bytes or dropped the retained sample.");
+            BackgroundShade savedShade = engine.Scene.BackgroundShades[0];
+            engine.Scene.BackgroundShades[0] = savedShade with { FirstColor = new(25), SecondColor = new(25) };
+            Require(engine.GetBackgroundModuleShades()[0] == new Vector3(25) && held[0] == Vector3.Zero, "A same-tick shade edit altered a retained snapshot or reused stale colors.");
+            engine.Scene.BackgroundShades[0] = savedShade;
             JsonElement saved = engine.Capture();
             EventEngine independent = Create();
             independent.Restore(saved);

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -88,6 +89,36 @@ public sealed class FieldPresentationTests
 
         FieldPresentationFrame cold = next with { Owner = new object() };
         Assert.Equal(70f, Assert.Single(presentation.Sample(cold, 0.5f, true).Actors).X);
+    }
+
+    [Fact]
+    public void Module_shade_samples_reuse_held_and_current_rows_and_detach_a_blend()
+    {
+        object scene = new();
+        FieldActorSample actor = Actor(new object(), 10);
+        var previousShades = new Dictionary<int, Vector3> { [1] = new(50), [2] = new(70) }.ToFrozenDictionary();
+        var currentShades = new Dictionary<int, Vector3> { [1] = new(100), [3] = new(80) }.ToFrozenDictionary();
+        FieldPresentationFrame before = Frame(scene, 7, actor) with { BackgroundShades = previousShades };
+        FieldPresentationFrame after = Frame(scene, 8, actor) with { BackgroundShades = currentShades };
+        FieldPresentation presentation = Prime(before, after);
+        Assert.Same(currentShades, presentation.Sample(after, 1, true).BackgroundShades);
+        IReadOnlyDictionary<int, Vector3> blended = presentation.Sample(after, 0.5f, true).BackgroundShades!;
+        Assert.Equal(new[] { 1, 3 }, blended.Keys.Order());
+        Assert.Equal(new Vector3(75), blended[1]);
+        Assert.Equal(new Vector3(80), blended[3]);
+        Assert.Equal(new Vector3(100), currentShades[1]);
+
+        FieldPresentationFrame held = after with { Frame = 9 };
+        presentation = Prime(after, held);
+        Assert.Same(currentShades, presentation.Sample(held, 0.5f, true).BackgroundShades);
+        Assert.Equal(new Vector3(75), blended[1]);
+
+        var mutable = new Dictionary<int, Vector3> { [1] = new(110) };
+        FieldPresentationFrame edited = held with { BackgroundShades = mutable };
+        IReadOnlyDictionary<int, Vector3> detached = presentation.Sample(edited, 1, true).BackgroundShades!;
+        mutable[1] = new(120);
+        Assert.Equal(new Vector3(110), detached[1]);
+        Assert.Equal(new Vector3(120), presentation.Sample(edited, 1, true).BackgroundShades![1]);
     }
 
     [Fact]

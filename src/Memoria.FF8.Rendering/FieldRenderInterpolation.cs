@@ -13,7 +13,7 @@ public sealed partial class FieldRenderer
     private FieldBackgroundSample? viewportCurrent;
     private float viewportFraction;
     private float viewportCameraShift;
-    private IReadOnlyDictionary<int, float> viewportLayerCorrections = new Dictionary<int, float>();
+    private readonly Dictionary<int, float> viewportLayerCorrections = [];
 
     private float CameraPresentationShift(int cameraIndex, float scroll)
     {
@@ -49,7 +49,10 @@ public sealed partial class FieldRenderer
         float currentShift = CameraPresentationShift(cameraIndex, viewportCurrent.ActorOffset.X);
         viewportCameraShift = float.Lerp(previousShift, currentShift, viewportFraction);
         // The shared origin already contributes the camera shift. Replace only each layer's camera term; scripted offsets and current words remain in its supplied offset.
-        viewportLayerCorrections = backgroundLayers.ToDictionary(layer => layer, layer => float.Lerp(Correction(viewportPrevious, previousShift, layer), Correction(viewportCurrent, currentShift, layer), viewportFraction) - viewportCameraShift);
+        foreach (int layer in backgroundLayers)
+        {
+            viewportLayerCorrections[layer] = float.Lerp(Correction(viewportPrevious, previousShift, layer), Correction(viewportCurrent, currentShift, layer), viewportFraction) - viewportCameraShift;
+        }
 
         static float Correction(FieldBackgroundSample sample, float shift, int layer)
         {
@@ -133,16 +136,86 @@ public sealed partial class FieldRenderer
         }
     }
 
-    private static void ApplyBackgroundBlend(FieldBackgroundBlend? blend, ref IReadOnlyDictionary<int, Vector2> offsets, ref Vector2 actorOffset, ref FieldNativeBackgroundWrapFrame? frame, Vector2 jitter)
+    private void PrepareBackgroundOffsets(IReadOnlyDictionary<int, Vector2> source, FieldBackgroundBlend? blend, ref Vector2 actorOffset, ref FieldNativeBackgroundWrapFrame? frame, Vector2 jitter)
     {
+        Dictionary<int, Vector2> offsets = pendingBackgroundScrollOffsets;
+        offsets.Clear();
         if (blend is null)
         {
-            return;
+            if (jitter == Vector2.Zero)
+            {
+                foreach ((int layer, Vector2 offset) in source)
+                {
+                    offsets.Add(layer, offset);
+                }
+            }
+            else
+            {
+                // 476450 adds shake only to DRAWENV; relocation retains the unshaken window.
+                foreach (int layer in backgroundLayers)
+                {
+                    offsets.Add(layer, source.GetValueOrDefault(layer) + jitter);
+                }
+            }
         }
-        FieldBackgroundSample sample = blend.Fraction == 0 ? blend.Previous : blend.Current;
-        actorOffset = blend.Fraction is > 0 and < 1 ? Vector2.Lerp(blend.Previous.ActorOffset, blend.Current.ActorOffset, blend.Fraction) : sample.ActorOffset;
-        frame = sample.NativeWrap;
-        offsets = offsets.Keys.Union(blend.Previous.LayerOffsets.Keys).Union(blend.Current.LayerOffsets.Keys).ToDictionary(layer => layer, layer => (blend.Fraction is > 0 and < 1 ? Vector2.Lerp(blend.Previous.LayerOffsets.GetValueOrDefault(layer), blend.Current.LayerOffsets.GetValueOrDefault(layer), blend.Fraction) : sample.LayerOffsets.GetValueOrDefault(layer)) + jitter);
+        else
+        {
+            FieldBackgroundSample sample = blend.Fraction == 0 ? blend.Previous : blend.Current;
+            bool interpolate = blend.Fraction is > 0 and < 1;
+            actorOffset = interpolate ? Vector2.Lerp(blend.Previous.ActorOffset, blend.Current.ActorOffset, blend.Fraction) : sample.ActorOffset;
+            frame = sample.NativeWrap;
+            if (jitter == Vector2.Zero)
+            {
+                AddLayers(source);
+            }
+            else
+            {
+                foreach (int layer in backgroundLayers)
+                {
+                    AddLayer(layer);
+                }
+            }
+            AddLayers(blend.Previous.LayerOffsets);
+            AddLayers(blend.Current.LayerOffsets);
+
+            void AddLayers(IReadOnlyDictionary<int, Vector2> layers)
+            {
+                foreach ((int layer, _) in layers)
+                {
+                    AddLayer(layer);
+                }
+            }
+
+            void AddLayer(int layer)
+            {
+                if (!offsets.ContainsKey(layer))
+                {
+                    Vector2 offset = interpolate ? Vector2.Lerp(blend.Previous.LayerOffsets.GetValueOrDefault(layer), blend.Current.LayerOffsets.GetValueOrDefault(layer), blend.Fraction) : sample.LayerOffsets.GetValueOrDefault(layer);
+                    offsets.Add(layer, offset + jitter);
+                }
+            }
+        }
+
+        foreach (int layer in backgroundLayers)
+        {
+            offsets[layer] = offsets.GetValueOrDefault(layer) + new Vector2(viewportLayerCorrections.GetValueOrDefault(layer), 0);
+        }
+    }
+
+    private bool SameBackgroundOffsets()
+    {
+        if (backgroundScrollOffsets.Count != pendingBackgroundScrollOffsets.Count)
+        {
+            return false;
+        }
+        foreach ((int layer, Vector2 offset) in pendingBackgroundScrollOffsets)
+        {
+            if (!backgroundScrollOffsets.TryGetValue(layer, out Vector2 previous) || previous != offset)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private bool TryPresentationPlacement(BackgroundTile tile, out Vector2 origin)

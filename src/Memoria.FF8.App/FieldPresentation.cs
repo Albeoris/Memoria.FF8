@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Memoria.FF8.Assets;
@@ -68,9 +69,44 @@ internal sealed class FieldPresentation
         FieldBackgroundBlend? background = before is null ? null : new(ToBackground(before.Scroll), ToBackground(latest.Scroll), fraction);
         DrawPointParticleBlend? particles = before?.DrawPointParticles is { } oldParticles && latest.DrawPointParticles is not null ? new(oldParticles, fraction) : null;
         FieldFadeSample? fade = latest.Fade is null ? null : before?.Fade is { } previousFade ? FieldFadeSample.Interpolate(previousFade, latest.Fade, fraction) : FieldFadeSample.FromNative(latest.Fade.Draw);
-        IReadOnlyDictionary<int, Vector3>? shades = latest.BackgroundShades?.ToDictionary(pair => pair.Key, pair => before?.BackgroundShades?.TryGetValue(pair.Key, out Vector3 old) == true ? FieldColorInterpolation.Interpolate(old, pair.Value, fraction) : pair.Value);
+        IReadOnlyDictionary<int, Vector3>? shades = InterpolateShades(before?.BackgroundShades, latest.BackgroundShades, fraction);
         FieldParticleBlend? fieldParticles = before?.FieldParticles is { } previousPool && before.FieldParticleSprites is { } previousSprites && latest.FieldParticles is not null ? new(previousPool, previousSprites, fraction) : null;
         return new FieldPresentationSample(ImmutableCollectionsMarshal.AsImmutableArray(actors), background, particles, fade, shades, fieldParticles);
+    }
+
+    private static IReadOnlyDictionary<int, Vector3>? InterpolateShades(IReadOnlyDictionary<int, Vector3>? before, IReadOnlyDictionary<int, Vector3>? latest, float fraction)
+    {
+        if (latest is null)
+        {
+            return null;
+        }
+        if (latest.Count == 0)
+        {
+            return FrozenDictionary<int, Vector3>.Empty;
+        }
+        if (before is not { Count: > 0 })
+        {
+            return DetachShades(latest);
+        }
+        Dictionary<int, Vector3>? result = null;
+        foreach ((int module, Vector3 color) in latest)
+        {
+            if (before.TryGetValue(module, out Vector3 old))
+            {
+                Vector3 blended = FieldColorInterpolation.Interpolate(old, color, fraction);
+                if (blended != color)
+                {
+                    result ??= new(latest);
+                    result[module] = blended;
+                }
+            }
+        }
+        return result?.AsReadOnly() ?? DetachShades(latest);
+    }
+
+    private static IReadOnlyDictionary<int, Vector3> DetachShades(IReadOnlyDictionary<int, Vector3> shades)
+    {
+        return shades is FrozenDictionary<int, Vector3> ? shades : new Dictionary<int, Vector3>(shades).AsReadOnly();
     }
 
     private static FieldBackgroundSample ToBackground(BackgroundScrollFrame frame) => new(frame.LayerOffsets, frame.ActorOffset, frame.NativeWrap, frame.LayerScales);

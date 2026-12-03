@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Numerics;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Runtime;
 
@@ -770,16 +772,59 @@ public sealed partial class EventEngine
         }
     }
 
-    public IReadOnlyDictionary<int, System.Numerics.Vector3> GetBackgroundModuleShades()
+    private IReadOnlyDictionary<int, Vector3> moduleShadePresentation = FrozenDictionary<int, Vector3>.Empty;
+
+    public IReadOnlyDictionary<int, Vector3> GetBackgroundModuleShades()
     {
-        Dictionary<int, System.Numerics.Vector3> colors = Scene.BackgroundShadeLoops.ToDictionary(pair => pair.Key, pair => pair.Value.CurrentColor);
+        if (Scene.BackgroundShades.Count == 0 && Scene.BackgroundShadeLoops.Count == 0)
+        {
+            moduleShadePresentation = FrozenDictionary<int, Vector3>.Empty;
+        }
+        else if (!MatchesModuleShadePresentation())
+        {
+            Dictionary<int, Vector3> colors = new(Scene.BackgroundShadeLoops.Count + Scene.BackgroundShades.Count);
+            foreach ((int module, BackgroundShadeLoop shade) in Scene.BackgroundShadeLoops)
+            {
+                colors.Add(module, shade.CurrentColor);
+            }
+            foreach ((int module, BackgroundShade shade) in Scene.BackgroundShades)
+            {
+                colors[module] = SampleModuleShade(shade);
+            }
+            moduleShadePresentation = colors.ToFrozenDictionary();
+        }
+        return moduleShadePresentation;
+    }
+
+    private bool MatchesModuleShadePresentation()
+    {
+        int count = Scene.BackgroundShades.Count;
+        foreach ((int module, BackgroundShadeLoop shade) in Scene.BackgroundShadeLoops)
+        {
+            if (Scene.BackgroundShades.ContainsKey(module))
+            {
+                continue;
+            }
+            count++;
+            if (!moduleShadePresentation.TryGetValue(module, out Vector3 color) || color != shade.CurrentColor)
+            {
+                return false;
+            }
+        }
         foreach ((int module, BackgroundShade shade) in Scene.BackgroundShades)
         {
-            int duration = shade.FadeFrames;
-            int elapsed = (int)Math.Clamp(Frame - shade.StartFrame, 0, duration);
-            colors[module] = SampleBackgroundShade(shade.FirstColor, shade.SecondColor, duration, elapsed);
+            if (!moduleShadePresentation.TryGetValue(module, out Vector3 color) || color != SampleModuleShade(shade))
+            {
+                return false;
+            }
         }
-        return colors;
+        return moduleShadePresentation.Count == count;
+    }
+
+    private Vector3 SampleModuleShade(BackgroundShade shade)
+    {
+        int elapsed = (int)Math.Clamp(Frame - shade.StartFrame, 0, shade.FadeFrames);
+        return SampleBackgroundShade(shade.FirstColor, shade.SecondColor, shade.FadeFrames, elapsed);
     }
 
     private void StepBackgroundShadeLoops()
