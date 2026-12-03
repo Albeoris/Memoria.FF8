@@ -5,6 +5,19 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
+    internal bool CanAutoPlayBoardParkedRagnarok()
+    {
+        WorldState current = State;
+        if (current.NativeFootRuntime is not { GroundCache: not null } foot ||
+            current.NativeRagnarokRuntime is not { CurrentGroundHeight: short height, ProjectionCamera: not null, TransferCamera: not null } runtime ||
+            runtime.BroadContact != runtime.Allocation.RagnarokIndex)
+        {
+            return false;
+        }
+        NativeRagnarokWorldObject ship = runtime.Objects[runtime.Allocation.RagnarokIndex];
+        return CanBoardParkedRagnarok(foot, height, ship, shape => RagnarokFootContact(current, shape, 50, 0, true));
+    }
+
     internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm, bool deepSea = false, (int X, int Z, int Yaw)? plannedLanding = null)
     {
         WorldState current = State;
@@ -22,7 +35,7 @@ internal sealed partial class WorldMapScene
                 return null;
             }
             // NG-079: Approach the original parked body and board at broad contact.
-            if (ship.BroadContact == ship.Allocation.RagnarokIndex)
+            if (CanAutoPlayBoardParkedRagnarok())
             {
                 return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
             }

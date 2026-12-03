@@ -81,7 +81,7 @@ internal sealed partial class AutoPlayController
 
     private bool TryFollowCastlePrisonExperience(WorldMapScene world, WorldState previous, bool releaseConfirm)
     {
-        if (!WantsCastlePrisonExperience || previous.NativeRagnarokRuntime is not { } ship)
+        if (!WantsCastlePrisonExperience || previous.NativeRagnarokRuntime is null)
         {
             return false;
         }
@@ -105,7 +105,7 @@ internal sealed partial class AutoPlayController
         else if (walking && nearCastle && !complete && !castlePrisonExperienceBoardingApproached)
         {
             castlePrisonExperienceBoardingApproached = DistanceSquared(previous.X, previous.Z, (34_320, 46_080)) <= 64L * 64 ||
-                ship.BroadContact == ship.Allocation.RagnarokIndex;
+                world.CanAutoPlayBoardParkedRagnarok();
             if (castlePrisonExperienceBoardingApproached)
             {
                 action = world.PlanAutoPlayRagnarokFlight(releaseConfirm, plannedLanding: HeavenLanding);
