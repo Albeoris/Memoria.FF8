@@ -332,18 +332,18 @@ public sealed partial class BattleAssets : IDisposable
             {
                 model = resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey("battle/" + name), content) ?? BattleResourceReader.ReadModel(name, content);
             }
-            model = model with { Textures = RegisterBattleTextures(new ResourceKey("battle/" + name), model.Textures, model.TextureSourceAddresses, model.TextureRegions, model.TextureSourceDescriptor) };
+            model = model with { Textures = RegisterBattleTextures(new ResourceKey("battle/" + name), model.Textures, model.TextureSourceAddresses, model.TextureRegions, model.TextureSourceDescriptor, model.TextureRegions.Count > 0 && HasBattleModelRowZeroEyeMotion(model.NativeTextureAnimations.GetValueOrDefault().AsSpan(), model.TextureRegions[0])) };
             models.Add(name, model);
         }
         return modelOverrides?.Apply("battle/" + name.ToLowerInvariant(), model) ?? model;
     }
 
-    private IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> RegisterBattleTextures(ResourceKey owner, IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> images, IReadOnlyList<TextureSourceAddress> addresses, IReadOnlyList<TextureSourceRegion>? regions = null, ResourceSourceDescriptor? sourceDescriptor = null)
+    private IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> RegisterBattleTextures(ResourceKey owner, IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> images, IReadOnlyList<TextureSourceAddress> addresses, IReadOnlyList<TextureSourceRegion>? regions = null, ResourceSourceDescriptor? sourceDescriptor = null, bool modelRowZeroEyeMotion = false)
     {
         AssetHandle<TextureValue>[] handles = images.Select((image, index) =>
         {
             TextureSourceRegion? region = regions is not null && index < regions.Count ? regions[index] : null;
-            TextureSourceAddress? sheet = region is not null && region.CanvasWidth == image.Width && region.CanvasHeight == image.Height ? BattleModelSheetAddress(owner, region, images.Count) : null;
+            TextureSourceAddress? sheet = region is not null && region.CanvasWidth == image.Width && region.CanvasHeight == image.Height ? BattleModelSheetAddress(owner, region, images.Count, modelRowZeroEyeMotion) : null;
             return textureScope.Register(new TextureKey(owner, $"texture/{index}"), image, "classic-battle", region, nativeAlias: index < addresses.Count ? addresses[index] : null, nativeSheet: sheet, sourceDescriptor: sourceDescriptor)!;
         }).ToArray();
         return new ResourceTextureList(handles);

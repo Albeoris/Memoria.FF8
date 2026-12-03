@@ -12,6 +12,7 @@ public sealed record TextureSourceRegion(int X = 0, int Y = 0, int BitsPerPixel 
 public sealed record TextureSourceAddress(ResourceKey Owner, string Subresource, int Palette, int X, int Y, int Width, int Height, int CanvasWidth, int CanvasHeight)
 {
     public TextureStpPalette StpPalette { get; init; }
+    public bool ModelRowZeroEyeMotion { get; init; }
 }
 
 public enum TextureStpPalette

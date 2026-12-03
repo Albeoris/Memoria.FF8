@@ -1,10 +1,11 @@
+using System.Buffers.Binary;
 using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets;
 
 public sealed partial class BattleAssets
 {
-    internal static TextureSourceAddress? BattleModelSheetAddress(ResourceKey owner, TextureSourceRegion region, int textureCount)
+    internal static TextureSourceAddress? BattleModelSheetAddress(ResourceKey owner, TextureSourceRegion region, int textureCount, bool modelRowZeroEyeMotion = false)
     {
         string name = owner.Path;
         if (region.BitsPerPixel is not (4 or 8) || region.CanvasWidth != 128 || textureCount <= 0)
@@ -47,7 +48,34 @@ public sealed partial class BattleAssets
         {
             return null;
         }
-        return new TextureSourceAddress(owner, $"row/{row}", 0, 0, 0, region.CanvasWidth, region.CanvasHeight, 128, canvasHeight);
+        return new TextureSourceAddress(owner, $"row/{row}", 0, 0, 0, region.CanvasWidth, region.CanvasHeight, 128, canvasHeight) { ModelRowZeroEyeMotion = modelRowZeroEyeMotion };
+    }
+
+    internal static bool HasBattleModelRowZeroEyeMotion(ReadOnlySpan<byte> motion, TextureSourceRegion firstRegion)
+    {
+        if (firstRegion is not { X: 640, Y: 0, CanvasWidth: 128, CanvasHeight: 128, BitsPerPixel: 4 or 8 } || motion.Length < 2)
+        {
+            return false;
+        }
+        int descriptor = BinaryPrimitives.ReadUInt16LittleEndian(motion);
+        if (descriptor < 2 || descriptor > motion.Length - 12)
+        {
+            return false;
+        }
+        ReadOnlySpan<byte> eye = motion[descriptor..];
+        if (eye[0] != 0 || eye[5] != 1 || eye[3] == 0 || eye[4] == 0 || eye.Slice(8, 2).SequenceEqual(eye.Slice(10, 2)))
+        {
+            return false;
+        }
+        int wordsPerLine = firstRegion.CanvasWidth * firstRegion.BitsPerPixel / 16;
+        return Fits(eye[1], eye[2], eye[3], eye[4], wordsPerLine) &&
+            Fits(eye[8], eye[9], eye[3], eye[4], wordsPerLine) &&
+            Fits(eye[10], eye[11], eye[3], eye[4], wordsPerLine);
+
+        static bool Fits(int x, int y, int width, int height, int wordsPerLine)
+        {
+            return x + width <= wordsPerLine && y + height <= 128;
+        }
     }
 
     private static bool AsciiDigits(ReadOnlySpan<char> value)

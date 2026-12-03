@@ -150,16 +150,56 @@ public sealed class DemasterMonsterPartialPlaneTests
         Assert.Null(Resolver(Image(0, 384, 384), Image(2, 384, 384)).Resolve(Context(3)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Horizontal_png_uses_two_eye_planes_only_when_the_original_material_owns_two_eye_copies(bool nativeEyeMotion)
+    {
+        ModFile strip = Png(0, 256, 128);
+        ModFile square = Png(1, 128, 128);
+        DemasterTextureResolver resolver = Resolver(strip, square);
+        TextureReplacement face = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(0, nativeEyeMotion: nativeEyeMotion)));
+        TextureReplacement body = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(1, nativeEyeMotion: nativeEyeMotion)));
+        if (nativeEyeMotion)
+        {
+            Assert.Equal((128, 128), (face.Image.Width, face.Image.Height));
+            Assert.Equal(Color(127, 127, 0), face.Image[127, 127]);
+            Assert.Equal(Color(255, 127, 0), face.Variants!["eyes-closed"][127, 127]);
+            Assert.Equal((128, 128), (body.Image.Width, body.Image.Height));
+            Assert.Equal(Color(127, 127, 1), body.Image[127, 127]);
+        }
+        else
+        {
+            Assert.Null(face.Variants);
+            Assert.Equal((256, 256), (body.Image.Width, body.Image.Height));
+            Assert.Equal(default, body.Image[255, 255]);
+        }
+    }
+
+    private static ModFile Png(int row, int width, int height)
+    {
+        PixelImage pixels = new(width, height);
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                pixels[x, y] = Color(x, y, row);
+            }
+        }
+        byte[] bytes = Memoria.FF8.Assets.Localization.LocalizationArtworkExporter.EncodePng(pixels);
+        return new("Demaster/Fixture", ModFormat.Demaster, Path(row).Replace(".dds", ".png"), 1, () => bytes);
+    }
+
     private static string Path(int row) => $"textures/battle.fs/hd_new/c0m777_{row}.dds";
     private static DemasterTextureResolver Resolver(params ModFile[] files) => new(new(1, [], files));
     private static Rgba32 Color(int x, int y, int mip) => new((byte)(x % 251), (byte)(y % 251), (byte)(mip + 50), 255);
 
-    private static TextureBuildContext Context(int row, int x = 0, int y = 0, int width = 128, int height = 128)
+    private static TextureBuildContext Context(int row, int x = 0, int y = 0, int width = 128, int height = 128, bool nativeEyeMotion = false)
     {
         ResourceKey owner = new("battle/c0m777.dat");
         return new(new(owner, "texture/0"), new("fixture", GameDataEdition.Classic, ["native-battle-model-sheet"]), 1, "classic-battle", width, height, () => throw new InvalidOperationException("Original pixels stay lazy."))
         {
-            NativeSheet = new(owner, $"row/{row}", 0, x, y, width, height, 128, 128)
+            NativeSheet = new(owner, $"row/{row}", 0, x, y, width, height, 128, 128) { ModelRowZeroEyeMotion = nativeEyeMotion }
         };
     }
 

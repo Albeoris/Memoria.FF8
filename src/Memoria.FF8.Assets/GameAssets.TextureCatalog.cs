@@ -433,10 +433,11 @@ public sealed partial class GameAssets
             {
                 model = source.ReadModel(owner, ReadTextureSource(owner));
             }
+            bool modelRowZeroEyeMotion = model.TextureRegions.Count > 0 && BattleAssets.HasBattleModelRowZeroEyeMotion(model.NativeTextureAnimations.GetValueOrDefault().AsSpan(), model.TextureRegions[0]);
             return model.Textures.Select((image, index) =>
             {
                 TextureSourceRegion? region = index < model.TextureRegions.Count ? model.TextureRegions[index] : null;
-                return Context(new(owner, $"texture/{index}"), image, "classic-battle", model.TextureSourceDescriptor, region, region is null ? null : BattleAssets.BattleModelSheetAddress(owner, region, model.Textures.Count), index < model.TextureSourceAddresses.Count ? model.TextureSourceAddresses[index] : null);
+                return Context(new(owner, $"texture/{index}"), image, "classic-battle", model.TextureSourceDescriptor, region, region is null ? null : BattleAssets.BattleModelSheetAddress(owner, region, model.Textures.Count, modelRowZeroEyeMotion), index < model.TextureSourceAddresses.Count ? model.TextureSourceAddresses[index] : null);
             }).ToArray();
         }
         if (entry.Category == "Battle stage")

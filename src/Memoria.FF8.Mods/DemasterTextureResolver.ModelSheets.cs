@@ -49,12 +49,23 @@ public sealed partial class DemasterTextureResolver
             if (anchor is not null)
             {
                 ValidateExplicitTextureLayout(anchor);
-                int planeWidth = ModImageDecoder.Decode(anchor).Image.Width;
+                PixelImage anchorImage = ReferenceEquals(anchor, file) ? decoded.Image : ModImageDecoder.Decode(anchor).Image;
+                int planeWidth = anchorImage.Width;
                 if (planeWidth <= 0 || planeWidth % 128 != 0)
                 {
                     throw new ModTextureLoadException(anchor.PackageId, anchor.RelativePath, new InvalidDataException("Monster sheet row zero must anchor a positive integral native plane scale."));
                 }
                 int row = int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture);
+                if (HasMonsterEyeStrip(address, prefix, file, anchor, anchorImage))
+                {
+                    planeWidth = anchorImage.Height;
+                    if (row == 0)
+                    {
+                        List<PixelImage> open = CropAnchoredPlane(decoded.MipLevels, address, planeWidth, 0);
+                        PixelImage closed = CropAnchoredPlane([decoded.Image], address, planeWidth, 1)[0];
+                        return new(open[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, open.AsReadOnly(), new Dictionary<string, PixelImage> { ["eyes-closed"] = closed });
+                    }
+                }
                 int firstRow = row & ~1;
                 ModFile? first = WithExtensions($"{prefix}_{firstRow}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
                 ModFile? second = WithExtensions($"{prefix}_{firstRow + 1}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
@@ -92,6 +103,23 @@ public sealed partial class DemasterTextureResolver
             levels.Add(crop);
         }
         return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly());
+    }
+
+    private bool HasMonsterEyeStrip(TextureSourceAddress address, string prefix, ModFile current, ModFile anchor, PixelImage image)
+    {
+        if (!address.ModelRowZeroEyeMotion || anchor.TextureLayout is not null || !anchor.PackageId.Equals(current.PackageId, StringComparison.OrdinalIgnoreCase) ||
+            !Path.GetExtension(anchor.RelativePath).Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+            image.Height <= 0 || image.Height % 128 != 0 || image.Width != 2L * image.Height)
+        {
+            return false;
+        }
+        ModFile? adjacent = WithExtensions($"{prefix}_1").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
+        if (adjacent is null || adjacent.TextureLayout is not null || !anchor.PackageId.Equals(adjacent.PackageId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        PixelImage square = ModImageDecoder.Decode(adjacent).Image;
+        return square.Width == image.Height && square.Height == image.Height;
     }
 
     private static TextureReplacement ResolveDeclaredMonsterAtlas(TextureBuildContext context, ModFile file, TextureSourceAddress address, int row, TextureLayoutMetadata layout)

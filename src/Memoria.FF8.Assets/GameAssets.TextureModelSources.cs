@@ -34,12 +34,19 @@ public sealed partial class GameAssets
             throw new InvalidDataException("Battle texture directory exceeds its supported bounds.");
         }
         List<TextureBuildContext> result = [];
+        bool modelRowZeroEyeMotion = false;
         for (int index = 0; index < textures; index++)
         {
             int offset = checked(start + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(start + 4 + index * 4)));
             TimImage tim = WorldAssetReader.ReadTim(bytes, offset).Image;
             TextureSourceRegion region = CatalogTimRegion(tim);
-            result.Add(CatalogTimContext(owner, $"texture/{index}", tim, "classic-battle", nativeSheet: BattleAssets.BattleModelSheetAddress(owner, region, textures), nativeAlias: new(owner, $"texture/{index}", 0, 0, 0, tim.PixelWidth, tim.Height, tim.PixelWidth, tim.Height)));
+            if (index == 0 && count == 11)
+            {
+                int motion = NativeBattleDatDirectory.Section(bytes, 3);
+                int sequence = NativeBattleDatDirectory.Section(bytes, 4);
+                modelRowZeroEyeMotion = BattleAssets.HasBattleModelRowZeroEyeMotion(bytes.AsSpan(motion, sequence - motion), region);
+            }
+            result.Add(CatalogTimContext(owner, $"texture/{index}", tim, "classic-battle", nativeSheet: BattleAssets.BattleModelSheetAddress(owner, region, textures, modelRowZeroEyeMotion), nativeAlias: new(owner, $"texture/{index}", 0, 0, 0, tim.PixelWidth, tim.Height, tim.PixelWidth, tim.Height)));
         }
         return result;
     }
