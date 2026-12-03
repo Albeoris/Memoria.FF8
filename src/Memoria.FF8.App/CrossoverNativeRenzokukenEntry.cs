@@ -8,15 +8,16 @@ internal sealed record CrossoverNativeRenzokukenEntryState(int HostTarget, Battl
 {
     public NativeBattleLogicalOrdering? Ordering { get; init; }
     public short StageDepth { get; init; }
+    public byte CasterModelId { get; init; }
 }
 internal sealed record CrossoverNativeRenzokukenPrelude(CrossoverNativeRenzokukenEntryState State, ImmutableArray<NativeBattleRenzokuken160Operation> Operations);
 
 /// <summary>Original ordinary Renzokuken control packet, resource entry and prelude for a host-owned occurrence.</summary>
 internal static partial class CrossoverNativeRenzokukenEntry
 {
-    public static CrossoverNativeRenzokukenEntryState Begin(GameAssets game, int hostTarget, BattleModelOwner sourceOwner, BattleModelOwner targetOwner, ushort variant, bool finisherPending, NativeCrtRandomState random, NativeBattleEffectTextureState? sharedTextures = null)
+    public static CrossoverNativeRenzokukenEntryState Begin(GameAssets game, int hostTarget, BattleModelOwner sourceOwner, BattleModelOwner targetOwner, ushort variant, bool finisherPending, NativeCrtRandomState random, NativeBattleEffectTextureState? sharedTextures = null, byte casterModelId = 0)
     {
-        if (sourceOwner.Side != BattleSide.Allies || targetOwner.Side != BattleSide.Enemies || variant is not (141 or 160) || sharedTextures is { Count: not 0 })
+        if (casterModelId >= 11 || sourceOwner.Side != BattleSide.Allies || targetOwner.Side != BattleSide.Enemies || variant is not (141 or 160) || sharedTextures is { Count: not 0 })
         {
             throw new InvalidDataException("The guest Renzokuken entry requires its ordinary native variant and one host enemy.");
         }
@@ -40,14 +41,14 @@ internal static partial class CrossoverNativeRenzokukenEntry
         }
         NativeBattleRenzokuken160Frame frame = variant == 141 ? NativeBattleRenzokukenVariantController.Enter61DE70(memory, effect, packets, resources, random) : NativeBattleRenzokuken160Controller.Enter5FF080(memory, effect, packets, resources, random);
         frame = frame with { Memory = frame.Memory with { Textures = frame.Memory.Textures!.Drain505D20(frame.Memory.Arena!).State } };
-        return new(hostTarget, sourceOwner, aliases, frame, packets, resources, 0);
+        return new(hostTarget, sourceOwner, aliases, frame, packets, resources, 0) { CasterModelId = casterModelId };
     }
 
     public static CrossoverNativeRenzokukenPrelude AdvancePrelude(CrossoverNativeRenzokukenEntryState source, NativeBattleGraphicsModel caster)
     {
-        if (source.Callbacks is < 0 or >= 2 || caster is not { ModelId4: 0 } || (caster.Flags0 & 2) == 0)
+        if (source.Callbacks is < 0 or >= 2 || caster.ModelId4 != source.CasterModelId || (caster.Flags0 & 2) == 0)
         {
-            throw new InvalidOperationException("The source prelude requires its loaded Squall and one of the two original entry callbacks.");
+            throw new InvalidOperationException("The source prelude requires its loaded caster and one of the two original entry callbacks.");
         }
         ImmutableArray<NativeBattleRenzokuken160Operation>.Builder operations = ImmutableArray.CreateBuilder<NativeBattleRenzokuken160Operation>();
         NativeBattleRenzokuken160Inputs inputs = new(0, [], actor => actor == source.SourceOwner ? caster : throw new InvalidDataException("The native prelude queried an unbound actor."), Execute);

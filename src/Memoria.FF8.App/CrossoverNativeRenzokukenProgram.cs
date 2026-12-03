@@ -21,7 +21,7 @@ internal sealed record CrossoverNativeRenzokukenProgramState(CrossoverNativeRenz
 
 internal sealed record CrossoverNativeRenzokukenProgramStep(CrossoverNativeRenzokukenProgramState State, NativeBattleTriggerReceipt? Timing, NativeBattleTriggerReceipt? Contact, byte? TargetCue, ImmutableArray<NativeBattleModuleSound> Sounds, bool TriggerSound);
 
-/// <summary>One original Squall model, effect list and widget under the host callback.</summary>
+/// <summary>One admitted caster model, native effect list and widget under the host callback.</summary>
 internal sealed partial class CrossoverNativeRenzokukenProgram(GameAssets game, NativeBattleGraphicsResource original, NativeBattleGraphicsRules rules)
 {
     public CrossoverNativeRenzokukenProgramState Begin(NativeBattleGraphicsModel model, int hostTarget, BattleModelOwner sourceOwner, BattleModelOwner targetOwner, ushort variant, bool finisherPending, int approachDistance, short yaw, NativeCrtRandomState random, ushort options, NativeBattleUiRandomState? uiRandom)
@@ -30,7 +30,12 @@ internal sealed partial class CrossoverNativeRenzokukenProgram(GameAssets game, 
         NativeBattleEffectInitializerAsset common = game.ReadNativeCommonEffectTexture();
         (textures, _) = textures.EnqueueTim505E30(new(common.Name, common.Data));
         textures = textures.Drain505D20(NativeBattleEffectMemory.FromColdProcess().Arena).State;
-        CrossoverNativeRenzokukenEntryState effect = CrossoverNativeRenzokukenEntry.Begin(game, hostTarget, sourceOwner, targetOwner, variant, finisherPending, random, textures);
+        byte caster = model.ModelId4 ?? throw new InvalidDataException("Renzokuken requires its admitted caster model.");
+        if (caster != 0 && original.SequenceSoundModelId != 0)
+        {
+            throw new InvalidDataException("A transferred Renzokuken requires its native source sequence resource.");
+        }
+        CrossoverNativeRenzokukenEntryState effect = CrossoverNativeRenzokukenEntry.Begin(game, hostTarget, sourceOwner, targetOwner, variant, finisherPending, random, textures, casterModelId: caster);
         model = model with { Rotation12 = 0, Rotation14 = yaw, Rotation16 = 0 };
         model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, original.PoseSource!) };
         CrossoverNativeCastState opening = CrossoverNativeCastPresentation.Begin(model, original, game.ReadNativeBattleCommandSequences(), 5);
