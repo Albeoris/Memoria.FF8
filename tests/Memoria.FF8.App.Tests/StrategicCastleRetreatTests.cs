@@ -313,6 +313,7 @@ public sealed class StrategicCastleRetreatTests
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
     }
 
+    [Fact]
     public void PreparedCastlePartyDefeatsTheNativeSphinxGuardian()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");
