@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Memoria.FF7.Runtime;
 using Memoria.FF7.Resources;
@@ -27,6 +29,46 @@ public sealed class Ff7PlayerMenuTests
         menu.SelectEntry("main", "magic");
         menu.Navigate(MenuInput.Confirm);
         Assert.True(menu.IsSelectingCharacter);
+    }
+
+    [Fact]
+    public void Ff7ClockTicksRefreshOnlyTheHostMenu()
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
+        Ff7Session session = (Ff7Session)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Session));
+        typeof(Ff7Scene).GetProperty(nameof(Ff7Scene.Session))!.SetValue(scene, session);
+        var hostPlaytime = TimeSpan.FromSeconds(10);
+        var suspendedPlaytime = TimeSpan.FromSeconds(100);
+        int guestReads = 0;
+        MenuController host = new(() => new MenuData { PlayTime = hostPlaytime });
+        MenuController guest = new(() =>
+        {
+            guestReads++;
+            return new MenuData { PlayTime = suspendedPlaytime };
+        });
+        Ff7Scene.RegisterGuestMainMenu(guest);
+        guest.Open();
+        typeof(Ff7Scene).GetField("playerMenu", members)!.SetValue(scene, host);
+        typeof(Ff7Scene).GetField("guestPlayerMenu", members)!.SetValue(scene, guest);
+        MenuData oldHost = host.Data;
+        MenuData oldGuest = guest.Data;
+
+        hostPlaytime += TimeSpan.FromSeconds(1);
+        typeof(Ff7Scene).GetField("playerMenuClockChanged", members)!.SetValue(scene, true);
+        typeof(Ff7Scene).GetMethod("RefreshPlayerMenuPresentation", members)!.Invoke(scene, null);
+
+        Assert.NotSame(oldHost, host.Data);
+        Assert.Equal(hostPlaytime, host.Data.PlayTime);
+        Assert.Same(oldGuest, guest.Data);
+        Assert.Equal(suspendedPlaytime, guest.Data.PlayTime);
+        Assert.Equal(1, guestReads);
+
+        suspendedPlaytime += TimeSpan.FromSeconds(5);
+        guest.Close();
+        guest.Open();
+        Assert.Equal(suspendedPlaytime, guest.Data.PlayTime);
+        Assert.Equal(2, guestReads);
     }
 
     [Fact]

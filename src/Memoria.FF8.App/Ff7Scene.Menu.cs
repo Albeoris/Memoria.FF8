@@ -363,8 +363,8 @@ internal sealed partial class Ff7Scene
     {
         if (playerMenuClockChanged)
         {
+            // The guest menu reads playtime from the suspended FFVIII save.
             playerMenu?.InvalidateLiveData();
-            guestPlayerMenu?.InvalidateLiveData();
             playerMenuClockChanged = false;
         }
         UpdateAudio();
