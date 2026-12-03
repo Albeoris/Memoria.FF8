@@ -52,6 +52,10 @@ internal static partial class Program
             }
             int operation = Consumer(live).GetProperty("NativeDialogueConsumer").GetProperty("Operation").GetInt32();
             Held(live, operation);
+            if (opcode is Jsm.Opcode.MESW or Jsm.Opcode.AMESW)
+            {
+                CheckLegacyOpenMessage(Create, live.Capture(), operation, operands, omitMask: opcode == Jsm.Opcode.MESW);
+            }
             if (choice)
             {
                 Require(live.CurrentDialogue is null && live.Apply(new PlayerAction(PlayerActionKind.Wait)).Accepted && live.CurrentDialogue?.Channel == 0, "Ordinary Wait could not reach a choice's first native focus poll.");
@@ -106,5 +110,63 @@ internal static partial class Program
             Require(CapturedVariables(live.Capture()).GetProperty("5000").GetInt32() == 77 && CapturedVariables(live.Capture()).GetProperty("5004").GetInt32() == 123456 && JsonElement.DeepEquals(live.Capture(), copy.Capture()), "Native dialogue completion lost its next-budget successor or lower stack value.");
         }
         Console.WriteLine("Native blocking dialogue: held physical operands/PC, deferred R0, real selected/closing window, zero-progress completion, return3/2 budgets, independent restore and atomic malformed-consumer refusal passed.");
+    }
+
+    private static void CheckLegacyOpenMessage(Func<EventEngine> create, JsonElement snapshot, int operation, int[] operands, bool omitMask)
+    {
+        JsonObject old = JsonNode.Parse(snapshot.GetRawText())!.AsObject();
+        old.Remove("NativeDialogueMaskVersion");
+        old["LegacyFieldConsumers"] = true;
+        JsonObject fiber = old["Fibers"]!.AsArray().Single(node => node!["ScriptId"]!.GetValue<int>() == 1)!.AsObject();
+        fiber.Remove("NativeDialogueConsumer");
+        fiber["Position"] = operation + 1;
+        fiber["Stack"] = new JsonArray(123456);
+        fiber["StackExpressions"] = new JsonArray("123456");
+        JsonObject memory = old["Actors"]![0]!["NativeOperandMemory"]!.AsObject();
+        memory["LiveDepth"] = memory["LiveDepth"]!.GetValue<int>() - operands.Length;
+        JsonObject cells = old["EventMemory"]!["Cells"]!.AsObject();
+        if (omitMask)
+        {
+            cells.Remove("211");
+        }
+        EventEngine restored = create();
+        restored.Restore(JsonSerializer.SerializeToElement(old));
+        JsonElement current = restored.Capture();
+        JsonElement restoredFiber = current.GetProperty("Fibers").EnumerateArray().Single(item => item.GetProperty("ScriptId").GetInt32() == 1);
+        Require(restoredFiber.GetProperty("Position").GetInt32() == operation && restoredFiber.GetProperty("Stack").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual(operands.Reverse().Append(123456)) && !restoredFiber.GetProperty("NativeDialogueConsumer").GetProperty("ConfirmationReceived").GetBoolean(), "Legacy open message did not recover its exact unconfirmed waiter.");
+        Require(JsonElement.DeepEquals(snapshot.GetProperty("Dialogues"), current.GetProperty("Dialogues")), "Legacy message lost its native progress, reveal or saved window metadata.");
+        JsonObject badMask = old.DeepClone().AsObject();
+        badMask["EventMemory"]!["Cells"]!["211"] = new JsonObject { ["Width"] = 1, ["Value"] = 0 };
+        JsonObject badOwner = old.DeepClone().AsObject();
+        badOwner["Dialogues"]![0]!["Operation"] = operation - 1;
+        JsonObject badPhase = old.DeepClone().AsObject();
+        badPhase["Dialogues"]![0]!["CanConfirm"] = false;
+        JsonObject modern = old.DeepClone().AsObject();
+        modern.Remove("LegacyFieldConsumers");
+        modern["NativeDialogueMaskVersion"] = 1;
+        foreach (JsonObject contradictory in new[] { badMask, badOwner, badPhase, modern })
+        {
+            try
+            {
+                restored.Restore(JsonSerializer.SerializeToElement(contradictory));
+                throw new InvalidOperationException("Contradictory or current malformed message resumed as legacy.");
+            }
+            catch (InvalidDataException)
+            {
+                Require(JsonElement.DeepEquals(current, restored.Capture()), "Rejected legacy message mutated the live field.");
+            }
+        }
+        int reopened = 0;
+        restored.CommandExecuted += command => reopened += command.Operation == operation ? 1 : 0;
+        for (int callback = 0; callback < 32 && !restored.CanReceiveDialogueInput(restored.Dialogues.Single()); callback++)
+        {
+            restored.Step();
+        }
+        Require(restored.Apply(new PlayerAction(PlayerActionKind.Confirm)).Accepted, "Restored ordinary message could not acknowledge confirmation.");
+        for (int callback = 0; callback < 12 && !CapturedVariables(restored.Capture()).TryGetProperty("5004", out _); callback++)
+        {
+            restored.Step();
+        }
+        Require(reopened == 0 && restored.DialogueOutcomes.Count == 1 && restored.Dialogues.Count == 0 && CapturedVariables(restored.Capture()).GetProperty("5004").GetInt32() == 123456, "Restored ordinary message reopened, lost acknowledgement, or changed the following script's saved operand.");
     }
 }

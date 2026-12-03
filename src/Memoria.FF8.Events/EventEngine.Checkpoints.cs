@@ -164,6 +164,7 @@ public sealed partial class EventEngine
         {
             throw new InvalidDataException("Saved native dialogue mask has an unsupported version.");
         }
+        NativeEventMemory sourceEventMemory = saved.EventMemory;
         if (NativeRuntimeProfile is { IsVerified: true } && saved.NativeDialogueMaskVersion is null)
         {
             saved = saved with { EventMemory = RestoreNativeDialogueMask(saved.EventMemory, saved.Dialogues) };
@@ -179,7 +180,7 @@ public sealed partial class EventEngine
             throw new InvalidDataException("Event checkpoint does not match the loaded field/program or has invalid timing.");
         }
         RestoreLegacyFieldScheduler(saved, snapshot);
-        RestoreLegacyFieldConsumers(saved, snapshot);
+        RestoreLegacyFieldConsumers(saved, snapshot, sourceEventMemory);
         ValidateSavedFieldScriptVariables(saved.FieldScriptBindingsSha256, saved.FieldScriptLocals);
         if (!snapshot.TryGetProperty("WorldControls", out _) || saved.WorldControls is null && services.WorldControls is not null)
         {

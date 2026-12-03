@@ -112,7 +112,7 @@ public sealed partial class EventEngine
         }
     }
 
-    private void RestoreLegacyFieldConsumers(Checkpoint saved, JsonElement snapshot)
+    private void RestoreLegacyFieldConsumers(Checkpoint saved, JsonElement snapshot, NativeEventMemory sourceEventMemory)
     {
         if (!snapshot.TryGetProperty("LegacyFieldConsumers", out JsonElement marker))
         {
@@ -141,8 +141,8 @@ public sealed partial class EventEngine
             }
             Jsm.Opcode opcode = selected.Operations[operation].Opcode;
             bool wait = opcode == Jsm.Opcode.WAIT && fiber.WaitReason == WaitReason.Frames;
-            bool closedMessage = opcode is Jsm.Opcode.MESW or Jsm.Opcode.AMESW && fiber.WaitReason == WaitReason.Dialogue && fiber.NativeDialogueConsumer is null && (uint)fiber.DialogueChannel < 8 && saved.Dialogues.All(dialogue => dialogue.Channel != fiber.DialogueChannel);
-            if (!wait && !closedMessage || !HasNativeOperandRecord(fiber.ObjectId) || saved.Actors[fiber.ObjectId].NativeOperandMemory is not { LiveDepth: int depth } memory || saved.Fibers.Any(other => !other.Complete && other.ObjectId == fiber.ObjectId && other.Sequence != fiber.Sequence && LegacySlot(other) >= LegacySlot(fiber)))
+            bool message = opcode is Jsm.Opcode.MESW or Jsm.Opcode.AMESW && fiber.WaitReason == WaitReason.Dialogue && fiber.NativeDialogueConsumer is null && (uint)fiber.DialogueChannel < 8;
+            if (!wait && !message || !HasNativeOperandRecord(fiber.ObjectId) || saved.Actors[fiber.ObjectId].NativeOperandMemory is not { LiveDepth: int depth } memory || saved.Fibers.Any(other => !other.Complete && other.ObjectId == fiber.ObjectId && other.Sequence != fiber.Sequence && LegacySlot(other) >= LegacySlot(fiber)))
             {
                 continue;
             }
@@ -183,11 +183,8 @@ public sealed partial class EventEngine
             }
             else
             {
-                if (operands[0]!.RequireExact() != fiber.DialogueChannel || (uint)operands[1]!.RequireExact() >= (uint)messages.Count)
-                {
-                    throw new InvalidDataException("Legacy closed message operands differ from its saved channel or field message table.");
-                }
-                fiber = fiber with { NativeDialogueConsumer = new(1, operation, count, fiber.DialogueChannel, ConfirmationReceived: true, Closing: true) };
+                NativeDialogueConsumer consumer = RestoreLegacyMessage(saved, sourceEventMemory, fiber, operation, opcode, operands);
+                fiber = fiber with { NativeDialogueConsumer = consumer };
             }
             foreach (NativeScalarValue? operand in operands)
             {
@@ -198,6 +195,38 @@ public sealed partial class EventEngine
             string[] expressions = wait ? ["WAIT countdown"] : held.Select(value => value.RequireExact().ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             saved.Fibers[i] = fiber with { Position = operation, Stack = [.. held, .. fiber.Stack], StackExpressions = [.. expressions, .. fiber.StackExpressions] };
         }
+    }
+
+    private NativeDialogueConsumer RestoreLegacyMessage(Checkpoint saved, NativeEventMemory sourceEventMemory, FiberCheckpoint fiber, int operation, Jsm.Opcode opcode, NativeScalarValue?[] operands)
+    {
+        int channel = fiber.DialogueChannel;
+        int messageId = operands[1]!.RequireExact();
+        if (operands[0]!.RequireExact() != channel || (uint)messageId >= (uint)messages.Count)
+        {
+            throw new InvalidDataException("Legacy message operands differ from its saved channel or field message table.");
+        }
+        DialogueState[] owners = saved.Dialogues.Where(dialogue => dialogue.Channel == channel).ToArray();
+        if (sourceEventMemory.Cells.Any(pair => pair.Key <= 211 && pair.Key + pair.Value.Width > 211))
+        {
+            NativeScalarValue mask = sourceEventMemory.Read(211, 1);
+            if (!mask.IsExact || ((mask.RequireExact() & (1 << channel)) != 0) != (owners.Length != 0))
+            {
+                throw new InvalidDataException("Legacy message window contradicts its saved occupied-channel mask.");
+            }
+        }
+        if (owners.Length == 0)
+        {
+            return new(1, operation, operands.Length, channel, ConfirmationReceived: true, Closing: true);
+        }
+        DialogueState owner = owners[0];
+        int x = opcode == Jsm.Opcode.AMESW ? operands[2]!.RequireExact() : 0;
+        int y = opcode == Jsm.Opcode.AMESW ? operands[3]!.RequireExact() : 0;
+        if (owners.Length != 1 || owner.ObjectId != fiber.ObjectId || owner.ScriptId != fiber.ScriptId || owner.Operation != operation || owner.MessageId != messageId || owner.X != x || owner.Y != y || owner.IsNamePrompt || owner.FirstChoice is not null || owner.LastChoice is not null || owner.InitialChoice is not null || owner.CancelChoice is not null || owner.NativeWindow is not { } window || owner.CanConfirm != (window.Delta >= 0))
+        {
+            throw new InvalidDataException("Legacy message does not match its saved ordinary window or confirmation phase.");
+        }
+        bool closing = window.Delta < 0;
+        return new(1, operation, operands.Length, channel, ConfirmationReceived: closing, Closing: closing);
     }
 
     private static int LegacySlot(FiberCheckpoint fiber) => fiber.NativeDoorSlot ?? fiber.NativeActorSlot ?? (fiber.NativeDoorDefaultFrame ? 0 : fiber.Priority);
