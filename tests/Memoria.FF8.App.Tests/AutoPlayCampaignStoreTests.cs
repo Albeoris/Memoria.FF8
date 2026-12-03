@@ -113,7 +113,10 @@ public sealed class AutoPlayCampaignStoreTests
         {
             restores++;
             session.Restore(restored);
-        }, fixture.Store);
+        }, fixture.Store)
+        {
+            BackgroundCaptureEnabled = true
+        };
 
         AutoPlayController.PreparedResume prepared = await Task.Run(() => next.PrepareResume(manifest));
         Assert.False(next.Running);
@@ -127,7 +130,19 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.True(next.Running);
         Assert.Equal(42, next.State.Steps);
         Assert.Equal(manifest, next.ReproductionPath);
+        Assert.True(next.CapturePending);
+        Assert.Null(next.LatestCheckpoint);
+
+        DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+        while (next.CapturePending && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            next.PollBackgroundCapture();
+        }
+        Assert.False(next.CapturePending);
+        Assert.Null(next.Error);
         Assert.NotNull(next.LatestCheckpoint);
+        Assert.True(next.MaximumCurrentCheckpointVerificationMilliseconds > 0);
         Assert.Equal(source.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
     }
 

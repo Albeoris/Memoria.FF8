@@ -64,6 +64,9 @@ internal sealed partial class RecreateGame
             LoadPending = renderedAutoPlayLoad is not null,
             LoadSource = renderedAutoPlayLoadSource,
             LoadRequestId = renderedAutoPlayLoadRequestId,
+            CapturePending = autoPlay?.CapturePending == true,
+            MaximumSynchronousCaptureMilliseconds = autoPlay?.MaximumSynchronousCaptureMilliseconds,
+            MaximumCurrentCheckpointVerificationMilliseconds = autoPlay?.MaximumCurrentCheckpointVerificationMilliseconds,
             Ending = autoPlay?.State.ReachedEnding == true,
             CreditsSkipped = state.Ff8Completion?.CreditsSkipped,
             Error = autoPlayHostError ?? autoPlay?.Error ?? (startupFaulted || fieldRenderFaulted ? error : null),
@@ -137,6 +140,7 @@ internal sealed partial class RecreateGame
         AutoPlayController controller = new(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
         {
             PlayMovies = true,
+            BackgroundCaptureEnabled = true,
             StrategicCombat = options.StrategicCombat,
             ForwardOnlyDialogue = options.AutoPlayForwardOnlyDialogue,
             StoryGoalHints = options.StrategicCombat ? AutoPlayGoalHints.Load(options.AutoPlayGoalHintsPath) : null,
@@ -155,7 +159,7 @@ internal sealed partial class RecreateGame
             {
                 return new RenderedAutoPlaySource(controller.PrepareResume(manifest), null);
             }
-            GameState? standalone = snapshotPath is null ? null : AutoPlayCheckpointStore.Load(snapshotPath);
+            GameState? standalone = snapshotPath is null ? null : AutoPlayCheckpointStore.Load(snapshotPath, controller.ObserveCheckpointVerification);
             controller.PrepareStartCapture(snapshotPath);
             return new RenderedAutoPlaySource(null, standalone);
         });

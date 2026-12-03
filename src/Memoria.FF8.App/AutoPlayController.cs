@@ -539,7 +539,7 @@ internal sealed partial class AutoPlayController : IDisposable
         GameState restoredState;
         using (performance.Measure("Resume.LoadSelectedState"))
         {
-            restoredState = ReadCheckpoint(Path.Combine(directory, saved.Snapshot));
+            restoredState = AutoPlayCheckpointStore.Load(Path.Combine(directory, saved.Snapshot), ObserveCheckpointVerification);
         }
         run = saved;
         restoredState = RecoverAdvancedContinuation(restoredState);

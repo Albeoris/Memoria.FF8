@@ -207,6 +207,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         presentationTiming.BeginPresentationFrame(ActiveBattle, CanAdvanceBattleRenderPhase);
         SynchronizationContext.SetSynchronizationContext(dialogContext);
         dialogContext.Drain();
+        autoPlay?.PollBackgroundCapture();
         if (renderedAutoPlayLoad is not null)
         {
             PollRenderedAutoPlayLoad();
@@ -1463,6 +1464,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (request.Command.Equals("quit", StringComparison.OrdinalIgnoreCase))
         {
+            if (renderedAutoPlayLoad is not null || autoPlay?.CapturePending == true)
+            {
+                throw new InvalidOperationException("The automatic exploration checkpoint operation must finish before the host can quit.");
+            }
             ExitGame();
             return new { Exiting = true };
         }
@@ -2064,6 +2069,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             AbandonRenderedAutoPlayPreparation();
             WriteTerminalRenderedAutoPlayProfile(disposing: true);
+            autoPlay?.Dispose();
             performanceTrace.Stop();
             StopBattleGpuTiming();
             tracePrompt.Dispose();
