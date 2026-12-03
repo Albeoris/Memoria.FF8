@@ -59,16 +59,16 @@ public sealed partial class Ff7WorldRuntime
 
     private Ff7WorldBattleState? CaptureWorldBattleState()
     {
-        return encounterMovementCounter == -140 && worldRandom is null && pendingWorldBattle is null && !countdownActive && !escapedWorldBattle
+        return worldRandom is null && pendingWorldBattle is null && !countdownActive && !escapedWorldBattle
             ? null
-            : new(encounterMovementCounter, encounterDanger, previousWorldFormation, worldRandom?.Capture() ?? [], worldRandom?.Index ?? 0, pendingWorldBattle) { CountdownActive = countdownActive, Escaped = escapedWorldBattle };
+            : new(encounterMovementCounter, encounterDanger, previousWorldFormation, WorldRandom.Capture(), WorldRandom.Index, pendingWorldBattle) { CountdownActive = countdownActive, Escaped = escapedWorldBattle };
     }
 
     private Ff7WorldEncounterRandom WorldRandom => worldRandom ??= new(EncounterSeed);
 
     private static void ValidateWorldBattleState(Ff7WorldBattleState? state)
     {
-        if (state is { } saved && (saved.Random is not { Length: 0x209 or 0 } || saved.RandomIndex is < 0 or >= 0x209 || saved.Random.Length == 0 && saved.RandomIndex != 0 || saved.MovementCounter is < -140 or > 16 || saved.Danger < 0 || saved.PreviousFormation is < -1 or > 1023 || saved.Pending is { } request && (request.Id < 1L << 60 || request.Formation is < 0 or > 1023 || request.Scripted != (request.ScriptPc >= 0))))
+        if (state is { } saved && (saved.Random is not { Length: 0x209 } || saved.RandomIndex is < 0 or >= 0x209 || saved.MovementCounter is < -140 or > 16 || saved.Danger < 0 || saved.PreviousFormation is < -1 or > 1023 || saved.Pending is { } request && (request.Id < 1L << 60 || request.Formation is < 0 or > 1023 || request.Scripted != (request.ScriptPc >= 0))))
         {
             throw new InvalidDataException("Invalid FFVII world encounter continuation.");
         }
@@ -76,7 +76,7 @@ public sealed partial class Ff7WorldRuntime
 
     private void RestoreWorldBattleState(Ff7WorldBattleState? state)
     {
-        worldRandom = state?.Random.Length > 0 ? new(state.Random, state.RandomIndex) : null;
+        worldRandom = state is null ? null : new(state.Random, state.RandomIndex);
         encounterMovementCounter = state?.MovementCounter ?? -140;
         encounterDanger = state?.Danger ?? 0;
         previousWorldFormation = state?.PreviousFormation ?? -1;

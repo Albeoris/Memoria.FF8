@@ -298,26 +298,44 @@ public static class Ff7NativeBattleDamage
         return new(false, critical && !nullified, result);
     }
 
-    private static int ApplyAffinity(int damage, Ff7BattleDamageAffinity affinity)
+    internal static Ff7BattleDamageAffinity ElementFlags(ushort elements, uint weak, uint half, uint nullify, uint absorb)
     {
-        if ((affinity & Ff7BattleDamageAffinity.Nullify) != 0)
+        if (elements == ushort.MaxValue)
         {
-            return 0;
+            return Ff7BattleDamageAffinity.Normal;
         }
-        if ((affinity & Ff7BattleDamageAffinity.Absorb) != 0)
-        {
-            return -damage;
-        }
-        if ((affinity & Ff7BattleDamageAffinity.Double) != 0)
-        {
-            damage *= 2;
-        }
-        if ((affinity & Ff7BattleDamageAffinity.Half) != 0)
-        {
-            damage = (damage + 1) >> 1;
-        }
-        return damage;
+        return ((elements & weak) != 0 ? Ff7BattleDamageAffinity.Double : 0)
+            | ((elements & half) != 0 ? Ff7BattleDamageAffinity.Half : 0)
+            | ((elements & nullify) != 0 ? Ff7BattleDamageAffinity.Nullify : 0)
+            | ((elements & absorb) != 0 ? Ff7BattleDamageAffinity.Absorb : 0);
     }
+
+    internal static Ff7BattleDamageAffinity EffectiveAffinity(Ff7BattleDamageAffinity flags)
+    {
+        if ((flags & Ff7BattleDamageAffinity.Nullify) != 0)
+        {
+            return Ff7BattleDamageAffinity.Nullify;
+        }
+        if ((flags & Ff7BattleDamageAffinity.Absorb) != 0)
+        {
+            return Ff7BattleDamageAffinity.Absorb;
+        }
+        return (flags & (Ff7BattleDamageAffinity.Double | Ff7BattleDamageAffinity.Half)) switch
+        {
+            Ff7BattleDamageAffinity.Double => Ff7BattleDamageAffinity.Double,
+            Ff7BattleDamageAffinity.Half => Ff7BattleDamageAffinity.Half,
+            _ => Ff7BattleDamageAffinity.Normal
+        };
+    }
+
+    private static int ApplyAffinity(int damage, Ff7BattleDamageAffinity flags) => EffectiveAffinity(flags) switch
+    {
+        Ff7BattleDamageAffinity.Nullify => 0,
+        Ff7BattleDamageAffinity.Absorb => -damage,
+        Ff7BattleDamageAffinity.Double => damage * 2,
+        Ff7BattleDamageAffinity.Half => (damage + 1) >> 1,
+        _ => damage
+    };
 
     private static bool PhysicalHit(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, int accuracy, Ff7BattleRng random)
     {

@@ -61,6 +61,9 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryWaveSpriteDraw waveSprite:
                     DrawWaveSprite(renderer, waveSprite, view);
                     break;
+                case Ff7BattlePrimaryResourceProjectileDraw projectile:
+                    DrawResourceProjectile(renderer, projectile, view);
+                    break;
                 case Ff7BattlePrimaryRocketDraw rocket:
                     DrawRockets(renderer, rocket.State, view);
                     break;

@@ -10,6 +10,7 @@ public sealed record Ff7CharacterSheetStats(int Strength, int Vitality, int Magi
     public Ff7CharacterSheetEquipment? Armor { get; init; }
     public Ff7CharacterSheetEquipment? Accessory { get; init; }
     public IReadOnlyList<Ff7LinkedCommandEffect> LinkedCommandEffects { get; init; } = [];
+    public IReadOnlyList<Ff7GroupTargeting> GroupTargeting { get; init; } = [];
     public Ff7EquipmentEffects Equipment { get; init; }
     public IReadOnlyList<Ff7EquipmentReaction> Reactions { get; init; } = [];
     public ushort WeaponAttackElements => Equipment.AttackElements;
@@ -54,6 +55,7 @@ public sealed partial class Ff7Session
         ReadOnlySpan<byte> record = character.NativeRecord;
         IReadOnlyList<Ff7EquippedMateriaSlot> materia = EquippedMateria(character);
         Ff7CharacterSheetEquipment? accessory = ReadEquipment(Ff7EquipmentSlot.Accessory);
+        IReadOnlyList<Ff7GroupTargeting> targeting = Ff7NativeBattleAll.Describe(character, kernel);
         int limitLevel = record[14];
         return new(stats.Strength, stats.Vitality, stats.Magic, stats.Spirit, stats.Dexterity, stats.Luck, stats.Attack, stats.Accuracy, stats.Defense, stats.Evade + stats.Dexterity / 4, stats.Magic, stats.Spirit, stats.MagicEvade, character.HitPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[56..]), character.MagicPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[58..]))
         {
@@ -63,7 +65,8 @@ public sealed partial class Ff7Session
             Equipment = stats.Equipment,
             Reactions = stats.Reactions,
             LinkedCommandEffects = stats.LinkedCommandEffects,
-            LongRangeAttack = (stats.AttackTargetFlags & 0x20) == 0,
+            GroupTargeting = targeting,
+            LongRangeAttack = (stats.AttackTargetFlags & 0x20) == 0 || targeting.Any(grant => grant.Command == Ff7BattleCommand.SlashAll),
             GrantedSpells = Array.AsReadOnly(Ff7NativeBattleSpells.Read(character, kernel).Select(spell => spell.AttackId).ToArray()),
             GrantedSummons = Array.AsReadOnly(Ff7NativeBattleSummons.Read(character, kernel).Select(summon => summon.AttackId).ToArray()),
             GrantedCommands = Array.AsReadOnly(Ff7NativeBattleCommandGrants.Read(character, kernel).Select(grant => grant.Command).ToArray()),

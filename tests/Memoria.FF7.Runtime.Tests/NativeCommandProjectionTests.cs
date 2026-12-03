@@ -81,16 +81,16 @@ internal static class NativeCommandProjectionTests
         IReadOnlyList<Ff7NativeBattleCommandGrant> grants = battle.NativeCommandGrants(slot);
         Check(grants.Any(grant => grant.Command == 0x0B), "The original Cait profile lost its native Manipulate grant.");
         Ff7BattleCommandOption option = battle.Commands(slot).Single(value => (byte)value.Command == 0x0B && value.Argument == 0);
-        Check(names.Name(0x0B) == "Manip." && option.DisplayName == names.Name(0x0B) && option.ValidTargets == 0 && !string.IsNullOrWhiteSpace(option.UnsupportedReason), "An unsupported original command lost its raw identity, resource-backed label or explicit unavailable state.");
+        Check(names.Name(0x0B) == "Manip." && option.DisplayName == names.Name(0x0B) && option.ValidTargets != 0 && (option.ValidTargets & 15) == 0 && option.UnsupportedReason is null, "Manipulate must keep its original identity and label and offer enemy targets.");
         string before = JsonSerializer.Serialize(battle.Capture());
-        Reject<NotSupportedException>(() => battle.Submit(slot, (Ff7BattleCommand)0x0B, 0, 0));
-        Reject<NotSupportedException>(() => battle.Submit(slot, (Ff7BattleCommand)0x0B, 0, 0x10));
-        Check(before == JsonSerializer.Serialize(battle.Capture()), "Selecting an unsupported native command mutated RNG, queue, gauges or inventory.");
+        Check(!battle.Submit(slot, Ff7BattleCommand.Manipulate, 0, 0) && !battle.Submit(slot, Ff7BattleCommand.Manipulate, 0, (ushort)(1 << slot)), "Manipulate must reject empty and friendly selections.");
+        Check(before == JsonSerializer.Serialize(battle.Capture()), "An invalid target mutated RNG, queue, gauges or inventory.");
         Ff7BattleSession cold = Restore(battle.Capture());
         Check(JsonSerializer.Serialize(grants) == JsonSerializer.Serialize(cold.NativeCommandGrants(slot)) && JsonSerializer.Serialize(battle.Commands(slot)) == JsonSerializer.Serialize(cold.Commands(slot)), "Cold restoration changed command provenance, identity, admission or labels.");
         Ff7BattleCommandOption attack = battle.Commands(slot).Single(value => value.Command == Ff7BattleCommand.Attack && value.Argument == 0);
+        Check(cold.Submit(slot, Ff7BattleCommand.Manipulate, 0, (ushort)(option.ValidTargets & -option.ValidTargets)), "Restored Manipulate must accept a valid enemy selection.");
         ushort target = (ushort)(attack.ValidTargets & -attack.ValidTargets);
-        Check(attack.UnsupportedReason is null && target != 0 && battle.Submit(slot, Ff7BattleCommand.Attack, 0, target), "An unavailable native grant disabled the existing ordinary Attack transaction.");
+        Check(attack.UnsupportedReason is null && target != 0 && battle.Submit(slot, Ff7BattleCommand.Attack, 0, target), "Manipulate must coexist with the ordinary Attack command.");
 
         Ff7CharacterState sense = Equip(cait, 37);
         Ff7Progress senseProgress = progress with { Characters = progress.Characters.Select(character => character.Id == cait.Id ? sense : character).ToArray() };

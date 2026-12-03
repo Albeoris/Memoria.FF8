@@ -68,6 +68,15 @@ internal static class NativeEquipmentReactionBattleTests
             AdvanceUntil(rescued, battle => battle.Actors[0].Actor.HitPoints > 0);
             Check(rescued.Outcome != Ff7BattleOutcome.Defeat && rescued.Actors.Where(actor => actor.Actor.Slot < 3).All(actor => actor.Actor.HitPoints == actor.Actor.MaxHitPoints && (actor.Actor.Statuses & Ff7NativeBattleActionResolver.Death) == 0), "Final Attack + Phoenix must restore both party members, including an origin-bound guest.");
             Check(rescued.Actors[0].Actor.MagicPoints == 300 - Cost(0x42) && rescued.Actors[0].FinalAttackUses?[0] == allowance - 1, "Phoenix must charge MP and a Final Attack use once after resuming the all-KO snapshot.");
+            if (!mixed)
+            {
+                ushort insufficient = checked((ushort)(Cost(0x42) - 1));
+                Ff7BattleActorState[] exhausted = allDown.Actors.ToArray();
+                exhausted[0] = exhausted[0] with { Actor = exhausted[0].Actor with { MagicPoints = insufficient } };
+                Ff7BattleSession failed = Session(phoenix, allDown with { Actors = exhausted });
+                AdvanceUntil(failed, battle => battle.Outcome == Ff7BattleOutcome.Defeat);
+                Check(failed.Actors[0].Actor.MagicPoints == insufficient && failed.Actors.Where(actor => actor.Actor.Slot < 3).All(actor => actor.Actor.HitPoints == 0), "An unaffordable Final Attack must reach defeat without spending MP or reviving the party.");
+            }
         }
 
         Ff7Progress counter = Equip(0x0D);

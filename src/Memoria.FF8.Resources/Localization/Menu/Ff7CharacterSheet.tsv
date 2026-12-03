@@ -144,3 +144,10 @@ ff7.battle.coin.increase	Increase by 10	Augmenter de 10	Um 10 erhöhen	Aumenta d
 ff7.battle.coin.spend	Spend gil	Dépenser des gils	Gil ausgeben	Spendi guil	Gastar guiles	ギルを使う	Потратить гилы
 ff7.sheet.walking-hp	Walking recovery	Récupération en marchant	Heilung beim Laufen	Recupero camminando	Recuperación al caminar	歩行回復	Восстановление при ходьбе
 ff7.sheet.walking-hp-value	Restores HP while walking	Restaure des HP en marchant	Regeneriert beim Laufen KP	Recupera HP camminando	Recupera PG al caminar	歩くとHPが回復	Восстанавливает ОЗ при ходьбе
+ff7.sheet.command-bonus	Command effect	Effet de commande	Befehlseffekt	Effetto del comando	Efecto del comando	コマンド効果	Эффект команды
+ff7.sheet.better-steal	Improves stealing	Améliore le vol	Verbessert den Diebstahl	Migliora il furto	Mejora el robo	ぬすむの成功率が上がる	Повышает шанс кражи
+ff7.sheet.better-manipulate	Improves control of susceptible enemies	Facilite le contrôle des ennemis vulnérables	Erleichtert die Kontrolle anfälliger Gegner	Facilita il controllo dei nemici vulnerabili	Facilita el control de enemigos vulnerables	操れる敵への成功率が上がる	Повышает шанс подчинить восприимчивого противника
+ff7.sheet.group-targeting	Group targeting	Ciblage de groupe	Gruppenziele	Bersagli di gruppo	Objetivos de grupo	範囲指定	Групповые цели
+ff7.sheet.attack-replacement	Attack replacement	Remplace Attaque	Ersetzt Angriff	Sostituisce Attacco	Sustituye Ataque	たたかうの変更	Замена атаки
+ff7.sheet.group-uses	Group uses: {0}	Utilisations de groupe : {0}	Gruppeneinsätze: {0}	Usi di gruppo: {0}	Usos de grupo: {0}	範囲使用回数：{0}	На группу: {0}
+ff7.sheet.single-target	Single target	Cible unique	Einzelziel	Bersaglio singolo	Objetivo único	単体対象	Одна цель

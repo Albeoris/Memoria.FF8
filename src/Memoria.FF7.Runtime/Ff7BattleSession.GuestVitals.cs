@@ -209,12 +209,14 @@ public sealed partial class Ff7BattleSession
             : stats;
     }
 
-    private bool GuestRecoveryCommand(Ff7BattleCommand command, ushort argument)
+    private bool SupportsResidentCommandOnGuest(Ff7BattleCommand command, ushort argument)
     {
         if (command == Ff7BattleCommand.Magic && argument < 0x36)
         {
             Ff7BattleAttack record = ReadKernelAttack(argument);
-            return Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && record.AdditionalEffect == byte.MaxValue && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
+            // Repeat attacks consume the raw effect marker before applying ordinary damage contacts.
+            bool ordinaryContacts = record is { AdditionalEffect: byte.MaxValue } or { AdditionalEffect: 0, AdditionalEffectModifier: > 0 };
+            return ordinaryContacts && Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
         }
         return command == Ff7BattleCommand.Item && ReadBattleItem(argument) is not null;
     }
@@ -225,11 +227,11 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        bool recovery = GuestRecoveryCommand((Ff7BattleCommand)command.CommandId, command.Argument) && command.ActorSlot < 3;
+        bool residentCommand = command.ActorSlot < 3 && SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument);
         bool enemy = command.ActorSlot >= 4 && (command.CommandId is 0x20 or 2 or (byte)Ff7BattleCommand.EnemySkill) || command.CommandId == 0x23;
         bool countdown = command.StatusCountdown && command.ActorSlot == targetSlot;
         bool nativePhysical = command.ActorSlot is >= 0 and < 3 && command.CommandId == (byte)Ff7BattleCommand.Attack && !command.GuestAttack && record is null;
-        if (!(enemy || recovery || countdown || nativePhysical || command.Reflected) || !SupportsGuestIncomingRecord(record))
+        if (!(enemy || residentCommand || countdown || nativePhysical || command.Reflected) || !SupportsGuestIncomingRecord(record))
         {
             throw new NotSupportedException($"Native command 0x{command.CommandId:X2}/0x{command.Argument:X4} from slot {command.ActorSlot} has no admitted effect on guest slot {targetSlot}.");
         }

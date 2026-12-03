@@ -73,6 +73,29 @@ public sealed class Ff7BattleHudTests
         Assert.True(later.Bounds.Y < first.Bounds.Y);
     }
 
+    [Fact]
+    public void RepeatedDamagePopupsStaggerAndKeepBothNumbersLegibleOnOneTarget()
+    {
+        BattleUiTests.TestCanvas canvas = new();
+        UiColor white = new(255, 255, 255);
+        SceneCameraPlacement camera = new(Vector3.Zero, new(0, 0, 1000)) { FocalLength = 480 };
+        Rectangle viewport = new(0, 0, 960, 540);
+        Vector3 anchor = new(0, 0, 1000);
+        Ff7BattleDamagePopup first = new(new(0, 4, 0x2E, new(false, false, 150), 10), Staggered: true);
+        Ff7BattleDamagePopup second = new(new(0, 4, 0x2E, new(false, false, 165), 10), Sequence: 1, Staggered: true);
+        Assert.False(second.IsVisible(10));
+        long simultaneous = 10 + Ff7BattleDamagePopup.StaggerUpdates;
+        Assert.True(first.IsVisible(simultaneous));
+        Assert.True(second.IsVisible(simultaneous));
+
+        Ff7Scene.DrawBattleDamagePopup(canvas, white, 1, viewport, camera, anchor, first.Hit.Damage, first.AgeAt(simultaneous), verticalLane: first.VerticalLane());
+        Ff7Scene.DrawBattleDamagePopup(canvas, white, 1, viewport, camera, anchor, second.Hit.Damage, second.AgeAt(simultaneous), verticalLane: second.VerticalLane());
+
+        var firstDraw = Assert.Single(canvas.TextDraws, draw => draw.Color == white && draw.Text == "150");
+        var secondDraw = Assert.Single(canvas.TextDraws, draw => draw.Color == white && draw.Text == "165");
+        Assert.True(secondDraw.Bounds.Bottom <= firstDraw.Bounds.Y);
+    }
+
     [Theory]
     [InlineData(Ff7BattleCommand.Magic, false, 8, "8 MP")]
     [InlineData(Ff7BattleCommand.Magic, false, 0, "")]
@@ -114,13 +137,23 @@ public sealed class Ff7BattleHudTests
     public void UnsupportedNativeCommandUsesItsNameInTheRootMenu()
     {
         const string category = "Command";
-        Ff7BattleCommandOption option = new(Ff7BattleCommand.Manipulate, 0, 0, true, false) { DisplayName = "Manip.", Category = category, UnsupportedReason = "Manip. is not supported yet." };
+        Ff7BattleCommandOption option = new((Ff7BattleCommand)0x1E, 0, 0, true, false) { DisplayName = "Command name", Category = category, UnsupportedReason = "Unavailable" };
 
         Ff7Scene.BattleMenuGroup group = Ff7Scene.HostBattleMenuGroup((option.Command, category), [option]);
 
-        Assert.Equal("Manip.", group.Name);
+        Assert.Equal(option.DisplayName, group.Name);
         Assert.False(group.OpensSubmenu);
         Assert.Same(option, Assert.Single(group.Options));
+    }
+
+    [Fact]
+    public void ControlledEnemyWithOneListedAttackStillOpensItsAttackList()
+    {
+        Ff7BattleCommandOption command = new(Ff7BattleCommand.ControlledEnemy, 7, 1, true, false) { Category = "Enemy name", DisplayName = "Enemy attack" };
+        Ff7Scene.BattleMenuGroup page = Ff7Scene.HostBattleMenuGroup((command.Command, command.Category), [command]);
+        Assert.True(page.OpensSubmenu);
+        Assert.Equal(command.Category, page.Name);
+        Assert.Equal(command.DisplayName, Assert.Single(page.Options).DisplayName);
     }
 
     [Fact]

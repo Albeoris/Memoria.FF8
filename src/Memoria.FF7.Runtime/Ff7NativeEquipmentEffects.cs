@@ -9,6 +9,9 @@ public readonly record struct Ff7EquipmentEffects(ushort AttackElements, ushort 
     public int ExperienceBonusPercent => Passives.ExperienceUnits == 0 ? 0 : (Passives.ExperienceUnits - 16) * 100 / 16;
     public int GilBonusPercent => Math.Min(16, Passives.GilBonusUnits) * 100 / 16;
     public bool RestoresHitPointsWhileWalking { get; init; }
+    public bool ImprovesSteal => AccessorySpecialEffect == 4;
+    public bool ImprovesManipulate => AccessorySpecialEffect == 5;
+    public Ff7BattleDamageAffinity DefenseAgainst(ushort elements) => Ff7NativeBattleDamage.EffectiveAffinity(Ff7NativeBattleDamage.ElementFlags(elements, WeakElements, HalfElements, NullElements, AbsorbElements));
     internal Ff7EquipmentPassives Passives { get; init; }
 }
 

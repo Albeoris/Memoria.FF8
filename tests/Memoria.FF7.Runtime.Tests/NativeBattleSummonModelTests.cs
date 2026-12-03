@@ -36,7 +36,7 @@ internal static class NativeBattleSummonModelTests
         using Ff7Session original = Ff7Session.NewGame(installation);
         RunCast(installation, original, models, 0x39, coldRestore: true);
         RunCast(installation, original, models, 0x42, coldRestore: false);
-        RunCast(installation, original, models, 0x47, coldRestore: false);
+        RunCast(installation, original, models, 0x47, coldRestore: true);
         Console.WriteLine("PASS installed FFVII summon actors, clip sequences, and shared presentation");
     }
 
@@ -59,6 +59,14 @@ internal static class NativeBattleSummonModelTests
         Ff7BattleSnapshot snapshot = captured.Battle! with { Intro = null };
         Ff7BattleActorState caster = snapshot.Actors[0];
         snapshot.Actors[0] = caster with { AwaitingTurn = true, Gauge = ushort.MaxValue, Actor = caster.Actor with { MagicPoints = 999, MaxMagicPoints = 999 } };
+        if (attack == 0x47)
+        {
+            for (int index = 1; index < snapshot.Actors.Length; index++)
+            {
+                Ff7BattleActorState enemy = snapshot.Actors[index];
+                snapshot.Actors[index] = enemy with { Actor = enemy.Actor with { HitPoints = 150_000, MaxHitPoints = 150_000 } };
+            }
+        }
         using Ff7Session host = Ff7Session.Restore(installation, captured with { Battle = snapshot });
         Ff7BattleSession battle = host.Battle!;
         Ff7BattleCommandOption option = battle.Commands(0).Single(command => command.Command == Ff7BattleCommand.Summon && command.Argument == attack);
@@ -93,6 +101,10 @@ internal static class NativeBattleSummonModelTests
                         }
                     }
                     released |= state.Returning;
+                    if (attack == 0x47 && !state.Returning)
+                    {
+                        Check(action.PendingDamagePopups is { Length: 26 } && !battle.DamagePopups().Any(), "Thirteen resolved Knights contacts per enemy must wait for the summon release.");
+                    }
                     if (state.Returning)
                     {
                         releasedAt ??= action.Summon!.Age;
@@ -112,6 +124,10 @@ internal static class NativeBattleSummonModelTests
         Check(shown.SequenceEqual(models.Banks(attack)) && complete && !coldRestore, $"Summon 0x{attack:X2} must show each original bank, release the party, and complete its action. Banks={string.Join(", ", shown)}; released={releasedAt}; complete={complete}.");
         Check(attack != 0x42 || releasedAt == 231, "Phoenix must release at its original controller boundary after the common fade.");
         Check(attack != 0x47 || releasedAt == 1146, "Knights must release at the original final controller boundary after the common fade.");
+        if (attack == 0x47)
+        {
+            Check(battle.Capture().ReleasedDamagePopups is { Length: 26 } popups && popups.GroupBy(popup => popup.Hit.Target).All(group => group.Select(popup => popup.Sequence).SequenceEqual(Enumerable.Range(0, 13))), "Release thirteen individually staggered Knights popups on each enemy.");
+        }
     }
 
     private static void Check(bool condition, string message)

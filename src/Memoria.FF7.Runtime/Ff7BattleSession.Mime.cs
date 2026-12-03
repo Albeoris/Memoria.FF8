@@ -53,7 +53,7 @@ public sealed partial class Ff7BattleSession
             Ff7BattleCommand.Magic => action.Argument < 0x36 && Ff7NativeEquipmentReactions.SupportsAction(action.Command, (byte)action.Argument, kernel),
             Ff7BattleCommand.Coin => action.Argument is > 0 and <= 60000,
             Ff7BattleCommand.Throw => action.Argument is >= 128 and < 256,
-            Ff7BattleCommand.Attack or Ff7BattleCommand.Steal or Ff7BattleCommand.Sense or Ff7BattleCommand.Morph or Ff7BattleCommand.Deathblow or Ff7BattleCommand.Manipulate or Ff7BattleCommand.Mug or Ff7BattleCommand.Defend or Ff7BattleCommand.Change => true,
+            Ff7BattleCommand.Attack or Ff7BattleCommand.SlashAll or Ff7BattleCommand.Steal or Ff7BattleCommand.Sense or Ff7BattleCommand.Morph or Ff7BattleCommand.Deathblow or Ff7BattleCommand.Manipulate or Ff7BattleCommand.Mug or Ff7BattleCommand.Defend or Ff7BattleCommand.Change => true,
             _ => false
         };
     }

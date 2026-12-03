@@ -586,17 +586,18 @@ internal sealed partial class Ff7Scene
 
     private void DrawBattleDamage(IUiCanvas canvas, UiTheme theme, float scale, Rectangle sceneBounds, Ff7BattleSession battle)
     {
-        if (battle.DisplayedHit is not { } hit || battle.Tick - hit.Tick >= Ff7BattleSession.LogicUpdatesPerSecond)
+        SceneCameraPlacement? camera = null;
+        foreach (Ff7BattleDamagePopup popup in battle.DamagePopups())
         {
-            return;
+            Ff7BattleHit hit = popup.Hit;
+            System.Numerics.Vector3 anchor = mixedCombat?.GuestAt(hit.Target)?.Visual is { } guest
+                ? CrossoverFf8BattleActorRenderer.EffectAnchor(guest)
+                : battle.GuestEffectTargetAnchor(hit.Target);
+            DrawBattleDamagePopup(canvas, theme.Foreground, scale, sceneBounds, camera ??= presentedGuardianMotion?.Camera ?? battle.GuestRenderCameraOutput, anchor, hit.Damage, popup.AgeAt(battle.Tick), hit.NativeResultMarker, hit.SuppressNumericPopup, popup.VerticalLane());
         }
-        System.Numerics.Vector3 anchor = mixedCombat?.GuestAt(hit.Target)?.Visual is { } guest
-            ? CrossoverFf8BattleActorRenderer.EffectAnchor(guest)
-            : battle.GuestEffectTargetAnchor(hit.Target);
-        DrawBattleDamagePopup(canvas, theme.Foreground, scale, sceneBounds, presentedGuardianMotion?.Camera ?? battle.GuestRenderCameraOutput, anchor, hit.Damage, battle.Tick - hit.Tick, hit.NativeResultMarker, hit.SuppressNumericPopup);
     }
 
-    internal static void DrawBattleDamagePopup(IUiCanvas canvas, UiColor foreground, float scale, Rectangle sceneBounds, SceneCameraPlacement camera, System.Numerics.Vector3 anchor, Ff7BattleDamageResult damage, long age, int? nativeResultMarker = null, bool suppressNumericPopup = false)
+    internal static void DrawBattleDamagePopup(IUiCanvas canvas, UiColor foreground, float scale, Rectangle sceneBounds, SceneCameraPlacement camera, System.Numerics.Vector3 anchor, Ff7BattleDamageResult damage, long age, int? nativeResultMarker = null, bool suppressNumericPopup = false, int verticalLane = 0)
     {
         if (suppressNumericPopup)
         {
@@ -613,9 +614,11 @@ internal sealed partial class Ff7Scene
             _ => Math.Abs(damage.Damage).ToString(CultureInfo.InvariantCulture)
         };
         float fontSize = 20 * scale;
-        float rise = age * sceneBounds.Height / (12f * Ff7BattleSession.LogicUpdatesPerSecond);
+        float risePerTick = sceneBounds.Height / (12f * Ff7BattleSession.LogicUpdatesPerSecond);
+        float rise = age * risePerTick;
         UiSize measured = canvas.MeasureText(value, fontSize, float.PositiveInfinity);
-        UiRect text = new(sceneBounds.X + position.X - measured.Width / 2, sceneBounds.Y + position.Y - measured.Height - rise, measured.Width, measured.Height);
+        float laneOffset = verticalLane * (measured.Height + 4 * scale + Ff7BattleDamagePopup.StaggerUpdates * risePerTick);
+        UiRect text = new(sceneBounds.X + position.X - measured.Width / 2, sceneBounds.Y + position.Y - measured.Height - rise - laneOffset, measured.Width, measured.Height);
         canvas.OutlinedText(value, fontSize, text, damage.Damage < 0 ? new(255, 255, 0) : foreground, new(0, 0, 0), scale);
     }
 }

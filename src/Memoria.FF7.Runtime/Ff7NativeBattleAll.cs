@@ -4,10 +4,17 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
+public readonly record struct Ff7GroupTargeting(Ff7BattleCommand Command, byte Ability, int? Uses);
+
 /// <summary>Reads the initial per-action battle uses granted by All and Mega All materia.</summary>
 public static class Ff7NativeBattleAll
 {
+    private const byte CommandStockMask = 0x80;
+
     public static IReadOnlyDictionary<byte, int> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
+        => ReadActions(character, kernel, includeCommands: false);
+
+    internal static IReadOnlyDictionary<byte, int> ReadActions(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, bool includeCommands = true)
     {
         ArgumentNullException.ThrowIfNull(character);
         ArgumentNullException.ThrowIfNull(kernel);
@@ -45,7 +52,6 @@ public static class Ff7NativeBattleAll
         }
         if (megaAllRank > 0)
         {
-            uses[GroupUseKey(Ff7BattleCommand.SlashAll, 0)] = megaAllRank;
             foreach (Ff7BattleSpell spell in Ff7NativeBattleSpells.Read(character, kernel))
             {
                 if ((spell.Attack.TargetFlags & 8) != 0)
@@ -53,12 +59,16 @@ public static class Ff7NativeBattleAll
                     uses[spell.AttackId] = uses.GetValueOrDefault(spell.AttackId) + megaAllRank;
                 }
             }
-            foreach (Ff7NativeBattleCommandGrant grant in Ff7NativeBattleCommandGrants.Read(character, kernel))
+            if (includeCommands)
             {
-                Ff7BattleCommand command = (Ff7BattleCommand)grant.Command;
-                if (SupportsMegaAllGrouping(command))
+                uses[GroupUseKey(Ff7BattleCommand.SlashAll, 0)] = megaAllRank;
+                foreach (Ff7NativeBattleCommandGrant grant in Ff7NativeBattleCommandGrants.Read(character, kernel))
                 {
-                    uses[GroupUseKey(command, 0)] = megaAllRank;
+                    Ff7BattleCommand command = (Ff7BattleCommand)grant.Command;
+                    if (SupportsMegaAllGrouping(command))
+                    {
+                        uses[GroupUseKey(command, 0)] = megaAllRank;
+                    }
                 }
             }
         }
@@ -71,7 +81,20 @@ public static class Ff7NativeBattleAll
         => command is Ff7BattleCommand.Steal or Ff7BattleCommand.Sense or Ff7BattleCommand.Morph or Ff7BattleCommand.Deathblow or Ff7BattleCommand.Manipulate or Ff7BattleCommand.Mug;
 
     internal static byte GroupUseKey(Ff7BattleCommand command, ushort argument)
-        => command == Ff7BattleCommand.Magic ? checked((byte)argument) : (byte)(0x80 | (byte)command);
+        => command == Ff7BattleCommand.Magic ? checked((byte)argument) : (byte)(CommandStockMask | (byte)command);
+
+    internal static IReadOnlyList<Ff7GroupTargeting> Describe(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
+    {
+        return Array.AsReadOnly(ReadActions(character, kernel).OrderBy(row => row.Key).Select(row =>
+        {
+            if ((row.Key & CommandStockMask) == 0)
+            {
+                return new Ff7GroupTargeting(Ff7BattleCommand.Magic, row.Key, row.Value);
+            }
+            Ff7BattleCommand command = (Ff7BattleCommand)(row.Key & ~CommandStockMask);
+            return new Ff7GroupTargeting(command, 0, command == Ff7BattleCommand.SlashAll ? null : row.Value);
+        }).ToArray());
+    }
 
     private static void AddPair(ReadOnlySpan<byte> support, uint supportAp, ReadOnlySpan<byte> magic, uint magicAp, ReadOnlySpan<byte> attacks, Dictionary<byte, int> uses)
     {

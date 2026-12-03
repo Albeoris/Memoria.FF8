@@ -329,6 +329,10 @@ public sealed partial class Ff7BattleSession
                 throw new InvalidDataException("FFVII Electromag has invalid native source, target or age state.");
             }
         }
+        if (primary.Slots.OfType<Ff7BattlePrimaryResourceProjectile>().Any(projectile => projectile.Owner != 0 || projectile.Age > Ff7BattlePrimaryEffects.ResourceProjectileMaximumAge + 1 || projectile.Source is null || projectile.Target is null))
+        {
+            throw new InvalidDataException("A saved FFVII resource projectile requires its action owner, anchors and presentation age.");
+        }
         ValidateTailLaserPrimary(primary, snapshot);
     }
 }

@@ -87,6 +87,7 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattlePrimarySmogSprite), "SmogSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryDeathController), "ActorDeath")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketController), "RocketController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryResourceProjectile), "ResourceProjectile")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketMissile), "RocketMissile")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketExplosion), "RocketExplosion")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryWaveController), "WaveController")]
@@ -149,6 +150,7 @@ public sealed record Ff7BattlePrimaryScopeSprite(Ff7BattleBraverPoint Position, 
 [JsonDerivedType(typeof(Ff7BattlePrimarySmogSpriteDraw), "SmogSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimarySmogCloudDraw), "SmogCloud")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketDraw), "Rocket")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryResourceProjectileDraw), "ResourceProjectile")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryWaveMeshDraw), "WaveMesh")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryWaveSpriteDraw), "WaveSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryEnergyBallMeshDraw), "EnergyBallMesh")]
@@ -316,6 +318,8 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryRocketMissile:
             case Ff7BattlePrimaryRocketExplosion:
                 return ExecuteRocket(callback, pass);
+            case Ff7BattlePrimaryResourceProjectile projectile:
+                return ExecuteResourceProjectile(projectile, pass);
             case Ff7BattlePrimaryDeathController death:
                 return ExecuteDeath(death, pass);
             case Ff7BattlePrimarySmogController:

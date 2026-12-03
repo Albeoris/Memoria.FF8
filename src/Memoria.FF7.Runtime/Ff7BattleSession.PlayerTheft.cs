@@ -38,7 +38,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (command.EquipmentReaction is null)
+        if (!command.IsMateriaAction)
         {
             Replace(Actor(command.ActorSlot) with { Defending = false });
         }
@@ -66,7 +66,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleActorState target = Actor(targetSlot);
-        bool sneakGlove = ResidentEquipment(sourceSlot).AccessorySpecialEffect == 4;
+        bool sneakGlove = ResidentEquipment(sourceSlot).ImprovesSteal;
         Ff7PlayerTheftResult theft = Ff7NativePlayerTheft.Resolve(Enemy(targetSlot).Rewards.Items, target.PlayerTheftConsumed, Stats(Actor(sourceSlot)).Level, Stats(target).Level, sneakGlove, random.NextByte);
         ApplyPlayerTheftResult(sourceSlot, targetSlot, theft);
     }

@@ -3017,6 +3017,12 @@ if (args.Contains("--native-linked-equipment-commands-only", StringComparer.Ordi
     return 0;
 }
 
+if (args.Contains("--native-multi-hit-magic-only", StringComparer.Ordinal))
+{
+    NativeMultiHitMagicTests.Run();
+    return 0;
+}
+
 if (args.Contains("--native-player-control-commands-only", StringComparer.Ordinal))
 {
     NativePlayerControlCommandTests.Run();
@@ -3032,6 +3038,12 @@ if (args.Contains("--native-summon-models-only", StringComparer.Ordinal))
 if (args.Contains("--native-quadra-magic-only", StringComparer.Ordinal))
 {
     NativeQuadraMagicTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-mega-all-only", StringComparer.Ordinal))
+{
+    NativeMegaAllTests.Run();
     return 0;
 }
 
@@ -3306,6 +3318,9 @@ var tests = new (string Name, Action Run)[]
     ("FFVII native equipment in combat", NativeEquipmentBattleTests.Run),
     ("FFVII native equipment reactions in combat", NativeEquipmentReactionBattleTests.Run),
     ("FFVII native linked equipment commands", NativeLinkedEquipmentCommandTests.Run),
+    ("FFVII linked multi-hit magic and enemy withdrawal", NativeMultiHitMagicTests.Run),
+    ("FFVII Quadra Magic casting, charges and continuation", NativeQuadraMagicTests.Run),
+    ("FFVII Mega All attack and command targeting", NativeMegaAllTests.Run),
     ("FFVII resident theft and control commands", NativePlayerControlCommandTests.Run),
     ("FFVII installed summon model actions", NativeBattleSummonModelTests.Run),
     ("FFVII native materia command battle", NativeMateriaCommandBattleTests.Run),

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Buffers.Binary;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -48,11 +49,15 @@ public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long S
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuestPlayerTheft { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ResourceProjectilePending { get; init; }
 
     public ushort GuestAppliedTargets { get; init; }
     public int? FacingYaw { get; init; }
     public Ff7BattleReactionState? TargetReactions { get; init; }
     public Ff7BattleHit? PendingDisplayHit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<Ff7BattleHit>? PendingDamagePopups { get; init; }
     public Ff7BattleGrenadeState? Grenade { get; init; }
     public bool GrenadeStarted { get; init; }
     public Ff7BattleGuestLimitState? GuestLimit { get; init; }
@@ -146,6 +151,8 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     public int ModelPrimaryTarget { get; init; }
     public byte? ActorFadeDuration { get; init; }
     public Ff7BattleHit? DisplayedHit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<Ff7BattleDamagePopup>? ReleasedDamagePopups { get; init; }
     public bool GuestAttackUsed { get; init; }
     public bool GuestPresentationAttached { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -270,7 +277,7 @@ public sealed partial class Ff7BattleSession
             uint initialEquipmentStatuses = resident && snapshot is null && previousFormation is null && character.HitPoints != 0 ? stats.Equipment.InitialStatuses : 0;
             uint statuses = stats.Actor.Statuses | initialEquipmentStatuses | (character.HitPoints == 0 ? 1u : 0u);
             uint conditions = stats.Actor.BackRow ? 0x48u : 8u;
-            initialActors.Add(new(id, new(slot, statuses, conditions, (ushort)character.MagicPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[58..]), (uint)character.HitPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[56..]), stats.Actor.Defense, stats.Actor.MagicDefense, Variant: (byte)(id + 0x10), HurtAction: 5) { ExperienceReward = 0, GilReward = 0 }, 0, [], Timers: Ff7NativeBattleStatusClock.Apply(default, 0, initialEquipmentStatuses), LimitGauge: record[15], AllUses: resident ? new(Ff7NativeBattleAll.Read(character, kernel)) : null));
+            initialActors.Add(new(id, new(slot, statuses, conditions, (ushort)character.MagicPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[58..]), (uint)character.HitPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[56..]), stats.Actor.Defense, stats.Actor.MagicDefense, Variant: (byte)(id + 0x10), HurtAction: 5) { ExperienceReward = 0, GilReward = 0 }, 0, [], Timers: Ff7NativeBattleStatusClock.Apply(default, 0, initialEquipmentStatuses), LimitGauge: record[15], AllUses: resident ? new(Ff7NativeBattleAll.ReadActions(character, kernel)) : null));
         }
         partyActorCount = initialActors.Count;
         speedDenominator = Ff7NativeAtb.SpeedDenominator(partyDexterity.ToArray());
@@ -1025,6 +1032,10 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("FFVII battle snapshot has an invalid presentation or action cursor.");
         }
+        if (snapshot.Action is { ResourceProjectilePending: true } projectile && (!projectile.Applied || projectile.Command.CommandId is not ((byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw) || projectile.Command.CommandId == (byte)Ff7BattleCommand.Throw && projectile.Command.Argument is < 128 or >= 256))
+        {
+            throw new InvalidDataException("A saved FFVII resource projectile launch requires an applied Coin or Throw action.");
+        }
         if (snapshot.Action?.DelayedEffectFrames is < 0 or > byte.MaxValue || snapshot.CursorSuppressedByAction && !snapshot.CursorSuppressionUsed)
         {
             throw new InvalidDataException("FFVII battle snapshot has an invalid action effect delay or cursor owner.");
@@ -1044,6 +1055,7 @@ public sealed partial class Ff7BattleSession
         ValidateGuestMagicSequences(snapshot);
         ValidateGuestVitalsSnapshot(snapshot);
         ValidateSoundSnapshot(snapshot);
+        ValidateDamagePopupSnapshot(snapshot);
         ValidateSecondaryEffects(snapshot);
         ValidatePrimaryEffects(snapshot);
         ValidateSummonSnapshot(snapshot);

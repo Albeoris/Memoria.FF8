@@ -113,8 +113,28 @@ internal static class WorldBattleTests
         Check(Snapshot(walking) == Snapshot(coldSelection), "Cold movement produced different world encounter or RNG owners.");
 
         WorldEncounterModifierTests.RunSession(installation, fieldSave, variables, ready);
+        TestWalkingAccessory(installation, fieldSave with { Vm = fieldSave.Vm with { PersistentVariables = variables } }, ready);
         TestSpecialReturns(installation, fieldSave, variables, ready, source);
         TestChocoboCapture(installation, fieldSave);
+    }
+
+    private static void TestWalkingAccessory(Ff7Installation installation, Ff7SessionSave fieldSave, Ff7WorldProcess world)
+    {
+        Ff7CharacterState[] members = fieldSave.Progress.Characters.ToArray();
+        int id = fieldSave.Progress.Party[0];
+        int index = Array.FindIndex(members, character => character.Id == id);
+        byte[] record = members[index].NativeRecord.ToArray();
+        record[30] = 0x1B;
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), 10);
+        members[index] = members[index] with { HitPoints = 10, NativeRecord = record };
+        foreach (int phase in new[] { 7, 8, 16 })
+        {
+            Ff7Progress progress = fieldSave.Progress with { Characters = members, RandomEncountersEnabled = false };
+            using Ff7Session run = Ff7Session.Restore(installation, fieldSave with { Progress = progress, World = world with { BattleState = world.BattleState! with { MovementCounter = phase } } });
+            run.World!.SetMovement(1, 0, true);
+            run.AdvanceTick(false);
+            Check(run.Progress.Characters[index].HitPoints == (phase == 7 ? 10 : 12) && run.Battle is null, $"World movement phase {phase} applied incorrect walking recovery with encounters disabled.");
+        }
     }
 
     private static void TestChocoboCapture(Ff7Installation installation, Ff7SessionSave fieldSave)

@@ -13,6 +13,7 @@ public sealed partial class Ff7BattleSession
         {
             Ff7BattleCommand.Morph => weapon with { Power = 2 },
             Ff7BattleCommand.Deathblow => weapon with { Accuracy = (byte)(weapon.Accuracy / 3), ForceCritical = true },
+            Ff7BattleCommand.SlashAll => weapon with { LongRange = true },
             _ => weapon
         };
     }

@@ -43,6 +43,15 @@ internal static class NativeEquipmentReactionLoadoutTests
             new(8, 0x20, Ff7EquipmentReactionTrigger.OnDeath, 2, 0, 5)
         ];
         Check(stats.Reactions.SequenceEqual(expected), "Native reaction order, linked spell/command, AP chance or Final Attack budget changed.");
+        foreach (Ff7EquipmentReactionPool pool in new[] { Ff7EquipmentReactionPool.Command, Ff7EquipmentReactionPool.Magic, Ff7EquipmentReactionPool.Summon })
+        {
+            Ff7EquipmentReaction master = new() { RandomPool = pool };
+            for (int choice = 0; choice < Ff7NativeEquipmentReactions.PoolSize(pool); choice++)
+            {
+                var (command, argument) = Ff7NativeEquipmentReactions.Pick(master, choice);
+                Check(Ff7NativeEquipmentReactions.SupportsAction(command, argument, kernel), $"Master {pool} reaction selected unsupported command {command:X2}/{argument:X2}.");
+            }
+        }
         Check(record.AsSpan().SequenceEqual(before), "Projecting reactions changed the native character.");
 
         Put(0, 0x25);

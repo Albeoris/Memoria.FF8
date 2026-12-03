@@ -56,6 +56,8 @@ internal static class NativeMateriaCommandBattleTests
         AdvanceUntil(thrown, battle => battle.LastHit is { Source: 0, Target: 4 });
         Check(thrown.Action?.Animation == 0x21 && thrown.LastHit!.Damage is { Missed: false, Damage: > 0 } && thrown.Capture().Inventory.Single(item => item.ItemId == 129).Quantity == 1, "Throw must spend and hit with exactly the selected stocked weapon.");
 
+        AdvanceUntil(thrown, battle => battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Any(draw => draw.WeaponSelector is not null) == true);
+
         Ff7Progress coin = Equip(0x27, 0xFFFFFF) with { Gil = 1200 };
         Ff7BattleSession paid = Ready(coin, hp: 100);
         Ff7BattleCommandOption amount = paid.Commands(0).Single(option => option.Command == Ff7BattleCommand.Coin);
@@ -65,6 +67,8 @@ internal static class NativeMateriaCommandBattleTests
         AdvanceUntil(paid, battle => battle.LastHit is { Source: 0, Target: 5 });
         Check(paid.Actors.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints == 78 && paid.Actors.Single(actor => actor.Actor.Slot == 5).Actor.HitPoints == secondHp - 22, $"Coin must round up the selected payment divided over the resolved enemy group (target 4: {paid.Actors.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints}; target 5: {secondHp} to {paid.Actors.Single(actor => actor.Actor.Slot == 5).Actor.HitPoints}; contact: {paid.LastHit}).");
         Check(BinaryPrimitives.ReadUInt32LittleEndian(paid.Capture().AiGlobalMemory!.AsSpan(0x38)) == 770, "Coin must debit exactly 430 gil from the encounter economy.");
+
+        AdvanceUntil(paid, battle => battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Any(draw => draw.WeaponSelector is null) == true);
 
         Ff7Progress mimic = Equip(0x2B, otherMateria: 0x31);
         Ff7BattleSession originalSpell = Ready(mimic, hp: 1000);
@@ -104,6 +108,22 @@ internal static class NativeMateriaCommandBattleTests
         Ff7BattleSession autoMime = Session(auto, pendingMime);
         AdvanceUntil(autoMime, battle => battle.Action is { Applied: true, Command: { Priority: 1, CommandId: 7, MimeSource: { Command: 7, Argument: 11 } } });
         Check(BinaryPrimitives.ReadUInt32LittleEndian(autoMime.Capture().AiGlobalMemory!.AsSpan(0x38)) == 1090 && autoMime.Actors[0].Gauge == ushort.MaxValue, "A restored Counter Mime must copy Coin without a second gil debit or ATB payment.");
+
+        Ff7Progress megaMime = Equip(0x0C, otherMateria: 0x2B);
+        Ff7BattleSnapshot slashReady = Ready(megaMime, hp: 1000).Capture();
+        int other = Array.FindIndex(slashReady.Actors, actor => actor.Actor.Slot == 5);
+        slashReady.Actors[other] = slashReady.Actors[other] with { Actor = slashReady.Actors[other].Actor with { HitPoints = 1000, MaxHitPoints = 1000, Statuses = Ff7NativeBattleActionResolver.Sleep } };
+        Ff7BattleSession slashed = Session(megaMime, slashReady);
+        Check(slashed.Submit(0, Ff7BattleCommand.SlashAll, 0, 0x30), "Mega All must provide Slash-All before Mimic can capture it.");
+        AdvanceUntil(slashed, battle => battle.Capture().MimeHistory is { Length: 1 } && battle.Action is null);
+        Ff7BattleSnapshot slashHistory = slashed.Capture();
+        slashHistory.Actors[0] = slashHistory.Actors[0] with { Gauge = ushort.MaxValue, AwaitingTurn = true };
+        uint[] previousHp = slashHistory.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => actor.Actor.HitPoints).ToArray();
+        Ff7BattleSession slashMime = Session(megaMime, slashHistory);
+        Check(slashMime.Submit(0, Ff7BattleCommand.Mime, 0, 1), "Mime must accept Slash-All history.");
+        AdvanceUntil(slashMime, battle => battle.Action is { Applied: true, Command: { CommandId: 0x18, TargetMask: 0x30, MimeSource: { Command: 0x18 } } });
+        Check(slashMime.Actors.Where(actor => actor.Actor.Slot >= 4).Zip(previousHp).All(pair => pair.First.Actor.HitPoints < pair.Second), "Mimed Slash-All must retain both enemy contacts.");
+        Check(slashMime.Actors[0].AllUses!.SequenceEqual(slashHistory.Actors[0].AllUses!), "Mimed Slash-All must not consume any group stock.");
 
         Ff7BattleSession Ready(Ff7Progress progress, uint hp)
         {

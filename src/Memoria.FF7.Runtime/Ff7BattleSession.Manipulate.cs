@@ -45,7 +45,7 @@ public sealed partial class Ff7BattleSession
                 : null;
             return new Ff7BattleCommandOption(Ff7BattleCommand.ControlledEnemy, option.Argument, targets, !all, defaultsToEnemies, attack.Data.CastingCost)
             {
-                AllTargets = all,
+                AllTargets = everyone || all && locked,
                 Category = category,
                 DisplayName = name,
                 UnsupportedReason = reason
@@ -69,7 +69,14 @@ public sealed partial class Ff7BattleSession
 
     private bool SubmitControlledEnemyCommand(int controllerSlot, Ff7BattleCommandOption option, ushort targets)
     {
-        if (ControlledEnemySlot(controllerSlot) is not int enemySlot || option.AllTargets && targets != (option.ValidTargets & ((targets & 15) == 0 ? 0x3F0 : 15)) && targets != option.ValidTargets || option.SelectSingle && (targets & (targets - 1)) != 0)
+        if (ControlledEnemySlot(controllerSlot) is not int enemySlot)
+        {
+            return false;
+        }
+        bool matches = option.SelectSingle ? (targets & (targets - 1)) == 0
+            : option.AllTargets ? targets == option.ValidTargets
+            : targets == (option.ValidTargets & ((targets & 15) == 0 ? 0x3F0 : 15));
+        if (!matches)
         {
             return false;
         }
@@ -88,7 +95,10 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleActorState controller = Actor(command.ActorSlot);
-        Replace(controller with { Defending = false });
+        if (!command.IsMateriaAction)
+        {
+            Replace(controller with { Defending = false });
+        }
         foreach (Ff7BattleActorState target in state.Actors.Where(target => (command.TargetMask & 1 << target.Actor.Slot) != 0).ToArray())
         {
             int slot = target.Actor.Slot;
@@ -100,7 +110,7 @@ public sealed partial class Ff7BattleSession
                 {
                     chance = chance * 4 / 5;
                 }
-                if (ResidentEquipment(command.ActorSlot).AccessorySpecialEffect == 5)
+                if (ResidentEquipment(command.ActorSlot).ImprovesManipulate)
                 {
                     chance = Math.Max(100, chance);
                 }

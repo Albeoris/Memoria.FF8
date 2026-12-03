@@ -60,6 +60,10 @@ internal sealed partial class Ff7Scene
         {
             sections.Add(SheetSection("linked-command-effects", "Linked command effects", ReadLinkedCommandEffectRows(stats.LinkedCommandEffects)));
         }
+        if (stats.GroupTargeting.Count != 0)
+        {
+            sections.Add(SheetSection("group-targeting", "Group targeting", ReadGroupTargetingRows(stats.GroupTargeting)));
+        }
         List<Ff7CharacterSheetRow> materia = [];
         AddMateria("weapon", stats.Weapon, materia);
         AddMateria("armor", stats.Armor, materia);
@@ -136,22 +140,14 @@ internal sealed partial class Ff7Scene
         List<Ff7CharacterSheetRow> rows = [];
         for (int index = 0; index < 16; index++)
         {
-            int bit = 1 << index;
-            bool weak = (effects.WeakElements & bit) != 0;
-            bool half = (effects.HalfElements & bit) != 0;
-            string? response = null;
-            if ((effects.NullElements & bit) != 0)
+            string? response = effects.DefenseAgainst((ushort)(1 << index)) switch
             {
-                response = SheetText("affinity-null", "Nullifies damage");
-            }
-            else if ((effects.AbsorbElements & bit) != 0)
-            {
-                response = SheetText("affinity-absorb", "Absorbs damage");
-            }
-            else if (weak != half)
-            {
-                response = weak ? SheetText("affinity-weak", "Weak to damage") : SheetText("affinity-half", "Halves damage");
-            }
+                Ff7BattleDamageAffinity.Nullify => SheetText("affinity-null", "Nullifies damage"),
+                Ff7BattleDamageAffinity.Absorb => SheetText("affinity-absorb", "Absorbs damage"),
+                Ff7BattleDamageAffinity.Double => SheetText("affinity-weak", "Weak to damage"),
+                Ff7BattleDamageAffinity.Half => SheetText("affinity-half", "Halves damage"),
+                _ => null
+            };
             if (response is not null)
             {
                 rows.Add(new($"element-defense-{index}", EquipmentElementName(index), response) { AbsentValue = SheetText("affinity-normal", "Normal damage") });
@@ -163,6 +159,11 @@ internal sealed partial class Ff7Scene
         AddPercentage("cover-chance", "Cover chance", effects.CoverChancePercent, bonus: false);
         AddPercentage("experience-bonus", "EXP bonus", effects.ExperienceBonusPercent, bonus: true);
         AddPercentage("gil-bonus", "Party gil bonus", effects.GilBonusPercent, bonus: true);
+        if (effects.ImprovesSteal || effects.ImprovesManipulate)
+        {
+            string benefit = effects.ImprovesSteal ? SheetText("better-steal", "Improves stealing") : SheetText("better-manipulate", "Improves control of susceptible enemies");
+            rows.Add(SheetValue("command-bonus", "Command effect", benefit) with { AbsentValue = SheetText("none", "None") });
+        }
         if (effects.RestoresHitPointsWhileWalking)
         {
             rows.Add(SheetValue("walking-hp", "Walking recovery", SheetText("walking-hp-value", "Restores HP while walking")) with { AbsentValue = SheetText("none", "None") });
@@ -247,6 +248,27 @@ internal sealed partial class Ff7Scene
     private string EquipmentActionName(Ff7BattleCommandResources commands, byte command, byte argument)
     {
         return command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon ? BattleSpellName(argument) : commands.Name(command);
+    }
+
+    private IReadOnlyList<Ff7CharacterSheetRow> ReadGroupTargetingRows(IReadOnlyList<Ff7GroupTargeting> entries)
+    {
+        Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
+        List<Ff7CharacterSheetRow> rows = [];
+        if (entries.Any(entry => entry.Command == Ff7BattleCommand.SlashAll))
+        {
+            rows.Add(SheetValue("attack-replacement", "Attack replacement", commands.Name((byte)Ff7BattleCommand.SlashAll)) with { AbsentValue = commands.Name((byte)Ff7BattleCommand.Attack) });
+        }
+        foreach (Ff7GroupTargeting entry in entries)
+        {
+            if (entry.Uses is not int uses)
+            {
+                continue;
+            }
+            string action = EquipmentActionName(commands, (byte)entry.Command, entry.Ability);
+            string value = playerMenu!.FormatSystemText("ff7.sheet.group-uses", "Group uses: {0}", uses);
+            rows.Add(new($"group-use-{(byte)entry.Command}-{entry.Ability}", action, value, uses) { AbsentValue = SheetText("single-target", "Single target") });
+        }
+        return rows;
     }
 
     private void AddEquipmentStatusRow(List<Ff7CharacterSheetRow> rows, string id, string label, uint statuses)

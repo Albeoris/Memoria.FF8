@@ -29,6 +29,8 @@ public sealed class Ff7EquipmentEffectsMenuTests
         int whiteCape = Item("White Cape");
         int reflectRing = Item("Reflect Ring");
         int catsBell = Item("Cat's Bell");
+        int glove = Item("Sneak Glove");
+        int crown = Item("HypnoCrown");
         const int resident = 1;
 
         Ff7SessionSave initial = ReadFieldSave(installation);
@@ -39,7 +41,7 @@ public sealed class Ff7EquipmentEffectsMenuTests
         Ff7Progress progress = initial.Progress with
         {
             Party = [0, resident, 255],
-            Inventory = [new(dragonArmlet, 1), new(fireArmlet, 1), new(fireRing, 1), new(whiteCape, 1), new(reflectRing, 1), new(catsBell, 1)],
+            Inventory = [new(dragonArmlet, 1), new(fireArmlet, 1), new(fireRing, 1), new(whiteCape, 1), new(reflectRing, 1), new(catsBell, 1), new(glove, 1), new(crown, 1)],
             Characters = initial.Progress.Characters.Select(character => character.Id == resident ? native with { NativeRecord = record } : character).ToArray()
         };
         CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial with { Progress = progress } };
@@ -97,6 +99,8 @@ public sealed class Ff7EquipmentEffectsMenuTests
         CheckPreview(Ff7EquipmentSlot.Accessory, whiteCape, "Protects against", "Frog, Small");
         CheckPreview(Ff7EquipmentSlot.Accessory, reflectRing, "Reflect");
         CheckPreview(Ff7EquipmentSlot.Accessory, catsBell, "Restores HP while walking");
+        CheckPreview(Ff7EquipmentSlot.Accessory, glove, "Improves stealing");
+        CheckPreview(Ff7EquipmentSlot.Accessory, crown, "Improves control of susceptible enemies");
         Choose("ff7-equip-character", "Accessory");
         Choose("ff7-equip-choice", Id(fireRing));
         string[] review = Labels(menu.BuildView().Root).ToArray();

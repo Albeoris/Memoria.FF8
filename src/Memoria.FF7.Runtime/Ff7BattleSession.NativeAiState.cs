@@ -191,24 +191,7 @@ public sealed partial class Ff7BattleSession
 
     private static Ff7BattleDamageAffinity ReadActorElementAffinity(Ff7BattleAiActor actor, ushort elements)
     {
-        Ff7BattleDamageAffinity result = Ff7BattleDamageAffinity.Normal;
-        if (((actor.ElementHalve ?? 0) & elements) != 0)
-        {
-            result |= Ff7BattleDamageAffinity.Half;
-        }
-        if (((actor.ElementNullify ?? 0) & elements) != 0)
-        {
-            result |= Ff7BattleDamageAffinity.Nullify;
-        }
-        if ((((actor.ElementAbsorb ?? 0) | (actor.ExtraElementAbsorb ?? 0)) & elements) != 0)
-        {
-            result |= Ff7BattleDamageAffinity.Absorb;
-        }
-        if (((actor.ElementWeakness ?? 0) & elements) != 0)
-        {
-            result |= Ff7BattleDamageAffinity.Double;
-        }
-        return result;
+        return Ff7NativeBattleDamage.ElementFlags(elements, actor.ElementWeakness ?? 0, actor.ElementHalve ?? 0, actor.ElementNullify ?? 0, (actor.ElementAbsorb ?? 0) | (actor.ExtraElementAbsorb ?? 0));
     }
 
     private ushort RedirectNativeSuccessorTargets(ushort queued, ushort eligible)
