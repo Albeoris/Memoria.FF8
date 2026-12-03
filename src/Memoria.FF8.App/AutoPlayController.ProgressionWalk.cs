@@ -24,7 +24,7 @@ internal sealed partial class AutoPlayController
         return landingTriangle is int landing ? $"{GatewayLandingPrefix}{landing}:{context}" : context;
     }
 
-    internal static AutoPlayAuthoredWalkRetry? ReadGatewayLandingRetry(AutoPlayRunState state, string visit, string navigation, AutoPlayVisitGuard? guard, int? landingTriangle, AutoPlayEventCoverage item, IReadOnlyList<AutoPlayTarget> targets, Func<AutoPlayTarget, string?> readCondition)
+    internal static AutoPlayAuthoredWalkRetry? ReadGatewayLandingRetry(AutoPlayRunState state, string visit, string navigation, AutoPlayVisitGuard? guard, int? landingTriangle, AutoPlayEventCoverage item, IReadOnlyList<AutoPlayTarget> targets, Func<AutoPlayTarget, string?> readCondition, bool authoredContact = false)
     {
         if (landingTriangle is not int landing || guard is not { Version: AutoPlayVisitGuard.CurrentVersion } ||
             !state.NavigationReceipts.TryGetValue(navigation, out AutoPlayNavigationReceipt? receipt) ||
@@ -39,9 +39,10 @@ internal sealed partial class AutoPlayController
         {
             return null;
         }
-        // A physically reachable INF gate may be approached differently after a native arrival on another floor.
+        // A physically reachable authored passage may be approached differently after a native arrival on another floor.
         // Older blocks lack their arrival identity and get this one bounded reinspection.
-        AutoPlayTarget[] approaches = targets.Where(target => target is { Kind: AutoPlayTargetKind.Gateway, DestinationField: >= 72 and < 0x7FFF } &&
+        AutoPlayTarget[] approaches = targets.Where(target => (target is { Kind: AutoPlayTargetKind.Gateway, DestinationField: >= 72 and < 0x7FFF } ||
+            authoredContact && target.Kind == AutoPlayTargetKind.Contact) &&
             target.CoverageId == item.Event.Id && item.Event.Variants?.Contains(target.Id) == true &&
             !item.UnavailableVariants.Contains(target.Id) && !item.PolicyDeferredVariants.Contains(target.Id) &&
             receipt.ReachableTriangles.Contains(target.ApproachTriangle ?? target.Triangle) && readCondition(target) == condition).ToArray();

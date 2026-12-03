@@ -70,6 +70,13 @@ internal sealed partial class AutoPlayController
             world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram && available("569:gateway:3") ? "569:gateway:3" : null;
     }
 
+    private bool IsCastleTrainingExitContact(GameWorld world, string eventId)
+    {
+        // NG-083: The selected lower-floor contacts perform the original LASTOUT transition.
+        return run.CastleWardTraining && world.Events.FieldId == 569 && world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram &&
+            eventId is "569:line:11" or "569:line-action:11" or "569:line:12" or "569:line-action:12";
+    }
+
     private static int[] ReadCastleGalleryTitles(GameWorld world) =>
         Enumerable.Range(321, 12).Select(address => world.Events.EventMemory.Read(address, 1).RequireExact()).Where(id => id > 0).ToArray();
 

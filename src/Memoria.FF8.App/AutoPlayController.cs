@@ -728,6 +728,7 @@ internal sealed partial class AutoPlayController : IDisposable
         GameWorld world;
         bool preparesGalleryGuardian;
         bool preparesItemGuardian;
+        bool preparesPrisonGuardian;
         using (idleDeadline.Suspend())
         using (performance.Measure("World.Prepare"))
         {
@@ -742,11 +743,12 @@ internal sealed partial class AutoPlayController : IDisposable
                 CanPrepareCastleFinalMagic(world);
             int? summoningStation = ReadCastleSummoningGuardianStation(world);
             preparesItemGuardian = WantsCastleItemGuardian(world);
+            preparesPrisonGuardian = world.Events.FieldId is >= 556 and <= 595 && WantsCastlePrisonGuardian(world, VisitKey());
             bool keepsSummoningLoadout = world.Events.FieldId == 586 && summoningStation == 8 ||
                 run.CastleRecovery is { ReturnedInside: true } && summoningStation is not null;
-            preparesGalleryGuardian = summoningStation is null && !preparesItemGuardian && world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
+            preparesGalleryGuardian = summoningStation is null && !preparesItemGuardian && !preparesPrisonGuardian && world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
                 !world.HasStrategicCastlePartyKnockouts(1) && !CastleGalleryShouldSwitchParties();
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && !keepsSummoningLoadout && !preparesGalleryGuardian && !preparesItemGuardian && run.CastleRecovery is not { ReturnedInside: false } &&
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && !keepsSummoningLoadout && !preparesGalleryGuardian && !preparesItemGuardian && !preparesPrisonGuardian && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;
@@ -779,6 +781,11 @@ internal sealed partial class AutoPlayController : IDisposable
             run.CastleRecovery is { ReturnedInside: false } && StopBeforeBattleFormation == 372 && world.Events.FieldId == 596 &&
             world.ReadAutoPlayFieldProgramHash(586) == CastleSummoningGuardianProgram;
         if (preparesSummoningGuardian && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicChandelierGuardianLoadout())
+        {
+            ResetIdleDeadline();
+            return;
+        }
+        if (preparesPrisonGuardian && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicPrisonGuardian())
         {
             ResetIdleDeadline();
             return;
@@ -1208,8 +1215,9 @@ internal sealed partial class AutoPlayController : IDisposable
             AutoPlayAuthoredWalkRetry? retry = ReadAuthoredWalkRetry(run, visit, navigation, currentVisitGuard, item, targets, skippedWalkVariant, ReadCondition);
             int? castleContactDestination = run.CastleWardTraining && world.Events.Scene.PreviousFieldWord84 == 571 && eventId is "569:line:11" or "569:line-action:11" ? 596 : null;
             int? savedLanding = session.State.FieldArrival is { Triangle: >= 0 } arrival && arrival.FieldId == world.Events.FieldId ? arrival.Triangle : null;
-            return retry ?? (AutoPlayPlanner.IsSoftWalkingBlock(item) && item.Event.Id.Contains(":gateway:", StringComparison.Ordinal)
-                ? ReadGatewayLandingRetry(run, visit, navigation, currentVisitGuard, world.ReadAutoPlayGatewayLanding(), item, targets, ReadCondition) : null) ??
+            bool lowerCastleExit = world.Events.Scene.PreviousFieldWord84 == 571 && world.Events.PlayerActor is { Z: -3 } && IsCastleTrainingExitContact(world, eventId);
+            return retry ?? (AutoPlayPlanner.IsSoftWalkingBlock(item) && (lowerCastleExit || item.Event.Id.Contains(":gateway:", StringComparison.Ordinal))
+                ? ReadGatewayLandingRetry(run, visit, navigation, currentVisitGuard, world.ReadAutoPlayGatewayLanding(), item, targets, ReadCondition, authoredContact: lowerCastleExit) : null) ??
                 (WantsCastleResurrection(world, visit) && world.Events.PlayerActor is { } player
                 ? ReadObservedGatewayRetry(run, visit, navigation, currentVisitGuard, savedLanding ?? player.WalkmeshTriangle, item, targets, ReadCondition, castleContactDestination) : null);
         }
@@ -1564,7 +1572,7 @@ internal sealed partial class AutoPlayController : IDisposable
             {
                 if (!skippedInterruptedVariant)
                 {
-                    int? landing = target.Kind == AutoPlayTargetKind.Gateway ? world.ReadAutoPlayGatewayLanding() : null;
+                    int? landing = target.Kind == AutoPlayTargetKind.Gateway || IsCastleTrainingExitContact(world, target.CoverageId) ? world.ReadAutoPlayGatewayLanding() : null;
                     if (awaitingGatewayRetry is not null)
                     {
                         RememberAuthoredWalkRetry(run, awaitingGatewayRetry);

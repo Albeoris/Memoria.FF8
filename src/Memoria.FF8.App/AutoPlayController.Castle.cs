@@ -113,6 +113,11 @@ internal sealed partial class AutoPlayController
                 _ => null
             };
         }
+        if (WantsCastlePrisonGuardian(world, visit))
+        {
+            return CastleUpperHallApproach(world, available) ?? AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram, available) ??
+                CastleGatewayToward(world, 572, available);
+        }
         if (WantsCastleItemGuardian(world))
         {
             // NG-083: The native armory lock is already open for this selected guardian.
@@ -238,6 +243,12 @@ internal sealed partial class AutoPlayController
             world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & CastleArmoryGuardianCleared) == 0 &&
             world.Events.EventMemory.Read(374, 1).Values is [int doors] && (doors & CastleArmoryDoor) != 0 &&
             world.ReadAutoPlayFieldProgramHash(560) == CastleArmoryProgram;
+    }
+
+    private bool WantsCastlePrisonGuardian(GameWorld world, string visit)
+    {
+        return StopBeforeBattleFormation == 441 && WantsCastleResurrection(world, visit) &&
+            world.ReadAutoPlayFieldProgramHash(572) == AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram;
     }
 
     private int? ReadCastleSummoningGuardianStation(GameWorld world)

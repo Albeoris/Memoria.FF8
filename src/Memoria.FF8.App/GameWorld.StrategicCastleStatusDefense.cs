@@ -5,6 +5,74 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    internal bool TryPrepareStrategicPrisonGuardian()
+    {
+        if (HasPendingBattle || session.State.CharacterVitals is not { } vitals ||
+            !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, 2]))
+        {
+            return false;
+        }
+
+        const int squall = 0;
+        const int zell = 1;
+        const int carbuncle = 6;
+        const int vitalitySlot = 2;
+        const int vitalityPassive = 46;
+        const int spiritPassive = 52;
+        const int life = 24;
+        const int demi = 13;
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
+        int owner = reserves.FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & 1 << carbuncle) != 0, -1);
+        if (!vitals.JunctionMagicSlotAvailable(zell, vitalitySlot) && owner >= 0 && vitals.GuardianForces[carbuncle].HasLearnedAbility(3) &&
+            Apply(new(PlayerActionKind.ReassignGuardianForce, zell, Text: FormattableString.Invariant($"{carbuncle}"), Quantity: owner)).Accepted)
+        {
+            return true;
+        }
+
+        uint equipped = vitals.Records[squall].Junction.Abilities;
+        int[] slots = Enumerable.Range(0, vitals.JunctionAbilitySlots(squall)).ToArray();
+        if (vitals.JunctionLearnedAbilities(squall).Contains(vitalityPassive) && !slots.Any(slot => (byte)(equipped >> (slot * 8)) == vitalityPassive))
+        {
+            int slot = slots.FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) is spiritPassive or 0, -1);
+            if (slot >= 0 && Apply(new(PlayerActionKind.SetJunctionAbility, squall, Text: FormattableString.Invariant($"{vitalityPassive}"), Quantity: slot)).Accepted)
+            {
+                return true;
+            }
+        }
+        foreach (int row in new[] { squall, zell })
+        {
+            if (!vitals.JunctionMagicSlotAvailable(row, vitalitySlot))
+            {
+                continue;
+            }
+            if (TryShare(life, row, 100))
+            {
+                return true;
+            }
+            if (vitals.GetMagicCount(row, life) == 100 && vitals.Records[row].Junction.MagicJunctions[vitalitySlot] != life &&
+                Apply(new(PlayerActionKind.ReassignJunctionMagic, row, Text: FormattableString.Invariant($"{life}"), Quantity: vitalitySlot)).Accepted)
+            {
+                return true;
+            }
+        }
+        return active.Any(row => TryShare(demi, row, 1));
+
+        bool TryShare(int spell, int row, int target)
+        {
+            int amount = target - vitals.GetMagicCount(row, spell);
+            int donor = reserves.FirstOrDefault(candidate => vitals.GetMagicCount(candidate, spell) > 1 &&
+                !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[candidate], spell), -1);
+            if (amount <= 0 || donor < 0)
+            {
+                return false;
+            }
+            int capacity = vitals.GetMagicCapacity(row, spell);
+            return capacity == 2 ? TryMakeRoomForStrategicMagic(vitals, row, active, reserves, ArmoryAttackSpells) : capacity == 0 &&
+                Apply(new(PlayerActionKind.TransferMagic, Math.Min(amount, vitals.GetMagicCount(donor, spell) - 1), Text: FormattableString.Invariant($"{donor}:{spell}:{row}"))).Accepted;
+        }
+    }
+
     internal bool TryPrepareStrategicChandelierGuardianLoadout(bool preferSpeed = false)
     {
         if (HasPendingBattle || session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||

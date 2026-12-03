@@ -99,6 +99,22 @@ public sealed class AutoPlayAuthoredWalkRetryTests
         Assert.Empty(item.Routes);
     }
 
+    [Fact]
+    public void AuthenticatedContactCanBeReinspectedOnlyAtADifferentReachableLanding()
+    {
+        var (state, navigation, guard) = Create();
+        AutoPlayEventCoverage item = state.Coverage.Visits.Single().Events.Single();
+        item.WalkingBlockContext = "approach from another landing";
+
+        Assert.Null(AutoPlayController.ReadGatewayLandingRetry(state, Visit, navigation, guard, 142, item, [Reachable], _ => "condition"));
+        Assert.Null(AutoPlayController.ReadGatewayLandingRetry(state, Visit, navigation, guard, 142, item, [Unreachable], _ => "condition", authoredContact: true));
+        Assert.Null(AutoPlayController.ReadGatewayLandingRetry(state, Visit, navigation, guard, 142, item, [Reachable], _ => "other", authoredContact: true));
+        AutoPlayAuthoredWalkRetry retry = Assert.IsType<AutoPlayAuthoredWalkRetry>(AutoPlayController.ReadGatewayLandingRetry(state, Visit, navigation, guard, 142, item, [Reachable], _ => "condition", authoredContact: true));
+        Assert.Equal(Reachable, Assert.Single(retry.Approaches));
+        AutoPlayController.RememberAuthoredWalkRetry(state, retry);
+        Assert.Null(AutoPlayController.ReadGatewayLandingRetry(state, Visit, navigation, guard, 142, item, [Reachable], _ => "condition", authoredContact: true));
+    }
+
     private static (AutoPlayRunState State, string Navigation, AutoPlayVisitGuard Guard) Create()
     {
         AutoPlayRunState state = new();
