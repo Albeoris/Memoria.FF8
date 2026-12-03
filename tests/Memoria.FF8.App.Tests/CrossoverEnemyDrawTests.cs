@@ -142,7 +142,15 @@ public sealed class CrossoverEnemyDrawTests
         Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
         host.BindGuestVitals(new(roster.EncounterId, new('A', 64), 0, 0, 0, row, kit.HitPoints, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense));
         CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, game.ReadNewGameGlobalRandom(), () => host.Data.Cameras[0], _ => 128);
-        CrossoverGuestHostActions actions = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, preferences: preferences);
+        int publications = 0;
+        CrossoverGuestHostActions actions = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, preferences: preferences)
+        {
+            PublishTargetScan = scan =>
+            {
+                publications++;
+                original.RecordTargetScan(scan);
+            }
+        };
         string randomBefore = JsonSerializer.Serialize(host.Capture().Random);
         NativeCrtRandomState crtBefore = actions.Capture().CrtRandom;
         Assert.True(actions.HandlesOperation(50));
@@ -151,6 +159,12 @@ public sealed class CrossoverEnemyDrawTests
         Assert.Equal(randomBefore, JsonSerializer.Serialize(host.Capture().Random));
         Assert.Equal(crtBefore, actions.Capture().CrtRandom);
         Ff7TargetScan scan = Assert.IsType<Ff7TargetScan>(actions.LastScan);
+        Assert.Equal(1, publications);
+        Assert.True(original.IsEnemyScanned(scan.EnemyId));
+        Ff7SessionSave published = JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(original.Capture()))!;
+        Assert.Equal(scan.EnemyId, Assert.Single(published.ScannedEnemies!));
+        using Ff7Session cold = Ff7Session.Restore(installation, published);
+        Assert.True(cold.IsEnemyScanned(scan.EnemyId));
         Assert.Equal(host.Name(4), scan.Name);
         Assert.Equal(description, scan.Description);
         Assert.DoesNotContain(scan.Name, scan.Description);
@@ -179,11 +193,17 @@ public sealed class CrossoverEnemyDrawTests
             Assert.Equal(100, actions.WorkingStock.GetMagicCount(1, 1));
             CrossoverGuestHostActionsSnapshot afterDraw = JsonSerializer.Deserialize<CrossoverGuestHostActionsSnapshot>(JsonSerializer.Serialize(actions.Capture()))!;
             Assert.Equal(new CrossoverGuestDrawSource(4, 1), Assert.Single(afterDraw.ConsumedDrawSources!.Value));
+            Assert.NotNull(actions.QueuedMagicSourceUnavailableReason(CrossoverGuestHostActions.DrawStockAbility(1), 4));
+            Assert.NotNull(actions.QueuedMagicSourceUnavailableReason(CrossoverGuestHostActions.DrawCastAbility(4, 1), 0));
             CrossoverGuestHostActions resumed = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, afterDraw, preferences: preferences);
             Assert.Equal("The enemy is no longer available.", resumed.ExecuteOperation(0xE001, 4, () => throw new InvalidOperationException("An exhausted Draw source must not take another random byte.")));
             CrossoverGuestMagicSettlement drawn = new(roster, afterDraw.Stock, afterDraw.OriginCrtRandom, afterDraw.CrtRandom, afterDraw.CommittedSpells!.Value);
             Assert.Equal(100, CrossoverBattleVitalsSettlement.RestoreCommittedStock(drawn, origin, [row]).GetMagicCount(1, 1));
         }
+        Assert.Equal("Scan complete.", actions.ExecuteOperation(50, 4, () => throw new InvalidOperationException("Scan must not draw a random byte.")));
+        Assert.NotNull(actions.QueuedMagicSourceUnavailableReason(50, 4));
+        Assert.Equal(2, publications);
+        Assert.Equal(scan.EnemyId, Assert.Single(original.Capture().ScannedEnemies!));
     }
 
     [Theory]

@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/BoundedBattleAdvance.cs" Link="BoundedBattleAdvance.cs" />
+    <Compile Include="../Shared/NativeBattleTargetReplacement.cs" Link="NativeBattleTargetReplacement.cs" />
     <Compile Include="../Shared/DeferredJsonConverter.cs" Link="DeferredJsonConverter.cs" />
     <Compile Include="../Shared/NativeBattleFloatPresentation.cs" Link="NativeBattleFloatPresentation.cs" />
     <Compile Include="../Shared/StatusStatScaling.cs" Link="StatusStatScaling.cs" />

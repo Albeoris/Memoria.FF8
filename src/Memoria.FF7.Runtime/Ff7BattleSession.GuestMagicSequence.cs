@@ -10,6 +10,8 @@ public sealed record Ff7BattleGuestMagicSequence(int ActorSlot, ushort Ability, 
     public ImmutableArray<bool> GroupSelections { get; init; } = [];
     public int DamageScalePercent { get; init; } = 100;
     public long? InvocationId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? DispatchedCastCount { get; init; }
 
     public bool GroupAt(int index) => GroupSelections.IsDefaultOrEmpty ? Group : GroupSelections[index];
     public bool IsPrepaid(int index) => (PrepaidCastMask & (1 << index)) != 0;
@@ -226,10 +228,20 @@ public sealed partial class Ff7BattleSession
         return command.Priority >= 2 && sequence.ActorSlot == command.ActorSlot && (sequence.InvocationId is not { } id || command.MagicSequenceId == id) && (sequence.NativeCommand is { } native ? !command.GuestAttack && native.CommandId == command.CommandId && native.Argument == command.Argument && native.AttackId == command.AttackId : command.GuestAttack && command.CommandId == (byte)Ff7BattleCommand.Magic && sequence.Ability == command.GuestAbility);
     }
 
-    private bool AdmitsMagicSequence(Ff7BattleGuestMagicSequence sequence)
+    private bool AdmitsMagicSequence(Ff7BattleGuestMagicSequence sequence, int? nextOrdinal = null)
     {
         Ff7BattleActorState source = Actor(sequence.ActorSlot);
-        return Outcome == Ff7BattleOutcome.Fighting && CanAct(source) && Ff7GuestBattleStatuses.CanCastMagic(source.Actor.Statuses) && MagicCastCount(sequence.ActorSlot) >= sequence.Targets.Length;
+        if (Outcome != Ff7BattleOutcome.Fighting || !CanAct(source) || !Ff7GuestBattleStatuses.CanCastMagic(source.Actor.Statuses))
+        {
+            return false;
+        }
+        int currentCapacity = MagicCastCount(sequence.ActorSlot);
+        if (sequence.NativeCommand is not null)
+        {
+            return currentCapacity >= sequence.Targets.Length;
+        }
+        int ordinal = nextOrdinal ?? sequence.Next;
+        return ordinal <= (sequence.DispatchedCastCount ?? sequence.Targets.Length) && currentCapacity >= ordinal;
     }
 
     private Ff7BattleDamageAction ApplyMagicSequenceDamage(Ff7BattleQueuedCommand command, Ff7BattleDamageAction action)
@@ -263,7 +275,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (sequence is null || sequence.Next >= sequence.Targets.Length || !AdmitsMagicSequence(sequence))
+        if (sequence is null || sequence.Next >= sequence.Targets.Length || !AdmitsMagicSequence(sequence, sequence.Next + 1))
         {
             CancelGuestMagicSequence(command.ActorSlot);
             if (!CompleteGuestProcess(command))
@@ -298,10 +310,29 @@ public sealed partial class Ff7BattleSession
         state = state with { Queue = queue, GuestMagicSequences = state.GuestMagicSequences.Replace(sequence, sequence with { Next = sequence.Next + 1 }) };
     }
 
-    private bool AdmitsGuestMagicSequence(Ff7BattleQueuedCommand command, IFf7BattleGuestAttack guest)
+    private bool AdmitGuestMagicSequence(Ff7BattleQueuedCommand command)
     {
         Ff7BattleGuestMagicSequence? sequence = state.GuestMagicSequences.SingleOrDefault(sequence => MatchesMagicSequence(sequence, command));
-        return sequence is null || AdmitsMagicSequence(sequence);
+        if (sequence is null)
+        {
+            return true;
+        }
+        if (!AdmitsMagicSequence(sequence))
+        {
+            return false;
+        }
+        if (sequence.Next == 1)
+        {
+            uint statuses = GetOriginBattleStatuses(sequence.ActorSlot);
+            // The host permits explicit partial Triple selection. A lost Triple can still dispatch a Double if active.
+            int casts = (statuses & 0x40000) != 0 ? sequence.Targets.Length : (statuses & 0x20000) != 0 ? 2 : 1;
+            int? dispatchedCastCount = casts == sequence.Targets.Length ? null : casts;
+            if (sequence.DispatchedCastCount != dispatchedCastCount)
+            {
+                state = state with { GuestMagicSequences = state.GuestMagicSequences.Replace(sequence, sequence with { DispatchedCastCount = dispatchedCastCount }) };
+            }
+        }
+        return true;
     }
 
     private void CancelGuestMagicSequence(int slot)
@@ -358,6 +389,10 @@ public sealed partial class Ff7BattleSession
             if (!snapshot.Actors.Any(actor => actor.Actor.Slot == sequence.ActorSlot) || sequence.InvocationId is { } id && (id <= 0 || id > snapshot.NextMagicSequenceId) || guest && (!snapshot.GetGuestSlotStates().Any(slot => slot.Binding.HostSlot == sequence.ActorSlot) || sequence.Ability == 0) || sequence.Targets.IsDefault || sequence.Targets.Length is < 2 or > 3 || sequence.Next < 1 || sequence.Next > sequence.Targets.Length || sequence.Targets.Any(mask => (guest || sequence.ActorSlot < 3) && mask == 0 || (mask & ~0x3F7) != 0) || sequence.DamageScalePercent is not (75 or 100) || !sequence.GroupSelections.IsDefaultOrEmpty && sequence.GroupSelections.Length != sequence.Targets.Length)
             {
                 throw new InvalidDataException("A saved magic sequence has invalid source, targets or progress.");
+            }
+            if (sequence.DispatchedCastCount is int casts && (!guest || casts < sequence.Next || casts >= sequence.Targets.Length))
+            {
+                throw new InvalidDataException("A saved magic sequence has an invalid dispatched repeat count.");
             }
             if (sequence.NativeCommand is { } native)
             {

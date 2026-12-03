@@ -27,7 +27,12 @@ public sealed record GuardianForceGrowthRule([property: JsonRequired] int Abilit
         return nativeWidth ? unchecked((ushort)scaled) : scaled;
     }
 
-    internal ushort ScaleAbilityPoints(ushort amount, bool nativeWidth)
+    public long ScaleSharedExperience(long amount)
+    {
+        return checked(amount * SharedExperienceMultiplier);
+    }
+
+    public ushort ScaleAbilityPoints(ushort amount, bool nativeWidth)
     {
         int scaled = amount * AbilityPointMultiplier;
         return nativeWidth ? unchecked((ushort)scaled) : (ushort)Math.Min(ushort.MaxValue, scaled);

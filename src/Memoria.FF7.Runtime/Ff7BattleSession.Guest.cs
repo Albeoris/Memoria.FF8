@@ -72,7 +72,8 @@ public interface IFf7BattleGuestLifecycleMotion
 public interface IFf7BattleGuestMagic
 {
     bool SupportsMagicSequence(ushort ability) => MagicIds.Contains(ability);
-    bool UsesLiveMagicGroupTargets(ushort ability) => false;
+    bool UsesLiveOrdinaryMagicTargets(ushort ability) => false;
+    string? QueuedMagicSourceUnavailableReason(ushort ability, int targetSlot) => null;
     IReadOnlyList<int> MagicCastCounts(ushort ability) => [1];
     int MagicCastCost(ushort ability, int casts) => casts;
     bool CanRepeatMagic(ushort ability, int ordinal) => ordinal == 1;
@@ -191,7 +192,7 @@ public sealed partial class Ff7BattleSession
             RejectGuestAbility(command, attackUnavailable);
             return true;
         }
-        if (!AdmitsGuestMagicSequence(command, guest))
+        if (!AdmitGuestMagicSequence(command))
         {
             FinishTurn(command.ActorSlot);
             return true;
@@ -212,6 +213,13 @@ public sealed partial class Ff7BattleSession
         if (playerTheft && GuestPlayerTheftUnavailableReason(guest, invocation.TargetSlot) is { } theftUnavailable)
         {
             RejectGuestAbility(command, theftUnavailable);
+            return true;
+        }
+        if (command.CommandId == (byte)Ff7BattleCommand.Magic && guest is IFf7BattleGuestMagic queuedMagic &&
+            queuedMagic.QueuedMagicSourceUnavailableReason(command.GuestAbility, invocation.TargetSlot) is { } sourceUnavailable)
+        {
+            state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, sourceUnavailable) };
+            FinishTurn(command.ActorSlot);
             return true;
         }
         if (command.GuestPresentationConfirmed)

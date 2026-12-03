@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.Battle;
 
 namespace Memoria.FF7.Runtime;
 
@@ -20,7 +21,8 @@ public sealed partial class Ff7BattleSession
     private void DispatchConfirmedGuestMagic(Ff7BattleQueuedCommand command, IFf7BattleGuestAttack guest, Ff7BattleGuestInvocation invocation)
     {
         Ff7BattleGuestAbility? choice = (guest as IFf7BattleGuestAbilities)?.ReadAbility(Ff7BattleCommand.Magic, command.GuestAbility);
-        if (choice is { UnsupportedReason: null } && AllowsConfirmedGuestMagic(guest, command.GuestAbility) &&
+        if (choice is not null && (choice.UnsupportedReason is null || guest is IFf7BattleGuestMagic magic && magic.UsesLiveOrdinaryMagicTargets(command.GuestAbility)) &&
+            AllowsConfirmedGuestMagic(guest, command.GuestAbility) &&
             guest is IFf7BattleGuestCompositeActions composite && composite.DescribeCompositeAction(command.GuestAbility) is { } selected)
         {
             DispatchGuestCompositeAction(command, guest, composite, selected, invocation);
@@ -47,22 +49,32 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleQueuedCommand requested = command;
         bool petrifyMiss = false;
-        if (continuation is null && command.GroupTarget && program.Phases is [{ TargetPolicy: Ff7BattleGuestCompositeTargetPolicy.Selected, Repetitions: 1 }] && magic.UsesLiveMagicGroupTargets(command.GuestAbility) &&
-            (command.MagicSequenceId is null || state.GuestMagicSequences.Any(sequence => sequence is { Targets.Length: 1, PrepaidCastMask: 0 } && MatchesMagicSequence(sequence, command))))
+        bool ordinaryCast = continuation is null && program.Phases is [{ TargetPolicy: Ff7BattleGuestCompositeTargetPolicy.Selected, Repetitions: 1 }] &&
+            magic.UsesLiveOrdinaryMagicTargets(command.GuestAbility) &&
+            (command.MagicSequenceId is null || state.GuestMagicSequences.Any(sequence => sequence is { Targets.Length: 1, PrepaidCastMask: 0 } && MatchesMagicSequence(sequence, command)));
+        if (ordinaryCast)
         {
             Ff7BattleGuestAbility? choice = (guest as IFf7BattleGuestAbilities)?.ReadAbility(Ff7BattleCommand.Magic, command.GuestAbility);
-            petrifyMiss = choice?.IncludesPetrifiedGroupTargets == true;
-            int sides = choice?.AllTargets == true ? 0x3F7 : (command.TargetMask & 7) != 0 ? 7 : 0x3F0;
-            ushort targets = Mask(state.Actors.Where(actor => (sides & (1 << actor.Actor.Slot)) != 0 && GuestMagicTargetIsLegal(guest, command.GuestAbility, actor)));
-            if (targets == 0)
+            bool originalSingleton = !command.GroupTarget && choice is { CanTargetDead: false, CuresPetrify: false, SelfTargetOnly: false };
+            if (command.GroupTarget || originalSingleton && !GuestMagicTargetIsLegal(guest, command.GuestAbility, Actor(invocation.TargetSlot)))
             {
-                FinishTurn(command.ActorSlot);
-                CompleteEconomyStatusPhase();
-                FlushFormationAi();
-                return;
+                petrifyMiss = command.GroupTarget && choice?.IncludesPetrifiedGroupTargets == true;
+                int sides = command.GroupTarget && choice?.AllTargets == true ? 0x3F7 : (command.TargetMask & 7) != 0 ? 7 : 0x3F0;
+                ushort targets = Mask(state.Actors.Where(actor => (sides & (1 << actor.Actor.Slot)) != 0 && GuestMagicTargetIsLegal(guest, command.GuestAbility, actor)));
+                if (originalSingleton)
+                {
+                    targets = NativeBattleTargetReplacement.FindShiftedMask(command.TargetMask, targets);
+                }
+                if (targets == 0)
+                {
+                    FinishTurn(command.ActorSlot);
+                    CompleteEconomyStatusPhase();
+                    FlushFormationAi();
+                    return;
+                }
+                command = command with { TargetMask = targets };
+                invocation = GuestInvocation(command, Tick);
             }
-            command = command with { TargetMask = targets };
-            invocation = GuestInvocation(command, Tick);
         }
         IFf7BattleGuestPreparationTransaction? preparation = composite.BeginCompositePreparation(command.GuestAbility);
         try
@@ -127,7 +139,7 @@ public sealed partial class Ff7BattleSession
                     {
                         PrioritizeGuestTargetCapability(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, slot);
                         deferredGuestTarget = new(() => IsGuestTargetCapabilityPending(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, slot),
-                            () => DispatchGuestCompositeAction(requested, guest, composite, program, GuestInvocation(requested, Tick), groupPublication));
+                            () => TryDispatchGuestAttack(requested));
                         return;
                     }
                     if (continuation is null && GuestAbilityTargetUnsupportedReason(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, target.Actor.Slot) is { } unsupported)
@@ -193,15 +205,7 @@ public sealed partial class Ff7BattleSession
 
             void Restart()
             {
-                Ff7BattleGuestInvocation current = GuestInvocation(requested, Tick);
-                if (requested.GuestPresentationConfirmed)
-                {
-                    DispatchConfirmedGuestMagic(requested, guest, current);
-                }
-                else
-                {
-                    DispatchGuestCompositeAction(requested, guest, composite, program, current, groupPublication);
-                }
+                TryDispatchGuestAttack(requested);
             }
 
             void Finish(string? reason, IFf7BattleGuestPreparationTransaction? transaction)

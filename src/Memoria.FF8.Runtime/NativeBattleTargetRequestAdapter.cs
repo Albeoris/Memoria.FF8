@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.Battle;
 
 namespace Memoria.FF8.Runtime;
 
@@ -294,24 +295,12 @@ internal static class NativeBattleTargetRequestAdapter
             return (selected, allowReplacement);
         }
 
-        int[] positions = Positions(selected).ToArray();
-        HashSet<int> side = available.Slots.Where(slot => slot.Side == selected.Side).Select(slot => NativeBattleSlots.Encode(slot)).ToHashSet();
-        // Original replacement probes all authored positions forward, then backward, by equal offsets.
-        for (int shift = 1; shift <= 8; shift++)
+        ushort selectedWord = checked((ushort)EncodePositions(Positions(selected)));
+        ushort eligibleSide = checked((ushort)EncodePositions(available.Slots.Where(slot => slot.Side == selected.Side).Select(slot => NativeBattleSlots.Encode(slot))));
+        ushort shifted = NativeBattleTargetReplacement.FindShiftedMask(selectedWord, eligibleSide);
+        if (shifted != 0)
         {
-            int[] shifted = positions.Select(position => position + shift).Where(position => position < 16).ToArray();
-            if (shifted.Any(side.Contains))
-            {
-                return (DecodePositions(shifted), false);
-            }
-        }
-        for (int shift = 1; shift <= 8; shift++)
-        {
-            int[] shifted = positions.Select(position => position - shift).Where(position => position >= 0).ToArray();
-            if (shifted.Any(side.Contains))
-            {
-                return (DecodePositions(shifted), false);
-            }
+            return (DecodePositions(Enumerable.Range(0, 16).Where(position => (shifted & (1 << position)) != 0)), false);
         }
         return (selected, true);
     }

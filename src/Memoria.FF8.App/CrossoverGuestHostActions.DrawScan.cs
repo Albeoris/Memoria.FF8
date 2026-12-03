@@ -11,6 +11,7 @@ internal sealed partial class CrossoverGuestHostActions
     private CrossoverDrawCastReceipt? preparedDrawCast;
     private ushort? completedDrawStock;
     public Ff7TargetScan? LastScan { get; private set; }
+    public Action<Ff7TargetScan>? PublishTargetScan { get; init; }
 
     private static bool IsDrawStock(ushort ability) => (ability & 0xFF00) == DrawStockKey;
 
@@ -58,6 +59,23 @@ internal sealed partial class CrossoverGuestHostActions
     internal static bool IsDrawCast(ushort ability) => (ability & 0xFC00) == 0xD000;
     internal static int DrawSource(ushort ability) => 4 + ((ability & 0x3FF) >> 6);
     internal static byte DrawMagic(ushort ability) => (byte)(ability & 63);
+
+    public string? QueuedMagicSourceUnavailableReason(ushort ability, int targetSlot)
+    {
+        if (IsDrawCast(ability))
+        {
+            return OperationAvailable(DrawStockAbility(DrawMagic(ability)), DrawSource(ability)) ? null : "The Draw source is no longer available.";
+        }
+        if (IsDrawStock(ability))
+        {
+            return OperationAvailable(ability, targetSlot) ? null : "The Draw source is no longer available.";
+        }
+        if (kit.Spells.Any(action => action.ActionId == ability) && !angelWingCast && host.GuestMagicPrepaidAbility(ActorSlot) != ability && MagicStock(ability) == 0)
+        {
+            return "The selected spell has no remaining stock.";
+        }
+        return null;
+    }
 
     public bool PrepareSource(ushort ability, Func<byte> nextRandomByte, out string? failure)
     {
@@ -130,11 +148,13 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 return admission.Reason ?? "Scan is unavailable.";
             }
+            BattleActionDefinition scan = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == ability);
+            Ff7TargetScan scanResult = host.ReadTargetScan(targetSlot, scan.DisplayName ?? scan.Name);
             encounter.Working = CrossoverBattleBridge.CommitStock(roster, admission.Vitals, action);
             encounter.CommittedSpells = encounter.CommittedSpells.Add(new(encounter.NextOrdinal++, 50, kit.RecordRow));
             encounter.ReprojectKits(ActorSlot);
-            BattleActionDefinition scan = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == ability);
-            LastScan = host.ReadTargetScan(targetSlot, scan.DisplayName ?? scan.Name);
+            LastScan = scanResult;
+            PublishTargetScan?.Invoke(scanResult);
             return "Scan complete.";
         }
         Ff7ResolvedEnemyExtension source = host.EnemyExtension(targetSlot)!;

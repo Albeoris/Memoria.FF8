@@ -41,7 +41,6 @@ internal sealed partial class Ff7Scene
             {
                 if (guest.LastScan is { } scan)
                 {
-                    Session?.RecordTargetScan(scan);
                     if (latest is null || scan.Tick >= latest.Tick)
                     {
                         latest = scan;

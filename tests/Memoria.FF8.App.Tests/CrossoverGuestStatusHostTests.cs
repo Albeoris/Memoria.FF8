@@ -111,7 +111,7 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Equal(1, quake.HitCount);
         Assert.Equal(0, quake.TargetFlags!.Value & 0x33);
         CrossoverGuestHostActions guest = fixture.Providers[0];
-        Assert.True(guest.UsesLiveMagicGroupTargets(quake.ActionId));
+        Assert.True(guest.UsesLiveOrdinaryMagicTargets(quake.ActionId));
         Ff7BattleCommandOption option = Assert.Single(fixture.Host.Commands(0), command => command.Command == Ff7BattleCommand.Magic && command.Argument == quake.ActionId);
         Assert.False(option.SelectSingle);
         ushort targets = (ushort)(option.ValidTargets & 0x3F0);

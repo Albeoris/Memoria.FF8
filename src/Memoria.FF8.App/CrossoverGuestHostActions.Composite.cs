@@ -20,7 +20,7 @@ internal sealed partial class CrossoverGuestHostActions
         return new([new(DescribeMagic(ability), original.HitCount, policy)]);
     }
 
-    public bool UsesLiveMagicGroupTargets(ushort ability)
+    public bool UsesLiveOrdinaryMagicTargets(ushort ability)
     {
         return !ProcessActive && !HandlesOperation(ability) && kit.Spells.Any(action => action.ActionId == ability && action.HitCount == 1 && action.AttackType is not (5 or 6) && action.TargetFlags is byte flags && (flags & 3) == 0);
     }

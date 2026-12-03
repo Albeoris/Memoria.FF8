@@ -48,10 +48,18 @@ internal sealed partial class CrossoverGuestHostActions
         {
             choices = choices.Append(continuation).ToArray();
         }
-        if (host.GuestMagicPrepaidAbility(ActorSlot) is ushort prepaid && !choices.Any(choice => choice.Key == prepaid))
+        if (host.GuestMagicPrepaidAbility(ActorSlot) is ushort prepaid)
         {
-            BattleNativeAction action = kit.Spells.Single(action => action.ActionId == prepaid);
-            return choices.Append(new(prepaid, 2, "Magic", action.Name!, action, 1, null)).ToArray();
+            CrossoverGuestAbility? choice = choices.SingleOrDefault(entry => entry.Key == prepaid);
+            if (choice is null)
+            {
+                BattleNativeAction action = kit.Spells.Single(entry => entry.ActionId == prepaid);
+                return choices.Append(new(prepaid, 2, "Magic", action.Name!, action, 1, null)).ToArray();
+            }
+            if (choice.Stock == 0 || choice.RuleUnsupportedReason is not null)
+            {
+                return choices.Select(entry => entry.Key == prepaid ? entry with { Stock = 1, RuleUnsupportedReason = null } : entry).ToArray();
+            }
         }
         return choices;
     }
