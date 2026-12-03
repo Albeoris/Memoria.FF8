@@ -27,6 +27,8 @@ internal sealed partial class AutoPlayRunState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleArmoryTraining { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastlePrisonDefenseTraining { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardTrainingComplete { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardLoadoutPrepared { get; set; }
@@ -277,6 +279,17 @@ internal sealed partial class AutoPlayController
     private bool PrepareCastleWardTraining(GameWorld world)
     {
         int field = world.Events.FieldId;
+        if (!run.CastleWardTraining && !run.CastlePrisonDefenseTraining && field == 572 && !world.HasPendingBattle &&
+            WantsCastlePrisonGuardian(world, VisitKey()) && session.State.CharacterVitals is { } prisonParty &&
+            prisonParty.GuardianForces[3].HasLearnedAbility(100) && (prisonParty.GuardianForces[5].Flags & 1) != 0 &&
+            prisonParty.GuardianForceAbilities(6).Any(ability => ability is { Ability: 45, Learned: false }))
+        {
+            run.CastleWardTraining = true;
+            run.CastleArmoryTraining = true;
+            run.CastlePrisonDefenseTraining = true;
+            run.CastleWardTrainingComplete = false;
+            run.CastleWardLoadoutPrepared = false;
+        }
         if (!run.CastleWardTraining && !run.CastleWardTrainingComplete && field == 560 && WantsCastleItemGuardian(world) &&
             world.CanTrainStrategicArmoryMagic() && session.State.CharacterVitals?.GuardianForces[3].HasLearnedAbility(100) == false)
         {
@@ -337,7 +350,7 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        (int Guardian, int Ability)[] skills = run.CastleArmoryTraining ? CastleArmorySkills : CastleWardSkills;
+        (int Guardian, int Ability)[] skills = run.CastlePrisonDefenseTraining ? CastlePrisonDefenseSkills : run.CastleArmoryTraining ? CastleArmorySkills : CastleWardSkills;
         bool trained = skills.All(skill => vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability));
         if (trained)
         {
@@ -356,21 +369,24 @@ internal sealed partial class AutoPlayController
             }
             run.CastleWardTraining = true;
         }
+        var outstanding = skills.Where(skill => !vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability)).DistinctBy(skill => skill.Guardian).ToArray();
         if (session.State.Scene == SceneKind.WorldMap && world.WorldScene is { CurrentDialogue: null, State.DrawPoint: null } &&
-            skills.FirstOrDefault(skill => !vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability) && vitals.GuardianForces[skill.Guardian].HitPoints == 0) is { Ability: > 0 } knockedOut &&
+            outstanding.FirstOrDefault(skill => vitals.GuardianForces[skill.Guardian].HitPoints == 0) is { Ability: > 0 } knockedOut &&
             world.TryRecoverStrategicTrainingGuardian(knockedOut.Guardian))
         {
             return true;
         }
-        if (session.State.Scene != SceneKind.Field || field is not (596 or 598) || !world.Events.CanOpenFieldMenu)
+        bool worldMenu = run.CastlePrisonDefenseTraining && session.State.Scene == SceneKind.WorldMap &&
+            world.WorldScene is { CurrentDialogue: null, State.DrawPoint: null };
+        if (!worldMenu && (session.State.Scene != SceneKind.Field || field is not (596 or 598) || !world.Events.CanOpenFieldMenu))
         {
             return false;
         }
         byte[] party = vitals.GetBattlePartyRows(3);
-        foreach (var skill in skills)
+        foreach (var skill in outstanding)
         {
             NativeGuardianForceVital guardian = vitals.GuardianForces[skill.Guardian];
-            if (guardian.HasLearnedAbility(skill.Ability))
+            if (!vitals.GuardianForceAbilities(skill.Guardian).Any(ability => ability.Ability == skill.Ability))
             {
                 continue;
             }
@@ -380,18 +396,13 @@ internal sealed partial class AutoPlayController
                 int recipient = party.OrderBy(row => System.Numerics.BitOperations.PopCount((uint)vitals.Records[row].Junction.GuardianForces)).First();
                 if (currentOwner < 0)
                 {
-                    Apply(new(PlayerActionKind.JunctionGuardianForce, recipient, Text: FormattableString.Invariant($"{skill.Guardian}")));
+                    return Apply(new(PlayerActionKind.JunctionGuardianForce, recipient, Text: FormattableString.Invariant($"{skill.Guardian}"))).Accepted;
                 }
-                else
-                {
-                    Apply(new(PlayerActionKind.ReassignGuardianForce, recipient, Text: FormattableString.Invariant($"{skill.Guardian}"), Quantity: currentOwner));
-                }
-                return true;
+                return Apply(new(PlayerActionKind.ReassignGuardianForce, recipient, Text: FormattableString.Invariant($"{skill.Guardian}"), Quantity: currentOwner)).Accepted;
             }
             if (guardian.Learning != skill.Ability)
             {
-                Apply(new(PlayerActionKind.SelectGuardianForceLearning, skill.Guardian, Text: FormattableString.Invariant($"{skill.Ability}")));
-                return true;
+                return Apply(new(PlayerActionKind.SelectGuardianForceLearning, skill.Guardian, Text: FormattableString.Invariant($"{skill.Ability}"))).Accepted;
             }
         }
         return false;
@@ -399,7 +410,9 @@ internal sealed partial class AutoPlayController
 
     private static readonly (int Guardian, int Ability)[] CastleWardSkills = [(3, 16), (6, 13)];
     private static readonly (int Guardian, int Ability)[] CastleArmorySkills = [(3, 100)];
+    private static readonly (int Guardian, int Ability)[] CastlePrisonDefenseSkills = [(6, 45), (6, 46), (5, 39)];
     private static readonly IReadOnlySet<int> CastleWardGuardians = CastleWardSkills.Select(skill => skill.Guardian).ToHashSet();
+    private static readonly IReadOnlySet<int> CastlePrisonDefenseGuardians = CastlePrisonDefenseSkills.Select(skill => skill.Guardian).ToHashSet();
 
     private static string? CastleTrainingPortalPassage(GameWorld world, Func<string, bool> available)
     {
