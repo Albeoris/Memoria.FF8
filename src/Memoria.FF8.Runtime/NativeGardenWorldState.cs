@@ -242,6 +242,10 @@ public sealed record NativeGardenWorldRuntimeState
     [JsonRequired]
     public NativeCactuarWorldState? Cactuar { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CactuarDrawPhase { get; init; }
+    [JsonIgnore]
+    public bool CactuarVisibleForDraw => (CactuarDrawPhase ?? Cactuar?.Phase) is 2 or 3;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeWorldAuxiliaryRelocationReceipt? AuxiliaryEntry { get; init; }
     [JsonRequired]
     public short? CurrentGroundHeight { get; init; }
@@ -330,7 +334,7 @@ public sealed record NativeGardenWorldRuntimeState
             }
         }
         AuxiliaryEntry?.RequireGardenPublication(Allocation.Packet, Allocation.LoadPose);
-        if ((Allocation.CactuarIndex >= 0) != (Cactuar is not null))
+        if ((Allocation.CactuarIndex >= 0) != (Cactuar is not null) || CactuarDrawPhase is < 0 or > 4 || CactuarDrawPhase is not null && Cactuar is null)
         {
             throw new InvalidDataException("Garden allocation lost its admitted Cactuar process owner.");
         }

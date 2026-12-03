@@ -451,6 +451,7 @@ internal sealed partial class WorldMapScene : IDisposable
             {
                 previousCallback = candidate;
                 candidate = CaptureRagnarokCactuarDrawPhase(candidate);
+                candidate = CaptureGardenCactuarDrawPhase(candidate);
                 salary = salary.BeginWorldEventCallback();
                 int animationEntityType = candidate.NativeFootRuntime?.EntityType ?? (candidate.NativeChocoboRuntime is not null ? 49 : candidate.NativeRagnarokRuntime is not null ? 50 : 0);
                 byte animationScriptMode = candidate.EventUi?.ScriptMode ?? throw new NotSupportedException("World texture animation requires the preceding native script mode.");
@@ -641,6 +642,10 @@ internal sealed partial class WorldMapScene : IDisposable
                     var encounterResult = ProcessRandomEncounters(candidate, encounterMovementMagnitude, salary.RandomEncounters);
                     candidate = encounterResult.World;
                     salary = salary with { RandomEncounters = encounterResult.Encounters };
+                }
+                if (salary.EventUi?.ScriptMode == 0 && fieldEntry is null && salary.RandomEncounters?.Pending is null && candidate.NativeChocoboRuntime is not null)
+                {
+                    candidate = StepChocoboCactuar(candidate);
                 }
                 if (mapScriptMode != 12 && fieldEntry is null && salary.RandomEncounters?.Pending is null && gardenFootAtCallback && candidate.NativeGardenRuntime is not null)
                 {

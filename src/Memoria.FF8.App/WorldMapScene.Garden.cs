@@ -125,12 +125,9 @@ internal sealed partial class WorldMapScene
             {
                 continue;
             }
-            if (item.ShapeId == 94)
+            // 5472C0 submits static shape94 only in the phase captured before 54E730.
+            if (item.ShapeId == 94 && !garden.CactuarVisibleForDraw)
             {
-                if (projection.IsNear(item.Position))
-                {
-                    throw new NotSupportedException("Nearby Cactuar presentation requires its executed pre-AI draw phase and pose snapshot.");
-                }
                 continue;
             }
             if (index == garden.Allocation.FootObjectIndex && state.NativeFootRuntime is null || !projection.IsNear(item.Position))
