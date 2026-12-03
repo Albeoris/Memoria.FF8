@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using static Memoria.FF8.Runtime.NativeBattleEffect63Profile;
 using static Memoria.FF8.Runtime.NativeBattleEffect63Resources;
@@ -9,6 +11,65 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleEffect63ResourceTests
 {
+    [Fact]
+    public void Selected_finale_ability_loads_and_executes_its_original_programmes()
+    {
+        string directory = TestResources.GameDirectory;
+        using RemasteredGameDataSource source = OpenSelected(directory);
+        ResourceService selected = new(source, "en");
+        using BattleAssets battle = new(directory, selected);
+        BattleEncounter formation = battle.LoadEncounter(511);
+        Assert.Equal(142, formation.StageId);
+        Assert.Equal(new[] { 4, 5 }, formation.Slots.Where(slot => slot.ModelId == 125).Select(slot => slot.Slot).ToArray());
+        NativeBattleAiDefinition companion = battle.ReadEnemyAi(125, 1);
+        Assert.Contains(companion.Abilities, ability => ability.Command == 8 && ability.Id == 361 && ability.Sequence == 11);
+        Assert.Equal(63, Assert.Single(battle.NativeActions, item => item.Command == 8 && item.ActionId == 361).MagicId);
+
+        using GameAssets game = new(directory, resources: selected);
+        NativeBattleEffectBinding binding = Assert.Single(game.ReadNativeEffectCatalogForEffects([63]), entry => entry.Effect == 63);
+        NativeBattleEffect63Resources effect = Assert.IsType<NativeBattleEffect63Resources>(binding.Effect63Resources);
+        Assert.Equal((Entry, Initializer), (binding.Entry, binding.Initializer));
+        Assert.Equal(effect.MainTim.Data, binding.InitializerAsset!.Data);
+        AssertProgrammesStayWithinMorphWorkspace(effect);
+    }
+
+    [Fact]
+    public void Selected_combined_form_binds_its_three_original_resource_programmes()
+    {
+        string directory = TestResources.GameDirectory;
+        using RemasteredGameDataSource source = OpenSelected(directory);
+        ResourceService selected = new(source, "en");
+        using BattleAssets battle = new(directory, selected);
+        BattleEncounter formation = battle.LoadEncounter(511);
+        Assert.Equal(142, formation.StageId);
+        Assert.Contains(formation.Slots, slot => slot.Slot == 3 && slot.ModelId == 124);
+        NativeBattleAiDefinition combined = battle.ReadEnemyAi(124, 1);
+        using GameAssets game = new(directory, resources: selected);
+        var catalog = game.ReadNativeEffectCatalogForEffects([64, 65, 66]);
+        var actions = new (ushort Action, byte Sequence, ushort Effect)[] { (353, 16, 64), (360, 13, 65), (354, 17, 66) };
+        foreach ((ushort action, byte sequence, ushort effect) in actions)
+        {
+            Assert.Contains(combined.Abilities, ability => ability.Command == 8 && ability.Id == action && ability.Sequence == sequence);
+            Assert.Equal(effect, Assert.Single(battle.NativeActions, item => item.Command == 8 && item.ActionId == action).MagicId);
+            NativeBattleEffectBinding binding = Assert.Single(catalog, entry => entry.Effect == effect);
+            Assert.Equal($"mag{effect - 1:000}.tim", binding.InitializerAsset!.Name);
+        }
+        Assert.IsType<NativeBattleEffect64Resources>(catalog[63].Effect64Resources).Validate();
+        Assert.IsType<NativeBattleEffect65Resources>(catalog[64].Effect65Resources).Validate();
+        Assert.IsType<NativeBattleEffect66Resources>(catalog[65].Effect66Resources).Validate();
+    }
+
+    private static RemasteredGameDataSource OpenSelected(string directory)
+    {
+        string loose = Path.Combine(directory, "DEMASTER_EXP");
+        string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs", "data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs", "data/magic.fl", "data/magic.fi", "data/magic.fs"];
+        Assert.SkipUnless(paths.All(path => File.Exists(Path.Combine(loose, path))), "Select an installed Remastered profile with loose battle, main and magic archives.");
+        RemasteredGameDataSource source = new(directory);
+        source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(loose, path)))));
+        source.SealLooseData();
+        return source;
+    }
+
     [Fact]
     public void Original_selected_inputs_and_raw_meshes_are_physically_bounded()
     {
@@ -37,7 +98,11 @@ public sealed class NativeBattleEffect63ResourceTests
     public void Original_all_frame_outputs_bound_actual_morph_to_the_finite_1512_byte_COMMON_output()
     {
         using GameAssets game = Open();
-        NativeBattleEffect63Resources resources = game.ReadNativeEffect63Resources();
+        AssertProgrammesStayWithinMorphWorkspace(game.ReadNativeEffect63Resources());
+    }
+
+    private static void AssertProgrammesStayWithinMorphWorkspace(NativeBattleEffect63Resources resources)
+    {
         int[] frames = [48, 45, 28];
         int[] nodes = [4, 18, 17];
         int maximumMorph = 0;

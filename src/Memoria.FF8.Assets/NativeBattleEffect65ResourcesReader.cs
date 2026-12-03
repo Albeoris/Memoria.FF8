@@ -12,7 +12,11 @@ public static class NativeBattleEffect65ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
         return FileIds.Select(id =>
         {
             uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)id * 4), 4));
@@ -29,12 +33,16 @@ public static class NativeBattleEffect65ResourcesReader
 
     public static NativeBattleEffect65Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, files);
+    }
+
+    internal static NativeBattleEffect65Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag064.tim\0")
         {
             throw new InvalidDataException("Effect65 initializer texture name changed.");
         }
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != names.Length || files.Where((file, index) => file.FileId != names[index].FileId || file.Name != names[index].Name).Any())
         {
             throw new InvalidDataException("Effect65 inputs disagree with their native streamed-file directory.");
@@ -85,11 +93,11 @@ public sealed partial class GameAssets
     {
         if (nativeEffect65Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect65ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect65ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
             using IFlArchive magic = OpenArchive("magic");
-            nativeEffect65Resources = NativeBattleEffect65ResourcesReader.Read(executable, new("mag064.tim", Read(magic, "mag064.tim").ToImmutableArray()), files);
+            nativeEffect65Resources = NativeBattleEffect65ResourcesReader.Read(memory, new("mag064.tim", Read(magic, "mag064.tim").ToImmutableArray()), files);
         }
         return nativeEffect65Resources;
     }
