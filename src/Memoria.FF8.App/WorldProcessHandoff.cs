@@ -7,7 +7,10 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record WorldLaunchSpecification(int Version, string Pipe, int ParentProcess, long ParentStarted, LaunchOptions Options, WindowTransferState Window);
+internal sealed record WorldLaunchSpecification(int Version, string Pipe, int ParentProcess, long ParentStarted, LaunchOptions Options, WindowTransferState Window)
+{
+    internal const int CurrentVersion = 2;
+}
 
 /// <summary>A fresh host may initialize Steam only after an explicit release and its predecessor's exit.</summary>
 internal sealed class WorldProcessHandoff : IDisposable
@@ -22,10 +25,11 @@ internal sealed class WorldProcessHandoff : IDisposable
     private bool disposed;
     private string? successorReceipt;
     public WorldLaunchSpecification Specification { get; }
-    public bool IsReleased => protocol.IsReleased;
-    public bool ReleaseReceived => protocol.ReleaseReceived;
+    public bool CoverRequested => protocol.CoverRequested;
+    public bool CoverRequestReceived => protocol.CoverRequestReceived;
     public bool IsCovered => protocol.IsCovered;
     public bool Committed => protocol.Committed;
+    public bool CanActivate => protocol.CanActivate;
 
     private WorldProcessHandoff(string directory, PipeStream pipe, Process peer, WorldLaunchSpecification specification, bool incoming = false)
     {
@@ -37,7 +41,7 @@ internal sealed class WorldProcessHandoff : IDisposable
         protocol = new WorldHandoffProtocol(pipe, peer.WaitForExitAsync(cancellation.Token), cancellation.Token);
     }
 
-    internal static WorldProcessHandoff Start(LaunchOptions options, CombinedSessionSave state, WindowTransferState window)
+    internal static WorldProcessHandoff Start(LaunchOptions options, CombinedSessionSave state, WindowTransferState window, Func<ProcessStartInfo, Process>? launchDestination = null)
     {
         string directory = Path.Combine(Path.GetTempPath(), "Memoria", "world-transfer", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -51,11 +55,11 @@ internal sealed class WorldProcessHandoff : IDisposable
             server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 4096, 4096);
             using Process parent = Process.GetCurrentProcess();
             LaunchOptions destination = options with { InitialState = new(), Ff7Debug = false, Ff7StartNewGame = false, StatePath = save, CrossoverStatePath = save, ValidateOnly = false };
-            WorldLaunchSpecification spec = new(1, name, parent.Id, parent.StartTime.ToUniversalTime().Ticks, destination, window);
+            WorldLaunchSpecification spec = new(WorldLaunchSpecification.CurrentVersion, name, parent.Id, parent.StartTime.ToUniversalTime().Ticks, destination, window);
             string specification = Path.Combine(directory, "launch.json");
             File.WriteAllText(specification, JsonSerializer.Serialize(spec));
             ProcessStartInfo start = CreateStartInfo(specification);
-            child = StartDestinationProcess(start);
+            child = (launchDestination ?? StartDestinationProcess)(start);
             WorldProcessHandoff handoff = new(directory, server, child, spec);
             handoff.connectionReady = handoff.WaitForConnectionAsync(server);
             return handoff;
@@ -65,14 +69,10 @@ internal sealed class WorldProcessHandoff : IDisposable
             server?.Dispose();
             if (child is not null)
             {
-                if (!child.HasExited)
-                {
-                    child.Kill(entireProcessTree: true);
-                    child.WaitForExit();
-                }
+                StopChild(child);
                 child.Dispose();
             }
-            Directory.Delete(directory, true);
+            DeleteTransferDirectory(directory);
             throw;
         }
     }
@@ -112,11 +112,7 @@ internal sealed class WorldProcessHandoff : IDisposable
 
     internal static WorldProcessHandoff Connect(string path)
     {
-        WorldLaunchSpecification spec = JsonSerializer.Deserialize<WorldLaunchSpecification>(File.ReadAllText(path)) ?? throw new InvalidDataException("The world launch specification is empty.");
-        if (spec.Version != 1)
-        {
-            throw new NotSupportedException("Unsupported world launch specification.");
-        }
+        WorldLaunchSpecification spec = ReadLaunchSpecification(path);
         Process parent = Process.GetProcessById(spec.ParentProcess);
         if (parent.StartTime.ToUniversalTime().Ticks != spec.ParentStarted || parent.HasExited)
         {
@@ -139,6 +135,16 @@ internal sealed class WorldProcessHandoff : IDisposable
         }
     }
 
+    internal static WorldLaunchSpecification ReadLaunchSpecification(string path)
+    {
+        WorldLaunchSpecification spec = JsonSerializer.Deserialize<WorldLaunchSpecification>(File.ReadAllText(path)) ?? throw new InvalidDataException("The world launch specification is empty.");
+        if (spec.Version != WorldLaunchSpecification.CurrentVersion)
+        {
+            throw new NotSupportedException("The destination host uses a different world-transfer protocol.");
+        }
+        return spec;
+    }
+
     private async Task WaitForConnectionAsync(NamedPipeServerStream server)
     {
         await server.WaitForConnectionAsync(cancellation.Token);
@@ -153,7 +159,7 @@ internal sealed class WorldProcessHandoff : IDisposable
             connectionReady.GetAwaiter().GetResult();
         }
         protocol.ThrowIfFailed();
-        if (peer.HasExited && !Committed && !ReleaseReceived)
+        if (!incoming && peer.HasExited && !Committed)
         {
             throw new IOException("The other game host exited before the world transfer completed.");
         }
@@ -161,13 +167,18 @@ internal sealed class WorldProcessHandoff : IDisposable
 
     internal void AcknowledgeReady() => protocol.AcknowledgeReady();
     internal void AcknowledgeCover() => protocol.AcknowledgeCover();
-    internal void Release(Action shutdownSteam)
+    internal void RequestCover() => protocol.RequestCover();
+    internal void Commit(Action shutdownSteam)
     {
+        if (!protocol.IsCovered || protocol.Committed)
+        {
+            throw new InvalidOperationException("The destination must cover the visible window before committing the transfer.");
+        }
         if (!RegisterSuccessor())
         {
             return;
         }
-        protocol.Release(shutdownSteam);
+        protocol.Commit(shutdownSteam);
     }
 
     private bool RegisterSuccessor()
@@ -190,9 +201,20 @@ internal sealed class WorldProcessHandoff : IDisposable
         {
             return false;
         }
-        using JsonDocument acknowledgement = JsonDocument.Parse(File.ReadAllText(accepted));
-        JsonElement root = acknowledgement.RootElement;
-        return root.GetProperty("schemaVersion").GetInt32() == 1 && root.GetProperty("processId").GetInt32() == Specification.ParentProcess && root.GetProperty("token").GetString() == token && root.GetProperty("successorProcessId").GetInt32() == peer.Id;
+        try
+        {
+            using JsonDocument acknowledgement = JsonDocument.Parse(File.ReadAllText(accepted));
+            JsonElement root = acknowledgement.RootElement;
+            if (root.GetProperty("schemaVersion").GetInt32() == 1 && root.GetProperty("processId").GetInt32() == Specification.ParentProcess && root.GetProperty("token").GetString() == token && root.GetProperty("successorProcessId").GetInt32() == peer.Id)
+            {
+                return true;
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
+        {
+            throw new InvalidDataException("The launcher supplied an invalid world-transfer successor acknowledgement.", exception);
+        }
+        throw new InvalidDataException("The launcher acknowledged a different world-transfer successor.");
     }
 
     internal static void RecordExit(int exitCode)
@@ -285,21 +307,57 @@ internal sealed class WorldProcessHandoff : IDisposable
         {
             Current = null;
         }
-        if (!incoming && !Committed && !peer.HasExited)
+        try
         {
-            peer.Kill(entireProcessTree: true);
-            peer.WaitForExit();
+            if (!incoming && !Committed)
+            {
+                StopChild(peer);
+            }
         }
-        if (!incoming && !Committed && successorReceipt is not null)
+        finally
         {
-            File.Delete(successorReceipt);
-            File.Delete(Path.ChangeExtension(successorReceipt, ".accepted.json"));
+            peer.Dispose();
+            cancellation.Dispose();
+            try
+            {
+                if (!incoming && !Committed && successorReceipt is not null)
+                {
+                    File.Delete(successorReceipt);
+                    File.Delete(Path.ChangeExtension(successorReceipt, ".accepted.json"));
+                }
+            }
+            finally
+            {
+                DeleteTransferDirectory(directory);
+            }
         }
-        peer.Dispose();
-        cancellation.Dispose();
-        if (Directory.Exists(directory))
+    }
+
+    private static void StopChild(Process child)
+    {
+        try
         {
-            Directory.Delete(directory, true);
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+                child.WaitForExit();
+            }
+        }
+        catch (InvalidOperationException) when (child.HasExited)
+        {
+            // The child can exit as soon as the uncommitted pipe is closed.
+        }
+    }
+
+    private static void DeleteTransferDirectory(string path)
+    {
+        try
+        {
+            Directory.Delete(path, true);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Both processes can observe the same cancelled handoff.
         }
     }
 }

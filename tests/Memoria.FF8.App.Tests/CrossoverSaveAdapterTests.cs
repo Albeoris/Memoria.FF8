@@ -203,6 +203,88 @@ public sealed class CrossoverSaveAdapterTests
             Process = new()
         };
     }
+
+    [Fact]
+    public void Active_ffviii_save_publishes_the_current_atb_preference_after_importing_a_legacy_override()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false);
+        CombinedSessionSave legacy = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff7 = Ff7Fixture(),
+            TurnBasedBattle = true
+        }, document);
+        GameState restored = GameplaySaveSessionLoader.Restore(CrossoverSaveAdapter.ReadFf8ForResume(legacy), assets.GameDirectory, assets);
+        Assert.Equal(BattleAtbMode.TurnBased, restored.GameplayPreferences.AtbMode);
+        GameSession session = new(restored);
+        using GameWorld world = new(session, assets.GameDirectory, sharedAssets: assets);
+        world.EnsureField();
+        session.SetGameplayPreferences(restored.GameplayPreferences with { AtbMode = BattleAtbMode.Normal });
+        CombinedSessionSave active = CrossoverSaveAdapter.ConsumeActiveFf8AtbOverride(legacy);
+        CombinedSessionSave saved = CrossoverSaveAdapter.WithFf8(active, world.CaptureGameplaySave());
+        using MemoryStream stream = new();
+        CombinedSessionCodec.Write(stream, saved);
+        stream.Position = 0;
+        CombinedSessionSave cold = CombinedSessionCodec.Read(stream);
+
+        Assert.Null(cold.TurnBasedBattle);
+        Assert.Equal(BattleAtbMode.Normal, CrossoverSaveAdapter.ReadFf8ForResume(cold).Progression!.Rules.Preferences.AtbMode);
+        Assert.Equal(legacy.Ff7!.Progress.Gil, cold.Ff7!.Progress.Gil);
+        CombinedSessionSave dormant = legacy with { ActiveGame = SessionGame.Ff7 };
+        Assert.Same(dormant, CrossoverSaveAdapter.ConsumeActiveFf8AtbOverride(dormant));
+    }
+
+    [Fact]
+    public void Opened_combined_quick_save_restores_both_worlds_from_the_selected_revision()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false);
+        Ff7SessionSave native = Ff7Fixture();
+        CombinedSessionSave first = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff7 = native,
+            Mappings = CharacterMappingAssociations.Assign([], 0, 0),
+            TurnBasedBattle = true
+        }, document);
+        CombinedSessionSave second = CrossoverSaveAdapter.WithFf8(first with { Ff7 = native with { Progress = native.Progress with { Gil = 124 } }, Mappings = [], TurnBasedBattle = false }, document with { Economy = document.Economy with { Gil = 125 } });
+        string directory = Directory.CreateTempSubdirectory("memoria-ff8-pinned-quick-save-").FullName;
+        try
+        {
+            PlayerSaveStore store = new(Path.Combine(directory, "diagnostic.ff8"), directory, discoverOriginalSaves: false);
+            store.SetQuickSaveCount(2);
+            WriteQuick(first);
+            string pinned = store.GetPath(0);
+            using FileStream selected = File.OpenRead(pinned);
+            WriteQuick(second);
+            Assert.NotEqual(pinned, store.GetPath(0));
+            (GameState state, CombinedSessionSave? retained) = CrossoverSaveAdapter.ReadFf8PlayerSelection(selected,
+                envelope => GameplaySaveSessionLoader.Restore(CrossoverSaveAdapter.ReadFf8ForResume(envelope), assets.GameDirectory, assets),
+                () => throw new InvalidOperationException("The selected combined quick save must supply its own FFVIII continuation."));
+
+            Assert.Equal(document.Economy.Gil, state.Economy!.Gil);
+            Assert.Equal(BattleAtbMode.TurnBased, state.GameplayPreferences.AtbMode);
+            Assert.Equal(native.Progress.Gil, retained!.Ff7!.Progress.Gil);
+            Assert.Equal(first.Mappings, retained.Mappings);
+            Assert.Equal(first.Ff8Payload, retained.Ff8Payload);
+
+            void WriteQuick(CombinedSessionSave save)
+            {
+                GameSession state = new(new GameState { Scene = SceneKind.Field });
+                store.Save(0, state, writeGameplay: (path, _, _) =>
+                {
+                    CombinedSessionCodec.Save(path, save);
+                    return state.State;
+                }, combinedSession: true);
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

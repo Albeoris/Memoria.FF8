@@ -8,6 +8,32 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class GameplaySaveOriginalImportTests
 {
+    [Fact]
+    public void Original_ffviii_loader_reads_the_open_slot_after_the_path_is_replaced()
+    {
+        string gameDirectory = TestResources.GameDirectory;
+        using GameAssets assets = new(gameDirectory);
+        GameState fixture = GameplaySaveSessionLoader.Restore(GameplaySaveFieldPartyResumeTests.ThreePartyDocument(assets), gameDirectory, assets);
+        byte[] image = NativePcSaveConverter.Export(fixture, assets.ReadNewGameCharacterVitals(), originalPlaceId: 0);
+        string directory = Directory.CreateTempSubdirectory("memoria-ff8-pinned-native-slot-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "slot1_save01.ff8");
+            File.WriteAllBytes(path, image);
+            using FileStream selected = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            File.Move(path, Path.Combine(directory, "retired.ff8"));
+            File.WriteAllBytes(path, [1]);
+
+            GameState restored = OriginalPlayerSaveLoader.Load(selected, gameDirectory, assets);
+            Assert.Equal(fixture.FieldId, restored.FieldId);
+            Assert.Equal(fixture.Economy!.Gil, restored.Economy!.Gil);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

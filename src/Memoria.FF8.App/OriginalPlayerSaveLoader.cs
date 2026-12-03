@@ -8,9 +8,17 @@ internal static class OriginalPlayerSaveLoader
 {
     public static GameState Load(string path, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, string? mediaToolsDirectory = null, Func<string, string>? resolveGameFile = null)
     {
+        using FileStream selected = File.OpenRead(path);
+        return Load(selected, gameDirectory, sharedAssets, resources, mediaToolsDirectory, resolveGameFile);
+    }
+
+    internal static GameState Load(Stream selected, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, string? mediaToolsDirectory = null, Func<string, string>? resolveGameFile = null)
+    {
         using GameAssets? ownedAssets = sharedAssets is null ? new GameAssets(gameDirectory, resources: resources) : null;
         GameAssets assets = sharedAssets ?? ownedAssets!;
-        GameState state = NativePcSaveConverter.Import(File.ReadAllBytes(path), assets);
+        byte[] source = new byte[checked((int)(selected.Length - selected.Position))];
+        selected.ReadExactly(source);
+        GameState state = NativePcSaveConverter.Import(source, assets);
         NativeBattleRetainedMemory memory = state.NativeBattleMemory ?? throw new InvalidDataException("Original save import requires its fresh native process memory.");
         GameSession imported = new(state with { NativeBattleMemory = NativeExecutionStackSelection.Apply(memory, NativeExecutionStackSelection.Read(NativeExecutionStackSelection.ConfiguredPath)) });
         using MovieClock clock = new(imported, gameDirectory, mediaToolsDirectory, resolveGameFile);

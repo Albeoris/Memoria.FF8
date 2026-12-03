@@ -18,6 +18,20 @@ internal static class CrossoverSaveAdapter
         return CombinedSessionCodec.HasSignature(source) ? NormalizeMappings(CombinedSessionCodec.Read(source)) : null;
     }
 
+    internal static (GameState State, CombinedSessionSave? Crossover) ReadFf8PlayerSelection(Stream source, Func<CombinedSessionSave, GameState> restoreCrossover, Func<GameState> restoreStandalone)
+    {
+        CombinedSessionSave? saved = ReadEnvelope(source);
+        if (saved is null)
+        {
+            return (restoreStandalone(), null);
+        }
+        if (saved.ActiveGame == SessionGame.Ff7 && !HasCompletedFf8(saved))
+        {
+            throw new InvalidOperationException("Switch to the FFVII world before loading FFVII saves.");
+        }
+        return (restoreCrossover(saved), saved);
+    }
+
     internal static GameplaySaveComponentDocument ReadFf8(CombinedSessionSave save)
     {
         if (save.Ff8PayloadFormat != Ff8Codec || save.Ff8Payload is not { Length: > 0 } payload)
@@ -89,6 +103,11 @@ internal static class CrossoverSaveAdapter
             mappings = CharacterMappingAssociations.Normalize(mappings);
         }
         return WithMappings(save, mappings);
+    }
+
+    internal static CombinedSessionSave ConsumeActiveFf8AtbOverride(CombinedSessionSave save)
+    {
+        return save is { ActiveGame: SessionGame.Ff8, TurnBasedBattle: not null } ? save with { TurnBasedBattle = null } : save;
     }
 
     internal static GameplaySaveComponentDocument ReadFf8ForResume(CombinedSessionSave save)

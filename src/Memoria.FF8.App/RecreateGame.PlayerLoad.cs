@@ -25,15 +25,10 @@ internal sealed partial class RecreateGame
         bool succeeded = false;
         try
         {
-            await firstFrame;
             string path = playerSaves.GetPath(slot);
             using FileStream selectedSource = File.OpenRead(path);
-            CombinedSessionSave? savedCrossover = CrossoverSaveAdapter.ReadEnvelope(selectedSource);
-            if (savedCrossover?.ActiveGame == SessionGame.Ff7 && !CrossoverSaveAdapter.HasCompletedFf8(savedCrossover))
-            {
-                throw new InvalidOperationException("Switch to the FFVII world before loading FFVII saves.");
-            }
-            GameState state = playerSaves.Load(slot);
+            await firstFrame;
+            (GameState state, CombinedSessionSave? savedCrossover) = CrossoverSaveAdapter.ReadFf8PlayerSelection(selectedSource, RestoreFf8Payload, () => RestoreStandaloneFf8Selection(selectedSource, playerSaves.IsOriginalSlot(slot)));
             await playerLoadTransition.PresentProgressAsync(0.42f);
             if (saveMenu.Mode == PlayerSaveMenuMode.CompletedSource && state.CompletedGame is null)
             {
@@ -54,6 +49,18 @@ internal sealed partial class RecreateGame
         {
             playerLoadTransition.Finish(succeeded);
         }
+    }
+
+    private GameState RestoreStandaloneFf8Selection(FileStream source, bool original)
+    {
+        GameState state = original
+            ? OriginalPlayerSaveLoader.Load(source, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, options.MediaToolsDirectory, resourceHost is null ? null : resourceHost.ResolveGameFile)
+            : PlayerStateLoader.Load(source, source.Name, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, resourceHost, () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, initialized => resourceHost is null ? initialized : GameplaySaveGuardianForceDefinitions.Select(initialized, resourceHost));
+        if (state.Scene == SceneKind.Title && (original || state.CompletedGame is null))
+        {
+            throw new InvalidDataException("This save contains no active game.");
+        }
+        return state;
     }
 
     private async Task LoadFf8ContinuationAsync(GameState state, CombinedSessionSave? savedCrossover)

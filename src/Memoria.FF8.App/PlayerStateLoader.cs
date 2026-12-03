@@ -34,24 +34,31 @@ internal static partial class PlayerStateLoader
 
     internal static GameState Load(string path, string? gameDirectory = null, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null)
     {
-        GameplaySaveComponentDocument? document = ReadGameplayDocument(path);
+        using FileStream selected = File.OpenRead(path);
+        return Load(selected, path, gameDirectory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions);
+    }
+
+    internal static GameState Load(Stream selected, string path, string? gameDirectory = null, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null)
+    {
+        GameplaySaveComponentDocument? document = ReadGameplayDocument(selected);
         if (document is not null)
         {
             string directory = gameDirectory ?? sharedAssets?.GameDirectory ?? LaunchOptions.ConfiguredGameDirectory;
             if (sharedAssets is null && resources is null && modelOverrides is null && readGameplayPolicy is null && prepareCharacterDefinitions is null)
             {
-                using GameResourceHost selected = OpenSelectedHost(new() { GameDirectory = directory });
-                return GameplaySaveSessionLoader.Restore(document, directory, resources: selected.Resources, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected));
+                using GameResourceHost host = OpenSelectedHost(new() { GameDirectory = directory });
+                return GameplaySaveSessionLoader.Restore(document, directory, resources: host.Resources, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, host));
             }
             return GameplaySaveSessionLoader.Restore(document, directory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions);
         }
-        GameState legacy = LoadLegacy(path, gameDirectory, sharedAssets, resources);
+        GameState legacy = LoadLegacy(selected, path, gameDirectory, sharedAssets, resources);
         return ProjectLegacyPlayerState(legacy, gameDirectory ?? sharedAssets?.GameDirectory ?? LaunchOptions.ConfiguredGameDirectory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions);
     }
 
     internal static GameState LoadConfigured(string path, LaunchOptions options)
     {
-        GameplaySaveComponentDocument? document = ReadGameplayDocument(path);
+        using FileStream source = File.OpenRead(path);
+        GameplaySaveComponentDocument? document = ReadGameplayDocument(source);
         GameResourceHost? selected = null;
         try
         {
@@ -60,7 +67,7 @@ internal static partial class PlayerStateLoader
                 selected = OpenSelectedHost(options);
                 return GameplaySaveSessionLoader.Restore(document, options.GameDirectory, resources: selected.Resources, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected));
             }
-            GameState legacy = LoadLegacy(path, options.GameDirectory, openAssets: () =>
+            GameState legacy = LoadLegacy(source, path, options.GameDirectory, openAssets: () =>
             {
                 selected ??= OpenSelectedHost(options);
                 return new(options.GameDirectory, resources: selected.Resources, modelOverrides: selected);
@@ -108,22 +115,21 @@ internal static partial class PlayerStateLoader
         return BinaryPrimitives.ReadUInt32LittleEndian(length) == source.Length - length.Length;
     }
 
-    private static GameplaySaveComponentDocument? ReadGameplayDocument(string path)
+    private static GameplaySaveComponentDocument? ReadGameplayDocument(Stream source)
     {
-        using FileStream source = File.OpenRead(path);
         if (Memoria.FF7.Runtime.CombinedSessionCodec.HasSignature(source))
         {
-            return CrossoverSaveAdapter.ReadFf8(Memoria.FF7.Runtime.CombinedSessionCodec.Read(source));
+            return CrossoverSaveAdapter.ReadFf8ForResume(Memoria.FF7.Runtime.CombinedSessionCodec.Read(source));
         }
         return GameplaySaveCodec.HasSignature(source) ? GameplaySaveCodec.Read(source) : null;
     }
 
-    private static GameState LoadLegacy(string path, string? gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, Func<GameAssets>? openAssets = null)
+    private static GameState LoadLegacy(Stream selected, string path, string? gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, Func<GameAssets>? openAssets = null)
     {
         GameAssets? ownedAssets = null;
         try
         {
-            GameState loaded = AutoPlayCheckpointStore.Load(path, () =>
+            GameState loaded = AutoPlayCheckpointStore.Load(selected, path, () =>
             {
                 GameAssets assets = sharedAssets ?? (ownedAssets ??= openAssets?.Invoke() ?? new GameAssets(gameDirectory ?? LaunchOptions.ConfiguredGameDirectory, resources: resources));
                 return assets.ReadNewGameLimitProgress();

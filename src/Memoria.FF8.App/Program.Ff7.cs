@@ -78,7 +78,7 @@ internal static partial class Program
     private static int RunCombined(LaunchOptions options, PreparedCrossover prepared, string mediaTools)
     {
         GameState ff8 = prepared.Ff8;
-        CombinedSessionSave envelope = prepared.Envelope.ActiveGame == SessionGame.Ff8 ? prepared.Envelope with { TurnBasedBattle = null } : prepared.Envelope;
+        CombinedSessionSave envelope = CrossoverSaveAdapter.ConsumeActiveFf8AtbOverride(prepared.Envelope);
         using RecreateGame game = new(options with { Ff7Debug = false, InitialState = ff8, MediaToolsDirectory = mediaTools }, new GameSession(ff8), playerSession: true, initialCrossover: envelope);
         game.RunWithErrorCapture();
         return 0;

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
@@ -13,39 +14,57 @@ public sealed class WorldHandoffEnvironmentCollection;
 public sealed class WorldProcessHandoffTests
 {
     [Fact]
-    public async Task Release_requires_readiness_before_shutting_down()
+    public async Task Source_requires_versioned_readiness_and_visible_cover_before_shutting_down()
     {
         using PipePair pipes = await PipePair.ConnectAsync();
         WorldHandoffProtocol source = new(pipes.Server, Task.CompletedTask, pipes.Cancellation.Token);
         Task ready = source.WaitForReadyAsync();
-        bool shutdown = false;
+        int shutdowns = 0;
 
-        Assert.Throws<InvalidOperationException>(() => source.Release(() => shutdown = true));
-
-        Assert.False(shutdown);
+        Assert.Throws<InvalidOperationException>(source.RequestCover);
+        Assert.Throws<InvalidOperationException>(() => source.Commit(() => shutdowns++));
         Assert.False(source.Committed);
         Assert.False(ready.IsCompleted);
-        pipes.Client.WriteByte(1);
+        pipes.Client.WriteByte(WorldHandoffProtocol.ReadyMarker);
         await ready.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Assert.True(source.DestinationReady);
+        source.RequestCover();
+        Assert.Equal(WorldHandoffProtocol.RequestCoverMarker, await ReadMarkerAsync(pipes.Client, pipes));
+        Assert.Throws<InvalidOperationException>(() => source.Commit(() => shutdowns++));
+        Assert.Equal(0, shutdowns);
+        pipes.Client.WriteByte(WorldHandoffProtocol.CoveredMarker);
+        await WaitUntilAsync(() => source.IsCovered);
+
+        byte[] commit = new byte[1];
+        Task read = pipes.Client.ReadExactlyAsync(commit, pipes.Cancellation.Token).AsTask();
+        source.Commit(() =>
+        {
+            Assert.False(read.IsCompleted);
+            shutdowns++;
+        });
+        await read.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal(WorldHandoffProtocol.CommitMarker, commit[0]);
+        Assert.True(source.Committed);
+        Assert.Throws<InvalidOperationException>(() => source.Commit(() => shutdowns++));
+        Assert.Equal(1, shutdowns);
     }
 
     [Theory]
     [InlineData(0)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public async Task Unexpected_ready_marker_cannot_release_source(int marker)
+    [InlineData(1)]
+    [InlineData(WorldHandoffProtocol.RequestCoverMarker)]
+    [InlineData(WorldHandoffProtocol.CoveredMarker)]
+    public async Task Unversioned_or_unexpected_readiness_cannot_prepare_source(int marker)
     {
         using PipePair pipes = await PipePair.ConnectAsync();
         WorldHandoffProtocol source = new(pipes.Server, Task.CompletedTask, pipes.Cancellation.Token);
         Task ready = source.WaitForReadyAsync();
-
         pipes.Client.WriteByte((byte)marker);
 
         await Assert.ThrowsAsync<IOException>(() => ready.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
         Assert.Throws<IOException>(source.ThrowIfFailed);
         Assert.False(source.DestinationReady);
-        Assert.Throws<InvalidOperationException>(() => source.Release(() => throw new Exception("Must not shut down")));
+        Assert.Throws<InvalidOperationException>(source.RequestCover);
+        Assert.False(source.Committed);
     }
 
     [Fact]
@@ -54,143 +73,117 @@ public sealed class WorldProcessHandoffTests
         using PipePair pipes = await PipePair.ConnectAsync();
         WorldHandoffProtocol source = new(pipes.Server, Task.CompletedTask, pipes.Cancellation.Token);
         Task ready = source.WaitForReadyAsync();
-
         pipes.Client.Dispose();
 
         EndOfStreamException failure = await Assert.ThrowsAsync<EndOfStreamException>(() => ready.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
-        Assert.Equal("The destination game host did not acknowledge readiness.", failure.Message);
+        Assert.Contains("did not acknowledge readiness", failure.Message);
         Assert.False(source.DestinationReady);
         Assert.False(source.Committed);
     }
 
     [Fact]
-    public async Task Release_shuts_down_before_peer_receives_permission_and_waits_for_cover()
+    public async Task Destination_reveal_failure_keeps_source_uncommitted()
     {
         using PipePair pipes = await PipePair.ConnectAsync();
         WorldHandoffProtocol source = new(pipes.Server, Task.CompletedTask, pipes.Cancellation.Token);
         Task ready = source.WaitForReadyAsync();
-        pipes.Client.WriteByte(1);
+        pipes.Client.WriteByte(WorldHandoffProtocol.ReadyMarker);
         await ready.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        byte[] message = new byte[1];
-        Task read = pipes.Client.ReadExactlyAsync(message, pipes.Cancellation.Token).AsTask();
-        bool shutdown = false;
+        source.RequestCover();
+        Assert.Equal(WorldHandoffProtocol.RequestCoverMarker, await ReadMarkerAsync(pipes.Client, pipes));
+        pipes.Client.Dispose();
 
-        source.Release(() =>
-        {
-            Assert.False(read.IsCompleted);
-            shutdown = true;
-        });
-
-        await read.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Assert.True(shutdown);
-        Assert.Equal(2, message[0]);
-        Assert.True(source.Committed);
+        Assert.IsType<EndOfStreamException>(await WaitForFailureAsync(source));
         Assert.False(source.IsCovered);
-        pipes.Client.WriteByte(3);
-        await WaitUntilAsync(() => source.IsCovered);
-        Assert.Throws<InvalidOperationException>(() => source.Release(() => throw new Exception("Must not shut down twice")));
-        source.ThrowIfFailed();
-    }
-
-    [Fact]
-    public async Task Shutdown_failure_does_not_send_release_or_commit()
-    {
-        using PipePair pipes = await PipePair.ConnectAsync();
-        WorldHandoffProtocol source = new(pipes.Server, Task.CompletedTask, pipes.Cancellation.Token);
-        Task ready = source.WaitForReadyAsync();
-        pipes.Client.WriteByte(1);
-        await ready.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        byte[] message = new byte[1];
-        Task read = pipes.Client.ReadExactlyAsync(message, pipes.Cancellation.Token).AsTask();
-        InvalidOperationException failure = new("Steam shutdown failed");
-
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => source.Release(() => throw failure)));
-
-        Assert.False(read.IsCompleted);
         Assert.False(source.Committed);
-        Assert.False(source.IsCovered);
-        source.Release(() => { });
-        await read.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Assert.Equal(2, message[0]);
+        Assert.Throws<InvalidOperationException>(() => source.Commit(() => throw new Exception("The source must keep its platform session.")));
     }
 
     [Fact]
-    public async Task Destination_waits_for_predecessor_exit_after_release_and_cover()
+    public async Task Failure_after_cover_leaves_source_uncommitted_and_destination_cannot_activate()
+    {
+        using PipePair pipes = await PipePair.ConnectAsync();
+        TaskCompletionSource peerExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WorldHandoffProtocol source = new(pipes.Server, Task.CompletedTask, pipes.Cancellation.Token);
+        WorldHandoffProtocol destination = new(pipes.Client, peerExited.Task, pipes.Cancellation.Token);
+        Task ready = source.WaitForReadyAsync();
+        destination.AcknowledgeReady();
+        await ready.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        source.RequestCover();
+        await WaitUntilAsync(() => destination.CoverRequestReceived);
+        destination.AcknowledgeCover();
+        await WaitUntilAsync(() => source.IsCovered);
+        InvalidOperationException failure = new("Cancelled before final commit");
+
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => source.Commit(() => throw failure)));
+        Assert.False(source.Committed);
+        pipes.Server.Dispose();
+        peerExited.SetResult();
+        Assert.IsType<EndOfStreamException>(await WaitForFailureAsync(destination));
+        Assert.False(destination.CanActivate);
+    }
+
+    [Fact]
+    public async Task Destination_needs_cover_commit_and_predecessor_exit_before_activation()
     {
         using PipePair pipes = await PipePair.ConnectAsync();
         TaskCompletionSource peerExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         WorldHandoffProtocol destination = new(pipes.Client, peerExited.Task, pipes.Cancellation.Token);
         destination.AcknowledgeReady();
         destination.AcknowledgeReady();
-        byte[] message = new byte[1];
-        await pipes.Server.ReadExactlyAsync(message, pipes.Cancellation.Token);
-        Assert.Equal(1, message[0]);
-        Assert.False(destination.ReleaseReceived);
-        Assert.False(destination.IsReleased);
+        Assert.Equal(WorldHandoffProtocol.ReadyMarker, await ReadMarkerAsync(pipes.Server, pipes));
+        Assert.False(destination.CanActivate);
         Assert.Throws<InvalidOperationException>(destination.AcknowledgeCover);
 
-        pipes.Server.WriteByte(2);
-        await WaitUntilAsync(() => destination.ReleaseReceived);
-        Assert.False(destination.IsReleased);
+        pipes.Server.WriteByte(WorldHandoffProtocol.RequestCoverMarker);
+        await WaitUntilAsync(() => destination.CoverRequestReceived);
         destination.AcknowledgeCover();
         destination.AcknowledgeCover();
-        await pipes.Server.ReadExactlyAsync(message, pipes.Cancellation.Token);
-        Assert.Equal(3, message[0]);
-        Assert.False(destination.IsReleased);
+        Assert.Equal(WorldHandoffProtocol.CoveredMarker, await ReadMarkerAsync(pipes.Server, pipes));
+        Assert.False(destination.CanActivate);
+        pipes.Server.WriteByte(WorldHandoffProtocol.CommitMarker);
+        Assert.False(destination.CanActivate);
         destination.ThrowIfFailed();
 
         peerExited.SetResult();
-        await WaitUntilAsync(() => destination.IsReleased);
+        await WaitUntilAsync(() => destination.CanActivate);
         destination.ThrowIfFailed();
     }
 
-    [Fact]
-    public async Task Predecessor_exit_without_release_does_not_unlock_destination()
-    {
-        using PipePair pipes = await PipePair.ConnectAsync();
-        WorldHandoffProtocol destination = new(pipes.Client, Task.CompletedTask, pipes.Cancellation.Token);
-        destination.AcknowledgeReady();
-        byte[] message = new byte[1];
-        await pipes.Server.ReadExactlyAsync(message, pipes.Cancellation.Token);
-        pipes.Server.Dispose();
-
-        Exception failure = await WaitForFailureAsync(destination);
-
-        Assert.IsType<EndOfStreamException>(failure);
-        Assert.False(destination.ReleaseReceived);
-        Assert.False(destination.IsReleased);
-    }
-
     [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    public async Task Unexpected_release_marker_never_unlocks_destination(int marker)
+    [InlineData(2)]
+    [InlineData(WorldHandoffProtocol.ReadyMarker)]
+    [InlineData(WorldHandoffProtocol.CommitMarker)]
+    public async Task Unexpected_cover_request_never_unblocks_destination(int marker)
     {
         using PipePair pipes = await PipePair.ConnectAsync();
         WorldHandoffProtocol destination = new(pipes.Client, Task.CompletedTask, pipes.Cancellation.Token);
         destination.AcknowledgeReady();
+        _ = await ReadMarkerAsync(pipes.Server, pipes);
         pipes.Server.WriteByte((byte)marker);
 
         Assert.IsType<IOException>(await WaitForFailureAsync(destination));
-        Assert.False(destination.ReleaseReceived);
-        Assert.False(destination.IsReleased);
+        Assert.False(destination.CoverRequestReceived);
+        Assert.False(destination.CanActivate);
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task Unexpected_cover_marker_does_not_confirm_visible_destination(int marker)
+    [InlineData(3)]
+    [InlineData(WorldHandoffProtocol.ReadyMarker)]
+    [InlineData(WorldHandoffProtocol.CommitMarker)]
+    public async Task Unexpected_cover_acknowledgement_keeps_source_reversible(int marker)
     {
         using PipePair pipes = await PipePair.ConnectAsync();
         WorldHandoffProtocol source = new(pipes.Server, Task.CompletedTask, pipes.Cancellation.Token);
         Task ready = source.WaitForReadyAsync();
-        pipes.Client.WriteByte(1);
+        pipes.Client.WriteByte(WorldHandoffProtocol.ReadyMarker);
         await ready.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        source.Release(() => { });
+        source.RequestCover();
+        _ = await ReadMarkerAsync(pipes.Client, pipes);
         pipes.Client.WriteByte((byte)marker);
 
         Assert.IsType<IOException>(await WaitForFailureAsync(source));
-        Assert.True(source.Committed);
+        Assert.False(source.Committed);
         Assert.False(source.IsCovered);
     }
 
@@ -201,13 +194,24 @@ public sealed class WorldProcessHandoffTests
         TaskCompletionSource peerExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         WorldHandoffProtocol destination = new(pipes.Client, peerExited.Task, pipes.Cancellation.Token);
         destination.AcknowledgeReady();
-        pipes.Server.WriteByte(2);
-        await WaitUntilAsync(() => destination.ReleaseReceived);
+        _ = await ReadMarkerAsync(pipes.Server, pipes);
+        pipes.Server.WriteByte(WorldHandoffProtocol.RequestCoverMarker);
+        await WaitUntilAsync(() => destination.CoverRequestReceived);
+        destination.AcknowledgeCover();
+        _ = await ReadMarkerAsync(pipes.Server, pipes);
+        pipes.Server.WriteByte(WorldHandoffProtocol.CommitMarker);
 
         pipes.Cancellation.Cancel();
 
         Assert.IsAssignableFrom<OperationCanceledException>(await WaitForFailureAsync(destination));
-        Assert.False(destination.IsReleased);
+        Assert.False(destination.CanActivate);
+    }
+
+    private static async Task<byte> ReadMarkerAsync(PipeStream pipe, PipePair pair)
+    {
+        byte[] message = new byte[1];
+        await pipe.ReadExactlyAsync(message, pair.Cancellation.Token);
+        return message[0];
     }
 
     [Fact]
@@ -230,7 +234,7 @@ public sealed class WorldProcessHandoffTests
         WindowTransferRectangle bounds = new(-1600, 40, 1600, 900);
         WindowTransferPlacement placement = new(new(-1400, 80, 1280, 720), true, 2, 3, 4, 5, 6);
         WindowTransferState window = new(true, bounds, placement, placement with { Maximized = false }, 1600, 900, 1600, 900);
-        WorldLaunchSpecification specification = new(1, "unique-transfer-pipe", 1234, 5678, options, window);
+        WorldLaunchSpecification specification = new(WorldLaunchSpecification.CurrentVersion, "unique-transfer-pipe", 1234, 5678, options, window);
 
         string json = JsonSerializer.Serialize(specification);
         WorldLaunchSpecification restored = JsonSerializer.Deserialize<WorldLaunchSpecification>(json)!;
@@ -291,6 +295,50 @@ public sealed class WorldProcessHandoffTests
         IOException error = Assert.Throws<IOException>(() => WorldProcessHandoff.StartDestinationProcess(start));
         Assert.IsType<System.ComponentModel.Win32Exception>(error.InnerException);
         Assert.StartsWith("Could not start the destination game host.", error.Message);
+    }
+
+    [Fact]
+    public void Incompatible_launch_specification_is_rejected_before_opening_its_pipe()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            WorldLaunchSpecification old = new(1, "unused", -1, 0, new(), WindowState());
+            File.WriteAllText(path, JsonSerializer.Serialize(old));
+            Assert.Throws<NotSupportedException>(() => WorldProcessHandoff.Connect(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Failure_after_writing_the_destination_removes_the_prepared_package()
+    {
+        string? stagedDirectory = null;
+        CombinedSessionSave destination = new() { ActiveGame = SessionGame.Ff7, Ff7 = CrossoverSaveAdapterTests.Ff7Fixture() };
+        IOException expected = new("Injected failure after preparing the destination");
+        IOException error = Assert.Throws<IOException>(() => WorldProcessHandoff.Start(new(), destination, WindowState(), start =>
+        {
+            string specificationPath = start.ArgumentList[^1];
+            stagedDirectory = Path.GetDirectoryName(specificationPath)!;
+            WorldLaunchSpecification specification = WorldProcessHandoff.ReadLaunchSpecification(specificationPath);
+            Assert.True(File.Exists(specification.Options.StatePath));
+            Assert.True(Directory.Exists(stagedDirectory));
+            throw expected;
+        }));
+
+        Assert.Same(expected, error);
+        Assert.NotNull(stagedDirectory);
+        Assert.False(Directory.Exists(stagedDirectory));
+    }
+
+    private static WindowTransferState WindowState()
+    {
+        WindowTransferRectangle bounds = new(0, 0, 960, 720);
+        WindowTransferPlacement placement = new(bounds, false, 0, 0, 0, 0, 0);
+        return new(false, bounds, placement, null, 960, 720, 960, 720);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

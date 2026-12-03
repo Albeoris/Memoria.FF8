@@ -17,11 +17,10 @@ internal sealed class WorldTransferPresentation : IDisposable
     private bool coveredFrame;
     private bool revealed;
     private bool activated;
-    private bool shutdownStarted;
     private float opacity;
     public bool Complete { get; private set; }
     public bool CanDraw => !deferPresentationUntilReveal || revealed;
-    public bool Committed => transfer.Committed || shutdownStarted;
+    public bool Committed => transfer.Committed;
 
     internal WorldTransferPresentation(WorldProcessHandoff transfer, bool incoming, Action shutdownSteam, Action initializeSteam, Action reveal, Action exit, bool deferPresentationUntilReveal = false)
     {
@@ -50,7 +49,7 @@ internal sealed class WorldTransferPresentation : IDisposable
             {
                 transfer.AcknowledgeReady();
             }
-            if (transfer.ReleaseReceived && !revealed)
+            if (transfer.CoverRequestReceived && !revealed)
             {
                 reveal();
                 revealed = true;
@@ -60,7 +59,7 @@ internal sealed class WorldTransferPresentation : IDisposable
             {
                 transfer.AcknowledgeCover();
             }
-            if (transfer.IsReleased)
+            if (transfer.CanActivate)
             {
                 if (!activated)
                 {
@@ -77,22 +76,20 @@ internal sealed class WorldTransferPresentation : IDisposable
         {
             return;
         }
-        if (!transfer.Committed)
+        if (!coveredFrame)
         {
-            if (coveredFrame)
-            {
-                transfer.Release(() =>
-                {
-                    shutdownStarted = true;
-                    shutdownSteam();
-                });
-            }
-            else
-            {
-                opacity = Math.Min(1, opacity + step);
-            }
+            opacity = Math.Min(1, opacity + step);
+            return;
         }
-        if (transfer.IsCovered)
+        if (!transfer.CoverRequested)
+        {
+            transfer.RequestCover();
+        }
+        else if (transfer.IsCovered && !transfer.Committed)
+        {
+            transfer.Commit(shutdownSteam);
+        }
+        if (transfer.Committed)
         {
             exit();
         }

@@ -136,8 +136,13 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             else
             {
+                bool discardMappedAppearance = envelope.Mappings.Length != 0;
                 CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
                 Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
+                if (discardMappedAppearance)
+                {
+                    appearance = null;
+                }
             }
         });
     }

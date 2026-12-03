@@ -86,10 +86,24 @@ internal sealed partial class RecreateGame
             }
             worldTransfer.Update(time.ElapsedGameTime);
         }
-        catch (Exception exception) when (!worldTransferIncoming && !worldTransfer.Committed && exception is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+        catch (Exception exception) when (!worldTransferIncoming && !worldTransfer.Committed && exception is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception)
         {
-            worldTransfer.Dispose();
+            try
+            {
+                worldTransfer.Dispose();
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                Console.Error.WriteLine("Could not clean the failed world transfer: " + cleanup.Message);
+            }
             worldTransfer = null;
+            worldTransferAuthoringSave = null;
+            if (achievementsDisposed)
+            {
+                achievementsDisposed = false;
+                achievementsSuspended = false;
+                InitializeAchievements();
+            }
             fieldAudio?.SetFocusPaused(focusPaused || InFf7);
             ff7Scene?.SetFocusPaused(focusPaused || updateSave.Paused);
             SynchronizeUiMoviePause();
@@ -167,7 +181,7 @@ internal sealed partial class RecreateGame
         DrawGameFrame(gameTime);
         if (worldTransfer is not null)
         {
-            if (fieldFaulted || fieldRenderFaulted || ff7Scene?.Error is not null)
+            if (worldTransferIncoming && (fieldFaulted || fieldRenderFaulted || ff7Scene?.Error is not null))
             {
                 throw new InvalidOperationException("The destination world could not prepare its presentation.");
             }

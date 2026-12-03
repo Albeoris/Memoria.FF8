@@ -2,42 +2,48 @@ using System.IO.Pipes;
 
 namespace Memoria.FF8;
 
-/// <summary>Orders destination readiness, Steam shutdown, visible coverage and predecessor exit.</summary>
+/// <summary>Confirms visible coverage before the source gives up platform ownership.</summary>
 internal sealed class WorldHandoffProtocol(PipeStream pipe, Task peerExited, CancellationToken cancellation)
 {
+    internal const byte ReadyMarker = (WorldLaunchSpecification.CurrentVersion << 4) | 1;
+    internal const byte RequestCoverMarker = (WorldLaunchSpecification.CurrentVersion << 4) | 2;
+    internal const byte CoveredMarker = (WorldLaunchSpecification.CurrentVersion << 4) | 3;
+    internal const byte CommitMarker = (WorldLaunchSpecification.CurrentVersion << 4) | 4;
+
     private Task? ready;
-    private Task? released;
+    private Task? activation;
     private Task? covered;
-    private volatile bool releaseReceived;
+    private volatile bool coverRequested;
     private bool coverAcknowledged;
 
     internal bool DestinationReady => ready?.IsCompletedSuccessfully == true;
-    internal bool ReleaseReceived => releaseReceived;
-    internal bool IsReleased => released?.IsCompletedSuccessfully == true;
+    internal bool CoverRequested => covered is not null;
+    internal bool CoverRequestReceived => coverRequested;
+    internal bool CanActivate => coverAcknowledged && activation?.IsCompletedSuccessfully == true;
     internal bool IsCovered => covered?.IsCompletedSuccessfully == true;
     internal bool Committed { get; private set; }
 
     internal Task WaitForReadyAsync()
     {
-        return ready ??= ExpectAsync(1, "The destination game host did not acknowledge readiness.");
+        return ready ??= ExpectAsync(ReadyMarker, "The destination game host did not acknowledge readiness for this transfer protocol.");
     }
 
     internal void AcknowledgeReady()
     {
-        if (released is not null)
+        if (activation is not null)
         {
             return;
         }
 
-        Send(1);
-        released = WaitForReleaseAsync();
+        Send(ReadyMarker);
+        activation = WaitForCommitAsync();
     }
 
     internal void AcknowledgeCover()
     {
-        if (!ReleaseReceived)
+        if (!CoverRequestReceived)
         {
-            throw new InvalidOperationException("The originating game host has not released the world transfer.");
+            throw new InvalidOperationException("The originating game host has not requested visible coverage.");
         }
 
         if (coverAcknowledged)
@@ -45,32 +51,41 @@ internal sealed class WorldHandoffProtocol(PipeStream pipe, Task peerExited, Can
             return;
         }
 
-        Send(3);
+        Send(CoveredMarker);
         coverAcknowledged = true;
     }
 
-    internal void Release(Action shutdown)
+    internal void RequestCover()
     {
         if (!DestinationReady)
         {
             throw new InvalidOperationException("The destination game host is not ready.");
         }
 
-        if (Committed)
+        if (CoverRequested)
         {
-            throw new InvalidOperationException("The world transfer has already been released.");
+            throw new InvalidOperationException("The destination game host has already been asked for visible coverage.");
         }
 
+        Send(RequestCoverMarker);
+        covered = ExpectAsync(CoveredMarker, "The destination game host did not acknowledge visible coverage.");
+    }
+
+    internal void Commit(Action shutdown)
+    {
+        if (!IsCovered || Committed)
+        {
+            throw new InvalidOperationException("Only a covered and uncommitted world transfer can release the source.");
+        }
         shutdown();
+        Send(CommitMarker);
         Committed = true;
-        Send(2);
-        covered = ExpectAsync(3, "The destination game host did not acknowledge visible coverage.");
     }
 
     internal void ThrowIfFailed()
     {
         ThrowIfFailed(ready);
-        ThrowIfFailed(released);
+        ThrowIfFailed(activation);
         ThrowIfFailed(covered);
     }
 
@@ -82,10 +97,11 @@ internal sealed class WorldHandoffProtocol(PipeStream pipe, Task peerExited, Can
         }
     }
 
-    private async Task WaitForReleaseAsync()
+    private async Task WaitForCommitAsync()
     {
-        await ExpectAsync(2, "The world transfer was cancelled before Steam shutdown.");
-        releaseReceived = true;
+        await ExpectAsync(RequestCoverMarker, "The world transfer was cancelled before the destination was revealed.");
+        coverRequested = true;
+        await ExpectAsync(CommitMarker, "The world transfer was cancelled before the source committed.");
         await peerExited.WaitAsync(cancellation);
     }
 

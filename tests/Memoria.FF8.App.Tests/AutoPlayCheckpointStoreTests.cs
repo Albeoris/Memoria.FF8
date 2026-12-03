@@ -62,6 +62,31 @@ public sealed class AutoPlayCheckpointStoreTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Open_player_selection_reads_the_original_snapshot_after_the_path_is_replaced(bool compact, bool indexed)
+    {
+        using TestDirectory files = new();
+        string path = files.PathFor("selected.json");
+        GameSession first = new(new GameState { Scene = SceneKind.Field, FieldId = 130, X = 17 });
+        first.Save(path, compact: compact);
+        if (indexed)
+        {
+            AutoPlayCheckpointStore.Write(path, path);
+        }
+        using FileStream selected = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        File.Move(path, files.PathFor("retired.json"));
+        GameSession newer = new(new GameState { Scene = SceneKind.Field, FieldId = 131, X = 19 });
+        newer.Save(path, compact: true);
+
+        GameState restored = PlayerStateLoader.Load(selected, path);
+        Assert.Equal((130, 17f), (restored.FieldId, restored.X));
+        GameState onDisk = GameSession.Load(path);
+        Assert.Equal((131, 19f), (onDisk.FieldId, onDisk.X));
+    }
+
     [Fact]
     public void IdenticalPayloadBlocksAreSharedAndStoredCheckpointsImportToAnotherDirectory()
     {

@@ -135,8 +135,21 @@ internal static class AutoPlayCheckpointStore
     public static bool IsStored(string path)
     {
         using FileStream stream = File.OpenRead(path);
-        Span<byte> prefix = stackalloc byte[Marker.Length];
-        return stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false) == prefix.Length && prefix.SequenceEqual(System.Text.Encoding.UTF8.GetBytes(Marker));
+        return IsStored(stream);
+    }
+
+    private static bool IsStored(Stream stream)
+    {
+        long start = stream.Position;
+        try
+        {
+            Span<byte> prefix = stackalloc byte[Marker.Length];
+            return stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false) == prefix.Length && prefix.SequenceEqual(System.Text.Encoding.UTF8.GetBytes(Marker));
+        }
+        finally
+        {
+            stream.Position = start;
+        }
     }
 
     public static void Write(string compactSource, string destination, long maxBlockBytes = MaxBlockBytes)
@@ -554,6 +567,9 @@ internal static class AutoPlayCheckpointStore
     public static GameState Load(string path, Func<NativeLimitProgress> initializeLegacyAngelo) =>
         ReadStream(path, stream => GameSession.Load(stream, initializeLegacyAngelo));
 
+    internal static GameState Load(Stream selected, string path, Func<NativeLimitProgress> initializeLegacyAngelo) =>
+        ReadStream(selected, path, stream => GameSession.Load(stream, initializeLegacyAngelo));
+
     public static T ReadProjection<T>(string path) where T : class => ReadStream(path, GameSession.ReadSnapshotProjection<T>);
 
     public static void Validate(string path)
@@ -563,13 +579,18 @@ internal static class AutoPlayCheckpointStore
 
     private static T ReadStream<T>(string path, Func<Stream, T> read, Action<double>? recordVerification = null)
     {
-        if (!IsStored(path))
+        using FileStream selected = File.OpenRead(path);
+        return ReadStream(selected, path, read, recordVerification);
+    }
+
+    private static T ReadStream<T>(Stream selected, string path, Func<Stream, T> read, Action<double>? recordVerification = null)
+    {
+        if (!IsStored(selected))
         {
-            using FileStream file = File.OpenRead(path);
-            return read(file);
+            return read(selected);
         }
         long start = recordVerification is null ? 0 : Stopwatch.GetTimestamp();
-        using IndexedPayload stream = new(path, ReadIndex(path), measureVerification: recordVerification is not null);
+        using IndexedPayload stream = new(path, ReadIndex(selected), measureVerification: recordVerification is not null);
         long indexTicks = start == 0 ? 0 : Stopwatch.GetTimestamp() - start;
         T result = read(stream);
         stream.CopyTo(Stream.Null);
@@ -669,6 +690,11 @@ internal static class AutoPlayCheckpointStore
     private static Index ReadIndex(string path)
     {
         using FileStream stream = File.OpenRead(path);
+        return ReadIndex(stream);
+    }
+
+    private static Index ReadIndex(Stream stream)
+    {
         Index index = JsonSerializer.Deserialize<Index>(stream) ?? throw new InvalidDataException("Empty checkpoint index.");
         if (index.AutoPlayCheckpoint != 1 || index.Length <= 0 || index.Blocks is null || index.Blocks.Count == 0)
         {
