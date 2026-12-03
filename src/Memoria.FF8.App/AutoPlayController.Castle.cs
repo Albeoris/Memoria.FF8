@@ -103,6 +103,10 @@ internal sealed partial class AutoPlayController
     private string? CastlePreparationPassage(GameWorld world, string visit, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> available)
     {
         int field = world.Events.FieldId;
+        if (WantsCastlePrisonRelic(world))
+        {
+            return CastlePrisonRelicPassage(world, available);
+        }
         if (run.CastleWardTraining && !run.CastleWardTrainingComplete)
         {
             return field switch

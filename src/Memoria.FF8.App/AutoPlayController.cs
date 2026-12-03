@@ -908,6 +908,10 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return;
         }
+        if (TryDriveCastlePrisonOrgan(world))
+        {
+            return;
+        }
         if (StrategicCombatEnabled && TryPrepareCastleCellar(world))
         {
             ResetIdleDeadline();
@@ -2589,6 +2593,10 @@ internal sealed partial class AutoPlayController : IDisposable
         if (ReadCastleSummoningGuardianStation(getWorld()) is int krystaStation && CastleSummoningGuardianChoice(session.State.FieldId, krystaStation, dialogue) is int swapSelection)
         {
             authoredSelection = swapSelection;
+        }
+        if (session.State.Scene == SceneKind.Field && CastlePrisonRelicChoice(getWorld(), dialogue) is int relicSelection)
+        {
+            authoredSelection = relicSelection;
         }
         if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && (WantsCastleResurrection(getWorld(), VisitKey()) || WantsCastleGallery(getWorld())))
         {

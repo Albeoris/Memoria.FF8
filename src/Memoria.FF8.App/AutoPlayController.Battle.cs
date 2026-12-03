@@ -106,8 +106,8 @@ internal sealed partial class AutoPlayController
             world.Events.Scene.NativeRandomFieldBattle is { Result: null } fieldBattle && fieldBattle.Request == request &&
             session.State.PendingBattleEncounter is { ScriptedOwner: null };
         bool sealedOptionalFieldEncounter = optionalFieldEncounter && session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true;
-        bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && WantsCastleResurrection(world, VisitKey()) &&
-            world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram;
+        bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && (WantsCastlePrisonRelic(world) ||
+            WantsCastleResurrection(world, VisitKey()) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
         bool optionalWorldEncounter = session.State.RandomEncounters?.Pending is { Scene: SceneKind.WorldMap } worldRequest &&
             session.State.PendingBattleEncounter is { SourceScene: SceneKind.WorldMap, ScriptedOwner: null } worldOccurrence &&
             world.Events.PendingMenuBattle is null && worldOccurrence.Formation == worldRequest.Formation && worldOccurrence.SourceFrame == worldRequest.Frame &&
