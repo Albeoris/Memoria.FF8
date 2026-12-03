@@ -105,7 +105,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         limitSelection = saved?.LimitSelection ?? CrossoverNativeRenzokukenSelection.Begin(host.RequestId, host.Formation.FormationId);
         limitSelection?.Validate(host.Tick);
         limit = RestoreLimit(saved?.Limit);
-        compositor = new(assets.ReadNativePrimitiveTables(), game.ReadNativeEffectMeshes(), graphicsRules.SummonColors!);
+        compositor = new(assets.ReadNativePrimitiveTables(), game.ReadNativeEffectMeshes(), graphicsRules.SummonColors!, game.ReadNativeBattleDefensiveResources);
         if (fire is { Presentation.Action: null } legacy)
         {
             byte command = legacy.Invocation.GuestCommand == 4 ? (byte)4 : (byte)2;

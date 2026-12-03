@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF7.Formats;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
@@ -56,6 +57,38 @@ public sealed class CrossoverUnsupportedVisualTests
         Assert.ThrowsAny<NotSupportedException>(() => (visual with { SkipUnsupportedVisualOperations = false }).Draw(new TriangleCapture(), Camera, 320, 240));
     }
 
+    [Fact]
+    public void Ordinary_defensive_draw_uses_the_installed_emitter_and_loads_its_resource_only_on_demand()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets assets = new(game.GameDirectory);
+        int reads = 0;
+        CrossoverNativeSpriteRenderer renderer = new(assets.ReadNativePrimitiveTables(), [], new(0, 0, 1, 0), () =>
+        {
+            reads++;
+            return game.ReadNativeBattleDefensiveResources();
+        });
+        NativeBattleModuleDraw flash = new(NativeBattleModuleDrawKind.Flash, 80);
+        NativeBattleModuleDraw defensive = new(NativeBattleModuleDrawKind.Defensive, 0) { Phase = 2, Variant = 0, Scale = 4096, Anchor = new(0, 0, 0, 0) };
+        CrossoverNativeEffectVisual visual = new(renderer, [flash, flash], NativeBattleEffectTextureState.FromColdProcess(), Matrix4x4.Identity, 1)
+        {
+            SkipUnsupportedVisualOperations = true
+        };
+        SceneCameraPlacement camera = new(new(0, 0, -20000), Vector3.Zero) { FocalLength = 216 };
+
+        TriangleCapture flashCapture = new();
+        Assert.Equal(4, visual.Draw(flashCapture, camera, 320, 240));
+        Assert.Equal(0, reads);
+
+        CrossoverNativeEffectVisual withDefensive = visual with { Draws = [flash, defensive, flash] };
+        TriangleCapture defensiveCapture = new();
+        Assert.True(withDefensive.Draw(defensiveCapture, camera, 320, 240) > 4);
+        Assert.True(defensiveCapture.Positions.Count > flashCapture.Positions.Count);
+        Assert.Equal(1, reads);
+        Assert.True(withDefensive.Draw(new TriangleCapture(), camera, 320, 240) > 4);
+        Assert.Equal(1, reads);
+    }
+
     private static CrossoverNativeEffectVisual WithForeignMaterial(NativeBattleForeignSurface surface)
     {
         NativeBattlePilotVisualGeometry geometry = new(new(1, 1, 0, 1, 0), default, default, default, default, 3) { ForeignSurface = surface };
@@ -84,7 +117,7 @@ public sealed class CrossoverUnsupportedVisualTests
         return new(new(lengths, bytes, handlers, first, handlers.SetItem(0x62, 1)), [], new(0, 0, 1, 0));
     }
 
-    private static NativeBattleLogicalOrdering WithNeighbors(ImmutableArray<uint> middle, NativeBattlePilotVisualGeometry geometry = default)
+    private static NativeBattleLogicalOrdering WithNeighbors(ImmutableArray<uint> middle, NativeBattlePilotVisualGeometry? geometry = null)
     {
         return NativeBattleLogicalOrdering.Clear()
             .Prepend(20, new("packets", 0, 0), Triangle(80), 1, [])

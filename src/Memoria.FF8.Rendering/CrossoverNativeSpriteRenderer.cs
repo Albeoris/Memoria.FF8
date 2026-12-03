@@ -58,7 +58,7 @@ public sealed record CrossoverNativeEffectVisual(CrossoverNativeSpriteRenderer R
 }
 
 /// <summary>Original module sprite packets composed with the encounter camera and depth buffer.</summary>
-public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables tables, ImmutableArray<NativeBattleStaticMeshResource> meshes, NativeBattleSummonColors colors)
+public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables tables, ImmutableArray<NativeBattleStaticMeshResource> meshes, NativeBattleSummonColors colors, Func<ImmutableArray<NativeBattleDefensiveResource>>? readDefensiveResources = null)
 {
     private const int CameraWidth = 320;
     private const int CameraHeight = 240;
@@ -130,14 +130,24 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         int cursor = 0;
         foreach (NativeBattleModuleDraw draw in draws)
         {
-            if (draw.Kind == NativeBattleModuleDrawKind.Sound || skipUnsupported && draw.Kind is NativeBattleModuleDrawKind.Defensive or NativeBattleModuleDrawKind.Impact570860)
+            if (draw.Kind == NativeBattleModuleDrawKind.Sound || skipUnsupported && draw.Kind == NativeBattleModuleDrawKind.Impact570860)
             {
                 continue;
+            }
+            NativeBattleDefensiveResource? defensive = null;
+            if (skipUnsupported && draw.Kind == NativeBattleModuleDrawKind.Defensive)
+            {
+                defensive = readDefensiveResources?.Invoke().SingleOrDefault(resource => resource.Variant == draw.Variant);
+                if (defensive is null)
+                {
+                    continue;
+                }
             }
             NativeBattleModulePacketBatch packets = draw.Kind switch
             {
                 NativeBattleModuleDrawKind.Flash => NativeBattleFlashPackets.Emit(draw),
                 NativeBattleModuleDrawKind.Sprite => NativeBattleModulePackets.EmitSprite571DC0(draw, camera, 0, 17, 2),
+                NativeBattleModuleDrawKind.Defensive when defensive is not null => NativeBattleDefensivePackets.Emit570650(draw, defensive, camera, colors),
                 NativeBattleModuleDrawKind.Mesh => NativeBattleModulePackets.EmitMesh572200(draw, meshes.Single(mesh => mesh.Id == draw.MeshId), camera, 17, 2, colors),
                 _ => throw new NotSupportedException("Mixed module composition requires an admitted original sprite or mesh producer.")
             };

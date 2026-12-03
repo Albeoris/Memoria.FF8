@@ -64,7 +64,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         HostPhysicalInput input = new(true, () => true, () => default, () => default, () => mouse);
         using RecreateGame game = new(options, GameSession.CreateColdProcess(), initialCrossover: saved, inputSource: input);
         Stage stage = Stage.Field;
-        List<(Stage Stage, double Interval, long Update, long Draw, int Gen2Collections)> presents = new(4096);
+        List<(Stage Stage, double Interval, long End, long? Tick, long? ActionAge, long Update, long Draw, long SceneUpdate, long SceneRender, long Present, int Gen2Collections)> presents = new(4096);
         long previous = 0;
         long stageStart = 0;
         long allocated = 0;
@@ -89,7 +89,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         int interpolatedGuardianFrames = 0;
         int? previousReadyPlayer = null;
 
-        game.PresentedFrameObserver = (_, end, pacer, phases) =>
+        game.PresentedFrameObserver = (begin, end, pacer, phases) =>
         {
             if (stage == Stage.Done || game.ActiveFf7Scene is not { Session: { } session } scene)
             {
@@ -119,14 +119,16 @@ public sealed class CrossoverGuestMenuPerformanceTests
             }
             Assert.Equal(fps, pacer.FrameLimit);
             int gen2 = GC.CollectionCount(2);
-            presents.Add((stage, Stopwatch.GetElapsedTime(previous, end).TotalMilliseconds, phases?.Update ?? 0, phases?.Draw ?? 0, gen2 - previousGen2));
+            Ff7BattleSession? displayedBattle = session.Battle;
+            long? actionAge = displayedBattle?.Action is { } activeAction ? displayedBattle.Tick - activeAction.StartedAt : null;
+            presents.Add((stage, Stopwatch.GetElapsedTime(previous, end).TotalMilliseconds, end, displayedBattle?.Tick, actionAge, phases?.Update ?? 0, phases?.Draw ?? 0, phases?.SceneUpdate ?? 0, phases?.SceneRender ?? 0, end - begin, gen2 - previousGen2));
             previousGen2 = gen2;
             previous = end;
             if (Stopwatch.GetElapsedTime(stageStart, end) >= TimeSpan.FromSeconds(45))
             {
                 throw new TimeoutException($"Timed out waiting for {stage} at battle tick {session.Battle?.Tick}, ready slot {session.Battle?.ReadyPlayer}. Pointer rows: {string.Join(", ", scene.BattlePointerRows.Select(row => $"{row.Owner}/{row.Category?.Name}/{row.Argument}/{row.Target?.Slot}"))}.");
             }
-            if (session.Battle is not { } battle)
+            if (displayedBattle is not { } battle)
             {
                 return;
             }
@@ -297,7 +299,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
             var worst = group.MaxBy(sample => sample.Interval);
             if (worst.Update != 0 || worst.Draw != 0)
             {
-                TestContext.Current.TestOutputHelper!.WriteLine($"Longest {group.Key} interval included {Stopwatch.GetElapsedTime(0, worst.Update).TotalMilliseconds:F2} ms Update, {Stopwatch.GetElapsedTime(0, worst.Draw).TotalMilliseconds:F2} ms Draw and {worst.Gen2Collections} process generation-2 collections.");
+                TestContext.Current.TestOutputHelper!.WriteLine($"Longest {group.Key} interval at battle tick {worst.Tick}, action age {worst.ActionAge}, ended at QPC {worst.End}. Update {Milliseconds(worst.Update):F2} ms (scene {Milliseconds(worst.SceneUpdate):F2} ms), Draw {Milliseconds(worst.Draw):F2} ms (scene {Milliseconds(worst.SceneRender):F2} ms), Present {Milliseconds(worst.Present):F2} ms, {worst.Gen2Collections} process generation-2 collections.");
             }
         }
 
@@ -315,6 +317,11 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 Assert.True(phase.MedianFps >= fps * 11d / 12d, $"{phase.Stage} median fell to {phase.MedianFps:F2} FPS at a {fps} FPS cap.");
             }
             Assert.True(phase.MaxMilliseconds < (phase.Stage == Stage.Entry ? 1250 : 500), $"Cold {phase.Stage} blocked presentation for {phase.MaxMilliseconds:F2} ms.");
+        }
+
+        static double Milliseconds(long ticks)
+        {
+            return Stopwatch.GetElapsedTime(0, ticks).TotalMilliseconds;
         }
 
         void Click(UiRect bounds)
