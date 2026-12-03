@@ -154,6 +154,37 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void CastleSummoningGuardianSharesOnlyOwnedMeltdownStockAtTheNativeContact()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.18");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        GameState original = AutoPlayCheckpointStore.Load(Path.Combine(Path.GetDirectoryName(manifest)!, saved.ActiveBeforeCheckpoint!));
+        Assert.Equal(586, original.FieldId);
+        Assert.Null(original.PendingBattleEncounter);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-chandelier-magic");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy);
+        world.EnsureField();
+        Assert.True(world.Events.CanOpenFieldMenu);
+        Assert.Equal(8, world.Events.EventMemory.Read(370, 1).RequireExact());
+        int actions = 0;
+        while (actions < 8 && world.TryPrepareStrategicChandelierGuardianLoadout())
+        {
+            actions++;
+        }
+        Assert.InRange(actions, 3, 7);
+        NativeCharacterVitals prepared = Assert.IsType<NativeCharacterVitals>(session.State.CharacterVitals);
+        Assert.All(prepared.GetBattlePartyRows(3), row => Assert.Equal(1, prepared.GetMagicCount(row, 49)));
+        Assert.Equal(original.CharacterVitals!.GetMagicCount(3, 49) - 3, prepared.GetMagicCount(3, 49));
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+    }
+
+    [Fact]
     public void NativeFinalAntechamberExitRecoversThePartyWithoutChangingSeals()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.2");

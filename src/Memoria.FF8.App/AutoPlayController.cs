@@ -740,7 +740,8 @@ internal sealed partial class AutoPlayController : IDisposable
             bool keepsFinalLoadout = (world.Events.FieldId is 583 or 573 || world.Events.FieldId is >= 556 and <= 596 && run.CastleRecovery is { ForFinalReserves: true }) &&
                 CanPrepareCastleFinalMagic(world);
             int? summoningStation = ReadCastleSummoningGuardianStation(world);
-            bool keepsSummoningLoadout = run.CastleRecovery is { ReturnedInside: true } && summoningStation is not null;
+            bool keepsSummoningLoadout = world.Events.FieldId == 586 && summoningStation == 8 ||
+                run.CastleRecovery is { ReturnedInside: true } && summoningStation is not null;
             preparesGalleryGuardian = summoningStation is null && world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
                 !world.HasStrategicCastlePartyKnockouts(1) && !CastleGalleryShouldSwitchParties();
             if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && !keepsSummoningLoadout && !preparesGalleryGuardian && run.CastleRecovery is not { ReturnedInside: false } &&
@@ -771,7 +772,8 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
-        bool preparesSummoningGuardian = run.CastleRecovery is { ReturnedInside: true } && ReadCastleSummoningGuardianStation(world) is not null ||
+        bool preparesSummoningGuardian = world.Events.FieldId == 586 && ReadCastleSummoningGuardianStation(world) == 8 ||
+            run.CastleRecovery is { ReturnedInside: true } && ReadCastleSummoningGuardianStation(world) is not null ||
             run.CastleRecovery is { ReturnedInside: false } && StopBeforeBattleFormation == 372 && world.Events.FieldId == 596 &&
             world.ReadAutoPlayFieldProgramHash(586) == CastleSummoningGuardianProgram;
         if (preparesSummoningGuardian && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicChandelierGuardianLoadout())
