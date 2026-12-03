@@ -128,42 +128,50 @@ public sealed class MenuTextScaleAuditTests
     [InlineData("shop-junk")]
     [InlineData("gf-learn")]
     [InlineData("card")]
-    [InlineData("config-keyboard")]
-    public void QuantityProgressPriceAndBindingColumnsReserveTextWidth(string screen)
+    public void QuantityProgressAndPriceColumnsReserveTextWidth(string screen)
     {
         UiView view = Create(screen, 48, 150).BuildView();
         UiList[] columns = Descendants(view.Root).OfType<UiList>().Where(list => list.SecondaryItems.Count > 0).ToArray();
         Assert.NotEmpty(columns);
-        Assert.All(columns, list =>
-        {
-            if (screen == "config-keyboard")
-            {
-                Assert.False(list.AutoSecondaryWidth);
-                Assert.Equal(0.3f, list.SecondaryWidth);
-                Assert.Equal(UiAlignment.End, list.SecondaryAlignment);
-            }
-            else
-            {
-                Assert.True(list.AutoSecondaryWidth, screen + ": " + list.Id);
-            }
-        });
+        Assert.All(columns, list => Assert.True(list.AutoSecondaryWidth, $"{screen}: {list.Id}"));
+    }
+
+    [Fact]
+    public void LargeKeyboardBindingRowsReserveSpaceForKeyPrompts()
+    {
+        MenuController controller = Create("config-keyboard", 48, 150);
+        UiView view = DrawWorkspace(controller);
+        UiScrollPanel content = WorkspaceScroll(view, "content");
+        UiActionSettingRow binding = Assert.Single(Descendants(content).OfType<UiActionSettingRow>(), row => row.Id == nameof(ControlAction.MoveUp));
+        content.EnsureVisible(binding);
+        Assert.Contains(ButtonPromptText.Runs(binding.Value), run => run.IsButton);
+        AssertSettingRowTextFits(binding);
+        Assert.False(binding.ValueBounds.Intersect(content.Bounds).IsEmpty);
     }
 
     [Theory]
     [InlineData("config-combat")]
     [InlineData("config-interface")]
     [InlineData("new-game-options")]
-    public void LargeConfigTextHasSeparateColumnsAndFewerRows(string screen)
+    public void LargeConfigTextKeepsValuesSeparateAndShowsFewerRows(string screen)
     {
+        UiScrollPanel normalContent = WorkspaceScroll(DrawWorkspace(Create(screen, 24, 100)), "content");
+        int normalVisibleRows = Descendants(normalContent).OfType<UiSettingRow>().Count(row => !row.Bounds.Intersect(normalContent.Bounds).IsEmpty);
         MenuController controller = Create(screen, 48, 150);
-        UiView view = controller.BuildView();
-        UiSettingRow[] rows = Descendants(view.Root).OfType<UiSettingRow>().ToArray();
-        Assert.InRange(rows.Length, 1, screen == "new-game-options" ? Math.Max(1, (int)(495 / (44 * controller.TextScale))) : 3);
-        Assert.All(rows, row => Assert.True(row.ValueBounds.X - row.LabelBounds.Right >= (screen == "new-game-options" ? 12 * controller.TextScale - 0.01f : 35)));
+        UiScrollPanel content = WorkspaceScroll(DrawWorkspace(controller), "content");
+        UiSettingRow[] rows = Descendants(content).OfType<UiSettingRow>().ToArray();
+        int visibleRows = rows.Count(row => !row.Bounds.Intersect(content.Bounds).IsEmpty);
+        Assert.InRange(visibleRows, 1, normalVisibleRows - 1);
+        Assert.True(content.MaximumOffset > 0);
+        Assert.All(rows.Where(row => row is not UiActionSettingRow { Value.Length: 0 }), AssertSettingRowTextFits);
+
+        int selectedIndex = controller.SelectedIndex;
         controller.Navigate(MenuInput.PageDown);
-        Assert.True(controller.SelectedIndex > 0);
-        UiView next = controller.BuildView();
-        Assert.All(Descendants(next.Root).OfType<UiSettingRow>(), row => Assert.True(row.LabelBounds.Width > 0 && row.ValueBounds.Width > 0));
+        Assert.True(controller.SelectedIndex > selectedIndex);
+        UiView next = DrawWorkspace(controller);
+        UiElement focused = Assert.IsAssignableFrom<UiElement>(next.FocusedElement);
+        Assert.Equal(controller.SelectedEntry?.Id, focused.Id);
+        Assert.False(focused.Bounds.Intersect(WorkspaceScroll(next, "content").Bounds).IsEmpty);
     }
 
     [Theory]
@@ -173,13 +181,52 @@ public sealed class MenuTextScaleAuditTests
     [InlineData("shop-buy")]
     [InlineData("save")]
     [InlineData("tutorial")]
-    [InlineData("debug-room")]
     public void LargeHelpPanelsReserveSpaceForTextBelowTheirCaptions(string screen)
     {
         UiView view = Create(screen, 48, 150).BuildView();
         UiLabel[] labels = Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Caption == "HELP").SelectMany(panel => panel.Children.OfType<UiLabel>()).ToArray();
         Assert.NotEmpty(labels);
         Assert.All(labels, label => Assert.True(label.Bounds.Height >= label.FontSize * 0.5f, $"{screen}: HELP viewport {label.Bounds.Height} is too short for font {label.FontSize}."));
+    }
+
+    [Fact]
+    public void LargeDebugRoomInspectorReservesSpaceForHelpBelowItsTitle()
+    {
+        MenuController controller = Create("debug-room", 48, 150);
+        controller.PrepareViewport(1280, 720);
+        controller.Navigate(MenuInput.FocusRight);
+        UiView view = DrawWorkspace(controller);
+        UiScrollPanel inspector = WorkspaceScroll(view, "inspector");
+        Assert.Same(inspector, view.FocusedElement);
+        MenuEntry selected = Assert.IsType<MenuEntry>(controller.SelectedEntry);
+        UiLabel[] labels = Descendants(inspector).OfType<UiLabel>().ToArray();
+        UiLabel title = Assert.Single(labels, label => label.Text == selected.Label);
+        UiLabel help = Assert.Single(labels, label => label.Text == selected.Help);
+        Assert.Equal(UiTextFlow.Wrap, help.TextFlow);
+        Assert.True(help.Bounds.Y >= title.Bounds.Bottom);
+        Assert.True(help.Bounds.Intersect(inspector.Bounds).Height >= help.FontSize * 0.5f);
+    }
+
+    private static UiView DrawWorkspace(MenuController controller)
+    {
+        controller.PrepareViewport(1280, 720);
+        UiView view = controller.BuildView();
+        view.Draw(new AuditCanvas(), controller.CreateTheme());
+        return view;
+    }
+
+    private static UiScrollPanel WorkspaceScroll(UiView view, string pane)
+    {
+        UiSettingsWorkspace workspace = Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+        return Assert.Single(Descendants(workspace).OfType<UiScrollPanel>(), scroll => scroll.Id == "settings-scroll-" + pane);
+    }
+
+    private static void AssertSettingRowTextFits(UiSettingRow row)
+    {
+        Assert.True(row.ContentMeasured, row.Id);
+        Assert.False(row.LabelBounds.IsEmpty, row.Id);
+        Assert.False(row.ValueBounds.IsEmpty, row.Id);
+        Assert.True(row.LabelBounds.Intersect(row.ValueBounds).IsEmpty, row.Id);
     }
 
     private static MenuController Create(string screen, int fontSize, int textScale)

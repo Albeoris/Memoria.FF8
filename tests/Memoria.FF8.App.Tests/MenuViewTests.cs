@@ -356,11 +356,16 @@ public sealed class MenuViewTests
     }
 
     [Fact]
-    public void EveryRegisteredLiveScreenBuildsAndDrawsWithoutProjectedData()
+    public void EveryDirectlyAccessibleLiveScreenBuildsAndDrawsWithoutProjectedData()
     {
         foreach (string screen in new MenuController().ScreenIds)
         {
             MenuController menus = new(() => new MenuData());
+            if (screen is "save" or "save-confirm")
+            {
+                Assert.Throws<InvalidOperationException>(() => menus.Open(screen));
+                continue;
+            }
             menus.Open(screen);
             if (screen == "magazine")
             {

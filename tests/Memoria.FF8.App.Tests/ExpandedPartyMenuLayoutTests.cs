@@ -23,6 +23,41 @@ public sealed class ExpandedPartyMenuLayoutTests
     }
 
     [Theory]
+    [InlineData(1, 3393, 1414)]
+    [InlineData(1, 640, 448)]
+    [InlineData(2, 3440, 1440)]
+    [InlineData(3, 640, 448)]
+    public void VectorMainShowsActiveNamesAndPortraitsWithFullRoster(int activeCount, int width, int height)
+    {
+        string[] names = ["Squall", "Zell", "Irvine", "Quistis", "Rinoa", "Selphie", "Seifer", "Edea", "Laguna", "Kiros", "Ward"];
+        int[] party = [0, 6, 1];
+        MenuData data = new();
+        for (int id = 0; id < names.Length; id++)
+        {
+            data.Characters.Add(new MenuCharacter { Id = Id(id), NativeId = id, Name = names[id], InParty = party.Take(activeCount).Contains(id), Level = 1, CurrentHp = 200, MaximumHp = 200 });
+        }
+        MenuController menu = new(() => data) { Presentation = MenuPresentation.Vector };
+        menu.Open();
+        BattleUiTests.TestCanvas canvas = new();
+        UiView view = Draw(menu, width, height, canvas);
+        float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+
+        foreach (MenuCharacter character in data.Characters)
+        {
+            UiRect name = Assert.Single(canvas.TextDraws, draw => draw.Text == character.Name).Bounds;
+            UiRect portrait = Assert.Single(canvas.Images, draw => draw.Source == new UiImageSource(UiImageKind.CharacterPortrait, character.NativeId!.Value)).Bounds;
+            Assert.True(name.Height >= (character.InParty ? 16 : 10) * scale, $"{character.Name} has only {name.Height / scale:F1} design pixels for the name.");
+            Assert.True(portrait.Height >= 28 * scale, $"{character.Name} has only {portrait.Height / scale:F1} design pixels for the portrait.");
+        }
+
+        OpenCharacterPicker(menu);
+        view = Draw(menu, width, height);
+        Click(view, CharacterButton(view, 0), width, height);
+        Assert.Equal("status", menu.ScreenId);
+        Assert.Equal("Squall", menu.Character?.Name);
+    }
+
+    [Theory]
     [MemberData(nameof(LayoutCases))]
     public void MainPartyPanesKeepOrderedIdentityAcrossNavigationAndPointer(int count, MenuPresentation presentation, int width, int height)
     {

@@ -94,9 +94,11 @@ public sealed partial class MenuController
         MenuCharacter[] reserve = CharacterChoices.Where(member => !member.InParty).ToArray();
         bool fourMembers = active.Length == 4;
         bool showReserves = active.Length <= 4 || reserve.Length > 0;
-        int reserveColumns = fourMembers && reserve.Length > 6 ? 4 : 3;
+        int reserveColumns = reserve.Length > 6 ? 4 : 3;
         int reserveRows = (reserve.Length + reserveColumns - 1) / reserveColumns;
-        var party = VectorRows(showReserves ? [18, 0, 18, Math.Max(72, reserveRows * 56)] : [18, 0], [1], 4);
+        // Keep room for the active cards when reserves fill three rows.
+        int reserveHeight = Math.Clamp(reserveRows * 56, 72, 144);
+        var party = VectorRows(showReserves ? [18, 0, 18, reserveHeight] : [18, 0], [1], 4);
         Place(page, party, 1);
         Place(party, VectorLabel(SystemText("ui.buildvectormain.caption.a.c.t.i.v.e.p.a", "A C T I V E   P A R T Y"), 11, true), 0);
         int activeCards = Math.Max(3, active.Length);
