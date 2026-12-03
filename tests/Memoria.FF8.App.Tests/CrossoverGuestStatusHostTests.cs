@@ -57,6 +57,94 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Equal(compelled.Inventory, fixture.Host.Capture().Inventory);
     }
 
+    [Fact]
+    public void Original_Quake_resolves_current_enemy_group_after_queued_restore_and_spends_one_stock()
+    {
+        using Fixture fixture = new(additionalSpells: ["Quake"]);
+        fixture.Ready(0);
+        BattleNativeAction quake = fixture.SpellRecord("Quake");
+        Assert.Equal(1, quake.HitCount);
+        Assert.Equal(0, quake.TargetFlags!.Value & 0x33);
+        CrossoverGuestHostActions guest = fixture.Providers[0];
+        Assert.True(guest.UsesLiveMagicGroupTargets(quake.ActionId));
+        Ff7BattleCommandOption option = Assert.Single(fixture.Host.Commands(0), command => command.Command == Ff7BattleCommand.Magic && command.Argument == quake.ActionId);
+        Assert.False(option.SelectSingle);
+        ushort targets = (ushort)(option.ValidTargets & 0x3F0);
+        Assert.Equal(0x30, targets);
+        int stock = guest.MagicStock(quake.ActionId);
+        uint hiddenHp = fixture.Hp(4);
+        Assert.True(fixture.Host.Submit(0, Ff7BattleCommand.Magic, quake.ActionId, targets));
+
+        Ff7BattleSnapshot queued = fixture.Host.Capture();
+        int hidden = Array.FindIndex(queued.Actors, actor => actor.Actor.Slot == 4);
+        Ff7BattleActorState previous = queued.Actors[hidden];
+        queued.Actors[hidden] = previous with { Actor = previous.Actor with { Conditions = previous.Actor.Conditions & ~8u } };
+        fixture.RestoreQueuedBoundary(queued);
+        for (int tick = 0; tick < 200 && fixture.Host.Action is null && fixture.Host.GuestAbilityFailure is null; tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+        }
+        Assert.Null(fixture.Host.GuestAbilityFailure);
+        Ff7BattleActionState active = Assert.IsType<Ff7BattleActionState>(fixture.Host.Action);
+        Assert.True(active.Command.GroupTarget);
+        Assert.Equal(0x20, active.Command.TargetMask);
+        Ff7BattleGuestCompositeContact contact = Assert.Single(active.GuestComposite!.Contacts);
+        Assert.Equal(5, contact.HitDescription.PreparedContact!.Invocation.TargetSlot);
+        Assert.Equal(1, fixture.Complete(0, 1));
+        Assert.Equal(5, fixture.Host.LastHit!.Target);
+        Assert.Equal(hiddenHp, fixture.Hp(4));
+        Assert.Equal(stock - 1, fixture.Providers[0].MagicStock(quake.ActionId));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ordinary_Quake_retains_Petrified_group_contacts_as_misses_and_spends_one_stock(bool includeLiving)
+    {
+        const uint petrified = 0x4000;
+        using Fixture fixture = new(additionalSpells: ["Quake"]);
+        Ff7BattleSnapshot snapshot = fixture.Host.Capture();
+        int petrifiedIndex = Array.FindIndex(snapshot.Actors, actor => actor.Actor.Slot == 4);
+        Ff7BattleActorState patient = snapshot.Actors[petrifiedIndex];
+        snapshot.Actors[petrifiedIndex] = patient with { Actor = patient.Actor with { Statuses = patient.Actor.Statuses | petrified } };
+        if (!includeLiving)
+        {
+            int hiddenIndex = Array.FindIndex(snapshot.Actors, actor => actor.Actor.Slot == 5);
+            Ff7BattleActorState hidden = snapshot.Actors[hiddenIndex];
+            snapshot.Actors[hiddenIndex] = hidden with { Actor = hidden.Actor with { Conditions = hidden.Actor.Conditions & ~8u } };
+        }
+        fixture.RestoreQueuedBoundary(snapshot);
+        fixture.Ready(0);
+        BattleNativeAction quake = fixture.SpellRecord("Quake");
+        Assert.Equal(2, quake.AttackType);
+        CrossoverGuestHostActions guest = fixture.Providers[0];
+        Assert.True(guest.ReadAbility(Ff7BattleCommand.Magic, quake.ActionId)!.IncludesPetrifiedGroupTargets);
+        Assert.Null(fixture.Host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Magic, quake.ActionId, 4));
+        int stock = guest.MagicStock(quake.ActionId);
+        ushort targets = includeLiving ? (ushort)0x30 : (ushort)0x10;
+        Assert.True(fixture.Host.Submit(0, Ff7BattleCommand.Magic, quake.ActionId, targets));
+
+        for (int tick = 0; tick < 200 && fixture.Host.Action is null && fixture.Host.GuestAbilityFailure is null; tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+        }
+        Assert.Null(fixture.Host.GuestAbilityFailure);
+        Ff7BattleActionState active = Assert.IsType<Ff7BattleActionState>(fixture.Host.Action);
+        Assert.True(active.Command.GroupTarget);
+        Ff7BattleGuestCompositeContact[] contacts = active.GuestComposite!.Contacts.ToArray();
+        Assert.Equal(includeLiving ? new[] { 4, 5 } : new[] { 4 }, contacts.Select(contact => contact.HitDescription.PreparedContact!.Invocation.TargetSlot));
+        Ff7BattleGuestPreparedContact stopped = contacts[0].HitDescription.PreparedContact!;
+        Assert.True(stopped.Receipt.Damage.Missed);
+        Assert.Equal(0, stopped.Receipt.Damage.Damage);
+        Assert.Equal(stopped.TargetBefore, stopped.Receipt.Target);
+        Assert.Equal(0u, stopped.Receipt.AddedStatuses | stopped.Receipt.RemovedStatuses);
+        Assert.Equal(contacts.Length, fixture.Complete(0, 1));
+        Assert.Equal(patient.Actor.HitPoints, fixture.Hp(4));
+        Assert.Equal(petrified, fixture.Host.Actors.Single(actor => actor.Actor.Slot == 4).Actor.Statuses & petrified);
+        Assert.Equal(stock - 1, fixture.Providers[0].MagicStock(quake.ActionId));
+        Assert.False(fixture.Host.Actors.Single(actor => actor.Actor.Slot == 0).AwaitingTurn);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -359,7 +447,8 @@ public sealed class CrossoverGuestStatusHostTests
             }
         }
 
-        public ushort Spell(string name) => assets.NativeActions.Single(action => action.Command == 2 && action.Name == name).ActionId;
+        public ushort Spell(string name) => SpellRecord(name).ActionId;
+        public BattleNativeAction SpellRecord(string name) => assets.NativeActions.Single(action => action.Command == 2 && action.Name == name);
         public ushort Item(string name) => assets.NativeActions.Single(action => action.Command == 4 && action.Name == name).ActionId;
         public uint Hp(int slot) => Host.Actors.Single(actor => actor.Actor.Slot == slot).Actor.HitPoints;
         public int Stock(ushort spell) => encounter.Working.GetMagicCount(0, spell);

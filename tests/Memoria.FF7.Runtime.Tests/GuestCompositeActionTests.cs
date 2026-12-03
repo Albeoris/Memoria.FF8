@@ -46,6 +46,11 @@ internal static class GuestCompositeActionTests
         CheckConfirmedExactDispatch();
         CheckConfirmedRefusal();
         CheckConfirmedGrouping();
+        CheckLiveGroupAtDispatch(0, 0x10, false, false);
+        CheckLiveGroupAtDispatch(0x20, 0x10, false, false);
+        CheckLiveGroupAtDispatch(0x20, 0x10, true, false);
+        CheckLiveGroupAtDispatch(0, 0x3F0, false, false);
+        CheckLiveGroupAtDispatch(0x20, 0x10, false, true);
 
         Ff7BattleSession Create(Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations);
 
@@ -156,6 +161,85 @@ internal static class GuestCompositeActionTests
             Check(battle.TrySubmitConfirmedGuestMagic(0, 1, enemies, false, out refusal) && refusal is null, "Explicit confirmation lost the complete pending group.");
             AdvanceToExactProof(battle, group);
             Check(battle.Capture().PendingGuestDispatch?.Command is { GroupTarget: true, TargetMask: var targets } && targets == enemies, "The exact proof lost the selected group mask or queue class.");
+        }
+
+        void CheckLiveGroupAtDispatch(ushort hiddenOnSelection, ushort hiddenOnDispatch, bool allSides, bool unsupportedGeometry)
+        {
+            const ushort enemies = 0x3F0;
+            ushort selectedSide = allSides ? (ushort)0x3F7 : enemies;
+            ushort occupied = (ushort)seed.Actors.Aggregate(0, (mask, actor) => mask | 1 << actor.Actor.Slot);
+            ushort selected = (ushort)(selectedSide & occupied & ~hiddenOnSelection);
+            ushort expected = (ushort)(selectedSide & occupied & ~hiddenOnDispatch);
+            Probe source = new(encounter) { Group = true, Repetitions = 1, UsesLiveGroup = true, AllSides = allSides, OfferExact = allSides, Exact = allSides ? new() : null };
+            Ff7BattleSession battle = Ready(source, SetEnemyVisibility(seed, hiddenOnSelection));
+            if (allSides)
+            {
+                Check(battle.TrySubmitConfirmedGuestMagic(0, 1, selected, true, out string? refusal) && refusal is null, "Confirmation lost the group's current two-side selection.");
+            }
+            else
+            {
+                Check(battle.Submit(0, Ff7BattleCommand.Magic, 1, selected, group: true), "The originating group could not be queued with the available recipients.");
+            }
+            Ff7BattleSnapshot queued = SetEnemyVisibility(battle.Capture(), hiddenOnDispatch);
+            battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(queued)));
+            source.CaptureRandom = () => battle.Capture().Random;
+            source.KnownRefusal = unsupportedGeometry ? "Unsupported presentation geometry." : null;
+            battle.BindGuestAttack(source);
+            if (allSides)
+            {
+                AdvanceToExactProof(battle, source);
+                Ff7BattleSnapshot pending = battle.Capture();
+                Check(pending.PendingGuestDispatch?.Command is { GroupTarget: true, TargetMask: var retained } && retained == selected, "The detached proof replaced its original queued group intent with the projected contacts.");
+                Check(source.SourceStock == 100 && source.Commits == 0, "A detached group proof spent stock before publication.");
+                source.Exact!.SetResult(null);
+                battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(pending)));
+                source = new(encounter) { Group = true, Repetitions = 1, UsesLiveGroup = true, AllSides = true, OfferExact = true, Exact = new(), CaptureRandom = () => battle.Capture().Random };
+                source.Exact.SetResult(null);
+                battle.BindGuestAttack(source);
+            }
+            for (int tick = 0; tick < 200 && battle.Action is null && battle.GuestAbilityFailure is null && battle.Actors.Single(actor => actor.Actor.Slot == 0).Gauge != 0; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+            }
+
+            if (unsupportedGeometry)
+            {
+                Check(battle.GuestAbilityFailure?.Reason == source.KnownRefusal && battle.ReadyPlayer == 0 && source.SourceStock == 100 && source.Commits == 0, "A genuine presentation refusal spent native stock or ended the ready turn.");
+                return;
+            }
+            if (expected == 0)
+            {
+                Ff7BattleActorState caster = battle.Actors.Single(actor => actor.Actor.Slot == 0);
+                Check(battle.Action is null && battle.GuestAbilityFailure is null && caster.Gauge == 0 && !caster.AwaitingTurn && source.SourceStock == 100 && source.SourcePreparations == 0, "An empty accepted ordinary group failed to end the turn without spending stock.");
+                return;
+            }
+
+            Ff7BattleGuestCompositeState contacts = battle.Action?.GuestComposite ?? throw new InvalidOperationException($"The selected live group lost its contact schedule: requested {selected:X}, expected {expected:X}, refusal {battle.GuestAbilityFailure?.Reason}, outcome {battle.Outcome}, action {battle.Action?.Command}, tick {battle.Tick}, actors {string.Join(", ", battle.Actors.Select(actor => $"{actor.Actor.Slot}:{actor.Actor.Conditions:X}/{actor.Actor.Statuses:X}/{actor.Gauge}/{actor.AwaitingTurn}"))}.");
+            Check(battle.Action!.Command is { GroupTarget: true, TargetMask: var mask } && mask == expected && source.Invocation?.TargetMask == expected, "The accepted group did not retain the current group intent in its invocation.");
+            ushort contactMask = (ushort)contacts.Contacts.Aggregate(0, (bits, contact) => bits | 1 << contact.HitDescription.PreparedContact!.Invocation.TargetSlot);
+            Check(contactMask == expected && source.SourceStock == 99 && source.Commits == 1, "The current group contacts or one-time spell debit differed from the resolved side.");
+            Ff7BattleSession cold = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(battle.Capture())));
+            Probe restored = source.Restore();
+            cold.BindGuestAttack(restored);
+            for (int tick = 0; tick < 200 && battle.Action is not null; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+                cold.Advance(waitForCommand: true);
+                Check(JsonSerializer.Serialize(battle.Capture()) == JsonSerializer.Serialize(cold.Capture()), "Restoring the live group changed the chosen contacts or its completion.");
+            }
+            Check(battle.Action is null && cold.Action is null, "The current group contacts did not finish their one action.");
+            Check(source.SourceStock == 99 && restored.SourceStock == 99 && source.Commits == 1 && restored.Commits == 1, "The group resumed with an extra debit.");
+        }
+
+        static Ff7BattleSnapshot SetEnemyVisibility(Ff7BattleSnapshot snapshot, ushort hidden)
+        {
+            return snapshot with
+            {
+                Actors = snapshot.Actors.Select(actor => actor.Actor.Slot < 4 ? actor : actor with
+                {
+                    Actor = actor.Actor with { Conditions = (hidden & 1 << actor.Actor.Slot) != 0 ? actor.Actor.Conditions & ~8u : actor.Actor.Conditions | 8u }
+                }).ToArray()
+            };
         }
 
         static int AdvanceToExactProof(Ff7BattleSession battle, Probe source)
@@ -456,6 +540,8 @@ internal static class GuestCompositeActionTests
         public bool Reorder { get; set; }
         public ImmutableArray<int> PresentationOrder { get; set; } = [];
         public bool Group { get; set; }
+        public bool UsesLiveGroup { get; init; }
+        public bool AllSides { get; init; }
         public int Repetitions { get; set; } = 6;
         public int SourceStock { get; private set; } = 100;
         public bool OfferExact { get; set; }
@@ -473,7 +559,8 @@ internal static class GuestCompositeActionTests
         public bool Supports(Ff7BattleGuestAttackTarget target) => target.Native is not null;
         public int MagicStock(ushort ability) => SourceStock;
         public IReadOnlyList<ushort> MagicIds => [1];
-        public IReadOnlyList<Ff7BattleGuestAbility> Abilities => [new(Ff7BattleCommand.Magic, 1, "Composite", Group ? (byte)6 : (byte)0, SourceStock)];
+        public IReadOnlyList<Ff7BattleGuestAbility> Abilities => [new(Ff7BattleCommand.Magic, 1, "Composite", Group ? (byte)6 : (byte)0, SourceStock) { AllTargets = AllSides }];
+        public bool UsesLiveMagicGroupTargets(ushort ability) => UsesLiveGroup;
         public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => command == Ff7BattleCommand.Magic && ability == 1 && !NominalPending && KnownRefusal is null && SupportsMagic(ability, target);
         public bool IsTargetCapabilityPending(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => NominalPending;
         public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => KnownRefusal ?? (SupportsAbility(command, ability, target) ? null : "The original presentation is being checked.");
@@ -529,7 +616,7 @@ internal static class GuestCompositeActionTests
             return new(null, true);
         }
         public void AdvanceIdle(long hostTick, uint statuses, long? reactionTick) => HostTick = hostTick;
-        public Probe Restore() => new(encounter, policy, failure) { Invocation = Invocation, HostTick = HostTick, Published = Published, SourcePreparations = SourcePreparations, Commits = Commits, SourceStock = SourceStock, Group = Group, Repetitions = Repetitions, Attack = Attack, PresentationOrder = PresentationOrder, contacts = contacts };
+        public Probe Restore() => new(encounter, policy, failure) { Invocation = Invocation, HostTick = HostTick, Published = Published, SourcePreparations = SourcePreparations, Commits = Commits, SourceStock = SourceStock, Group = Group, UsesLiveGroup = UsesLiveGroup, AllSides = AllSides, Repetitions = Repetitions, Attack = Attack, PresentationOrder = PresentationOrder, contacts = contacts };
 
         private sealed class Preparation(Probe owner) : IFf7BattleGuestDeferredPreparationTransaction
         {

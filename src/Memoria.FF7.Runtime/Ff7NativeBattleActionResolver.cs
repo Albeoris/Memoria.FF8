@@ -130,6 +130,10 @@ public static class Ff7NativeBattleActionResolver
         targetStats = targetStats with { OriginSavedStatuses = (ushort)(targetStats.OriginSavedStatuses | target.OriginSavedStatuses | originTargetStatuses) };
         source = source with { OriginSavedStatuses = sourceStats.OriginSavedStatuses };
         target = target with { OriginSavedStatuses = targetStats.OriginSavedStatuses };
+        if (action.GuestGroupPetrifyMiss && !action.NativeReflectPending && (target.Statuses & Petrify) != 0)
+        {
+            return new(source, target, new(true, false, 0), 0, 0);
+        }
         Ff7BattleActionReceipt receipt = ResolveCore(sourceStats, source, targetStats, target, action, record, random, sameActor, true, originStatusResistances, originBattleStatuses);
         if (receipt.Damage.Missed)
         {

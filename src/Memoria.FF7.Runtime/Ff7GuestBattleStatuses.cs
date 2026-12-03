@@ -49,9 +49,9 @@ public static class Ff7GuestBattleStatuses
         (22, Ff7NativeBattleStatuses.Confusion)
     ];
 
-    public static bool IsLivingTarget(Ff7BattleAiActor actor, bool curesPetrify)
+    public static bool IsLivingTarget(Ff7BattleAiActor actor, bool allowsPetrify)
     {
-        uint excluded = Ff7NativeBattleActionResolver.Death | (curesPetrify ? 0u : Petrify);
+        uint excluded = Ff7NativeBattleActionResolver.Death | (allowsPetrify ? 0u : Petrify);
         return actor.HitPoints != 0 && (actor.Statuses & excluded) == 0;
     }
 

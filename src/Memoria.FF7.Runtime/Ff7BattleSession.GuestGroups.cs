@@ -76,7 +76,7 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleGuestAbility? choice = (guest as IFf7BattleGuestAbilities)?.ReadAbility(Ff7BattleCommand.Magic, ability);
         bool revive = choice?.CanTargetDead == true;
-        return target.Actor.Slot != 3 && (choice?.SelfTargetOnly != true || target.Actor.Slot == guest.ActorSlot) && (revive ? GuestRevivalTarget(target) : Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, choice?.CuresPetrify == true)) && ((target.Actor.Conditions & 8) != 0 || revive && target.Actor.Slot < 3);
+        return target.Actor.Slot != 3 && (choice?.SelfTargetOnly != true || target.Actor.Slot == guest.ActorSlot) && (revive ? GuestRevivalTarget(target) : Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, choice?.CanTargetPetrified == true)) && ((target.Actor.Conditions & 8) != 0 || revive && target.Actor.Slot < 3);
     }
 
     private bool GuestRevivalTarget(Ff7BattleActorState target)

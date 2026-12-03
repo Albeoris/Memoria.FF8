@@ -71,6 +71,7 @@ public interface IFf7BattleGuestLifecycleMotion
 public interface IFf7BattleGuestMagic
 {
     bool SupportsMagicSequence(ushort ability) => MagicIds.Contains(ability);
+    bool UsesLiveMagicGroupTargets(ushort ability) => false;
     IReadOnlyList<int> MagicCastCounts(ushort ability) => [1];
     int MagicCastCost(ushort ability, int casts) => casts;
     bool CanRepeatMagic(ushort ability, int ordinal) => ordinal == 1;

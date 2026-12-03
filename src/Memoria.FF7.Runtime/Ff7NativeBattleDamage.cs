@@ -29,6 +29,7 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     public bool NativeReflectPending { get; init; }
     public bool SuppressCritical { get; init; }
     public bool Reflectable { get; init; }
+    internal bool GuestGroupPetrifyMiss { get; init; }
     public ushort NativeElements { get; init; }
     public bool IsItem { get; init; }
     public bool IgnoreNativeAffinity { get; init; }

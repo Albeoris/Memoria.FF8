@@ -479,7 +479,7 @@ internal sealed partial class CrossoverGuestHostActions
             foreach (var actor in host.Actors.OrderByDescending(actor => (actor.Actor.Slot >= 4) == ((flags & 0x40) != 0)))
             {
                 int slot = actor.Actor.Slot;
-                if (!CanSelectTarget(flags, slot, CrossoverBattleAbilityRules.CuresPetrify(action)) || SourceStatusTargetUnsupportedReason(action, slot) is not null || IsSelectedContinuationTarget(choice.Key, slot))
+                if (!CanSelectTarget(flags, slot, AllowsPetrifiedTarget(action)) || SourceStatusTargetUnsupportedReason(action, slot) is not null || IsSelectedContinuationTarget(choice.Key, slot))
                 {
                     continue;
                 }

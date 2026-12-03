@@ -8,6 +8,8 @@ public sealed record Ff7BattleGuestAbility(Ff7BattleCommand Command, ushort Abil
     public bool RequiresMagic { get; init; } = true;
     public bool CanTargetDead { get; init; }
     public bool CuresPetrify { get; init; }
+    public bool IncludesPetrifiedGroupTargets { get; init; }
+    internal bool CanTargetPetrified => CuresPetrify || IncludesPetrifiedGroupTargets;
     public bool SelfTargetOnly { get; init; }
     public bool AllTargets { get; init; }
     public bool CapabilityPending { get; init; }
