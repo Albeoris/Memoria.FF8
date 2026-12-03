@@ -8,9 +8,9 @@ internal sealed record WorldTerrainRoute(IReadOnlyList<WorldTerrainWaypoint> Way
 /// <summary>Read-only terrain advice; ordinary movement must still execute and validate every actual step.</summary>
 internal static class WorldTerrainNavigationGuide
 {
-    public static WorldTerrainRoute Plan(WorldAssets assets, int startX, int startRawZ, int previousGroundHeight, ushort replacementMask, ushort storyWord, int targetX, int targetRawZ, int grid = 128, int padding = 4096, int maximumNodes = 25000, bool simplify = true, int advisoryClearance = 0)
+    public static WorldTerrainRoute Plan(WorldAssets assets, int startX, int startRawZ, int previousGroundHeight, ushort replacementMask, ushort storyWord, int targetX, int targetRawZ, int grid = 128, int padding = 4096, int maximumNodes = 25000, bool simplify = true, int advisoryClearance = 0, int entityType = 0)
     {
-        if (grid is not (64 or 128) || padding is < 0 or > 8192 || maximumNodes is < 1 or > 100000 || advisoryClearance is < 0 or > 64)
+        if (grid is not (64 or 128) || padding is < 0 or > 8192 || maximumNodes is < 1 or > 100000 || advisoryClearance is < 0 or > 64 || entityType is not (0 or 49))
         {
             throw new ArgumentOutOfRangeException(nameof(grid));
         }
@@ -19,8 +19,8 @@ internal static class WorldTerrainNavigationGuide
             throw new ArgumentOutOfRangeException(nameof(startX), "Terrain advice requires centered native coordinates and does not plan across world wrapping seams.");
         }
         IReadOnlyDictionary<int, int> replacements = WorldTerrainSelection.Replacements(replacementMask);
-        WorldGround? targetGround = assets.FindNativeGround(targetX, targetRawZ, replacements);
-        WorldFieldEntry? targetEntry = targetGround is WorldGround target ? assets.FieldEntries.Select(new WorldFieldSelectionInput(targetX, targetRawZ, storyWord, 0), target.Triangle.TextureFlags)?.Entry : null;
+        WorldGround? targetGround = entityType == 0 ? assets.FindNativeGround(targetX, targetRawZ, replacements) : assets.LookupNativeGround(targetX, targetRawZ, replacements, [])?.Ground;
+        WorldFieldEntry? targetEntry = targetGround is WorldGround target ? assets.FieldEntries.Select(new WorldFieldSelectionInput(targetX, targetRawZ, storyWord, entityType), target.Triangle.TextureFlags)?.Entry : null;
         int probes = 1;
         int minimumX = Math.Max(-131072, Math.Min(startX, targetX) - padding);
         int maximumX = Math.Min(131071, Math.Max(startX, targetX) + padding);
@@ -111,7 +111,7 @@ internal static class WorldTerrainNavigationGuide
             int samples = Math.Max(1, (int)Math.Ceiling(Distance(from.X, from.RawZ, x, z) / 16));
             int height = from.GroundHeight;
             probes++;
-            byte? previousType = assets.FindNativeGround(from.X, from.RawZ, replacements, height)?.Triangle.GroundType;
+            byte? previousType = entityType == 0 ? assets.FindNativeGround(from.X, from.RawZ, replacements, height)?.Triangle.GroundType : assets.FindUncachedNativeGround(from.X, from.RawZ, replacements, height, 0, entityType)?.Triangle.GroundType;
             for (int sample = 1; sample <= samples; sample++)
             {
                 int sampleX = from.X + (int)Math.Round((x - (double)from.X) * sample / samples);
@@ -151,12 +151,12 @@ internal static class WorldTerrainNavigationGuide
         WorldGround? Probe(int x, int z, int height, byte? previousType)
         {
             probes++;
-            return assets.FindNativeGround(x, z, replacements, height, previousGroundType: previousType);
+            return entityType == 0 ? assets.FindNativeGround(x, z, replacements, height, previousGroundType: previousType) : assets.FindUncachedNativeGround(x, z, replacements, height, previousType ?? 0, entityType);
         }
 
         bool AllowsEntrance(WorldGround ground, int x, int z, bool terminal)
         {
-            return !ground.Triangle.FieldEntrance || terminal && targetEntry is not null && assets.FieldEntries.Select(new WorldFieldSelectionInput(x, z, storyWord, 0), ground.Triangle.TextureFlags)?.Entry == targetEntry;
+            return !ground.Triangle.FieldEntrance || terminal && targetEntry is not null && assets.FieldEntries.Select(new WorldFieldSelectionInput(x, z, storyWord, entityType), ground.Triangle.TextureFlags)?.Entry == targetEntry;
         }
     }
 

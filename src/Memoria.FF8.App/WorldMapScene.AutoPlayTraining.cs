@@ -51,6 +51,20 @@ internal sealed partial class WorldMapScene
         }
     }
 
+    internal WorldTerrainRoute ReadAutoPlayMountedRoute((int X, int Z) target)
+    {
+        NativeChocoboWorldRuntimeState mount = State.NativeChocoboRuntime ?? throw new InvalidOperationException("The selected world has no mounted Chocobo.");
+        int height = -mount.Objects.CurrentGroundHeight!.Value;
+        ushort story = WorldEntryVariables.Read(session.State).StoryWord;
+        WorldTerrainRoute route = WorldTerrainNavigationGuide.Plan(assets, State.X, State.Z, height, State.ReplacementMask,
+            story, target.X, target.Z, grid: 128, padding: 1536, maximumNodes: 10_000, simplify: false, entityType: ChocoboEntity);
+        if (route.Waypoints.Count < 2)
+        {
+            throw new NotSupportedException($"Mounted advisory point ({target.X}, {target.Z}): {route.Refusal}");
+        }
+        return route;
+    }
+
     internal PlayerAction PlanAutoPlayChocoboForestWalk(WorldTerrainRoute route, ref int waypoint)
     {
         WorldTerrainWaypoint target = route.Waypoints[waypoint];

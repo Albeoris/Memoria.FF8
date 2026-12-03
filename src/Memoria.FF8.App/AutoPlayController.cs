@@ -2235,6 +2235,11 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         bool releaseConfirm = NeedsWorldConfirmRelease(session.State.WorldProcess?.InputHistory);
+        if (TryFollowCastlePrisonMountedTravel(world.WorldScene!, current, releaseConfirm))
+        {
+            return;
+        }
+
         if ((world.WorldScene!.PlanAutoPlayRagnarokFlight(releaseConfirm) ?? world.WorldScene.PlanAutoPlayGardenReboarding(releaseConfirm) ?? world.WorldScene.PlanAutoPlayGardenLanding(releaseConfirm)) is { } vehicleAction)
         {
             SaveLocationEntry();

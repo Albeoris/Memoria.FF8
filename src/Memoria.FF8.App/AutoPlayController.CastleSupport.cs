@@ -8,6 +8,8 @@ internal sealed partial class AutoPlayRunState
 {
     public bool CastlePrisonSupportWorldCourse { get; set; }
     public bool CastlePrisonSupportAlternateForest { get; set; }
+    public bool CastlePrisonSupportMountedTravel { get; set; }
+    public int CastlePrisonSupportMountedLeg { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -124,6 +126,85 @@ internal sealed partial class AutoPlayController
             ResetIdleDeadline();
         }
         return true;
+    }
+
+    private WorldTerrainRoute? castlePrisonMountedRoute;
+    private int castlePrisonMountedWaypoint;
+
+    // NG-083: These corridor points bound local terrain searches from the ordinary mounted forest exit.
+    private static readonly (int X, int Z)[] CastlePrisonMountedCorridor =
+    [
+        (14_528, 21_184), (12_096, 24_896), (6_976, 25_920), (6_976, 32_064),
+        (10_688, 34_496), (10_688, 40_640), (10_688, 46_784), (6_336, 48_576),
+        (3_008, 51_392), (-64, 54_464), (-5_696, 54_976), (-9_152, 57_664),
+        (-11_968, 60_992), (-14_912, 64_192), (-17_472, 61_376), (-20_544, 62_912),
+        (-18_624, 67_136), (-14_016, 68_672), (-7_872, 68_672), (-4_928, 71_872),
+        (704, 72_384), (6_848, 72_384), (12_480, 72_896), (18_624, 72_896),
+        (23_616, 71_744), (28_608, 70_592), (31_552, 69_184), (35_776, 67_264),
+        (39_104, 64_448), (41_920, 61_120), (41_920, 54_976), (41_920, 49_088)
+    ];
+
+    private bool TryFollowCastlePrisonMountedTravel(WorldMapScene world, WorldState previous, bool releaseConfirm)
+    {
+        if (!run.CastlePrisonSupportWorldCourse || !run.CastlePrisonSupportAlternateForest ||
+            ReadStoryWord(session.State) != 4050 || previous.NativeChocoboRuntime is null && !run.CastlePrisonSupportMountedTravel)
+        {
+            return false;
+        }
+        run.CastlePrisonSupportMountedTravel = true;
+        PlayerAction action;
+        if (previous.NativeChocoboRuntime is not null)
+        {
+            if (previous.ChocoboDismount is not null)
+            {
+                action = new(PlayerActionKind.Wait);
+            }
+            else
+            {
+                int leg = run.CastlePrisonSupportMountedLeg;
+                while (leg < CastlePrisonMountedCorridor.Length && IsNear(CastlePrisonMountedCorridor[leg]))
+                {
+                    run.CastlePrisonSupportMountedLeg = ++leg;
+                    castlePrisonMountedRoute = null;
+                    castlePrisonMountedWaypoint = 0;
+                }
+                if (leg < CastlePrisonMountedCorridor.Length)
+                {
+                    castlePrisonMountedRoute ??= world.ReadAutoPlayMountedRoute(CastlePrisonMountedCorridor[leg]);
+                    action = world.PlanAutoPlayChocoboForestWalk(castlePrisonMountedRoute, ref castlePrisonMountedWaypoint);
+                }
+                else
+                {
+                    action = new(releaseConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
+                }
+            }
+        }
+        else if (world.PlanAutoPlayCastleRagnarokBoarding(releaseConfirm) is { } boarding)
+        {
+            action = boarding;
+        }
+        else
+        {
+            return false;
+        }
+
+        SaveLocationEntry();
+        PlayerActionResult result = Apply(action);
+        if (!result.Accepted || result.FramesAdvanced == 0)
+        {
+            throw new NotSupportedException($"The original mounted travel control was rejected: {result.Detail}");
+        }
+        if (session.State.World is { } advanced && (advanced.X != previous.X || advanced.Z != previous.Z ||
+            advanced.ChocoboDismount != previous.ChocoboDismount || advanced.NativeRagnarokRuntime?.Transfer != previous.NativeRagnarokRuntime?.Transfer))
+        {
+            ResetIdleDeadline();
+        }
+        return true;
+
+        bool IsNear((int X, int Z) point)
+        {
+            return Math.Abs(previous.X - point.X) <= 64 && Math.Abs(previous.Z - point.Z) <= 64;
+        }
     }
 
     private int? CastlePrisonSupportChocoboChoice(GameWorld world, DialogueState dialogue)

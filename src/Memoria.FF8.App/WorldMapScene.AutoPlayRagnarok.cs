@@ -5,6 +5,28 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
+    internal PlayerAction? PlanAutoPlayCastleRagnarokBoarding(bool releaseConfirm)
+    {
+        if (State.NativeRagnarokRuntime is not { } ship)
+        {
+            return null;
+        }
+        if (ship.Transfer is not null)
+        {
+            return new(PlayerActionKind.Wait, Frames: 12);
+        }
+        if (State.NativeFootRuntime is null)
+        {
+            return null;
+        }
+        if (ship.BroadContact == ship.Allocation.RagnarokIndex)
+        {
+            return new(releaseConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
+        }
+        NativeWorldPathPosition parked = ship.Objects[ship.Allocation.RagnarokIndex].Position;
+        return WorldNavigationGuide.Next(State, NearWrapped(parked.X, State.X, 262144), NearWrapped(-parked.Z, State.Z, 196608));
+    }
+
     internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm)
     {
         WorldState current = State;

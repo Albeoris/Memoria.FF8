@@ -46,6 +46,14 @@ public sealed partial class WorldAssets
         return null;
     }
 
+    public WorldGround? FindUncachedNativeGround(int x, int z, IReadOnlyDictionary<int, int> replacements, int previousHeight, byte previousType, int entityType)
+    {
+        NativeGroundProbe probe = new(x, z);
+        WorldGroundSelection? candidate = FindNearestUncachedGround(probe, previousHeight, previousType, replacements);
+        byte permission = NativeWorldTerrain.PermissionMask(entityType);
+        return candidate is { Ground: var ground } && (permission == 0 || (ground.Triangle.VertexFlags & permission) != 0) ? ground : null;
+    }
+
     public WorldTriangle ResolveNativeGroundIdentity(NativeWorldGroundIdentity identity, IReadOnlyDictionary<int, int> replacements)
     {
         identity.Validate();
@@ -269,6 +277,21 @@ public sealed partial class WorldAssets
                 return selected;
             }
         }
+        WorldGroundSelection? nearest = FindNearestUncachedGround(probe, previousHeight, oldType, replacements);
+        if (nearest is not null)
+        {
+            // Native insertion precedes permission validation and does not deduplicate pointers.
+            cache.Insert(0, nearest.Identity);
+            if (cache.Count > 12)
+            {
+                cache.RemoveAt(12);
+            }
+        }
+        return nearest;
+    }
+
+    private WorldGroundSelection? FindNearestUncachedGround(NativeGroundProbe probe, int previousHeight, byte oldType, IReadOnlyDictionary<int, int> replacements)
+    {
         WorldGroundSelection? nearest = null;
         int distance = int.MaxValue;
         foreach (WorldGroundSelection candidate in ContainingNativeGround(probe.Cell, probe.X, probe.Z, replacements))
@@ -278,15 +301,6 @@ public sealed partial class WorldAssets
             {
                 nearest = candidate;
                 distance = delta;
-            }
-        }
-        if (nearest is not null)
-        {
-            // Native insertion precedes permission validation and does not deduplicate pointers.
-            cache.Insert(0, nearest.Identity);
-            if (cache.Count > 12)
-            {
-                cache.RemoveAt(12);
             }
         }
         return nearest;
