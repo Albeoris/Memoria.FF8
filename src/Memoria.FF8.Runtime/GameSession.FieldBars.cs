@@ -24,6 +24,17 @@ public sealed partial class GameSession
         State = State with { FieldBars = state };
     }
 
+    internal static JsonElement? ReadCurrentFieldCheckpoint(GameState state)
+    {
+        JsonElement? current = state.Scene == SceneKind.WorldMap ? state.DepartingFieldState ?? state.EventState : state.EventState;
+        if (current is null && state.Scene == SceneKind.Field && state.DepartingFieldState is JsonElement pendingField && pendingField.TryGetProperty("TransitionRequested", out JsonElement requested) && requested.ValueKind == JsonValueKind.True && pendingField.TryGetProperty("Scene", out JsonElement pendingScene) && pendingScene.TryGetProperty("WorldTransitionRequest", out JsonElement worldRequest) && worldRequest.ValueKind == JsonValueKind.Null)
+        {
+            // A pending ordinary field reload owns current global state even when the field IDs agree.
+            return pendingField;
+        }
+        return current;
+    }
+
     private static void ValidateFieldBarsCheckpoint(GameState state, JsonElement? currentVm)
     {
         state.FieldBars?.Validate();

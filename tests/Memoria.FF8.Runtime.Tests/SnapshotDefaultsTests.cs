@@ -112,6 +112,32 @@ public sealed class SnapshotDefaultsTests
     }
 
     [Fact]
+    public void HistoricalTypedFieldMemoryCompletesOnlyAnOmittedPlaytimeFromItsExamClock()
+    {
+        JsonObject saved = ColdSnapshot();
+        saved["SnapshotSchemaVersion"] = 9;
+        saved["EventMemory"] = JsonSerializer.SerializeToNode(NativeEventMemory.Empty, Options);
+        const long calls = 990928;
+        NativeExamTimerState timer = NativeExamTimerState.FromColdProcess() with { ClockCalls = calls };
+        saved["ExamTimer"] = JsonSerializer.SerializeToNode(timer, Options);
+        saved.Remove("Playtime");
+
+        using MemoryStream omitted = new(Encoding.UTF8.GetBytes(saved.ToJsonString(Options)));
+        GameState restored = GameSession.Load(omitted);
+        Assert.Equal(NativePlaytimeState.FromColdProcess().AdvanceTo(calls), restored.Playtime);
+        Assert.Equal(calls, restored.ExamTimer!.ClockCalls);
+
+        saved["Playtime"] = JsonSerializer.SerializeToNode(new NativePlaytimeState(81, 13, calls), Options);
+        using MemoryStream recorded = new(Encoding.UTF8.GetBytes(saved.ToJsonString(Options)));
+        Assert.Equal(new NativePlaytimeState(81, 13, calls), GameSession.Load(recorded).Playtime);
+
+        saved["Playtime"]!["ClockCalls"] = calls - 1;
+        using MemoryStream conflicting = new(Encoding.UTF8.GetBytes(saved.ToJsonString(Options)));
+        InvalidDataException failure = Assert.Throws<InvalidDataException>(() => GameSession.Load(conflicting));
+        Assert.Contains("Native playtime and exam timer disagree", failure.Message);
+    }
+
+    [Fact]
     public void Missing_retained_process_properties_are_filled_recursively()
     {
         JsonObject snapshot = ColdSnapshot();

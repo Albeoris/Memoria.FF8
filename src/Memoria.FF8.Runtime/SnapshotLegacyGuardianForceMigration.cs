@@ -19,23 +19,39 @@ internal static class SnapshotLegacyGuardianForceMigration
             }
 
             ushort rows = 0;
+            ushort fullLearnedBanks = 0;
             for (int id = 0; id < guardians.Count; id++)
             {
-                if (guardians[id] is not JsonObject row || row["LearnedAbilities"] is not JsonValue legacy)
+                if (guardians[id] is not JsonObject row)
                 {
                     continue;
                 }
-                if (!legacy.TryGetValue(out ulong high) || row.ContainsKey("LearnedBank") || row.ContainsKey("AbilityProgress") || row.ContainsKey("Learning") || row.ContainsKey("ForgottenAbilities"))
+
+                bool hasAbilityState = row.ContainsKey("AbilityProgress") || row.ContainsKey("Learning") || row.ContainsKey("ForgottenAbilities");
+                ushort rowBit = checked((ushort)(1 << id));
+                if (row["LearnedAbilities"] is JsonValue legacy)
                 {
-                    throw new InvalidDataException("A legacy GF record must retain a single original learned mask.");
+                    if (!legacy.TryGetValue(out ulong high) || row.ContainsKey("LearnedBank") || hasAbilityState)
+                    {
+                        throw new InvalidDataException("A legacy GF record must retain a single original learned mask.");
+                    }
+                    row.Remove("LearnedAbilities");
+                    // The old record read native offsets 28–35, which are the upper learned bank.
+                    row["LearnedBank"] = new JsonObject { ["Low"] = 0, ["High"] = high };
                 }
-                row.Remove("LearnedAbilities");
-                // The old record read native offsets 28–35, which are the upper learned bank.
-                row["LearnedBank"] = new JsonObject { ["Low"] = 0, ["High"] = high };
+                else if (row["LearnedBank"] is JsonObject && !hasAbilityState)
+                {
+                    fullLearnedBanks |= rowBit;
+                }
+                else
+                {
+                    continue;
+                }
+
                 row["AbilityProgress"] = new JsonArray(Enumerable.Range(0, 21).Select(_ => (JsonNode?)JsonValue.Create(0)).ToArray());
                 row["Learning"] = byte.MaxValue;
                 row["ForgottenAbilities"] = 0;
-                rows |= checked((ushort)(1 << id));
+                rows |= rowBit;
             }
             if (rows == 0 && vitals.ContainsKey("MenuDefinitions"))
             {
@@ -44,6 +60,10 @@ internal static class SnapshotLegacyGuardianForceMigration
 
             vitals.TryAdd("MenuDefinitions", null);
             vitals[nameof(NativeCharacterVitals.LegacyGuardianForceRows)] = rows;
+            if (fullLearnedBanks != 0)
+            {
+                vitals[nameof(NativeCharacterVitals.LegacyGuardianForceFullLearnedBanks)] = fullLearnedBanks;
+            }
             changed = true;
         }
         return changed;

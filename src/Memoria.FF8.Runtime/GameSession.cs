@@ -700,12 +700,7 @@ public sealed partial class GameSession : IEventServices
     {
         GameState state = SaveAccountPrivacy.Detach(NormalizeGuardianForceCompatibilityState(SnapshotStorage.Read(stream, CompactJsonOptions, initializeLegacyAngelo)));
         Validate(state);
-        JsonElement? currentVm = state.Scene == SceneKind.WorldMap ? state.DepartingFieldState ?? state.EventState : state.EventState;
-        if (currentVm is null && state.Scene == SceneKind.Field && state.DepartingFieldState is JsonElement pendingField && pendingField.TryGetProperty("TransitionRequested", out JsonElement requested) && requested.ValueKind == JsonValueKind.True && pendingField.TryGetProperty("Scene", out JsonElement pendingScene) && pendingScene.TryGetProperty("WorldTransitionRequest", out JsonElement worldRequest) && worldRequest.ValueKind == JsonValueKind.Null)
-        {
-            // A pending ordinary field reload owns the current global state even when source and destination IDs agree.
-            currentVm = pendingField;
-        }
+        JsonElement? currentVm = ReadCurrentFieldCheckpoint(state);
         if (state.WorldControls is not null && currentVm is JsonElement vm && vm.TryGetProperty("WorldControls", out JsonElement savedControls) && savedControls.ValueKind != JsonValueKind.Null)
         {
             NativeWorldControlState controls = savedControls.Deserialize<NativeWorldControlState>(JsonOptions) ?? throw new InvalidDataException("Empty event world-control state.");

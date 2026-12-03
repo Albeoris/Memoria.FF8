@@ -26,13 +26,16 @@ internal static class SnapshotDefaults
         }
         JsonObject saved = JsonObject.Create(payload, new JsonNodeOptions { PropertyNameCaseInsensitive = options.PropertyNameCaseInsensitive })!;
         int originalVersion = SnapshotMigrations.ReadVersion(saved);
-        bool legacyVariables = originalVersion < GameState.CurrentSnapshotSchemaVersion && SnapshotFieldVariableMigration.Matches(saved);
+        bool historical = originalVersion < GameState.CurrentSnapshotSchemaVersion;
+        bool savedFieldBars = saved.ContainsKey(nameof(GameState.FieldBars));
+        bool legacyVariables = historical && SnapshotFieldVariableMigration.Matches(saved);
         if (legacyVariables)
         {
             SnapshotFieldVariableMigration.Prepare(saved, options);
         }
         if (originalVersion < GameState.CurrentSnapshotSchemaVersion)
         {
+            CompleteHistoricalPlaytime(saved, options);
             CompleteLegacyCardInventories(saved, options);
             CompleteHistoricalPendingFieldCrtRandom(saved, options);
             foreach (JsonObject field in new[] { saved["EventState"] as JsonObject, saved["DepartingFieldState"] as JsonObject }.OfType<JsonObject>())
@@ -80,9 +83,17 @@ internal static class SnapshotDefaults
 
         SnapshotMigrations.CompleteInitialOwners(saved, options, originalVersion);
         GameState state = ReadState(payload, saved, options, modified);
+        if (historical)
+        {
+            state = SnapshotFieldBarsMigration.Complete(state, savedFieldBars, options);
+        }
         if (legacyVariables)
         {
             state = SnapshotFieldVariableMigration.Complete(state, saved, options);
+        }
+        if (historical)
+        {
+            state = SnapshotNativeInputMigration.Complete(state, saved, options);
         }
         return state with { RequiresLegacyLimitInitialization = requiresLegacyLimitInitialization, LegacyLimitSource = requiresLegacyLimitInitialization && saved[nameof(GameState.LimitProgress)] is JsonObject limits ? JsonSerializer.SerializeToElement(limits, options) : null, PendingScriptedWorldEndpoint = endpoint };
     }
@@ -92,6 +103,14 @@ internal static class SnapshotDefaults
         // Current, complete saves can deserialize directly from the original UTF-8 payload.
         GameState? state = modified ? completed.Deserialize<GameState>(options) : payload.Deserialize<GameState>(options);
         return state ?? throw new JsonException("Empty checkpoint.");
+    }
+
+    private static void CompleteHistoricalPlaytime(JsonObject saved, JsonSerializerOptions options)
+    {
+        if (!saved.ContainsKey("Playtime") && saved["ExamTimer"]?["ClockCalls"] is JsonValue calls && calls.TryGetValue(out long clockCalls))
+        {
+            saved["Playtime"] = JsonSerializer.SerializeToNode(NativePlaytimeState.FromColdProcess().AdvanceTo(clockCalls), options);
+        }
     }
 
     private static void CompleteLegacyCardInventories(JsonObject saved, JsonSerializerOptions options)

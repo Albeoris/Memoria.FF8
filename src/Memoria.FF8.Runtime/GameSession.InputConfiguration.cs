@@ -84,6 +84,9 @@ public sealed partial class GameSession
         }
     }
 
+    internal static JsonElement SerializeFieldInputConfiguration(NativeInputConfiguration? configuration)
+        => JsonSerializer.SerializeToElement(configuration, JsonOptions);
+
     private static void ValidateInputConfigurationCheckpoint(GameState state, JsonElement? vm)
     {
         state.InputConfiguration?.Validate();
@@ -99,7 +102,7 @@ public sealed partial class GameSession
         {
             throw new InvalidDataException("Root and VM native input sampler processes disagree.");
         }
-        JsonElement expected = JsonSerializer.SerializeToElement(state.InputConfiguration, JsonOptions);
+        JsonElement expected = SerializeFieldInputConfiguration(state.InputConfiguration);
         if (!JsonElement.DeepEquals(saved, expected))
         {
             throw new InvalidDataException("Root and VM native input configurations disagree.");

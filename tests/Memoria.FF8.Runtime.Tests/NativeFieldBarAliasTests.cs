@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -116,6 +118,52 @@ public sealed class NativeFieldBarAliasTests
                 Directory.Delete(directory, true);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    public void HistoricalFieldCheckpointCompletesOnlyMissingFieldBarOwners(bool rootHasBars, bool vmHasBars, bool departing)
+    {
+        NativeFieldBarsState visible = Bars().SetValue(0, 75).Advance(2);
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 140, FieldName = "synthetic", FieldBars = visible };
+        JsonObject snapshot = JsonSerializer.SerializeToNode(state)!.AsObject();
+        snapshot.Remove(nameof(GameState.SnapshotSchemaVersion));
+        if (!rootHasBars)
+        {
+            snapshot.Remove(nameof(GameState.FieldBars));
+        }
+
+        JsonSerializerOptions vmOptions = new() { Converters = { new JsonStringEnumConverter() } };
+        JsonObject vm = JsonSerializer.SerializeToNode(state, vmOptions)!.AsObject();
+        vm.Remove(nameof(GameState.Scene));
+        vm.Remove(nameof(GameState.EventState));
+        vm.Remove(nameof(GameState.DepartingFieldState));
+        vm["Frame"] = 14520;
+        vm["Fibers"] = new JsonArray(new JsonObject { ["Position"] = 321 });
+        if (departing)
+        {
+            vm["TransitionRequested"] = true;
+            vm["Scene"] = new JsonObject { ["WorldTransitionRequest"] = null };
+        }
+        if (!vmHasBars)
+        {
+            vm.Remove(nameof(GameState.FieldBars));
+        }
+        snapshot[departing ? nameof(GameState.DepartingFieldState) : nameof(GameState.EventState)] = vm;
+        using MemoryStream stream = new(JsonSerializer.SerializeToUtf8Bytes(snapshot));
+        GameState restored = GameSession.Load(stream);
+        NativeFieldBarsState expected = rootHasBars || vmHasBars ? visible : NativeFieldBarsState.FromColdProcess();
+        Assert.Equal(expected, restored.FieldBars);
+        Assert.Equal(state.CrtRandom, restored.CrtRandom);
+        Assert.Equal(state.FieldId, restored.FieldId);
+        JsonElement restoredVm = (departing ? restored.DepartingFieldState : restored.EventState)!.Value;
+        Assert.Equal(expected, restoredVm.GetProperty(nameof(GameState.FieldBars)).Deserialize<NativeFieldBarsState>());
+        Assert.Equal(14520, restoredVm.GetProperty("Frame").GetInt32());
+        Assert.Equal(321, restoredVm.GetProperty("Fibers")[0].GetProperty("Position").GetInt32());
     }
 
     private static NativeFieldBarsState Bars()

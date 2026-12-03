@@ -18,10 +18,6 @@ internal static class SnapshotFieldVariableMigration
         {
             saved[nameof(GameState.RequiresLegacyInputConfiguration)] = true;
         }
-        if (!saved.ContainsKey("Playtime") && saved["ExamTimer"]?["ClockCalls"] is JsonValue calls)
-        {
-            saved["Playtime"] = JsonSerializer.SerializeToNode(NativePlaytimeState.FromColdProcess().AdvanceTo(calls.GetValue<long>()), options);
-        }
         foreach (JsonObject owner in new[] { saved, saved["EventState"] as JsonObject, saved["DepartingFieldState"] as JsonObject }.OfType<JsonObject>())
         {
             if (owner["WorldControls"] is JsonObject controls)

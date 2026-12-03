@@ -62,13 +62,13 @@ public static class NativeCharacterInitialization
                 NativeGuardianForceVital installed = source.GuardianForces[id];
                 rows[id] = retained with
                 {
-                    LearnedBank = retained.LearnedBank with { Low = installed.LearnedBank.Low },
+                    LearnedBank = (vitals.LegacyGuardianForceFullLearnedBanks & (1 << id)) != 0 ? retained.LearnedBank : retained.LearnedBank with { Low = installed.LearnedBank.Low },
                     AbilityProgress = installed.AbilityProgress,
                     Learning = installed.Learning,
                     ForgottenAbilities = installed.ForgottenAbilities
                 };
             }
-            NativeCharacterVitals restored = vitals with { GuardianForces = rows, MenuDefinitions = vitals.MenuDefinitions ?? source.MenuDefinitions, LegacyGuardianForceRows = null };
+            NativeCharacterVitals restored = vitals with { GuardianForces = rows, MenuDefinitions = vitals.MenuDefinitions ?? source.MenuDefinitions, LegacyGuardianForceRows = null, LegacyGuardianForceFullLearnedBanks = 0 };
             restored.Validate();
             return restored;
         }

@@ -88,9 +88,12 @@ public sealed partial record NativeCharacterVitals
     public required NativeStatDefinitions Definitions { get; init; }
     [JsonRequired]
     public required NativeGuardianForceMenuDefinitions MenuDefinitions { get; init; }
-    /// <summary>Rows carrying the older upper learned bank until the selected original initialization is available.</summary>
+    /// <summary>Rows awaiting missing ability state from the selected original initialization.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ushort? LegacyGuardianForceRows { get; init; }
+    /// <summary>Pending rows that already retain both halves of the native learned bank.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort LegacyGuardianForceFullLearnedBanks { get; init; }
     [JsonRequired]
     public required byte[] DreamWeapons { get; init; }
     /// <summary>Physical event-bank bytes188..193, cleared by executed native52CA90 and overwritten by JUNCTION.</summary>
@@ -127,6 +130,10 @@ public sealed partial record NativeCharacterVitals
             throw new InvalidDataException("Saved additional battle party rows are invalid.");
         }
         bool awaitingGuardianForceDefinitions = LegacyGuardianForceRows.HasValue;
+        if ((LegacyGuardianForceFullLearnedBanks & ~LegacyGuardianForceRows.GetValueOrDefault()) != 0)
+        {
+            throw new InvalidDataException("A retained legacy GF bank must belong to a row awaiting recovery.");
+        }
         if (Definitions is null || MenuDefinitions is null && !awaitingGuardianForceDefinitions || GuardianForces is not { Length: 16 } || GuardianForces.Any(row => row is null || row.LearnedBank is null || row.AbilityProgress.IsDefault || row.AbilityProgress.Length != 21 || row.ForgottenAbilities > 0xFFFFFF) || DreamWeapons is not { Length: 3 } || JunctionPartyBackup is not { Length: 6 })
         {
             throw new InvalidDataException("Native saved-stat owner lacks current GF records, dream weapons or immutable kernel inputs.");
@@ -141,8 +148,10 @@ public sealed partial record NativeCharacterVitals
             for (int id = 0; id < GuardianForces.Length; id++)
             {
                 NativeGuardianForceVital gf = GuardianForces[id];
-                if ((LegacyGuardianForceRows!.Value & (1 << id)) != 0 &&
-                    (gf.LearnedBank.Low != 0 || gf.AbilityProgress.Any(points => points != 0) || gf.Learning != byte.MaxValue || gf.ForgottenAbilities != 0))
+                int rowBit = 1 << id;
+                if ((LegacyGuardianForceRows!.Value & rowBit) != 0 &&
+                    ((LegacyGuardianForceFullLearnedBanks & rowBit) == 0 && gf.LearnedBank.Low != 0 ||
+                    gf.AbilityProgress.Any(points => points != 0) || gf.Learning != byte.MaxValue || gf.ForgottenAbilities != 0))
                 {
                     throw new InvalidDataException("A pending legacy GF row already contains current learned or AP data.");
                 }
