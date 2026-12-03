@@ -5,6 +5,8 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
+    private sealed record HostedAiRecomputeCandidateProof(BattleSnapshot Snapshot, ExpandedHostedEvent Event) : HostedCandidateProof;
+
     private void PublishExpandedHostedRecompute(BattlePresentationProcess process, BattleModelRoster roster, long token, ExpandedHostedInvocation invocation, Func<BattleSession, ExpandedHostedInvocation> resolve, NativeBattleTriggerReceipt? trigger = null, HostedGuardianBoostRequest? guardian = null)
     {
         if (expandedHostedEvent is not { LogicallyComplete: false } hostedEvent || expandedOperationCursor.Current is not int current || !ReferenceEquals(CurrentExpandedHostedInvocation, invocation) || invocation.HeaderReference is null)
@@ -20,7 +22,13 @@ public sealed partial class BattleSession
         HostedRenzokukenCandidateProof? renzokuken = hostedEvent.Renzokuken is not null && invocation.Header.Command == 5 && trigger is not null
             ? new(before, hostedEvent, trigger, null)
             : null;
-        BattleSession candidate = CreatePreparedHostedActionCandidate(before, renzokuken);
+        // A callback's recovery mirror belongs to the outer event, even while a child contact is recomputed.
+        HostedCandidateProof? proof = renzokuken;
+        if (proof is null && hostedEvent.Command.ExpandedAiCallback is not null)
+        {
+            proof = new HostedAiRecomputeCandidateProof(before, hostedEvent);
+        }
+        BattleSession candidate = CreatePreparedHostedActionCandidate(before, proof);
         if (renzokuken is not null)
         {
             candidate.expandedHostedEvent = hostedEvent;
@@ -57,7 +65,7 @@ public sealed partial class BattleSession
         NativeBattleEffectContactBridge<string>? bridge = PrepareExpandedHostedContactBridge(resolved, roster);
         ImmutableArray<ExpandedHostedOperation> updated = BindExpandedRecomputeSuffix(originalOperations.SetItem(current, resolved), suffix, replacement, replacement.ReplacementPackets.Roster);
 
-        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, renzokuken));
+        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, proof));
         if (expandedOperationCursor.Operations != originalOperations || expandedOperationCursor.Current != current || expandedOperationCursor.Next != next ||
             !ReferenceEquals(expandedHostedEvent, hostedEvent) || expandedHostedActionToken != token ||
             !ReferenceEquals(expandedInvocationProgress, progress) || progress.Occurrences.Count != (renzokuken is null ? 0 : acknowledged))

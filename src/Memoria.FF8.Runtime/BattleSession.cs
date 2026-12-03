@@ -507,6 +507,7 @@ public sealed partial class BattleSession
         var completion = hostedProof as HostedEventCompletionCandidateProof;
         var duel = hostedProof as HostedDuelCandidateProof;
         var renzokuken = hostedProof as HostedRenzokukenCandidateProof;
+        var aiRecompute = hostedProof as HostedAiRecomputeCandidateProof;
         if (duel is not null)
         {
             ValidateExpandedHostedDuelProof(snapshot, duel);
@@ -519,6 +520,12 @@ public sealed partial class BattleSession
             completion.Event.CompletionToken != completion.Receipt.Token || completion.Event.Callback != completion.Receipt.Callback || completion.Event.Command.ActorId != completion.Receipt.ActorId))
         {
             throw new InvalidDataException("A hosted completion candidate requires its exact pending logical event and retired callback.");
+        }
+        if (aiRecompute is not null && (!ReferenceEquals(snapshot, aiRecompute.Snapshot) || snapshot.Outcome != BattleOutcome.Active ||
+            aiRecompute.Event is not { LogicallyComplete: false, CompletionOwner: not null, Command.ExpandedAiCallback: not null } ||
+            !ReferenceEquals(snapshot.ActiveAction, aiRecompute.Event.ActivePresentation)))
+        {
+            throw new InvalidDataException("A hosted AI recompute candidate requires its exact pending logical event.");
         }
         try
         {
@@ -541,7 +548,7 @@ public sealed partial class BattleSession
             session.RestorePartyOccupancy(snapshot);
             session.RestoreNativeAllocations(snapshot.NativeAllocations);
             session.RestoreNativeEntry(snapshot);
-            session.expandedHostedEvent = completion?.Event ?? duel?.Event ?? renzokuken?.Event ?? snapshot.LogicalContinuation?.Event;
+            session.expandedHostedEvent = completion?.Event ?? duel?.Event ?? renzokuken?.Event ?? aiRecompute?.Event ?? snapshot.LogicalContinuation?.Event;
             session.RestoreValidated(snapshot, (hostedProof as HostedTerminalCandidateProof)?.Terminal ?? snapshot.LogicalContinuation?.Terminal, renzokuken?.Trigger ?? snapshot.PresentationContinuation?.Native.NativeGraphics?.PendingTrigger);
             session.ValidateBattleMagicSnapshot(completion is null ? null : snapshot.ActiveAction, completion?.Event.Command.MagicReservationId);
             session.expandedHostedEvent = null;

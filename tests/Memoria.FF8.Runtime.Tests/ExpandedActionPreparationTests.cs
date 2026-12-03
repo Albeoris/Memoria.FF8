@@ -276,9 +276,10 @@ public sealed class ExpandedActionPreparationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Gunblade_replacement_binds_the_latest_pending_draw_and_debits_it_only_at_the_primary_contact(bool newerPending)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Gunblade_replacement_binds_the_latest_pending_draw_and_debits_it_only_at_the_primary_contact(bool newerPending, bool aiCallback)
     {
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         BattleSession owner = Create(gunblade: true, enemyWithMagicStock: true);
@@ -325,14 +326,24 @@ public sealed class ExpandedActionPreparationTests
 
         SetHostedOperationIndex(owner, privateInstance, 0);
         typeof(BattleSession).GetField("expandedHostedActionToken", privateInstance)!.SetValue(owner, token);
+        BattleActionPresentation active = owner.ActiveAction!;
+        if (aiCallback)
+        {
+            BattleExpandedAiCallbackRequest request = new(new BattlePartyActorReference("caster"), 2);
+            active = new("caster", "caster", BattleActionPhase.Recovery, BattleTargetRequest.None, BattleAbility.EnemyAbility) { ExpandedAiCallback = request };
+            typeof(BattleSession).GetProperty(nameof(BattleSession.ActiveAction))!.SetValue(owner, active);
+            Assert.Throws<InvalidDataException>(() => BattleSession.Restore(owner.Capture()));
+        }
         Type hostedEventType = typeof(BattleSession).GetNestedType("ExpandedHostedEvent", BindingFlags.NonPublic)!;
-        object currentEvent = Activator.CreateInstance(hostedEventType, owner.ActiveAction, owner.ActiveAction, 0x47DE70u, null, false, header.Source)!;
-        typeof(BattleSession).GetField("expandedHostedEvent", privateInstance)!.SetValue(owner, currentEvent);
+        object currentEvent = Activator.CreateInstance(hostedEventType, active, active, aiCallback ? 0x47DDA0u : 0x47DE70u, null, false, header.Source)!;
+        FieldInfo hostedEvent = typeof(BattleSession).GetField("expandedHostedEvent", privateInstance)!;
+        hostedEvent.SetValue(owner, currentEvent);
         typeof(BattleSession).GetField("expandedPresentationProcess", privateInstance)!.SetValue(owner, process);
         MethodInfo recompute = typeof(BattleSession).GetMethod("DispatchExpandedGunbladeTrigger", privateInstance)!;
         string before = Snapshot(owner);
         Assert.IsType<InvalidDataException>(Assert.Throws<TargetInvocationException>(() => recompute.Invoke(owner, [process, receipt])).InnerException);
         Assert.Equal(before, Snapshot(owner));
+        Assert.Same(currentEvent, hostedEvent.GetValue(owner));
         Assert.Same(invocation, ReadHostedInvocation(owner));
         Assert.Same(held, ReadBoundDraw());
         Assert.Same(newer, pending.GetValue(owner));
@@ -348,6 +359,8 @@ public sealed class ExpandedActionPreparationTests
         Assert.Equal(5, target.MagicStocks.Single(stock => stock.Id == 1).Count);
         recompute.Invoke(owner, [process, receipt]);
         Assert.Null(process.PendingTrigger);
+        Assert.Equal(active, owner.ActiveAction);
+        Assert.Same(currentEvent, hostedEvent.GetValue(owner));
         Assert.Null(pending.GetValue(owner));
         Assert.Same(newer ?? held, ReadBoundDraw());
         Assert.Equal(5, target.MagicStocks.Single(stock => stock.Id == 1).Count);
