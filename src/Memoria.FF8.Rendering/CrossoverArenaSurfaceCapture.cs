@@ -11,6 +11,8 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
     private const long MaximumImageBytes = 64L * 1024 * 1024;
     private readonly Dictionary<NativeBattleArenaCaptureMaterial, NativeBattleForeignRenderMaterial> images = new(ReferenceEqualityComparer.Instance);
     private readonly Queue<NativeBattleArenaCaptureMaterial> order = [];
+    private readonly List<INativeBattleForeignMaterial> packetMaterials = [];
+    private readonly WeakReference<NativeBattlePrimitiveFrame> materialFrame = new(null!);
     private ITriangleRenderer? renderer;
     private long imageBytes;
     private bool disposed;
@@ -25,6 +27,8 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
         renderer = null;
         images.Clear();
         order.Clear();
+        packetMaterials.Clear();
+        materialFrame.SetTarget(null!);
         imageBytes = 0;
     }
 
@@ -32,6 +36,26 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
     public void Prepare(IEnumerable<INativeBattleForeignMaterial> materials)
     {
         foreach (INativeBattleForeignMaterial material in materials)
+        {
+            Resolve(material);
+        }
+    }
+
+    public void Prepare(CrossoverNativeEffectVisual effect)
+    {
+        if (effect.Ordering is not { } ordering)
+        {
+            return;
+        }
+        NativeBattlePrimitiveFrame? frame = effect.PublishedFrame;
+        bool published = frame is not null && ReferenceEquals(frame.Pending, ordering);
+        if (!published || !materialFrame.TryGetTarget(out var previous) || !ReferenceEquals(previous, frame))
+        {
+            packetMaterials.Clear();
+            ordering.CopyForeignMaterialsTo(packetMaterials);
+            materialFrame.SetTarget(published ? frame! : null!);
+        }
+        foreach (var material in packetMaterials)
         {
             Resolve(material);
         }

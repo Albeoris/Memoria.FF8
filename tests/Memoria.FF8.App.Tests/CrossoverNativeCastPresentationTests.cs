@@ -62,6 +62,7 @@ public sealed class CrossoverNativeCastPresentationTests(ITestOutputHelper outpu
         int soundRequests = 0;
         bool castingGround = false;
         bool observedEffect = false;
+        bool checkedFireTextures = false;
         bool rejectedLiveCapture = false;
         int renderedShakes = 0;
         for (int callback = 1; callback <= 250; callback++)
@@ -89,6 +90,19 @@ public sealed class CrossoverNativeCastPresentationTests(ITestOutputHelper outpu
                 CrossoverNativeEffectVisual effect = new(compositor, state.Draws, state.Textures, placement.Matrix, CrossoverGunbladeHostPlacement.OriginToHostScale) { Ordering = state.Ordering, Memory = state.Memory };
                 System.Numerics.Vector3 offset = BattleCameraBasis.Create(scene.Cameras[0]).Up * (state.ViewTranslationY * CrossoverGunbladeHostPlacement.OriginToHostScale);
                 SceneCameraPlacement displayed = new(scene.Cameras[0].Position - offset, scene.Cameras[0].Focus - offset);
+                if (ability == 1 && !checkedFireTextures && !state.Draws.IsDefaultOrEmpty && state.Ordering is not null)
+                {
+                    MaterialCapture packets = new();
+                    effect.Draw(packets, displayed, 320, 240);
+                    if (packets.Materials.Any(material => material.Texture is { Width: 256, Height: 256 }))
+                    {
+                        TriangleMaterial[] expected = packets.Materials.ToArray();
+                        packets.Materials.Clear();
+                        effect.Draw(packets, displayed, 320, 240);
+                        Assert.Equal(expected, packets.Materials);
+                        checkedFireTextures = true;
+                    }
+                }
                 arena.Render(new OverlayRenderer(gpu, () => triangles += effect.Draw(gpu, displayed, 320, 240)), 320, 240, new(displayed, []) { Guest = visual });
                 Color[] frame = GpuTestDevice.Read(gpu.Target);
                 changedPixels = Math.Max(changedPixels, baseline.Zip(frame).Count(pair => pair.First != pair.Second));
@@ -99,6 +113,7 @@ public sealed class CrossoverNativeCastPresentationTests(ITestOutputHelper outpu
                 if (ability == 1)
                 {
                     Assert.Equal(117, callback);
+                    Assert.True(checkedFireTextures);
                 }
                 if (ability == 4)
                 {
@@ -116,6 +131,24 @@ public sealed class CrossoverNativeCastPresentationTests(ITestOutputHelper outpu
         throw new InvalidOperationException("Embedded original Fire did not return through its source sequence.");
 
         CrossoverNativeMagicPresentationStep Step(CrossoverNativeMagicPresentationState current) => presentation.Advance(current, () => target.ToActor(OriginalOwner(3)).Anchor, () => target.Transform, camera, () => target);
+    }
+
+    private sealed class MaterialCapture : ITriangleRenderer
+    {
+        public List<TriangleMaterial> Materials { get; } = [];
+
+        public void Begin(int width, int height, System.Numerics.Vector4 clearColor, float clearDepth = 1)
+        {
+        }
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
+        {
+            Materials.Add(material);
+        }
+
+        public void End()
+        {
+        }
     }
 
     private sealed class OverlayRenderer(ITriangleRenderer inner, Action overlay) : ITriangleRenderer

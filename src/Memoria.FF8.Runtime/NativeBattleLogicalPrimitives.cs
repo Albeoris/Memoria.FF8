@@ -223,6 +223,19 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         }
         init => RejectInitializer();
     }
+
+    public void CopyForeignMaterialsTo(List<INativeBattleForeignMaterial> materials)
+    {
+        int count = Packets.Count;
+        for (int index = 0; index < count; index++)
+        {
+            NativeBattlePilotGeometryReference pilot = owner is null ? snapshot!.Packets[index].Pilot : owner.ReadPacket(index).Pilot;
+            if (pilot.ForeignSurface is { } surface)
+            {
+                materials.Add(surface.Material);
+            }
+        }
+    }
     public byte? TableBuffer
     {
         get

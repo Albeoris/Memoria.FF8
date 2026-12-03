@@ -49,7 +49,7 @@ public sealed record CrossoverNativeEffectVisual(CrossoverNativeSpriteRenderer R
         {
             return triangles;
         }
-        return triangles + Renderer.Draw(renderer, Draws, Textures, CrossoverNativeSpriteRenderer.Camera(camera, OriginToHost), width, height, Scale);
+        return triangles + Renderer.Draw(renderer, Draws, Textures, Renderer.ModuleCamera(camera, OriginToHost), width, height, Scale);
     }
 }
 
@@ -62,6 +62,10 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
     private readonly WeakReference<NativeBattlePrimitiveFrame> orderingPublication = new(null!);
     private readonly WeakReference<NativeBattleEffectMemory> orderingMemory = new(null!);
     private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) preparedOrdering;
+    private (SceneCameraPlacement? Host, Matrix4x4 Origin, NativeBattleCameraProjection? Projection) moduleCamera;
+    private ImmutableArray<NativeBattleModuleDraw> moduleDraws;
+    private NativeBattleCameraProjection? moduleProjection;
+    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows)? preparedModule;
     private BattleRenderer? native;
     public Func<INativeBattleForeignMaterial, NativeBattleForeignRenderMaterial>? ForeignMaterialResolver { get; set; }
 
@@ -83,6 +87,15 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         static short Q(float value) => checked((short)NativePrecision53.RoundInteger(value * 4096d));
     }
 
+    internal NativeBattleCameraProjection ModuleCamera(SceneCameraPlacement host, Matrix4x4 origin)
+    {
+        if (moduleCamera.Projection is null || moduleCamera.Host != host || moduleCamera.Origin != origin)
+        {
+            moduleCamera = (host, origin, Camera(host, origin));
+        }
+        return moduleCamera.Projection;
+    }
+
     public int Draw(ITriangleRenderer renderer, ImmutableArray<NativeBattleModuleDraw> draws, NativeBattleEffectTextureState source, NativeBattleCameraProjection camera, int width, int height, float originToHostScale)
     {
         ValidateDimensions(width, height, originToHostScale);
@@ -90,6 +103,17 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         {
             return 0;
         }
+        if (moduleDraws != draws || !ReferenceEquals(moduleProjection, camera))
+        {
+            preparedModule = PrepareModule(draws, camera);
+            moduleDraws = draws;
+            moduleProjection = camera;
+        }
+        return preparedModule is { } prepared ? RenderOrdering(renderer, prepared, source, width, height, originToHostScale) : 0;
+    }
+
+    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows)? PrepareModule(ImmutableArray<NativeBattleModuleDraw> draws, NativeBattleCameraProjection camera)
+    {
         NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
         int cursor = 0;
         foreach (NativeBattleModuleDraw draw in draws)
@@ -114,9 +138,9 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         }
         if (ordering.Packets.Count == 0)
         {
-            return 0;
+            return null;
         }
-        return RenderOrdering(renderer, PrepareOrdering(ordering, null), source, width, height, originToHostScale);
+        return PrepareOrdering(ordering, null);
     }
 
     public int DrawOrdering(ITriangleRenderer renderer, NativeBattleLogicalOrdering ordering, NativeBattleEffectTextureState source, int width, int height, float originToHostScale, Func<NativeBattlePrimitiveReference, int, byte[]>? readPhysical = null)
@@ -216,6 +240,10 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
 
     private int RenderOrdering(ITriangleRenderer renderer, (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) prepared, NativeBattleEffectTextureState source, int width, int height, float originToHostScale)
     {
+        if (prepared.Frame.LastCommands.Count == 0)
+        {
+            return 0;
+        }
         BattleRenderer target = BindHostRenderer(renderer, width, height, originToHostScale);
         target.RenderNativePrimitiveFrame(prepared.Frame, source, capabilities: NativeBattlePrimitiveCapabilities.PrimaryRgba8(), textureWindowCache: prepared.Windows);
         return target.DrawnTriangles;

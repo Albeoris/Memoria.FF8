@@ -9,6 +9,28 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class CrossoverArenaSurfaceCaptureTests
 {
+    [Fact]
+    public void PreparingArenaMaterialsReadsOnlySurfaceReferencesFromThePacketBank()
+    {
+        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+        NativeBattleArenaCaptureMaterial request = Request();
+        NativeBattlePilotVisualGeometry pilot = new(new(1, 1, 0, 1, 0), default, default, default, default, 3) { ForeignSurface = new(request, [], []) };
+        for (int index = 0; index < 512; index++)
+        {
+            ordering = ordering.Prepend(20, new("packets", 0, index * 16), [0x03000000, 0x62000000, 0, 320], 1, [], pilotGeometry: index == 128 ? pilot : null);
+        }
+        List<INativeBattleForeignMaterial> materials = new(2);
+        NativeBattleLogicalOrdering.Clear().CopyForeignMaterialsTo(materials);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        ordering.CopyForeignMaterialsTo(materials);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
+        Assert.Same(request, Assert.Single(materials));
+        ordering = ordering.Prepend(20, new("packets", 0, 8192), [0x03000000, 0x62000000, 0, 320], 1, [], pilotGeometry: pilot);
+        materials.Clear();
+        ordering.CopyForeignMaterialsTo(materials);
+        Assert.Equal([request, request], materials);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

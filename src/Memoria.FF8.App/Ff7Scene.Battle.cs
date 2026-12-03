@@ -939,7 +939,10 @@ internal sealed partial class Ff7Scene
         {
             arenaSurfaceCapture!.Reset();
         }
-        arenaSurfaceCapture!.Prepare(guestEffects.SelectMany(effect => effect.Ordering?.Packets.Select(packet => packet.Pilot.ForeignSurface?.Material).OfType<INativeBattleForeignMaterial>() ?? []));
+        foreach (CrossoverNativeEffectVisual effect in guestEffects)
+        {
+            arenaSurfaceCapture!.Prepare(effect);
+        }
         HashSet<NativeBattleArenaPrimitiveId> replacedArena = mixedCombat?.Guests.SelectMany(guest => guest.ArenaReplacements).SelectMany(replacement => replacement.Geometry.Faces).Select(face => face.Id).ToHashSet() ?? [];
         replacedArena.UnionWith(mixedCombat?.Guests.SelectMany(guest => guest.SuppressedArenaPrimitives) ?? []);
         bool captureActorBounds = selectedBattleCommand is not null || battleCommandPage == GuestDrawCategory || ShowFullMagicScanHints;

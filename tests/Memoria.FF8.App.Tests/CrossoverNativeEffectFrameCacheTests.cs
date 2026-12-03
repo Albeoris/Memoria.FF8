@@ -9,6 +9,28 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverNativeEffectFrameCacheTests
 {
     [Fact]
+    public void Repeated_module_draws_reuse_packets_until_the_draws_or_native_camera_change()
+    {
+        ImmutableArray<byte> lengths = ImmutableArray.CreateRange(new byte[256]).SetItem(0x62, 3);
+        ImmutableArray<uint> handlers = ImmutableArray.CreateRange(new uint[256]);
+        CrossoverNativeSpriteRenderer compositor = new(new(lengths, ImmutableArray.CreateRange(new byte[256]), handlers, handlers, handlers.SetItem(0x62, 1)), [], new(0, 0, 1, 0));
+        NativeBattleModuleDraw flash = new(NativeBattleModuleDrawKind.Flash, 80);
+        CrossoverNativeEffectVisual visual = new(compositor, [flash], NativeBattleEffectTextureState.FromColdProcess(), Matrix4x4.Identity, 1);
+        SceneCameraPlacement camera = new(Vector3.Zero, Vector3.UnitZ);
+        Capture capture = new();
+        OrderingCounter counter = new();
+        using NativeBattlePhaseTiming.ObservationScope observation = NativeBattlePhaseTiming.Observe(counter);
+        Assert.True(visual.Draw(capture, camera, 320, 240) > 0);
+        Assert.Equal(1, counter.Traversals);
+        Assert.True(visual.Draw(capture, camera with { }, 640, 360) > 0);
+        Assert.Equal(1, counter.Traversals);
+        Assert.True(visual.Draw(capture, camera with { FocalLength = 400 }, 640, 360) > 0);
+        Assert.Equal(2, counter.Traversals);
+        Assert.True((visual with { Draws = [flash with { Intensity = 120 }] }).Draw(capture, camera with { FocalLength = 400 }, 640, 360) > 0);
+        Assert.Equal(3, counter.Traversals);
+    }
+
+    [Fact]
     public void Repeated_presents_reuse_the_native_ordering_and_submit_with_the_current_viewport_and_material_resolver()
     {
         ImmutableArray<byte> lengths = ImmutableArray.CreateRange(new byte[256]).SetItem(0x24, 7);
