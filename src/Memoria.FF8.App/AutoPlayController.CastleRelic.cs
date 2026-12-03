@@ -70,6 +70,7 @@ internal sealed partial class AutoPlayController
                 575 => Contact(10),
                 578 => Pick("578:gateway:2"),
                 574 => Pick("574:gateway:1"),
+                569 when world.Events.PlayerActor is { X: < 0 } => Pick("569:gateway:2", "569:gateway:3"),
                 _ => UpperHall() ?? RouteTo(556)
             };
         }
