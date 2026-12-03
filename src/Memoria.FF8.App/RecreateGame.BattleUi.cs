@@ -18,6 +18,7 @@ internal sealed partial class RecreateGame
     private BattleSession? debugBattle;
     private BattleHudController? battleHud;
     private readonly TargetScanDismissal targetScanDismissal = new();
+    private readonly Ff8TargetScan.Projection targetScanProjection = new();
     private object? authoringScanOwner;
     private long authoringScanLifetime;
     private readonly Dictionary<int, (uint Source, string Key, int Model)> authoringScanWindows = [];
@@ -814,7 +815,7 @@ internal sealed partial class RecreateGame
             var resources = (resourceHost ?? throw new InvalidOperationException("Scan text requires its resource source.")).Resources;
             LocalizationBattlePresentation localization = new(resources, id => liveMenuCatalog?.CharacterName(id));
             var (name, description) = localization.TargetScanText(scanResources, actor, target.DescriptionIndex, battleHud!.TextNames());
-            TargetScanData data = Ff8TargetScan.Create(scanResources, target, name, description, resources.Source.Language, LocalizeUiText, maskVitals);
+            TargetScanData data = targetScanProjection.Read(scanResources, target, name, description, resources, EffectiveUiLanguage(), maskVitals);
             float textScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
             TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText);
         }

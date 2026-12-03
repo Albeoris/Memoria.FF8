@@ -237,7 +237,9 @@ internal sealed partial class Ff7Scene
         }
         presentedGuestAbilityFailure = failure;
         Ff7BattleCommandOption? option = battle.Commands(failure.ActorSlot).FirstOrDefault(candidate => candidate.Command == Ff7BattleCommand.Magic && candidate.Argument == failure.Ability);
-        string name = option?.DisplayName ?? mixedCombat?.GuestAt(failure.ActorSlot)?.MagicName(failure.Ability) ?? "Ability unavailable";
+        CrossoverGuestHostActions? guest = mixedCombat?.GuestAt(failure.ActorSlot);
+        string? originName = failure.Ability == 0 ? guest?.ReadEquippedBattleCommands().FirstOrDefault(binding => binding.Command is 1 or 12)?.Name : guest?.MagicName(failure.Ability);
+        string name = option?.DisplayName ?? originName ?? "Ability unavailable";
         unavailableBattleCommand = new(Ff7BattleCommand.Magic, failure.Ability, 0, true, false) { DisplayName = name, UnsupportedReason = failure.Reason };
         selectedBattleCommand = null;
         return true;
@@ -649,7 +651,7 @@ internal sealed partial class Ff7Scene
         {
             var category = binding.Command switch
             {
-                1 => (Ff7BattleCommand.Attack, "Attack"),
+                1 or 12 => (Ff7BattleCommand.Attack, "Attack"),
                 2 => (Ff7BattleCommand.Magic, "Magic"),
                 3 => (Ff7BattleCommand.Magic, "GF"),
                 4 => (Ff7BattleCommand.Item, "Item"),
@@ -658,6 +660,10 @@ internal sealed partial class Ff7Scene
             };
             bool submenu = binding.Command is 2 or 3 or 4 or 6;
             Ff7BattleCommandOption[] choices = binding.Command != 4 || hasOriginItems ? byCategory[category].ToArray() : [];
+            if (binding.Command == 12)
+            {
+                choices = choices.Select(option => option with { DisplayName = binding.Name }).ToArray();
+            }
             groups.Add(new(category, binding.Name, submenu, choices));
         }
         foreach (var group in byCategory)

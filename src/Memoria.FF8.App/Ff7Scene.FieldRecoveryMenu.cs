@@ -55,7 +55,7 @@ internal sealed partial class Ff7Scene
     private IReadOnlyList<MenuEntry> ReadNativeFieldMagic(Ff7CharacterState character)
     {
         Ff7Session session = Session!;
-        return session.ReadFieldMagicOptions(character.Id).Select(option =>
+        return session.ReadFieldMagicOptions(selectedNativeMenuCharacter).Select(option =>
         {
             Ff7BattleSpell spell = option.Spell;
             string id = $"spell-{spell.AttackId}";
@@ -87,7 +87,7 @@ internal sealed partial class Ff7Scene
                 return new MenuEntry(character.Id, character.Name, "Use the Final Fantasy VIII page for this guest.", Enabled: false);
             }
 
-            Ff7CharacterState target = session.Progress.Characters.Single(candidate => candidate.Id == id);
+            Ff7CharacterState target = Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, id)!;
             ushort maxMp = BinaryPrimitives.ReadUInt16LittleEndian(target.NativeRecord.AsSpan(58));
             bool usable = magic ? spell.CanTarget(id) : session.CanUseFieldItem(nativeRecoveryId, id);
             string help = usable

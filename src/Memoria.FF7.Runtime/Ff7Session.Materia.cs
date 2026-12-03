@@ -11,7 +11,10 @@ public sealed partial class Ff7Session
 {
     public IReadOnlyList<Ff7EquippedMateriaSlot> EquippedMateria(int characterId)
     {
-        Ff7CharacterState character = Progress.Characters.Single(character => character.Id == characterId && Progress.Party.Contains(characterId));
+        if (Ff7NativeCharacterIdentity.ActiveRecord(Progress, characterId) is not { } character)
+        {
+            return [];
+        }
         ReadOnlySpan<byte> record = character.NativeRecord;
         battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         ReadOnlySpan<byte> weapon = battleKernel[5].Data.Span.Slice(record[28] * 44 + 0x1C, 8);
@@ -56,7 +59,8 @@ public sealed partial class Ff7Session
             inventory.Add(new(equipped.MateriaId, equipped.AbilityPoints, freeSlot));
         }
         Ff7CharacterState[] characters = (Ff7CharacterState[])Progress.Characters.Clone();
-        int index = Array.FindIndex(characters, character => character.Id == characterId);
+        int recordId = Ff7NativeCharacterIdentity.RecordId(characterId);
+        int index = Array.FindIndex(characters, character => character.Id == recordId);
         byte[] native = (byte[])characters[index].NativeRecord.Clone();
         uint encoded = replacement is null ? uint.MaxValue : replacement.AbilityPoints << 8 | (uint)replacement.MateriaId;
         BinaryPrimitives.WriteUInt32LittleEndian(native.AsSpan(64 + equippedSlot * 4), encoded);

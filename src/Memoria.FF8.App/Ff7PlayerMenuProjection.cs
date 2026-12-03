@@ -15,14 +15,17 @@ internal static class Ff7PlayerMenuProjection
         data.SupportedActions.UnionWith(["ff7-equip-slot", "ff7-equip-apply", "ff7-limit-select-level", "ff7-limit-apply", "ff7-field-item-select", "ff7-field-magic-select", "ff7-field-recovery-apply"]);
         data.SupportedActions.UnionWith(["ff7-story-party-slot", "ff7-story-party-member", "ff7-story-party-confirm"]);
         int[] partyOrder = party.Where(character => character != 255).Distinct().ToArray();
-        IEnumerable<Ff7CharacterState> ordered = partyOrder.Select(id => progress.Characters.Single(character => character.Id == id)).Concat(progress.Characters.Where(character => !partyOrder.Contains(character.Id) && (progress.AvailableCharacters & (1 << character.Id)) != 0));
-        foreach (Ff7CharacterState character in ordered)
+        IEnumerable<int> reserves = progress.Characters.Where(character => !Ff7NativeCharacterIdentity.IsPartyMember(partyOrder, character.Id) && (progress.AvailableCharacters & (1 << character.Id)) != 0).Select(character => character.Id);
+        foreach (int story in partyOrder.Concat(reserves))
         {
-            Ff7CharacterDisplayIdentity identity = identities.Resolve(character.Id, character.Name);
-            MenuCharacter display = new() { Id = "ff7-character/" + character.Id, Name = identity.Name, InParty = party.Contains(character.Id), Level = character.Level, CurrentHp = character.HitPoints, HpDisplay = character.HitPoints.ToString(System.Globalization.CultureInfo.InvariantCulture), Portrait = portrait(identity) };
+            int recordId = Ff7NativeCharacterIdentity.RecordId(story);
+            Ff7CharacterState character = progress.Characters.Single(character => character.Id == recordId);
+            string nativeName = Ff7CharacterDisplayName.Resolve(progress.Characters, story);
+            Ff7CharacterDisplayIdentity identity = identities.Resolve(story, nativeName);
+            MenuCharacter display = new() { Id = "ff7-character/" + story, Name = identity.Name, InParty = partyOrder.Contains(story), Level = character.Level, CurrentHp = character.HitPoints, HpDisplay = character.HitPoints.ToString(System.Globalization.CultureInfo.InvariantCulture), Portrait = portrait(identity) };
             ushort maximumHp = BinaryPrimitives.ReadUInt16LittleEndian(character.NativeRecord.AsSpan(56));
             display.MaximumHp = maximumHp is 0 or ushort.MaxValue ? null : maximumHp;
-            if (guests?.SingleOrDefault(guest => guest.StoryCharacter == character.Id) is { } guest)
+            if (guests?.SingleOrDefault(guest => guest.StoryCharacter == story) is { } guest)
             {
                 display.Level = guest.Level;
                 display.CurrentHp = guest.Hp;

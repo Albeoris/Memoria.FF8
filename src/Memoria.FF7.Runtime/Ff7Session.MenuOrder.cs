@@ -51,7 +51,8 @@ public sealed partial class Ff7Session
             return true;
         }
         Ff7CharacterState[] characters = (Ff7CharacterState[])Progress.Characters.Clone();
-        int index = Array.FindIndex(characters, character => character.Id == characterId);
+        int recordId = Ff7NativeCharacterIdentity.RecordId(characterId);
+        int index = Array.FindIndex(characters, character => character.Id == recordId);
         byte[] record = (byte[])characters[index].NativeRecord.Clone();
         record[32] ^= 1;
         characters[index] = characters[index] with { NativeRecord = record };
@@ -67,7 +68,7 @@ public sealed partial class Ff7Session
         }
         int index = Array.IndexOf(Progress.Party, activeId);
         int reserveMask = 1 << reserveId;
-        if (index < 0 || Progress.Party.Contains(reserveId) || (Progress.AvailableCharacters & reserveMask) == 0 || (Progress.LockedCharacters & (1 << activeId | reserveMask)) != 0)
+        if (index < 0 || Ff7NativeCharacterIdentity.IsPartyMember(Progress.Party, reserveId) || (Progress.AvailableCharacters & reserveMask) == 0 || (Progress.LockedCharacters & (1 << activeId | reserveMask)) != 0)
         {
             return false;
         }

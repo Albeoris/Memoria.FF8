@@ -43,7 +43,11 @@ internal sealed class Ff7CharacterPresentationIdentity
     internal Ff7CharacterDisplayIdentity Resolve(int storyCharacter, string nativeName)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(storyCharacter);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(storyCharacter, 8);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(storyCharacter, 10);
+        if (Ff7NativeCharacterIdentity.IsFlashbackAlias(storyCharacter))
+        {
+            return new(nativeName, nativeName, SessionGame.Ff7, storyCharacter, false);
+        }
         CharacterAppearanceMapping? mapping = mappings.GetValueOrDefault(storyCharacter);
         string defaultName = NativeDefaultNames[storyCharacter];
         if (mapping is null)

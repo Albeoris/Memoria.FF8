@@ -33,10 +33,11 @@ internal sealed partial class CrossoverGuestHostActions
 
     private IReadOnlyList<CrossoverGuestAbility> ReadNativeAbilities() => abilityCatalog.Read(encounter.Working, kit, originLimitProgress, limitSelection?.Crisis ?? 0);
 
+    public string? PlayerAttackUnsupportedReason => !kit.Commands.IsDefaultOrEmpty && kit.Commands[0] == 12 ? "Mug requires an FFVII enemy item theft operation that mixed battles do not support." : null;
+
     internal IReadOnlyList<BattleNativeCommandBinding> ReadEquippedBattleCommands()
     {
-        // The crossover carries out a normal weapon attack when Mug occupies the origin attack slot.
-        return kit.Commands.Where(command => command != 0).Select(command => command == 12 ? (byte)1 : command).Distinct().Select(assets.ReadNativeCommand).ToArray();
+        return kit.Commands.Where(command => command != 0).Distinct().Select(assets.ReadNativeCommand).ToArray();
     }
 
     private IReadOnlyList<CrossoverGuestAbility> ReadOriginAbilities()

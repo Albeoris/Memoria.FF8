@@ -3,6 +3,7 @@ using System.Globalization;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -156,6 +157,50 @@ public sealed class TargetScanScreenTests
         Assert.Equal("Edea", scan.Name);
         Assert.Contains("sorceress", scan.Description, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(new[] { "Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy" }, scan.Elements.Select(row => row.Name));
+    }
+
+    [Fact]
+    public void Reused_scan_labels_follow_language_and_catalog_without_reusing_vitals()
+    {
+        using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, [], "en"));
+        ResourceService uiResources = new(source);
+        Ff8TargetScan.Projection projection = new();
+        byte[] resistances = Enumerable.Repeat((byte)100, 40).ToArray();
+        NativeBattleScanTargetData first = new(32, 7, 320, 800, 11, 22, 33, 44, 55, 66, [700], [.. resistances]);
+        TargetScanData initial = projection.Read(null, first, "First", "First description.", uiResources, "en");
+        resistances[1] = 170;
+        NativeBattleScanTargetData second = first with { DescriptionIndex = 33, Hp = 150, Strength = 31, ElementDefenses = [900], StatusResistances = [.. resistances] };
+        TargetScanData moved = projection.Read(null, second, "Second", "Second description.", uiResources, "en");
+
+        Assert.Equal("Scan", moved.Title);
+        Assert.Equal("Second", moved.Name);
+        Assert.Equal("Second description.", moved.Description);
+        Assert.Equal(150, moved.Hp);
+        Assert.Equal(31, moved.Strength);
+        Assert.Equal(100, Assert.Single(moved.Elements).Percent);
+        Assert.Equal(70, moved.Statuses.Single(status => status.Name == "Poison").Percent);
+        Assert.Equal(320, initial.Hp);
+        Assert.Equal(-100, Assert.Single(initial.Elements).Percent);
+        Assert.Equal(0, initial.Statuses.Single(status => status.Name == "Poison").Percent);
+
+        TargetScanData localized = projection.Read(null, second, "Second", "", uiResources, "ru", maskVitals: true);
+        TargetScanData uncached = Ff8TargetScan.Create(null, second, "Second", "", "en",
+            (key, original) => SystemTextCatalog.TranslateCatalogKey(uiResources.Localize, key, original, "ru"), maskVitals: true);
+        Assert.Equal(uncached.Title, localized.Title);
+        Assert.Equal(uncached.Elements, localized.Elements);
+        Assert.Equal(uncached.Statuses, localized.Statuses);
+        Assert.Null(localized.Hp);
+        Assert.Null(localized.MaximumHp);
+
+        string titleKey = SystemTextCatalog.KeysForSemanticId("battle.scan.title")[0];
+        uiResources.PrepareLocalization(new LocalizationCatalog(new Dictionary<string, LocalizationValue>
+        {
+            [titleKey] = new("Changed scan title", "test", "test")
+        })).Commit();
+        Assert.Equal("Changed scan title", projection.Read(null, second, "Second", "", uiResources, "ru").Title);
+        TargetScanData hidden = projection.Read(null, second with { ElementDefenses = [], StatusResistances = [] }, "Hidden", "", uiResources, "ru");
+        Assert.Empty(hidden.Elements);
+        Assert.Empty(hidden.Statuses);
     }
 
     [Fact]

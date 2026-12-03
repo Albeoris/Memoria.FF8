@@ -48,6 +48,7 @@ public interface IFf7BattleGuestAttack
     Ff7BattleGuestInvocation? Invocation { get; }
     long HostTick { get; }
     bool ContactPublished { get; }
+    string? PlayerAttackUnsupportedReason => null;
     bool Supports(Ff7BattleGuestAttackTarget target);
     void Begin(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target);
     Ff7BattleGuestAttackUpdate Advance(long hostTick);
@@ -161,7 +162,7 @@ public sealed partial class Ff7BattleSession
 
     private bool SubmitGuestAbility(int slot, int targetSlot, ushort ability)
     {
-        if (Outcome != Ff7BattleOutcome.Fighting || GetGuestAttack(slot) is not { } guest || ReadyPlayer != slot || !CanAct(Actor(slot)) || targetSlot is < 0 or > 9 || targetSlot == 3 || !state.Actors.Any(actor => actor.Actor.Slot == targetSlot && GuestMagicTargetIsLegal(guest, ability, actor)))
+        if (Outcome != Ff7BattleOutcome.Fighting || GetGuestAttack(slot) is not { } guest || ability == 0 && guest.PlayerAttackUnsupportedReason is not null || ReadyPlayer != slot || !CanAct(Actor(slot)) || targetSlot is < 0 or > 9 || targetSlot == 3 || !state.Actors.Any(actor => actor.Actor.Slot == targetSlot && GuestMagicTargetIsLegal(guest, ability, actor)))
         {
             return false;
         }
@@ -182,6 +183,11 @@ public sealed partial class Ff7BattleSession
             return false;
         }
         IFf7BattleGuestAttack guest = RequireGuestAttack(command);
+        if (command is { CommandId: (byte)Ff7BattleCommand.Attack, CompelledAttack: false } && guest is not IFf7BattleGuestProcess { ProcessActive: true } && guest.PlayerAttackUnsupportedReason is { } attackUnavailable)
+        {
+            RejectGuestAbility(command, attackUnavailable);
+            return true;
+        }
         if (!AdmitsGuestMagicSequence(command, guest))
         {
             FinishTurn(command.ActorSlot);

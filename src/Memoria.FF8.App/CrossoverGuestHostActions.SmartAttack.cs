@@ -51,7 +51,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     public bool SubmitSmartAttack(BattleSmartAttackPreview preview)
     {
-        if (preview.TargetIndex is not int targetIndex || preview.ActorId != ActorSlot.ToString() || preview != PreviewSmartAttack(targetIndex, preview.ForcePhysical))
+        if (PlayerAttackUnsupportedReason is not null || preview.TargetIndex is not int targetIndex || preview.ActorId != ActorSlot.ToString() || preview != PreviewSmartAttack(targetIndex, preview.ForcePhysical))
         {
             return false;
         }

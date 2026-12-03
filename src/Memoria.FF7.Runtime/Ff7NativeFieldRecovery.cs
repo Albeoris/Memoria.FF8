@@ -5,7 +5,7 @@ namespace Memoria.FF7.Runtime;
 
 public readonly record struct Ff7FieldMagicOption(Ff7BattleSpell Spell, ushort ValidTargets)
 {
-    public bool CanTarget(int characterId) => (uint)characterId <= 8 && (ValidTargets & (1 << characterId)) != 0;
+    public bool CanTarget(int characterId) => (uint)characterId <= 10 && (ValidTargets & (1 << characterId)) != 0;
 }
 
 /// <summary>Resolves single-target recovery from the native field Item and Magic menus.</summary>
@@ -35,7 +35,7 @@ public static class Ff7NativeFieldRecovery
         {
             return [];
         }
-        Ff7CharacterState[] targets = canCast ? progress.Party.Select(id => Resident(progress, id, guests)).OfType<Ff7CharacterState>().ToArray() : [];
+        (int Identity, Ff7CharacterState? Character)[] targets = canCast ? progress.Party.Select(identity => (identity, Resident(progress, identity, guests))).ToArray() : [];
         Ff7FieldMagicOption[] options = new Ff7FieldMagicOption[spells.Count];
         for (int index = 0; index < spells.Count; index++)
         {
@@ -43,11 +43,11 @@ public static class Ff7NativeFieldRecovery
             ushort mask = 0;
             if (CanSpendMagicPoints(caster, spell))
             {
-                foreach (Ff7CharacterState target in targets)
+                foreach ((int identity, Ff7CharacterState? target) in targets)
                 {
-                    if (CanCastMagic(target, spell.AttackId))
+                    if (target is not null && CanCastMagic(target, spell.AttackId))
                     {
-                        mask |= (ushort)(1 << target.Id);
+                        mask |= (ushort)(1 << identity);
                     }
                 }
             }
@@ -117,7 +117,7 @@ public static class Ff7NativeFieldRecovery
             _ => Math.Min(maxHp, target.HitPoints + CureAmount(caster, spellId, kernel, statModifiers))
         };
         int remaining = caster.MagicPoints - cost;
-        result = casterId == targetId
+        result = caster.Id == target.Id
             ? Update(progress, WithVitals(target, hp, remaining))
             : Update(progress, WithVitals(target, hp, target.MagicPoints), WithVitals(caster, caster.HitPoints, remaining));
         return true;
@@ -147,9 +147,7 @@ public static class Ff7NativeFieldRecovery
 
     internal static Ff7CharacterState? Resident(Ff7Progress progress, int characterId, IReadOnlyCollection<int>? guests)
     {
-        return (uint)characterId <= 8 && progress.Party.Contains(characterId) && guests?.Contains(characterId) != true
-            ? progress.Characters.Single(character => character.Id == characterId)
-            : null;
+        return guests?.Contains(characterId) == true ? null : Ff7NativeCharacterIdentity.ActiveRecord(progress, characterId);
     }
 
     private static (int Hp, int Mp) ItemVitals(Ff7CharacterState target, int itemId)

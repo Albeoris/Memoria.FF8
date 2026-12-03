@@ -14,7 +14,7 @@ internal sealed partial class Ff7Scene
         AddCharacterMenu("ff7-equip", "Equip", "Choose a slot and equip gear from inventory.", ReadNativeEquipment);
         RegisterNativeEquipmentMenu(menu);
         AddCharacterMenu("ff7-order", "Order", "Choose the first party member.", ReadNativeOrder, includeGuests: true);
-        AddCharacterMenu("ff7-limit", "Limit", "View learned Limits or change the active Limit level.", ReadNativeLimit);
+        AddCharacterMenu("ff7-limit", "Limit", "View learned Limits or change the active Limit level.", ReadNativeLimit, includeFlashbackAliases: false);
         RegisterNativeLimitMenu(menu);
         menu.Register(new()
         {
@@ -23,7 +23,8 @@ internal sealed partial class Ff7Scene
             Help = "Choose the active member to replace.",
             Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
             {
-                bool locked = IsPartyMemberLocked(NativeMenuCharacterId(character.Id));
+                int id = NativeMenuCharacterId(character.Id);
+                bool locked = Ff7NativeCharacterIdentity.IsFlashbackAlias(id) || IsPartyMemberLocked(id);
                 return new MenuEntry(character.Id, character.Name, locked ? "Locked by the current story." : "Choose a reserve member next.", Action: new("ff7-character-menu-select", character.Id, Value: "ff7-phs-reserve"), Enabled: !locked);
             }).ToArray()
         });
@@ -42,7 +43,7 @@ internal sealed partial class Ff7Scene
             }).ToArray()
         });
 
-        void AddCharacterMenu(string id, string title, string help, Func<MenuController, Ff7CharacterState, IReadOnlyList<MenuEntry>> details, bool includeGuests = false)
+        void AddCharacterMenu(string id, string title, string help, Func<MenuController, Ff7CharacterState, IReadOnlyList<MenuEntry>> details, bool includeGuests = false, bool includeFlashbackAliases = true)
         {
             string destination = id + "-character";
             menu.Register(new()
@@ -52,8 +53,11 @@ internal sealed partial class Ff7Scene
                 Help = "Choose a party member.",
                 Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
                 {
-                    bool guest = IsGuestStoryCharacter(NativeMenuCharacterId(character.Id));
-                    return new MenuEntry(character.Id, character.Name, guest && !includeGuests ? "Use the Final Fantasy VIII page for this guest." : help, Action: new("ff7-character-menu-select", character.Id, Value: destination), Enabled: includeGuests || !guest);
+                    int story = NativeMenuCharacterId(character.Id);
+                    bool guest = IsGuestStoryCharacter(story);
+                    bool unavailableAlias = !includeFlashbackAliases && Ff7NativeCharacterIdentity.IsFlashbackAlias(story);
+                    string detail = unavailableAlias ? "Limits are unavailable for this party member." : guest && !includeGuests ? "Use the Final Fantasy VIII page for this guest." : help;
+                    return new MenuEntry(character.Id, character.Name, detail, Action: new("ff7-character-menu-select", character.Id, Value: destination), Enabled: !unavailableAlias && (includeGuests || !guest));
                 }).ToArray()
             });
             menu.Register(new()
@@ -61,13 +65,13 @@ internal sealed partial class Ff7Scene
                 Id = destination,
                 Title = title,
                 Help = help,
-                Entries = controller => details(controller, Session!.Progress.Characters.Single(character => character.Id == selectedNativeMenuCharacter))
+                Entries = controller => Ff7NativeCharacterIdentity.ActiveRecord(Session!.Progress, selectedNativeMenuCharacter) is { } character ? details(controller, character) : []
             });
         }
     }
 
-    private IReadOnlyList<MenuEntry> ReadNativeOrder(MenuController menu, Ff7CharacterState first)
-        => ReadNativeOrderEntries(menu.Data.Characters, Session!.Progress, first.Id);
+    private IReadOnlyList<MenuEntry> ReadNativeOrder(MenuController menu, Ff7CharacterState _)
+        => ReadNativeOrderEntries(menu.Data.Characters, Session!.Progress, selectedNativeMenuCharacter);
 
     internal static IReadOnlyList<MenuEntry> ReadNativeOrderEntries(IEnumerable<MenuCharacter> characters, Ff7Progress progress, int selectedCharacter)
     {
@@ -75,7 +79,7 @@ internal sealed partial class Ff7Scene
         {
             int id = NativeMenuCharacterId(character.Id);
             bool same = id == selectedCharacter;
-            string row = (progress.Characters.Single(candidate => candidate.Id == id).NativeRecord[32] & 1) == 0 ? "Back" : "Front";
+            string row = (Ff7NativeCharacterIdentity.ActiveRecord(progress, id)!.NativeRecord[32] & 1) == 0 ? "Back" : "Front";
             string help = !same ? "Swap the two party slots." : "Switch this character's front/back row.";
             return new MenuEntry(character.Id, $"{character.Name}   {row}", help, Action: new("ff7-order-apply", character.Id));
         }).ToArray();

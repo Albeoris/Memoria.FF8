@@ -11,6 +11,52 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverGuestStatusHostTests
 {
+    [Fact]
+    public void Equipped_Mug_keeps_its_label_and_declines_manual_and_retained_Attack_without_spending()
+    {
+        using Fixture fixture = new(mug: true);
+        fixture.Ready(0);
+        Ff7BattleSession host = fixture.Host;
+        CrossoverGuestHostActions guest = fixture.Providers[0];
+        BattleNativeCommandBinding native = Assert.Single(guest.ReadEquippedBattleCommands(), binding => binding.Command == 12);
+        Ff7Scene.BattleMenuGroup entry = Assert.Single(Ff7Scene.ReadGuestBattleMenuGroups(host.PlayerMenuCommands(0), guest.ReadEquippedBattleCommands(), guest.HasOriginItems), group => group.Category.Command == Ff7BattleCommand.Attack);
+        Ff7BattleCommandOption mug = Assert.Single(entry.Options);
+        Assert.Equal(native.Name, entry.Name);
+        Assert.Equal(native.Name, mug.DisplayName);
+        Assert.Equal((ushort)0, mug.ValidTargets);
+        Assert.Contains("FFVII enemy item theft", mug.UnsupportedReason);
+        Assert.Equal(mug.UnsupportedReason, host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Attack, 0, 4));
+        string before = JsonSerializer.Serialize(host.Capture());
+        Assert.False(host.Submit(0, Ff7BattleCommand.Attack, 0, 1 << 4));
+        Assert.False(host.SubmitGuestAttack(0, 4));
+        Assert.False(guest.SubmitSmartAttack(guest.PreviewSmartAttack(4, forcePhysical: true)));
+        Assert.Equal(before, JsonSerializer.Serialize(host.Capture()));
+
+        Ff7BattleSnapshot queued = host.Capture();
+        int sourceIndex = Array.FindIndex(queued.Actors, actor => actor.Actor.Slot == 0);
+        queued.Actors[sourceIndex] = queued.Actors[sourceIndex] with { AwaitingTurn = false };
+        queued = queued with { Queue = Ff7BattleCommandQueue.StageReady(queued.Queue, 0, (byte)Ff7BattleCommand.Attack, targetMask: 1 << 4, guestAttack: true) };
+        fixture.RestoreQueuedBoundary(queued);
+        for (int tick = 0; tick < 200 && fixture.Host.GuestAbilityFailure is null; tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+        }
+        Assert.Equal(mug.UnsupportedReason, fixture.Host.GuestAbilityFailure?.Reason);
+        Assert.Equal(0, fixture.Host.ReadyPlayer);
+        Assert.Null(fixture.Host.Action);
+        Assert.Null(fixture.Host.LastHit);
+        Assert.Equal(queued.Inventory, fixture.Host.Capture().Inventory);
+
+        Ff7BattleSnapshot compelled = fixture.Host.Capture();
+        compelled.Actors[sourceIndex] = compelled.Actors[sourceIndex] with { AwaitingTurn = false };
+        compelled = compelled with { Queue = Ff7BattleCommandQueue.StageReady(compelled.Queue, 0, (byte)Ff7BattleCommand.Attack, guestAttack: true, compelledAttack: true) };
+        fixture.RestoreQueuedBoundary(compelled);
+        Assert.Equal(1, fixture.Complete(0, 1));
+        Assert.Equal(0, fixture.Host.LastHit!.Source);
+        Assert.True(fixture.Host.LastHit.Target >= 4);
+        Assert.Equal(compelled.Inventory, fixture.Host.Capture().Inventory);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -209,7 +255,7 @@ public sealed class CrossoverGuestStatusHostTests
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -224,6 +270,14 @@ public sealed class CrossoverGuestStatusHostTests
             {
                 int row = origin.FindPhysicalRow(id);
                 origin.Records[row] = origin.Records[row] with { BonusSources = null, HitPointBonus = 9999, HitPoints = new((ushort)(id == 0 ? 1000 : 5000), (ushort)(id == 0 ? 1000 : 5000)), Status = 0, Junction = origin.Records[row].Junction with { Commands = (uint)(command | (additionalItems is null ? 0 : itemCommand << 8)) } };
+            }
+            if (mug)
+            {
+                int passive = origin.Definitions.CharacterStatusPassiveFlags.IndexOf(1);
+                Assert.True(passive >= 0);
+                int row = origin.FindPhysicalRow(0);
+                NativeCharacterVital character = origin.Records[row];
+                origin.Records[row] = character with { Junction = character.Junction with { Abilities = checked((uint)(58 + passive)) } };
             }
             if (economical != 0)
             {

@@ -4,7 +4,7 @@ namespace Memoria.FF7.Resources;
 
 public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Textures)
 {
-    private static readonly string[] PortraitNames = ["cloud.tex", "barre.tex", "tifa.tex", "earith.tex", "red.tex", "yufi.tex", "ketc.tex", "bins.tex", "cido.tex"];
+    private static readonly string[] PortraitNames = ["cloud.tex", "barre.tex", "tifa.tex", "earith.tex", "red.tex", "yufi.tex", "ketc.tex", "bins.tex", "cido.tex", "pcloud.tex", "pcefi.tex"];
 
     public PcTexture GetPortrait(int characterId)
     {

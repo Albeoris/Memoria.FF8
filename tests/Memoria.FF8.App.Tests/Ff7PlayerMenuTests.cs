@@ -148,6 +148,43 @@ public sealed class Ff7PlayerMenuTests
     }
 
     [Fact]
+    public void FlashbackPartyProjectsLogicalNamesAndPortraitsWithPhysicalVitals()
+    {
+        byte[] young = new byte[132];
+        byte[] sephiroth = new byte[132];
+        young[32] = 1;
+        sephiroth.AsSpan(16, 12).Fill(byte.MaxValue);
+        for (int index = 0; index < "Sephiroth".Length; index++)
+        {
+            sephiroth[16 + index] = (byte)("Sephiroth"[index] - 0x20);
+        }
+        Ff7Progress progress = new()
+        {
+            InitialKernelData = [1],
+            Characters = [new(0, "Neo", 6, 100, 314, 54, new byte[132]), new(6, "Cait Sith", 8, 120, 400, 30, young), new(7, "Vincent", 50, 900, 3150, 225, sephiroth)],
+            Party = [9, 10, 255],
+            AvailableCharacters = 1 << 6 | 1 << 7,
+            Inventory = [],
+            Materia = []
+        };
+        progress.Validate();
+        string before = JsonSerializer.Serialize(progress);
+        Ff7CharacterPresentationIdentity identities = new(CharacterMappingAssociations.Assign(CharacterMappingAssociations.Assign([], 0, 0), 6, 4));
+        MenuData data = Ff7PlayerMenuProjection.Create(progress, progress.Party, identities, new Dictionary<int, string>(), new Dictionary<int, string>(), "field", TimeSpan.Zero, false,
+            identity => new(identity.PortraitGame == SessionGame.Ff7 ? UiImageKind.HostArtwork : UiImageKind.CharacterPortrait, identity.PortraitCharacter), [new(6, "Rinoa", 13, 790, 1000)]);
+
+        Assert.Equal(new[] { "ff7-character/9", "ff7-character/10" }, data.Characters.Select(character => character.Id));
+        Assert.Equal(new[] { "Neo", "Sephiroth" }, data.Characters.Select(character => character.Name));
+        Assert.Equal(new int?[] { 400, 3150 }, data.Characters.Select(character => character.CurrentHp));
+        Assert.Equal(new[] { new UiImageSource(UiImageKind.HostArtwork, 9), new UiImageSource(UiImageKind.HostArtwork, 10) }, data.Characters.Select(character => character.Portrait!.Value));
+        Assert.All(data.Characters, character => Assert.True(character.InParty));
+        IReadOnlyList<MenuEntry> order = Ff7Scene.ReadNativeOrderEntries(data.Characters, progress, 9);
+        Assert.Equal("Neo   Front", order[0].Label);
+        Assert.Equal("Sephiroth   Back", order[1].Label);
+        Assert.Equal(before, JsonSerializer.Serialize(progress));
+    }
+
+    [Fact]
     public void SharedSettingsProjectionReadsCurrentValuesAndBrowsingNeverWrites()
     {
         UiPreferences preferences = new() { FieldMovementSpeedPercent = 170, WorldMovementSpeedPercent = 180, FieldFps = 60, MenuPresentation = MenuPresentation.Vector };
@@ -190,5 +227,19 @@ public sealed class Ff7PlayerMenuTests
         Assert.Equal("Restores HP by 100", text.ItemDescriptions[0]);
         Assert.False(string.IsNullOrWhiteSpace(text.ItemNames[128]));
         Assert.False(string.IsNullOrWhiteSpace(text.ItemDescriptions[128]));
+    }
+
+    [Fact]
+    public void SelectedInstallationSuppliesTheTwoOriginalFlashbackPortraits()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII menu resources.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        Ff7MenuPortrait young = installation.GetMenuPortrait(9);
+        Ff7MenuPortrait sephiroth = installation.GetMenuPortrait(10);
+        Assert.True(young.Width > 0);
+        Assert.True(sephiroth.Width > 0);
+        Assert.False(young.Pixels.Span.SequenceEqual(installation.GetMenuPortrait(0).Pixels.Span));
+        Assert.False(sephiroth.Pixels.Span.SequenceEqual(installation.GetMenuPortrait(7).Pixels.Span));
     }
 }

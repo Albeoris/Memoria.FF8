@@ -45,6 +45,71 @@ internal static class NativePartyRecoveryTests
         using Ff7Session resumed = Ff7Session.Restore(installation, restored.Ff7!);
         Equal(true, resumed.Progress.Party.SequenceEqual(session.Progress.Party));
         Equal((byte)(front ^ 1), resumed.Progress.Characters.Single(character => character.Id == 1).NativeRecord[32]);
+        RunFlashbackMenu(installation, source);
+    }
+
+    private static void RunFlashbackMenu(Ff7Installation installation, Ff7SessionSave source)
+    {
+        Ff7CharacterState young = source.Progress.Characters.Single(character => character.Id == 6);
+        byte[] record = young.NativeRecord.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), 100);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(46), 5000);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(56), 5000);
+        byte[] variables = source.Vm.PersistentVariables.ToArray();
+        variables[512 + 0x6F] &= 0xFE;
+        using Ff7Session session = Ff7Session.Restore(installation, source with
+        {
+            Process = source.Process with { PlayerLocked = false, MenuDisabled = false, Movie = null },
+            Vm = source.Vm with { PersistentVariables = variables },
+            Progress = source.Progress with
+            {
+                Party = [9, 10, 255],
+                AvailableCharacters = 0x1FF,
+                Inventory = [new(0, 2)],
+                Materia = [],
+                Characters = source.Progress.Characters.Select(character => character.Id == 6 ? young with { HitPoints = 100, NativeRecord = record } : character).ToArray()
+            }
+        });
+        Equal(true, session.CanUsePlayerMenu);
+        Ff7CharacterState adult = session.Progress.Characters.Single(character => character.Id == 0);
+        Ff7CharacterState sephiroth = Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 10)!;
+        Equal(7, sephiroth.Id);
+        Equal<Ff7CharacterState?>(null, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 6));
+        Equal("Sephiroth", Ff7CharacterDisplayName.Resolve(session.Progress.Characters, 10));
+
+        Equal(true, session.TryChangeMenuOrder(9, 9));
+        Equal((byte)(record[32] ^ 1), Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!.NativeRecord[32]);
+        Equal(true, session.TryChangeMenuOrder(9, 10));
+        Equal(true, session.Progress.Party.SequenceEqual(new[] { 10, 9, 255 }));
+        Equal(false, session.TryReplaceMenuPartyMember(9, 1));
+        Equal(false, session.TrySetMenuLimitLevel(9, 1));
+
+        Equal(true, session.TryUseFieldItem(0, 9));
+        Equal(false, session.TryUseFieldItem(0, 6));
+        Equal(200, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!.HitPoints);
+        Ff7FieldMagicOption cure = session.ReadFieldMagicOptions(10).Single(spell => spell.Spell.AttackId == 0);
+        Equal(true, cure.CanTarget(9));
+        Equal(false, cure.CanTarget(6));
+        Equal(true, session.TryCastFieldMagic(10, cure.Spell.AttackId, 9));
+        Equal(true, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!.HitPoints > 200);
+        Equal(sephiroth.MagicPoints - cure.Spell.Attack.CastingCost, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 10)!.MagicPoints);
+
+        Ff7EquippedMateriaSlot equipped = session.EquippedMateria(9).First(slot => slot.MateriaId != 255);
+        Equal(true, session.EquipMateria(9, equipped.Slot, null));
+        Equal(false, session.EquipMateria(6, equipped.Slot, null));
+        Equal(255, session.EquippedMateria(9).Single(slot => slot.Slot == equipped.Slot).MateriaId);
+        Equal(equipped.AbilityPoints, session.Progress.Materia.Single(materia => materia.MateriaId == equipped.MateriaId).AbilityPoints);
+        Equal(true, session.TryEquipMenuItem(9, Ff7EquipmentSlot.Accessory, null));
+        Equal((byte)255, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!.NativeRecord[30]);
+        Equal(true, ReferenceEquals(adult, session.Progress.Characters.Single(character => character.Id == 0)));
+        Equal(sephiroth.NativeRecord[30], Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 10)!.NativeRecord[30]);
+
+        using MemoryStream stream = new();
+        CombinedSessionCodec.Write(stream, new() { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() });
+        stream.Position = 0;
+        Ff7SessionSave restored = CombinedSessionCodec.Read(stream).Ff7!;
+        Equal(true, restored.Progress.Party.SequenceEqual([10, 9, 255]));
+        Equal(JsonSerializer.Serialize(session.Progress.Characters), JsonSerializer.Serialize(restored.Progress.Characters));
     }
 
     public static void RunAll()

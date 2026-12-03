@@ -4,7 +4,7 @@ public sealed partial class Ff7Session
 {
     public bool TrySetMenuLimitLevel(int characterId, int level)
     {
-        if (level is < 1 or > 4 || !CanUsePlayerMenu || !Progress.Party.Contains(characterId) || GuestFieldVitals?.StoryCharacters.Contains(characterId) == true)
+        if (level is < 1 or > 4 || Ff7NativeCharacterIdentity.IsFlashbackAlias(characterId) || !CanUsePlayerMenu || !Progress.Party.Contains(characterId) || GuestFieldVitals?.StoryCharacters.Contains(characterId) == true)
         {
             return false;
         }

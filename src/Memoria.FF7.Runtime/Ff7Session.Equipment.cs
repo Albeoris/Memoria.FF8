@@ -112,12 +112,12 @@ public sealed partial class Ff7Session
         }
         Ff7Progress candidate = Progress with
         {
-            Characters = Progress.Characters.Select(current => current.Id == characterId ? current with { NativeRecord = record } : current).ToArray(),
+            Characters = Progress.Characters.Select(current => current.Id == character.Id ? current with { NativeRecord = record } : current).ToArray(),
             Inventory = inventory,
             Materia = materia
         };
         candidate.Validate();
-        PublishNativeMenuPartyStatistics(candidate, characterId, materiaFlags);
+        PublishNativeMenuPartyStatistics(candidate, character.Id, materiaFlags);
         return true;
     }
 
@@ -168,11 +168,7 @@ public sealed partial class Ff7Session
 
     private Ff7CharacterState? FindNativeEquipmentCharacter(int characterId)
     {
-        if (!Progress.Party.Contains(characterId) || GuestFieldVitals?.StoryCharacters.Contains(characterId) == true)
-        {
-            return null;
-        }
-        return Progress.Characters.SingleOrDefault(character => character.Id == characterId);
+        return GuestFieldVitals?.StoryCharacters.Contains(characterId) == true ? null : Ff7NativeCharacterIdentity.ActiveRecord(Progress, characterId);
     }
 
     private bool IsCompatibleEquipment(int characterId, Ff7EquipmentSlot slot, int itemId)
