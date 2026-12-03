@@ -18,6 +18,7 @@ internal sealed partial class AutoPlayController
     private WorldTerrainRoute? castlePrisonExperienceBoardingRoute;
     private int castlePrisonExperienceBoardingWaypoint;
     private bool castlePrisonExperienceBoardingApproached;
+    private bool castlePrisonExperienceWestOfPortal;
     private int castlePrisonExperienceEndpoint;
 
     private bool WantsCastlePrisonExperience =>
@@ -111,7 +112,16 @@ internal sealed partial class AutoPlayController
             }
             else
             {
-                castlePrisonExperienceBoardingRoute ??= world.ReadAutoPlayShoreFootRoute((34_320, 46_080), approach: true);
+                // NG-083: The near side of the real shape92 portal returns to F969 on contact.
+                // Walk west on its outer shore before turning toward the parked body.
+                if (!castlePrisonExperienceWestOfPortal && (previous.X <= 34_320 || previous.Z < 46_500))
+                {
+                    castlePrisonExperienceWestOfPortal = true;
+                    castlePrisonExperienceBoardingRoute = null;
+                    castlePrisonExperienceBoardingWaypoint = 0;
+                }
+                (int X, int Z) approach = castlePrisonExperienceWestOfPortal ? (34_320, 46_080) : (34_272, 47_232);
+                castlePrisonExperienceBoardingRoute ??= world.ReadAutoPlayShoreFootRoute(approach, approach: true);
                 action = world.PlanAutoPlayChocoboForestWalk(castlePrisonExperienceBoardingRoute, ref castlePrisonExperienceBoardingWaypoint);
             }
         }
