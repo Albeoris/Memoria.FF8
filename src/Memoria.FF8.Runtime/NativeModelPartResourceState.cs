@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Numerics;
 using System.Text.Json.Serialization;
 
@@ -6,6 +7,8 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Logical translation progress keyed by native part index; selected model geometry remains resource data.</summary>
 public sealed record NativeModelPartResourceState([property: JsonRequired] Dictionary<int, NativeModelPartTranslation> Translations)
 {
+    private static readonly IReadOnlyDictionary<int, Vector3> NoSkinTranslations = FrozenDictionary<int, Vector3>.Empty;
+
     public static NativeModelPartResourceState Create(NativeModelPartsDefinition definition)
     {
         definition.Validate();
@@ -15,9 +18,16 @@ public sealed record NativeModelPartResourceState([property: JsonRequired] Dicti
     public void Validate(NativeModelPartsDefinition definition)
     {
         definition.Validate();
-        if (Translations is null || Translations.Any(pair => (uint)pair.Key >= definition.Parts.Count || pair.Value is null || pair.Value.Mode is not (1 or 4) || pair.Value.Duration == 0))
+        if (Translations is null)
         {
             throw new InvalidDataException("Native model-part translations require existing part indices, supported modes and nonzero durations.");
+        }
+        foreach ((int part, NativeModelPartTranslation state) in Translations)
+        {
+            if ((uint)part >= definition.Parts.Count || state is null || state.Mode is not (1 or 4) || state.Duration == 0)
+            {
+                throw new InvalidDataException("Native model-part translations require existing part indices, supported modes and nonzero durations.");
+            }
         }
         if (Translations.Count > 0)
         {
@@ -61,9 +71,22 @@ public sealed record NativeModelPartResourceState([property: JsonRequired] Dicti
         Validate(definition);
         if (Translations.Count == 0)
         {
-            return new NativeModelPartStep(this, new Dictionary<int, Vector3>());
+            return new NativeModelPartStep(this, NoSkinTranslations);
         }
         Dictionary<int, NativeModelPartTranslation> states = new(Translations);
+        IReadOnlyDictionary<int, Vector3> translations = SampleSkinTranslations(definition, states);
+        return new NativeModelPartStep(this with { Translations = states }, translations);
+    }
+
+    /// <summary>Reads the translations produced by this sample without building the following logical state.</summary>
+    public IReadOnlyDictionary<int, Vector3> ReadSkinTranslations(NativeModelPartsDefinition definition)
+    {
+        Validate(definition);
+        return Translations.Count == 0 ? NoSkinTranslations : SampleSkinTranslations(definition, null);
+    }
+
+    private IReadOnlyDictionary<int, Vector3> SampleSkinTranslations(NativeModelPartsDefinition definition, Dictionary<int, NativeModelPartTranslation>? states)
+    {
         Dictionary<int, Vector3> translations = [];
         foreach ((int partIndex, NativeModelPartTranslation state) in Translations.OrderBy(pair => pair.Key))
         {
@@ -90,9 +113,12 @@ public sealed record NativeModelPartResourceState([property: JsonRequired] Dicti
                     translations[skin] = new Vector3(state.TargetX, state.TargetY, state.TargetZ);
                 }
             }
-            states[partIndex] = state with { Counter = counter, Mode = mode };
+            if (states is not null)
+            {
+                states[partIndex] = state with { Counter = counter, Mode = mode };
+            }
         }
-        return new NativeModelPartStep(this with { Translations = states }, translations);
+        return translations;
     }
 }
 

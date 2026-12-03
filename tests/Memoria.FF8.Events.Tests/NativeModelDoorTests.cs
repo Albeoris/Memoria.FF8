@@ -37,12 +37,47 @@ internal static partial class Program
             return engine;
         }
         (Jsm.Opcode, int)[] commands = [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.MODELDOOROPEN, 0), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.MODELDOORCLOSE, 0), (Jsm.Opcode.PSHN_L, 77), (Jsm.Opcode.POPM_L, 6000), (Jsm.Opcode.PSHN_L, 30), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.MODELDOORCLOSE, 0), (Jsm.Opcode.PSHN_L, 88), (Jsm.Opcode.POPM_L, 6001), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)];
+        EventEngine idle = Create([(Jsm.Opcode.LBL, 1), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]);
+        idle.Step();
+        idle.Step();
+        IReadOnlyDictionary<int, Vector3> empty = idle.GetNativeModelPartTranslations(0)!;
+        long allocationStart = GC.GetAllocatedBytesForCurrentThread();
+        bool heldEmpty = true;
+        for (int draw = 0; draw < 256; draw++)
+        {
+            heldEmpty &= ReferenceEquals(empty, idle.GetNativeModelPartTranslations(0));
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocationStart;
+        Require(empty.Count == 0 && heldEmpty && allocated == 0, $"Idle native model draws rebuilt a skin state or allocated {allocated} bytes.");
+
         EventEngine live = Create(commands);
         live.Step();
         Require(live.Scene.ModelParts?.Resources[13].Translations.Count == 0, "Normal model registration did not execute flags-only allocation.");
         live.Step();
         Require(CapturedVariables(live.Capture()).GetProperty("6000").GetInt32() == 77 && live.Scene.ModelParts!.Resources[13].Translations[1].TargetX == 32 && live.Scene.ModelParts.Resources[13].Translations[1].TargetZ == 207, "Model-door return2 or busy request drop changed the original command contract.");
         Require(live.GetNativeModelPartTranslations(0)![1] == new Vector3(1, 0, 6) && live.Scene.ModelParts!.Resources[13].Translations[1].Counter == 2, "Command callback did not produce the counter1 skin sample before advancing to2.");
+        NativeModelPartDraw activeDraw = live.Scene.ModelParts!.Draws[0];
+        NativeModelPartTranslation recorded = activeDraw.SampleState.Translations[1];
+        activeDraw.SampleState.Translations[1] = recorded with { TargetX = 64 };
+        Require(live.GetNativeModelPartTranslations(0)![1] == new Vector3(2, 0, 6), "Same-tick skin translation read hid an in-place sample edit.");
+        activeDraw.SampleState.Translations[1] = recorded;
+        NativeFieldModelPartsState bank = live.Scene.ModelParts!;
+        NativeModelPartTranslation physical = bank.Resources[13].Translations[1];
+        bank.Resources[13].Translations[1] = physical with { TargetX = 64 };
+        Require(live.GetNativeModelPartTranslations(0)![1] == new Vector3(1, 0, 6), "A physical part edit changed the executed draw sample.");
+        bank.Resources[13].Translations[1] = physical;
+        NativeFieldModelInstance instance = bank.Instances[0];
+        bank.Instances[0] = instance with { ModelId = 12 };
+        try
+        {
+            live.GetNativeModelPartTranslations(0);
+            throw new InvalidOperationException("An in-place registration mismatch returned the previous model's draw sample.");
+        }
+        catch (NotSupportedException)
+        {
+        }
+        bank.Instances[0] = instance;
+        Require(live.GetNativeModelPartTranslations(0)![1] == new Vector3(1, 0, 6), "Restoring the live registration did not restore the draw sample.");
         for (int tick = 0; tick < 9; tick++)
         {
             live.Step();

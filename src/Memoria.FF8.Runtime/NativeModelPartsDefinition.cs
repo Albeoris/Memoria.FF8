@@ -24,20 +24,32 @@ public sealed record NativeModelPartsDefinition(string SourceHash, int SourceOff
 
     public void Validate()
     {
-        if (SourceHash is null || SourceHash.Length != 64 || !SourceHash.All(Uri.IsHexDigit) || SourceOffset < 0 || Parts is null || Parts.Count > 1000 || SkinBindings is null || SkinBindings.Count > 1000)
+        if (SourceHash is null || SourceHash.Length != 64 || SourceOffset < 0 || Parts is null || Parts.Count > 1000 || SkinBindings is null || SkinBindings.Count > 1000)
         {
             throw new InvalidDataException("Native model parts require bounded authentic MCH tables.");
         }
-        foreach (NativeModelPartDefinition part in Parts)
+        foreach (char character in SourceHash)
         {
+            if (!Uri.IsHexDigit(character))
+            {
+                throw new InvalidDataException("Native model parts require bounded authentic MCH tables.");
+            }
+        }
+        for (int index = 0; index < Parts.Count; index++)
+        {
+            NativeModelPartDefinition part = Parts[index];
             if (part is null || part.Words is null || part.Words.Count != 16 || part.FirstSkinBinding < 0 || part.SkinBindingCount < 0 || part.FirstSkinBinding + part.SkinBindingCount > SkinBindings.Count)
             {
                 throw new InvalidDataException("Native model part has invalid original WORDs or skin range.");
             }
         }
-        if (SkinBindings.Any(skin => skin is null || skin.FirstVertex < 0 || skin.VertexCount < 0 || skin.Bone < 0))
+        for (int index = 0; index < SkinBindings.Count; index++)
         {
-            throw new InvalidDataException("Native model skin binding is malformed.");
+            NativeModelSkinBinding skin = SkinBindings[index];
+            if (skin is null || skin.FirstVertex < 0 || skin.VertexCount < 0 || skin.Bone < 0)
+            {
+                throw new InvalidDataException("Native model skin binding is malformed.");
+            }
         }
     }
 

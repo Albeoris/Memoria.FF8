@@ -165,7 +165,23 @@ public sealed partial class EventEngine
             return null;
         }
         NativeFieldModelPartsState bank = Scene.ModelParts ?? throw new NotSupportedException("Visible native model rendering requires its executed registration and skin callback.");
-        NativeFieldModelInstance instance = bank.Instances.SingleOrDefault(item => item.ObjectId == objectId) ?? throw new NotSupportedException("Visible native actor has no retained model instance.");
+        NativeFieldModelInstance? instance = null;
+        foreach (NativeFieldModelInstance registered in bank.Instances)
+        {
+            if (registered.ObjectId != objectId)
+            {
+                continue;
+            }
+            if (instance is not null)
+            {
+                throw new InvalidOperationException("Visible native actor has more than one retained model instance.");
+            }
+            instance = registered;
+        }
+        if (instance is null)
+        {
+            throw new NotSupportedException("Visible native actor has no retained model instance.");
+        }
         NativeModelPartDraw draw = bank.Draws.GetValueOrDefault(objectId) ?? throw new NotSupportedException("Visible native model has no executed skin sample; base geometry is not a replacement.");
         // SETMODEL writes actor WORD536. It does not rebind the registered resource.
         if (draw.Frame != Frame || draw.ModelId != instance.ModelId || actors[objectId].RenderModelId != instance.ModelId)
@@ -173,7 +189,7 @@ public sealed partial class EventEngine
             throw new NotSupportedException("Visible native model requires its current callback sample and retained resource identity.");
         }
         NativeModelPartsDefinition definition = ReadNativeModelParts?.Invoke(instance.ModelId) ?? throw new NotSupportedException("Model presentation requires its registered model definition.");
-        return draw.SampleState.Step(definition).SkinTranslations;
+        return draw.SampleState.ReadSkinTranslations(definition);
     }
 
     private void ValidateNativeModelParts(SceneEventState scene, IReadOnlyList<ActorState> savedActors, long frame, bool initialized, bool transitionRequested, NativeMovieSource? movieSource)
