@@ -87,22 +87,23 @@ internal sealed partial class EditorWindow
         FieldActorPatch? previous = selected.Presentation.Actor(objectId);
         int fieldId = previous?.Model.FieldId ?? selected.Field.Id;
         int modelId = previous?.Model.ModelId ?? inspected?.Actors.FirstOrDefault(item => item.ObjectId == objectId)?.ModelId ?? 0;
-        ComboBox sourceKind = new() { ItemsSource = new[] { T("Field model", "Модель поля"), T("Battle enemy model", "Модель противника из боя") }, SelectedIndex = previous?.BattleEnemyId is null ? 0 : 1 };
-        ComboBox donorField = new() { ItemsSource = fieldCatalog, SelectedItem = fieldCatalog.FirstOrDefault(field => field.Id == fieldId), MaxDropDownHeight = 250 };
+        ComboBox sourceKind = new() { Name = "PresentationSource", ItemsSource = new[] { T("Field model", "Модель поля"), T("Battle enemy model", "Модель противника из боя") }, SelectedIndex = previous?.BattleEnemyId is null ? 0 : 1 };
+        ComboBox donorField = new() { Name = "PresentationField", ItemsSource = fieldCatalog, SelectedItem = fieldCatalog.FirstOrDefault(field => field.Id == fieldId), MaxDropDownHeight = 250 };
         TextBox donorSearch = new() { Watermark = T("Field name or ID", "Имя или номер поля") };
-        ComboBox donorModel = new() { MaxDropDownHeight = 200 };
+        ComboBox donorModel = new() { Name = "PresentationModel", MaxDropDownHeight = 200 };
         TextBlock donorLabel = Copy("");
-        ComboBox enemy = new() { MaxDropDownHeight = 220 };
+        ComboBox enemy = new() { Name = "PresentationEnemy", MaxDropDownHeight = 220 };
         TextBox enemySearch = new() { Watermark = T("Enemy name or ID", "Имя или номер противника") };
         StackPanel enemyControls = new() { Spacing = 3, Children = { Copy(T("Enemy", "Противник")), enemySearch, enemy } };
-        ComboBox clips = new() { MaxDropDownHeight = 200 };
+        ComboBox clips = new() { Name = "PresentationClip", MaxDropDownHeight = 200 };
         TextBox scale = new() { Text = (previous?.Scale ?? 1).ToString("G", CultureInfo.InvariantCulture) };
         string[] declared = selected.Patch.Variables.Where(item => item.Scope == FieldScriptVariableScope.Global).Select(item => item.Name)
             .Concat(inspected?.NamedVariables?.Where(item => !item.FieldLocal && item.Package == (selected.Mod?.Id ?? "editor-draft")).Select(item => item.Name) ?? [])
             .Concat(previous?.WhenVariable is { } before ? [before.Name] : []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         string unconditional = T("Always", "Всегда");
-        ComboBox condition = new() { ItemsSource = new[] { unconditional }.Concat(declared).ToArray(), SelectedItem = previous?.WhenVariable?.Name ?? unconditional };
+        ComboBox condition = new() { Name = "PresentationCondition", ItemsSource = new[] { unconditional }.Concat(declared).ToArray(), SelectedItem = previous?.WhenVariable?.Name ?? unconditional };
         TextBox value = IntegerBox(previous?.WhenVariable?.EqualsValue ?? 0);
+        value.Name = "PresentationConditionValue";
         StackPanel equals = Labeled(T("When equal to", "Когда равно"), value);
         equals.IsVisible = condition.SelectedIndex > 0;
         condition.SelectionChanged += (_, _) => equals.IsVisible = condition.SelectedIndex > 0;

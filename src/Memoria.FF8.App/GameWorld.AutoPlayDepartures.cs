@@ -60,7 +60,8 @@ internal sealed partial class GameWorld
         var key = (field, programHash);
         if (!autoPlayDeparturePrograms.TryGetValue(key, out JsmProgram? program))
         {
-            program = JsmProgram.Read(assets.ReadFieldProgram(field));
+            Assets.FieldScriptInputs input = assets.ReadFieldScriptInputs(field);
+            program = JsmProgram.Read(input.Program, input.ScriptActors.Count);
             autoPlayDeparturePrograms.Add(key, program);
         }
         return program;

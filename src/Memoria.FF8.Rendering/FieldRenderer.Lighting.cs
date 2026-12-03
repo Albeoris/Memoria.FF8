@@ -59,11 +59,25 @@ public sealed partial class FieldRenderer
     {
         position = default;
         triangleIndex = -1;
+        float nearest = float.PositiveInfinity;
+        foreach (var hit in PickGroundIntersections(screen))
+        {
+            if (hit.Distance < nearest)
+            {
+                position = hit.Position;
+                triangleIndex = hit.Triangle;
+                nearest = hit.Distance;
+            }
+        }
+        return triangleIndex >= 0;
+    }
+
+    public IEnumerable<(Vector3 Position, int Triangle, float Distance)> PickGroundIntersections(Vector2 screen)
+    {
         if (!TryScreenRay(screen, out Vector3 origin, out Vector3 direction))
         {
-            return false;
+            yield break;
         }
-        float nearest = float.PositiveInfinity;
         for (int index = 0; index < field.Walkmesh.Triangles.Count; index++)
         {
             WalkmeshTriangle triangle = field.Walkmesh.Triangles[index];
@@ -81,14 +95,11 @@ public sealed partial class FieldRenderer
             float v = Vector3.Dot(direction, other) / determinant;
             float distance = Vector3.Dot(edge2, other) / determinant;
             Vector3 hit = origin + direction * distance;
-            if (u >= 0 && v >= 0 && u + v <= 1 && distance > 0 && distance < nearest && (renderedSceneCamera is null || !OutsideWorldDepth(SceneCameraPoint(hit).Z)))
+            if (u >= 0 && v >= 0 && u + v <= 1 && distance > 0 && float.IsFinite(distance) && (renderedSceneCamera is null || !OutsideWorldDepth(SceneCameraPoint(hit).Z)))
             {
-                nearest = distance;
-                position = hit;
-                triangleIndex = index;
+                yield return (hit, index, distance);
             }
         }
-        return float.IsFinite(nearest);
     }
 
     private void PrepareLighting(ActorVisual[] actors)

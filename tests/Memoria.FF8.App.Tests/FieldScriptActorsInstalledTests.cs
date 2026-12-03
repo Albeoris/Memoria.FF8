@@ -11,6 +11,62 @@ namespace Memoria.FF8.App.Tests;
 public sealed class FieldScriptActorsInstalledTests
 {
     [Fact]
+    public void EditorAuthoredNpcAnswersOrdinaryInteractionWithItsLocalizedTalk()
+    {
+        string? configured = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTHORED_NPC_PACKAGE");
+        Assert.SkipUnless(configured is not null && File.Exists(Path.Combine(configured, NativeModDescriptor.FileName)), "Set MEMORIA_FF8_AUTHORED_NPC_PACKAGE to the standalone editor-authored NPC package.");
+        string source = Path.GetFullPath(configured!);
+        NativeModDescriptor descriptor = NativeModDescriptor.Read(Path.Combine(source, NativeModDescriptor.FileName));
+        FieldScriptPatch[] fields = Directory.EnumerateFiles(Path.Combine(source, "field-scripts"), "*.json")
+            .Select(path => JsonSerializer.Deserialize<FieldScriptPatch>(File.ReadAllBytes(path), FieldScriptMods.JsonOptions) ?? throw new InvalidDataException("A field script is required.")).ToArray();
+        FieldScriptPatch selected = Assert.Single(fields, patch => patch.Actors.Any(actor => actor.Name == "hall_monitor"));
+        Assert.Equal(226, selected.FieldId);
+        FieldScriptActor npc = Assert.Single(selected.Actors, actor => actor.Name == "hall_monitor");
+        FieldScriptActorPlacement target = npc.Placement;
+        string game = TestResources.GameDirectory;
+        using GameAssets original = new(game);
+        FieldWalkmesh walkmesh = original.ReadFieldWalkmesh(selected.FieldId);
+        (int X, int Y, int Direction)[] approach = [(1, 0, 192), (-1, 0, 64), (0, 1, 0), (0, -1, 128)];
+        var points = Enumerable.Range(28, 93).SelectMany(distance => approach.Select(axis => (X: target.X + axis.X * distance, Y: target.Y + axis.Y * distance, axis.Direction)));
+        var arrival = points.Select(point => (point.X, point.Y, point.Direction, Triangle: FieldPartyTraceGeometry.Resolve(walkmesh, point.X, point.Y, target.Z)))
+            .First(point => point.Triangle is int tri && FieldPartyTraceGeometry.ContainsPoint(walkmesh, tri, point.X, point.Y, target.Z));
+        string root = TestResources.ArtifactFile(Guid.NewGuid().ToString("N"));
+        string mods = Path.Combine(root, "Mods");
+        string package = Path.Combine(mods, "Memoria", descriptor.Id);
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(package, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+        File.WriteAllText(Path.Combine(package, "mod.ini"), "enabled = 1\n");
+        ModDirectories locations = new(mods, [mods], Path.Combine(root, "settings"), Path.Combine(root, "legacy-mods"));
+        using GameResourceHost resources = new(game, applicationBaseDirectory: root, watch: false, modsDirectory: mods, resourceLanguage: "en", modLocations: locations);
+        Assert.True(resources.Mods.Catalog.Packages.Where(entry => entry.Status == ModEffectiveStatus.Active).Select(entry => entry.Id).SequenceEqual([descriptor.RuntimePackageId]),
+            string.Join(" | ", resources.Mods.Diagnostics.Select(item => item.Message)));
+        LaunchOptions options = new() { GameDirectory = game, ModsDirectory = mods, ResourceLanguage = "en", FieldEditorFreshEntry = true, FieldEditorTargetField = selected.FieldId };
+        FieldEditorTestState test = new(Story: 17, Party: [0], Bytes: new Dictionary<int, int> { [434] = 24 },
+            Spawn: new(arrival.Triangle!.Value, new(arrival.X, arrival.Y, target.Z), arrival.Direction));
+        GameSession session = FieldEditorStartup.CreateSession(options, test, out SceneEventState? startupScene, resources);
+        using GameWorld world = new(session, game, resources: resources.Resources, modelOverrides: resources, readSceneMods: () => resources.SceneMods)
+        {
+            EditorInitialScene = startupScene,
+            EditorInitialParty = FieldEditorStartup.FieldParty(options, test)
+        };
+        world.EnsureField();
+        Advance(world, () => world.Events.NextTrigger.Kind == PlayerTriggerKind.Playable);
+        FieldScriptActorBinding binding = Assert.Single(world.Field!.ScriptActors, item => item.Package == descriptor.Id && item.Name == npc.Name);
+        Assert.Equal(binding.ObjectId, world.Events.SelectInteractionTarget());
+        Assert.True(world.Apply(new(PlayerActionKind.Confirm)).Accepted);
+        Advance(world, () => world.Events.CurrentDialogue is { } dialogue && world.Events.CanReceiveDialogueInput(dialogue));
+        DialogueState opened = world.Events.CurrentDialogue!;
+        Assert.Equal(binding.ObjectId, opened.ObjectId);
+        Assert.Equal("Keep to the path.", opened.Text.Replace("{End}", "", StringComparison.Ordinal));
+        Assert.True(world.Apply(new(PlayerActionKind.Confirm)).Accepted);
+        Advance(world, () => !world.Events.IsDialogueOpen);
+    }
+
+    [Fact]
     public void IndependentPackageActorsUseTheInstalledFieldTalkAndCanReopenAnActiveConversation()
     {
         const int fieldId = 226;

@@ -6,7 +6,10 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
 
-public sealed record FieldScriptInputs(int Id, string Name, string Language, byte[] Program, byte[] Messages);
+public sealed record FieldScriptInputs(int Id, string Name, string Language, byte[] Program, byte[] Messages)
+{
+    public IReadOnlyList<FieldScriptActorBinding> ScriptActors { get; init; } = [];
+}
 
 /// <summary>Compiled field extensions. A prepared generation contains these together with its JSM and MSD.</summary>
 public sealed record FieldScriptResources(int Version, string ProgramSha256, string MessagesSha256, FieldScriptBindingTable? Bindings, Dictionary<int, string> TextOverlays)
@@ -64,7 +67,9 @@ public sealed partial class GameAssets
     public FieldScriptInputs ReadFieldScriptInputs(int fieldId)
     {
         string name = RequireFieldResourceName(fieldId);
-        return new(fieldId, name, resources.ResourceLanguage, ReadFieldProgram(fieldId), Read($"field/{name}", name + ".msd"));
+        byte[] program = ReadFieldProgram(fieldId);
+        byte[] messages = Read($"field/{name}", name + ".msd");
+        return new(fieldId, name, resources.ResourceLanguage, program, messages) { ScriptActors = ReadFieldScriptResources(name, program, messages)?.Actors ?? [] };
     }
 
     private FieldScriptResources? ReadFieldScriptResources(string field, byte[] program, byte[] messages)

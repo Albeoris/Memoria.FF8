@@ -125,6 +125,7 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
         Add("--settings-dir", settings);
         Add("--save-state", Path.Combine(directory, "checkpoint.ff8save"));
         Add("--resource-language", start.ResourceLanguage);
+        Add("--field-editor-content-language", start.ContentLanguage);
         Add("--model-source-dir", FullPath(start.ModelSourceDirectory));
         Add("--media-tools", FullPath(start.MediaToolsDirectory));
         Add("--graphics-backend", start.GraphicsBackend?.ToString());
@@ -185,6 +186,8 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
     public Task<FieldEditorPick?> PickAsync(int x, int y, CancellationToken token = default) => RequestAsync<FieldEditorPick>("pick", new FieldEditorPixel(x, y), token);
 
     public Task<FieldEditorScreenPoint?> ProjectAsync(FieldEditorPoint position, CancellationToken token = default) => RequestAsync<FieldEditorScreenPoint?>("project", position, token);
+
+    public Task<FieldEditorScreenPoint?[]?> ProjectBatchAsync(FieldEditorPoint[] positions, CancellationToken token = default) => RequestAsync<FieldEditorScreenPoint?[]>("project-batch", positions, token);
 
     /// <summary>Starts again from the isolated baseline and selected test state using the viewport's accepted resources.</summary>
     public Task RestartAsync(FieldEditorTestState? testState = null, CancellationToken token = default) => RequestAsync<bool>("restart", testState, token);

@@ -45,7 +45,8 @@ public static class FieldPartyTraceGeometry
         Point a = OriginalPoint(triangle.A);
         Point b = OriginalPoint(triangle.B);
         Point c = OriginalPoint(triangle.C);
-        return ContainsEdge(a, b, x, y) && ContainsEdge(b, c, x, y) && ContainsEdge(c, a, x, y) && NativeHeight(a, b, c, x, y) == z;
+        long area = ((long)b.X - a.X) * (c.Y - a.Y) - ((long)b.Y - a.Y) * (c.X - a.X);
+        return area != 0 && ContainsEdge(a, b, x, y) && ContainsEdge(b, c, x, y) && ContainsEdge(c, a, x, y) && NativeHeight(a, b, c, x, y) == z;
     }
 
     public static int? Resolve(FieldWalkmesh mesh, int x, int y, int z)

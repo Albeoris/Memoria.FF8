@@ -1,10 +1,88 @@
 using System.Text.Json.Nodes;
+using Albeoris.Games.FF8.Jsm;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 
 namespace Memoria.FieldEditor.Tests;
 
 public sealed class EditorPresentationDocumentTests
 {
+    [Fact]
+    public void InstalledClassroomHallAnimationSpeedUsesItsOwnGuardedOperandAndUndo()
+    {
+        string? install = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(install is not null && File.Exists(Path.Combine(install, "FF8_EN.exe")), "Set MEMORIA_FF8_GAME_DIR to installed Classic English FFVIII resources.");
+        using GameAssets assets = new(install!);
+        EditorField field = new(assets, 142);
+        int[] modules = assets.LoadField(field.Id).Background.Select(tile => tile.AnimationId).Distinct().ToArray();
+        IReadOnlyList<EditorDecorationAction> actions = modules.Select(field.DecorationActions)
+            .First(actions => actions.Any(action => action is { Opcode: Jsm.Opcode.BGANIMESPEED, LiteralSite: not null })
+                && actions.Any(action => action is { Opcode: Jsm.Opcode.BGANIME or Jsm.Opcode.RBGANIME, LiteralSite: not null }));
+        EditorSite speed = actions.First(action => action is { Opcode: Jsm.Opcode.BGANIMESPEED, LiteralSite: not null }).LiteralSite!;
+        EditorDocument document = new(field, null);
+        document.SetValues(speed, [document.Value(speed, 0) + 1]);
+        FieldScriptEdit edit = Assert.Single(document.ActiveEdits);
+        Assert.Equal(speed.ScriptPointer, edit.ScriptPointer);
+        Assert.Equal(speed.Arguments[0].Operation, edit.Operation);
+        Assert.Equal(field.Word(edit.Operation), Assert.Single(edit.Expect));
+        Assert.NotEqual(field.Program, document.Compile().Program);
+        document.Undo();
+        Assert.Equal(field.Program, document.Compile().Program);
+    }
+
+    [Fact]
+    public void DecorationVisibilityPreservesItsLayerStateDepthAndOtherPresentationWhenReopened()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-field-decorations-");
+        try
+        {
+            EditorMod mod = EditorMod.Create(temp.FullName, "decorations-test", "Decorations Test");
+            string path = Path.Combine(mod.Directory, "fields", "bg2f_22.json");
+            byte[] baseline = """
+                {
+                  "schemaVersion": 1,
+                  "fieldId": 142,
+                  "fieldName": "bg2f_22",
+                  "backgrounds": [
+                    {"layer": 1, "moduleId": 5, "state": 1, "depth": 11, "visible": true}
+                  ],
+                  "movement": {"rotationDegrees": 13},
+                  "actors": [{"objectId": 5, "model": {"fieldId": 142, "modelId": 0}}]
+                }
+                """u8.ToArray();
+            EditorFile.Write(path, baseline, overwrite: false);
+            EditorPresentationDocument draft = new(142, "bg2f_22", mod);
+            JsonObject? before = draft.Snapshot();
+            FieldBackgroundPatch selected = new() { Layer = 1, ModuleId = 5, State = 1, Depth = 23, Visible = true };
+            Assert.True(draft.SetBackground(selected, false));
+            Assert.False(draft.SetBackground(selected, false));
+            Assert.Equal(2, draft.Backgrounds.Count);
+            Assert.False(draft.Background(selected)!.Visible);
+            Assert.True(draft.Background(selected with { Depth = 11 })!.Visible);
+            string staging = Path.Combine(temp.FullName, "stage");
+            draft.WriteToStage(staging);
+            Assert.Equal(baseline, File.ReadAllBytes(path));
+            EditorPresentationDocument staged = new(142, "bg2f_22", new(staging, mod.Id, mod.Name));
+            Assert.False(staged.Background(selected)!.Visible);
+            Assert.True(JsonNode.DeepEquals(before!["actors"], staged.Snapshot()!["actors"]));
+            Assert.True(JsonNode.DeepEquals(before["movement"], staged.Snapshot()!["movement"]));
+            draft.Restore(before);
+            Assert.False(draft.IsDirty);
+            Assert.True(draft.SetBackground(selected, false));
+            Commit(draft, mod);
+            EditorPresentationDocument reopened = new(142, "bg2f_22", mod);
+            Assert.False(reopened.Background(selected)!.Visible);
+            Assert.True(reopened.SetBackground(selected, null));
+            Commit(reopened, mod);
+            Assert.Equal(JsonNode.Parse(baseline)!.AsObject()["backgrounds"]!.ToJsonString(),
+                new EditorPresentationDocument(142, "bg2f_22", mod).Snapshot()!["backgrounds"]!.ToJsonString());
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void ActorEditsPreserveOtherFieldOperationsAndStageUndoWithoutChangingSource()
     {

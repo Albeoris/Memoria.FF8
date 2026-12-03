@@ -111,6 +111,8 @@ internal sealed partial class RecreateGame
                 return PickEditorField(FieldEditorWire.Decode<FieldEditorPixel>(request.Argument));
             case "project":
                 return ProjectEditorField(FieldEditorWire.Decode<FieldEditorPoint>(request.Argument));
+            case "project-batch":
+                return ProjectEditorBatch(FieldEditorWire.Decode<FieldEditorPoint[]>(request.Argument) ?? throw new ArgumentException("World points are required for projection."));
             case "restart":
                 RestartEditorField(FieldEditorWire.Decode<FieldEditorTestState>(request.Argument));
                 break;
@@ -197,16 +199,35 @@ internal sealed partial class RecreateGame
         var pixel = new System.Numerics.Vector2((pointer.X - projection.Fit.X) * projection.Renderer.OutputWidth / (float)projection.Fit.Width, (pointer.Y - projection.Fit.Y) * projection.Renderer.OutputHeight / (float)projection.Fit.Height);
         int[] actors = projection.Renderer.PickEditorActors(pixel);
         int? actor = actors.Length > 0 ? actors[0] : null;
-        return projection.Renderer.TryPickGround(pixel, out System.Numerics.Vector3 hit, out int triangle) ? new(actor, triangle, new(hit.X, hit.Y, hit.Z)) { Actors = actors } : actor is null ? null : new(actor, null, null) { Actors = actors };
+        FieldEditorGroundHit[] ground = projection.Renderer.PickGroundIntersections(pixel).OrderBy(hit => hit.Distance).Select(hit => new FieldEditorGroundHit(hit.Triangle, new(hit.Position.X, hit.Position.Y, hit.Position.Z))).ToArray();
+        return ground.Length > 0 ? new(actor, ground[0].Triangle, ground[0].Position) { Actors = actors, Ground = ground } : actor is null ? null : new(actor, null, null) { Actors = actors };
+    }
+
+    private FieldEditorScreenPoint?[]? ProjectEditorBatch(FieldEditorPoint[] points)
+    {
+        if (points.Length > 8192)
+        {
+            throw new ArgumentOutOfRangeException(nameof(points), "Editor projection batches are limited to 8192 coordinates.");
+        }
+        if (ReadEditorProjection() is not { } projection)
+        {
+            return null;
+        }
+        return points.Select(point => Project(point, projection.Renderer, projection.Fit)).ToArray();
     }
 
     private FieldEditorScreenPoint? ProjectEditorField(FieldEditorPoint position)
     {
-        if (ReadEditorProjection() is not { } projection || projection.Renderer.ProjectWorldPoint(new(position.X, position.Y, position.Z)) is not { } point)
+        return ReadEditorProjection() is { } projection ? Project(position, projection.Renderer, projection.Fit) : null;
+    }
+
+    private static FieldEditorScreenPoint? Project(FieldEditorPoint position, FieldRenderer renderer, PixelBounds fit)
+    {
+        if (renderer.ProjectWorldPoint(new(position.X, position.Y, position.Z)) is not { } point)
         {
             return null;
         }
-        return new(projection.Fit.X + point.X * projection.Fit.Width / projection.Renderer.OutputWidth, projection.Fit.Y + point.Y * projection.Fit.Height / projection.Renderer.OutputHeight);
+        return new(fit.X + point.X * fit.Width / renderer.OutputWidth, fit.Y + point.Y * fit.Height / renderer.OutputHeight);
     }
 
     private (FieldRenderer Renderer, PixelBounds Fit)? ReadEditorProjection()

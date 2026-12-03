@@ -37,12 +37,38 @@ public sealed class TrainingCenterRescueInstalledTests
     [InlineData("victory")]
     public void EditorAuthoredPackageChoosesARescueBranchAndAwardsAtMostOneCard(string route)
     {
-        string? source = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTHORED_RESCUE_PACKAGE");
-        Assert.SkipUnless(!string.IsNullOrWhiteSpace(source) && File.Exists(Path.Combine(source, NativeModDescriptor.FileName)), "Set MEMORIA_FF8_AUTHORED_RESCUE_PACKAGE to an editor-authored package directory.");
-        PlayBundledRescue(route, source);
+        PlayBundledRescue(route, AuthoredSource());
     }
 
-    private static void PlayBundledRescue(string route, string? authoredSource = null)
+    [Theory]
+    [InlineData("decline")]
+    [InlineData("victory")]
+    public void EditorAuthoredRussianDialogueUsesTheSameInstalledEnglishFieldProgram(string route)
+    {
+        PlayBundledRescue(route, AuthoredSource(), "ru");
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    [InlineData("fr")]
+    [InlineData("es")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("ru")]
+    public void EditorAuthoredInvitationAndBothOptionsUseTheSelectedContentLanguage(string language)
+    {
+        PlayBundledRescue("invitation", AuthoredSource(), language);
+    }
+
+    private static string AuthoredSource()
+    {
+        string? source = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTHORED_RESCUE_PACKAGE");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(source) && File.Exists(Path.Combine(source, NativeModDescriptor.FileName)), "Set MEMORIA_FF8_AUTHORED_RESCUE_PACKAGE to an editor-authored package directory.");
+        return source!;
+    }
+
+    private static void PlayBundledRescue(string route, string? authoredSource = null, string? contentLanguage = null)
     {
         string game = TestResources.GameDirectory;
         string root = TestResources.ArtifactFile(Guid.NewGuid().ToString("N"));
@@ -56,8 +82,10 @@ public sealed class TrainingCenterRescueInstalledTests
         }
         InstallPackage(source, mods, descriptor.Id);
         ModDirectories locations = new(mods, [mods], Path.Combine(root, "settings"), Path.Combine(root, "legacy-mods"));
-        using GameResourceHost resources = new(game, applicationBaseDirectory: root, watch: false, modsDirectory: mods, resourceLanguage: "en", modLocations: locations);
+        using GameResourceHost resources = new(game, applicationBaseDirectory: root, watch: false, modsDirectory: mods, resourceLanguage: "en", modLocations: locations, fieldScriptContentLanguage: contentLanguage);
+        Assert.Equal("en", resources.Resources.ResourceLanguage);
         Assert.Equal(descriptor.RuntimePackageId, Assert.Single(resources.Mods.Catalog.Packages, package => package.Status == ModEffectiveStatus.Active).Id);
+        (string Invitation, string Question) localized = InvitationText(contentLanguage ?? "en");
 
         LaunchOptions options = new() { GameDirectory = game, ModsDirectory = mods, ResourceLanguage = "en", FieldEditorFreshEntry = true, FieldEditorTargetField = Corridor };
         FieldEditorTestState test = new(Story: 17, Party: [0], Bytes: new Dictionary<int, int> { [434] = route == "original" ? 24 : 16 }, Spawn: new(186, new(1234, 76, -242), 192));
@@ -69,12 +97,21 @@ public sealed class TrainingCenterRescueInstalledTests
         };
         session.SetFullBattlePlaythrough(true);
         world.EnsureField();
-        if (!bundled && route == "decline" && Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTHORED_RESCUE_START_SAVE") is { Length: > 0 } startSave)
+        if (!bundled && contentLanguage is null && route == "decline" && Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTHORED_RESCUE_START_SAVE") is { Length: > 0 } startSave)
         {
             Assert.False(File.Exists(startSave), "Choose a new path for the pre-invitation standalone save.");
             Assert.Null(world.Events.CurrentDialogue);
             Assert.InRange(world.Events.Frame, 0, 1);
             session.Save(startSave, compact: true);
+            GameSession replay = new(GameSession.Load(startSave));
+            using GameWorld restored = new(replay, game, resources: resources.Resources, modelOverrides: resources, readSceneMods: () => resources.SceneMods);
+            restored.EnsureField();
+            Assert.Equal(world.Events.Frame, restored.Events.Frame);
+            for (int callback = 0; callback < 900 && restored.Events.CurrentDialogue is null; callback++)
+            {
+                restored.Events.Step();
+            }
+            Assert.Equal(localized.Invitation, VisibleText(Assert.IsType<DialogueState>(restored.Events.CurrentDialogue)));
         }
         int initialCardCount = CardCount();
 
@@ -95,7 +132,8 @@ public sealed class TrainingCenterRescueInstalledTests
         StepUntil(() =>
         {
             ActorState student = world.Events.Actors[Student];
-            if (student is { Active: true, Visible: true } && !world.Events.Actors[12].Visible && (student.X, student.Y) != startingStudent
+            ActorState second = world.Events.Actors[12];
+            if (student is { Active: true, Visible: true } && (!second.Active || !second.Visible) && (student.X, student.Y) != startingStudent
                 && (student.NativeScriptMovement is { Active: true } || student.MovementTarget is not null))
             {
                 ranAlone = true;
@@ -105,7 +143,7 @@ public sealed class TrainingCenterRescueInstalledTests
         if (!bundled)
         {
             Assert.True(ranAlone, "The inviting student should visibly move alone before speaking.");
-            Assert.Contains("We need a hand!", Dialogue()!.Text, StringComparison.Ordinal);
+            Assert.Equal(localized.Invitation, VisibleText(Dialogue()!));
         }
         if (bundled)
         {
@@ -114,12 +152,20 @@ public sealed class TrainingCenterRescueInstalledTests
         }
         Confirm();
         StepUntil(() => Dialogue() is { FirstChoice: 1, LastChoice: 2 }, 160, "the two-choice question");
+        if (!bundled)
+        {
+            Assert.Equal(localized.Question, VisibleText(Dialogue()!));
+        }
+        if (route == "invitation")
+        {
+            return;
+        }
         int choice = route == "decline" ? 2 : 1;
         Assert.True(world.Apply(new(PlayerActionKind.Choose, choice)).Accepted);
         StepUntil(() => Dialogue() is { FirstChoice: null }, 160, "the chosen reply");
         if (!bundled && route == "decline")
         {
-            Assert.Contains("I will tell an instructor.", Dialogue()!.Text, StringComparison.Ordinal);
+            Assert.Contains(contentLanguage == "ru" ? "Я позову инструктора." : "I will tell an instructor.", Dialogue()!.Text, StringComparison.Ordinal);
         }
         Confirm();
 
@@ -190,7 +236,13 @@ public sealed class TrainingCenterRescueInstalledTests
         Assert.Equal(expectedCards, CardCount());
         if (!bundled)
         {
-            Assert.Contains("Take this card", Dialogue()!.Text, StringComparison.Ordinal);
+            string reward = contentLanguage == "ru"
+                ? "Возьми карту тиранозавра. Видеть её не могу."
+                : "Take this card. It's a T-Rexaur. I can't stand looking at it.";
+            Assert.Equal(0, initialCardCount);
+            Assert.Equal(0, cardsAfterBattle);
+            Assert.Equal(1, CardCount());
+            Assert.Equal(reward, VisibleText(Dialogue()!));
         }
         Confirm();
         StepUntil(() => world.Events.FieldId == Corridor && world.Events.NextTrigger.Kind == PlayerTriggerKind.Playable, 700, "the return to the corridor");
@@ -268,6 +320,25 @@ public sealed class TrainingCenterRescueInstalledTests
             Assert.Equal(stage, Stage());
             Assert.Equal(cardCount, CardCount());
         }
+    }
+
+    private static (string Invitation, string Question) InvitationText(string language)
+    {
+        return language switch
+        {
+            "de" => ("Ein Archeodinos hat meinen Freund in die Enge getrieben. Hilf uns!", "Hilfst du uns?\nIch komme mit\nNein"),
+            "fr" => ("Un T-Rex a coincé mon camarade. Aide-nous !", "Tu nous aides ?\nJe viens avec toi\nNon"),
+            "es" => ("Un T-Rex ha acorralado a mi compañero. ¡Ayúdanos!", "¿Nos ayudarás?\nVoy contigo\nNo"),
+            "it" => ("Un T-Rex ha messo alle strette un mio compagno. Aiutaci!", "Ci aiuti?\nVengo con te\nNo"),
+            "ja" => ("仲間がアルケオダイノスに追い詰められた。助けて！", "助けてくれる？\n一緒に行く\nいいえ"),
+            "ru" => ("Моего товарища зажал тиранозавр. Помоги!", "Поможешь нам?\nПойду с тобой\nНет"),
+            _ => ("A T-Rexaur has my friend cornered. Please help!", "Will you help us?\nI'll come with you\nNo")
+        };
+    }
+
+    private static string VisibleText(DialogueState dialogue)
+    {
+        return dialogue.Text.Replace("{Line}", "\n", StringComparison.Ordinal).Replace("{End}", "", StringComparison.Ordinal);
     }
 
     private static void CompleteInstantDefeat(GameWorld world)

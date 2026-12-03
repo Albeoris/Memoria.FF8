@@ -13,6 +13,13 @@ using Memoria.FF8.Resources;
 
 namespace Memoria.FieldEditor;
 
+internal enum EditorWorkspaceMode
+{
+    Field,
+    Cutscene,
+    Code
+}
+
 internal sealed partial class EditorWindow : Window
 {
     private static readonly IBrush ShellBackground = new SolidColorBrush(Color.FromRgb(22, 25, 28));
@@ -26,40 +33,32 @@ internal sealed partial class EditorWindow : Window
     private readonly Dictionary<int, EditorDocument> documents = [];
     private readonly CancellationTokenSource lifetime = new();
     private readonly DispatcherTimer frameTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
-    private readonly ComboBox fields = new() { MinWidth = 212, MaxWidth = 340 };
-    private readonly TextBox fieldSearch = new() { Width = 136 };
-    private readonly ComboBox profilePicker = new() { MinWidth = 162, MaxWidth = 242 };
+    private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private readonly ListBox fields = new() { MinWidth = 260, Height = 290 };
+    private readonly TextBox fieldSearch = new();
     private readonly TextBox navigationSearch = new();
-    private readonly ComboBox objectPicker = new();
+    private readonly ListBox objectPicker = new() { Height = 245 };
     private readonly ListBox navigation = new();
     private readonly ComboBox sitePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel inspectorBody = new() { Spacing = 9 };
     private readonly StackPanel changesBody = new() { Spacing = 5 };
-    private readonly TextBlock status = new() { Foreground = Secondary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12, 4) };
+    private readonly TextBlock status = new() { Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock currentTitle = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock modTitle = new() { Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 200 };
     private readonly TextBlock frameMessage = new() { Foreground = Secondary, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16), IsHitTestVisible = false };
     private readonly TextBox sourceEditor = new() { AcceptsReturn = true, AcceptsTab = true, FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 14, TextWrapping = TextWrapping.NoWrap };
     private readonly EditorViewport viewport = new();
     private readonly Grid workView = new();
-    private readonly Grid codeView = new() { RowDefinitions = new RowDefinitions("Auto,*") };
-    private readonly Border workspacePanel;
-    private readonly Border navigationPanel;
-    private readonly Border changesPanel;
+    private readonly Grid codeView = new();
+    private readonly Border statusOverlay;
     private readonly Border inspectorPanel;
-    private readonly StackPanel workspaceBar;
-    private readonly Button save;
-    private readonly Button undo;
-    private readonly Button redo;
+    private readonly Control cutsceneView;
+    private readonly Control fieldView;
     private readonly Button play;
-    private readonly Button stop;
+    private readonly Button fieldTab;
     private readonly Button sceneTab;
     private readonly Button codeTab;
-    private readonly Button fullScreen;
-    private readonly Button editPreset;
-    private readonly Button applySource;
-    private readonly Button restoreSource;
-    private readonly ComboBox sourceMode = new();
+    private readonly ComboBox sourceMode = new() { MinWidth = 105, Margin = new Thickness(5, 0), IsVisible = false };
     private readonly ComboBox previewMode = new() { MinWidth = 125 };
 
     private IReadOnlyList<FieldChoice> fieldCatalog = [];
@@ -80,7 +79,8 @@ internal sealed partial class EditorWindow : Window
     private bool closeRequested;
     private bool closing;
     private bool closeAllowed;
-    private bool showingCode;
+    private EditorWorkspaceMode CurrentWorkspace { get; set; }
+    private bool showingCode => CurrentWorkspace == EditorWorkspaceMode.Code;
     private bool playing;
     private bool maximizedView;
     private string loadedSource = "";
@@ -101,28 +101,21 @@ internal sealed partial class EditorWindow : Window
         Title = T("Memoria · Field editor", "Memoria · Редактор поля");
         Width = 1500;
         Height = 920;
-        MinWidth = 870;
-        MinHeight = 570;
+        MinWidth = 620;
+        MinHeight = 480;
         Background = ShellBackground;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        save = Action(T("Save field", "Сохранить поле"), SaveAsync);
-        undo = Action(T("Undo", "Отменить"), UndoAsync);
-        redo = Action(T("Redo", "Повторить"), RedoAsync);
-        play = Action(T("Play", "Играть"), PlayAsync);
-        stop = Action(T("Stop", "Остановить"), StopPlayAsync);
-        sceneTab = Action(T("Scene", "Сцена"), () => SetModeAsync(false));
-        codeTab = Action(T("Code", "Код"), () => SetModeAsync(true));
-        fullScreen = Action(T("Full screen", "На весь экран"), ToggleFullScreen);
-        editPreset = Action(T("Test profiles", "Тестовые профили"), ProfileMenuAsync);
-        applySource = Action(T("Apply source", "Применить код"), ApplySourceAsync);
-        restoreSource = Action(T("Revert text", "Вернуть текст"), RestoreSourceAsync);
-        fields.SelectionChanged += (_, _) => WhenReady(ChooseFieldAsync);
-        profilePicker.SelectionChanged += (_, _) => WhenReady(ProfileChangedAsync);
+        play = Action(T("▶ Test", "▶ Тест"), () => playing ? StopPlayAsync() : PlayAsync());
+        fieldTab = Action(T("Field", "Поле"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Field));
+        sceneTab = Action(T("Cutscene", "Катсцена"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Cutscene));
+        codeTab = Action(T("Code", "Код"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Code));
+        fieldTab.Name = "FieldWorkspace";
+        sceneTab.Name = "CutsceneWorkspace";
+        codeTab.Name = "CodeWorkspace";
         lifeLayout();
 
         navigationSearch.TextChanged += (_, _) => RefreshNavigation();
-        objectPicker.SelectionChanged += (_, _) => WhenReady(ChooseObjectAsync);
         fieldSearch.TextChanged += (_, _) => FilterFields();
         navigation.SelectionChanged += (_, _) => WhenReady(ChooseHandlerAsync);
         sitePicker.SelectionChanged += (_, _) => WhenReady(ChooseSiteAsync);
@@ -131,20 +124,44 @@ internal sealed partial class EditorWindow : Window
         previewMode.SelectionChanged += (_, _) => WhenReady(StartPreviewAsync);
         frameTimer.Tick += (_, _) => StepViewport();
         viewport.InspectPointer += (x, y) => WhenReady(() => PickActorAsync(x, y));
+        viewport.ContextPointer += (x, y, point) => WhenReady(() => ShowFieldContextAsync(x, y, point));
+        viewport.StartMove += BeginMove;
         viewport.MovePointer += QueueMove;
         viewport.CompleteMove += () => WhenReady(CommitMoveAsync);
-        viewport.CancelMove += ResetMove;
+        viewport.CancelMove += () =>
+        {
+            ResetMove();
+            WhenReady(async () =>
+            {
+                await RefreshDraftPoseAsync();
+                await ProjectSiteAsync();
+            });
+        };
+        viewport.StartRotate += BeginRotate;
+        viewport.RotatePointer += UpdateRotate;
+        viewport.CompleteRotate += () => WhenReady(CommitRotateAsync);
+        viewport.CancelRotate += () => WhenReady(ProjectSiteAsync);
         Opened += (_, _) => WhenReady(OpenInitialAsync);
         Closing += OnClosingEditor;
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
 
-        workspaceBar = Row(currentTitle, sceneTab, codeTab, previewMode, Action(T("Reload scene", "Обновить сцену"), StartPreviewAsync), fullScreen);
-        workspaceBar.Margin = new Thickness(10, 7);
-        workspacePanel = Panel(BuildWorkspace());
-        navigationPanel = Panel(BuildNavigation());
         inspectorPanel = Panel(BuildInspector());
-        changesPanel = Panel(BuildChanges());
+        statusOverlay = Panel(status);
+        statusOverlay.Padding = new Thickness(10, 6);
+        statusOverlay.Margin = new Thickness(10);
+        statusOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+        statusOverlay.VerticalAlignment = VerticalAlignment.Bottom;
+        statusOverlay.IsVisible = false;
+        statusOverlay.IsHitTestVisible = false;
+        statusTimer.Tick += (_, _) =>
+        {
+            statusTimer.Stop();
+            statusOverlay.IsVisible = false;
+        };
+        cutsceneView = BuildCutsceneWorkspace();
+        fieldView = BuildFieldWorkspace();
         Content = BuildShell();
+        RefreshWorkspaceVisibility();
         RefreshToolbar();
 
         void lifeLayout()
@@ -164,70 +181,23 @@ internal sealed partial class EditorWindow : Window
 
     private string T(string english, string russian) => text.Get(english, russian);
 
-    private Control BuildShell()
-    {
-        DockPanel root = new() { LastChildFill = true };
-        StackPanel headerRows = new() { Margin = new Thickness(9, 7), Spacing = 6 };
-        headerRows.Children.Add(Row(Heading(T("Field editor", "Редактор поля")), Action(T("Game folder", "Папка игры"), ChooseGameAsync), fieldSearch, fields, profilePicker, editPreset));
-        headerRows.Children.Add(Row(Action(T("Open mod", "Открыть мод"), OpenModAsync), Action(T("New mod", "Создать мод"), NewModAsync), Action(T("Copy mod", "Копировать мод"), CopyModAsync), modTitle, save, play, stop));
-        Control header = Panel(headerRows, margin: new Thickness(12, 9));
-        DockPanel.SetDock(header, Dock.Top);
-        root.Children.Add(header);
-        DockPanel.SetDock(status, Dock.Bottom);
-        root.Children.Add(status);
-        Grid middle = new() { ColumnDefinitions = new ColumnDefinitions("225,10,*,10,282"), RowDefinitions = new RowDefinitions("*,10,Auto"), Margin = new Thickness(12, 0, 12, 2) };
-        AddToGrid(middle, navigationPanel, 0, 0, 3);
-        AddToGrid(middle, workspacePanel, 2, 0);
-        AddToGrid(middle, changesPanel, 2, 2);
-        AddToGrid(middle, inspectorPanel, 4, 0, 3);
-        root.Children.Add(middle);
-        return root;
-    }
-
-    private Control BuildWorkspace()
-    {
-        DockPanel panel = new() { LastChildFill = true };
-        DockPanel.SetDock(workspaceBar, Dock.Top);
-        panel.Children.Add(workspaceBar);
-        workView.Children.Add(viewport);
-        workView.Children.Add(frameMessage);
-        workView.Children.Add(codeView);
-        Grid.SetRow(sourceEditor, 1);
-        codeView.Children.Add(Row(sourceMode, applySource, restoreSource));
-        codeView.Children.Add(sourceEditor);
-        codeView.IsVisible = false;
-        panel.Children.Add(workView);
-        return panel;
-    }
-
-    private Control BuildNavigation()
-    {
-        DockPanel panel = new() { LastChildFill = true, Margin = new Thickness(10) };
-        StackPanel header = EditorDialogs.FormColumn(Heading(T("Objects and scenes", "Объекты и сцены")), navigationSearch, objectPicker, Copy(T("Handlers", "Обработчики")));
-        header.MinWidth = 0;
-        header.Margin = new Thickness(0, 0, 0, 9);
-        DockPanel.SetDock(header, Dock.Top);
-        panel.Children.Add(header);
-        panel.Children.Add(navigation);
-        return panel;
-    }
-
     private Control BuildInspector()
     {
         DockPanel panel = new() { LastChildFill = true, Margin = new Thickness(11) };
-        Control title = Heading(T("Properties", "Свойства"));
+        Control title = Row(Heading(T("Properties", "Свойства")), BuildHandlerPicker());
         title.Margin = new Thickness(0, 0, 0, 10);
         DockPanel.SetDock(title, Dock.Top);
         panel.Children.Add(title);
-        panel.Children.Add(new ScrollViewer { Content = inspectorBody });
+        StackPanel body = new() { Spacing = 8, Children = { routeInspector, inspectorBody } };
+        panel.Children.Add(new ScrollViewer { Content = body });
         return panel;
     }
 
     private Control BuildChanges()
     {
         StackPanel panel = new() { Spacing = 8, Margin = new Thickness(10) };
-        panel.Children.Add(Row(Heading(T("Mod changes", "Изменения мода")), Action(T("Add", "Добавить"), AddChangeAsync), Action(T("Mod dialogue", "Реплики мода"), EditAuthoredDialogueAsync), undo, redo));
-        panel.Children.Add(new ScrollViewer { Content = changesBody, MaxHeight = 175 });
+        panel.Children.Add(Row(Action(T("Add", "Добавить"), AddChangeAsync), Action(T("Mod dialogue", "Реплики мода"), EditAuthoredDialogueAsync), Action(T("Undo", "Отменить"), UndoAsync), Action(T("Redo", "Повторить"), RedoAsync)));
+        panel.Children.Add(new ScrollViewer { Content = changesBody, MaxHeight = 400 });
         return panel;
     }
 
@@ -298,37 +268,77 @@ internal sealed partial class EditorWindow : Window
         }
     }
 
-    private void SetStatus(string message) => status.Text = message;
+    private void SetStatus(string message)
+    {
+        status.Text = message;
+        statusOverlay.IsVisible = message.Length > 0;
+        statusTimer.Stop();
+        if (statusOverlay.IsVisible && !closing)
+        {
+            statusTimer.Start();
+        }
+    }
 
     private void RefreshToolbar()
     {
         bool ready = !operationRunning && !closeRequested && !closing;
-        save.IsEnabled = ready && document is not null;
-        undo.IsEnabled = ready && document?.CanUndo == true;
-        redo.IsEnabled = ready && document?.CanRedo == true;
-        play.IsEnabled = ready && document is not null && !playing;
-        stop.IsEnabled = ready && playing;
-        sceneTab.IsEnabled = ready && document is not null;
-        codeTab.IsEnabled = ready && document is not null;
-        previewMode.IsVisible = !showingCode;
+        play.IsEnabled = ready && document is not null;
+        play.Content = playing ? T("■ Stop", "■ Стоп") : T("▶ Test", "▶ Тест");
+        fieldTab.IsEnabled = ready && !playing;
+        sceneTab.IsEnabled = ready && !playing && document is not null;
+        codeTab.IsEnabled = ready && !playing && document is not null;
+        testOptions.IsEnabled = ready && !playing;
+        objectButton.IsEnabled = ready && !playing && document is not null;
         previewMode.IsEnabled = ready && !playing && document is not null;
-        applySource.IsEnabled = ready && sourceMode.SelectedIndex == 0 && pendingSource is not null && pendingFor == document;
-        restoreSource.IsEnabled = applySource.IsEnabled;
-        modTitle.Text = mod is null ? T("Unsaved mod", "Черновик мода") : mod.Name + (document?.IsDirty == true ? " *" : "");
-        sceneTab.Foreground = showingCode ? Secondary : Accent;
-        codeTab.Foreground = showingCode ? Accent : Secondary;
+        sourceMode.IsEnabled = ready && !playing;
+        modTitle.Text = mod is null ? (document?.IsDirty == true ? T("Draft *", "Черновик *") : "") : mod.Name + (document?.IsDirty == true ? " *" : "");
+        foreach (var (item, available) in menuAvailability)
+        {
+            item.IsEnabled = ready && available();
+        }
     }
 
     private void OnKey(object? sender, KeyEventArgs arguments)
     {
-        if (arguments.Key == Key.F11)
+        bool control = arguments.KeyModifiers.HasFlag(KeyModifiers.Control);
+        bool shift = arguments.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (arguments.Key == Key.F5)
+        {
+            WhenReady(shift ? StopPlayAsync : control ? RepeatPlayAsync : PlayAsync);
+            arguments.Handled = true;
+        }
+        else if (arguments.Key == Key.F11)
         {
             WhenReady(ToggleFullScreen);
             arguments.Handled = true;
         }
-        else if (!playing && arguments.KeyModifiers.HasFlag(KeyModifiers.Control) && arguments.Source is not TextBox)
+        else if (arguments.Key == Key.Escape && viewport.CancelGesture())
         {
-            Func<Task>? action = arguments.Key switch { Key.S => SaveAsync, Key.Z => UndoAsync, Key.Y => RedoAsync, _ => null };
+            arguments.Handled = true;
+        }
+        else if (!playing && viewport.IsFocused && arguments.KeyModifiers == KeyModifiers.None && arguments.Key is Key.W or Key.E or Key.F)
+        {
+            if (arguments.Key == Key.F)
+            {
+                WhenReady(FrameSelectionAsync);
+            }
+            else
+            {
+                SelectTool(arguments.Key == Key.W ? EditorViewportTool.Move : EditorViewportTool.Rotate);
+            }
+            arguments.Handled = true;
+        }
+        else if (!playing && control)
+        {
+            Func<Task>? action = arguments.Key switch
+            {
+                Key.S => SaveCurrentAsync,
+                Key.F when showingCode => ShowCodeSearchAsync,
+                Key.Enter when CanApplySource() => ApplySourceAsync,
+                Key.Z when arguments.Source is not TextBox => shift ? RedoAsync : UndoAsync,
+                Key.Y when arguments.Source is not TextBox => RedoAsync,
+                _ => null
+            };
             if (action is not null)
             {
                 WhenReady(action);
@@ -340,19 +350,12 @@ internal sealed partial class EditorWindow : Window
     private Task ToggleFullScreen()
     {
         maximizedView = !maximizedView;
-        navigationPanel.IsVisible = !maximizedView;
-        changesPanel.IsVisible = !maximizedView;
-        inspectorPanel.IsVisible = !maximizedView;
-        if (workspacePanel.Parent is Grid middle)
+        if (maximizedView)
         {
-            middle.ColumnDefinitions[0].Width = new GridLength(maximizedView ? 0 : 225);
-            middle.ColumnDefinitions[1].Width = new GridLength(maximizedView ? 0 : 10);
-            middle.ColumnDefinitions[3].Width = new GridLength(maximizedView ? 0 : 10);
-            middle.ColumnDefinitions[4].Width = new GridLength(maximizedView ? 0 : 282);
-            middle.RowDefinitions[1].Height = new GridLength(maximizedView ? 0 : 10);
+            originalWindowState = WindowState;
         }
-        WindowState = maximizedView ? WindowState.FullScreen : WindowState.Normal;
-        fullScreen.Content = maximizedView ? T("Leave full screen", "Выйти из полноэкранного режима") : T("Full screen", "На весь экран");
+        WindowState = maximizedView ? WindowState.FullScreen : originalWindowState;
+        RefreshWorkspaceVisibility();
         return Task.CompletedTask;
     }
 }

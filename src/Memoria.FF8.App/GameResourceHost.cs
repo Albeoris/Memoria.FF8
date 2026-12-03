@@ -15,6 +15,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
 {
     private readonly IResourceSource source;
     private readonly string? resourceLanguage;
+    private readonly string? fieldScriptContentLanguage;
     private readonly string materializationDirectory = Path.Combine(Path.GetTempPath(), "Memoria.FF8.Junction", Guid.NewGuid().ToString("N"));
     private readonly Dictionary<ModFile, string> materializedFiles = [];
     private TonberryRecognitionCache? recognition;
@@ -29,11 +30,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
 
-    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true, string? compatibilityCatalogDirectory = null) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty, waitForStartupCapture: waitForStartupCapture, compatibilityCatalogDirectory: compatibilityCatalogDirectory)
+    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true, string? compatibilityCatalogDirectory = null, string? fieldScriptContentLanguage = null) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty, waitForStartupCapture: waitForStartupCapture, compatibilityCatalogDirectory: compatibilityCatalogDirectory, fieldScriptContentLanguage: fieldScriptContentLanguage)
     {
     }
 
-    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool deferStartupPreparation = false, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true, string? compatibilityCatalogDirectory = null)
+    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool deferStartupPreparation = false, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true, string? compatibilityCatalogDirectory = null, string? fieldScriptContentLanguage = null)
     {
         PrepareEncounterPublication = PrepareEncounterModPublication;
         this.gameDirectory = gameDirectory;
@@ -44,6 +45,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         this.modelSourceDirectory = modelSourceDirectory;
         this.compatibilityCatalogDirectory = compatibilityCatalogDirectory;
         this.resourceLanguage = Memoria.FF8.Platform.GameResourceLanguages.Normalize(resourceLanguage);
+        this.fieldScriptContentLanguage = fieldScriptContentLanguage;
         source = GameDataSourceFactory.Open(gameDirectory, modelSourceDirectory, this.resourceLanguage);
         Resources = new ResourceService(source, this.resourceLanguage);
         Mods = new ModRuntime(applicationBaseDirectory ?? ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), PrepareWithLooseData, watch, additionalBaseDirectories: modLocations is null ? [gameDirectory] : null, modsDirectory: modsDirectory, junctionPackageAllowed: CanReadJunctionPackage, nativeRootUnavailable: NativeRootUnavailable, edition: source.Descriptor.Edition.ToString(), language: this.resourceLanguage ?? source.Descriptor.Language, obsoleteBundledPackage: path => Path.GetFileName(path) == OfficialModCatalog.LegacyGirlNextDoorSettingsKey && GirlNextDoorMigration.IsComplete(Mods!.LegacyModsDirectory), modLocations: modLocations, remasteredGameDirectory: source.Descriptor.Edition == GameDataEdition.Remastered ? gameDirectory : null, useReadGenerations: true, ownsDiscoveryCapture: root => holdingStartupCaptures && modLibraryLeases.ContainsKey(root), compatibilityCatalogDirectory: compatibilityCatalogDirectory);
@@ -387,7 +389,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: encodedDiagnostics.Concat(staticFileDiagnostics).Concat(invalidDataDiagnostics).Concat(fieldResourceDiagnostics).ToArray());
         }
-        if (!TryPrepareFieldScripts(catalog, SelectedLocalizationLanguage(localization!, Mods.LocalizationPrimaryTarget), acceptedFieldResources, out encodedResources, out IReadOnlyList<string> fieldScriptPackages, out IReadOnlyList<ModDiagnostic> scriptDiagnostics))
+        if (!TryPrepareFieldScripts(catalog, fieldScriptContentLanguage ?? SelectedLocalizationLanguage(localization!, Mods.LocalizationPrimaryTarget), acceptedFieldResources, out encodedResources, out IReadOnlyList<string> fieldScriptPackages, out IReadOnlyList<ModDiagnostic> scriptDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: scriptDiagnostics);
         }

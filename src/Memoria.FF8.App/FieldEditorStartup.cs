@@ -6,7 +6,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record FieldEditorStartup(string Directory, string PipeName, FieldEditorTestState? TestState, bool FreshEntry, int? FieldId, bool IsAuthoringPreview)
+internal sealed record FieldEditorStartup(string Directory, string PipeName, FieldEditorTestState? TestState, bool FreshEntry, int? FieldId, bool IsAuthoringPreview, string? ContentLanguage = null)
 {
     internal static FieldEditorStartup? Parse(ref string[] arguments)
     {
@@ -30,6 +30,19 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         if (freshEntry)
         {
             arguments = arguments[1..];
+        }
+        string? contentLanguage = null;
+        const string contentOption = "--field-editor-content-language";
+        int contentIndex = Array.IndexOf(arguments, contentOption);
+        if (contentIndex >= 0)
+        {
+            if (contentIndex == arguments.Length - 1 || contentIndex != Array.LastIndexOf(arguments, contentOption)
+                || !ValidContentLanguage(arguments[contentIndex + 1]))
+            {
+                throw new ArgumentException("Supply one field-editor content language, such as en or ru.");
+            }
+            contentLanguage = arguments[contentIndex + 1].ToLowerInvariant();
+            arguments = [.. arguments[..contentIndex], .. arguments[(contentIndex + 2)..]];
         }
         int fieldOption = Array.IndexOf(arguments, "--field");
         int? field = fieldOption >= 0 && fieldOption < arguments.Length - 1 && int.TryParse(arguments[fieldOption + 1], out int id) ? id : null;
@@ -55,7 +68,12 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         }
         string configuration = Path.Combine(directory, FieldEditorWire.StartStateName);
         FieldEditorTestState? state = File.Exists(configuration) ? JsonSerializer.Deserialize<FieldEditorTestState>(File.ReadAllText(configuration), FieldEditorWire.Json) : null;
-        return new(directory, pipe, state, freshEntry, field, launchSwitch == FieldEditorWire.PreviewSwitch);
+        return new(directory, pipe, state, freshEntry, field, launchSwitch == FieldEditorWire.PreviewSwitch, contentLanguage);
+    }
+
+    private static bool ValidContentLanguage(string language)
+    {
+        return language is { Length: >= 2 and <= 15 } && language.Split('-').All(part => part.Length > 0 && part.All(char.IsAsciiLetterOrDigit));
     }
 
     private static void RequireOwnedOption(string[] args, string name, string expected)

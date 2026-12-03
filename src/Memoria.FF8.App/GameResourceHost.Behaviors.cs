@@ -10,7 +10,7 @@ internal sealed partial class GameResourceHost
 
     internal GameResourceHost OpenIndependentGameplayProfile(BattleDifficulty difficulty)
     {
-        return new(gameDirectory, applicationBaseDirectory, watchModFiles, configuredModsDirectory, resourceLanguage, modelSourceDirectory, configuredModLocations, startupDifficulty: difficulty, waitForStartupCapture: false);
+        return new(gameDirectory, applicationBaseDirectory, watchModFiles, configuredModsDirectory, resourceLanguage, modelSourceDirectory, configuredModLocations, startupDifficulty: difficulty, waitForStartupCapture: false, fieldScriptContentLanguage: fieldScriptContentLanguage);
     }
 
     public ImmutableArray<StatusStatModifier> ReadStatusStatModifiers(BattleDifficulty difficulty)

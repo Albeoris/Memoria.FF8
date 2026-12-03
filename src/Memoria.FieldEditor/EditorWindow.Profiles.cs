@@ -12,15 +12,45 @@ internal sealed partial class EditorWindow
         public override string ToString() => Name;
     }
 
-    private EditorTestProfile? ActiveProfile => profilePicker.SelectedItem is EditorTestProfile { Id: var id } profile && id != Guid.Empty ? profile : null;
+    private EditorTestProfile? ActiveProfile { get; set; }
 
     private void RefreshProfiles(Guid? selected = null)
     {
         EditorTestProfile[] known = [new(Guid.Empty, T("Default field entry", "Обычный вход в поле")), .. profiles];
-        refreshing = true;
-        profilePicker.ItemsSource = known;
-        profilePicker.SelectedItem = known.FirstOrDefault(profile => profile.Id == selected) ?? known[0];
-        refreshing = false;
+        ActiveProfile = profiles.FirstOrDefault(profile => profile.Id == selected);
+        testProfilesMenu.Items.Clear();
+        foreach (EditorTestProfile profile in known)
+        {
+            MenuItem choice = new() { Header = profile == (ActiveProfile ?? known[0]) ? $"✓ {profile.Name}" : profile.Name };
+            choice.Click += (_, _) => WhenReady(async () =>
+            {
+                RefreshProfiles(profile.Id);
+                await ProfileChangedAsync();
+            });
+            testProfilesMenu.Items.Add(choice);
+        }
+        testProfilesMenu.Items.Add(new Separator());
+        MenuItem languageMenu = new() { Header = T("Test dialogue language", "Язык реплик в тесте") };
+        (string? Code, string Name)[] languages =
+        [
+            (null, T("Game language", "Язык игры")), ("en", "English"), ("ru", "Русский"), ("fr", "Français"),
+            ("de", "Deutsch"), ("es", "Español"), ("it", "Italiano"), ("ja", "日本語")
+        ];
+        foreach (var (language, name) in languages)
+        {
+            MenuItem option = new() { Header = language == testContentLanguage ? $"✓ {name}" : name };
+            option.Click += (_, _) =>
+            {
+                testContentLanguage = language;
+                RefreshProfiles(ActiveProfile?.Id);
+            };
+            languageMenu.Items.Add(option);
+        }
+        testProfilesMenu.Items.Add(languageMenu);
+        MenuItem profilesAction = new() { Header = T("Manage profiles…", "Управление профилями…") };
+        profilesAction.Click += (_, _) => WhenReady(ProfileMenuAsync);
+        testProfilesMenu.Items.Add(profilesAction);
+        ToolTip.SetTip(testOptions, ActiveProfile?.Name ?? known[0].Name);
     }
 
     private async Task ProfileChangedAsync()

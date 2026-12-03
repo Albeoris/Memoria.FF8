@@ -34,11 +34,13 @@ internal sealed class FieldEditorBridge : IDisposable
         Directory = startup.Directory;
         TestState = startup.TestState;
         IsAuthoringPreview = startup.IsAuthoringPreview;
+        ContentLanguage = startup.ContentLanguage;
         frames = new(Directory, create: false);
     }
 
     internal string Directory { get; }
     internal bool IsAuthoringPreview { get; }
+    internal string? ContentLanguage { get; }
     internal FieldEditorTestState? TestState { get; set; }
     internal SceneEventState? StartupScene { get; set; }
     internal bool Focused => input.Focused && !Paused;

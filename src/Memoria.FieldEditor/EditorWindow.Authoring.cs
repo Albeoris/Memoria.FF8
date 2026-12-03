@@ -13,6 +13,18 @@ internal sealed partial class EditorWindow
     private void RefreshInspector()
     {
         inspectorBody.Children.Clear();
+        if (CreateDecorationInspector() is { } decoration)
+        {
+            inspectorBody.Children.Add(decoration);
+            inspectorBody.IsEnabled = !playing;
+            return;
+        }
+        if (document is { } authored && authoredSelection is { } selection && authored.Mod?.Id == selection.Package && authored.Npcs.FirstOrDefault(actor => actor.Name == selection.Name) is { } npc)
+        {
+            inspectorBody.Children.Add(BuildNpcInspector(npc));
+            inspectorBody.IsEnabled = !playing;
+            return;
+        }
         if (document is not { } selected || handler is not { } owner)
         {
             inspectorBody.Children.Add(Copy(T("Choose an actor or a field event.", "Выберите объект поля или событие.")));
@@ -54,6 +66,12 @@ internal sealed partial class EditorWindow
         return target.Kind switch
         {
             EditorSiteKind.Move or EditorSiteKind.Place => BuildPositionEditor(selected, target),
+            EditorSiteKind.Follow => EditorDialogs.FormColumn(Copy(selected.Value(target, 0) == 0 ? T("Target: party leader", "Цель: лидер отряда") : $"{T("Target party slot", "Цель: слот отряда")} {selected.Value(target, 0)}"), BuildNumberEditor(T("Stopping distance", "Дистанция остановки"), selected.Value(target, 1), 0, short.MaxValue, async number =>
+            {
+                EnsureVisualEdit();
+                selected.SetValues(target, [selected.Value(target, 0), number]);
+                await DraftChangedAsync();
+            })),
             EditorSiteKind.Turn => BuildTurnEditor(selected, target),
             EditorSiteKind.Direction => BuildNumberEditor(T("Direction (0–255)", "Направление (0–255)"), selected.Value(target, 0), 0, byte.MaxValue, async number =>
             {
@@ -74,10 +92,40 @@ internal sealed partial class EditorWindow
         StackPanel content = new() { Spacing = 7 };
         string[] labels = ["X", "Y", "Z", T("Stopping distance", "Дистанция остановки")];
         TextBox[] coordinates = target.Arguments.Select((_, index) => IntegerBox(selected.Value(target, index))).ToArray();
+        Grid axis = new() { ColumnDefinitions = new("*,*,*") };
         for (int index = 0; index < coordinates.Length; index++)
         {
-            content.Children.Add(Labeled(labels[index], coordinates[index]));
+            int component = index;
+            Button reset = Action("↶", async () =>
+            {
+                EnsureVisualEdit();
+                selected.ResetSiteProperty(target, component);
+                if (target.Kind == EditorSiteKind.Place)
+                {
+                    await PreviewChangeAsync(new(target.ObjectId, selected.Value(target, 0), selected.Value(target, 1), selected.Value(target, 2)));
+                }
+                await DraftChangedAsync();
+            });
+            reset.IsVisible = selected.Value(target, component) != target.Arguments[component].Value;
+            reset.Padding = new Thickness(3, 0);
+            reset.MinWidth = 0;
+            reset.MinHeight = 19;
+            ToolTip.SetTip(reset, $"{T("Reset", "Сбросить")} {labels[component]}");
+            StackPanel heading = Row(Copy(labels[index]), reset);
+            heading.MinHeight = 22;
+            coordinates[index].MinWidth = 0;
+            Panel property = new StackPanel { Margin = new Thickness(0, 0, index < 2 ? 4 : 0, 0), Children = { heading, coordinates[index] } };
+            if (index < 3)
+            {
+                Grid.SetColumn(property, index);
+                axis.Children.Add(property);
+            }
+            else
+            {
+                content.Children.Add(property);
+            }
         }
+        content.Children.Insert(0, axis);
         TextBox? triangle = target.Kind == EditorSiteKind.Place ? IntegerBox(selected.Parameter(target)) : null;
         if (triangle is not null)
         {
@@ -102,6 +150,27 @@ internal sealed partial class EditorWindow
         if (target.Kind == EditorSiteKind.Move)
         {
             content.Children.Add(Copy(T("Drag the target onto the walkmesh in the viewport.", "Перетащите цель на навигационную сетку в кадре.")));
+        }
+        else if (selected.Field.DirectionSite(target) is { } facing)
+        {
+            TextBox direction = IntegerBox(selected.Value(facing, 0));
+            Button resetDirection = Action("↶", async () =>
+            {
+                EnsureVisualEdit();
+                selected.ResetSiteProperty(facing, 0);
+                await PreviewChangeAsync(new(facing.ObjectId, Direction: selected.Value(facing, 0)));
+                await DraftChangedAsync();
+            });
+            resetDirection.IsEnabled = selected.Value(facing, 0) != facing.Arguments[0].Value;
+            ToolTip.SetTip(resetDirection, T("Reset direction", "Сбросить направление"));
+            content.Children.Add(Labeled(T("Direction (0–255)", "Направление (0–255)"), Row(direction, resetDirection, Action(T("Apply", "Применить"), async () =>
+            {
+                EnsureVisualEdit();
+                int angle = RequiredInt(direction.Text, 0, byte.MaxValue);
+                selected.SetValues(facing, [angle]);
+                await PreviewChangeAsync(new(facing.ObjectId, Direction: angle));
+                await DraftChangedAsync();
+            }))));
         }
         return content;
     }
@@ -381,6 +450,7 @@ internal sealed partial class EditorWindow
             })));
         }
         AppendPresentationChanges(selected);
+        AppendDecorationChanges(selected);
         if (changesBody.Children.Count == 0)
         {
             changesBody.Children.Add(Copy(T("Change an action's properties or add an edit.", "Измените свойства действия или добавьте правку.")));
@@ -460,6 +530,7 @@ internal sealed partial class EditorWindow
     private string SiteName(EditorSiteKind kind) => kind switch
     {
         EditorSiteKind.Move => T("Route destination", "Цель маршрута"),
+        EditorSiteKind.Follow => T("Move to party member", "Подойти к участнику отряда"),
         EditorSiteKind.Place => T("Actor placement", "Размещение объекта"),
         EditorSiteKind.Direction => T("Direction", "Направление"),
         EditorSiteKind.Turn => T("Turn", "Поворот"),
@@ -516,9 +587,10 @@ internal sealed partial class EditorWindow
     {
         EnsureVisualEdit();
         EditorDocument selected = document!;
-        TextBox name = new() { Text = existing?.Name ?? "", IsReadOnly = existing is not null };
-        ComboBox scope = new() { ItemsSource = new[] { T("Field instance", "Экземпляр поля"), T("World", "Мир") }, SelectedIndex = existing?.Scope == FieldScriptVariableScope.Global ? 1 : 0, IsEnabled = existing is null };
+        TextBox name = new() { Name = "VariableName", Text = existing?.Name ?? "", IsReadOnly = existing is not null };
+        ComboBox scope = new() { Name = "VariableScope", ItemsSource = new[] { T("Field instance", "Экземпляр поля"), T("World", "Мир") }, SelectedIndex = existing?.Scope == FieldScriptVariableScope.Global ? 1 : 0, IsEnabled = existing is null };
         TextBox initial = IntegerBox(existing?.Initial ?? 0);
+        initial.Name = "VariableInitial";
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Name", "Имя"), name), Labeled(T("Scope", "Область"), scope), Labeled(T("Initial value", "Начальное значение"), initial));
         if (await EditorDialogs.FormAsync(this, text, T("Named variable", "Именованная переменная"), form, () => !string.IsNullOrWhiteSpace(name.Text)))
         {

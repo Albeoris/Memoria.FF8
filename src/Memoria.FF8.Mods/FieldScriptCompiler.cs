@@ -331,6 +331,10 @@ public static partial class FieldScriptCompiler
             words.Add(new(opcode, pointer));
             return;
         }
+        if (opcode is Opcode.REQ or Opcode.REQSW or Opcode.REQEW && (action.Parameter is not int raw || !plan.Actors.OriginalCalls.ContainsKey((raw, 0))))
+        {
+            throw Problem(owner, "Numeric requests must address an original object. Use a symbolic call for an authored actor.");
+        }
         var word = new Word(opcode, action.Parameter);
         if (action.Target is not null || action.BranchHighByte is not null || IsPrivateOperand(word))
         {

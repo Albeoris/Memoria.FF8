@@ -16,6 +16,7 @@ namespace Memoria.FieldEditor;
 internal enum EditorSiteKind
 {
     Move,
+    Follow,
     Place,
     Direction,
     Turn,
@@ -38,7 +39,7 @@ internal sealed record EditorHandler(int ObjectId, string ObjectName, int Slot, 
 
 internal sealed record EditorDependency(string Source, int Address, int Width, bool Conditional = false);
 
-internal sealed class EditorField
+internal sealed partial class EditorField
 {
     private readonly JsmProgram program;
     private readonly IReadOnlyDictionary<int, string> objectNames;
@@ -84,6 +85,11 @@ internal sealed class EditorField
 
     public bool IsFacingPlayer(EditorSite site) => program.Operations[site.Operation].Opcode == Jsm.Opcode.PCTURN;
 
+    public EditorSite? DirectionSite(EditorSite placement)
+    {
+        return placement.Kind == EditorSiteKind.Place ? Sites.FirstOrDefault(candidate => candidate.ScriptPointer == placement.ScriptPointer && candidate.Kind == EditorSiteKind.Direction && candidate.Start == placement.Operation + 1) : null;
+    }
+
     public uint Word(int operation) => BinaryPrimitives.ReadUInt32LittleEndian(Program.AsSpan(program.Operations[operation].Offset, 4));
 
     public FieldScriptEdit Replace(int scriptPointer, int start, int count, IReadOnlyList<FieldScriptAction> actions) => new()
@@ -126,13 +132,14 @@ internal sealed class EditorField
 
     public IReadOnlyList<EditorDependency> ExecutionDependencies(FieldScriptCompilation? compilation, IReadOnlySet<int> editedPointers)
     {
-        JsmProgram effective = compilation is null ? program : JsmProgram.Read(compilation.Program);
+        JsmProgram effective = compilation is null ? program : JsmProgram.Read(compilation.Program, compilation.Actors.Count);
+        HashSet<int> authored = compilation?.Actors.SelectMany(actor => actor.Handlers).Select(handler => handler.ScriptPointer).ToHashSet() ?? [];
         return Dependencies(effective, effective.NativeScriptPointers.Select(pointer =>
         {
             EventObject owner = effective.Objects[pointer.ObjectId];
             int slot = pointer.Script.Id - owner.Label;
             return (Pointer: pointer, Conditional: slot > 0);
-        }).Where(entry => entry.Pointer.Script.Id - effective.Objects[entry.Pointer.ObjectId].Label <= 1 || editedPointers.Contains(entry.Pointer.Index)));
+        }).Where(entry => entry.Pointer.Script.Id - effective.Objects[entry.Pointer.ObjectId].Label <= 1 || editedPointers.Contains(entry.Pointer.Index) || authored.Contains(entry.Pointer.Index)));
     }
 
     private static IReadOnlyList<EditorDependency> Dependencies(JsmProgram effective, IEnumerable<(NativeScriptPointer Pointer, bool Conditional)> handlers)
@@ -209,7 +216,7 @@ internal sealed class EditorField
                     if (Literals(effective, pc, 2) is { } arguments && (uint)operation.Parameter < effective.NativeObjects.Count)
                     {
                         EventObject target = effective.Objects[effective.NativeObjects[operation.Parameter]];
-                        NativeScriptPointer? called = effective.NativeScriptPointers.FirstOrDefault(candidate => candidate.ObjectId == target.Index && candidate.Script.Id == target.Label + arguments[1].Value);
+                        NativeScriptPointer? called = effective.NativeScriptPointers.FirstOrDefault(candidate => candidate.ObjectId == target.Index && candidate.Script.Id == arguments[1].Value);
                         if (called is not null)
                         {
                             calls.Enqueue((called, conditional || operation.Opcode == Jsm.Opcode.REQ));
@@ -289,6 +296,7 @@ internal sealed class EditorField
                 (EditorSiteKind Kind, int Arity)? classification = operation.Opcode switch
                 {
                     Jsm.Opcode.MOVE or Jsm.Opcode.RMOVE or Jsm.Opcode.FMOVE or Jsm.Opcode.RFMOVE => (EditorSiteKind.Move, 4),
+                    Jsm.Opcode.PMOVEA or Jsm.Opcode.RPMOVEA or Jsm.Opcode.FMOVEP => (EditorSiteKind.Follow, 2),
                     Jsm.Opcode.SET3 => (EditorSiteKind.Place, 3),
                     Jsm.Opcode.DIR => (EditorSiteKind.Direction, 1),
                     Jsm.Opcode.CTURNL or Jsm.Opcode.CTURNR or Jsm.Opcode.PCTURN => (EditorSiteKind.Turn, 2),

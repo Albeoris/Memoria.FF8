@@ -21,12 +21,14 @@ public sealed class FieldEditorPlayHostTests
         try
         {
             File.WriteAllBytes(Path.Combine(directory.FullName, "frames.bin"), []);
-            string[] arguments = [launchSwitch, directory.FullName, "--field-editor-pipe", $"memoria-field-editor-{Guid.NewGuid():N}", "--field-editor-fresh-entry", "--settings-dir", Path.Combine(directory.FullName, "settings"), "--save-state", Path.Combine(directory.FullName, "checkpoint.ff8save")];
+            string[] arguments = [launchSwitch, directory.FullName, "--field-editor-pipe", $"memoria-field-editor-{Guid.NewGuid():N}", "--field-editor-fresh-entry", "--settings-dir", Path.Combine(directory.FullName, "settings"), "--save-state", Path.Combine(directory.FullName, "checkpoint.ff8save"), "--field-editor-content-language", "RU"];
             FieldEditorStartup startup = Assert.IsType<FieldEditorStartup>(FieldEditorStartup.Parse(ref arguments));
             using FieldEditorBridge bridge = new(startup);
             Assert.Equal(isAuthoringPreview, bridge.IsAuthoringPreview);
             Assert.True(startup.FreshEntry);
             Assert.Equal("--settings-dir", arguments[0]);
+            Assert.Equal("ru", bridge.ContentLanguage);
+            Assert.DoesNotContain("--field-editor-content-language", arguments);
         }
         finally
         {

@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using EvilForest.FieldScripts;
+using Memoria.FF8.Events;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
@@ -10,7 +12,7 @@ internal sealed record EditorQuestion(string Prompt, string First, string Second
 
 internal sealed record EditorChange(EditorSite? Site, int ScriptPointer, int Operation, IReadOnlyList<FieldScriptEdit> Edits);
 
-internal sealed class EditorDocument
+internal sealed partial class EditorDocument
 {
     private readonly Stack<Draft> undo = new();
     private readonly Stack<Draft> redo = new();
@@ -49,7 +51,7 @@ internal sealed class EditorDocument
     public bool CanRedo => redo.Count != 0;
     public bool IsDirty => Presentation.IsDirty || !saved.AsSpan().SequenceEqual(Serialize(Patch));
     public bool HasPayload => HasContent(Patch);
-    public IReadOnlyList<FieldScriptEdit> ActiveEdits => ActiveVariant is { } variant ? Patch.Variants[variant].Edits : Patch.Variants.Count == 0 ? Patch.Edits : [];
+    public IReadOnlyList<FieldScriptEdit> ActiveEdits => ActiveVariant is { } variant ? Patch.Variants[variant].Edits : Patch.Variants.Count == 0 && MatchesBase(Patch) ? Patch.Edits : [];
 
     private int? ActiveVariant
     {
@@ -112,6 +114,21 @@ internal sealed class EditorDocument
         List<FieldScriptEdit> edits = ValueEdits(site, values);
         SetInlineParameter(site, triangle, edits);
         Change(WithEdits(edits));
+    }
+
+    public void ResetSiteProperty(EditorSite site, int index)
+    {
+        EditorLiteral literal = site.Arguments[index];
+        FieldScriptEdit[] remaining = ActiveEdits.Where(edit => edit.ScriptPointer != site.ScriptPointer || edit.Operation != literal.Operation || edit.Expect.Count != 1 || edit.Actions is not [FieldScriptAction { Opcode: "PSHN_L" }]).ToArray();
+        Change(WithEdits(remaining));
+    }
+
+    public void ResetSiteParameter(EditorSite site)
+    {
+        if (site.Parameter is int parameter)
+        {
+            SetParameter(site, parameter);
+        }
     }
 
     private List<FieldScriptEdit> ValueEdits(EditorSite site, IReadOnlyList<int> values)
@@ -273,9 +290,14 @@ internal sealed class EditorDocument
     public void RemoveVariable(FieldScriptVariableDeclaration declaration)
     {
         FieldScriptVariableRef reference = new(declaration.Scope, declaration.Name);
-        if (Patch.Edits.Concat(Patch.Variants.SelectMany(variant => variant.Edits)).Any(edit => edit.Actions.Any(action => action.Read == reference || action.Write == reference)))
+        bool usedByAction = Patch.Edits.Concat(Patch.Variants.SelectMany(variant => variant.Edits)).SelectMany(edit => edit.Actions)
+            .Concat(Patch.Actors.SelectMany(actor => actor.Handlers).SelectMany(handler => handler.Actions))
+            .Any(action => action.Read == reference || action.Write == reference);
+        bool usedByVisibility = declaration.Scope == FieldScriptVariableScope.Global && (Patch.Actors.Any(actor => actor.Visibility?.Variable == declaration.Name)
+            || Presentation.Actors.Any(actor => actor.WhenVariable?.Name == declaration.Name));
+        if (usedByAction || usedByVisibility)
         {
-            throw new InvalidDataException("Remove this variable's actions before removing its declaration.");
+            throw new InvalidDataException("Remove this variable from authored actions and conditions before removing its declaration.");
         }
         Change(Patch with { Variables = Patch.Variables.Where(item => item.Scope != declaration.Scope || item.Name != declaration.Name).ToArray() });
     }
@@ -299,7 +321,17 @@ internal sealed class EditorDocument
 
     public void ReplaceCode(string source)
     {
-        IReadOnlyList<FieldScriptEdit> edits = FieldScriptCompiler.CompileSourceEdit(Field.Program, source, HasPayload ? Compile() : null, $"Memoria/{Mod?.Id ?? "editor-draft"}");
+        FieldScriptCompilation? current = HasPayload && HasCurrentVariant ? Compile() : null;
+        if (FieldScriptCompiler.CompileSource(source).AsSpan().SequenceEqual(current?.Program ?? Field.Program))
+        {
+            return;
+        }
+        IReadOnlyList<FieldScriptEdit> edits = FieldScriptCompiler.CompileSourceEdit(Field.Program, source, current, $"Memoria/{Mod?.Id ?? "editor-draft"}", Patch.Actors);
+        edits = edits.Select(edit =>
+        {
+            FieldScriptEdit? previous = ActiveEdits.FirstOrDefault(prior => prior.ScriptPointer == edit.ScriptPointer && prior.Operation == edit.Operation && prior.Expect.SequenceEqual(edit.Expect));
+            return previous is null ? edit : edit with { Title = previous.Title, AuthoringSource = previous.Actions.SequenceEqual(edit.Actions) ? previous.AuthoringSource : null };
+        }).ToArray();
         FieldScriptPatch candidate = WithEdits(edits);
         if (candidate.Edits.Count != 0 || candidate.Variants.Count != 0)
         {
@@ -310,8 +342,20 @@ internal sealed class EditorDocument
 
     public string Source(bool original)
     {
-        byte[] source = original || !HasPayload ? Field.Program : Compile().Program;
-        return FieldScriptCompiler.ExportSource(source, Field.Name, Field.Hints);
+        FieldScriptCompilation? current = original || !HasPayload || !HasCurrentVariant ? null : Compile();
+        if (current is not { Actors.Count: > 0 })
+        {
+            return FieldScriptCompiler.ExportSource(current?.Program ?? Field.Program, Field.Name, Field.Hints);
+        }
+        JsmProgram expanded = JsmProgram.Read(current.Program, current.Actors.Count);
+        var actors = current.Actors.ToDictionary(actor => actor.ObjectId);
+        Dictionary<int, string> names = current.Actors.SelectMany(actor => actor.Handlers).ToDictionary(body => body.ScriptPointer, body => body.Name);
+        FieldHints hints = Field.Hints with
+        {
+            Entities = expanded.NativeObjects.Select((id, raw) => actors.TryGetValue(id, out var actor) ? new FieldEntity(actor.Name) { NativeGroupId = raw, ScriptLabel = expanded.Objects[id].Label } : Field.Hints.Entities.FirstOrDefault(entity => entity.ScriptLabel == expanded.Objects[id].Label) is { } originalHint ? originalHint with { NativeGroupId = raw } : new FieldEntity(null) { NativeGroupId = raw, ScriptLabel = expanded.Objects[id].Label }).ToArray(),
+            ScriptNames = expanded.NativeScriptPointers.Select(pointer => names.GetValueOrDefault(pointer.Index) ?? Field.Hints.ScriptNames.ElementAtOrDefault(pointer.Index)).ToArray()
+        };
+        return FieldScriptCompiler.ExportSource(current.Program, Field.Name, hints);
     }
 
     public FieldScriptCompilation Compile() => Compile(Patch);
@@ -322,7 +366,7 @@ internal sealed class EditorDocument
         return FieldScriptCompiler.Compile(Field.Program, Field.Messages, Field.Id, Field.Name, Field.Language, patches);
     }
 
-    private static bool HasContent(FieldScriptPatch patch) => patch.Edits.Count != 0 || patch.Variants.Count != 0 || patch.Variables.Count != 0 || patch.Dialogue.Count != 0;
+    private static bool HasContent(FieldScriptPatch patch) => patch.Edits.Count != 0 || patch.Variants.Count != 0 || patch.Variables.Count != 0 || patch.Dialogue.Count != 0 || patch.Actors.Count != 0;
 
     public void Remove(EditorChange change)
     {
@@ -331,7 +375,8 @@ internal sealed class EditorDocument
         Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
         foreach (string key in change.Edits.SelectMany(edit => edit.Actions).Select(action => action.Text).OfType<string>().Distinct(StringComparer.Ordinal))
         {
-            if (!remaining.SelectMany(edit => edit.Actions).Any(action => action.Text == key) && !Patch.Variants.Where((_, index) => index != ActiveVariant).SelectMany(variant => variant.Edits).SelectMany(edit => edit.Actions).Any(action => action.Text == key))
+            if (!remaining.SelectMany(edit => edit.Actions).Any(action => action.Text == key) && !Patch.Variants.Where((_, index) => index != ActiveVariant).SelectMany(variant => variant.Edits).SelectMany(edit => edit.Actions).Any(action => action.Text == key)
+                && !Patch.Actors.SelectMany(actor => actor.Handlers).SelectMany(handler => handler.Actions).Any(action => action.Text == key))
             {
                 dialogue.Remove(key);
             }
@@ -423,6 +468,21 @@ internal sealed class EditorDocument
                 throw new InvalidDataException($"Package '{target.Name}' declares a different initial value for '{variable.Name}'.");
             }
         }
+        Dictionary<string, FieldScriptActor> actors = existing.Patch.Actors.ToDictionary(actor => actor.Name, StringComparer.Ordinal);
+        foreach (FieldScriptActor actor in Patch.Actors)
+        {
+            if (actors.TryGetValue(actor.Name, out FieldScriptActor? previous))
+            {
+                if (!JsonSerializer.SerializeToUtf8Bytes(previous, FieldScriptMods.JsonOptions).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(actor, FieldScriptMods.JsonOptions)))
+                {
+                    throw new InvalidDataException($"Package '{target.Name}' already defines a different actor '{actor.Name}' in field {Field.Name}.");
+                }
+            }
+            else
+            {
+                actors.Add(actor.Name, actor);
+            }
+        }
         Dictionary<string, Dictionary<string, string>> dialogue = existing.CopyDialogue();
         foreach ((string key, Dictionary<string, string> translations) in Patch.Dialogue)
         {
@@ -435,13 +495,13 @@ internal sealed class EditorDocument
                 SetText(dialogue, key, language, value);
             }
         }
-        FieldScriptPatch candidate = existing.WithEdits(edits) with { Dialogue = dialogue, Variables = variables };
+        FieldScriptPatch candidate = existing.WithEdits(edits) with { Actors = actors.Values.ToArray(), Dialogue = dialogue, Variables = variables };
         if (HasContent(candidate))
         {
             _ = existing.Compile(candidate);
         }
         Draft beforeMerge = existing.Snapshot();
-        if (existing.Presentation.MergeActorsFrom(Presentation) || !Serialize(candidate).AsSpan().SequenceEqual(Serialize(existing.Patch)))
+        if (existing.Presentation.MergeFrom(Presentation) || !Serialize(candidate).AsSpan().SequenceEqual(Serialize(existing.Patch)))
         {
             existing.PushUndo(beforeMerge);
             existing.Patch = candidate;
@@ -508,11 +568,21 @@ internal sealed class EditorDocument
         }
         if (Patch.Variants.Count == 0)
         {
-            if (Patch.BaseProgramSha256 is { } hash && !hash.Equals(Field.Hash, StringComparison.OrdinalIgnoreCase))
+            if (MatchesBase(Patch))
             {
-                throw new InvalidDataException("This package has a different baseline script fingerprint.");
+                return Patch with { Edits = edits };
             }
-            return Patch with { Edits = edits };
+            if (Patch.Edits.Count != 0 && Patch.BaseProgramSha256 is null)
+            {
+                throw new InvalidDataException("This package's original-language edits lack a baseline fingerprint. Open their resource language before adding another variant.");
+            }
+            List<FieldScriptVariant> profiles = [];
+            if (Patch.Edits.Count != 0)
+            {
+                profiles.Add(new() { ProgramSha256 = Patch.BaseProgramSha256, Languages = Patch.Languages, Edits = Patch.Edits });
+            }
+            profiles.Add(new() { ProgramSha256 = Field.Hash, Languages = [Field.Language], Edits = edits });
+            return Patch with { BaseProgramSha256 = null, Languages = [], Edits = [], Variants = profiles };
         }
         List<FieldScriptVariant> variants = Patch.Variants.ToList();
         if (ActiveVariant is { } variant)
@@ -539,6 +609,11 @@ internal sealed class EditorDocument
             variants.Add(new() { ProgramSha256 = Field.Hash, Languages = [Field.Language], Edits = edits });
         }
         return Patch with { Variants = variants };
+    }
+
+    private bool MatchesBase(FieldScriptPatch patch)
+    {
+        return FieldScriptMods.MatchesVariant(new() { ProgramSha256 = patch.BaseProgramSha256 ?? Field.Hash, Languages = patch.Languages, Edits = [] }, Field.Hash, Field.Language);
     }
 
     private void Change(FieldScriptPatch next)

@@ -21,7 +21,7 @@ internal sealed partial class GameResourceHost
 
     internal GameResourceHost OpenResourceRebindCandidate(BattleDifficulty difficulty)
     {
-        return new(gameDirectory, CancellationToken.None, applicationBaseDirectory, watchModFiles, configuredModsDirectory, resourceLanguage, modelSourceDirectory, configuredModLocations, deferStartupPreparation: true, startupDifficulty: difficulty, compatibilityCatalogDirectory: compatibilityCatalogDirectory);
+        return new(gameDirectory, CancellationToken.None, applicationBaseDirectory, watchModFiles, configuredModsDirectory, resourceLanguage, modelSourceDirectory, configuredModLocations, deferStartupPreparation: true, startupDifficulty: difficulty, compatibilityCatalogDirectory: compatibilityCatalogDirectory, fieldScriptContentLanguage: fieldScriptContentLanguage);
     }
 
     internal GameState RestoreResourceRebindState(GameplaySaveComponentDocument document, GameState previous)

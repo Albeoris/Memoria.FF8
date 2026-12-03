@@ -8,19 +8,61 @@ namespace Memoria.FieldEditor;
 internal sealed partial class EditorWindow
 {
     private const string StagingPrefix = "memoria-field-editor-draft-";
+    private readonly Dictionary<int, EditorViewportCamera> fieldCameras = [];
+    private TestStart? lastStart;
+    private string? testBaselineRoot;
+    private TestInputs? approvedInputs;
+    private bool testStartedFullScreen;
+    private SourceView? testSourceView;
+    private bool projectionDirty;
+    private Task? projecting;
+    private bool showWalkmesh;
+    private string? testContentLanguage;
+    private float? preferredGroundHeight;
+    private int? preferredGroundTriangle;
+    private EditorSite? rotationSite;
+    private int? rotationValue;
+    private (string Package, string Name)? authoredSelection;
+    private HashSet<int>? connectedMoveTriangles;
 
-    private async Task PlayAsync()
+    private sealed record TestStart(int FieldId, EditorTestProfile? Profile, string? SnapshotPath, string? ContentLanguage);
+    private sealed record TestInputs(int FieldId, EditorTestProfile? Profile, IReadOnlySet<EditorDependency> Needs);
+
+    private Task PlayAsync() => LaunchTestAsync(repeat: false);
+
+    private Task RepeatPlayAsync() => LaunchTestAsync(repeat: true);
+
+    private async Task LaunchTestAsync(bool repeat)
     {
         if (document is null || gameDirectory is null)
         {
             return;
         }
-        EnsureVisualEdit();
-        EditorDocument selected = document;
-        IReadOnlyList<EditorDependency> dependencies = await Task.Run(() => selected.Field.ExecutionDependencies(selected.HasPayload ? selected.Compile() : null, selected.ActiveEdits.Select(edit => edit.ScriptPointer).ToHashSet()), lifetime.Token);
-        IReadOnlyList<EditorDependency> missing = EditorTestProfile.Unspecified(dependencies, ActiveProfile);
-        if (missing.Any(dependency => dependency.Source is "memory" or "party"))
+        if (playing && !repeat)
         {
+            return;
+        }
+        viewport.CancelGesture();
+        SourceView? editingSource = !playing && showingCode ? ReadSourceView() : null;
+        RememberSourceView();
+        await ApplySourceAsync();
+        if (UsesAlternateFieldResource)
+        {
+            SetStatus(T("Select the primary Classic script resource to test the field in this installation.", "Для теста в этой установке выберите основной ресурс скрипта Classic."));
+            return;
+        }
+        EditorDocument selected = document;
+        TestStart? previous = repeat && lastStart?.FieldId == selected.Field.Id ? lastStart : null;
+        EditorTestProfile? profile = previous is null ? ActiveProfile : previous.Profile;
+        IReadOnlyList<EditorDependency> dependencies = await Task.Run(() => selected.Field.ExecutionDependencies(selected.HasPayload ? selected.Compile() : null, selected.ActiveEdits.Select(edit => edit.ScriptPointer).ToHashSet()), lifetime.Token);
+        while (true)
+        {
+            IReadOnlyList<EditorDependency> missing = EditorTestProfile.Unspecified(dependencies, profile);
+            bool approved = approvedInputs is { } approval && approval.FieldId == selected.Field.Id && approval.Profile == profile && approval.Needs.IsSupersetOf(missing);
+            if (approved || !missing.Any(dependency => dependency.Source is "memory" or "party"))
+            {
+                break;
+            }
             ComboBox action = new() { ItemsSource = new[] { T("Edit test profile", "Изменить тестовый профиль"), T("Play using game values for the rest", "Играть с исходными значениями игры") }, SelectedIndex = 0 };
             IReadOnlyList<EditorDependency> unconditional = missing.Where(dependency => !dependency.Conditional).ToArray();
             IReadOnlyList<EditorDependency> conditional = missing.Where(dependency => dependency.Conditional).ToArray();
@@ -42,24 +84,112 @@ internal sealed partial class EditorWindow
             }
             if (action.SelectedIndex == 0)
             {
-                if (await EditProfileAsync(ActiveProfile, dependencies: missing) is { } profile)
+                if (await EditProfileAsync(profile, dependencies: missing) is { } edited)
                 {
-                    RefreshProfiles(profile.Id);
-                    await ProfileChangedAsync();
+                    RefreshProfiles(edited.Id);
+                    profile = edited;
+                    previous = null;
+                    continue;
                 }
                 return;
             }
+            approvedInputs = new(selected.Field.Id, profile, missing.ToHashSet());
+            break;
         }
-        await SetModeAsync(false);
-        await StartHostAsync(testPlay: true);
+        TestStart launch = previous ?? await CaptureTestStartAsync(selected.Field.Id, profile, testContentLanguage);
+        if (!playing)
+        {
+            testStartedFullScreen = maximizedView;
+            testSourceView = editingSource;
+        }
+        try
+        {
+            await StartHostAsync(testPlay: true, launch);
+        }
+        catch (InvalidDataException exception) when (launch.Profile?.SnapshotPath is not null && launch.Profile.FreshEntry == false)
+        {
+            await ReportExactStartAsync(launch, exception);
+            return;
+        }
+        lastStart = launch;
         viewport.Focus();
     }
 
-    private Task StopPlayAsync() => StartPreviewAsync();
+    private async Task<TestStart> CaptureTestStartAsync(int field, EditorTestProfile? profile, string? contentLanguage)
+    {
+        if (testBaselineRoot is { } previous)
+        {
+            testBaselineRoot = null;
+            lastStart = null;
+            await Task.Run(() => RemoveStaging(previous), lifetime.Token);
+        }
+        if (profile?.SnapshotPath is not { } snapshot)
+        {
+            return new(field, profile, null, contentLanguage);
+        }
+        string folder = Directory.CreateTempSubdirectory(StagingPrefix).FullName;
+        string copy = Path.Combine(folder, Path.GetFileName(snapshot));
+        testBaselineRoot = folder;
+        await Task.Run(() => File.Copy(snapshot, copy), lifetime.Token);
+        return new(field, profile, copy, contentLanguage);
+    }
 
-    private Task StartPreviewAsync() => StartHostAsync(testPlay: false);
+    private async Task ReportExactStartAsync(TestStart launch, InvalidDataException failure)
+    {
+        string message = failure.Message + Environment.NewLine + T("You can keep this save and enter the field afresh with its progress.", "Можно сохранить этот снимок и войти в поле заново с его прогрессом.");
+        if (await EditorDialogs.ConfirmAsync(this, text, T("Exact continuation", "Точное продолжение"), message, T("Enter field afresh…", "Войти в поле заново…")) && await EditProfileAsync(launch.Profile! with { FreshEntry = true }, clone: true) is { } profile)
+        {
+            RefreshProfiles(profile.Id);
+            await ProfileChangedAsync();
+        }
+        else
+        {
+            SetStatus(failure.Message);
+        }
+    }
 
-    private async Task StartHostAsync(bool testPlay)
+    private async Task StopPlayAsync()
+    {
+        if (!playing)
+        {
+            return;
+        }
+        viewport.ClearInput();
+        host?.SetInput(FieldEditorInput.Unfocused);
+        await StartPreviewAsync();
+        if (maximizedView != testStartedFullScreen)
+        {
+            await ToggleFullScreen();
+        }
+        if (showingCode)
+        {
+            await LoadCodeAsync();
+            sourceEditor.Focus();
+            if (testSourceView is { } original)
+            {
+                RestoreSourceView(original);
+                RememberSourceView();
+            }
+        }
+        else if (CurrentWorkspace == EditorWorkspaceMode.Field)
+        {
+            viewport.Focus();
+        }
+        testSourceView = null;
+    }
+
+    private async Task StartPreviewAsync()
+    {
+        if (UsesAlternateFieldResource)
+        {
+            await StopHostAsync();
+            FrameMessage(T("This alternate script is for source authoring. Preview uses the primary Classic resource.", "Дополнительный ресурс доступен для правки сценария. Для предпросмотра выберите основной ресурс Classic."));
+            return;
+        }
+        await StartHostAsync(testPlay: false);
+    }
+
+    private async Task StartHostAsync(bool testPlay, TestStart? launch = null)
     {
         await StopHostAsync();
         if (document is not { } selected || gameDirectory is null)
@@ -73,7 +203,7 @@ internal sealed partial class EditorWindow
             return;
         }
         FrameMessage(T("Opening selected field…", "Открывается выбранное поле…"));
-        EditorTestProfile? profile = ActiveProfile;
+        EditorTestProfile? profile = launch is not null ? launch.Profile : ActiveProfile;
         try
         {
             string? modsDirectory = options.ModsDirectory;
@@ -89,7 +219,7 @@ internal sealed partial class EditorWindow
                 modsDirectory = Directory.CreateDirectory(DraftModsDirectory(stagedRoot)).FullName;
             }
             FieldEditorSaveMode mode = profile?.FreshEntry == true ? FieldEditorSaveMode.FreshFieldEntry : FieldEditorSaveMode.ExactContinuation;
-            FieldEditorPlayStart start = new(executable, gameDirectory, selected.Field.Id, profile?.SnapshotPath, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory, modsDirectory, TestState: profile?.State, SaveMode: mode)
+            FieldEditorPlayStart start = new(executable, gameDirectory, selected.Field.Id, launch?.SnapshotPath ?? profile?.SnapshotPath, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory, modsDirectory, TestState: profile?.State, SaveMode: mode, ContentLanguage: launch?.ContentLanguage)
             {
                 IsAuthoringPreview = !testPlay
             };
@@ -97,6 +227,7 @@ internal sealed partial class EditorWindow
             playing = testPlay;
             viewport.Playing = testPlay;
             lastViewport = default;
+            RefreshWorkspaceVisibility();
             if (!testPlay)
             {
                 await InspectAndPauseAsync();
@@ -116,6 +247,7 @@ internal sealed partial class EditorWindow
         finally
         {
             RefreshInspector();
+            RefreshWorkspaceVisibility();
             RefreshToolbar();
         }
     }
@@ -141,12 +273,13 @@ internal sealed partial class EditorWindow
             {
                 current.SetPaused(true);
                 inspected = await current.InspectAsync(lifetime.Token);
+                RefreshDecorations();
                 if (inspected is { } ready && ready.FieldId != document?.Field.Id)
                 {
                     throw new InvalidOperationException(T("The profile resumes a different field. Edit the profile to enter the selected field from the save.", "Профиль продолжает другое поле. Настройте вход в выбранное поле из сохранения."));
                 }
                 await ProjectSiteAsync();
-                SetStatus(T("Field ready. Play tests the staged mod from this profile.", "Поле готово. Кнопка «Играть» запускает тест правок с этим профилем."));
+                await ProjectWalkmeshAsync();
                 return;
             }
             await Task.Delay(80, lifetime.Token);
@@ -267,6 +400,7 @@ internal sealed partial class EditorWindow
             {
                 lastViewport = (width, height);
                 current.SetViewport(width, height);
+                projectionDirty = true;
             }
             if (playing)
             {
@@ -280,6 +414,11 @@ internal sealed partial class EditorWindow
             {
                 viewport.Show(frame);
                 frameMessage.IsVisible = false;
+                if (!playing && projectionDirty && frame.Width == lastViewport.Width && frame.Height == lastViewport.Height && (projecting is null || projecting.IsCompleted))
+                {
+                    projectionDirty = false;
+                    projecting = UpdateProjectionAsync();
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException)
@@ -295,9 +434,9 @@ internal sealed partial class EditorWindow
         try
         {
             FieldEditorPlayStatus game = await current.GetStatusAsync(lifetime.Token);
-            if (current == host && playing)
+            if (current == host && playing && game.Error is { Length: > 0 } error)
             {
-                SetStatus(game.Error ?? $"{T("Test play", "Тестовая игра")} · {game.FieldName ?? game.Scene} · {T("frame", "кадр")} {game.Frame}");
+                SetStatus(error);
             }
         }
         catch (OperationCanceledException) when (closing)
@@ -319,7 +458,7 @@ internal sealed partial class EditorWindow
     private void FrameMessage(string value)
     {
         frameMessage.Text = value;
-        frameMessage.IsVisible = !showingCode;
+        frameMessage.IsVisible = playing || CurrentWorkspace == EditorWorkspaceMode.Field;
     }
 
     private async Task PickActorAsync(int x, int y)
@@ -333,11 +472,115 @@ internal sealed partial class EditorWindow
         {
             return;
         }
-        EditorHandler? owner = selected.Field.Handlers.FirstOrDefault(candidate => candidate.ObjectId == id && candidate.Slot == 1) ?? selected.Field.Handlers.FirstOrDefault(candidate => candidate.ObjectId == id);
-        if (owner is not null)
+        if (pick.Actors.Length > 1)
         {
-            EditorSite? action = selected.Field.Sites.FirstOrDefault(candidate => candidate.ScriptPointer == owner.Pointer.Index && candidate.Kind == EditorSiteKind.Move) ?? selected.Field.Sites.FirstOrDefault(candidate => candidate.ScriptPointer == owner.Pointer.Index);
-            await SelectChangeAsync(owner, action);
+            int previous = Array.IndexOf(pick.Actors, CurrentActorId ?? -1);
+            id = pick.Actors[(previous + 1) % pick.Actors.Length];
+        }
+        SelectActor(selected, id);
+        questionAfter = false;
+        sourceNavigationPending = true;
+        sourceOperation = null;
+        RefreshDocument();
+        await ProjectSiteAsync();
+    }
+
+    private int? CurrentActorId => authoredSelection is { } selected ? inspected?.Actors.FirstOrDefault(actor => actor.Package == selected.Package && actor.Name == selected.Name)?.ObjectId : handler?.ObjectId;
+
+    private FieldScriptActor? SelectedNpc => document is { } selected && authoredSelection is { } identity && identity.Package == (selected.Mod?.Id ?? "editor-draft") ? selected.Npcs.FirstOrDefault(item => item.Name == identity.Name) : null;
+
+    private void SelectActor(EditorDocument selected, int id)
+    {
+        ClearDecorationSelection();
+        if (inspected?.Actors.FirstOrDefault(actor => actor.ObjectId == id) is { Package: { } package, Name: { } name })
+        {
+            authoredSelection = (package, name);
+            handler = null;
+            site = null;
+            return;
+        }
+        authoredSelection = null;
+        FieldEditorActor? live = inspected?.Actors.FirstOrDefault(actor => actor.ObjectId == id && actor.Active);
+        EditorSite? placement = live is null ? null : selected.Field.Sites.FirstOrDefault(candidate => candidate.ObjectId == id && candidate.Kind == EditorSiteKind.Place && selected.Parameter(candidate) == live.Triangle && Math.Abs(selected.Value(candidate, 0) - live.Position.X) < 3 && Math.Abs(selected.Value(candidate, 1) - live.Position.Y) < 3 && Math.Abs(selected.Value(candidate, 2) - live.Position.Z) < 3);
+        handler = placement is null
+            ? selected.Field.Handlers.FirstOrDefault(candidate => candidate.ObjectId == id && candidate.Slot == 1) ?? selected.Field.Handlers.FirstOrDefault(candidate => candidate.ObjectId == id)
+            : selected.Field.Handlers.First(candidate => candidate.Pointer.Index == placement.ScriptPointer);
+        site = placement ?? selected.Field.Sites.FirstOrDefault(candidate => candidate.ScriptPointer == handler?.Pointer.Index && candidate.Kind is EditorSiteKind.Move or EditorSiteKind.Place) ?? selected.Field.Sites.FirstOrDefault(candidate => candidate.ScriptPointer == handler?.Pointer.Index);
+    }
+
+    private async Task SelectAuthoredActorAsync(string package, string name)
+    {
+        ClearDecorationSelection();
+        authoredSelection = (package, name);
+        handler = null;
+        site = null;
+        await NavigateWorkspaceAsync(EditorWorkspaceMode.Field);
+    }
+
+    private async Task ShowFieldContextAsync(int x, int y, Point location)
+    {
+        if (host is not { } current || document is not { } selected || playing || inspected?.FieldId != selected.Field.Id)
+        {
+            return;
+        }
+        FieldEditorPick? pick = await current.PickAsync(x, y, lifetime.Token);
+        if (pick is null)
+        {
+            return;
+        }
+        ContextMenu menu = new();
+        foreach (int id in pick.Actors)
+        {
+            MenuItem actor = new() { Header = inspected.Actors.FirstOrDefault(item => item.ObjectId == id)?.DisplayName ?? selected.Field.ObjectName(id, text) };
+            actor.Click += (_, _) => WhenReady(async () =>
+            {
+                SelectActor(selected, id);
+                RefreshDocument();
+                await ProjectSiteAsync();
+            });
+            menu.Items.Add(actor);
+        }
+        FieldEditorGroundHit[] levels = pick.Ground.Where(hit => inspected.Triangles.FirstOrDefault(triangle => triangle.Id == hit.Triangle) is { Locked: false }).DistinctBy(hit => Math.Round(hit.Position.Z)).ToArray();
+        if (levels.Length > 1)
+        {
+            MenuItem floor = new() { Header = T("Editing floor", "Поверхность для правки") };
+            foreach (FieldEditorGroundHit level in levels)
+            {
+                MenuItem choice = new() { Header = $"Z {Math.Round(level.Position.Z)} · {T("triangle", "треугольник")} {level.Triangle}" };
+                choice.Click += (_, _) => WhenReady(() =>
+                {
+                    preferredGroundHeight = level.Position.Z;
+                    preferredGroundTriangle = level.Triangle;
+                    SetStatus(T("Walkmesh level selected.", "Выбрана поверхность навигации."));
+                    return Task.CompletedTask;
+                });
+                floor.Items.Add(choice);
+            }
+            menu.Items.Add(floor);
+        }
+        pick = SelectEditableGround(pick, connected: false);
+        if (pick is null)
+        {
+            if (menu.ItemCount > 0)
+            {
+                menu.Open(viewport);
+            }
+            return;
+        }
+        if (pick.Position is not null && pick.TriangleId is int triangle && inspected.Triangles.FirstOrDefault(candidate => candidate.Id == triangle) is { Locked: false })
+        {
+            if (site is { Kind: EditorSiteKind.Move } route)
+            {
+                AppendRouteContext(menu, selected, route, pick);
+            }
+            MenuItem create = new() { Header = T("Add NPC here…", "Добавить NPC здесь…"), IsEnabled = pendingSource is null };
+            create.Click += (_, _) => WhenReady(() => CreateNpcAsync(pick));
+            menu.Items.Add(create);
+        }
+        if (menu.ItemCount > 0)
+        {
+            menu.Placement = PlacementMode.Pointer;
+            menu.Open(viewport);
         }
     }
 
@@ -346,16 +589,157 @@ internal sealed partial class EditorWindow
         return host is { } current && !playing && inspected?.Actors.Any(actor => actor.ObjectId == preview.ObjectId && actor.Active) == true ? current.ApplyPreviewAsync(preview, lifetime.Token) : Task.CompletedTask;
     }
 
+    private async Task UpdateProjectionAsync()
+    {
+        try
+        {
+            await ProjectSiteAsync();
+            await ProjectWalkmeshAsync();
+        }
+        catch (OperationCanceledException) when (closing)
+        {
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message);
+        }
+    }
+
+    private async Task ToggleWalkmeshAsync()
+    {
+        showWalkmesh = !showWalkmesh;
+        await NavigateWorkspaceAsync(EditorWorkspaceMode.Field);
+        await ProjectWalkmeshAsync();
+    }
+
+    private async Task ProjectWalkmeshAsync()
+    {
+        if (!showWalkmesh || playing || host is not { } current || inspected is not { } scene)
+        {
+            viewport.Walkmesh = [];
+            viewport.InvalidateVisual();
+            return;
+        }
+        FieldEditorPoint[] points = scene.Triangles.SelectMany(triangle => new[] { triangle.A, triangle.B, triangle.C }).Distinct().ToArray();
+        var index = points.Select((point, position) => (point, position)).ToDictionary(item => item.point, item => item.position);
+        FieldEditorScreenPoint?[]? projection = await current.ProjectBatchAsync(points, lifetime.Token);
+        if (current != host || projection is null || projection.Length != points.Length)
+        {
+            return;
+        }
+        List<EditorProjectedTriangle> projected = [];
+        foreach (FieldEditorTriangle triangle in scene.Triangles)
+        {
+            if (projection[index[triangle.A]] is { } a && projection[index[triangle.B]] is { } b && projection[index[triangle.C]] is { } c)
+            {
+                projected.Add(new(a, b, c, triangle.Locked));
+            }
+        }
+        viewport.Walkmesh = projected;
+        viewport.InvalidateVisual();
+    }
+
     private async Task ProjectSiteAsync()
     {
         viewport.Target = null;
+        viewport.RoutePoints = [];
         viewport.CanDragTarget = false;
-        if (host is { } current && !playing && document is { } selected && inspected?.FieldId == selected.Field.Id && site is { Kind: EditorSiteKind.Move or EditorSiteKind.Place } target)
+        viewport.CanRotateTarget = false;
+        viewport.Facing = null;
+        viewport.FacingBasis = null;
+        rotationSite = null;
+        if (selectedDecoration is null && host is { } current && !playing && document is { } selected && inspected?.FieldId == selected.Field.Id)
         {
-            viewport.Target = await current.ProjectAsync(new(selected.Value(target, 0), selected.Value(target, 1), selected.Value(target, 2)), lifetime.Token);
-            viewport.CanDragTarget = viewport.Target is not null && pendingSource is null && !questionAfter;
+            FieldEditorActor? live = inspected.Actors.FirstOrDefault(candidate => candidate.ObjectId == CurrentActorId);
+            FieldScriptActor? npc = SelectedNpc;
+            EditorSite? target = site is { Kind: EditorSiteKind.Move or EditorSiteKind.Place } movement && !selected.IsRoutePointRemoved(movement) ? movement : null;
+            if (site is { Kind: EditorSiteKind.Move } route)
+            {
+                await ProjectRoutePointsAsync(current, selected, route);
+            }
+            FieldEditorPoint? position = npc is not null ? new(npc.Placement.X, npc.Placement.Y, npc.Placement.Z) : SelectedWaypoint is { } waypoint ? new(waypoint.X, waypoint.Y, waypoint.Z) : target is not null ? new(selected.Value(target, 0), selected.Value(target, 1), selected.Value(target, 2)) : live?.Position;
+            if (position is { } point)
+            {
+                FieldEditorScreenPoint? center = await current.ProjectAsync(point, lifetime.Token);
+                if (current != host)
+                {
+                    return;
+                }
+                viewport.Target = center;
+                bool editable = center is not null && pendingSource is null && !questionAfter;
+                viewport.CanDragTarget = editable && (target is not null || npc is not null || SelectedWaypoint is not null);
+                rotationSite = site is { Kind: EditorSiteKind.Direction } direction ? direction : target is { Kind: EditorSiteKind.Place } ? selected.Field.DirectionSite(target) : null;
+                int? facing = npc?.Placement.Direction ?? (rotationSite is { } bearing ? selected.Value(bearing, 0) : null);
+                if (editable && facing is int nativeDirection && center is { } projection)
+                {
+                    FieldEditorScreenPoint? x = await current.ProjectAsync(point with { X = point.X + 96 }, lifetime.Token);
+                    FieldEditorScreenPoint? y = await current.ProjectAsync(point with { Y = point.Y + 96 }, lifetime.Token);
+                    if (current == host && x is { } basisX && y is { } basisY)
+                    {
+                        viewport.Facing = nativeDirection;
+                        viewport.FacingBasis = (new(basisX.X - projection.X, basisX.Y - projection.Y), new(basisY.X - projection.X, basisY.Y - projection.Y));
+                        viewport.CanRotateTarget = true;
+                    }
+                }
+            }
         }
         viewport.InvalidateVisual();
+    }
+
+    private void BeginMove()
+    {
+        ResetMove();
+        int? from = SelectedNpc?.Placement.Triangle ?? (document is { } selected && site is { Kind: EditorSiteKind.Place } point ? selected.Parameter(point) : inspected?.Actors.FirstOrDefault(item => item.ObjectId == CurrentActorId)?.Triangle);
+        if (preferredGroundTriangle is int floor && (SelectedNpc is not null || site is { Kind: EditorSiteKind.Place }))
+        {
+            from = floor;
+        }
+        connectedMoveTriangles = from is int index && inspected is { } scene ? ReachableTriangles(scene.Triangles, index) : null;
+    }
+
+    private FieldEditorPick? SelectEditableGround(FieldEditorPick? pick, bool connected)
+    {
+        if (pick is null || inspected is not { } scene)
+        {
+            return null;
+        }
+        if (pick.Ground.Length == 0)
+        {
+            return pick;
+        }
+        IEnumerable<FieldEditorGroundHit> candidates = pick.Ground.Where(hit => scene.Triangles.FirstOrDefault(triangle => triangle.Id == hit.Triangle) is { Locked: false } && (!connected || connectedMoveTriangles?.Contains(hit.Triangle) != false));
+        if (preferredGroundHeight is float height)
+        {
+            candidates = candidates.OrderBy(hit => Math.Abs(hit.Position.Z - height));
+        }
+        FieldEditorGroundHit selected = candidates.FirstOrDefault(new FieldEditorGroundHit(-1, default));
+        return selected.Triangle >= 0 ? pick with { TriangleId = selected.Triangle, Position = selected.Position } : null;
+    }
+
+    private static HashSet<int>? ReachableTriangles(FieldEditorTriangle[] triangles, int start)
+    {
+        if (!triangles.Any(triangle => triangle.Neighbors.Length > 0))
+        {
+            return null;
+        }
+        var known = triangles.Where(triangle => !triangle.Locked).ToDictionary(triangle => triangle.Id);
+        if (!known.ContainsKey(start))
+        {
+            return null;
+        }
+        HashSet<int> seen = [start];
+        Queue<int> frontier = new([start]);
+        while (frontier.TryDequeue(out int next))
+        {
+            foreach (int neighbor in known[next].Neighbors.Where(known.ContainsKey))
+            {
+                if (seen.Add(neighbor))
+                {
+                    frontier.Enqueue(neighbor);
+                }
+            }
+        }
+        return seen;
     }
 
     private void QueueMove(int x, int y)
@@ -374,13 +758,26 @@ internal sealed partial class EditorWindow
             while (version == dragVersion && pendingPick is { } pixel && host is { } current)
             {
                 pendingPick = null;
-                FieldEditorPick? pick = await current.PickAsync(pixel.X, pixel.Y, lifetime.Token);
-                if (pick?.Position is not { } position || pick.TriangleId is not int triangle || inspected?.Triangles.FirstOrDefault(candidate => candidate.Id == triangle) is not { Locked: false } || version != dragVersion)
+                FieldEditorPick? pick = SelectEditableGround(await current.PickAsync(pixel.X, pixel.Y, lifetime.Token), connected: true);
+                if (version != dragVersion)
                 {
+                    return;
+                }
+                if (pick?.Position is not { } position || pick.TriangleId is not int triangle || inspected?.Triangles.FirstOrDefault(candidate => candidate.Id == triangle) is not { Locked: false } || connectedMoveTriangles?.Contains(triangle) == false)
+                {
+                    lastPick = null;
                     continue;
                 }
                 lastPick = pick;
                 viewport.Target = await current.ProjectAsync(position, lifetime.Token);
+                if (site is { Kind: EditorSiteKind.Place } placement)
+                {
+                    await PreviewChangeAsync(new(placement.ObjectId, position.X, position.Y, position.Z));
+                }
+                else if (SelectedNpc is not null && CurrentActorId is int actor)
+                {
+                    await PreviewChangeAsync(new(actor, position.X, position.Y, position.Z));
+                }
                 viewport.InvalidateVisual();
             }
         }
@@ -402,8 +799,24 @@ internal sealed partial class EditorWindow
         }
         FieldEditorPick? result = lastPick;
         ResetMove();
+        if (result?.Position is { } position && SelectedWaypoint is { } waypoint && document is { } routeDocument && site is { } route)
+        {
+            EditorWaypoint[] edited = routeDocument.Waypoints(route).ToArray();
+            edited[waypointIndex] = new(NativeCoordinate(position.X), NativeCoordinate(position.Y), NativeCoordinate(position.Z), waypoint.StopDistance);
+            routeDocument.SetWaypoints(route, edited);
+            await DraftChangedAsync();
+            return;
+        }
+        if (result?.Position is not null && document is { } editable && SelectedNpc is { } npc)
+        {
+            editable.SetNpcPlacement(npc.Name, result);
+            await DraftChangedAsync();
+            return;
+        }
         if (result?.Position is not { } point || site is not { Kind: EditorSiteKind.Move or EditorSiteKind.Place } target || document is not { } selected)
         {
+            await RefreshDraftPoseAsync();
+            await ProjectSiteAsync();
             return;
         }
         int[] values = target.Arguments.Select((_, index) => selected.Value(target, index)).ToArray();
@@ -424,10 +837,72 @@ internal sealed partial class EditorWindow
 
     private static int NativeCoordinate(float value) => (int)Math.Clamp(MathF.Round(value), short.MinValue, short.MaxValue);
 
+    private void BeginRotate() => rotationValue = null;
+
+    private void UpdateRotate(Point point)
+    {
+        rotationValue = viewport.HeadingAt(point);
+        if (rotationValue is int heading)
+        {
+            viewport.Facing = heading;
+            viewport.InvalidateVisual();
+        }
+    }
+
+    private async Task CommitRotateAsync()
+    {
+        EnsureVisualEdit();
+        if (document is { } editable && SelectedNpc is { } npc && rotationValue is int angle)
+        {
+            editable.SetNpcDirection(npc.Name, angle);
+            await DraftChangedAsync();
+            return;
+        }
+        if (document is { } selected && rotationSite is { } target && rotationValue is int heading)
+        {
+            selected.SetValues(target, [heading]);
+            await PreviewChangeAsync(new(target.ObjectId, Direction: heading));
+            await DraftChangedAsync();
+        }
+    }
+
+    private async Task RefreshDraftPoseAsync()
+    {
+        if (document is not { } selected || previewMode.SelectedIndex != 0)
+        {
+            return;
+        }
+        if (site is { Kind: EditorSiteKind.Place } placement)
+        {
+            float? direction = selected.Field.DirectionSite(placement) is { } bearing ? selected.Value(bearing, 0) : null;
+            await PreviewChangeAsync(new(placement.ObjectId, selected.Value(placement, 0), selected.Value(placement, 1), selected.Value(placement, 2), Direction: direction));
+        }
+        else if (SelectedNpc is { } npc && CurrentActorId is int id)
+        {
+            FieldScriptActorPlacement point = npc.Placement;
+            await PreviewChangeAsync(new(id, point.X, point.Y, point.Z, Direction: point.Direction));
+        }
+        else if (site is { Kind: EditorSiteKind.Direction } facing)
+        {
+            await PreviewChangeAsync(new(facing.ObjectId, Direction: selected.Value(facing, 0)));
+        }
+    }
+
+    private void RememberFieldCamera()
+    {
+        if (document is { } selected)
+        {
+            fieldCameras[selected.Field.Id] = viewport.Camera;
+        }
+    }
+
+    private void RestoreFieldCamera() => viewport.SetCamera(document is { } selected ? fieldCameras.GetValueOrDefault(selected.Field.Id, EditorViewportCamera.Centered) : EditorViewportCamera.Centered);
+
     private void ResetMove()
     {
         dragVersion++;
         pendingPick = null;
         lastPick = null;
+        connectedMoveTriangles = null;
     }
 }

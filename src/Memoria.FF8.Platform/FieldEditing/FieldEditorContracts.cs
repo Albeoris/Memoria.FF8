@@ -6,7 +6,7 @@ public enum FieldEditorSaveMode
     FreshFieldEntry
 }
 
-public sealed record FieldEditorPlayStart(string EnginePath, string GameDirectory, int? FieldId = null, string? SourceStatePath = null, string? ResourceLanguage = null, string? ModelSourceDirectory = null, GraphicsBackend? GraphicsBackend = null, string? MediaToolsDirectory = null, string? ModsDirectory = null, string? WorkingDirectory = null, FieldEditorTestState? TestState = null, FieldEditorSaveMode SaveMode = FieldEditorSaveMode.ExactContinuation)
+public sealed record FieldEditorPlayStart(string EnginePath, string GameDirectory, int? FieldId = null, string? SourceStatePath = null, string? ResourceLanguage = null, string? ModelSourceDirectory = null, GraphicsBackend? GraphicsBackend = null, string? MediaToolsDirectory = null, string? ModsDirectory = null, string? WorkingDirectory = null, FieldEditorTestState? TestState = null, FieldEditorSaveMode SaveMode = FieldEditorSaveMode.ExactContinuation, string? ContentLanguage = null)
 {
     public bool IsAuthoringPreview { get; init; }
 }
@@ -60,7 +60,10 @@ public sealed record FieldEditorTriangle(int Id, FieldEditorPoint A, FieldEditor
 public sealed record FieldEditorPick(int? ActorId, int? TriangleId, FieldEditorPoint? Position)
 {
     public int[] Actors { get; init; } = [];
+    public FieldEditorGroundHit[] Ground { get; init; } = [];
 }
+
+public readonly record struct FieldEditorGroundHit(int Triangle, FieldEditorPoint Position);
 
 public sealed record FieldEditorActorPreview(int ObjectId, float? X = null, float? Y = null, float? Z = null, float? Direction = null, int? ModelId = null, int? AnimationId = null, float? Frame = null, bool? Visible = null, bool? Playing = null);
 

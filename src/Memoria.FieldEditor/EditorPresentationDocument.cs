@@ -7,7 +7,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FieldEditor;
 
-internal sealed class EditorPresentationDocument
+internal sealed partial class EditorPresentationDocument
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -109,7 +109,7 @@ internal sealed class EditorPresentationDocument
         return true;
     }
 
-    public bool MergeActorsFrom(EditorPresentationDocument source)
+    public bool MergeFrom(EditorPresentationDocument source)
     {
         IReadOnlyList<FieldActorPatch> incoming = source.Actors;
         foreach (FieldActorPatch patch in incoming)
@@ -120,10 +120,21 @@ internal sealed class EditorPresentationDocument
                 throw new InvalidDataException($"The target already changes field {fieldName}, object {patch.ObjectId}'s presentation.");
             }
         }
+        foreach (FieldBackgroundPatch patch in source.Backgrounds)
+        {
+            if (Background(patch) is { } current && current != patch)
+            {
+                throw new InvalidDataException($"The target already changes field {fieldName}, layer {patch.Layer}, module {patch.ModuleId}, state {patch.State}.");
+            }
+        }
         bool changed = false;
         foreach (FieldActorPatch patch in incoming)
         {
             changed |= SetActor(patch.ObjectId, patch);
+        }
+        foreach (FieldBackgroundPatch patch in source.Backgrounds)
+        {
+            changed |= SetBackground(patch, patch.Visible);
         }
         return changed;
     }
@@ -198,6 +209,15 @@ internal sealed class EditorPresentationDocument
             if (!ids.Add(patch.ObjectId))
             {
                 throw new InvalidDataException($"Field {fieldName} repeats presentation for object {patch.ObjectId}.");
+            }
+        }
+        HashSet<FieldBackgroundPatch> selectors = [];
+        foreach (FieldBackgroundPatch background in ReadBackgrounds(body).Select(ReadBackground))
+        {
+            ValidateBackground(background);
+            if (!selectors.Add(background with { Visible = false }))
+            {
+                throw new InvalidDataException($"Field {fieldName} repeats a background selector.");
             }
         }
     }
