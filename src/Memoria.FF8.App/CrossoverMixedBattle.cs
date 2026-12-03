@@ -22,6 +22,8 @@ internal sealed record CrossoverMixedBattleSnapshot(int Version, CrossoverBattle
     public GameplayTuning? RewardTuning { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverMixedBattleGuardianGrowth? RewardGrowth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestScanWindow? GuestScan { get; init; }
 }
 
 internal sealed record CrossoverMixedBattleGuestSnapshot(Ff7BattleGuestVitalsBinding Vitals, CrossoverGunbladeHostSnapshot Attack, CrossoverGuestActorSnapshot Actions);
@@ -32,6 +34,8 @@ internal sealed record CrossoverMixedBattlePartySnapshot(int Version, CrossoverB
     public GameplayTuning? RewardTuning { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverMixedBattleGuardianGrowth? RewardGrowth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestScanWindow? GuestScan { get; init; }
 }
 
 internal sealed class CrossoverMixedBattle : IDisposable
@@ -49,6 +53,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private bool ownsCapabilityPreparation;
 
     public Ff7BattleSession Host { get; }
+    internal CrossoverGuestScanWindow? GuestScan { get; private set; }
     public IReadOnlyList<CrossoverGuestHostActions> Guests { get; }
     public CrossoverGuestHostActions Actions => Guests.Single();
     public CrossoverGunbladeHostAttack Attack => Actions.Attack;
@@ -99,6 +104,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                     capturedStatusStats = saved.StatusStatModifiers;
                     capturedRewardTuning = saved.RewardTuning;
                     capturedRewardGrowth = saved.RewardGrowth;
+                    GuestScan = saved.GuestScan;
                 }
                 else if (format == 2)
                 {
@@ -114,6 +120,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                     capturedStatusStats = saved.StatusStatModifiers;
                     capturedRewardTuning = saved.RewardTuning;
                     capturedRewardGrowth = saved.RewardGrowth;
+                    GuestScan = saved.GuestScan;
                     foreach (CrossoverMixedBattleGuestSnapshot guest in saved.Guests)
                     {
                         if (guest.Attack.GlobalRandom != currentRandom)
@@ -175,6 +182,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             rewardTuning.Validate();
             rewardGrowth = capturedRewardGrowth ?? new((originModelOverrides as GameResourceHost)?.GuardianRules.GrowthBonus);
             rewardGrowth.Rule?.Validate();
+            GuestScan?.Validate(host);
             host.BindOriginStatusStats(stats => CrossoverStatusStatProjection.Apply(statusStatModifiers, stats));
             encounter = new(roster, origin, host, currentRandom, document.Progression?.Clocks.CrtRandom, document.Economy, shared, document.Progression?.Rules.Preferences) { OriginBattleSpeed = document.Progression?.Rules.Input?.BattleSpeed };
             if (previousFormation is not null)
@@ -198,13 +206,19 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 }
                 encounter.GlobalRandom = attack.GlobalRandom;
                 ushort? limitOptions = document.Limits.Options ?? game.ReadNewGameLimitProgress().Options978;
-                CrossoverGuestHostActions actions = new(roster, kit, attack, host, game, assets, encounter, saved.Actions, limitOptions, limitUiRandom, useOpeningKit: openingGuests is not null) { PublishTargetScan = publishTargetScan };
+                CrossoverGuestHostActions actions = new(roster, kit, attack, host, game, assets, encounter, saved.Actions, limitOptions, limitUiRandom, useOpeningKit: openingGuests is not null) { PublishTargetScan = CommitScan };
                 actions.BindLimitProgress(document.Limits);
                 actions.BindLimitProcessOwners(document.Progression?.Collections.ShotAvailability, document.Progression?.Story.BattleFlags?.Value ?? game.ReadNewGameSavedBattleFlags().Value);
                 host.BindGuestAttack(actions);
                 guests.Add(actions);
             }
             Guests = guests;
+
+            void CommitScan(Ff7TargetScan scan)
+            {
+                publishTargetScan?.Invoke(scan);
+                GuestScan = new(scan);
+            }
         }
         catch
         {
@@ -302,11 +316,28 @@ internal sealed class CrossoverMixedBattle : IDisposable
     {
         if (Guests is [var guest])
         {
-            return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattleSnapshot(1, roster, vitals[0], CaptureAttack(guest)) { Actions = guest.Capture(), StatusStatModifiers = statusStatModifiers, RewardTuning = rewardTuning, RewardGrowth = rewardGrowth });
+            return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattleSnapshot(1, roster, vitals[0], CaptureAttack(guest)) { Actions = guest.Capture(), StatusStatModifiers = statusStatModifiers, RewardTuning = rewardTuning, RewardGrowth = rewardGrowth, GuestScan = GuestScan });
         }
 
         CrossoverMixedBattleGuestSnapshot[] captured = vitals.Select((binding, index) => new CrossoverMixedBattleGuestSnapshot(binding, CaptureAttack(Guests[index]), Guests[index].CaptureActor())).ToArray();
-        return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattlePartySnapshot(2, roster, captured, encounter.Capture()) { StatusStatModifiers = statusStatModifiers, RewardTuning = rewardTuning, RewardGrowth = rewardGrowth });
+        return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattlePartySnapshot(2, roster, captured, encounter.Capture()) { StatusStatModifiers = statusStatModifiers, RewardTuning = rewardTuning, RewardGrowth = rewardGrowth, GuestScan = GuestScan });
+    }
+
+    internal void SetGuestScanPhase(CrossoverGuestScanPhase phase)
+    {
+        if (GuestScan is not { Phase: not CrossoverGuestScanPhase.Dismissed } scan || scan.Phase == phase)
+        {
+            return;
+        }
+        GuestScan = scan with { Phase = phase };
+    }
+
+    internal void UpdateGuestScanView(double yaw, double pitch, double idleDelay)
+    {
+        if (GuestScan is { Phase: CrossoverGuestScanPhase.Opened } scan && (scan.Yaw != yaw || scan.Pitch != pitch || scan.IdleDelay != idleDelay))
+        {
+            GuestScan = scan with { Yaw = yaw, Pitch = pitch, IdleDelay = idleDelay };
+        }
     }
 
     internal static byte ReadPhysicalSoundPan(SceneCameraPlacement camera, Vector3 position)

@@ -219,6 +219,7 @@ internal sealed partial class Ff7Scene
         mixed.EnableCapabilityPreparation(guestCapabilityPreparation, guestMenuCapabilityCache);
         previousFormation?.Dispose();
         mixedCombat = mixed;
+        RestoreOpenedGuestEnemyScan(battle, mixed.GuestScan);
     }
 
     private CombinedSessionSave CaptureMixedCombat(CombinedSessionSave saved)

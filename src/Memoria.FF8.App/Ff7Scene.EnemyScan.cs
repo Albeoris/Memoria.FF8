@@ -35,36 +35,30 @@ internal sealed partial class Ff7Scene
         {
             Session?.RecordTargetScan(contact);
         }
-        if (mixedCombat is not null)
-        {
-            foreach (var guest in mixedCombat.Guests)
-            {
-                if (guest.LastScan is { } scan)
-                {
-                    if (latest is null || scan.Tick >= latest.Tick)
-                    {
-                        latest = scan;
-                    }
-                }
-            }
-        }
+        CrossoverGuestScanWindow? guest = mixedCombat?.GuestScan;
+        bool currentGuest = guest is not null && ReferenceEquals(displayedEnemyScan, guest.Target);
         if (autoPlay is { Running: true, Paused: false })
         {
             dismissedEnemyScan = latest;
+            mixedCombat?.SetGuestScanPhase(CrossoverGuestScanPhase.Dismissed);
             displayedEnemyScan = null;
             enemyScanModel = null;
             return false;
         }
-        if (displayedEnemyScan is null && latest is not null && !ReferenceEquals(latest, dismissedEnemyScan))
+        if (displayedEnemyScan is null)
         {
-            displayedEnemyScan = latest;
-            Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == latest.Slot);
-            enemyScanModel = new(BattleRenderer(battle).CaptureActorGeometry(BattleActorVisual(battle, actor) with { Position = Vector3.Zero, FacingRadians = 0 }));
-            enemyScanYaw = 0;
-            enemyScanPitch = 0;
-            enemyScanIdleDelay = 0;
-            sharedInput.SuppressHeldUiInput();
-            return true;
+            Ff7TargetScan? native = ReferenceEquals(latest, dismissedEnemyScan) ? null : latest;
+            if (guest is { Phase: not CrossoverGuestScanPhase.Dismissed } && (native is null || guest.Target.Tick >= native.Tick))
+            {
+                ShowEnemyScan(battle, guest.Target, guest.Yaw, guest.Pitch, guest.IdleDelay);
+                mixedCombat!.SetGuestScanPhase(CrossoverGuestScanPhase.Opened);
+                return true;
+            }
+            if (native is not null)
+            {
+                ShowEnemyScan(battle, native, 0, 0, 0);
+                return true;
+            }
         }
         if (displayedEnemyScan is null)
         {
@@ -72,7 +66,14 @@ internal sealed partial class Ff7Scene
         }
         if (semanticInput.Confirm || semanticInput.Cancel)
         {
-            dismissedEnemyScan = displayedEnemyScan;
+            if (currentGuest)
+            {
+                mixedCombat!.SetGuestScanPhase(CrossoverGuestScanPhase.Dismissed);
+            }
+            else
+            {
+                dismissedEnemyScan = displayedEnemyScan;
+            }
             displayedEnemyScan = null;
             enemyScanModel = null;
             sharedInput.SuppressHeldUiInput();
@@ -96,7 +97,30 @@ internal sealed partial class Ff7Scene
         {
             enemyScanYaw = (enemyScanYaw + NativeBattleScanViewer.AutoRotationStep * radiansPerUnit) % Math.Tau;
         }
+        if (currentGuest)
+        {
+            mixedCombat!.UpdateGuestScanView(enemyScanYaw, enemyScanPitch, Math.Max(0, enemyScanIdleDelay));
+        }
         return true;
+    }
+
+    private void RestoreOpenedGuestEnemyScan(Ff7BattleSession battle, CrossoverGuestScanWindow? scan)
+    {
+        if (scan is { Phase: CrossoverGuestScanPhase.Opened })
+        {
+            ShowEnemyScan(battle, scan.Target, scan.Yaw, scan.Pitch, scan.IdleDelay);
+        }
+    }
+
+    private void ShowEnemyScan(Ff7BattleSession battle, Ff7TargetScan scan, double yaw, double pitch, double idleDelay)
+    {
+        Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == scan.Slot);
+        enemyScanModel = new(BattleRenderer(battle).CaptureActorGeometry(BattleActorVisual(battle, actor) with { Position = Vector3.Zero, FacingRadians = 0 }));
+        displayedEnemyScan = scan;
+        enemyScanYaw = yaw;
+        enemyScanPitch = pitch;
+        enemyScanIdleDelay = idleDelay;
+        sharedInput.SuppressHeldUiInput();
     }
 
     private void RenderEnemyScanModel()

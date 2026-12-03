@@ -1,0 +1,175 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Memoria.FF7.Events;
+using Memoria.FF7.Resources;
+using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+
+namespace Memoria.FF8.App.Tests;
+
+[Collection("GPU rendering")]
+public sealed class CrossoverGuestScanWindowTests
+{
+    [Theory]
+    [InlineData(false, Keys.X)]
+    [InlineData(true, Keys.C)]
+    public void Scan_window_continues_from_pending_and_opened_saves_but_dismissal_stays_durable(bool multipleGuests, Keys dismiss)
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using GameAssets game = new(ff8Root!);
+        NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
+        int row = origin.FindPhysicalRow(0);
+        int magicCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
+        NativeCharacterVital squall = origin.Records[row];
+        origin.Records[row] = squall with { Junction = squall.Junction with { Commands = (uint)magicCommand } };
+        origin = origin.ChangeMagicStock(row, 50, 2, MagicOperationReason.ScriptReward, out _);
+        GameplaySaveComponentDocument sourceDocument = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(origin) };
+        using Ff7Session initial = Ff7Session.NewGame(installation);
+        CharacterAppearanceMapping[] mappings = CharacterMappingAssociations.Assign([], 0, 0);
+        if (multipleGuests)
+        {
+            mappings = CharacterMappingAssociations.Assign(mappings, 1, 1);
+        }
+        CombinedSessionSave source = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff7 = initial.Capture(),
+            Mappings = mappings
+        }, sourceDocument);
+
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        using RenderTarget2D target = device.CreateTarget(320, 240);
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, source, audioEnabled: false);
+        Ff7ProfileTestResources.Configure(scene, ff8Root!);
+        scene.ConfigureCharacterIdentity(ff8Root!);
+        scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        scene.ConfigureSharedControls(new KeyboardInput { Profile = ControlsProfile.CreateDefault() }, new GameplayClock());
+        scene.Continue(source);
+        scene.PrepareMappedCombatForSwitch();
+        Ff7Session session = scene.Session!;
+        if (multipleGuests)
+        {
+            session.Host.Execute(new(1L << 59, 0, 7, 0, new FieldPartyCommand(FieldPartyOperation.Replace, 0, 1, 255)));
+        }
+        session.Host.StartEncounter(new(session.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(300)), 0);
+        Ff7BattleSession battle = CrossoverGuestLifecycleMotionTests.EnterBattleScene(scene, Draw);
+        for (int tick = 0; tick < 2400 && battle.ReadyPlayer != 0; tick++)
+        {
+            battle.Advance();
+        }
+        Assert.Equal(0, battle.ReadyPlayer);
+        int selected = battle.Actors.First(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints != 0).Actor.Slot;
+        Assert.True(battle.SubmitGuestMagic(0, selected, 50));
+        for (int tick = 0; tick < 360 && scene.Session!.Capture().ScannedEnemies is null; tick++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        CombinedSessionSave pending = scene.Capture();
+        CrossoverGuestScanWindow published = Assert.IsType<CrossoverGuestScanWindow>(ReadScan(pending));
+        Assert.Equal(CrossoverGuestScanPhase.Pending, published.Phase);
+        Assert.Equal(battle.ReadTargetScan(selected, published.Target.Title).EnemyId, published.Target.EnemyId);
+        Assert.Equal(battle.Name(selected), published.Target.Name);
+        Assert.Equal(selected, published.Target.Slot);
+        Assert.Equal(published.Target.EnemyId, Assert.Single(pending.Ff7!.ScannedEnemies!));
+        Assert.Single(pending.Ff7.Battle!.GetGuestSlotStates(), entry => entry.Binding.HostSlot == 0);
+        Assert.False(scene.CanSaveMemoria);
+        Assert.Throws<InvalidOperationException>(() => scene.CapturePlayerSave(5));
+
+        ColdContinue(pending);
+        Assert.Equal(CrossoverGuestScanPhase.Pending, ReadScan(scene.Capture())!.Phase);
+        long heldTick = scene.Session!.Battle!.Tick;
+        Step(0);
+        Assert.Equal(CrossoverGuestScanPhase.Opened, ReadScan(scene.Capture())!.Phase);
+        Step(0);
+        Step(0.06, Keys.Right, Keys.Up);
+        Step(0.10);
+        CombinedSessionSave opened = scene.Capture();
+        CrossoverGuestScanWindow moved = Assert.IsType<CrossoverGuestScanWindow>(ReadScan(opened));
+        Assert.NotEqual(0, moved.Yaw);
+        Assert.NotEqual(0, moved.Pitch);
+        Assert.InRange(moved.IdleDelay, 0.001, CrossoverGuestScanWindow.ManualRotationDelay);
+        Assert.Equal(heldTick, scene.Session.Battle.Tick);
+        Draw();
+        uint[] pixels = GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue).ToArray();
+        Assert.True(pixels.Distinct().Count() > 16);
+
+        ColdContinue(opened);
+        Draw();
+        Assert.Equal(pixels, GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue).ToArray());
+        CrossoverGuestScanWindow restored = Assert.IsType<CrossoverGuestScanWindow>(ReadScan(scene.Capture()));
+        Assert.Equal(JsonSerializer.Serialize(moved), JsonSerializer.Serialize(restored));
+        Step(0.10);
+        CrossoverGuestScanWindow cooling = Assert.IsType<CrossoverGuestScanWindow>(ReadScan(scene.Capture()));
+        Assert.Equal(moved.Yaw, cooling.Yaw);
+        Assert.Equal(moved.Pitch, cooling.Pitch);
+        Assert.True(cooling.IdleDelay < moved.IdleDelay);
+        Assert.Equal(heldTick, scene.Session!.Battle!.Tick);
+
+        Step(0, dismiss);
+        CombinedSessionSave dismissed = scene.Capture();
+        Assert.Equal(CrossoverGuestScanPhase.Dismissed, ReadScan(dismissed)!.Phase);
+        ColdContinue(dismissed);
+        Step(0);
+        Assert.Equal(CrossoverGuestScanPhase.Dismissed, ReadScan(scene.Capture())!.Phase);
+        Draw();
+        Assert.False(pixels.SequenceEqual(GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue)));
+
+        JsonObject legacy = JsonNode.Parse(dismissed.MixedBattlePayload!)!.AsObject();
+        Assert.True(legacy.Remove("GuestScan"));
+        ColdContinue(dismissed with { MixedBattlePayload = JsonSerializer.SerializeToUtf8Bytes(legacy) });
+        Step(0);
+        CombinedSessionSave afterLegacy = scene.Capture();
+        Assert.Null(ReadScan(afterLegacy));
+        Assert.True(scene.Session!.IsEnemyScanned(published.Target.EnemyId));
+
+        foreach (CombinedSessionSave state in new[] { pending, opened, dismissed, afterLegacy })
+        {
+            Assert.Equal(published.Target.EnemyId, Assert.Single(state.Ff7!.ScannedEnemies!));
+            Assert.Equal(JsonSerializer.Serialize(pending.Ff7.Battle!.Random), JsonSerializer.Serialize(state.Ff7.Battle!.Random));
+            CrossoverGuestEncounterSnapshot actions = ReadActions(state);
+            CrossoverGuestCommittedSpell debit = Assert.Single(actions.CommittedSpells!.Value);
+            Assert.Equal((ushort)50, debit.Spell);
+            Assert.Equal(0, debit.DrawQuantity);
+        }
+
+        void Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(batch, new(0, 0, 320, 240));
+            Assert.Null(scene.Error);
+        }
+
+        void ColdContinue(CombinedSessionSave save)
+        {
+            using MemoryStream standalone = new();
+            CombinedSessionCodec.Write(standalone, save);
+            standalone.Position = 0;
+            scene.Continue(CombinedSessionCodec.Read(standalone));
+            Draw();
+        }
+
+        void Step(double elapsed, params Keys[] keys)
+        {
+            scene.Update(new(TimeSpan.Zero, TimeSpan.FromSeconds(elapsed)), new KeyboardState(keys));
+            Assert.Null(scene.Error);
+        }
+
+        CrossoverGuestScanWindow? ReadScan(CombinedSessionSave save)
+        {
+            return multipleGuests ? JsonSerializer.Deserialize<CrossoverMixedBattlePartySnapshot>(save.MixedBattlePayload!)!.GuestScan : JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(save.MixedBattlePayload!)!.GuestScan;
+        }
+
+        CrossoverGuestEncounterSnapshot ReadActions(CombinedSessionSave save)
+        {
+            return multipleGuests ? JsonSerializer.Deserialize<CrossoverMixedBattlePartySnapshot>(save.MixedBattlePayload!)!.SharedActions : JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(save.MixedBattlePayload!)!.Actions!.EncounterState();
+        }
+    }
+}
