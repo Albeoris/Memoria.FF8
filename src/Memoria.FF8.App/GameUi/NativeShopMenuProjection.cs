@@ -6,7 +6,12 @@ namespace Memoria.FF8.GameUi;
 /// <summary>Read-only UI rows from the actual native shop cache and its authenticated definitions.</summary>
 public static class NativeShopMenuProjection
 {
-    public static void AugmentAbilities(MenuData data, GameState state, LiveMenuCatalog catalog, NativeMenuRules? rules = null, Func<int, string?>? unavailableReason = null)
+    public static void AugmentAbilities(MenuData data, GameState state, LiveMenuCatalog catalog, NativeMenuRules? rules = null)
+    {
+        AugmentAbilities(data, state, catalog, rules, unavailableReason: null, includeAllVisitedCatalogs: false);
+    }
+
+    internal static void AugmentAbilities(MenuData data, GameState state, LiveMenuCatalog catalog, NativeMenuRules? rules, Func<int, string?>? unavailableReason, bool includeAllVisitedCatalogs)
     {
         if (state.CharacterVitals is not { } vitals)
         {
@@ -28,14 +33,14 @@ public static class NativeShopMenuProjection
                 _ => null
             };
             string? missingOwner = unavailableReason?.Invoke(id);
-            bool enabled = id >= NativeShopMenuAbilities.CallShop && missingOwner is null && NativeShopMenuAbilities.CanUse(vitals, state.ShopHistory, id, rules: rules);
+            bool enabled = id >= NativeShopMenuAbilities.CallShop && missingOwner is null && NativeShopMenuAbilities.CanUse(vitals, state.ShopHistory, id, null, rules, includeAllVisitedCatalogs);
             data.ShopAbilities.Add(new MenuEntry($"ability-{id}", name, description, destination, id == NativeShopMenuAbilities.JunkShop ? new MenuAction("junk-shop-open") : null, enabled)
             {
                 DisabledReason = id >= NativeShopMenuAbilities.CallShop && !enabled ? missingOwner ?? catalog.ShopAbilityUnavailableReason(id) : null
             });
             if (id == NativeShopMenuAbilities.CallShop && enabled)
             {
-                foreach (int shop in NativeShopMenuAbilities.CallableCatalogs(state.ShopHistory!, vitals.DreamEnabled, rules))
+                foreach (int shop in NativeShopMenuAbilities.CallableCatalogs(state.ShopHistory!, vitals.DreamEnabled, rules, includeAllVisitedCatalogs))
                 {
                     string subject = shop.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     string shopName = catalog.ShopName(shop);

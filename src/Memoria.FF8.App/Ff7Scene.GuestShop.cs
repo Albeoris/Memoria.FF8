@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
@@ -14,8 +15,8 @@ internal sealed partial class Ff7Scene
 
     private string? GuestShopOwnerUnavailableReason(GameState state, int ability) => ability switch
     {
-        NativeShopMenuAbilities.CallShop when state.ShopHistory is not null && state.MenuRandom is null => guestMenuCatalog!.SystemText("shop.guest.no-menu-random", "The suspended FFVIII save has no shop random state."),
-        NativeShopMenuAbilities.JunkShop when state.WeaponRecipes is null => guestMenuCatalog!.SystemText("shop.guest.no-weapon-recipes", "The suspended FFVIII save has no weapon recipe records."),
+        NativeShopMenuAbilities.CallShop when state.ShopHistory is not null && state.MenuRandom is null => guestPlayerMenu!.SystemText("shop.guest.no-menu-random", "The suspended FFVIII save has no shop random state."),
+        NativeShopMenuAbilities.JunkShop when state.WeaponRecipes is null => guestPlayerMenu!.SystemText("shop.guest.no-weapon-recipes", "The suspended FFVIII save has no weapon recipe records."),
         _ => null
     };
 
@@ -26,6 +27,12 @@ internal sealed partial class Ff7Scene
         MenuData? data = guestCalledShop is { } shop ? NativeShopMenuProjection.Build(shop with { Gil = gil }, catalog)
             : guestWorkshop is { } workshop ? NativeWeaponShopMenuProjection.Build(workshop with { Gil = gil }, state.CharacterVitals, catalog, id => LiveMenuData.CharacterName(state, checked((byte)id), names, catalog))
             : null;
+        if (guestWorkshop is not null && data is { Items.Count: 0 })
+        {
+            data.UnavailableReason = data.Characters.Count == 0
+                ? guestPlayerMenu!.SystemText("shop.guest.no-weapon-characters", "No bound guests can use this Junk Shop.")
+                : guestPlayerMenu!.SystemText("shop.guest.no-remodel-offers", "No weapon recipes are available for this character.");
+        }
         data?.SupportedActions.Add("ability-shop-close");
         return data;
     }
@@ -58,7 +65,7 @@ internal sealed partial class Ff7Scene
     private void OpenGuestCalledShop(int catalog, GameplaySaveComponentDocument document, GameState state)
     {
         NativeCharacterVitals vitals = state.CharacterVitals!;
-        if (guestCalledShop is not null || guestWorkshop is not null || state.ShopHistory is not { } history || state.MenuRandom is not { } random || !NativeShopMenuAbilities.CanUse(vitals, history, NativeShopMenuAbilities.CallShop, catalog, GuestMenuRules))
+        if (guestCalledShop is not null || guestWorkshop is not null || state.ShopHistory is not { } history || state.MenuRandom is not { } random || !NativeShopMenuAbilities.CanUse(vitals, history, NativeShopMenuAbilities.CallShop, catalog, GuestMenuRules, includeAllVisitedCatalogs: true))
         {
             throw new InvalidOperationException("The selected FFVIII catalog is unavailable to Call Shop.");
         }
@@ -116,8 +123,17 @@ internal sealed partial class Ff7Scene
         {
             throw new InvalidOperationException("The FFVIII Junk Shop ability is unavailable.");
         }
+        ushort boundCharacters = 0;
+        foreach (CharacterAppearanceMapping mapping in envelope.Mappings)
+        {
+            int row = CrossoverGuestRecord.FindOriginalRow(vitals, mapping.AppearanceCharacter);
+            if (row >= 0)
+            {
+                boundCharacters |= (ushort)(1 << row);
+            }
+        }
         NativeEconomy inventory = state.Economy!;
-        var opened = NativeWeaponShopTransaction.Begin(null, guestMenuAssets!.ReadNativeWeaponShopDefinitions(), inventory with { Gil = Session!.Progress.Gil }, vitals, recipes, state.GameplayPreferences, state.BattleLoadouts, GuestMenuRules);
+        var opened = NativeWeaponShopTransaction.Begin(null, guestMenuAssets!.ReadNativeWeaponShopDefinitions(), inventory with { Gil = Session!.Progress.Gil }, vitals, recipes, state.GameplayPreferences, state.BattleLoadouts, GuestMenuRules, allowedCharacterMask: boundCharacters);
         PublishGuestMenuDocument(CaptureGuestWorkshop(document, opened.Recipes) with { Characters = CaptureGuestMenuCharacters(document, opened.Vitals) });
         guestWorkshop = opened.Shop;
     }

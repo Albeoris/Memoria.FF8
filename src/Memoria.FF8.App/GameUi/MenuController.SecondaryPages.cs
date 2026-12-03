@@ -125,7 +125,8 @@ public sealed partial class MenuController
         MenuItem? selected = Data.Items.FirstOrDefault(item => item.Id == SelectedEntry?.Id);
         MenuCharacter? character = Data.Characters.FirstOrDefault(value => value.InParty);
         var page = Grid([1.8f * Math.Max(1, TextScale), 5.8f, 0.65f], [3, 2.4f], 5);
-        Place(page, SecondaryHeader(SystemText("ui.buildweaponshop.header.junk.shop", "Junk Shop"), character?.Name ?? SystemText("ui.buildweaponshop.header.select.a.character", "Select a character"), selected?.Description ?? SystemText("ui.buildweaponshop.header.select.a.character.or.a.weapon.to.remodel", "Select a character or a weapon to remodel.")), 0, 0, 1, 2);
+        string help = selected?.Description ?? (Data.UnavailableReason.Length > 0 ? Data.UnavailableReason : SystemText("ui.buildweaponshop.header.select.a.character.or.a.weapon.to.remodel", "Select a character or a weapon to remodel."));
+        Place(page, SecondaryHeader(SystemText("ui.buildweaponshop.header.junk.shop", "Junk Shop"), character?.Name ?? SystemText("ui.buildweaponshop.header.select.a.character", "Select a character"), help), 0, 0, 1, 2);
         var choices = Grid([2, 3], [1], 5);
         int characterCount = Data.Characters.Count;
         UiList characters = SecondaryCommands(36, 23);

@@ -42,6 +42,11 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
 
     public static (NativeCharacterVitals Vitals, NativeEconomy Economy, NativeWeaponShopTransaction Shop, NativeWeaponRecipes Recipes) Begin(int? rawArgument, NativeWeaponShopDefinitions definitions, NativeEconomy economy, NativeCharacterVitals vitals, NativeWeaponRecipes recipes, GameplayPreferences? preferences = null, BattleLoadoutOverrides? loadouts = null, NativeMenuRules? menuRules = null)
     {
+        return Begin(rawArgument, definitions, economy, vitals, recipes, preferences, loadouts, menuRules, allowedCharacterMask: null);
+    }
+
+    public static (NativeCharacterVitals Vitals, NativeEconomy Economy, NativeWeaponShopTransaction Shop, NativeWeaponRecipes Recipes) Begin(int? rawArgument, NativeWeaponShopDefinitions definitions, NativeEconomy economy, NativeCharacterVitals vitals, NativeWeaponRecipes recipes, GameplayPreferences? preferences, BattleLoadoutOverrides? loadouts, NativeMenuRules? menuRules, ushort? allowedCharacterMask)
+    {
         preferences ??= new GameplayPreferences();
         preferences.Validate();
         definitions.Validate();
@@ -50,6 +55,10 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         recipes.Validate();
         loadouts?.Validate();
         menuRules?.Validate();
+        if (allowedCharacterMask is ushort allowed && (allowed >> vitals.Records.Length) != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(allowedCharacterMask), "Weapon shop characters must refer to retained physical rows.");
+        }
         if (rawArgument is int argument && definitions.ArgumentMap[unchecked((byte)argument)] != 21 || economy.InitOutSha256 != vitals.InitOutSha256 || recipes.InitOutSha256 != vitals.InitOutSha256 || definitions.KernelHash != vitals.KernelSha256)
         {
             throw new NotSupportedException("Native weapon shop requires its actual argument mapping and matching original saved/stat inputs.");
@@ -59,7 +68,11 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         NativeCharacterVitals prepared = vitals.DeepCopy();
         for (int weapon = 0; weapon < 30; weapon++)
         {
-            prepared = prepared.PreviewWeaponShopRow(definitions.Recipes[weapon].Character, (byte)weapon);
+            int character = definitions.Recipes[weapon].Character;
+            if (IsAllowed(character))
+            {
+                prepared = prepared.PreviewWeaponShopRow(character, (byte)weapon);
+            }
         }
         ImmutableArray<byte> counts = NativeShopTransaction.CreateCounts(inventory);
         uint gil = prepared.DreamEnabled ? inventory.PastGil : inventory.Gil;
@@ -70,7 +83,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         var managed = ImmutableSortedDictionary.CreateBuilder<int, int>();
         for (int character = 0; character < prepared.Records.Length; character++)
         {
-            if (loadouts?.ResolveWeaponId(vitals.Records[character].CharacterId) is int weapon && weapon is >= 0 and < 28)
+            if (IsAllowed(character) && loadouts?.ResolveWeaponId(vitals.Records[character].CharacterId) is int weapon && weapon is >= 0 and < 28)
             {
                 managed.Add(character, weapon);
             }
@@ -79,7 +92,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         {
             for (int character = 0; character < prepared.Records.Length; character++)
             {
-                if (!prepared.IsRosterMember(character) || character >= (rawArgument.HasValue ? 6 : NativeCharacterVitals.NativeRecordCount) && !managed.ContainsKey(character))
+                if (!IsAllowed(character) || allowedCharacterMask is null && !prepared.IsRosterMember(character) || character >= (rawArgument.HasValue ? 6 : NativeCharacterVitals.NativeRecordCount) && !managed.ContainsKey(character))
                 {
                     continue;
                 }
@@ -155,6 +168,8 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         };
         shop.Validate();
         return (prepared, inventory, shop, recipes with { Bits = known });
+
+        bool IsAllowed(int character) => allowedCharacterMask is null || (allowedCharacterMask.Value & 1 << character) != 0;
     }
 
     private static bool HasPreviousWeapon(NativeWeaponShopDefinitions definitions, int recipeId, NativeWeaponRecipes recipes, int? equippedWeapon = null)
@@ -278,7 +293,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
             throw new InvalidDataException("Weapon remodeling changed its actual saved inputs.");
         }
         accepted = false;
-        if ((uint)recipeId >= 28 || Past || Definitions.Recipes[recipeId].Character != RecipeFamily(SelectedCharacter) || !CanUpgrade(recipeId, vitals) || !AvailableRecipes.Any(offer => (offer & 0x3F) == recipeId && (offer & 0x80) != 0) || !CanUseRecipe(recipeId, recipes) || !CanRemodel(Definitions.Recipes[recipeId], Counts, Gil, AffordabilityRate(RemodelRate)))
+        if ((uint)recipeId >= 28 || Past || SelectedCharacter < 0 || Definitions.Recipes[recipeId].Character != RecipeFamily(SelectedCharacter) || !CanUpgrade(recipeId, vitals) || !AvailableRecipes.Any(offer => (offer & 0x3F) == recipeId && (offer & 0x80) != 0) || !CanUseRecipe(recipeId, recipes) || !CanRemodel(Definitions.Recipes[recipeId], Counts, Gil, AffordabilityRate(RemodelRate)))
         {
             return (this, vitals, recipes);
         }

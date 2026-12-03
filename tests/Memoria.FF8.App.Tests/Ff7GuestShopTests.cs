@@ -13,8 +13,10 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7GuestShopTests
 {
-    [Fact]
-    public void CallShopTradesFf8StockWithFf7GilAndRestoresBothOwners()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CallShopTradesFf8StockWithFf7GilAndRestoresBothOwners(bool dreamEra)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -24,12 +26,20 @@ public sealed class Ff7GuestShopTests
         NativeCharacterVitals characters = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
         const uint shopAbilities = 0b1011;
         characters.GuardianForces[0] = characters.GuardianForces[0] with { Flags = 1, LearnedBank = new(0, (ulong)shopAbilities << (92 - 64)) };
+        if (dreamEra)
+        {
+            characters = characters.PrepareJunction(3, [0, 255, 255], 0).Vitals;
+        }
         GameplaySaveProgression progress = document.Progression!;
         NativeMenuRandomState startRandom = NativeMenuRandomState.FromColdProcess();
+        NativeShopHistory history = assets.ReadNewGameShopHistory() with { Bytes = new byte[400].ToImmutableArray().SetItem(16, 1).SetItem(20 * 9 + 16, 1) };
+        Assert.Equal(new[] { dreamEra ? 9 : 0 }, NativeShopMenuAbilities.CallableCatalogs(history, dreamEra));
+        NativeMenuRules reclassified = new() { CallShopDreamWorld = ImmutableSortedDictionary<int, bool>.Empty.Add(0, true).Add(9, false) };
+        Assert.Equal(new[] { dreamEra ? 0 : 9 }, NativeShopMenuAbilities.CallableCatalogs(history, dreamEra, reclassified));
         document = document with
         {
             Characters = GameplaySaveCharacters.Capture(characters),
-            Progression = progress with { Collections = progress.Collections with { ShopHistory = new byte[400].ToImmutableArray().SetItem(16, 1) }, Clocks = progress.Clocks with { MenuRandom = startRandom } }
+            Progression = progress with { Collections = progress.Collections with { ShopHistory = history.Bytes }, Clocks = progress.Clocks with { MenuRandom = startRandom } }
         };
         NativeShopDefinitions definitions = assets.ReadNativeShopDefinitions();
         const int item = 191;
@@ -46,8 +56,13 @@ public sealed class Ff7GuestShopTests
         Ff7Session session = scene.Session!;
         Choose(guest, "main", "ability");
         Choose(guest, "ability", "ability-95");
-        Assert.Equal("0", Assert.Single(guest.Entries).Id);
-        string vendorHeading = Assert.Single(guest.Data.CallableShops).Label;
+        Assert.Equal(new[] { "0", "9" }, guest.Entries.Select(entry => entry.Id));
+        CombinedSessionSave beforeUnvisitedCall = scene.Capture();
+        guest.Execute(new("call-shop-open", "1"));
+        Assert.Equal("ability-call-shop", guest.ScreenId);
+        Assert.Equal(beforeUnvisitedCall.Ff8Payload, scene.Capture().Ff8Payload);
+        Assert.Equal(startingGil, session.Progress.Gil);
+        string vendorHeading = guest.Data.CallableShops.Single(entry => entry.Id == "0").Label;
         Choose(guest, "ability-call-shop", "0");
         Assert.Equal("shop", guest.ScreenId);
         Assert.Equal(fieldLocation, guest.Data.Location);
@@ -61,7 +76,6 @@ public sealed class Ff7GuestShopTests
         GameplaySaveComponentDocument openedGuest = CrossoverSaveAdapter.ReadFf8(opened);
         int calls = 2 * definitions.Catalogs[0].Count(entry => entry.ItemId != 0);
         Assert.Equal(startRandom.Advance(calls), openedGuest.Progression!.Clocks.MenuRandom);
-        NativeShopHistory history = assets.ReadNewGameShopHistory() with { Bytes = document.Progression!.Collections.ShopHistory!.Value };
         Assert.Equal(history.Refresh(definitions, 0, shopAbilities).Bytes.ToArray(), openedGuest.Progression.Collections.ShopHistory!.Value.ToArray());
         guest.Execute(new("shop-buy", $"item-{item}", Value: "2"));
         Assert.Equal(startingGil, session.Progress.Gil);
@@ -115,7 +129,20 @@ public sealed class Ff7GuestShopTests
         guest.Execute(new("call-shop-open", "0"));
         Assert.Equal(closed.Ff8Payload, scene.Capture().Ff8Payload);
         guest.Open("ability-call-shop");
-        Assert.Equal("0", Assert.Single(guest.Entries).Id);
+        Assert.Equal(new[] { "0", "9" }, guest.Entries.Select(entry => entry.Id));
+
+        string pastVendor = guest.Data.CallableShops.Single(entry => entry.Id == "9").Label;
+        guest.Execute(new("call-shop-open", "9"));
+        Assert.Equal("shop", guest.ScreenId);
+        Assert.Equal(pastVendor, guest.Data.ShopHeading);
+        MenuItem pastItem = guest.Data.Items.First(row => row.Price.HasValue && row.Quantity < row.MaximumQuantity);
+        guest.Execute(new("shop-buy", pastItem.Id, Value: "1"));
+        CombinedSessionSave pastPurchase = RoundTrip(scene.Capture());
+        GameplaySaveComponentDocument pastGuest = CrossoverSaveAdapter.ReadFf8(pastPurchase);
+        Assert.Equal(uint.MaxValue - (uint)pastItem.Price!.Value, pastPurchase.Ff7!.Progress.Gil);
+        Assert.Equal(pastItem.Quantity + 1, guest.Data.Items.Single(row => row.Id == pastItem.Id).Quantity);
+        Assert.Equal(dreamEra, pastGuest.Characters.DreamEnabled);
+        Assert.Equal((document.Economy.Gil, document.Economy.PastGil, document.Economy.EventBankGil, document.Economy.EventBankPastGil), (pastGuest.Economy.Gil, pastGuest.Economy.PastGil, pastGuest.Economy.EventBankGil, pastGuest.Economy.EventBankPastGil));
 
         static int CountStock(CombinedSessionSave save) => CrossoverSaveAdapter.ReadFf8(save).Economy.Items.Where(stock => stock.ItemId == item).Sum(stock => stock.Count);
     }
@@ -130,7 +157,12 @@ public sealed class Ff7GuestShopTests
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
         using GameAssets assets = new(ff8Root!);
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, false);
-        NativeCharacterVitals characters = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
+        NativeCharacterVitals characters = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals()) with { CombatParty = [0, 255, 255] };
+        characters.Records[1] = characters.Records[1] with { MemberFlags = (ushort)(characters.Records[1].MemberFlags & ~1) };
+        characters.Records[2] = characters.Records[2] with { MemberFlags = (ushort)(characters.Records[2].MemberFlags | 1), HitPoints = new(0, 0), Status = 0 };
+        Assert.False(characters.IsRosterMember(1));
+        Assert.True(characters.IsRosterMember(2));
+        Assert.Equal(-1, CrossoverGuestRecord.FindOriginalRow(characters, 6));
         characters.GuardianForces[0] = characters.GuardianForces[0] with { Flags = 1, LearnedBank = new(0, 1UL << (NativeShopMenuAbilities.JunkShop - 64)) };
         NativeWeaponRecipe recipe = assets.ReadNativeWeaponShopDefinitions().Recipes[1];
         NativeItemStock[] materials = recipe.Materials.Where(material => material.ItemId != 0).ToArray();
@@ -153,12 +185,29 @@ public sealed class Ff7GuestShopTests
         using GpuTestDevice device = new();
         using SpriteBatch batch = new(device.Device);
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false);
-        MenuController guest = OpenGuestMenu(scene, batch, installation, ff8Root!, document, startingGil);
+        MenuController guest = OpenGuestMenu(scene, batch, installation, ff8Root!, document, startingGil,
+        [
+            new(SessionGame.Ff7, 2, SessionGame.Ff8, 1, Ff7ModelAppearance.GeneralFieldProfileVersion),
+            new(SessionGame.Ff7, 3, SessionGame.Ff8, 6, Ff7ModelAppearance.GeneralFieldProfileVersion)
+        ]);
+        Assert.Equal(new Ff7MixedCombatBinding(0), Assert.Single(scene.Capture().GetMixedCombatBindings()));
         Choose(guest, "main", "ability");
         Choose(guest, "ability", "ability-96");
         Assert.Equal("shop-junk", guest.ScreenId);
         Assert.Equal((long)startingGil, guest.Data.Currency);
-        Choose(guest, "shop-junk", "character-0");
+        Assert.Equal(new[] { "character-0", "character-1" }, guest.Data.Characters.Select(character => character.Id));
+        guest.Execute(new("weapon-character", "character-2"));
+        Assert.Equal("character-0", Assert.Single(guest.Data.Characters, character => character.InParty).Id);
+        Choose(guest, "shop-junk", "character-1");
+        Assert.Equal("character-1", Assert.Single(guest.Data.Characters, character => character.InParty).Id);
+        Assert.Contains(guest.Data.Items, item => item.Id == guest.SelectedEntry?.Id);
+        guest.Navigate(MenuInput.Cancel);
+        Assert.Equal("shop-junk", guest.ScreenId);
+        Assert.Equal("character-1", guest.SelectedEntry?.Id);
+        guest.Navigate(MenuInput.Up);
+        Assert.Equal("character-0", guest.SelectedEntry?.Id);
+        guest.Navigate(MenuInput.Confirm);
+        Assert.Equal("character-0", Assert.Single(guest.Data.Characters, character => character.InParty).Id);
         MenuEntry offer = Assert.Single(guest.Entries, entry => entry.Id == "weapon-1");
         Assert.Equal(affordable, offer.Enabled);
         guest.SelectEntry("shop-junk", offer.Id, allowDisabled: !affordable);
@@ -172,6 +221,8 @@ public sealed class Ff7GuestShopTests
         GameplaySaveComponentDocument upgraded = CrossoverSaveAdapter.ReadFf8(restored);
         Assert.Equal(affordable ? startingGil - price : startingGil, restored.Ff7!.Progress.Gil);
         Assert.Equal(affordable ? (byte)1 : characters.Records[0].Weapon, upgraded.Characters.Records[0].Weapon);
+        Assert.Equal(document.Characters.Records[2].HitPoints, upgraded.Characters.Records[2].HitPoints);
+        Assert.Equal(document.Characters.Records[2].Status, upgraded.Characters.Records[2].Status);
         Assert.Equal(document.Economy.Gil, upgraded.Economy.Gil);
         foreach (NativeItemStock material in materials)
         {
@@ -180,7 +231,41 @@ public sealed class Ff7GuestShopTests
         }
     }
 
-    private static MenuController OpenGuestMenu(Ff7Scene scene, SpriteBatch batch, Ff7Installation installation, string ff8Root, GameplaySaveComponentDocument document, uint gil)
+    [Fact]
+    public void JunkShopMaskGuardsSelectionAndRemodeling()
+    {
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff8Root), "Select installed original FFVIII resources.");
+        using GameAssets assets = new(ff8Root!);
+        NativeWeaponShopDefinitions definitions = assets.ReadNativeWeaponShopDefinitions();
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        NativeEconomy economy = assets.ReadNewGameEconomy();
+        NativeWeaponRecipes recipes = assets.ReadNewGameWeaponRecipes();
+
+        var native = NativeWeaponShopTransaction.Begin(null, definitions, economy, vitals, recipes);
+        Assert.NotEqual((ushort)0, native.Shop.EligibleMask);
+        var restricted = NativeWeaponShopTransaction.Begin(null, definitions, economy, vitals, recipes, preferences: null, loadouts: null, menuRules: null, allowedCharacterMask: 1);
+        Assert.Equal((ushort)1, restricted.Shop.EligibleMask);
+        Assert.Throws<ArgumentOutOfRangeException>(() => restricted.Shop.SelectCharacter(2, restricted.Recipes));
+        int unboundRecipe = Enumerable.Range(0, 28).First(id => definitions.Recipes[id].Character == 2);
+        var unavailable = restricted.Shop.Remodel(unboundRecipe, restricted.Vitals, restricted.Recipes, out bool admitted);
+        Assert.False(admitted);
+        Assert.Same(restricted.Shop, unavailable.Shop);
+
+        var empty = NativeWeaponShopTransaction.Begin(null, definitions, economy, vitals, recipes, preferences: null, loadouts: null, menuRules: null, allowedCharacterMask: 0);
+
+        Assert.Equal((ushort)0, empty.Shop.EligibleMask);
+        Assert.Equal(-1, empty.Shop.SelectedCharacter);
+        Assert.Empty(empty.Shop.AvailableRecipes);
+        Assert.Throws<ArgumentOutOfRangeException>(() => empty.Shop.SelectCharacter(native.Shop.SelectedCharacter, empty.Recipes));
+        var remodeled = empty.Shop.Remodel(1, empty.Vitals, empty.Recipes, out bool accepted);
+        Assert.False(accepted);
+        Assert.Same(empty.Shop, remodeled.Shop);
+        Assert.Same(empty.Vitals, remodeled.Vitals);
+        Assert.Same(empty.Recipes, remodeled.Recipes);
+    }
+
+    private static MenuController OpenGuestMenu(Ff7Scene scene, SpriteBatch batch, Ff7Installation installation, string ff8Root, GameplaySaveComponentDocument document, uint gil, IReadOnlyList<CharacterAppearanceMapping>? extraMappings = null)
     {
         using Ff7Session original = Ff7Session.NewGame(installation);
         Ff7SessionSave initial = original.Capture();
@@ -188,7 +273,7 @@ public sealed class Ff7GuestShopTests
         {
             ActiveGame = SessionGame.Ff7,
             Ff7 = initial with { Progress = initial.Progress with { Gil = gil, Party = [0, 255, 255] } },
-            Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)],
+            Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion), .. extraMappings ?? []],
             MixedCombat = new(0)
         }, document);
         Ff7ProfileTestResources.Configure(scene, ff8Root);
