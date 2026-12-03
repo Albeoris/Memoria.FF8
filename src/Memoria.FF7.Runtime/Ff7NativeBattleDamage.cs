@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
@@ -19,6 +20,18 @@ public enum Ff7BattleDamageAffinity : byte
     Half = 16,
     Nullify = 32,
     Absorb = 64
+}
+
+public readonly record struct Ff7BattleDamageRandomScale(byte Mask, int Bias, int Divisor)
+{
+    internal int Scale(int amount, Ff7BattleRng random)
+    {
+        if (Bias is < 0 or > 255 || Divisor is < 1 or > 256)
+        {
+            throw new InvalidDataException("Random damage scaling requires a bounded nonnegative bias and positive divisor.");
+        }
+        return BattleDamageRandomScaling.Scale(amount, random.NextByte(), Mask, Bias, Divisor);
+    }
 }
 
 public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, byte Accuracy, bool LongRange = false, bool BackAttack = false, byte BackAttackMultiplier = 16, bool Split = false, bool ForceCritical = false, bool Healing = false, bool CanBeBlinded = false, Ff7BattleDamageAffinity Affinity = Ff7BattleDamageAffinity.Normal, bool UsePhysicalStats = false, bool IgnoreDefense = false, bool HasStatusOperation = false, bool AddsStatuses = false, bool TargetsMagicPoints = false)
@@ -45,6 +58,8 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     public bool SourceMissingHitPoints { get; init; }
     public int DamageScalePercent { get; init; } = 100;
     public int OriginDamageMultiplier { get; init; } = 1;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleDamageRandomScale? RandomScale { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool LimitGuestInvincibility { get; init; }
     public uint GuestProcessBattleStatuses { get; init; }
@@ -162,7 +177,13 @@ public static class Ff7NativeBattleDamage
 
     public static Ff7BattleDamageResult Resolve(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, Ff7BattleRng random)
     {
+        return Resolve(attacker, target, action, random, out _);
+    }
+
+    internal static Ff7BattleDamageResult Resolve(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, Ff7BattleRng random, out int? damageBeforeRandomScale)
+    {
         ArgumentNullException.ThrowIfNull(random);
+        damageBeforeRandomScale = null;
         const Ff7BattleDamageAffinity supportedAffinities = Ff7BattleDamageAffinity.Double | Ff7BattleDamageAffinity.Half | Ff7BattleDamageAffinity.Nullify | Ff7BattleDamageAffinity.Absorb;
         if (!SupportsFormula(action.Formula) || (action.Affinity & ~supportedAffinities) != 0)
         {
@@ -170,6 +191,10 @@ public static class Ff7NativeBattleDamage
         }
         if (action.Formula is 0x00 or 0x50)
         {
+            if (action.RandomScale is { } zeroScale)
+            {
+                zeroScale.Scale(0, random);
+            }
             return new(false, false, 0);
         }
         if (action.BaseDamage is < 0 || action.FixedDamage is < 0 || action.MinimumDamage < 0 || action.FractionDenominator < 0 || action.FractionNumerator < 0 || action.FractionDenominator == 0 && action.FractionNumerator != 0)
@@ -218,6 +243,10 @@ public static class Ff7NativeBattleDamage
         };
         if (!hasDamage)
         {
+            if (hit && action.RandomScale is { } statusScale)
+            {
+                statusScale.Scale(0, random);
+            }
             return new(!hit, false, 0);
         }
 
@@ -286,13 +315,19 @@ public static class Ff7NativeBattleDamage
         }
         elementalDamage = checked(elementalDamage * action.OriginDamageMultiplier);
         int limit = action.TargetsMagicPoints ? 999 : 9999;
-        damage = Math.Clamp(elementalDamage, -limit, limit);
         bool nullified = immune || (action.Affinity & Ff7BattleDamageAffinity.Nullify) != 0 && action.GuestElementPercent is null or 100;
-        if (zombie && action.Healing && !action.TargetsMagicPoints)
+        bool zombieHealing = zombie && action.Healing && !action.TargetsMagicPoints;
+        bool healing = action.Healing && !zombieHealing;
+        if (action.RandomScale is { } scale)
+        {
+            damageBeforeRandomScale = zombieHealing ? Math.Abs(elementalDamage) : healing ? -elementalDamage : elementalDamage;
+            elementalDamage = scale.Scale(elementalDamage, random);
+        }
+        damage = Math.Clamp(elementalDamage, -limit, limit);
+        if (zombieHealing)
         {
             damage = Math.Abs(damage);
         }
-        bool healing = action.Healing && !(zombie && !action.TargetsMagicPoints);
         int result = healing ? -damage : damage;
         if (result > 0)
         {

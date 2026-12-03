@@ -1,3 +1,5 @@
+using Memoria.Battle;
+
 namespace Memoria.FF8.Runtime;
 
 public static class NativeBattleDrawRules
@@ -42,6 +44,6 @@ public static class NativeBattleDrawRules
     public static int ScaleCast(int damage, byte random, BattleDrawCastRule? rule = null)
     {
         rule ??= BattleDrawCastRule.Original;
-        return checked((int)((long)damage * ((random & rule.RandomMask) + rule.RandomBias) / rule.Divisor));
+        return BattleDamageRandomScaling.Scale(damage, random, rule.RandomMask, rule.RandomBias, rule.Divisor);
     }
 }

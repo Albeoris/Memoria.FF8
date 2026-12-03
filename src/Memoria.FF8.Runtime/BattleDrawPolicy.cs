@@ -28,7 +28,7 @@ public sealed record BattleDrawCastRule(
     [property: JsonRequired] int RandomBias,
     [property: JsonRequired] int Divisor)
 {
-    internal static BattleDrawCastRule Original { get; } = new(255, 10, 150);
+    public static BattleDrawCastRule Original { get; } = new(255, 10, 150);
 
     public void Validate()
     {

@@ -360,6 +360,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         BattleNativeAction sourceAction = NativeAbility(ability);
         BattleNativeAction mechanics = ProcessActive ? sourceAction with { Statuses1 = sourceAction.Statuses1 & ~0x2000000u } : sourceAction;
         Ff7BattleGuestPhysicalHit description = CrossoverBattleAbilityRules.Describe(kit, mechanics, choice.AbilityLevel, choice.DamagePercent);
+        if (IsDrawCast(ability))
+        {
+            BattleDrawCastRule scale = BattleDrawCastRule.Original;
+            description = description with { Attack = description.Attack with { RandomScale = new(scale.RandomMask, scale.RandomBias, scale.Divisor) } };
+        }
         if (encounter.Preferences.InvincibilityOncePerBattle && mechanics.GrantsInvincibility)
         {
             description = description with { Attack = description.Attack with { LimitGuestInvincibility = true } };

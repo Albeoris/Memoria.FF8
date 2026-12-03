@@ -11,6 +11,7 @@ public readonly record struct Ff7BattleActionVitals(uint Hp, uint MaxHp, ushort 
 public readonly record struct Ff7BattleActionReceipt(Ff7BattleActionVitals Source, Ff7BattleActionVitals Target, Ff7BattleDamageResult Damage, uint AddedStatuses, uint RemovedStatuses)
 {
     internal uint NativePendingStatuses { get; init; }
+    internal int? GuestDrainDamageBeforeRandomScale { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PlayerTheftAdmitted { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -172,7 +173,8 @@ public static class Ff7NativeBattleActionResolver
             }
         }
         int percent = Math.Max(0, action.GuestDrainStatusAttack - (originStatusResistances?[23] ?? 100));
-        int sourceDamage = action.GuestDrainStatusAttack == 0 ? 0 : checked((int)Math.Clamp(-(long)receipt.Damage.Damage * percent / 100, -9999, 9999));
+        int drainDamage = receipt.GuestDrainDamageBeforeRandomScale ?? receipt.Damage.Damage;
+        int sourceDamage = action.GuestDrainStatusAttack == 0 ? 0 : checked((int)Math.Clamp(-(long)drainDamage * percent / 100, -9999, 9999));
         if (((sourceStats.OriginSavedStatuses ^ targetStats.OriginSavedStatuses) & Ff7OriginSavedStatusRules.Zombie) != 0)
         {
             sourceDamage = -sourceDamage;
@@ -346,7 +348,7 @@ public static class Ff7NativeBattleActionResolver
 
         Ff7BattleDamageActor projectedTarget = targetStats with { Statuses = target.Statuses, CurrentHitPoints = target.Hp, MaximumHitPoints = target.MaxHp, CurrentMagicPoints = target.Mp, MaximumMagicPoints = target.MaxMp };
         Ff7BattleDamageAction projectedAction = action with { HasStatusOperation = admittedStatus || originOperation, AddsStatuses = mode == 0 && (mask != 0 || originOperation), HasNativeTargetEffect = targetEffect };
-        Ff7BattleDamageResult damage = Ff7NativeBattleDamage.Resolve(sourceStats with { Statuses = source.Statuses, CurrentHitPoints = source.Hp, MaximumHitPoints = source.MaxHp, CurrentMagicPoints = source.Mp, MaximumMagicPoints = source.MaxMp }, projectedTarget, projectedAction, random);
+        Ff7BattleDamageResult damage = Ff7NativeBattleDamage.Resolve(sourceStats with { Statuses = source.Statuses, CurrentHitPoints = source.Hp, MaximumHitPoints = source.MaxHp, CurrentMagicPoints = source.Mp, MaximumMagicPoints = source.MaxMp }, projectedTarget, projectedAction, random, out int? damageBeforeRandomScale);
         if (targetEffect && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && action.FractionDenominator == 0 && !admittedStatus && !originOperation && (record!.SpecialFlags & 0x100) == 0 && !action.NativeReflectPending && (target.Statuses & Death) == 0)
         {
             damage = damage with { Missed = true };
@@ -377,6 +379,7 @@ public static class Ff7NativeBattleActionResolver
         if (!action.RequiresKnockedOutTarget && (target.Statuses & (Petrify | Peerless)) != 0)
         {
             damage = damage with { Damage = 0 };
+            damageBeforeRandomScale = null;
         }
         Ff7BattleActionVitals nextTarget = ApplyDamage(target with { Hp = action.RequiresKnockedOutTarget ? 0 : target.Hp, Statuses = statuses }, damage.Damage, action.TargetsMagicPoints);
         if ((guestContact || offensiveRevival) && (target.Statuses & Death) == 0 && (nextTarget.Statuses & Death) != 0)
@@ -424,6 +427,7 @@ public static class Ff7NativeBattleActionResolver
         return new(nextSource, nextTarget, damage, nextTarget.Statuses & ~target.Statuses, target.Statuses & ~nextTarget.Statuses)
         {
             NativePendingStatuses = pendingStatuses,
+            GuestDrainDamageBeforeRandomScale = action.GuestDrainStatusAttack != 0 ? damageBeforeRandomScale : null,
             RemovedOriginSavedStatuses = (ushort)(target.OriginSavedStatuses & ~nextTarget.OriginSavedStatuses & Ff7OriginSavedStatusRules.Supported),
             OffensiveRevival = offensiveRevival,
             RemovedOriginBattleStatuses = admittedStatus && Ff7NativeBattleStatuses.RemovesBeneficialStatuses(record) && ((target.Statuses & Peerless) == 0 && (action.IsItem || (target.Statuses & Resist) == 0) || record is { SpecialFlags: var dispelFlags } && (dispelFlags & 0x80) == 0) ? originBattleStatuses & Ff7GuestBattleStatuses.SupportedOwnedOriginBattle : 0

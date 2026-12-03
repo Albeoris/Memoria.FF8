@@ -8,6 +8,7 @@
     <Compile Include="../Shared/NativeBattleTargetReplacement.cs" Link="NativeBattleTargetReplacement.cs" />
     <Compile Include="../Shared/DeferredJsonConverter.cs" Link="DeferredJsonConverter.cs" />
     <Compile Include="../Shared/StatusStatScaling.cs" Link="StatusStatScaling.cs" />
+    <Compile Include="../Shared/BattleDamageRandomScaling.cs" Link="BattleDamageRandomScaling.cs" />
     <Compile Include="../Shared/NativeBattleFloatPresentation.cs" Link="NativeBattleFloatPresentation.cs" />
     <ProjectReference Include="../Memoria.FF7.Events/Memoria.FF7.Events.csproj" />
     <ProjectReference Include="../Memoria.FF7.Resources/Memoria.FF7.Resources.csproj" />

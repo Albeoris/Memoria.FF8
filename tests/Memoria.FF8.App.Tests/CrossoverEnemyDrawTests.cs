@@ -11,8 +11,10 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverEnemyDrawTests
 {
-    [Fact]
-    public void Stock_draw_plays_the_original_extraction_from_the_selected_host_enemy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_draw_uses_the_selected_host_enemy_for_stock_or_cast(bool cast)
     {
         string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -53,10 +55,10 @@ public sealed class CrossoverEnemyDrawTests
         Assert.Equal(0, host.ReadyPlayer);
         Ff7BattleActorState donor = Assert.Single(host.Actors, actor => actor.Actor.Slot >= 4 && actor.Identity == guardHound);
         int targetSlot = donor.Actor.Slot;
-        ushort ability = CrossoverGuestHostActions.DrawStockAbility(fire);
+        ushort ability = cast ? CrossoverGuestHostActions.DrawCastAbility(targetSlot, fire) : CrossoverGuestHostActions.DrawStockAbility(fire);
         Assert.True(host.SubmitGuestMagic(0, targetSlot, ability));
         string? lastMessage = null;
-        for (int tick = 0; tick < 1000 && host.Action is not { GuestPresentationOnly: true } && host.GuestAbilityFailure is null; tick++)
+        for (int tick = 0; tick < 1000 && actions.Invocation is null && host.GuestAbilityFailure is null; tick++)
         {
             host.Advance();
             lastMessage = host.Message ?? lastMessage;
@@ -65,6 +67,16 @@ public sealed class CrossoverEnemyDrawTests
         Assert.True(actions.ActiveAbility is not null, $"Draw did not start by tick {host.Tick}. Outcome {host.Outcome}, ready player {host.ReadyPlayer}, last message {lastMessage}.");
         CrossoverGuestFireHostState started = Assert.IsType<CrossoverGuestFireHostState>(actions.ActiveAbility);
         Assert.Equal(targetSlot, started.Invocation.TargetSlot);
+        if (cast)
+        {
+            BattleDrawCastRule rule = BattleDrawCastRule.Original;
+            Assert.Equal(new Ff7BattleDamageRandomScale(rule.RandomMask, rule.RandomBias, rule.Divisor), started.Prepared.Attack.RandomScale);
+            Assert.Equal(targetSlot, started.DrawCast!.SourceSlot);
+            Assert.Equal(0, actions.WorkingStock.GetMagicCount(row, fire));
+            Assert.Empty(actions.Capture().CommittedSpells!.Value);
+            Assert.Contains(fire, actions.Capture().KnownDrawMagic);
+            return;
+        }
         Assert.Equal(new BattleNativePresentationInvocation(6, fire, game.ReadNativeBattleCommandSequences()[10]), started.Presentation.Action!.ReadPresentationInvocation());
         Assert.Equal((ushort)15, started.Presentation.Action.MagicId);
         int stocked = actions.WorkingStock.GetMagicCount(row, fire);
@@ -105,6 +117,50 @@ public sealed class CrossoverEnemyDrawTests
             actions.BindForeignGeometry(slot => renderer.CaptureActorGeometry((Ff7BattleActorVisual)readVisual.Invoke(null, [host, host.Actors.Single(actor => actor.Actor.Slot == slot)])!));
             host.BindGuestAttack(actions);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Draw_cast_scales_signed_contact_before_the_host_cap_and_advances_rng_once(bool healing)
+    {
+        byte[] kernel = new byte[3988];
+        kernel.AsSpan(0xE1C, 256).Fill(40);
+        Ff7BattleRng random = new(kernel, new(new byte[8]));
+        Ff7BattleRng control = new(kernel, new(new byte[8]));
+        Ff7BattleDamageActor stats = new(25, 30, 40, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals vitals = new(12000, 30000, 0, 0, 0);
+        Ff7BattleDamageAction stock = new(0x26, 0, 255, Healing: healing) { FixedDamage = 12001, AlwaysHits = true };
+        BattleDrawCastRule rule = BattleDrawCastRule.Original;
+        Ff7BattleDamageAction draw = stock with { RandomScale = new(rule.RandomMask, rule.RandomBias, rule.Divisor) };
+        Ff7BattleActionReceipt ordinary = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, vitals, stats, vitals, stock, null, control);
+        Ff7BattleActionReceipt drawn = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, vitals, stats, vitals, draw, null, random);
+        int expected = NativeBattleDrawRules.ScaleCast(healing ? -12001 : 12001, control.NextByte());
+        Assert.Equal(healing ? -9999 : 9999, ordinary.Damage.Damage);
+        Assert.Equal(healing ? -4000 : 4000, expected);
+        Assert.Equal(expected, drawn.Damage.Damage);
+        Assert.Equal((uint)(12000 - expected), drawn.Target.Hp);
+        Assert.Equal(JsonSerializer.Serialize(control.Capture()), JsonSerializer.Serialize(random.Capture()));
+    }
+
+    [Fact]
+    public void Draw_cast_keeps_the_secondary_Drain_contact_before_the_primary_scale()
+    {
+        byte[] kernel = new byte[3988];
+        kernel.AsSpan(0xE1C, 256).Fill(40);
+        Ff7BattleRng random = new(kernel, new(new byte[8]));
+        Ff7BattleDamageActor stats = new(25, 30, 40, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals vitals = new(5000, 12000, 0, 0, 0);
+        BattleDrawCastRule rule = BattleDrawCastRule.Original;
+        Ff7BattleDamageAction action = new(0x26, 0, 255) { FixedDamage = 3001, AlwaysHits = true, GuestDrainStatusAttack = 150, RandomScale = new(rule.RandomMask, rule.RandomBias, rule.Divisor) };
+
+        Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, vitals, stats, vitals, action, null, random);
+        Assert.Equal(1000, receipt.Damage.Damage);
+        Assert.Equal(-1500, receipt.SourceHitPointDamage);
+        Assert.Equal(6500u, receipt.Source.Hp);
+        Assert.Equal(4000u, receipt.Target.Hp);
+        // The native host reads evasion and magic accuracy even for a guaranteed hit.
+        Assert.Equal((byte)3, random.Capture().Indices[0]);
     }
 
     [Theory]

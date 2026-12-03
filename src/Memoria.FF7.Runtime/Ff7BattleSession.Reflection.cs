@@ -43,9 +43,15 @@ public sealed partial class Ff7BattleSession
                 {
                     ReflectionPath path = pendingPaths[(sender, actor.Actor.Slot)];
                     int slot = actor.Actor.Slot;
+                    ushort bit = (ushort)(1 << slot);
                     Ff7BattleActionVitals source = vitals[command.ActorSlot];
                     Ff7BattleActionVitals target = vitals[slot];
-                    Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(slot, description) with { NativeReflectPending = (exhausted & 1 << slot) == 0 && (target.Statuses & Ff7NativeBattleStatuses.Reflect) != 0 };
+                    Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(slot, description) with { NativeReflectPending = (exhausted & bit) == 0 && (target.Statuses & Ff7NativeBattleStatuses.Reflect) != 0 };
+                    bool reflects = attack.NativeReflectPending && (permanentVisited & bit) == 0;
+                    if (reflects && attack.RandomScale is not null)
+                    {
+                        attack = attack with { RandomScale = null };
+                    }
                     bool requestPlayerTheft = !guest && RequestsPlayerTheft(command, attack.LinkedMateriaEffects);
                     Ff7BattleActionReceipt receipt;
                     if (guest || GetGuestProjection(slot) is not null)
@@ -61,7 +67,6 @@ public sealed partial class Ff7BattleSession
                     {
                         receipt = Ff7NativeBattleActionResolver.Resolve(description.Source, source, Stats(actor), target, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetOriginBattleStatuses(slot));
                     }
-                    ushort bit = (ushort)(1 << slot);
                     if (receipt.Damage.Missed || (target.Statuses & Ff7NativeBattleStatuses.Reflect) == 0 || (permanentVisited & bit) != 0)
                     {
                         contacts.Add(new(slot, receipt, attack) { Reflected = path.Reflected, Reflections = path.Reflections });
