@@ -57,7 +57,12 @@ public sealed class Ff7BattleBeamGunTests
                     background = GpuTestDevice.Read(gpu.Target);
                 }
                 renderer.Render(gpu, 320, 240, new(view, []) { PrimaryEffects = state with { Draws = packets } });
-                if (background.Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue) > 8)
+                var pixels = background.Zip(GpuTestDevice.Read(gpu.Target));
+                if (family != 0)
+                {
+                    Assert.DoesNotContain(pixels, pair => pair.Second.R < pair.First.R || pair.Second.G < pair.First.G || pair.Second.B < pair.First.B);
+                }
+                if (pixels.Count(pair => pair.First.PackedValue != pair.Second.PackedValue) > 8)
                 {
                     visible.Add(family);
                 }

@@ -44,7 +44,7 @@ internal sealed class Ff7BattleBillboardRenderer
 
     public int FrameCount => frames.Length;
 
-    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null)
+    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1)
     {
         if ((uint)frame >= frames.Length)
         {
@@ -78,7 +78,7 @@ internal sealed class Ff7BattleBillboardRenderer
             CameraSpaceVertex b = Vertex(quad.X + quad.Width, quad.Y, u1, v0);
             CameraSpaceVertex c = Vertex(quad.X, quad.Y + quad.Height, u0, v1);
             CameraSpaceVertex d = Vertex(quad.X + quad.Width, quad.Y + quad.Height, u1, v1);
-            TriangleMaterial material = new(image, quad.Blend, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp);
+            TriangleMaterial material = new(image, quad.Blend, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp) { AlphaMultiplier = opacity };
             CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, width, height, focal, material);
             CameraSpaceTriangleSubmission.Draw(renderer, b, d, c, width, height, focal, material);
         }
