@@ -1,12 +1,133 @@
 using System.Collections;
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
-public sealed class CrossoverSceneCapabilityCacheTests
+public sealed class CrossoverSceneCapabilityCacheTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task Original_menu_checks_follow_equivalent_formations_without_authorizing_dispatch()
+    {
+        using CrossoverGuestStatusHostTests.Fixture first = new(guestCount: 1, additionalSpells: ["Fire"], additionalItems: ["Potion"], guardianName: "Ifrit");
+        using CrossoverGuestStatusHostTests.Fixture equivalent = new(guestCount: 1, additionalSpells: ["Fire"], additionalItems: ["Potion"], guardianName: "Ifrit", equivalentFormationId: 304);
+        using CrossoverGuestCapabilityPreparation firstWork = new(TestResources.GameDirectory);
+        using CrossoverGuestCapabilityPreparation equivalentWork = new(TestResources.GameDirectory);
+        CrossoverGuestMenuCapabilityCache cache = new();
+        CrossoverGuestHostActions preparation = first.Providers[0];
+        CrossoverGuestHostActions reused = equivalent.Providers[0];
+        preparation.EnableCapabilityPreparation(firstWork, cache);
+        reused.EnableCapabilityPreparation(equivalentWork, cache);
+        first.Ready(0);
+        equivalent.Ready(0);
+        Assert.NotEqual(first.Host.Formation.FormationId, equivalent.Host.Formation.FormationId);
+        Assert.Equal(first.Host.Formation.LocationId, equivalent.Host.Formation.LocationId);
+        ushort fire = first.Spell("Fire");
+        foreach ((Ff7BattleCommand command, ushort ability, int target) in new (Ff7BattleCommand, ushort, int)[]
+        {
+            (Ff7BattleCommand.Magic, fire, 4),
+            (Ff7BattleCommand.Magic, first.Guardian("Ifrit"), 4),
+            (Ff7BattleCommand.Item, first.Item("Potion"), 0)
+        })
+        {
+            Assert.True(first.Host.IsGuestTargetCapabilityPending(0, command, ability, target));
+            Assert.True(equivalent.Host.IsGuestTargetCapabilityPending(0, command, ability, target));
+            firstWork.SetInterest(new(0, null, new(command, ability), checked((ushort)(1 << target))));
+            first.Host.PrioritizeGuestTargetCapability(0, command, ability, target);
+            Stopwatch timer = Stopwatch.StartNew();
+            while (first.Host.IsGuestTargetCapabilityPending(0, command, ability, target) && timer.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                preparation.PrepareCommandCapabilities();
+                await Task.Delay(1, TestContext.Current.CancellationToken);
+            }
+            Assert.Null(first.Host.GuestAbilityTargetUnsupportedReason(0, command, ability, target));
+            Assert.Null(equivalent.Host.GuestAbilityTargetUnsupportedReason(0, command, ability, target));
+        }
+
+        using CrossoverGuestStatusHostTests.Fixture changed = new(guestCount: 1, additionalSpells: ["Fire"], additionalItems: ["Potion"], guardianName: "Ifrit");
+        using CrossoverGuestCapabilityPreparation changedWork = new(TestResources.GameDirectory);
+        changed.Ready(0);
+        Ff7BattleSnapshot before = changed.Host.Capture();
+        Ff7BattleSnapshot withChangedParticipant = before with { Actors = before.Actors.Select(actor => actor.Actor.Slot == 1 ? actor with { Actor = actor.Actor with { Statuses = actor.Actor.Statuses | 0x800 } } : actor).ToArray() };
+        typeof(Ff7BattleSession).GetField("state", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(changed.Host, withChangedParticipant);
+        changed.Providers[0].EnableCapabilityPreparation(changedWork, cache);
+        Assert.True(changed.Host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, 4));
+
+        Assert.True(equivalent.Host.TrySubmitConfirmedGuestMagic(0, fire, 1 << 4, false, out string? refusal), refusal);
+        for (int tick = 0; tick < 16 && equivalent.Host.GuestDispatchPreparationSlot is null; tick++)
+        {
+            equivalent.Host.Advance(waitForCommand: true);
+        }
+        Assert.Equal(0, equivalent.Host.GuestDispatchPreparationSlot);
+        Assert.Null(equivalent.Host.Action);
+        Assert.Null(equivalent.Host.LastHit);
+        reused.StopDispatchPreparation();
+    }
+
+    [Fact]
+    public async Task Reactor_enemy_change_reuses_installed_effect_and_arena_inputs_but_rechecks_menu_geometry()
+    {
+        using CrossoverGuestStatusHostTests.Fixture first = new(guestCount: 1, guardianName: "Ifrit", formationId: 308);
+        using CrossoverGuestStatusHostTests.Fixture changed = new(guestCount: 1, guardianName: "Ifrit", formationId: 312);
+        using GameAssets originalSource = new(TestResources.GameDirectory);
+        using GameAssets independentSource = new(TestResources.GameDirectory);
+        CrossoverGuestMenuCapabilityCache cache = new();
+        long started = Stopwatch.GetTimestamp();
+        var materialized = cache.ReadEffectCatalog(originalSource, 201);
+        TimeSpan coldLoad = Stopwatch.GetElapsedTime(started);
+        started = Stopwatch.GetTimestamp();
+        Assert.Equal(materialized, cache.ReadEffectCatalog(independentSource, 201));
+        TimeSpan reusedLoad = Stopwatch.GetElapsedTime(started);
+        Assert.NotEmpty(materialized);
+        Assert.Equal(first.Host.Formation.LocationId, changed.Host.Formation.LocationId);
+        Assert.False(first.Host.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => actor.Identity)
+            .SequenceEqual(changed.Host.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => actor.Identity)));
+
+        Ff7Installation installation = Ff7Installation.Discover(Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR")!);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        Ff7BattleRenderer.ArenaResourceCache stages = new(archive);
+        Ff7BattleRenderer firstArena = Ff7BattleRenderer.ForArena(stages, first.Host.Formation.LocationId);
+        Ff7BattleRenderer secondArena = Ff7BattleRenderer.ForArena(stages, changed.Host.Formation.LocationId);
+        Assert.Same(firstArena.CaptureArenaGeometry(), secondArena.CaptureArenaGeometry());
+
+        using CrossoverGuestCapabilityPreparation work = new(TestResources.GameDirectory);
+        CrossoverGuestHostActions preparation = first.Providers[0];
+        CrossoverGuestHostActions replacement = changed.Providers[0];
+        preparation.EnableCapabilityPreparation(work, cache);
+        replacement.EnableCapabilityPreparation(work, cache);
+        first.Ready(0);
+        changed.Ready(0);
+        ushort ifrit = first.Guardian("Ifrit");
+        CrossoverMenuChoice choice = new(Ff7BattleCommand.Magic, ifrit);
+        TimeSpan firstProbe = await PrepareMenuChoice(first.Host, preparation, work, choice, 4);
+        preparation.StopCapabilityPreparation();
+        Assert.True(changed.Host.IsGuestTargetCapabilityPending(0, choice.Command, choice.Argument, 4));
+        TimeSpan changedProbe = await PrepareMenuChoice(changed.Host, replacement, work, choice, 4);
+        replacement.StopCapabilityPreparation();
+        output.WriteLine($"Ifrit catalog cold {coldLoad.TotalMilliseconds:F2} ms and shared lookup {reusedLoad.TotalMilliseconds:F2} ms; encounter 308 preview {firstProbe.TotalMilliseconds:F2} ms and encounter 312 geometry recheck {changedProbe.TotalMilliseconds:F2} ms.");
+    }
+
+    private static async Task<TimeSpan> PrepareMenuChoice(Ff7BattleSession host, CrossoverGuestHostActions provider, CrossoverGuestCapabilityPreparation work, CrossoverMenuChoice choice, int target)
+    {
+        work.SetInterest(new(0, null, choice, checked((ushort)(1 << target))));
+        host.PrioritizeGuestTargetCapability(0, choice.Command, choice.Argument, target);
+        Stopwatch timer = Stopwatch.StartNew();
+        while (host.IsGuestTargetCapabilityPending(0, choice.Command, choice.Argument, target) && timer.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            provider.PrepareCommandCapabilities();
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+        Assert.Null(host.GuestAbilityTargetUnsupportedReason(0, choice.Command, choice.Argument, target));
+        return timer.Elapsed;
+    }
+
     [Fact]
     public void A_nontarget_scene_participant_change_invalidates_cached_refusal_and_menu_identity_without_advancing_combat()
     {

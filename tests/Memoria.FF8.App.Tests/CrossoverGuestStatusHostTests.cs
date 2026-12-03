@@ -164,7 +164,7 @@ public sealed class CrossoverGuestStatusHostTests
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -217,7 +217,12 @@ public sealed class CrossoverGuestStatusHostTests
             archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
             magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
             Ff7Progress progress = original.Progress with { Party = [0, 1, 255] };
-            SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == 300);
+            SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == formationId);
+            if (equivalentFormationId is int alternate)
+            {
+                Assert.Equal(formation.FormationId & 3, alternate & 3);
+                formation = formation with { FormationId = alternate };
+            }
             Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
             IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
             Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));

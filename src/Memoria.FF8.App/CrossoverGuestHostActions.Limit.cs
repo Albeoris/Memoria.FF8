@@ -26,7 +26,8 @@ internal sealed partial class CrossoverGuestHostActions
 
     public bool LimitReady => kit.Limit.Command == 5 && limitOptions is ushort options && ((options & 1) == 0 || limitUiRandom is not null) && limitSelection is { Crisis: > 0 } selected && SelectsSupported(selected);
     public int PublishedContacts => limit?.Program.Trigger.Consumed ?? 0;
-    public SceneCameraPlacement? LeasedCamera => limit is { } current ? current.Camera?.ForHost(current.Placement) : null;
+    public SceneCameraPlacement? LeasedCamera => limit is { } current ? current.Camera?.ForHost(current.Placement)
+        : PresentedFire is { Presentation.RenderCamera: { } pose } active ? CrossoverBattleCamera.ForHost(pose, active.Presentation.RenderProjection, active.Placement) : null;
     public CrossoverNativeRenzokukenTrigger? RenzokukenTrigger => limit?.Program.Trigger;
     public bool SupportsLimit(Ff7BattleGuestAttackTarget target) => LimitTargetUnsupportedReason(target) is null;
 

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -12,15 +13,13 @@ public sealed record Ff7BattleArenaGeometry(ImmutableArray<Ff7BattleArenaFace> F
 
 public sealed partial class Ff7BattleRenderer
 {
-    private Ff7BattleArenaGeometry? capturedArena;
+    private static readonly ConditionalWeakTable<Ff7BattleArenaResources, Ff7BattleArenaGeometry> ArenaGeometry = new();
 
     /// <summary>Original stage primitives in host world coordinates, with stable source identities and resolved materials.</summary>
-    public Ff7BattleArenaGeometry CaptureArenaGeometry()
+    public Ff7BattleArenaGeometry CaptureArenaGeometry() => ArenaGeometry.GetValue(arena, _ => BuildArenaGeometry());
+
+    private Ff7BattleArenaGeometry BuildArenaGeometry()
     {
-        if (capturedArena is not null)
-        {
-            return capturedArena;
-        }
         ImmutableArray<Ff7BattleArenaFace>.Builder faces = ImmutableArray.CreateBuilder<Ff7BattleArenaFace>();
         Ff7ModelMaterialState material = new() { Cull = true };
         for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
@@ -58,8 +57,7 @@ public sealed partial class Ff7BattleRenderer
                 }
             }
         }
-        capturedArena = new(faces.ToImmutable());
-        return capturedArena;
+        return new(faces.ToImmutable());
     }
 
     /// <summary>Submits only the original arena into an independently selected render target and camera.</summary>

@@ -112,7 +112,7 @@ internal sealed partial class CrossoverGuestHostActions
     private CrossoverNativeMagicPresentationState BeginCompositePresentation(NativeBattleGraphicsModel source, Ff7BattleGuestInvocation invocation, BattleNativeAction original, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts, CrossoverGunbladeHostPlacement placement)
     {
         (ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> stream) = ReadCompositePresentationContacts(contacts, original);
-        return fireProgram.Begin(source, stream[0].HostSlot, encounter.CrtRandom, stream[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), sourceTextures: selectedContinuation?.Source.Effect.Frame.Memory.Textures, sourceMemory: selectedContinuation?.Source.Effect.Frame.Memory, targets: targets, contacts: stream);
+        return fireProgram.Begin(source, stream[0].HostSlot, encounter.CrtRandom, stream[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), sourceTextures: selectedContinuation?.Source.Effect.Frame.Memory.Textures, sourceMemory: selectedContinuation?.Source.Effect.Frame.Memory, targets: targets, contacts: stream, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement));
     }
 
     private (ImmutableArray<CrossoverNativeMagicTarget> Targets, ImmutableArray<CrossoverNativeMagicTarget> Stream) ReadCompositePresentationContacts(IReadOnlyList<Ff7BattleGuestCompositeContact> contacts, BattleNativeAction original)

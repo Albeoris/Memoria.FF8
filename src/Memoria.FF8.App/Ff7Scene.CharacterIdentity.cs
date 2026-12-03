@@ -10,6 +10,11 @@ internal sealed partial class Ff7Scene
     public void ConfigureCharacterIdentity(string ff8Directory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ff8Directory);
+        if (!string.Equals(identityFf8Directory, ff8Directory, StringComparison.Ordinal))
+        {
+            DisposeGuestCapabilityPreparation();
+            guestMenuCapabilityCache = new();
+        }
         identityFf8Directory = ff8Directory;
         RefreshCharacterIdentity();
     }

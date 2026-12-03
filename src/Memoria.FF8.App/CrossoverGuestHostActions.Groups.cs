@@ -34,7 +34,7 @@ internal sealed partial class CrossoverGuestHostActions
             }
             ImmutableArray<CrossoverNativeMagicTarget> targets = PresentationTargets(values, original);
             CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(host.VisualPlacement(ActorSlot).Position), host.VisualPlacement(ActorSlot).Yaw);
-            CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, invocation.TargetSlot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), targets: targets);
+            CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, invocation.TargetSlot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), targets: targets, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement));
             return fireProgram.TryPreflight(state, () => ReadAbilityAnchor(placement, invocation.TargetSlot), () => ReadAbilityTransform(placement, invocation.TargetSlot), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix), null, out string? reason,
                 readGroupForeign: slot => ReadAbilityForeign(placement, slot)) ? null : reason;
         }

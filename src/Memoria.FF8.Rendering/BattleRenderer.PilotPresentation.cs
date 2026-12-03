@@ -276,6 +276,11 @@ public sealed partial class BattleRenderer
 
     public byte[] RenderNativePilotPrimitiveFrame(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, float alpha, BattleCamera? overlayCamera = null, NativeBattlePrimitiveCapabilities? capabilities = null, IReadOnlyList<NativeBattleTextureReplacement>? replacements = null, Func<int, int, bool, PixelImage>? uiTexture = null, INativeBattleEffectTextureSource? effectTextureSource = null)
     {
+        return RenderNativePilotPrimitiveFrame(earlier, later, alpha, null, overlayCamera, capabilities, replacements, uiTexture, effectTextureSource);
+    }
+
+    internal byte[] RenderNativePilotPrimitiveFrame(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, float alpha, NativeBattleCameraProjection? sampledProjection, BattleCamera? overlayCamera = null, NativeBattlePrimitiveCapabilities? capabilities = null, IReadOnlyList<NativeBattleTextureReplacement>? replacements = null, Func<int, int, bool, PixelImage>? uiTexture = null, INativeBattleEffectTextureSource? effectTextureSource = null)
+    {
         if (!earlier.CanInterpolateMotion || !later.CanInterpolateMotion || earlier.SceneMotion != later.SceneMotion || earlier.PilotEffect != later.PilotEffect || earlier.PilotGeneration != later.PilotGeneration || later.Callback != earlier.Callback + 1 || !float.IsFinite(alpha))
         {
             throw new ArgumentException("Compatible battle motion requires consecutive endpoints from the same supported presentation.");
@@ -293,7 +298,7 @@ public sealed partial class BattleRenderer
         }
         try
         {
-            NativeBattleCameraProjection projection = NativeBattlePilotVisualGeometry.SampleProjection(earlier.PilotProjection!, later.PilotProjection!, earlier.PilotCamera!, later.PilotCamera!, pilotAlpha);
+            NativeBattleCameraProjection projection = sampledProjection ?? NativeBattlePilotVisualGeometry.SampleProjection(earlier.PilotProjection!, later.PilotProjection!, earlier.PilotCamera!, later.PilotCamera!, pilotAlpha);
             pilotProjector = NativeBattlePilotVisualGeometry.PrepareProjector(projection);
             NativeBattlePilotInterval interval = pilotInterval!;
             interval.PrepareLaterGeometry();

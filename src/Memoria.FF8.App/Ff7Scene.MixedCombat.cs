@@ -8,6 +8,8 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private CrossoverMixedBattle? mixedCombat;
+    private CrossoverGuestMenuCapabilityCache guestMenuCapabilityCache = new();
+    private CrossoverGuestCapabilityPreparation? guestCapabilityPreparation;
     private CrossoverGuestFieldVitals? mixedFieldVitals;
     private Ff7BattleSession? restoredNativeBattle;
     private GameResourceHost? sharedOriginGameplayResources;
@@ -31,6 +33,11 @@ internal sealed partial class Ff7Scene
 
     internal void UseSharedOriginGameplayResources(GameResourceHost resources)
     {
+        if (!ReferenceEquals(sharedOriginGameplayResources, resources))
+        {
+            DisposeGuestCapabilityPreparation();
+            guestMenuCapabilityCache = new();
+        }
         sharedOriginGameplayResources = resources;
         OpenOriginGameplayResources = resources.OpenIndependentGameplayProfile;
     }
@@ -202,7 +209,8 @@ internal sealed partial class Ff7Scene
             _ = BattleRenderer(battle);
             return arenaSurfaceCapture!.Resolve(material);
         });
-        mixed.EnableCapabilityPreparation(identityFf8Directory);
+        guestCapabilityPreparation ??= mixed.OpenCapabilityPreparation(directory);
+        mixed.EnableCapabilityPreparation(guestCapabilityPreparation, guestMenuCapabilityCache);
         previousFormation?.Dispose();
         mixedCombat = mixed;
     }
@@ -283,12 +291,19 @@ internal sealed partial class Ff7Scene
         DeliverGuestBattleSounds();
         mixedCombat?.Dispose();
         mixedCombat = null;
+        guestCapabilityPreparation?.SetInterest(null);
         mixedFieldVitals?.Dispose();
         mixedFieldVitals = null;
         if (Session is { } session)
         {
             session.GuestFieldVitals = null;
         }
+    }
+
+    private void DisposeGuestCapabilityPreparation()
+    {
+        guestCapabilityPreparation?.Dispose();
+        guestCapabilityPreparation = null;
     }
 
     private void AttachMixedFieldVitals()

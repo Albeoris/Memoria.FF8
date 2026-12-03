@@ -34,7 +34,7 @@ public sealed partial class BattlePresentationProcess
     private bool presentationSelectedModuleComplete;
     internal bool EffectPresentationExecutionComplete => presentationSelectedModulePhase is null || presentationSelectedModuleComplete;
 
-    /// <summary>The host retains its camera projection. Native control resources may register without acquiring a camera lease; their control programs are not executed here.</summary>
+    /// <summary>Binds the effect to the selected host scene, camera policy and original resources.</summary>
     private BattlePresentationProcess(NativeBattleEffectPresentationInputs inputs, Func<ushort, NativeBattleEffectBinding>? resolveEffect = null)
     {
         ArgumentNullException.ThrowIfNull(inputs.Resources);
@@ -90,7 +90,7 @@ public sealed partial class BattlePresentationProcess
         NativeCamera = BindEffectPresentationHostProjection(NativeBattleCameraState.FromColdProcess(), inputs.Projection);
         if (presentationCameraMode == NativeBattleEffectCameraMode.NativeCinematic)
         {
-            NativeCamera = NativeCamera.WriteEffectGlobals(inputs.HostCameraPose ?? throw new InvalidDataException("The cinematic presentation requires its initial host camera pose.")) with { BlendProgress = 0 };
+            NativeCamera = NativeCamera.WriteEffectGlobals(inputs.HostCameraPose ?? throw new InvalidDataException("The cinematic presentation requires its initial host camera pose.")) with { CapturedPose = inputs.HostCameraPose, BlendProgress = 0 };
         }
         presentationHostCamera = NativeCamera;
         NativeFileStaging = NativeBattleTemporaryMemory.Reset5082F0(hasExtendedOwners ? NativeBattleFileStaging.FromColdProcess(HostedPresentationExecutableHash) : NativeBattleFileStaging.FromColdProcess());
@@ -108,7 +108,7 @@ public sealed partial class BattlePresentationProcess
         }
         NativeVibrationProcess = this.resources.InitialVibration ?? this.resources.InitialState?.VibrationProcess ?? NativeVibrationProcessState.FromColdProcess();
         NativeStage = inputs.Arena?.CreatePresentationStage() ?? NativeBattleStageState.FromColdProcess();
-        if (IsHostedGuardianFormCinematic || IsHostedGuardianSummon)
+        if ((IsHostedGuardianFormCinematic || IsHostedGuardianSummon) && inputs.Arena is null)
         {
             // Opcode 0x6D controls visibility of the host stage, whose mesh data remains with the renderer.
             NativeStage = NativeStage with { Groups = NativeStage.Groups.Select(group => group with { Flags = 2 }).ToImmutableArray() };
@@ -191,8 +191,10 @@ public sealed partial class BattlePresentationProcess
                 : null;
             NativeGraphics = BeginNativeOriginalEffect(NativeGraphics!, inputs.Effect, presentation: presentation);
         }
-        if (IsHostedGuardianSummon)
+        if (IsHostedGuardianSummon && NativeGraphics!.ActionGraphics is { Callback: 0x50B2A0 } guardianAction)
         {
+            (NativeBattleGraphicsState scene, NativeBattleGuardianServiceState guardian) = BeginGuardianScene(NativeGraphics, sourceOwner);
+            NativeGraphics = scene with { ActionGraphics = guardianAction with { Guardian = guardian } };
             NativeEffectMemory = NativeEffectMemory! with { GuardianCasterBank = 0 };
         }
         if (inputs.Invocation is NativeBattleEffectInvocation.Combat entered)
@@ -319,7 +321,56 @@ public sealed partial class BattlePresentationProcess
     internal NativeBattleGraphicsResource ReadEffectPresentationSourceResource() => NativeGraphicsPoseResource(NativeGraphics!, RequirePresentationSourceOwner());
     internal NativeBattleCameraPose? ReadHostedCinematicCamera() => presentationCameraMode == NativeBattleEffectCameraMode.NativeCinematic ? NativeCamera?.PublishedPresentationPose : null;
     internal bool IsHostedGuardianFormCinematic => hostedGuardianFormMode is GuardianFormInvocationMode.EntryOnly or GuardianFormInvocationMode.FinisherWithoutEntry;
-    internal bool IsHostedGuardianSummon { get; }
+    internal bool IsHostedGuardianSummon { get; private set; }
+
+    internal void ResumeHostedGuardianScene()
+    {
+        NativeBattleGraphicsState graphics = RequireNativeGraphics();
+        if (graphics.ActionGraphics?.Guardian is not { } guardian)
+        {
+            return;
+        }
+        byte disposition = graphics.OriginalEffect!.Parameters!.Parameter81;
+        BattleModelOwner caster = RequirePresentationSourceOwner();
+        NativeGraphics = RestoreGuardianParty(graphics, caster, disposition);
+        if (disposition != 2)
+        {
+            StartNativeGuardianCamera(NativeGraphics, caster, unchecked((byte)(guardian.CameraSelector4E + 3)));
+        }
+    }
+
+    internal void AdvanceHostedGuardianScene(bool advanceCamera)
+    {
+        NativeBattleGraphicsState graphics = RequireNativeGraphics();
+        if (graphics.ActionGraphics?.Guardian is not { } guardian)
+        {
+            return;
+        }
+        NativeBattleSummonColors colors = ReadEffectPresentationStageColorRules();
+        NativeBattleStageColors stage = NativeStage!.ModelColors!;
+        colors = colors with { Transition = stage.Color40, Normal = stage.Color44 };
+        foreach (BattleModelEntry<BattlePartyModelOwner> entry in graphics.ActorModels.Party.Entries)
+        {
+            if (guardian.HiddenPartyActors.Contains(entry.Owner) && entry.State.Kind5 is 11 or 12)
+            {
+                NativeBattleGraphicsModel model = NativeBattleSummonModels.Advance(entry.State, false, colors);
+                graphics = graphics with { ActorModels = graphics.ActorModels.Set(entry.Owner, model) };
+            }
+        }
+        NativeGraphics = graphics;
+        if (advanceCamera)
+        {
+            AdvanceHostedEffectCamera(graphics);
+        }
+    }
+
+    private void AdvanceHostedEffectCamera(NativeBattleGraphicsState graphics)
+    {
+        const uint projectionFlag = 4;
+        AdvanceNativeCamera(graphics.Flags | projectionFlag);
+        NativeCamera = NativeCamera!.PublishProjection(graphics.Flags | projectionFlag);
+    }
+
     internal bool ReachedHostedGuardianFormLanding() => hostedGuardianFormMode == GuardianFormInvocationMode.EntryOnly && ReachedIfritLandingBoundary();
     internal bool CanSkipHostedGuardianFormFinisher => hostedGuardianFormContinued && !NativeBattleIfritContinuation.HasReachedFinale(RequireWaterMemory().ScriptedEffects!) ||
         IsHostedGuardianSummon && NativeGraphics?.OriginalEffect is { ReturnedDescriptor: > 0 } effect &&
@@ -386,12 +437,15 @@ public sealed partial class BattlePresentationProcess
         {
             graphics = AdvanceNativeOriginalEffect(graphics);
         }
+        if (IsHostedGuardianSummon)
+        {
+            // Module callbacks emit into the same ordering table as the cinematic, using its current projection and roll.
+            graphics = SubmitNativeModulePackets(graphics);
+        }
         NativeGraphics = graphics;
         if (presentationCameraMode == NativeBattleEffectCameraMode.NativeCinematic)
         {
-            const uint projectionFlag = 4;
-            AdvanceNativeCamera(graphics.Flags | projectionFlag);
-            NativeCamera = NativeCamera!.PublishProjection(graphics.Flags | projectionFlag);
+            AdvanceHostedEffectCamera(graphics);
         }
         graphics = ConsumeNativeGraphicsContacts(graphics);
         graphics = AdvanceEffectPresentationActorSequences(graphics);
@@ -416,7 +470,7 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidDataException("Native effect overlay requires its initialized primitive frame and process.");
         }
-        NativeBattleLogicalOrdering pending = SubmitNativeModulePackets(graphics).PrimitiveFrame!.Pending;
+        NativeBattleLogicalOrdering pending = IsHostedGuardianSummon ? graphics.PrimitiveFrame.Pending : SubmitNativeModulePackets(graphics).PrimitiveFrame!.Pending;
         NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null) with { ScaleU = 0, ScaleV = 0, SpriteTileCacheControl1CCFD90 = 0 };
         NativeBattleGraphicsDefinition installed = resources.NativeGraphics!;
         NativeBattleSoftwarePrimitiveExecution? material = null;

@@ -1051,7 +1051,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
             BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(targetSlot) : ReadPresentationOwner(targetSlot);
             NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
-            CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, targetSlot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action));
+            CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, targetSlot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement));
             return fireProgram.TryPreflight(state, () => ReadAbilityAnchor(placement, targetSlot), () => ReadAbilityTransform(placement, targetSlot), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix), readForeignGeometry is null && encounter.GuestAt(targetSlot) is null ? null : () => ReadAbilityForeign(placement, targetSlot), out string? reason, readGroupForeign: readForeignGeometry is null ? null : slot => ReadAbilityForeign(placement, slot)) ? null : reason;
         }
         catch (Exception error) when (error is NotSupportedException or InvalidDataException or InvalidOperationException or ArgumentException or OverflowException)
@@ -1092,7 +1092,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(target.Slot) : ReadPresentationOwner(target.Slot);
         NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
-        CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action));
+        CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement));
         BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
         return new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), new(0, 0, 0), 0), null, presentation, false);
     }

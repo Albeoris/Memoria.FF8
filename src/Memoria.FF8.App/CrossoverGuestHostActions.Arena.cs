@@ -39,7 +39,7 @@ internal sealed partial class CrossoverGuestHostActions
     }
 
     public ImmutableArray<NativeBattleArenaReplacement> ArenaReplacements => PresentedFire?.Presentation.Effect?.ArenaReplacements ?? [];
-    public ImmutableArray<NativeBattleArenaPrimitiveId> SuppressedArenaPrimitives => PresentedFire?.Presentation.Effect?.SuppressedArenaPrimitives ?? [];
+    public ImmutableArray<NativeBattleArenaPrimitiveId> SuppressedArenaPrimitives => PresentedFire?.Presentation.Effect is { HidesHostStage: false } effect ? effect.SuppressedArenaPrimitives : [];
     public NativeBattleUiServices? PresentationUi => PresentedFire?.Presentation.Effect?.Ui;
     public int? CurrentRelativeMusicGain => PresentedFire?.Presentation.Effect?.MusicGain;
 }

@@ -338,7 +338,7 @@ public sealed class BattlePilotPresentationTests
         Assert.Equal(3, renderer.PilotSubmission.DiscreteCorners);
     }
 
-    private static NativeBattlePreparedPresentation Frame(long callback, float x, ushort effect = 2)
+    internal static NativeBattlePreparedPresentation Frame(long callback, float x, ushort effect = 2)
     {
         NativeBattlePilotVisualIdentity identity = new(effect, 1, 0, 1, 0);
         NativeBattleLogicalCommand command = new(new("pilot", 0, 0), 1, 0x20, [0x200000FF, Point((int)(160 + x), 108), Point((int)(170 + x), 108), Point((int)(160 + x), 118)], 0, [], null)

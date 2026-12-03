@@ -40,6 +40,31 @@ public sealed class CrossoverNativeViewportRejectionTests
         Assert.Equal(575, capture.First.Position.X);
     }
 
+    [Fact]
+    public void Visible_triangle_and_line_keep_projected_coordinates_with_a_finite_host_near_plane_weight()
+    {
+        Capture capture = new();
+        const float originToHostScale = 0.75f;
+        ITriangleRenderer mapped = Host(capture, 320, 240, originToHostScale);
+        TriangleVertex zeroDepth = Vertex(255.75f, 173.375f, float.PositiveInfinity) with { Uv = new(0.25f, 0.5f) };
+        TriangleVertex far = Vertex(325, 210, 1f / 2000);
+        mapped.Draw(zeroDepth, far, Vertex(195, 220, 1f / 1000), new());
+        Assert.Equal(1, capture.Triangles);
+        AssertNearPlane();
+
+        ((ILineRenderer)mapped).DrawLine(zeroDepth, far, new());
+        Assert.Equal(1, capture.Lines);
+        AssertNearPlane();
+
+        void AssertNearPlane()
+        {
+            Assert.Equal(zeroDepth.Position, capture.First.Position);
+            Assert.Equal(zeroDepth.Uv, capture.First.Uv);
+            Assert.Equal(1, capture.First.Depth);
+            Assert.Equal(originToHostScale, capture.First.ReciprocalW);
+        }
+    }
+
     [Theory]
     [InlineData(-100, 20)]
     [InlineData(400, 20)]
@@ -77,10 +102,10 @@ public sealed class CrossoverNativeViewportRejectionTests
 
     private static TriangleVertex Vertex(float x, float y, float reciprocal) => new(new(x, y), 0.0015f, reciprocal, Vector2.Zero, Vector4.One);
 
-    private static ITriangleRenderer Host(Capture capture, int width, int height)
+    private static ITriangleRenderer Host(Capture capture, int width, int height, float scale = 1)
     {
         Type type = typeof(CrossoverNativeSpriteRenderer).GetNestedType("HostPass", BindingFlags.NonPublic)!;
-        return (ITriangleRenderer)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [capture, width, height, 1f], null)!;
+        return (ITriangleRenderer)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [capture, width, height, scale], null)!;
     }
 
     private sealed class Capture : ITriangleRenderer, ILineRenderer

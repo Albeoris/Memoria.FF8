@@ -288,6 +288,7 @@ public sealed partial class BattleRenderer
     {
         // Offscreen source packets have already populated VRAM and do not cover the visible framebuffer.
         Span<NativeBattlePrimitiveDepthVertex> projected = stackalloc NativeBattlePrimitiveDepthVertex[4];
+        INativeBattleViewportRenderer? viewportRenderer = TriangleRenderer as INativeBattleViewportRenderer;
         int commandIndex = -1;
         foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in frame.LastCommands)
         {
@@ -310,6 +311,10 @@ public sealed partial class BattleRenderer
             if (actorOpacity == 0)
             {
                 continue;
+            }
+            if (viewportRenderer is not null)
+            {
+                viewportRenderer.UseFullViewport = command.ScreenCoverage is not null || command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image;
             }
             ReadOnlySpan<uint> words = command.WordSpan;
             if (command.Opcode == 0x80)

@@ -125,11 +125,15 @@ public sealed class NativeBattleEffectPresentation : IDisposable
     public short StageColorDepth => StageColor.Depth;
     public short ViewTranslationY => owner.NativeCamera?.ViewTranslationScratch?.Y ?? 0;
     public NativeBattleCameraPose? CinematicCamera => owner.ReadHostedCinematicCamera();
+    public NativeBattleCameraState? CameraState => owner.NativeCamera;
     public NativeBattleCameraPose? InitialHostCameraPose { get; }
+    public bool GuardianCameraBusy => IsGuardianSummon && owner.NativeCameraTaskMask != 0;
+    public void ResumeGuardianScene() => owner.ResumeHostedGuardianScene();
+    public void AdvanceGuardianScene(bool advanceCamera) => owner.AdvanceHostedGuardianScene(advanceCamera);
     public NativeBattleCameraProjection? Projection => owner.NativeCamera?.Projection;
     public bool IsGuardianFormCinematic => owner.IsHostedGuardianFormCinematic;
-    internal bool IsGuardianSummon => owner.IsHostedGuardianSummon;
-    public bool HidesHostStage => (IsGuardianFormCinematic || IsGuardianSummon) && Stage.Groups.All(group => (group.Flags & 2) == 0);
+    public bool IsGuardianSummon => owner.IsHostedGuardianSummon;
+    public bool HidesHostStage => (IsGuardianFormCinematic || IsGuardianSummon) && (Arena is not null ? (Stage.Groups[0].Flags & 2) == 0 : Stage.Groups.All(group => (group.Flags & 2) == 0));
     public bool ReachedGuardianFormLanding => owner.ReachedHostedGuardianFormLanding();
     internal bool CanSkipGuardianFormFinisher => owner.CanSkipHostedGuardianFormFinisher;
     public NativeBattleActionMatrix ForeignPlacement(BattleModelOwner model) => owner.ReadEffectPresentationForeignPlacement(model);

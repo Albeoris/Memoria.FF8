@@ -63,19 +63,7 @@ internal sealed record CrossoverNativeLimitCamera(NativeBattleActionMatrix RootM
 
     public SceneCameraPlacement? ForHost(CrossoverGunbladeHostPlacement placement)
     {
-        if (RenderPose is not { } pose || RenderProjection is not { View: { } view, FocalLength: ushort focal })
-        {
-            return null;
-        }
-        Matrix4x4 matrix = placement.Matrix;
-        Vector3 eye = Vector3.Transform(new Vector3(pose.Eye.X, pose.Eye.Y, pose.Eye.Z), matrix);
-        Vector3 focus = Vector3.Transform(new Vector3(pose.Target.X, pose.Target.Y, pose.Target.Z), matrix);
-        Vector3 right = Direction(0);
-        Vector3 up = -Direction(3);
-        Vector3 forward = Direction(6);
-        return new(eye, focus) { Basis = new(eye, right, up, forward), FocalLength = focal };
-
-        Vector3 Direction(int row) => Vector3.Normalize(Vector3.TransformNormal(new(view.Rotation[row], view.Rotation[row + 1], view.Rotation[row + 2]), matrix));
+        return CrossoverBattleCamera.ForHost(RenderPose, RenderProjection, placement);
     }
 
     public void Validate()
@@ -92,8 +80,7 @@ internal sealed record CrossoverNativeLimitCamera(NativeBattleActionMatrix RootM
 
     private static NativeBattleCameraState Initialize(SceneCameraPlacement host, CrossoverGunbladeHostPlacement placement)
     {
-        Matrix4x4 inverse = Invert(placement.Matrix);
-        NativeBattleCameraPose pose = new(Point(ToNative(Vector3.Transform(host.Position, inverse))), Point(ToNative(Vector3.Transform(host.Focus, inverse))), 512, 0);
+        NativeBattleCameraPose pose = CrossoverBattleCamera.CaptureHostPose(host, placement);
         return NativeBattleCameraState.FromColdProcess().Initialize500520() with { CurrentPose = pose, CapturedPose = pose, Projection = CrossoverNativeSpriteRenderer.Camera(host, placement.Matrix) };
     }
 

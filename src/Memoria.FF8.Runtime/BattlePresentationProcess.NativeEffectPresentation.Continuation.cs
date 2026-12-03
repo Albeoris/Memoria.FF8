@@ -54,6 +54,7 @@ internal sealed record BattleExternalEffectContinuation(
     NativeBattleRibbonProjectionPolicy Ribbons,
     NativeBattleEffectModelTransformPolicy Transforms,
     NativeBattleEffectCameraMode CameraMode,
+    bool GuardianSummon,
     bool FirstAdvance,
     BattleActionHeaderReference? Header,
     NativeBattleCameraState? HostCamera,
@@ -84,7 +85,7 @@ public sealed partial class BattlePresentationProcess
         }
         return new(presentationForeignActors.ToImmutableDictionary(pair => pair.Key, pair => BattleExternalEffectActorState.Capture(pair.Value)),
             presentationNativeTargets?.ToImmutableDictionary(), presentationArena?.CaptureState(), presentationSceneContext is { } scene ? scene with { ReadOpposingTransforms = null } : null,
-            presentationRibbonProjectionPolicy, presentationModelTransformPolicy, presentationCameraMode, presentationFirstAdvance, presentationInvocationHeader, presentationHostCamera,
+            presentationRibbonProjectionPolicy, presentationModelTransformPolicy, presentationCameraMode, IsHostedGuardianSummon, presentationFirstAdvance, presentationInvocationHeader, presentationHostCamera,
             presentationInitialStage, presentationInitialUi, presentationInitialModels, presentationInitialMusicGain,
             EffectPresentationInvoked, presentationSelectedModulePhase, presentationSelectedModuleComplete, presentationInvocationCompleted,
             presentationContacts.ToImmutableArray(), presentationSounds.ToImmutableArray(), presentationSequences.ToImmutableArray());
@@ -103,6 +104,7 @@ public sealed partial class BattlePresentationProcess
         presentationRibbonProjectionPolicy = external.Ribbons;
         presentationModelTransformPolicy = external.Transforms;
         presentationCameraMode = external.CameraMode;
+        IsHostedGuardianSummon = external.GuardianSummon;
         presentationFirstAdvance = external.FirstAdvance;
         presentationInvocationHeader = external.Header;
         presentationHostCamera = external.HostCamera;

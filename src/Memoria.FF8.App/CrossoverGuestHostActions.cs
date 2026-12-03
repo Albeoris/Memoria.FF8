@@ -17,6 +17,10 @@ internal sealed record CrossoverGuestFireHostState(Ff7BattleGuestInvocation Invo
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CompletionMessage { get; init; }
     public bool PrepaidMagic { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NativeBattleGuardianCameraProcess? RenderCameraBanks { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NativeBattleCameraState? RenderCameraTrack { get; init; }
 }
 internal sealed record CrossoverGuestCommittedSpell(long Ordinal, ushort Spell, int OriginRow, int DrawQuantity = 0);
 internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSnapshot Stock, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom, long NextOrdinal, CrossoverGuestFireHostState? Fire)
@@ -260,7 +264,30 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     }
     public ImmutableArray<NativeBattleModuleDraw> Draws => PresentedFire?.Presentation.Draws ?? [];
     public NativeBattleEffectTextureState? Textures => PresentedFire?.Presentation.Textures;
-    public CrossoverNativeEffectVisual? EffectVisual => LimitEffectVisual ?? (PresentedFire is { } current ? new(compositor, current.Presentation.Draws, current.Presentation.Textures, current.Placement.Matrix, CrossoverGunbladeHostPlacement.OriginToHostScale) { Ordering = current.Presentation.Ordering, Memory = current.Presentation.Memory, StageColor = current.Presentation.StageDepth is not 0 ? new(graphicsRules.SummonColors!, current.Presentation.StageColor.Depth, current.Presentation.StageColor.TargetRgb) : null } : attack.AttackEffectVisual(compositor));
+    public CrossoverNativeEffectVisual? EffectVisual
+    {
+        get
+        {
+            if (LimitEffectVisual is { } limitVisual)
+            {
+                return limitVisual;
+            }
+            if (PresentedFire is not { } current)
+            {
+                return attack.AttackEffectVisual(compositor);
+            }
+            NativeBattlePrimitiveFrame? frame = current.Presentation.Effect?.Graphics.PrimitiveFrame;
+            NativeBattleStageColor stageColor = current.Presentation.StageColor;
+            return new(compositor, current.Presentation.Draws, current.Presentation.Textures, current.Placement.Matrix, CrossoverGunbladeHostPlacement.OriginToHostScale)
+            {
+                Ordering = frame?.Pending,
+                Memory = current.Presentation.Memory,
+                PublishedFrame = frame,
+                HideArena = current.Presentation.Effect?.HidesHostStage == true,
+                StageColor = stageColor.Depth is not 0 ? new(graphicsRules.SummonColors!, stageColor.Depth, stageColor.TargetRgb) : null
+            };
+        }
+    }
     public string MagicName(ushort ability) => NativeAbility(ability).Name ?? throw new InvalidDataException("The original ability has no localized source name.");
     public ImmutableArray<NativeBattleModuleDraw> LastSounds { get; private set; } = [];
     public CrossoverGunbladeHostAttack Attack => attack;
@@ -393,7 +420,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             else
             {
                 ImmutableArray<CrossoverNativeMagicTarget> targets = PresentationTargets(preparedGroup.IsEmpty ? [hit] : preparedGroup, original);
-                program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets);
+                program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement));
             }
         }
         catch
@@ -488,6 +515,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             }
             bool sourceInvoked = current.Presentation.Effect?.Invoked == true && !current.Presentation.ReinvokePending;
             bool sourceServiceComplete = current.Presentation.Effect?.ServiceComplete == true && !current.Presentation.ReinvokePending;
+            NativeBattleEffectPresentation? cameraOwner = current.Presentation.InitialHostCamera is not null ? current.Presentation.Effect : null;
+            NativeBattleGuardianCameraProcess? renderCameraBanks = cameraOwner?.Memory.GuardianCameraProcess;
+            NativeBattleCameraState? renderCameraTrack = cameraOwner?.CameraState;
             CrossoverNativeMagicPresentationStep next = fireProgram.Advance(current.Presentation, () =>
             {
                 NativeBattleVector anchor = current.Placement.ResolvePosition(host.GuestEffectTargetAnchor(current.Invocation.TargetSlot));
@@ -507,7 +537,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             {
                 AcknowledgeProcessServiceCompletion();
             }
-            current = current with { Presentation = next.State, ContactPublished = current.ContactPublished || next.Contact };
+            current = current with { Presentation = next.State, ContactPublished = current.ContactPublished || next.Contact, RenderCameraBanks = renderCameraBanks, RenderCameraTrack = renderCameraTrack };
             foreach (NativeBattleForeignSequenceRequest sequence in next.Sequences)
             {
                 int slot = current.Presentation.BoundParticipants.Single(target => target.Owner == sequence.Owner).HostSlot;

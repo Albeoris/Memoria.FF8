@@ -981,6 +981,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ReleaseSnowboardPresentation();
         ResetAutoPlay();
         ResetMixedCombat();
+        DisposeGuestCapabilityPreparation();
         StopMovie();
         ResetEndingPresentation();
         DisposeNamingPresentation();

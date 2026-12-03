@@ -12,6 +12,9 @@ internal sealed partial class CrossoverGuestHostActions
 {
     private const string CapabilityPreparing = "The original presentation is being checked.";
     private CrossoverGuestCapabilityPreparation? capabilityPreparation;
+    private CrossoverGuestMenuCapabilityCache? menuCapabilityCache;
+    private ImmutableArray<CrossoverBattleParticipant> capabilityRoster;
+    private ReusableCapabilityScene? cachedMenuScene;
     private CapabilityRound? capabilityRound;
     private IReadOnlyList<CrossoverGuestAbility>? preparationCatalog;
     private CrossoverGuestItemInventory? preparationItems;
@@ -26,7 +29,7 @@ internal sealed partial class CrossoverGuestHostActions
     private RetainedDuelProbe? retainedDuelProbe;
     public object CapabilityPreparationState { get; private set; } = new();
 
-    private readonly record struct CapabilityActor(int Identity, uint Statuses, ushort Origin, uint OriginBattle, bool Present, bool Alive, bool Targetable, bool PresentationReady);
+    internal readonly record struct CapabilityActor(int Identity, uint Statuses, ushort Origin, uint OriginBattle, bool Present, bool Alive, bool Targetable, bool PresentationReady, byte? GuestWeapon);
     private readonly record struct MenuProbe(BattleNativeAction Action, ushort Ability, int Target, ushort Targets);
     private readonly record struct ProcessCapabilityInput(int SlotsMagic, int DuelMoveSet, ImmutableArray<CrossoverNativeMagicParticipant> Bindings, NativeBattleEffectPresentation? RetainedEffect, bool? RetainedServiceComplete);
 
@@ -38,10 +41,89 @@ internal sealed partial class CrossoverGuestHostActions
         return slots < 0 && duel < 0 ? null : new(slots, duel, ProcessParticipantBindings, effect, effect?.ServiceComplete);
     }
 
-    internal void EnableCapabilityPreparation(CrossoverGuestCapabilityPreparation preparation)
+    internal void EnableCapabilityPreparation(CrossoverGuestCapabilityPreparation preparation, CrossoverGuestMenuCapabilityCache? menuCache = null)
     {
         capabilityPreparation = preparation;
+        menuCapabilityCache = menuCache;
+        capabilityRoster = menuCache is null ? [] : roster.Participants.OrderBy(participant => participant.HostSlot).ToImmutableArray();
+        cachedMenuScene = null;
+        fireProgram.UseSharedPreparationCache(menuCache);
         preparationDirty = true;
+    }
+
+    internal readonly record struct ReusableMenuCapability(short Arena, byte Layout, byte InitialCamera, ReusableCapabilityScene Scene, int ActorSlot, int Character, byte Weapon, bool HasArena, CapabilityKey Target, ushort Effect, byte Hits, byte? TargetFlags, byte AttackType, byte DamagePresentation, BattleNativePresentationInvocation Invocation);
+
+    internal sealed class ReusableCapabilityScene : IEquatable<ReusableCapabilityScene>
+    {
+        private readonly ImmutableArray<CrossoverBattleParticipant> roster;
+        private readonly ImmutableArray<CapabilityActor> actors;
+        private readonly int hash;
+
+        internal ReusableCapabilityScene(ImmutableArray<CrossoverBattleParticipant> roster, ReadOnlySpan<CapabilityActor> actors)
+        {
+            this.roster = roster;
+            this.actors = [.. actors];
+            HashCode contents = new();
+            foreach (CrossoverBattleParticipant participant in roster)
+            {
+                contents.Add(participant);
+            }
+            foreach (CapabilityActor actor in actors)
+            {
+                contents.Add(actor);
+            }
+            hash = contents.ToHashCode();
+        }
+
+        internal bool Matches(ReadOnlySpan<CapabilityActor> current) => actors.AsSpan().SequenceEqual(current);
+
+        public bool Equals(ReusableCapabilityScene? other) => ReferenceEquals(this, other) ||
+            other is not null && hash == other.hash && roster.AsSpan().SequenceEqual(other.roster.AsSpan()) && Matches(other.actors.AsSpan());
+
+        public override bool Equals(object? obj) => obj is ReusableCapabilityScene other && Equals(other);
+        public override int GetHashCode() => hash;
+    }
+
+    private ReusableMenuCapability? ReadReusableMenuCapability(BattleNativeAction action, CapabilityKey target)
+    {
+        if (menuCapabilityCache is null || ProcessActive || selectedContinuation is not null || IsDrawCast(target.Ability) || action.Command is not (2 or 4 or 254) || action.PresentationOnly || action.DispatchCommand is not null)
+        {
+            return null;
+        }
+        // Compare resource owners and scene conditions. The selected action still proves its exact
+        // motion, random state and contact stream in the dispatch reservation.
+        Span<CapabilityActor> actors = stackalloc CapabilityActor[10];
+        ReadCapabilityActors(actors);
+        if (cachedMenuScene is null || !cachedMenuScene.Matches(actors))
+        {
+            cachedMenuScene = new(capabilityRoster, actors);
+        }
+        return new(host.Formation.LocationId, host.Layout, host.Formation.InitialCamera, cachedMenuScene, ActorSlot, kit.CharacterId, kit.Weapon, readArenaGeometry is not null, target,
+            action.MagicId, action.HitCount, action.TargetFlags, action.AttackType, action.DamagePresentation, action.ReadPresentationInvocation());
+    }
+
+    private void ReadCapabilityActors(Span<CapabilityActor> actors)
+    {
+        actors.Clear();
+        foreach (Ff7BattleActorState actor in host.Actors)
+        {
+            int slot = actor.Actor.Slot;
+            actors[slot] = new(actor.Identity, actor.Actor.Statuses, host.GetOriginSavedStatuses(slot), host.GetOriginBattleStatuses(slot), true, actor.Actor.HitPoints != 0, (actor.Actor.Conditions & 8) != 0, host.IsActorPresentationReady(slot), encounter.GuestAt(slot)?.kit.Weapon);
+        }
+    }
+
+    private bool TryReadPreparedMenuCapability(BattleNativeAction action, CapabilityKey key, out string? reason)
+    {
+        if (abilityCapabilities.TryGetValue(key, out reason))
+        {
+            return true;
+        }
+        if (menuCapabilityCache is { HasResults: true } cache && ReadReusableMenuCapability(action, key) is { } reusable && cache.Contains(reusable))
+        {
+            abilityCapabilities.Add(key, null);
+            return true;
+        }
+        return false;
     }
 
     private void InvalidatePreparedCapabilities()
@@ -91,12 +173,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         IReadOnlyList<CrossoverGuestAbility> catalog = ReadNativeAbilities();
         Span<CapabilityActor> actors = stackalloc CapabilityActor[10];
-        actors.Clear();
-        foreach (var actor in host.Actors)
-        {
-            int slot = actor.Actor.Slot;
-            actors[slot] = new(actor.Identity, actor.Actor.Statuses, host.GetOriginSavedStatuses(slot), host.GetOriginBattleStatuses(slot), true, actor.Actor.HitPoints != 0, (actor.Actor.Conditions & 8) != 0, host.IsActorPresentationReady(slot));
-        }
+        ReadCapabilityActors(actors);
         bool limitReady = LimitReady;
         bool actorsChanged = !actors.SequenceEqual(preparationActors);
         bool processChanged = preparationProcess != process;
@@ -144,8 +221,8 @@ internal sealed partial class CrossoverGuestHostActions
             foreach (var group in requests.GroupBy(entry => SharedInputs(entry.Request)))
             {
                 var (request, key) = group.First();
-                object queueKey = (ActorSlot, key);
-                bool urgentlyRequested = Equals(queueKey, prioritizedCapability);
+                object queueKey = (roster.EncounterId, ActorSlot, key);
+                bool urgentlyRequested = (ActorSlot, key) == prioritizedCapability;
                 CrossoverMenuChoice choice = MenuChoice(request);
                 ImmutableArray<CrossoverMenuChoice> aliases = group.Skip(1).Select(entry => MenuChoice(entry.Request)).Where(alias => alias != choice).Distinct().ToImmutableArray();
                 // Native Limit processes and an owned dispatch reservation establish their own
@@ -155,7 +232,7 @@ internal sealed partial class CrossoverGuestHostActions
                 Task<string?> proof = capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, stop) => context.ProbeMenu(game, request, zombie, stop), urgentlyRequested, menu);
                 foreach (var entry in group)
                 {
-                    current.Results.Add((entry.Key, queueKey, proof));
+                    current.Results.Add((entry.Key, queueKey, proof, ReadReusableMenuCapability(entry.Request.Action, entry.Key)));
                 }
             }
             current.Enqueued = true;
@@ -175,7 +252,12 @@ internal sealed partial class CrossoverGuestHostActions
             var result = current.Results[index];
             if (result.Proof.IsCompletedSuccessfully)
             {
-                abilityCapabilities[result.Key] = result.Proof.Result;
+                string? reason = result.Proof.Result;
+                abilityCapabilities[result.Key] = reason;
+                if (reason is null && result.Reusable is { } reusable)
+                {
+                    menuCapabilityCache!.Remember(reusable);
+                }
                 capabilityVersion++;
                 current.Results.RemoveAt(index);
             }
@@ -305,7 +387,7 @@ internal sealed partial class CrossoverGuestHostActions
         if (capabilityRound is { Enqueued: true } round)
         {
             var result = round.Results.Find(result => result.Key == key);
-            capabilityPreparation?.Prioritize(result.QueueKey ?? (object)prioritized);
+            capabilityPreparation?.Prioritize(result.QueueKey ?? (object)(roster.EncounterId, ActorSlot, key));
         }
     }
 
@@ -322,7 +404,18 @@ internal sealed partial class CrossoverGuestHostActions
         {
         }
         CapturedProbeContext context = capture.Complete();
-        DeferredDispatchProbe dispatch = new();
+        ReusableMenuCapability? reusable = null;
+        if (menuCapabilityCache is not null && action.Command is 2 or 4 or 254 && action.ActionId <= byte.MaxValue)
+        {
+            int target = contacts[0].HostSlot;
+            ushort targetMask = checked((ushort)targets.Sum(selected => 1 << selected.HostSlot));
+            if (targetMask == AbilityTargetMask(action, target))
+            {
+                ushort ability = CrossoverGuestAbilityCatalog.Key(action.Command, action.ActionId);
+                reusable = ReadReusableMenuCapability(action, AbilityCapabilityKey(ability, target, targetMask));
+            }
+        }
+        DeferredDispatchProbe dispatch = new(reusable);
         dispatch.Proof = capabilityPreparation!.Enqueue(dispatch, dispatch.Cancel.Token, (game, stop) =>
             context.Probe(game, action, contacts[0].HostSlot, contacts[0].Contact, targets, contacts, allowSingleTargetGeometry, stop), urgent: true);
         dispatchProbe = dispatch;
@@ -333,7 +426,12 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (dispatch.Proof.IsCompletedSuccessfully)
         {
-            dispatch.Result.TrySetResult(dispatch.Proof.Result);
+            string? reason = dispatch.Proof.Result;
+            if (reason is null && dispatch.Reusable is { } reusable)
+            {
+                menuCapabilityCache!.Remember(reusable);
+            }
+            dispatch.Result.TrySetResult(reason);
         }
         else if (dispatch.Proof.IsFaulted)
         {
@@ -439,7 +537,7 @@ internal sealed partial class CrossoverGuestHostActions
     {
         ushort targets = AbilityTargetMask(action, slot);
         return targets != 0 && !host.Actors.Any(actor => (targets & (1 << actor.Actor.Slot)) != 0 && !host.IsActorPresentationReady(actor.Actor.Slot)) &&
-            !abilityCapabilities.ContainsKey(AbilityCapabilityKey(key, slot, targets)) ? new(action, key, slot, targets) : null;
+            !TryReadPreparedMenuCapability(action, AbilityCapabilityKey(key, slot, targets), out _) ? new(action, key, slot, targets) : null;
     }
 
     private ProbeCapture CreateProbeCapture(NativeBattleGraphicsModel source, bool process = false)
@@ -453,7 +551,7 @@ internal sealed partial class CrossoverGuestHostActions
         Func<int, BattleModelOwner> readOwner = process ? ReadProcessParticipantOwner : ReadPresentationOwner;
         ImmutableArray<CrossoverNativeMagicParticipant> processBindings = process ? ProcessParticipantBindings : [];
         return new(ActorSlot, limitResource, fireProgram.CaptureStandingInputs(), source, encounter.CrtRandom, encounter.GlobalRandom, slots, participants, host.Actors.Count(actor => actor.Actor.Slot < 3), geometrySlots, processBindings,
-            CaptureProbeValue(() => CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix)),
+            CaptureProbeValue(() => CrossoverBattleCamera.CaptureHostPose(host.RenderCameraOutput, placement)), CaptureProbeValue(() => CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix)),
             () => readArenaGeometry is null ? null : CrossoverNativeArena.Read(readArenaGeometry(), placement.Matrix),
             readOwner, slot => ReadAbilityForeign(placement, slot), slot => ReadAbilityAnchor(placement, slot), slot => ReadAbilityTransform(placement, slot),
             slot => CapturePresentationParticipantFallback(slot, readOwner(slot), placement));
@@ -484,19 +582,20 @@ internal sealed partial class CrossoverGuestHostActions
         internal CancellationTokenSource Cancel { get; } = new();
         internal MenuProbe[] Requests { get; } = requests;
         internal ProbeCapture Capture { get; } = capture;
-        internal List<(CapabilityKey Key, object QueueKey, Task<string?> Proof)> Results { get; } = [];
+        internal List<(CapabilityKey Key, object QueueKey, Task<string?> Proof, ReusableMenuCapability? Reusable)> Results { get; } = [];
         internal bool Enqueued { get; set; }
     }
 
-    private sealed class DeferredDispatchProbe
+    private sealed class DeferredDispatchProbe(ReusableMenuCapability? reusable)
     {
+        internal ReusableMenuCapability? Reusable { get; } = reusable;
         internal CancellationTokenSource Cancel { get; } = new();
         internal TaskCompletionSource<string?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Task<string?> Proof { get; set; } = null!;
     }
 
     private sealed class ProbeCapture(int sourceSlot, NativeBattleGraphicsResource resource, CrossoverNativeMagicPresentation.StandingInputs standing, NativeBattleGraphicsModel source, NativeCrtRandomState random, NativeGlobalRandomState? globalRandom,
-        int[] slots, ImmutableArray<int> participants, int partyCount, ushort geometrySlots, ImmutableArray<CrossoverNativeMagicParticipant> processBindings, Func<NativeBattleCameraProjection> readProjection, Func<NativeBattleArenaGeometry?> readArena,
+        int[] slots, ImmutableArray<int> participants, int partyCount, ushort geometrySlots, ImmutableArray<CrossoverNativeMagicParticipant> processBindings, Func<NativeBattleCameraPose> readCameraPose, Func<NativeBattleCameraProjection> readProjection, Func<NativeBattleArenaGeometry?> readArena,
         Func<int, BattleModelOwner> readOwner, Func<int, CrossoverNativeForeignTarget> readForeign, Func<int, NativeBattleModuleAnchor> readAnchor, Func<int, NativeBattleModelTransform> readTransform,
         Func<int, NativeBattleForeignActor> readFallback)
     {
@@ -530,12 +629,12 @@ internal sealed partial class CrossoverGuestHostActions
             return true;
         }
 
-        internal CapturedProbeContext Complete() => new(sourceSlot, resource, standing, source, random, globalRandom, participants, partyCount, geometrySlots, processBindings, readProjection,
+        internal CapturedProbeContext Complete() => new(sourceSlot, resource, standing, source, random, globalRandom, participants, partyCount, geometrySlots, processBindings, readCameraPose, readProjection,
             arena ?? throw new InvalidOperationException("The guest probe capture is incomplete."), owners.ToImmutableDictionary(), foreign.ToImmutableDictionary(), anchors.ToImmutableDictionary(), transforms.ToImmutableDictionary(), fallbacks.ToImmutableDictionary());
     }
 
     private sealed class CapturedProbeContext(int sourceSlot, NativeBattleGraphicsResource resource, CrossoverNativeMagicPresentation.StandingInputs standing, NativeBattleGraphicsModel source, NativeCrtRandomState random, NativeGlobalRandomState? globalRandom,
-        ImmutableArray<int> participants, int partyCount, ushort geometrySlots, ImmutableArray<CrossoverNativeMagicParticipant> processBindings, Func<NativeBattleCameraProjection> readProjection, Func<NativeBattleArenaGeometry?> readArena,
+        ImmutableArray<int> participants, int partyCount, ushort geometrySlots, ImmutableArray<CrossoverNativeMagicParticipant> processBindings, Func<NativeBattleCameraPose> readCameraPose, Func<NativeBattleCameraProjection> readProjection, Func<NativeBattleArenaGeometry?> readArena,
         ImmutableDictionary<int, Func<BattleModelOwner>> owners, ImmutableDictionary<int, Func<CrossoverNativeForeignTarget>> foreign,
         ImmutableDictionary<int, Func<NativeBattleModuleAnchor>> anchors, ImmutableDictionary<int, Func<NativeBattleModelTransform>> transforms, ImmutableDictionary<int, Func<NativeBattleForeignActor>> fallbacks)
     {
@@ -553,7 +652,7 @@ internal sealed partial class CrossoverGuestHostActions
             ImmutableArray<CrossoverNativeMagicTarget> targets = ReadMenuTargets(action, mask, zombie);
             ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(action, target, targets);
             NativeBattleArenaHost? arena = readArena() is { } geometry ? new(geometry) : null;
-            CrossoverNativeMagicPresentationState state = captured.Begin(source, target, random, targets[0].Contact, action, globalRandom, arena, retained.Effect, processBindings, retained, targets: targets, contacts: contacts);
+            CrossoverNativeMagicPresentationState state = captured.Begin(source, target, random, targets[0].Contact, action, globalRandom, arena, retained.Effect, processBindings, retained, targets: targets, contacts: contacts, hostCameraPose: CrossoverBattleCamera.IsSummon(action) ? readCameraPose() : null);
             Func<CrossoverNativeForeignTarget>? readTarget = (geometrySlots & (1 << target)) != 0 ? () => ReadForeign(target) : null;
             Func<int, CrossoverNativeForeignTarget>? readGroup = targets.All(value => (geometrySlots & (1 << value.HostSlot)) != 0) ? ReadForeign : null;
             return captured.BeginPreflight(state, anchors[target], transforms[target], readProjection(), readTarget, readGroup,
@@ -568,7 +667,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             CrossoverNativeMagicPresentation program = new(game, resource, standing, sourceSlot, slot => owners[slot](), () => participants, ReadParticipant, ReadSceneContext, () => partyCount);
             NativeBattleArenaHost? arena = readArena() is { } geometry ? new(geometry) : null;
-            CrossoverNativeMagicPresentationState state = program.Begin(source, target, random, contact, action, globalRandom, arena, participantBindings: processBindings, targets: targets, contacts: contacts);
+            CrossoverNativeMagicPresentationState state = program.Begin(source, target, random, contact, action, globalRandom, arena, participantBindings: processBindings, targets: targets, contacts: contacts, hostCameraPose: CrossoverBattleCamera.IsSummon(action) ? readCameraPose() : null);
             Func<CrossoverNativeForeignTarget>? readTarget = allowSingleTargetGeometry && (geometrySlots & (1 << target)) != 0 ? () => ReadForeign(target) : null;
             Func<int, CrossoverNativeForeignTarget>? readGroup = targets.All(value => (geometrySlots & (1 << value.HostSlot)) != 0) ? ReadForeign : null;
             return program.TryPreflightCaptured(state, anchors[target], transforms[target], readProjection(), readTarget, out string? reason, readGroup, stop) ? null : reason;

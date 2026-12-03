@@ -23,6 +23,9 @@ internal sealed partial class Ff7Scene
     private Ff7BattleRenderer? battleRenderer;
     private CrossoverArenaSurfaceCapture? arenaSurfaceCapture;
     private Ff7BattleSession? presentedBattle;
+    private readonly CrossoverGuardianMotionTimeline guardianMotion = new();
+    private SceneCameraPlacement? presentedGuardianCamera;
+    internal bool PresentedInterpolatedGuardian => presentedGuardianCamera is not null;
     private BattleMenuView? battleMenuView;
     private List<Ff7BattleActorState>? orderedBattleTargets;
     private BattleTargetRow[] battleTargetRows = [];
@@ -565,6 +568,24 @@ internal sealed partial class Ff7Scene
             }
             return new(owner, guestCapabilityOptions, null, 0);
         }
+        if (highlightedBattleCategory is { Name: "Magic" or "GF" or "Item" } category)
+        {
+            Ff7BattleCommandOption[] options = menu.OptionsFor(category);
+            BattleCursorChoice? remembered = PresentationPreferences.CursorMemory ? battleCursor.Selection(BattleCursorActor(battle, owner), category) : null;
+            Ff7BattleCommandOption? next = options.FirstOrDefault(option => option.Argument == remembered?.Action && option.UnsupportedReason is null)
+                ?? options.FirstOrDefault(option => option.UnsupportedReason is null);
+            if (next is { CapabilityPending: true })
+            {
+                ushort targets = next.CandidateTargets ?? next.ValidTargets;
+                if (targets != 0)
+                {
+                    int preferred = remembered is { TargetSlot: int slot, TargetIdentity: int identity } && (targets & 1 << slot) != 0 && battle.Actors.Any(actor => actor.Actor.Slot == slot && actor.Identity == identity)
+                        ? 1 << slot : targets & (next.DefaultsToEnemies ? 0x3F0 : 7);
+                    preferred = preferred == 0 ? targets : preferred;
+                    return new(owner, null, GuestMenuChoice(next), checked((ushort)(preferred & -preferred)));
+                }
+            }
+        }
         return new(owner, menu.RootCapabilities, null, 0);
     }
 
@@ -840,6 +861,7 @@ internal sealed partial class Ff7Scene
     {
         if (!ReferenceEquals(presentedBattle, battle))
         {
+            guardianMotion.Reset();
             battleArchive ??= Session!.ForkBattleArchive();
             battleArenaResources ??= new(battleArchive);
             battleMagicArchive ??= Session!.ForkBattleMagicArchive();
@@ -867,8 +889,10 @@ internal sealed partial class Ff7Scene
     {
         EnsureMixedBattle(battle);
         Ff7BattleRenderer renderer = BattleRenderer(battle);
+        presentedGuardianCamera = null;
         if (displayedEnemyScan is not null)
         {
+            guardianMotion.Reset();
             RenderEnemyScanModel();
             return;
         }
@@ -899,12 +923,26 @@ internal sealed partial class Ff7Scene
         HashSet<NativeBattleArenaPrimitiveId> replacedArena = mixedCombat?.Guests.SelectMany(guest => guest.ArenaReplacements).SelectMany(replacement => replacement.Geometry.Faces).Select(face => face.Id).ToHashSet() ?? [];
         replacedArena.UnionWith(mixedCombat?.Guests.SelectMany(guest => guest.SuppressedArenaPrimitives) ?? []);
         bool captureActorBounds = selectedBattleCommand is not null || battleCommandPage == GuestDrawCategory || ShowFullMagicScanHints;
-        renderer.Render(triangles, bounds.Width, bounds.Height, new(battle.GuestRenderCameraOutput, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena });
+        if (InterpolatePresentation && PresentationPreferences.BattleFps >= 60 && !focusPaused && !userPaused && !debugMenu && error is null && guestEffects.Length == 1 && mixedCombat?.ActiveGuest?.ActiveAbility is { } summon)
+        {
+            if (guardianMotion.Sample(summon, guestEffects[0], replacedArena, tickRemainder) is { } sampled)
+            {
+                guestEffects[0] = sampled.Visual;
+                presentedGuardianCamera = sampled.Camera;
+            }
+        }
+        else
+        {
+            guardianMotion.Reset();
+        }
+        renderer.Render(triangles, bounds.Width, bounds.Height, new(presentedGuardianCamera ?? battle.GuestRenderCameraOutput, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena });
     }
 
     private void ResetBattlePresentation()
     {
         battleResultsExitTicks = 0;
+        guardianMotion.Reset();
+        presentedGuardianCamera = null;
         battleRenderer = null;
         displayedEnemyScan = null;
         dismissedEnemyScan = null;

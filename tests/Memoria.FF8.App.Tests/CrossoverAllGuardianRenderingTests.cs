@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Text.Json;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
@@ -14,25 +15,25 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData("Quezacotl", false)]
-    [InlineData("Shiva", false)]
-    [InlineData("Ifrit", false)]
-    [InlineData("Siren", false)]
-    [InlineData("Brothers", false)]
-    [InlineData("Diablos", false)]
-    [InlineData("Carbuncle", true)]
-    [InlineData("Leviathan", false)]
-    [InlineData("Pandemona", false)]
-    [InlineData("Cerberus", true)]
-    [InlineData("Alexander", false)]
-    [InlineData("Doomtrain", false)]
-    [InlineData("Bahamut", false)]
-    [InlineData("Cactuar", false)]
-    [InlineData("Tonberry", false)]
-    [InlineData("Eden", false)]
-    public void Every_assigned_original_guardian_renders_in_the_host_completes_and_releases_before_following_Fire(string name, bool friendly)
+    [InlineData("Quezacotl", false, (ushort)116)]
+    [InlineData("Shiva", false, (ushort)185)]
+    [InlineData("Ifrit", false, (ushort)201)]
+    [InlineData("Siren", false, (ushort)95)]
+    [InlineData("Brothers", false, (ushort)205)]
+    [InlineData("Diablos", false, (ushort)325)]
+    [InlineData("Carbuncle", true, (ushort)278)]
+    [InlineData("Leviathan", false, (ushort)6)]
+    [InlineData("Pandemona", false, (ushort)291)]
+    [InlineData("Cerberus", true, (ushort)203)]
+    [InlineData("Alexander", false, (ushort)204)]
+    [InlineData("Doomtrain", false, (ushort)191)]
+    [InlineData("Bahamut", false, (ushort)202)]
+    [InlineData("Cactuar", false, (ushort)199)]
+    [InlineData("Tonberry", false, (ushort)90)]
+    [InlineData("Eden", false, (ushort)206)]
+    public void Every_assigned_original_guardian_renders_in_the_host_completes_and_releases_before_following_Fire(string name, bool friendly, ushort nativeEffect)
     {
-        Run(name, friendly);
+        Run(name, friendly, guardianEffect: nativeEffect);
     }
 
     [Theory]
@@ -63,7 +64,7 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
         Run(name, false, character: character, crisis: crisis);
     }
 
-    internal void Run(string name, bool friendly, int? targetSlot = null, byte character = 0, byte crisis = 0, bool requireArenaCapture = false)
+    internal void Run(string name, bool friendly, int? targetSlot = null, byte character = 0, byte crisis = 0, bool requireArenaCapture = false, ushort? guardianEffect = null)
     {
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR")) && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR")), "Select both original game installations.");
         using GpuTestDevice device = new();
@@ -77,6 +78,12 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
         int submittedTriangles = 0;
         bool zombieOverlayRendered = false;
         bool arenaImageRendered = false;
+        SceneCameraPlacement? firstGuardianCamera = null;
+        bool guardianCameraMoved = false;
+        bool hostCameraRestored = false;
+        bool guardianArenaHidden = false;
+        bool guardianArenaRevealed = false;
+        IfritMeteorObservation? ifritMeteor = guardianEffect == 201 ? new() : null;
         CrossoverCompositeActionTests.Result result = fixture.Execute(queuedRoundTrip: true, observe: Observe, targetSlot: targetSlot);
         int[] targets = result.Contacts.Select(contact => contact.HitDescription.PreparedContact!.Invocation.TargetSlot).Distinct().Order().ToArray();
         if (targetSlot is int selected && (fixture.NativeTargetFlags & 0x30) == 0x10)
@@ -100,14 +107,65 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
             Assert.True(zombieOverlayRendered, "The original age45 host-body wave must change actual GPU pixels.");
         }
         Assert.True(!requireArenaCapture || arenaImageRendered, "The native capture consumer must sample an actual nonblack host-arena image.");
+        if (guardianEffect is not null)
+        {
+            Assert.True(guardianCameraMoved, $"{name} must move the FF7 camera through its native cinematic.");
+            Assert.True(hostCameraRestored, $"{name} must return camera control to FF7 when it finishes.");
+        }
+        if (guardianEffect == 116)
+        {
+            Assert.True(guardianArenaHidden && guardianArenaRevealed, "Quezacotl must hide the FF7 arena in its first stage window and reveal it in its second.");
+        }
+        ifritMeteor?.Verify();
         fixture.FollowWithFire();
         capture.Reset();
         Assert.Equal(0, capture.RetainedImages);
         Assert.Equal(0, capture.RetainedImageBytes);
         output.WriteLine($"{name}: {renderedCallbacks}/{eligibleCallbacks} native visual callbacks rendered through the full host scene; {submittedTriangles} submitted triangles; maximum changed RGB pixels {string.Join(", ", maximumChanges.Select(pair => $"{pair.Key.Width}x{pair.Key.Height}={pair.Value}"))}; {result.Contacts.Length} settled contacts, queued JSON continuation, original process cleanup and following Fire completed.");
 
+        void CheckArenaVisibility(Ff7BattleRenderer renderer, Ff7BattleSession host, CrossoverNativeEffectVisual visual)
+        {
+            CrossoverNativeEffectVisual stageOnly = visual with { Draws = [], Ordering = null, Memory = null, StageColor = null };
+            Ff7BattleRenderFrame frame = new(host.RenderCameraOutput, []) { GuestEffectLayers = [stageOnly] };
+            renderer.Render(gpu, 320, 240, frame);
+            Assert.All(GpuTestDevice.Read(gpu.Target), pixel => Assert.True(pixel.R == 0 && pixel.G == 0 && pixel.B == 0));
+            renderer.Render(gpu, 320, 240, frame with { GuestEffectLayers = [] });
+            Assert.Contains(GpuTestDevice.Read(gpu.Target), pixel => pixel.R != 0 || pixel.G != 0 || pixel.B != 0);
+        }
+
         void Observe(Ff7BattleRenderer renderer, Ff7BattleSession host, CrossoverGuestHostActions provider)
         {
+            ifritMeteor?.Observe(host, provider);
+            if (guardianEffect is ushort expectedEffect)
+            {
+                if (provider.ActiveAbility?.Presentation.Effect is { Graphics.OriginalEffect: { } native } presentation)
+                {
+                    Assert.Equal(expectedEffect, native.RequestedEffect);
+                    if (expectedEffect == 116 && presentation.Invoked && provider.EffectVisual is { } visual)
+                    {
+                        Assert.Equal((presentation.Stage.Groups[0].Flags & 2) == 0, visual.HideArena);
+                        if (visual.HideArena && !guardianArenaHidden)
+                        {
+                            CheckArenaVisibility(renderer, host, visual);
+                            guardianArenaHidden = true;
+                        }
+                        guardianArenaRevealed |= guardianArenaHidden && !visual.HideArena && !presentation.Complete;
+                    }
+                }
+                if (provider.LeasedCamera is { } camera)
+                {
+                    firstGuardianCamera ??= camera;
+                    guardianCameraMoved |= camera != firstGuardianCamera;
+                    Assert.Equal(camera, host.GuestRenderCameraOutput);
+                    Assert.NotNull(camera.Basis);
+                    Assert.True(camera.FocalLength is > 0);
+                }
+                else if (firstGuardianCamera is not null && provider.Invocation is null)
+                {
+                    Assert.Equal(host.RenderCameraOutput, host.GuestRenderCameraOutput);
+                    hostCameraRestored = true;
+                }
+            }
             if (provider.EffectVisual is not { } effect || effect.Draws.IsEmpty && effect.Ordering is not { Packets.Count: > 0 } && effect.StageColor is null)
             {
                 return;
@@ -194,6 +252,100 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
             Assert.Equal(before, JsonSerializer.Serialize(host.Capture()));
             Assert.Equal(random, JsonSerializer.Serialize(provider.CurrentCrtRandom));
             Assert.Same(invocation, provider.ActiveAbility);
+        }
+    }
+
+    private sealed class IfritMeteorObservation
+    {
+        private const ushort FallingMeteorId = 5000;
+        private const uint ArenaAddress = 0x20DFAB8;
+        private int? fallingSlot;
+        private bool retired;
+        private bool startedFalling;
+        private int visualCallbacks;
+        private int cameraChanges;
+        private long previousCallback = -1;
+        private NativeBattleCameraProjection? previousProjection;
+
+        public void Observe(Ff7BattleSession host, CrossoverGuestHostActions provider)
+        {
+            if (provider.ActiveAbility is not { Presentation: { Effect: { Invoked: true, Complete: false } effect } presentation } active ||
+                effect.Graphics.OriginalEffect?.ReturnedDescriptor is not > 0 ||
+                effect.Memory is not { Arena: { } arena, ScriptedEffects: { } core } ||
+                previousCallback == effect.Graphics.Callback)
+            {
+                return;
+            }
+            previousCallback = effect.Graphics.Callback;
+            uint bank = ReadDword(ReadDword(0x27973EC) + 0x90);
+            int? meteorSlot = null;
+            Span<byte> id = stackalloc byte[2];
+            Span<bool> known = stackalloc bool[2];
+            foreach (byte entry in core.Read(0x2797454, 128).TakeWhile(entry => entry != 255))
+            {
+                int slot = entry & 127;
+                arena.ReadWithKnownness(SlotOffset(slot) + 0x12, id, known);
+                if (known[0] && known[1] && BinaryPrimitives.ReadUInt16LittleEndian(id) == FallingMeteorId)
+                {
+                    Assert.Null(meteorSlot);
+                    meteorSlot = slot;
+                }
+            }
+            if (meteorSlot is not int index)
+            {
+                retired |= fallingSlot is not null;
+                return;
+            }
+            Assert.False(retired, "Ifrit's falling meteor must not respawn after retirement.");
+            fallingSlot ??= index;
+            Assert.Equal(fallingSlot.Value, index);
+            int velocityY = arena.ReadInt32(SlotOffset(index) + 0x6C) >> 16;
+            int velocityZ = arena.ReadInt32(SlotOffset(index) + 0x70) >> 16;
+            if ((velocityY, velocityZ) is (1536, -768) or (2048, -1024))
+            {
+                Assert.True(NativeBattleIfritContinuation.HasReachedFinale(core));
+                startedFalling = true;
+            }
+            if (!startedFalling || provider.EffectVisual?.Ordering is not { } ordering)
+            {
+                return;
+            }
+            NativeBattleLogicalPacket[] faces = ordering.Packets
+                .Where(packet => packet.Pilot.Identity is { Effect: 201 } identity && identity.Bank == bank && identity.Slot == index).ToArray();
+            if (faces.Length == 0)
+            {
+                return;
+            }
+            Assert.Equal(faces.Length, faces.Select(face => face.Pilot.Identity).Distinct().Count());
+            HashSet<NativeBattlePrimitiveReference> faceReferences = faces.Select(face => NativeBattlePrimitiveProcess.NormalizeCommonReference(face.Reference)).ToHashSet();
+            Assert.Equal(faces.Length, ordering.Proxies.Count(proxy => faceReferences.Contains(NativeBattlePrimitiveProcess.NormalizeCommonReference(proxy.Packet))));
+            visualCallbacks++;
+            NativeBattleCameraProjection projection = Assert.IsType<NativeBattleCameraProjection>(presentation.RenderProjection);
+            SceneCameraPlacement camera = host.GuestRenderCameraOutput;
+            Assert.Equal(projection.FocalLength, camera.FocalLength);
+            NativeBattleActionMatrix view = Assert.IsType<NativeBattleActionMatrix>(projection.View);
+            Assert.True(Matrix4x4.Invert(active.Placement.Matrix, out Matrix4x4 hostToOrigin));
+            Vector3 eye = Vector3.Transform(camera.Position, hostToOrigin);
+            Assert.InRange(MathF.Abs(ViewCoordinate(0, view.X)), 0, 0.1f);
+            Assert.InRange(MathF.Abs(ViewCoordinate(3, view.Y)), 0, 0.1f);
+            Assert.InRange(MathF.Abs(ViewCoordinate(6, view.Z)), 0, 0.1f);
+
+            if (previousProjection is not null && projection != previousProjection)
+            {
+                cameraChanges++;
+            }
+            previousProjection = projection;
+
+            float ViewCoordinate(int row, int translation) => Vector3.Dot(new Vector3(view.Rotation[row], view.Rotation[row + 1], view.Rotation[row + 2]), eye) / 4096f + translation;
+            uint ReadDword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(core.Read(address, 4));
+            int SlotOffset(int slot) => checked((int)(bank - ArenaAddress) + 0x100 * slot);
+        }
+
+        public void Verify()
+        {
+            Assert.True(startedFalling, "Ifrit must release its authored falling meteor after entering the finale.");
+            Assert.True(visualCallbacks > 1, "The single falling meteor must emit geometry across successive callbacks.");
+            Assert.True(cameraChanges > 0, "The host must advance the camera projection during Ifrit's meteor shot.");
         }
     }
 

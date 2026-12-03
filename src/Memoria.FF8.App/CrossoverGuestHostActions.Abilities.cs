@@ -21,7 +21,7 @@ internal sealed partial class CrossoverGuestHostActions
     private object? menuState;
     private readonly Dictionary<CapabilityKey, string?> abilityCapabilities = [];
 
-    private readonly record struct CapabilityKey(ushort Ability, int Target, ushort Targets, ushort SceneParticipants, bool Geometry, ushort PresentTargets, ulong Statuses0To3, ulong Statuses4To7, ulong Statuses8To9);
+    internal readonly record struct CapabilityKey(ushort Ability, int Target, ushort Targets, ushort SceneParticipants, bool Geometry, ushort PresentTargets, ulong Statuses0To3, ulong Statuses4To7, ulong Statuses8To9);
 
     public void BindLimitProgress(GameplaySaveLimitProgress progress)
     {
@@ -449,7 +449,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "The original actor presentation is not ready.";
         }
-        if (!abilityCapabilities.TryGetValue(key, out string? reason))
+        if (!TryReadPreparedMenuCapability(original, key, out string? reason))
         {
             if (capabilityPreparation is not null && (!ProcessActive || processUi))
             {
@@ -538,7 +538,7 @@ internal sealed partial class CrossoverGuestHostActions
         int[] slots = host.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor.Slot).Order().ToArray();
         ImmutableArray<CrossoverNativeMagicTarget> targets = BindPresentationTargets(slots, (_, index) => contact with { Recipient = index });
         ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(original, target, targets);
-        CrossoverNativeMagicPresentationState state = fireProgram.Begin(source, target, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, contacts: contacts);
+        CrossoverNativeMagicPresentationState state = fireProgram.Begin(source, target, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, contacts: contacts, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement));
         return fireProgram.BeginPreflight(state, () => ReadAbilityAnchor(placement, target), () => ReadAbilityTransform(placement, target), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix),
             readForeignGeometry is null && encounter.GuestAt(target) is null ? null : () => ReadAbilityForeign(placement, target), readForeignGeometry is null && slots.Any(slot => encounter.GuestAt(slot) is null) ? null : slot => ReadAbilityForeign(placement, slot));
     }

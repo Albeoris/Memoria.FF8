@@ -27,13 +27,13 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
         string? hostRoot = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(hostRoot), "Select the original host game installation.");
         using GameAssets game = new(TestResources.GameDirectory);
-        (CrossoverNativeForeignTarget foreign, NativeBattleCameraProjection camera, NativeBattleArenaHost arena) = ReadHostTarget(hostRoot!, game.ReadNativeBattleGraphicsRules());
+        (CrossoverNativeForeignTarget foreign, NativeBattleCameraProjection camera, NativeBattleArenaHost arena) = ReadHostTarget(hostRoot!, game.ReadNativeBattleGraphicsRules(), out NativeBattleCameraPose hostCameraPose);
         using BattleAssets battle = new(TestResources.GameDirectory);
         NativeBattleGraphicsResource resource = battle.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = 0, WeaponId = 0 });
         NativeBattleGraphicsModel source = ReadSource(resource);
         BattleNativeAction action = Assert.Single(battle.NativeActions, action => action.Command == 254 && action.ActionId == ability);
         CrossoverNativeMagicPresentation presentation = new(game, resource, battle, 0, slot => slot switch { 0 => OriginalOwner(0), 4 => OriginalOwner(3), _ => throw new ArgumentOutOfRangeException(nameof(slot)) });
-        CrossoverNativeMagicPresentationState state = presentation.Begin(source, 4, NativeCrtRandomState.FromColdProcess(), new(OriginalOwner(3), 4, 0, 0, 0, 83, 0), action, new(0), arena);
+        CrossoverNativeMagicPresentationState state = presentation.Begin(source, 4, NativeCrtRandomState.FromColdProcess(), new(OriginalOwner(3), 4, 0, 0, 0, 83, 0), action, new(0), arena, hostCameraPose: hostCameraPose);
         Assert.True(state.Cast.GuardianInvocation);
         Assert.Equal((byte)14, state.Cast.Model.Sequence);
         bool hidden = false;
@@ -41,28 +41,43 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
         bool invoked = false;
         int contacts = 0;
         int visualCallbacks = 0;
+        int matchedCameraCallbacks = 0;
         int callback = 0;
         for (; callback < 4096 && !state.Complete; callback++)
         {
+            NativeBattleCameraPose? packetCamera = null;
+            NativeBattleCameraProjection? packetProjection = null;
+            if (state.Effect is { Invoked: true, Complete: false } running)
+            {
+                packetCamera = running.CinematicCamera ?? running.InitialHostCameraPose;
+                packetProjection = running.Projection;
+            }
             CrossoverNativeMagicPresentationStep step = presentation.Advance(state, () => foreign.ToActor(OriginalOwner(3)).Anchor, () => foreign.Transform, camera, () => foreign);
             state = step.State;
+            if (packetCamera is not null && packetProjection is not null)
+            {
+                Assert.Equal(packetCamera, state.RenderCamera);
+                Assert.Equal(packetProjection, state.RenderProjection);
+                matchedCameraCallbacks++;
+            }
             prepared |= state.Effect is { Invoked: false };
             if (state.Effect is { Invoked: true })
             {
                 invoked = true;
                 Assert.Equal((byte)254, state.Command);
                 Assert.Equal(0, state.Effect.Graphics.OriginalEffect!.Parameters!.Header.Ordinal);
+                Assert.Equal(hostCameraPose, state.Effect.InitialHostCameraPose);
             }
             hidden |= (state.Cast.Model.Flags0 & 8) != 0;
             contacts += step.ContactTargets.Length;
             visualCallbacks += !state.Draws.IsEmpty || state.Ordering is { Proxies.Count: > 0 } ? 1 : 0;
-            Assert.Equal(0, state.ViewTranslationY);
         }
         Assert.True(state.Complete, $"{name}: phase {state.Cast.Phase}; sequence {state.Cast.Model.Sequence}; service {state.Cast.Model.Kind5}/{state.Cast.Model.Phase6}; source flags {state.Cast.Model.Flags0:X4}; resource flags {state.Cast.Model.ResourceFlags44:X4}; invoked {state.Effect?.Invoked}; effect complete {state.Effect?.Complete}.");
         Assert.True(prepared && invoked && hidden);
         Assert.Equal(1, contacts);
         Assert.Equal(1, state.PublishedContacts);
         Assert.True(visualCallbacks > 0);
+        Assert.True(matchedCameraCallbacks > 0);
         Assert.Equal(2, state.Cast.Model.Flags0 & 0xE);
         Assert.Equal(source.Transform!.Initial20, state.Cast.Model.Transform!.Initial20);
         Assert.Equal(source.Transform.Position28, state.Cast.Model.Transform.Position28);
@@ -110,11 +125,11 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(hostRoot), "Select the original host game installation.");
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets battle = new(TestResources.GameDirectory);
-        (CrossoverNativeForeignTarget foreign, NativeBattleCameraProjection camera, NativeBattleArenaHost arena) = ReadHostTarget(hostRoot!, game.ReadNativeBattleGraphicsRules());
+        (CrossoverNativeForeignTarget foreign, NativeBattleCameraProjection camera, NativeBattleArenaHost arena) = ReadHostTarget(hostRoot!, game.ReadNativeBattleGraphicsRules(), out NativeBattleCameraPose hostCameraPose);
         NativeBattleGraphicsResource resource = battle.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = 0, WeaponId = 0 });
         BattleNativeAction action = Assert.Single(battle.NativeActions, action => action.Command == 254 && action.ActionId == 64);
         CrossoverNativeMagicPresentation presentation = new(game, resource, battle, 0, slot => slot switch { 0 => OriginalOwner(0), 4 => OriginalOwner(3), _ => throw new ArgumentOutOfRangeException(nameof(slot)) });
-        CrossoverNativeMagicPresentationState state = presentation.Begin(ReadSource(resource), 4, NativeCrtRandomState.FromColdProcess(), new(OriginalOwner(3), 4, 0, 0, 0, 83, 0), action, new(0), arena);
+        CrossoverNativeMagicPresentationState state = presentation.Begin(ReadSource(resource), 4, NativeCrtRandomState.FromColdProcess(), new(OriginalOwner(3), 4, 0, 0, 0, 83, 0), action, new(0), arena, hostCameraPose: hostCameraPose);
         NativeBattleGraphicsModel before = state.Cast.Model;
         NativeCrtRandomState random = state.Random;
         NativeGlobalRandomState? globalRandom = state.GlobalRandom;
@@ -170,6 +185,11 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
 
     internal static (CrossoverNativeForeignTarget Foreign, NativeBattleCameraProjection Camera, NativeBattleArenaHost Arena) ReadHostTarget(string directory, NativeBattleGraphicsRules graphicsRules, CrossoverGunbladeHostPlacement? sourcePlacement = null)
     {
+        return ReadHostTarget(directory, graphicsRules, out _, sourcePlacement);
+    }
+
+    private static (CrossoverNativeForeignTarget Foreign, NativeBattleCameraProjection Camera, NativeBattleArenaHost Arena) ReadHostTarget(string directory, NativeBattleGraphicsRules graphicsRules, out NativeBattleCameraPose hostCameraPose, CrossoverGunbladeHostPlacement? sourcePlacement = null)
+    {
         Ff7Installation installation = Ff7Installation.Discover(directory);
         using Ff7Session original = Ff7Session.NewGame(installation);
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
@@ -186,6 +206,7 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
         Ff7BattleActorGeometry geometry = renderer.CaptureActorGeometry(visual);
         CrossoverGunbladeHostPlacement placement = sourcePlacement ?? new(Ff7BattlePosition.FromVector(host.RenderActorPlacement(0).Position), host.RenderActorPlacement(0).Yaw);
         CrossoverNativeForeignTarget foreign = CrossoverNativeForeignTarget.Read(host, 4, geometry, placement.Matrix, graphicsRules);
+        hostCameraPose = CrossoverBattleCamera.CaptureHostPose(host.RenderCameraOutput, placement);
         return (foreign, CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix), new(CrossoverNativeArena.Read(renderer.CaptureArenaGeometry(), placement.Matrix)));
     }
 }

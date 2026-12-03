@@ -33,19 +33,9 @@ public sealed partial class BattlePresentationProcess
             NativeBattleGraphicsModel actor = graphics.ActorModels.Get(caster);
             actor = NativeBattleGuardianInvocation.EnterSource(actor);
             graphics = SelectNativeHeaderSequence(graphics with { ActorModels = graphics.ActorModels.Set(caster, actor) }, caster, header.Sequence);
-            byte selector = (byte)(NextNativeGlobalRandom() % 3 | 0x10);
-            StartNativeGuardianCamera(graphics, caster, selector);
-            BattleModelTargets hidden = BattleModelTargets.Empty;
-            foreach (BattleModelEntry<BattlePartyModelOwner> entry in graphics.ActorModels.Party.Entries)
-            {
-                if (entry.Owner != caster && (entry.State.Flags0 & 2) != 0)
-                {
-                    graphics = graphics with { ActorModels = graphics.ActorModels.Set(entry.Owner, NativeBattleGraphicsModels.StartService(entry.State, 11)) };
-                    hidden = hidden.Add(entry.Owner);
-                }
-            }
+            (graphics, NativeBattleGuardianServiceState guardianEntry) = BeginGuardianScene(graphics, caster);
             graphics = BeginNativeOriginalEffect(graphics, header.Effect, presentation: header.PresentationData);
-            context = context with { Guardian = new(hidden, selector, 0) };
+            context = context with { Guardian = guardianEntry };
             return (graphics with { ActionGraphics = context, OriginalEffect = graphics.OriginalEffect! with { Parameters = CreateNativeOriginalEffectParameters(graphics, context) } }, 2, false);
         }
         NativeBattleGuardianServiceState guardian = context.Guardian ?? throw new InvalidDataException("Native50B2A0 lost its initialized action globals.");
@@ -154,16 +144,7 @@ public sealed partial class BattlePresentationProcess
                 }
             }
             byte parameter81 = graphics.OriginalEffect?.Parameters?.Parameter81 ?? throw new InvalidDataException("Native50B2A0 lost its module parameter BYTE81.");
-            foreach (BattleModelEntry<BattlePartyModelOwner> entry in graphics.ActorModels.Party.Entries)
-            {
-                NativeBattleGraphicsModel model = entry.State;
-                if (entry.Owner != caster && (model.Flags0 & 2) != 0)
-                {
-                    model = model with { Flags0 = (ushort)(model.Flags0 & ~4) };
-                    model = parameter81 == 2 ? model with { Color44 = NativeStage?.ModelColors?.Color44 ?? throw new NotSupportedException("Native50B2A0 requires the actual stage normal color DWORDB8B9A8.") } : NativeBattleGraphicsModels.StartService(model, 12);
-                    graphics = graphics with { ActorModels = graphics.ActorModels.Set(entry.Owner, model) };
-                }
-            }
+            graphics = RestoreGuardianParty(graphics, caster, parameter81);
             NativeBattleGraphicsModel actor = graphics.ActorModels.Get(caster);
             actor = NativeBattleGuardianInvocation.RestoreSource(actor);
             if (parameter81 == 2)
@@ -203,6 +184,37 @@ public sealed partial class BattlePresentationProcess
             PublishNativeModuleSound(new(0x87, 0, null) { Pan = 0x80 });
             PublishNativeModuleSound(new(0x88, 0, null) { Pan = 0x80 });
             graphics = ApplyNativeActiveHeaderContacts(graphics);
+        }
+        return graphics;
+    }
+
+    private (NativeBattleGraphicsState Graphics, NativeBattleGuardianServiceState Service) BeginGuardianScene(NativeBattleGraphicsState graphics, BattleModelOwner caster)
+    {
+        byte selector = (byte)(NextNativeGlobalRandom() % 3 | 0x10);
+        StartNativeGuardianCamera(graphics, caster, selector);
+        BattleModelTargets hidden = BattleModelTargets.Empty;
+        foreach (BattleModelEntry<BattlePartyModelOwner> entry in graphics.ActorModels.Party.Entries)
+        {
+            if (entry.Owner != caster && (entry.State.Flags0 & 2) != 0)
+            {
+                graphics = graphics with { ActorModels = graphics.ActorModels.Set(entry.Owner, NativeBattleGraphicsModels.StartService(entry.State, 11)) };
+                hidden = hidden.Add(entry.Owner);
+            }
+        }
+        return (graphics, new(hidden, selector, 0));
+    }
+
+    private NativeBattleGraphicsState RestoreGuardianParty(NativeBattleGraphicsState graphics, BattleModelOwner caster, byte parameter81)
+    {
+        foreach (BattleModelEntry<BattlePartyModelOwner> entry in graphics.ActorModels.Party.Entries)
+        {
+            NativeBattleGraphicsModel model = entry.State;
+            if (entry.Owner != caster && (model.Flags0 & 2) != 0)
+            {
+                model = model with { Flags0 = (ushort)(model.Flags0 & ~4) };
+                model = parameter81 == 2 ? model with { Color44 = NativeStage?.ModelColors?.Color44 ?? throw new NotSupportedException("Native50B2A0 requires the actual stage normal color DWORDB8B9A8.") } : NativeBattleGraphicsModels.StartService(model, 12);
+                graphics = graphics with { ActorModels = graphics.ActorModels.Set(entry.Owner, model) };
+            }
         }
         return graphics;
     }

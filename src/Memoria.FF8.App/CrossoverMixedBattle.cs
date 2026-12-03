@@ -37,6 +37,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private readonly ImmutableArray<StatusStatModifier> statusStatModifiers;
     private readonly GameplayTuning rewardTuning;
     private CrossoverGuestCapabilityPreparation? capabilityPreparation;
+    private bool ownsCapabilityPreparation;
 
     public Ff7BattleSession Host { get; }
     public IReadOnlyList<CrossoverGuestHostActions> Guests { get; }
@@ -202,12 +203,23 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     internal bool Precedes(Ff7BattleSession battle) => Host.Outcome == Ff7BattleOutcome.Victory && Host.RequestId == battle.RequestId && Host.Formation.NextBattleId == battle.Formation.FormationId;
 
+    internal CrossoverGuestCapabilityPreparation OpenCapabilityPreparation(string installation)
+    {
+        return new(installation, game.Resources.GetSource<ClassicGameDataSource>()?.CaptureIndependentReaderFactory());
+    }
+
     internal void EnableCapabilityPreparation(string installation)
     {
-        capabilityPreparation = new(installation, game.Resources.GetSource<ClassicGameDataSource>()?.CaptureIndependentReaderFactory());
+        EnableCapabilityPreparation(OpenCapabilityPreparation(installation));
+        ownsCapabilityPreparation = true;
+    }
+
+    internal void EnableCapabilityPreparation(CrossoverGuestCapabilityPreparation preparation, CrossoverGuestMenuCapabilityCache? menuCache = null)
+    {
+        capabilityPreparation = preparation;
         foreach (CrossoverGuestHostActions guest in Guests)
         {
-            guest.EnableCapabilityPreparation(capabilityPreparation);
+            guest.EnableCapabilityPreparation(preparation, menuCache);
         }
     }
 
@@ -319,7 +331,10 @@ internal sealed class CrossoverMixedBattle : IDisposable
             guest.StopCapabilityPreparation();
             guest.StopDispatchPreparation();
         }
-        capabilityPreparation?.Dispose();
+        if (ownsCapabilityPreparation)
+        {
+            capabilityPreparation?.Dispose();
+        }
         assets.Dispose();
         game.Dispose();
         originalReader?.Dispose();

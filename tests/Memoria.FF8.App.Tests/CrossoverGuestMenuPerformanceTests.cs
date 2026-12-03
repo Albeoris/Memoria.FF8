@@ -24,6 +24,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         Dispatch,
         Preparation,
         Contact,
+        Release,
         Done
     }
 
@@ -35,7 +36,18 @@ public sealed class CrossoverGuestMenuPerformanceTests
     public void Cold_guest_menu_accepts_one_target_click_and_keeps_presenting(int fps, string category, int ability)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_PERFORMANCE") == "1", "Requires the optional mixed-battle GPU performance fixture.");
-        string source = TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.1");
+        Run(fps, category, ability, TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.1"), formation: 33);
+    }
+
+    [Fact]
+    public void Equipped_guest_from_a_live_save_presents_Ifrit_at_120_fps_through_release()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_PERFORMANCE") == "1", "Requires the optional mixed-battle GPU performance fixture.");
+        Run(120, "GF", Ifrit, TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.2"), formation: 308, expectedGuest: 1);
+    }
+
+    private static void Run(int fps, string category, int ability, string source, ushort formation, int? expectedGuest = null)
+    {
         string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(ff7), "Requires the original FFVII installation.");
         CombinedSessionSave saved = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(source));
@@ -65,6 +77,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         long lastNativeTick = -1;
         long lastNativeAdvance = 0;
         double longestNativeHold = 0;
+        int interpolatedGuardianFrames = 0;
 
         game.PresentedFrameObserver = (_, end, pacer, phases) =>
         {
@@ -91,7 +104,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 allocated = GC.GetTotalAllocatedBytes();
                 stage = Stage.Entry;
                 session.SetFullCombatEnabled(true);
-                session.Host.StartEncounter(new(0x70001, 0, 7, 0, new FieldBattleCommand(33)), 0);
+                session.Host.StartEncounter(new(0x70001, 0, 7, 0, new FieldBattleCommand(formation)), 0);
                 return;
             }
             Assert.Equal(fps, pacer.FrameLimit);
@@ -103,6 +116,10 @@ public sealed class CrossoverGuestMenuPerformanceTests
             if (session.Battle is not { } battle)
             {
                 return;
+            }
+            if (scene.PresentedInterpolatedGuardian)
+            {
+                interpolatedGuardianFrames++;
             }
             if (stage != Stage.Entry)
             {
@@ -125,6 +142,15 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     next = Stage.Menu;
                     break;
                 case Stage.Menu:
+                    if (expectedGuest is int expected && battle.ReadyPlayer is int other && other != expected)
+                    {
+                        Ff7BattleCommandOption? defend = battle.Commands(other).SingleOrDefault(option => option.Command == Ff7BattleCommand.Defend && option.ValidTargets != 0 && option.UnsupportedReason is null);
+                        if (defend is not null)
+                        {
+                            Assert.True(battle.Submit(other, defend.Command, defend.Argument, defend.ValidTargets));
+                        }
+                        break;
+                    }
                     if (readyAt == 0 && battle.ReadyPlayer is int ready && battle.GuestVitalsBindings.Any(binding => binding.HostSlot == ready))
                     {
                         readyAt = end;
@@ -137,6 +163,10 @@ public sealed class CrossoverGuestMenuPerformanceTests
                         TestContext.Current.TestOutputHelper!.WriteLine($"Guest readiness to first visible command rows: {visibleDelay:F2} ms.");
                         Assert.True(visibleDelay < 500, $"Ready guest waited {visibleDelay:F2} ms to show the command rows.");
                         owner = command.Owner;
+                        if (expectedGuest is int expectedOwner)
+                        {
+                            Assert.Equal(expectedOwner, owner);
+                        }
                         Assert.Contains(battle.GuestVitalsBindings, binding => binding.HostSlot == owner);
                         Click(command.Bounds);
                         next = Stage.Ability;
@@ -192,6 +222,16 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     break;
                 case Stage.Contact when battle.LastHit is { } hit && hit.Source == owner && hit.AttackId == ability && (hit.Target == enemy || battle.Actors.Single(actor => actor.Actor.Slot == enemy).Actor.HitPoints != previousHitPoints):
                     TestContext.Current.TestOutputHelper!.WriteLine($"Target click to first hit: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms.");
+                    if (expectedGuest is not null)
+                    {
+                        next = Stage.Release;
+                        break;
+                    }
+                    next = Stage.Done;
+                    game.ExitGame();
+                    break;
+                case Stage.Release when battle.Action is not { } active || active.Command.ActorSlot != owner || active.Command.Argument != ability:
+                    TestContext.Current.TestOutputHelper!.WriteLine($"Target click to action release: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms; {interpolatedGuardianFrames} presents used an admitted intermediate GF frame.");
                     next = Stage.Done;
                     game.ExitGame();
                     break;
@@ -225,7 +265,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
             {
                 TestContext.Current.TestOutputHelper!.WriteLine($"Longest {group.Key} interval included {Stopwatch.GetElapsedTime(0, worst.Update).TotalMilliseconds:F2} ms Update, {Stopwatch.GetElapsedTime(0, worst.Draw).TotalMilliseconds:F2} ms Draw and {worst.Gen2Collections} process generation-2 collections.");
             }
-            if (group.Key is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact && times.Length >= fps / 2)
+            if (group.Key is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact or Stage.Release && times.Length >= fps / 2)
             {
                 double medianFps = 1000 / Percentile(0.5);
                 Assert.True(medianFps >= fps * 11d / 12d, $"{group.Key} median fell to {medianFps:F2} FPS at a {fps} FPS cap.");

@@ -189,9 +189,12 @@ public sealed partial class Ff7BattleRenderer
         try
         {
             Ff7ModelMaterialState material = new() { Cull = true };
-            for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
+            if (!guestEffects.Any(effect => effect.HideArena))
             {
-                DrawModel(renderer, arena.Geometry[partIndex].Polygon, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives);
+                for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
+                {
+                    DrawModel(renderer, arena.Geometry[partIndex].Polygon, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives);
+                }
             }
             foreach (Ff7BattleActorVisual actor in frame.Actors)
             {
@@ -708,18 +711,19 @@ public sealed partial class Ff7BattleRenderer
 
     private readonly record struct ModelColorBlend(byte Red, byte Green, byte Blue, byte OriginalWeight);
 
-    private readonly record struct CameraView(Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Forward, int Width, int Height, float Focal)
+    private readonly record struct CameraView(Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Forward, int Width, int Height, float Focal, Vector2 ProjectionShift)
     {
         public static CameraView Create(SceneCameraPlacement camera, int width, int height)
         {
             BattleCameraBasis basis = BattleCameraBasis.Create(camera);
-            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, (camera.FocalLength ?? 512) * height / 240f);
+            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, (camera.FocalLength ?? 512) * height / 240f, camera.ScreenOffset / (camera.FocalLength ?? 512));
         }
 
         public Vector3 Transform(Vector3 world)
         {
             Vector3 relative = world - Position;
-            return new(Vector3.Dot(relative, Right), Vector3.Dot(relative, Up), Vector3.Dot(relative, Forward));
+            float depth = Vector3.Dot(relative, Forward);
+            return new(Vector3.Dot(relative, Right) + ProjectionShift.X * depth, Vector3.Dot(relative, Up) - ProjectionShift.Y * depth, depth);
         }
     }
 }
