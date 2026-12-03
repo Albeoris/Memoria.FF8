@@ -17,9 +17,12 @@ internal sealed partial class WorldMapScene
         {
             throw new NotSupportedException("Prison armor training requires a native walking world owner.");
         }
-        const int stride = 1024;
+        const int stride = 512;
+        const int sampleDistance = 128;
         const int maximumPositions = 8192;
         byte disc = session.State.DiscProcess!.SavedDisc204;
+        WorldState origin = State;
+        ushort story = WorldEntryVariables.Read(session.State).StoryWord;
         byte permission = NativeWorldTerrain.PermissionMask(foot.EntityType);
         int radius = NativeWorldTerrain.ProbeRadius(foot.EntityType);
         WorldSpawn spawn = assets.Spawns[PrisonArmorPortal];
@@ -36,7 +39,7 @@ internal sealed partial class WorldMapScene
                 {
                     const int trainingDistance = 768;
                     if (WalkableSegment(point, x, z, trainingDistance) &&
-                        Enumerable.Range(1, 3).All(step => IsArmorGround(point.X + x * 256 * step, point.Z + z * 256 * step)))
+                        Enumerable.Range(1, trainingDistance / sampleDistance).All(step => IsArmorGround(point.X + x * sampleDistance * step, point.Z + z * sampleDistance * step)))
                     {
                         List<(int X, int Z)> path = [point];
                         while (point != start)
@@ -71,11 +74,11 @@ internal sealed partial class WorldMapScene
             return selected;
         }
 
-        bool Walkable(int x, int z) => Ground(x, z) is { Ground.Triangle: { FieldEntrance: false } triangle } && (triangle.VertexFlags & permission) != 0;
+        bool Walkable(int x, int z) => Ground(x, z) is { Ground.Triangle: var triangle } && (triangle.VertexFlags & permission) != 0;
 
         bool WalkableSegment((int X, int Z) position, int stepX, int stepZ, int distance)
         {
-            for (int step = 256; step <= distance; step += 256)
+            for (int step = sampleDistance; step <= distance; step += sampleDistance)
             {
                 int x = position.X + stepX * step;
                 int z = position.Z + stepZ * step;
@@ -83,11 +86,16 @@ internal sealed partial class WorldMapScene
                 {
                     return false;
                 }
+                if (Ground(x, z) is { Ground.Triangle: { FieldEntrance: true } triangle } &&
+                    SelectAutoPlayEntrance(origin with { X = x, Z = z }, triangle.TextureFlags, story, foot.EntityType) is not null)
+                {
+                    return false;
+                }
             }
             return true;
         }
 
-        bool IsArmorGround(int x, int z) => Ground(x, z) is { Ground.Triangle: { FieldEntrance: false } triangle } &&
+        bool IsArmorGround(int x, int z) => Ground(x, z) is { Ground.Triangle: var triangle } &&
             assets.ReadRandomEncounterDefinition(x, z, triangle.GroundType, disc) is { Rate: > 0 } encounter && encounter.Formations.Contains(PrisonArmorFormation);
     }
 
