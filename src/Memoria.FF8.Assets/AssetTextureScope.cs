@@ -112,7 +112,35 @@ public sealed class ResourceTextureList(AssetHandle<TextureValue>[] textures) : 
     public PixelImage this[int index] => GetTexture(index).Image;
     public TextureValue GetTexture(int index) => snapshot?[index] ?? textures[index].Value;
     public static ResourceTextureList FromResolvedTextures(TextureValue[] values) => new((TextureValue[])values.Clone());
-    public ResourceTextureList Snapshot() => new(Enumerable.Range(0, Count).Select(GetTexture).ToArray()) { snapshotKeys = TextureKeys };
+    private ResourceTextureList? lastSnapshot;
+
+    public ResourceTextureList Snapshot()
+    {
+        if (snapshot is not null)
+        {
+            return this;
+        }
+        TextureValue[]? previous = lastSnapshot?.snapshot;
+        TextureValue[]? values = previous is null ? new TextureValue[Count] : null;
+        for (int index = 0; index < Count; index++)
+        {
+            TextureValue value = GetTexture(index);
+            if (values is null && !ReferenceEquals(previous![index], value))
+            {
+                values = (TextureValue[])previous.Clone();
+            }
+            if (values is not null)
+            {
+                values[index] = value;
+            }
+        }
+        if (values is not null)
+        {
+            lastSnapshot = new ResourceTextureList(values) { snapshotKeys = lastSnapshot?.TextureKeys ?? TextureKeys };
+        }
+        return lastSnapshot!;
+    }
+
     public static Vector2 LogicalSize(IReadOnlyList<PixelImage> textures, int index)
     {
         if (textures is ResourceTextureList resources)

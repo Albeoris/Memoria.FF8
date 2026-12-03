@@ -93,7 +93,7 @@ public sealed partial class EventEngine
             byte? backend = definition.Bank.Length == 0 ? null : eyes.Mode == 0x80000 ? (byte)0x10 : eyes.Mode == 0x200000 ? (byte)0x20 : (byte)0x40;
             if (eyes.Mode == 0x80000 && definition.Bank.Length > 0 && scene.NativeEyeProcess is { } process && scene.NativeFieldRegistration is { } registration)
             {
-                NativeFieldRegisteredInstance instance = registration.Instances.Single(item => item.ObjectId == actor.ObjectId);
+                NativeFieldRegisteredInstance instance = registration.RequireInstance(actor.ObjectId);
                 backend = (byte)(process.Memory.FileStaging!.Read(instance.Address + 114, 1)[0] & 0xF0);
             }
             if (eyes.Mode == 0x80000 && actor.NativeEyeBlinkParameter611 is null || eyes.BackendHighNibble114 != backend || JsonSerializer.Serialize(expected) != JsonSerializer.Serialize(eyes.Patch))

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources;
@@ -20,10 +21,7 @@ public sealed partial class GameAssets
 
     public NativeFieldTextureBinding BindNativeRegisteredTextureState(FieldAssets field, NativeFieldRegistrationState registration, NativeBattleEffectTextureState textures, NativeFieldTextureAnimations? animations, int modelId)
     {
-        if (!registration.Resources.Any(resource => resource.ModelId == modelId))
-        {
-            throw new InvalidDataException("Native material binding requires an actually registered model.");
-        }
+        registration.RequireModel(modelId);
         return BindNativeRegisteredTexturesCore(field, registration, textures, PrepareNativeFieldMaterialBinding(field, registration, animations, modelId));
     }
 
@@ -38,51 +36,83 @@ public sealed partial class GameAssets
             throw new InvalidDataException("Native material binding belongs to another field registration.");
         }
         NativeFieldTexturePlanes planes = animations.Planes ?? throw new NotSupportedException("Native material binding requires its retained plane cache.");
-        NativeFieldRegisteredResource selected = registration.Resources.Single(resource => resource.ModelId == modelId);
-        Dictionary<int, NativeFieldTexturePageIdentity> identities = [];
-        foreach (NativeFieldRegisteredTexture texture in registration.Resources.SelectMany(resource => resource.Textures))
+        NativeFieldRegisteredResource selected = registration.RequireModel(modelId);
+        if (materialResources != registration.Resources)
         {
-            uint identity = texture.PlaneIdentity ?? throw new NotSupportedException("Native material binding requires its original upload source identity.");
-            int page = texture.TexturePage & 31;
-            NativeFieldTexturePageIdentity pair = identities.GetValueOrDefault(page) ?? new(0, 0);
-            identities[page] = (texture.Y & 255) == 0 ? pair with { First = identity } : pair with { Other = identity };
+            Dictionary<int, NativeFieldTexturePageIdentity> identities = [];
+            foreach (NativeFieldRegisteredResource resource in registration.Resources)
+            {
+                foreach (NativeFieldRegisteredTexture texture in resource.Textures)
+                {
+                    uint identity = texture.PlaneIdentity ?? throw new NotSupportedException("Native material binding requires its original upload source identity.");
+                    int page = texture.TexturePage & 31;
+                    NativeFieldTexturePageIdentity pair = identities.GetValueOrDefault(page) ?? new(0, 0);
+                    identities[page] = (texture.Y & 255) == 0 ? pair with { First = identity } : pair with { Other = identity };
+                }
+            }
+            materialIdentities = identities;
+            materialResources = registration.Resources;
+            materialLayouts.Clear();
         }
         FieldModel model = field.Models[modelId].NativeTextureSource ?? field.Models[modelId];
-        foreach (int ordinal in model.Faces.Select(face => face.Texture).Distinct())
+        foreach (int page in MaterialLayout(model, selected).Pages)
         {
-            NativeFieldRegisteredTexture texture = selected.Textures[ordinal];
-            _ = NativeMaterialHalf(model, ordinal, texture);
-            int page = texture.TexturePage & 31;
-            planes = planes.Bind(page, identities[page]);
+            planes = planes.Bind(page, materialIdentities[page]);
         }
         return ReferenceEquals(planes, animations.Planes) ? animations : animations with { Planes = planes };
     }
 
-    private static bool? NativeMaterialHalf(FieldModel model, int ordinal, NativeFieldRegisteredTexture texture)
+    private ImmutableArray<NativeFieldRegisteredResource> materialResources;
+    private Dictionary<int, NativeFieldTexturePageIdentity> materialIdentities = [];
+
+    private readonly ConditionalWeakTable<FieldModel, RegisteredMaterialLayout> materialLayouts = new();
+    private sealed record RegisteredMaterialLayout(ImmutableArray<NativeFieldRegisteredTexture> Textures, long Generation, sbyte[] Halves, int[] Pages);
+
+    private RegisteredMaterialLayout MaterialLayout(FieldModel model, NativeFieldRegisteredResource resource)
     {
-        bool? half = null;
-        int offset = (texture.Y & 255) << 8 | (texture.X & 63) << (2 - texture.Mode);
-        foreach (ModelFace face in model.Faces.Where(face => face.Texture == ordinal))
+        if (materialLayouts.TryGetValue(model, out var layout) && layout.Textures == resource.Textures && layout.Generation == resources.Generation)
         {
-            var first = face.TextureCoordinates[0];
-            ushort firstPacked = unchecked((ushort)(((int)first.X | (int)first.Y << 8) + offset));
-            bool current = (firstPacked >> 8) < 128;
-            if (half is { } previous && previous != current)
-            {
-                throw new NotSupportedException("A native field material spanning both renderer plane halves requires per-face plane selection.");
-            }
-            foreach (var uv in face.TextureCoordinates.Take(face.Quad ? 4 : 3))
-            {
-                ushort packed = unchecked((ushort)(((int)uv.X | (int)uv.Y << 8) + offset));
-                int v = packed >> 8;
-                if (current ? v > 128 : v < 128)
-                {
-                    throw new NotSupportedException("A native field face spanning both renderer plane halves requires per-vertex plane selection.");
-                }
-            }
-            half = current;
+            return layout;
         }
-        return half;
+        sbyte[] halves = new sbyte[resource.Textures.Length];
+        List<int> pages = [];
+        for (int index = 0; index < model.Faces.Count; index++)
+        {
+            ModelFace face = model.Faces[index];
+            NativeFieldRegisteredTexture texture = resource.Textures[face.Texture];
+            if (AssignMaterialHalf(halves, face, texture))
+            {
+                pages.Add(texture.TexturePage & 31);
+            }
+        }
+        layout = new(resource.Textures, resources.Generation, halves, pages.ToArray());
+        materialLayouts.AddOrUpdate(model, layout);
+        return layout;
+    }
+
+    private static bool AssignMaterialHalf(Span<sbyte> halves, ModelFace face, NativeFieldRegisteredTexture texture)
+    {
+        int offset = (texture.Y & 255) << 8 | (texture.X & 63) << (2 - texture.Mode);
+        var first = face.TextureCoordinates[0];
+        ushort firstPacked = unchecked((ushort)(((int)first.X | (int)first.Y << 8) + offset));
+        bool lower = (firstPacked >> 8) < 128;
+        sbyte half = lower ? (sbyte)1 : (sbyte)-1;
+        sbyte previous = halves[face.Texture];
+        if (previous != 0 && previous != half)
+        {
+            throw new NotSupportedException("A native field material spanning both renderer plane halves requires per-face plane selection.");
+        }
+        foreach (var uv in face.TextureCoordinates.AsSpan(0, Math.Min(face.TextureCoordinates.Length, face.Quad ? 4 : 3)))
+        {
+            ushort packed = unchecked((ushort)(((int)uv.X | (int)uv.Y << 8) + offset));
+            int v = packed >> 8;
+            if (lower ? v > 128 : v < 128)
+            {
+                throw new NotSupportedException("A native field face spanning both renderer plane halves requires per-vertex plane selection.");
+            }
+        }
+        halves[face.Texture] = half;
+        return previous == 0;
     }
 
     private NativeFieldTextureBinding BindNativeRegisteredTexturesCore(FieldAssets field, NativeFieldRegistrationState registration, NativeBattleEffectTextureState textures, NativeFieldTextureAnimations? animations)
@@ -134,17 +164,22 @@ public sealed partial class GameAssets
             {
                 model = model with { TextureSourceVariant = NativeFieldModelTextureSheets.Variant(model.TextureResourceName, field.Id) };
                 variants = new string?[resource.Textures.Length];
+                sbyte[] halves = MaterialLayout(native, resource).Halves;
                 for (int ordinal = 0; ordinal < resource.Textures.Length; ordinal++)
                 {
                     NativeFieldRegisteredTexture texture = resource.Textures[ordinal];
                     int page = texture.TexturePage & 31;
-                    bool? firstHalf = NativeMaterialHalf(model, ordinal, texture);
-                    variants[ordinal] = firstHalf is { } half && planes.IsClosed(page, half) ? "eyes-closed" : null;
+                    variants[ordinal] = halves[ordinal] != 0 && planes.IsClosed(page, halves[ordinal] > 0) ? "eyes-closed" : null;
                 }
             }
             else if (resource.Textures.Length > 0 && FieldEyeMaterial.HasNativeVariants(model))
             {
                 variants = new string?[resource.Textures.Length];
+                sbyte[] halves = new sbyte[resource.Textures.Length];
+                foreach (ModelFace face in model.Faces)
+                {
+                    AssignMaterialHalf(halves, face, resource.Textures[face.Texture]);
+                }
                 TextureBuildContext probe = new(new(new ResourceKey($"field/{field.Name}/chara.one"), "model/" + resource.ModelId + "/texture/0"), model.TextureSourceDescriptor ?? resources.Source, revision, "classic-field-model", model.Textures[0].Width, model.Textures[0].Height, () => model.Textures[0]) { NativeSheet = NativeFieldModelTextureSheets.Address(model, 0) };
                 bool installedPlane = resources.GetSource<ITextureVariantSource>()?.DescribeTextureVariants(probe).HasInstalledImage == true;
                 variants[0] = ReadClassicFieldModelVariant(model, resource, textures, distinguishOpen: !installedPlane);

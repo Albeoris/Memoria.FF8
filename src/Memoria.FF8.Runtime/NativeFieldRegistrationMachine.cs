@@ -59,6 +59,30 @@ public sealed record NativeFieldRegistrationState(int Version, int FieldId, stri
     [System.Text.Json.Serialization.JsonIgnore]
     public NativeFieldRegistrationLayout MemoryLayout => Layout ?? NativeFieldRegistrationLayout.ForImage(NativeFieldRuntimeProfile.FF8EnExecutableHash, NativeFieldRegistrationEntry.BattleReturn);
 
+    public NativeFieldRegisteredResource RequireModel(int modelId)
+    {
+        foreach (var resource in Resources)
+        {
+            if (resource.ModelId == modelId)
+            {
+                return resource;
+            }
+        }
+        throw new InvalidDataException("Native material binding requires a registered model.");
+    }
+
+    public NativeFieldRegisteredInstance RequireInstance(int objectId)
+    {
+        foreach (var instance in Instances)
+        {
+            if (instance.ObjectId == objectId)
+            {
+                return instance;
+            }
+        }
+        throw new InvalidDataException("Native model drawing requires a registered object.");
+    }
+
     public void RequireRuntimeProfile(string executableHash)
     {
         NativeFieldRegistrationLayout layout = MemoryLayout;
@@ -116,8 +140,8 @@ public sealed record NativeFieldRegistrationState(int Version, int FieldId, stri
             NativeFieldRegisteredInstance instance = Instances[index];
             uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0x1DCB340 + (uint)index * 4), 4));
             uint resource = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(instance.Address, 4));
-            uint expected = instance.ModelId < 0 ? uint.MaxValue : Resources.Single(item => item.ModelId == instance.ModelId).Address;
-            NativeFieldRegisteredResource? selected = instance.ModelId < 0 ? null : Resources.Single(item => item.ModelId == instance.ModelId);
+            NativeFieldRegisteredResource? selected = instance.ModelId < 0 ? null : RequireModel(instance.ModelId);
+            uint expected = selected?.Address ?? uint.MaxValue;
             if ((selected?.ResourceLength is not null) != (instance.ResourceReference is not null))
             {
                 throw new InvalidDataException("Field instance and resource must retain the same cursor domain.");

@@ -20,7 +20,7 @@ public static partial class NativeFieldRegistrationMachine
             byte animation = actor.AutoAnimation ? actor.BaseAnimation : actor.Animation;
             if (instance.ModelId >= 0)
             {
-                SelectAnimation532890(memory, instance, state.Resources.Single(resource => resource.ModelId == instance.ModelId), animation);
+                SelectAnimation532890(memory, instance, state.RequireModel(instance.ModelId), animation);
             }
             if (actor.AutoAnimation)
             {
@@ -36,7 +36,7 @@ public static partial class NativeFieldRegistrationMachine
             }
             if (instance.ModelId >= 0 && actor.EyeMode != 0)
             {
-                NativeFieldResourceCursor eyeResource = ResolveResource(memory, state.Resources.Single(resource => resource.ModelId == instance.ModelId));
+                NativeFieldResourceCursor eyeResource = ResolveResource(memory, state.RequireModel(instance.ModelId));
                 if (actor.EyeBlinkPhase is not { } blink || !TryRestoreBlinkPhase(context, address, eyeResource, blink))
                 {
                     RestoreEyes(context, address, eyeResource, actor.EyeMode, actor.EyeBlinkParameter611, ref random);
@@ -49,7 +49,7 @@ public static partial class NativeFieldRegistrationMachine
             {
                 continue;
             }
-            NativeFieldRegisteredResource registered = state.Resources.Single(resource => resource.ModelId == instance.ModelId);
+            NativeFieldRegisteredResource registered = state.RequireModel(instance.ModelId);
             NativeFieldResourceCursor resource = ResolveResource(memory, registered);
             NativeFieldResourceOwner? bindings = ResolveInstanceBindings(memory, instance, registered);
             for (uint buffer = 0; buffer < 2; buffer++)

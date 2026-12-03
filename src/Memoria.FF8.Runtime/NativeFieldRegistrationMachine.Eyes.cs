@@ -16,7 +16,7 @@ public static partial class NativeFieldRegistrationMachine
         {
             return null;
         }
-        NativeFieldResourceCursor resource = ResolveResource(memory, state.Resources.Single(item => item.ModelId == instance.ModelId));
+        NativeFieldResourceCursor resource = ResolveResource(memory, state.RequireModel(instance.ModelId));
         NativeFieldResourceCursor eyes = memory.ReadPointer(resource + 20);
         return new(memory.ReadSigned16(eyes + 10), memory.Read8(address + 102), memory.Read8(address + 103), memory.Read8(address + 116), mode == 0x80);
     }
@@ -24,7 +24,7 @@ public static partial class NativeFieldRegistrationMachine
     public static NativeBattleFieldResourceReloadResult SetEyes532340(NativeFieldRegistrationState state, NativeBattleRetainedMemory retained, int objectId, uint mode, byte? blinkParameter, NativeCrtRandomState? crtRandom)
     {
         state.Validate(retained);
-        NativeFieldRegisteredInstance instance = state.Instances.Single(item => item.ObjectId == objectId);
+        NativeFieldRegisteredInstance instance = state.RequireInstance(objectId);
         if (instance.ModelId < 0)
         {
             return new(retained, crtRandom, crtRandom);
@@ -32,7 +32,7 @@ public static partial class NativeFieldRegistrationMachine
         using NativeFieldRegistrationMemory memory = new(retained.FileStaging!, state.MemoryLayout.MemoryStart, state.MemoryLayout.MemoryEnd);
         Context context = new(memory, retained.EffectMemory ?? throw new NotSupportedException("Native eyes require their current shared VRAM."), retained.FieldTextureAnimations);
         NativeCrtRandomState? random = crtRandom;
-        RestoreEyes(context, instance.Address, ResolveResource(memory, state.Resources.Single(resource => resource.ModelId == instance.ModelId)), mode, blinkParameter, ref random);
+        RestoreEyes(context, instance.Address, ResolveResource(memory, state.RequireModel(instance.ModelId)), mode, blinkParameter, ref random);
         return new(retained with { EffectMemory = context.Effects, ModelCpuResources = memory.ReconcileCpuBanks(retained.ModelCpuResources), FieldTextureAnimations = context.Animations, FileStaging = memory.Finish() }, crtRandom, random);
     }
 
@@ -53,7 +53,7 @@ public static partial class NativeFieldRegistrationMachine
                 continue;
             }
             uint address = instance.Address;
-            NativeFieldResourceCursor resource = ResolveResource(memory, state.Resources.Single(resource => resource.ModelId == instance.ModelId));
+            NativeFieldResourceCursor resource = ResolveResource(memory, state.RequireModel(instance.ModelId));
             if ((memory.Read8(resource + 95) & 1) == 0)
             {
                 continue;

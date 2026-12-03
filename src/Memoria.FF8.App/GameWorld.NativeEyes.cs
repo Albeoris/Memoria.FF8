@@ -9,6 +9,7 @@ internal sealed partial class GameWorld
 {
     private NativeBattleEffectTextureState? registeredTextureState;
     private FieldAssets? registeredTextureSource;
+    private NativeFieldRegistrationState? registeredTextureRegistration;
     private IReadOnlyList<FieldModel>? registeredTextureModels;
     private NativeFieldTextureAnimations? registeredTextureAnimations;
 
@@ -31,7 +32,7 @@ internal sealed partial class GameWorld
         NativeBattleEffectTextureState textures = memory.EffectMemory?.Textures ?? throw new InvalidDataException("Native model drawing lost its registered physical texture memory.");
         bool nativePlanes = Field?.NativeRegistration?.ExecutableHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
         FieldAssets source = Field ?? throw new InvalidDataException("Native model drawing lost its original field assets.");
-        NativeFieldRegisteredInstance instance = registration.Instances.Single(item => item.ObjectId == actor.ObjectId);
+        NativeFieldRegisteredInstance instance = registration.RequireInstance(actor.ObjectId);
         if (instance.ModelId != modelId)
         {
             throw new NotSupportedException("Native model drawing requires the actually registered model binding.");
@@ -41,11 +42,12 @@ internal sealed partial class GameWorld
         {
             Events.PublishNativeFieldTextureAnimations(animations!);
         }
-        if (registeredTextureState != textures || registeredTextureSource != source || nativePlanes && !ReferenceEquals(registeredTextureAnimations, animations))
+        if (registeredTextureState != textures || !ReferenceEquals(registeredTextureSource, source) || !ReferenceEquals(registeredTextureRegistration, registration) || nativePlanes && !ReferenceEquals(registeredTextureAnimations, animations))
         {
             registeredTextureModels = assets.BindNativeRegisteredTextures(source, registration, textures, animations).Models;
             registeredTextureState = textures;
             registeredTextureSource = source;
+            registeredTextureRegistration = registration;
             registeredTextureAnimations = animations;
         }
         IReadOnlyList<PixelImage> selected = registeredTextureModels![modelId].NativeTextures;

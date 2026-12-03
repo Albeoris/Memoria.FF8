@@ -18,10 +18,16 @@ public sealed class NativeFieldPlaneStateTests
         AssetHandle<TextureValue> handle = resources.GetTexture(new(key, source.Descriptor, 1, "synthetic", 128, 128, () => first));
         ResourceTextureList live = new([handle]);
         ResourceTextureList submitted = live.Snapshot();
+        Assert.Same(submitted, live.Snapshot());
+        Assert.Same(submitted, submitted.Snapshot());
         PixelImage next = new(512, 512);
         resources.GetTexture(new(key, source.Descriptor, 2, "synthetic", 128, 128, () => next));
         Assert.Same(first, submitted[0]);
         Assert.Same(next, live[0]);
+        ResourceTextureList changed = live.Snapshot();
+        Assert.NotSame(submitted, changed);
+        Assert.Same(changed, live.Snapshot());
+        Assert.Same(next, changed[0]);
         Assert.Equal(new System.Numerics.Vector2(6), ResourceTextureList.PhysicalScale(submitted, 0));
         Assert.Equal(new System.Numerics.Vector2(4), ResourceTextureList.PhysicalScale(live, 0));
     }
@@ -137,6 +143,19 @@ public sealed class NativeFieldPlaneStateTests
         short x = checked((short)(texture.X + eye.DestinationXWords));
         short y = checked((short)(texture.Y + eye.DestinationY));
         NativeBattleRetainedMemory initial = Bind(registered.Memory);
+        NativeFieldTextureAnimations? held = initial.FieldTextureAnimations;
+        for (int i = 0; i < 16; i++)
+        {
+            held = assets.PrepareNativeFieldMaterialBinding(field, registered.State, held, 3);
+        }
+        long beforePreparation = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 512; i++)
+        {
+            held = assets.PrepareNativeFieldMaterialBinding(field, registered.State, held, 3);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - beforePreparation;
+        Assert.Same(initial.FieldTextureAnimations, held);
+        Assert.Equal(0, allocated);
         Assert.False(initial.FieldTextureAnimations!.Planes!.IsClosed(x, y));
         NativeBattleFieldResourceReloadResult closed = NativeFieldRegistrationMachine.SetEyes532340(registered.State, initial, 3, 0x200000, null, null);
         Assert.Equal(2, closed.Memory.FieldTextureAnimations!.Planes!.Get(x, y).Pending);
