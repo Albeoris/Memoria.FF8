@@ -254,7 +254,23 @@ public sealed class StrategicEmergencyCureTests
         Assert.False(battle.Escape.Held);
     }
 
-    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0, byte? nativeRules = null)
+    [Theory]
+    [InlineData(0x20, 0x4000u, 200, true)]
+    [InlineData(0x20, 0u, 200, false)]
+    [InlineData(0x20, 0x4000u, 0, false)]
+    [InlineData(0x08, 0x02u, 200, false)]
+    public void OptionalTrainingCanRecognizeACompoundDisableInTheNativeAbilityBand(ushort saved, uint transient, int chance, bool expected)
+    {
+        NativeBattleAiAbility[] abilities = Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray();
+        abilities[32] = new(8, 0, 2, Statuses0: saved, Statuses1: transient, StatusAttack: chance);
+        NativeBattleAiDefinition ai = new([[0], [0], [0], [0], [0]], abilities, 2, []);
+        BattleSession battle = Create(BattleAbility.Magic, count: 0, nativeAi: ai);
+        Assert.Equal(expected, battle.HasStrategicCompoundDisableThreat());
+        battle.PlanStrategicAutoPlayInput(null, preferOptionalWithdrawal: battle.HasStrategicCompoundDisableThreat());
+        Assert.Equal(expected, battle.Escape.Held);
+    }
+
+    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0, byte? nativeRules = null, NativeBattleAiDefinition? nativeAi = null)
     {
         ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;
         byte command = ability == BattleAbility.Item ? (byte)4 : (byte)2;
@@ -293,7 +309,7 @@ public sealed class StrategicEmergencyCureTests
                 new() { Id = "target", Name = "Target", ModelId = 2, IsPlayer = true, MaximumHp = 100, Abilities = [BattleAbility.Attack] },
                 new() { Id = "other", Name = "Other", ModelId = 3, IsPlayer = true, MaximumHp = 100, InitialAtb = otherItemUser ? BattleSession.AtbMaximum : 0,
                     Abilities = otherItemUser ? [BattleAbility.Attack, BattleAbility.Item] : [BattleAbility.Attack] },
-                new() { Id = "enemy", Name = "Enemy", ModelId = 16, Level = 7, MaximumHp = 100, NativeDrawSlots = [new(draw ? (byte)id : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] }
+                new() { Id = "enemy", Name = "Enemy", ModelId = 16, Level = 7, MaximumHp = 100, NativeAi = nativeAi, NativeDrawSlots = [new(draw ? (byte)id : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] }
             ]
         };
         if (solo)

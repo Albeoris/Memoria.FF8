@@ -106,13 +106,14 @@ internal sealed partial class AutoPlayController
             world.Events.Scene.NativeRandomFieldBattle is { Result: null } fieldBattle && fieldBattle.Request == request &&
             session.State.PendingBattleEncounter is { ScriptedOwner: null };
         bool sealedOptionalFieldEncounter = optionalFieldEncounter && session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true;
-        bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && (WantsCastlePrisonLoadout || WantsCastlePrisonBahamut || run.CastlePrisonSupportWorldCourse || WantsCastlePrisonSupportCourse || WantsCastlePrisonSupportRecovery || WantsCastlePrisonRelic(world) ||
+        bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && (WantsCastlePrisonExperience || WantsCastlePrisonLoadout || WantsCastlePrisonBahamut || run.CastlePrisonSupportWorldCourse || WantsCastlePrisonSupportCourse || WantsCastlePrisonSupportRecovery || WantsCastlePrisonRelic(world) ||
             WantsCastleResurrection(world, VisitKey()) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
         bool optionalWorldEncounter = session.State.RandomEncounters?.Pending is { Scene: SceneKind.WorldMap } worldRequest &&
             session.State.PendingBattleEncounter is { SourceScene: SceneKind.WorldMap, ScriptedOwner: null } worldOccurrence &&
             world.Events.PendingMenuBattle is null && worldOccurrence.Formation == worldRequest.Formation && worldOccurrence.SourceFrame == worldRequest.Frame &&
             worldOccurrence.SourceHash == worldRequest.SourceHash && session.State.SavedWorld?.FootReturn is { WorldMode: 3 } departure &&
             departure.SourceWorldFrame == worldRequest.Frame;
+        bool prisonExperienceEncounter = optionalWorldEncounter && WantsCastlePrisonExperience && run.CastlePrisonExperienceReachedIsland && !CastlePrisonExperienceGoalReached;
         bool trainingEncounter = optionalWorldEncounter && (run.CastlePrisonSupportWorldCourse && NeedsCastlePrisonSupportWorldCourse || run.CastleWardTraining && !run.CastleWardTrainingComplete);
         bool preparedSphinx = run.CastleWardLoadoutPrepared && world.Events.PendingInteractiveBattle is
             { FieldId: 570, ObjectId: 6, ScriptId: 27, Operation: 124, Encounter: 363, ProgramHash: AutoPlayTraversalPolicy.SphinxMagicProgram };
@@ -134,7 +135,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat, preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter && !run.CastlePrisonArmorTraining || preparedSphinx || castleFinale || preparedGallery, protectGuardianForces: trainingEncounter ? run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceGuardians : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseGuardians : CastleWardGuardians : null, preferFinaleSupport: castleFinale || preparedGallery) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat || prisonExperienceEncounter && active.HasStrategicCompoundDisableThreat(), preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter && !run.CastlePrisonArmorTraining || preparedSphinx || castleFinale || preparedGallery, protectGuardianForces: trainingEncounter ? run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceGuardians : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseGuardians : CastleWardGuardians : null, preferFinaleSupport: castleFinale || preparedGallery) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();

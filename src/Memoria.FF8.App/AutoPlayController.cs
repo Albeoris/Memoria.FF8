@@ -908,7 +908,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return;
         }
-        if (TryPrepareCastlePrisonLoadout(world) || TryPrepareCastlePrisonBahamut(world) || PrepareCastlePrisonSupportWorldCourse(world) || TryDriveCastlePrisonChocoboForest(world) || TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
+        if (TryPrepareCastlePrisonExperience(world) || TryPrepareCastlePrisonLoadout(world) || TryPrepareCastlePrisonBahamut(world) || PrepareCastlePrisonSupportWorldCourse(world) || TryDriveCastlePrisonChocoboForest(world) || TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
         {
             return;
         }
@@ -2235,7 +2235,8 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         bool releaseConfirm = NeedsWorldConfirmRelease(session.State.WorldProcess?.InputHistory);
-        if (TryFollowCastlePrisonBahamutFlight(world.WorldScene!, current, releaseConfirm) ||
+        if (TryFollowCastlePrisonExperience(world.WorldScene!, current, releaseConfirm) ||
+            TryFollowCastlePrisonBahamutFlight(world.WorldScene!, current, releaseConfirm) ||
             TryFollowCastlePrisonMountedTravel(world.WorldScene!, current, releaseConfirm))
         {
             return;

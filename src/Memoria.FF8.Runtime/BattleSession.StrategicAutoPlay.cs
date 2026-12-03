@@ -192,6 +192,17 @@ public sealed partial class BattleSession
             (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
     }
 
+    public bool HasStrategicCompoundDisableThreat()
+    {
+        const uint savedDisables = (1u << (int)NativeStatusId.Petrify) | (1u << (int)NativeStatusId.Silence) | (1u << (int)NativeStatusId.Berserk);
+        const uint battleDisables = (1u << ((int)NativeStatusId.Sleep - 16)) | (1u << ((int)NativeStatusId.Stop - 16)) | (1u << ((int)NativeStatusId.Confuse - 16));
+        return enemies.Where(actor => actor.IsActive && actor.IsAlive && !actor.IsEjected && !actor.Untargetable)
+            .Select(actor => actor.NativeAi).OfType<NativeBattleAiDefinition>()
+            .Any(ai => ai.Abilities.Skip(16 * ai.LevelBand).Take(16).Any(attack => attack.StatusAttack > 0 &&
+                System.Numerics.BitOperations.PopCount((uint)attack.Statuses0 & savedDisables) +
+                System.Numerics.BitOperations.PopCount(attack.Statuses1 & battleDisables) > 1));
+    }
+
     public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null, bool preferFinaleSupport = false)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
