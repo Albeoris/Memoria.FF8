@@ -174,7 +174,7 @@ public sealed class CrossoverMultiGuestSceneTests
             Assert.Equal(origin.Records[row].Junction, finalVitals.Records[row].Junction);
             Assert.Equal(receipt.GetGuests()[slot].SettledHp, finalVitals.Records[row].HitPoints.Minimum);
         }
-        Assert.Same(final, CrossoverBattleVitalsSettlement.PrepareResult(final, installation, game.ReadNewGameCharacterVitals(), receipt).Save);
+        Assert.Same(final, CrossoverBattleVitalsSettlement.PrepareResult(final, installation, game, receipt).Save);
 
         Ff7BattleCommandOption ReadyCure(int owner, int targetSlot)
         {

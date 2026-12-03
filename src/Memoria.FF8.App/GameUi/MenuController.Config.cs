@@ -69,7 +69,9 @@ public sealed partial class MenuController
         string[] ids = newGame ? NewGameSettings.Ids : SettingsPlacement.Pages[ScreenId].Items;
         if (Ff7Settings && ScreenId == "config-gameplay")
         {
-            ids = IsSettingsTitle?.Invoke() == true ? ["config-speed"] : ["config-combat", "config-speed"];
+            ids = IsSettingsTitle?.Invoke() == true
+                ? ["config-speed"]
+                : ids.Where(id => id is "config-combat" or "config-speed" || SettingsPlacement.Pages[id].Items.Any(key => Data.SupportedActions.Contains("config:" + key))).ToArray();
         }
         List<MenuEntry> entries = [];
         foreach (string id in ids)
@@ -175,7 +177,8 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> Ff7CombatSettingsEntries()
     {
-        return HostSettingsEntries("Battle ATB mode", "Battle policy", "Random encounters").Select(entry =>
+        string[] hostKeys = Ff7Settings ? ["Battle policy", "Random encounters"] : ["Battle ATB mode", "Battle policy", "Random encounters"];
+        IEnumerable<MenuEntry> hostEntries = HostSettingsEntries(hostKeys).Select(entry =>
         {
             MenuSetting setting = MenuSettings.Definitions.Single(option => option.Id == entry.Id);
             return entry with
@@ -184,7 +187,8 @@ public sealed partial class MenuController
                 Help = LocalizeSettingHelp(entry.Id, setting.Description),
                 Action = entry.Id == "Battle ATB mode" ? entry.Action! with { Kind = "config" } : entry.Action
             };
-        }).ToArray();
+        });
+        return Ff7Settings ? [.. ConfigEntries(), .. hostEntries] : hostEntries.ToArray();
     }
 
     private bool IsConfigHardcoreLocked(string id, bool newGame) => NewGameSettings.IsLocked(id, Enum.Parse<Memoria.FF8.Runtime.BattleDifficulty>(ConfigValue("Difficulty")), newGame || IsSettingsTitle?.Invoke() == true);

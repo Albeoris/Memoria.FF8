@@ -14,6 +14,27 @@ public sealed partial class Ff7BattleSession
 
     private static readonly ConditionalWeakTable<KernelSection, KernelAttackRows> KernelAttacks = new();
 
+    public (ushort Elements, uint Statuses) ReadCommandResistanceProfile(int slot, Ff7BattleCommandOption option)
+    {
+        if (option.Command == Ff7BattleCommand.Attack && party[slot] is { } stats)
+        {
+            return (stats.Attack.IgnoreNativeAffinity || stats.AttackElements == ushort.MaxValue ? (ushort)0 : stats.AttackElements, 0);
+        }
+        if (option.Command is not (Ff7BattleCommand.Magic or Ff7BattleCommand.Summon))
+        {
+            return default;
+        }
+
+        Ff7BattleAttack record = ReadKernelAttack(option.Argument);
+        Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record);
+        if (action.Healing)
+        {
+            return default;
+        }
+        uint statuses = Ff7NativeBattleStatuses.ReadRecordMode(record) == 0 ? Ff7NativeBattleStatuses.ReadRecordMask(record) : 0;
+        return (action.IgnoreNativeAffinity ? (ushort)0 : action.NativeElements, statuses & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
+    }
+
     private Ff7BattleAttack? ReadCommandAttack(Ff7BattleQueuedCommand command, AttackRecordSelection selection)
     {
         return command.CommandId switch

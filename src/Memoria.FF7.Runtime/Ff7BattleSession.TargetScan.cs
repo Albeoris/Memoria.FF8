@@ -3,7 +3,10 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7TargetScan(long Tick, int Slot, string Title, string Name, string Description, int Level, uint Hp, uint MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, ImmutableArray<int> ElementResistances, uint StatusImmunities);
+public sealed record Ff7TargetScan(long Tick, int Slot, string Title, string Name, string Description, int Level, uint Hp, uint MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, ImmutableArray<int> ElementResistances, uint StatusImmunities)
+{
+    public ushort EnemyId { get; init; }
+}
 
 public sealed partial class Ff7BattleSession
 {
@@ -29,7 +32,10 @@ public sealed partial class Ff7BattleSession
             bool half = ((actor.ElementHalve ?? 0) & bit) != 0;
             return 100 - (weak ? 200 : 100) / (half ? 2 : 1);
         }).ToImmutableArray();
-        return new(Tick, slot, title, Name(slot), EnemyExtension(slot)?.ScanDescription ?? "", actor.Level ?? enemy.Level, actor.HitPoints, actor.MaxHitPoints, actor.Strength ?? enemy.Strength, actor.Defense, actor.Speed ?? enemy.Speed, actor.Magic ?? enemy.Magic, actor.MagicDefense, actor.PhysicalEvasion ?? enemy.Evasion, defenses, ~enemy.NativeStatusMask | target.StatusProtection);
+        return new(Tick, slot, title, Name(slot), EnemyExtension(slot)?.ScanDescription ?? "", actor.Level ?? enemy.Level, actor.HitPoints, actor.MaxHitPoints, actor.Strength ?? enemy.Strength, actor.Defense, actor.Speed ?? enemy.Speed, actor.Magic ?? enemy.Magic, actor.MagicDefense, actor.PhysicalEvasion ?? enemy.Evasion, defenses, ~enemy.NativeStatusMask | target.StatusProtection)
+        {
+            EnemyId = checked((ushort)enemy.Placement.EnemyId)
+        };
     }
 
     private void ApplySense(Ff7BattleQueuedCommand command)

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Memoria.FF7.Formats;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
@@ -7,6 +8,14 @@ public sealed partial class Ff7FieldRenderer
 {
     private float viewportLeft;
     private float viewportRight;
+
+    public PixelBounds GetContentBounds(int height)
+    {
+        int left = (int)Math.Ceiling(viewportLeft);
+        int right = (int)Math.Floor(viewportRight);
+        return new(left, 0, Math.Max(0, right - left), height);
+    }
+
 
     private Ff7FieldRenderFrame PrepareViewport(int width, int height, Ff7FieldRenderFrame frame)
     {

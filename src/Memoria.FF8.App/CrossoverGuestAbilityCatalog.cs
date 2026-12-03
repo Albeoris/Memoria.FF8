@@ -8,6 +8,7 @@ internal sealed record CrossoverGuestAbility(ushort Key, byte Command, string Ca
 {
     public int? AbilityLevel { get; init; }
     public int DamagePercent { get; init; }
+    public int? MagicStockCapacity { get; init; }
 }
 
 internal static class CrossoverGuestAbilityCatalog
@@ -34,7 +35,8 @@ internal static class CrossoverGuestAbilityCatalog
                 MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, action.ActionId, MagicCastContext.Battle, characterId: kit.CharacterId);
                 if (quote.Capacity > 0)
                 {
-                    choices.Add(Choice(action, "Magic", quote.Available) with { RuleUnsupportedReason = quote.Allowed ? null : quote.Reason ?? "This spell has no remaining stock." });
+                    int? capacity = vitals.MagicSystem.InfiniteMagic && !vitals.MagicSystem.UnlimitedMagic ? quote.Capacity : null;
+                    choices.Add(Choice(action, "Magic", quote.Available) with { MagicStockCapacity = capacity, RuleUnsupportedReason = quote.Allowed ? null : quote.Reason ?? "This spell has no remaining stock." });
                 }
             }
         }

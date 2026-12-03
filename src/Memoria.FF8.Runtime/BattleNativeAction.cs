@@ -51,6 +51,8 @@ public sealed record BattleNativeAction(byte Command, ushort ActionId, int Kerne
     internal bool DrainsHitPoints => (Statuses1 & 0x8000) != 0;
     // Drain and the immunity bypass are contact behavior, separate from persistent statuses.
     internal uint AppliedBattleStatuses => Statuses1 & ~0x4008000u;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool GrantsInvincibility => AttackType == 2 && (AppliedBattleStatuses & BattleDoubleStatusRule.Alias) != 0;
 
     public BattleNativePresentationInvocation ReadPresentationInvocation()
     {

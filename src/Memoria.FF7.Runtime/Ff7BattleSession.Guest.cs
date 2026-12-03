@@ -279,6 +279,7 @@ public sealed partial class Ff7BattleSession
             {
                 receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(ProjectGuestSourceStatusStats(command.ActorSlot, hit.Source), sourceVitals, Stats(target), targetVitals, attack, hit.StatusRecord, candidateRandom, sameActor: command.ActorSlot == invocation.TargetSlot, originStatusResistances: GetGuestProjection(invocation.TargetSlot)?.OriginStatusResistances, originBattleStatuses: GetOriginBattleStatuses(invocation.TargetSlot), originSourceStatuses: GetOriginSavedStatuses(command.ActorSlot), originTargetStatuses: GetOriginSavedStatuses(invocation.TargetSlot));
             }
+            receipt = LimitGuestInvincibility(target, attack, receipt);
             Ff7BattleGuestPhysicalHit preparedHit = hit with { Attack = attack, PreparedContact = new(invocation, sourceVitals, targetVitals, receipt) };
             if (magic.PrepareMagicUnsupportedReason(preparedHit) is { } reason)
             {
@@ -438,7 +439,8 @@ public sealed partial class Ff7BattleSession
             {
                 throw new InvalidDataException("Guest magic numeric receipt no longer matches its host action and vitals.");
             }
-            Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ApplyPreparedGuestContact(currentSource, currentTarget, prepared.Receipt, attack, targetSlot == command.ActorSlot);
+            Ff7BattleActionReceipt limited = LimitGuestInvincibility(target, attack, prepared.Receipt);
+            Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ApplyPreparedGuestContact(currentSource, currentTarget, limited, attack, targetSlot == command.ActorSlot);
             if (targetSlot != command.ActorSlot)
             {
                 Replace(source with { Actor = source.Actor with { HitPoints = receipt.Source.Hp, MagicPoints = receipt.Source.Mp, Statuses = receipt.Source.Statuses } });
@@ -486,6 +488,16 @@ public sealed partial class Ff7BattleSession
         {
             state = state with { Reaction = new(targetSlot, Tick) };
         }
+    }
+
+    internal static Ff7BattleActionReceipt LimitGuestInvincibility(Ff7BattleActorState target, Ff7BattleDamageAction action, Ff7BattleActionReceipt receipt)
+    {
+        uint invincibility = Ff7NativeBattleStatuses.Peerless;
+        if (!action.LimitGuestInvincibility || (receipt.AddedStatuses & invincibility) == 0 || target.Actor.Slot < 3 && !target.ReceivedGuestInvincibility)
+        {
+            return receipt;
+        }
+        return receipt with { AddedStatuses = receipt.AddedStatuses & ~invincibility, Target = receipt.Target with { Statuses = receipt.Target.Statuses & ~invincibility } };
     }
 
     private void AdmitGuestKnockout(Ff7BattleGuestInvocation invocation)

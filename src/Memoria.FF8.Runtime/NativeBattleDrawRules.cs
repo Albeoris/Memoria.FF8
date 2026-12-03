@@ -9,7 +9,7 @@ public static class NativeBattleDrawRules
 
     public static NativeCharacterVitals Resolve(NativeCharacterVitals vitals, int row, int spell, int quantity, bool cast, out MagicStockMutation? mutation)
     {
-        if (spell is < 1 or > 56 || quantity is < 0 or > 9)
+        if (spell is < 1 or > 56 || quantity is < 0 or > 100)
         {
             throw new ArgumentOutOfRangeException(nameof(spell));
         }

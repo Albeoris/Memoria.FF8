@@ -7,6 +7,8 @@ public interface IFf7BattleGuestLimit
     int PublishedContacts { get; }
     /// <summary>Prepare native readiness without mutating the source. The returned action publishes the prepared state without further validation or callbacks.</summary>
     Action? PrepareLimitReady(long hostTick, Ff7BattleAiActor source, int deadParty);
+    bool RerollOnReselect => false;
+    Action? PrepareLimitReselection(long hostTick, Ff7BattleAiActor source, int deadParty) => PrepareLimitReady(hostTick, source, deadParty);
     bool SupportsLimit(Ff7BattleGuestAttackTarget target);
     string? LimitTargetUnsupportedReason(Ff7BattleGuestAttackTarget target) => SupportsLimit(target) ? null : "The original Limit cannot use the selected target.";
 }
@@ -20,12 +22,13 @@ public sealed record Ff7BattleGuestLimitState(int Contacts = 0, bool CounterPend
 
 public sealed partial class Ff7BattleSession
 {
-    private void ObserveGuestLimitReady(Ff7BattleActorState source, List<Action>? publications)
+    private void ObserveGuestLimitReady(Ff7BattleActorState source, List<Action>? publications, bool reroll = false)
     {
-        if (GetGuestSlotState(source.Actor.Slot) is { LimitReadyAt: null } guest && CanAct(source) && GetGuestAttack(source.Actor.Slot) is IFf7BattleGuestLimit limit)
+        if (GetGuestSlotState(source.Actor.Slot) is { } guest && (guest.LimitReadyAt is null || reroll) && CanAct(source) && GetGuestAttack(source.Actor.Slot) is IFf7BattleGuestLimit limit)
         {
             int deadParty = state.Actors.Count(actor => actor.Actor.Slot < 3 && actor.Actor.HitPoints == 0);
-            if (limit.PrepareLimitReady(Tick, source.Actor, deadParty) is { } publish)
+            Action? publish = reroll ? limit.PrepareLimitReselection(Tick, source.Actor, deadParty) : limit.PrepareLimitReady(Tick, source.Actor, deadParty);
+            if (publish is not null)
             {
                 if (publications is null)
                 {

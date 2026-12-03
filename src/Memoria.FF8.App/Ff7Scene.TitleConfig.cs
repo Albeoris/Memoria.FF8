@@ -27,6 +27,7 @@ internal sealed partial class Ff7Scene
     {
         MenuData data = new();
         titleConfigMenu!.PopulateHostSettingValues(data, TitlePreferenceKeys);
+        PopulateQuickSaveRetention(titleConfigMenu, data);
         return data;
     }
 

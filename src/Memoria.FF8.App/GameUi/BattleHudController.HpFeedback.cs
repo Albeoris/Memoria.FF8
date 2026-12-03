@@ -72,21 +72,26 @@ internal readonly record struct PartyHpSample(BattleCombatant Actor, BattleRoste
     }
 }
 
-internal readonly record struct PartyHpFeedback(PartyHpSample Last, float FromRatio, float ToRatio, double StartedAt)
+internal readonly record struct PartyHpFeedback(PartyHpSample Last, PartyHpChange Change)
 {
-    private const double DurationSeconds = 0.65;
-
     public PartyHpFeedback Observe(PartyHpSample current, double now)
     {
         if (!current.HasSameOwner(Last) || current.Vital.MaximumHitPoints <= 0)
         {
-            return new(current, 0, 0, 0);
+            return new(current, default);
         }
 
         float before = Last.Ratio;
         float after = current.Ratio;
-        return before == after ? this : new(current, before, after, now);
+        return before == after ? this : new(current, new(before, after, now));
     }
+
+    public (float FromRatio, float ToRatio, float Strength, bool Healing) Read(double now) => Change.Read(now);
+}
+
+internal readonly record struct PartyHpChange(float FromRatio, float ToRatio, double StartedAt)
+{
+    private const double DurationSeconds = 0.65;
 
     public (float FromRatio, float ToRatio, float Strength, bool Healing) Read(double now)
     {

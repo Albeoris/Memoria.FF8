@@ -120,19 +120,19 @@ internal static class CrossoverBattleVitalsSettlement
         return (binding, kit);
     }
 
-    public static CrossoverBattleVitalsSettlementResult PrepareVictory(CombinedSessionSave source, Ff7Installation installation, NativeCharacterVitals installed, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareVictory(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null)
     {
         if (source.Ff7?.Battle is { Outcome: not Ff7BattleOutcome.Victory })
         {
             throw new InvalidOperationException("Victory settlement requires a victory result.");
         }
-        return PrepareResult(source, installation, installed, completed, presentation);
+        return PrepareResult(source, installation, game, completed, presentation);
     }
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, NativeCharacterVitals installed, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
-        => PrepareResult(source, installation, installed, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
+        => PrepareResult(source, installation, game, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, NativeCharacterVitals installed, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null)
     {
         source.Validate();
         if (source is not { ActiveGame: SessionGame.Ff7, Ff7: { } host, Ff8Payload: { Length: > 0 } payload })
@@ -164,6 +164,7 @@ internal static class CrossoverBattleVitalsSettlement
         {
             throw new InvalidDataException("Guest settlement requires the native presentation result exactly when the host executed a guest attack.");
         }
+        NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
         NativeCharacterVitals original = document.RestoreCharacterVitals(installed);
         foreach (Ff7BattleGuestVitalsBinding binding in bindings)
         {
@@ -238,6 +239,7 @@ internal static class CrossoverBattleVitalsSettlement
         }
         using Ff7Session staged = Ff7Session.Restore(installation, host);
         bool returnsAfterDefeat = staged.Battle!.ReturnsAfterDefeat;
+        bool rewardsSuppressed = staged.Battle.RewardsSuppressed;
         bool confirmed = battle.Outcome switch
         {
             Ff7BattleOutcome.Victory => staged.ConfirmGuestBattleVictory(bindings),
@@ -251,22 +253,25 @@ internal static class CrossoverBattleVitalsSettlement
             throw new InvalidOperationException("The guest result has not reached the native field-result boundary.");
         }
         Ff7SessionSave settledHost = staged.Capture() with { AudioPresentation = host.AudioPresentation };
-        if (battle.Outcome == Ff7BattleOutcome.Victory)
+        if (battle.Outcome == Ff7BattleOutcome.Victory && !rewardsSuppressed)
         {
             Ff7BattleReward reward = settledHost.Progress.CompletedBattles.Single(receipt => receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId).Reward;
             NativeCharacterVitals rewarded = updated.RestoreCharacterVitals(installed);
-            byte[] guestParty = bindings.Select(binding => checked((byte)binding.OriginRow)).Concat(Enumerable.Repeat(byte.MaxValue, 3 - bindings.Length)).ToArray();
-            int[] eligible = BattleResultProjection.EligibleGuardianForces(rewarded with { CombatParty = guestParty });
-            // Native AP saturates the current learning byte without carrying into the next ability.
-            ushort points = document.NewGamePlusRewards?.ScaleAbilityPoints((int)Math.Min(int.MaxValue, reward.Ff8AbilityPoints)) ?? checked((ushort)Math.Min(ushort.MaxValue, reward.Ff8AbilityPoints));
-            foreach (int id in eligible)
+            byte[] guestParty = bindings.Select(binding => checked((byte)binding.OriginRow)).ToArray();
+            GameplayTuning tuning = rewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
+            CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(reward, rewardsSuppressed, document, tuning, rewarded, guestParty);
+            if (rewards.Experience.Characters.Count > 0 || rewards.Experience.GuardianForces.Count > 0)
             {
-                rewarded = rewarded.AwardGuardianForceAbilityPoints(id, points);
+                rewarded = rewarded.AwardBattleExperience(rewards.Experience.Characters, rewards.Experience.GuardianForces, game.ReadNativeBattleExperienceDefinition(), guestParty, tuning.PermanentStatIncrement);
             }
-            if (reward.Ff8AbilityPoints != 0 && eligible.Length > 0)
+            if (rewards.AbilityPoints > 0)
             {
-                updated = updated with { Characters = GameplaySaveCharacters.Capture(rewarded) };
+                foreach (int id in BattleResultProjection.EligibleGuardianForces(rewarded, guestParty))
+                {
+                    rewarded = rewarded.AwardGuardianForceAbilityPoints(id, rewards.AbilityPoints);
+                }
             }
+            updated = updated with { Characters = GameplaySaveCharacters.Capture(rewarded) };
         }
         using MemoryStream ff8 = new();
         GameplaySaveCodec.Write(ff8, updated);
@@ -341,7 +346,7 @@ internal static class CrossoverBattleVitalsSettlement
         for (int index = 0; index < magic.Costs.Length; index++)
         {
             CrossoverGuestCommittedSpell cost = magic.Costs[index];
-            if (cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= original.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity is < 0 or > 9 || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow))
+            if (cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= original.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity is < 0 or > 100 || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow))
             {
                 throw new InvalidDataException("Guest spell settlement contains a foreign cost occurrence.");
             }

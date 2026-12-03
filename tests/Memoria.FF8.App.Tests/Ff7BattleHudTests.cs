@@ -23,24 +23,23 @@ public sealed class Ff7BattleHudTests
     }
 
     [Theory]
-    [InlineData(false, 5u)]
-    [InlineData(true, 5u)]
-    [InlineData(true, 0u)]
-    [InlineData(true, 1u)]
-    public void VictoryShowsOriginalApAndAnAdditionalFf8RowOnlyForGuestParties(bool hasFf8Characters, uint abilityPoints)
+    [InlineData(5u, null)]
+    [InlineData(5u, (ushort)3)]
+    [InlineData(5u, (ushort)0)]
+    public void VictoryShowsOriginalApAndAnAdditionalFf8RowOnlyForGuestParties(uint abilityPoints, ushort? guestAbilityPoints)
     {
         BattleHudLayout layout = new(new(0, 0, 960, 672));
         BattleUiTests.TestCanvas canvas = new();
         Ff7BattleReward reward = new(30, 100, abilityPoints, []);
 
-        Ff7Scene.DrawBattleRewards(canvas, new UiTheme(), layout, 1, reward, hasFf8Characters);
+        Ff7Scene.DrawBattleRewards(canvas, new UiTheme(), layout, 1, reward, guestAbilityPoints);
 
         Assert.Single(canvas.TextDraws, draw => draw.Text == "100 EXP   30 Gil");
         var ap = Assert.Single(canvas.TextDraws, draw => draw.Text == $"{abilityPoints} AP");
-        Assert.Equal(hasFf8Characters ? 3 : 2, canvas.TextDraws.Count);
-        if (hasFf8Characters)
+        Assert.Equal(guestAbilityPoints.HasValue ? 3 : 2, canvas.TextDraws.Count);
+        if (guestAbilityPoints.HasValue)
         {
-            var ff8Ap = Assert.Single(canvas.TextDraws, draw => draw.Text == $"{Math.Max(1u, abilityPoints / 2)} AP (FF8)");
+            var ff8Ap = Assert.Single(canvas.TextDraws, draw => draw.Text == $"{guestAbilityPoints} AP (FF8)");
             Assert.True(ff8Ap.Bounds.Y >= ap.Bounds.Bottom);
         }
         else
@@ -143,6 +142,14 @@ public sealed class Ff7BattleHudTests
     {
         Ff7BattleCommandOption option = new(Ff7BattleCommand.Magic, 1, 0x10, true, true, stock) { Category = category };
         Assert.Equal(expected, Ff7Scene.BattleCommandValue(option, guest: true));
+    }
+
+    [Fact]
+    public void GuestMagicDisplaysFiniteAndUnlimitedUses()
+    {
+        Ff7BattleCommandOption option = new(Ff7BattleCommand.Magic, 1, 0x10, true, true, 2) { Category = "Magic", MagicStockCapacity = 3 };
+        Assert.Equal("2/3", Ff7Scene.BattleCommandValue(option, guest: true));
+        Assert.Equal("∞", Ff7Scene.BattleCommandValue(option with { Cost = int.MaxValue, MagicStockCapacity = null }, guest: true));
     }
 
     [Fact]

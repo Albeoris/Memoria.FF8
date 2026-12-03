@@ -42,6 +42,18 @@ internal sealed partial class CrossoverGuestHostActions
 
     public Action? PrepareLimitReady(long hostTick, Ff7BattleAiActor source, int deadParty)
     {
+        return PrepareLimitSelection(hostTick, source, deadParty, reroll: false);
+    }
+
+    public bool RerollOnReselect => !encounter.Preferences.LimitOncePerTurn;
+
+    public Action? PrepareLimitReselection(long hostTick, Ff7BattleAiActor source, int deadParty)
+    {
+        return PrepareLimitSelection(hostTick, source, deadParty, reroll: true);
+    }
+
+    private Action? PrepareLimitSelection(long hostTick, Ff7BattleAiActor source, int deadParty, bool reroll)
+    {
         if (limitSelection is not { } selection)
         {
             return null;
@@ -49,6 +61,10 @@ internal sealed partial class CrossoverGuestHostActions
         if (source.Slot != ActorSlot)
         {
             throw new InvalidDataException("The guest Limit readiness used a foreign actor.");
+        }
+        if (reroll)
+        {
+            selection = selection with { ReadyTick = null };
         }
         CrossoverNativeRenzokukenSelection next = selection.ObserveReady(hostTick, source, deadParty, false, kit);
         return () => limitSelection = next;
@@ -113,6 +129,7 @@ internal sealed partial class CrossoverGuestHostActions
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         (_, short yaw, _, int distance) = placement.ResolveContact(target.Placement, target.CollisionRadius);
         CrossoverNativeRenzokukenProgramState program = limitProgram.Begin(visual.Model, target.Slot, ReadPresentationOwner(ActorSlot), ReadPresentationOwner(target.Slot), plan.Variant, plan.Finisher is not null, distance, yaw, encounter.CrtRandom, options, limitUiRandom);
+        program = program with { Trigger = program.Trigger with { GunbladeMode = encounter.Preferences.GunbladeMode } };
         BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
         CrossoverNativeLimitCamera camera = CrossoverNativeLimitCamera.Capture(program.Model, limitResource.PoseSource!, placement, target.Placement.Position, host.GuestEffectTargetAnchor(target.Slot));
         limit = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, plan, program) { Camera = camera, FinisherTargets = plan.Finisher is byte selected ? AbilityTargetMask(SelectedFinisherAction(selected), target.Slot) : (ushort)0 };

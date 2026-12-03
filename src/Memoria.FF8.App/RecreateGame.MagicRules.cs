@@ -194,31 +194,6 @@ internal sealed partial class RecreateGame
 
     private IReadOnlyList<string> DescribeMagicMigration(MagicModePreview preview)
     {
-        List<string> lines = [];
-        string Spell(int id) => liveMenuCatalog?.MagicName(id) ?? $"Magic {id}";
-        foreach (MagicStockMove move in preview.Moves)
-        {
-            lines.Add(LocalizedMagicText("Moved", move.RecordId, 0, Spell(move.SpellId), move.Quantity));
-        }
-        foreach (MagicStockMove overflow in preview.Overflow)
-        {
-            lines.Add(LocalizedMagicText("Overflow", overflow.RecordId, Spell(overflow.SpellId), overflow.Quantity));
-        }
-        foreach (MagicJunctionChange removed in preview.RemovedJunctions)
-        {
-            lines.Add(LocalizedMagicText("Removed", removed.RecordId, LiveMenuData.JunctionSlotName(removed.Slot), Spell(removed.SpellId)));
-        }
-        foreach (MagicHitPointChange hp in preview.HitPointChanges)
-        {
-            lines.Add(LocalizedMagicText("HpChange", hp.RecordId, hp.PreviousMaximum, hp.Maximum));
-        }
-        return lines.Count == 0 ? [LocalizedMagicText("NoStockChanges")] : lines;
-    }
-
-    private string LocalizedMagicText(string id, params object?[] arguments)
-    {
-        string original = MagicUiText.Get(id);
-        string template = resourceHost?.Resources.Localize(Memoria.FF8.Resources.Localization.SystemTextCatalog.Key("magic." + id), original) ?? original;
-        return Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(template, original, arguments);
+        return gameMenus!.DescribeMagicMigration(preview, id => liveMenuCatalog?.MagicName(id) ?? $"Magic {id}");
     }
 }

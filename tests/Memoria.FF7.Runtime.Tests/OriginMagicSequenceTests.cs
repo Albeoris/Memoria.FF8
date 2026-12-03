@@ -12,8 +12,24 @@ internal static class OriginMagicSequenceTests
     public static void Run()
     {
         DamageScalingAndFloat();
+        GuestInvincibility();
         InstalledSequences();
         Console.WriteLine("PASS source-owned Magic sequences, per-contact Triple scaling and semantic Float affinity.");
+    }
+
+    private static void GuestInvincibility()
+    {
+        uint invincibility = Ff7NativeBattleStatuses.Peerless;
+        Ff7BattleAiActor actor = new(0, 0, 0, 10, 10, 100, 100);
+        Ff7BattleActorState target = new(0, actor, 0, []);
+        Ff7BattleActionVitals vitals = new(100, 100, 10, 10, invincibility);
+        Ff7BattleActionReceipt grant = new(vitals, vitals, new(false, false, 0), invincibility, 0);
+        Ff7BattleDamageAction restricted = new(0x22, 0, 255) { LimitGuestInvincibility = true };
+        Check(Ff7BattleSession.LimitGuestInvincibility(target, restricted, grant) == grant, "A living party recipient can receive the first guest invincibility grant.");
+        Ff7BattleActorState spent = RoundTrip(target with { ReceivedGuestInvincibility = true });
+        Ff7BattleActionReceipt blocked = Ff7BattleSession.LimitGuestInvincibility(spent, restricted, grant);
+        Check(blocked.AddedStatuses == 0 && blocked.Target.Statuses == 0, "A guest invincibility receipt cannot restore a recipient's expired grant after resuming.");
+        Check(Ff7BattleSession.LimitGuestInvincibility(spent, restricted with { LimitGuestInvincibility = false }, grant) == grant, "The guest limit must leave other Peerless receipts unchanged.");
     }
 
     private static void DamageScalingAndFloat()

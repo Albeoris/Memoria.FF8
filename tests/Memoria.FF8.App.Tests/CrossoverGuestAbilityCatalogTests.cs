@@ -164,6 +164,48 @@ public sealed class CrossoverGuestAbilityCatalogTests
     }
 
     [Fact]
+    public void Suspended_configuration_migrates_stock_once_and_shares_infinite_casts_between_guests()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select the installed original FFVIII resources.");
+        using GameAssets game = new(root!);
+        using BattleAssets assets = new(root!);
+        NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
+        NativeCharacterVitals origin = installed.DeepCopy();
+        int squall = origin.FindPhysicalRow(0);
+        int zell = origin.FindPhysicalRow(1);
+        int magicAbility = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
+        foreach (int row in new[] { squall, zell })
+        {
+            origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)magicAbility } };
+        }
+        origin = origin.ChangeMagicStock(zell, 1, 24, MagicOperationReason.ScriptReward, out _);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(origin) };
+        GameplayPreferences requested = document.Progression!.Rules.Preferences with { SharedMagicStock = true, InfiniteMagic = true };
+        Assert.True(CrossoverGuestGameplayPreferences.NeedsMagicPreview(document, requested));
+        MagicModePreview preview = CrossoverGuestGameplayPreferences.Preview(document, installed, requested);
+        Assert.Contains(new MagicStockMove(zell, 1, 24), preview.Moves);
+        GameplaySaveComponentDocument updated = CrossoverGuestGameplayPreferences.Apply(document, installed, requested);
+        Assert.Equal(requested, updated.Progression!.Rules.Preferences);
+        Assert.False(CrossoverGuestGameplayPreferences.NeedsMagicPreview(updated, requested));
+        Assert.Same(updated.Characters, CrossoverGuestGameplayPreferences.Apply(updated, installed, requested).Characters);
+
+        NativeCharacterVitals working = MagicCastingService.BeginEncounter(updated.RestoreCharacterVitals(installed), "shared-guest-test");
+        Assert.Equal(24, working.GetMagicCount(squall, 1));
+        CrossoverFf8BattleKit first = CrossoverFf8BattleKit.Read(working, assets, 0);
+        CrossoverFf8BattleKit second = CrossoverFf8BattleKit.Read(working, assets, 1);
+        Assert.Contains(CrossoverGuestAbilityCatalog.Read(assets, working, first, null, 0), choice => choice.Command == 2 && choice.Key == 1 && choice.Stock == 1 && choice.MagicStockCapacity == 1);
+        Assert.Contains(CrossoverGuestAbilityCatalog.Read(assets, working, second, null, 0), choice => choice.Command == 2 && choice.Key == 1 && choice.Stock == 1 && choice.MagicStockCapacity == 1);
+        working = MagicCastingService.Commit(MagicCastingService.Reserve(working, squall, 1, MagicCastContext.Battle, "shared-use"), "shared-use");
+        CrossoverGuestAbility exhausted = Assert.Single(CrossoverGuestAbilityCatalog.Read(assets, working, second, null, 0), choice => choice.Command == 2 && choice.Key == 1);
+        Assert.Equal(0, exhausted.Stock);
+        Assert.Equal(1, exhausted.MagicStockCapacity);
+        Assert.NotNull(exhausted.RuleUnsupportedReason);
+        Assert.Equal(24, working.GetMagicCount(zell, 1));
+        Assert.True(MagicCastingService.Quote(working, zell, 1, MagicCastContext.Field).Allowed);
+    }
+
+    [Fact]
     public void Native_keys_keep_magic_ids_and_separate_other_command_namespaces()
     {
         Assert.Equal((ushort)1, CrossoverGuestAbilityCatalog.Key(2, 1));

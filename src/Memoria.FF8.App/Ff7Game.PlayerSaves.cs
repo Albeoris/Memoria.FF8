@@ -40,6 +40,8 @@ internal sealed partial class Ff7Game
         }
         playerSaves = new PlayerSaveStore(savePath, directory: launchOptions?.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: launchOptions?.ControlExclusive != true, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7);
         playerSaves.SetQuickSaveCount(scene.PresentationPreferences.QuickSaveCount);
+        scene.ConfigureQuickSaveRetention(playerSaves.PreviewQuickSaveCount, (count, confirmedRemovalCount) =>
+            playerSaves.CommitQuickSaveCount(count, confirmedRemovalCount, () => scene.PersistQuickSaveRetention(count)));
         saveMenu = new PlayerSaveMenu(playerSaves) { BeforeBankChange = EnsureOriginalPlayerSaveBank };
         scene.PlayerSaveRequested += input => HandlePlayerSaveInput(input);
         scene.WriteAutoSave = playerSaves.SaveAutoFf7;

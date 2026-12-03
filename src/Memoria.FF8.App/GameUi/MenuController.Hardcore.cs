@@ -58,26 +58,29 @@ public sealed partial class MenuController
     private IEnumerable<string> HardcoreConfirmationRules(bool newGamePlus)
     {
         const BattleDifficulty difficulty = BattleDifficulty.Hardcore;
-        foreach (NewGameOption option in GameplayPreferences.NewGameOptions.Where(option => option.RequiredOnHardcore))
+        foreach (NewGameOption option in GameplayPreferences.NewGameOptions.Where(option => option.RequiredOnHardcore && (!Ff7Settings || Data.SupportedActions.Contains("config:" + option.Label))))
         {
             yield return FormatSystemText("hardcore.confirm.locked-on", "{0}: On (locked)", ConfigLabel(option.Label));
         }
 
-        if (!difficulty.ReducesEnemyMagicDamage())
+        if (!Ff7Settings && !difficulty.ReducesEnemyMagicDamage())
         {
             yield return SystemText("hardcore.confirm.enemy-magic", "Enemies deal full magic damage.");
         }
-        if (difficulty.SkipsRandomEnemyIdleTurns())
+        if (!Ff7Settings && difficulty.SkipsRandomEnemyIdleTurns())
         {
             yield return SystemText("hardcore.confirm.enemy-turns", "Random idle rolls are bypassed during enemy turns.");
         }
-        if (difficulty.PreservesOmegaTurnAfterPotion())
+        if (!Ff7Settings && difficulty.PreservesOmegaTurnAfterPotion())
         {
             yield return SystemText("hardcore.confirm.omega-potion", "Omega Weapon continues its attack cycle after Potion heals it.");
         }
 
-        int additionalEnemies = new GameplayPreferences { Difficulty = difficulty }.GetMinimumAdditionalEnemies();
-        yield return FormatSystemText("hardcore.confirm.additional-enemies", "Additional enemies: requests at least {0} in eligible random encounters.", additionalEnemies);
+        if (!Ff7Settings)
+        {
+            int additionalEnemies = new GameplayPreferences { Difficulty = difficulty }.GetMinimumAdditionalEnemies();
+            yield return FormatSystemText("hardcore.confirm.additional-enemies", "Additional enemies: requests at least {0} in eligible random encounters.", additionalEnemies);
+        }
         if (newGamePlus)
         {
             yield return SystemText("hardcore.confirm.ng-plus-levels", "New Game+ uses the level rules set for its run.");
@@ -88,18 +91,21 @@ public sealed partial class MenuController
             yield return FormatSystemText("hardcore.confirm.enemy-level", "Enemy level cap: {0}. Scaled enemies use the party's average level +{1}.", levels.MaximumEnemyLevel, levels.AdditionalPartyLevel);
         }
 
-        TripleTriadSettings board = new TripleTriadSettings
+        if (!Ff7Settings)
         {
-            Width = ConfigPreviewInt("Triple Triad width", 3),
-            Height = ConfigPreviewInt("Triple Triad height", 3),
-            BlockedCellCount = ConfigPreviewInt("Triple Triad blocked cells", 0),
-            RandomRedraws = ConfigPreviewInt("Triple Triad Random redraws", 0),
-            Assistance = Enum.TryParse(ConfigValue("Triple Triad assistance"), out TripleTriadAssistance assistance) ? assistance : TripleTriadAssistance.Off
-        }.NormalizeForDifficulty(difficulty);
-        yield return FormatSystemText("hardcore.confirm.triad-board", "Triple Triad board: {1} × {2} (minimum {0} × {0}).", TripleTriadSettings.HardcoreMinimumBoardSide, board.Width, board.Height);
-        yield return FormatSystemText("hardcore.confirm.triad-blocks", "Blocked cells: {1} (minimum {0}).", TripleTriadSettings.HardcoreMinimumBlockedCells, board.BlockedCellCount);
-        yield return FormatSystemText("hardcore.confirm.triad-redraws", "Random redraws: {1} (maximum {0}).", TripleTriadSettings.HardcoreMaximumRandomRedraws, board.RandomRedraws);
-        yield return FormatSystemText("hardcore.confirm.triad-assistance", "Move assistance: {1} (up to {0}).", LocalizeSettingValue("Triple Triad assistance", TripleTriadSettings.HardcoreMaximumAssistance.ToString()), LocalizeSettingValue("Triple Triad assistance", board.Assistance.ToString()));
+            TripleTriadSettings board = new TripleTriadSettings
+            {
+                Width = ConfigPreviewInt("Triple Triad width", 3),
+                Height = ConfigPreviewInt("Triple Triad height", 3),
+                BlockedCellCount = ConfigPreviewInt("Triple Triad blocked cells", 0),
+                RandomRedraws = ConfigPreviewInt("Triple Triad Random redraws", 0),
+                Assistance = Enum.TryParse(ConfigValue("Triple Triad assistance"), out TripleTriadAssistance assistance) ? assistance : TripleTriadAssistance.Off
+            }.NormalizeForDifficulty(difficulty);
+            yield return FormatSystemText("hardcore.confirm.triad-board", "Triple Triad board: {1} × {2} (minimum {0} × {0}).", TripleTriadSettings.HardcoreMinimumBoardSide, board.Width, board.Height);
+            yield return FormatSystemText("hardcore.confirm.triad-blocks", "Blocked cells: {1} (minimum {0}).", TripleTriadSettings.HardcoreMinimumBlockedCells, board.BlockedCellCount);
+            yield return FormatSystemText("hardcore.confirm.triad-redraws", "Random redraws: {1} (maximum {0}).", TripleTriadSettings.HardcoreMaximumRandomRedraws, board.RandomRedraws);
+            yield return FormatSystemText("hardcore.confirm.triad-assistance", "Move assistance: {1} (up to {0}).", LocalizeSettingValue("Triple Triad assistance", TripleTriadSettings.HardcoreMaximumAssistance.ToString()), LocalizeSettingValue("Triple Triad assistance", board.Assistance.ToString()));
+        }
 
         foreach (string rule in HardcoreModConfirmationRules())
         {

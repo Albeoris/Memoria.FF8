@@ -1,10 +1,18 @@
 using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverGuestLimitProcessTests
 {
+    [Fact]
+    public void Card_Slots_deals_once_from_both_FFVIII_random_owners_and_accepts_one_card()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Slot", 5, 4, nativeProcess: true, preferences: new GameplayPreferences { SelphieCardSlots = true });
+        fixture.AssertCardSlotsDeal();
+    }
+
     [Theory]
     [InlineData("Duel", (byte)1, (byte)11)]
     [InlineData("Slot", (byte)5, (byte)16)]

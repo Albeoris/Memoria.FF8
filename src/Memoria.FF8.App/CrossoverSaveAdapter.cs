@@ -28,6 +28,18 @@ internal static class CrossoverSaveAdapter
         return GameplaySaveCodec.Read(source);
     }
 
+    internal static GameplaySaveComponentDocument? TryReadFf8(CombinedSessionSave save)
+    {
+        return save.Ff8PayloadFormat == Ff8Codec && save.Ff8Payload is { Length: > 0 } ? ReadFf8(save) : null;
+    }
+
+    internal static CombinedSessionSave WithFf8(CombinedSessionSave save, GameplaySaveComponentDocument document)
+    {
+        using MemoryStream destination = new();
+        GameplaySaveCodec.Write(destination, document);
+        return save with { Ff8Payload = destination.ToArray(), Ff8PayloadFormat = Ff8Codec };
+    }
+
     internal static GameplaySaveComponentDocument ReadFf8ForResume(CombinedSessionSave save)
     {
         GameplaySaveComponentDocument document = ReadFf8(save);

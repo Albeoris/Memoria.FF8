@@ -84,7 +84,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleUiServices ui = graphics.UiServices ?? throw new InvalidDataException("Registered widget6 lost its UI callback owner.");
         ushort options = this.resources.TriggerOptions ?? throw new NotSupportedException("Native widget6 requires its saved automatic trigger option.");
         //Host Automatic supplies one actual manual press edge; the original automatic option retains its separate4A7080 draw.
-        bool assistance = hostedRenzokukenUiFrame is null && GunbladeMode == BattleGunbladeMode.Automatic && (options & 1) == 0 && widget.Input.TriggerTiming == 0 && widget.Input.Phase is 4 or 6 && widget.Input.PoseClock + widget.Input.SubframeClock - widget.Block.Timeline.InputThresholds[widget.Input.ContactIndex] == 20;
+        bool assistance = hostedRenzokukenUiFrame is null && NativeBattleTriggerWidgetRules.ShouldAssist(widget, options, GunbladeMode);
         NativeBattleTriggerWidgetStep step = NativeBattleTriggerWidgetRules.Advance(widget, ui.Frame33 ?? throw new InvalidDataException("Native widget6 was invoked before its4A8E30 BYTE33 producer."), (options & 1) != 0, nativeBattleUiRandom, graphics.ActorModels.Roster, assistedPress: assistance);
         nativeBattleUiRandom = step.Random;
         NativeBattleTriggerReceipt? pending = graphics.PendingTrigger;

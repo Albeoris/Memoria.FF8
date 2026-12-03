@@ -96,6 +96,8 @@ public sealed record Ff7SessionSave
     public short BattleSilkDirection { get; init; } = 1;
     public byte BattleCameraPresentationCounter { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ushort[]? ScannedEnemies { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7NativeGatewayDeparture? GatewayDeparture { get; init; }
     public Ff7TickContinuation? TickContinuation { get; init; }
     public Ff7WorldProcess? World { get; init; }

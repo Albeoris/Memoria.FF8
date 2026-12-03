@@ -3,6 +3,7 @@ namespace Memoria.FF7.Runtime;
 /// <summary>An origin-owned ability, including capabilities that the host cannot yet execute.</summary>
 public sealed record Ff7BattleGuestAbility(Ff7BattleCommand Command, ushort Ability, string Name, byte TargetFlags, int Stock = 0, string? UnsupportedReason = null)
 {
+    public int? MagicStockCapacity { get; init; }
     public string Category { get; init; } = "Magic";
     public bool RequiresMagic { get; init; } = true;
     public bool CanTargetDead { get; init; }

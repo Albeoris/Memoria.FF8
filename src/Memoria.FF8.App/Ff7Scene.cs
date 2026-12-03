@@ -421,6 +421,7 @@ internal sealed partial class Ff7Scene : IDisposable
                 }
             });
         }
+        var fieldContent = DrawFieldSideBars(batch, windowBounds, fieldCoveredByMenu || bufferingMovie);
         batch.Begin(samplerState: SamplerState.PointClamp, blendState: BlendState.AlphaBlend);
         try
         {
@@ -442,7 +443,14 @@ internal sealed partial class Ff7Scene : IDisposable
                 {
                     PixelBounds fieldFit = ViewportLayout.Fit(triangles.Target.Width, triangles.Target.Height, windowBounds.Width, windowBounds.Height);
                     sceneBounds = new(windowBounds.X + fieldFit.X, windowBounds.Y + fieldFit.Y, fieldFit.Width, fieldFit.Height);
-                    batch.Draw(triangles.Target, sceneBounds, Color.White);
+                    if (fieldContent is { } field)
+                    {
+                        batch.Draw(triangles.Target, field.Destination, field.Source, Color.White);
+                    }
+                    else
+                    {
+                        batch.Draw(triangles.Target, sceneBounds, Color.White);
+                    }
                 }
                 if (error is null)
                 {
@@ -562,6 +570,39 @@ internal sealed partial class Ff7Scene : IDisposable
         debugMenu = false;
         tickRemainder = 0;
         RememberReportCheckpoint();
+    }
+
+    private FieldSideBarBlur? ff7FieldSideBarBlur;
+
+    private (Rectangle Source, Rectangle Destination)? DrawFieldSideBars(SpriteBatch batch, Rectangle window, bool fieldCovered)
+    {
+        if (fieldCovered || error is not null || !PresentationPreferences.BlurFieldSideBars || renderer is null ||
+            Session is not { Battle: null, World: null, Highway: null, ChocoboRace: null, Snowboard: null, Condor: null, Submarine: null } session ||
+            session.Host.Process.Movie is { Playing: true })
+        {
+            return null;
+        }
+        Texture2D surface = triangles.Target;
+        PixelBounds content = renderer.GetContentBounds(surface.Height);
+        if (content.Width == 0 || content.Width == surface.Width)
+        {
+            return null;
+        }
+        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, window.Width, window.Height);
+        Rectangle bounds = new(window.X + fit.X, window.Y + fit.Y, fit.Width, fit.Height);
+        (Rectangle left, Rectangle right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, bounds);
+        ff7FieldSideBarBlur ??= new(device);
+        ff7FieldSideBarBlur.Prepare(batch, surface, content, left.Width > 0, right.Width > 0);
+        batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
+        try
+        {
+            ff7FieldSideBarBlur.Draw(batch, left, right);
+        }
+        finally
+        {
+            batch.End();
+        }
+        return (new(content.X, content.Y, content.Width, content.Height), new(left.Right, bounds.Y, right.Left - left.Right, bounds.Height));
     }
 
     private void RenderField(Rectangle bounds)
@@ -939,6 +980,7 @@ internal sealed partial class Ff7Scene : IDisposable
             audioOutput.Dispose();
         }
         triangles.Dispose();
+        ff7FieldSideBarBlur?.Dispose();
         enemyScanRenderer?.Dispose();
         titleBackground?.Dispose();
         titleArtwork?.Dispose();

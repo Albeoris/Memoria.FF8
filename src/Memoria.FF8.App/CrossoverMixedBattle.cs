@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -13,12 +14,16 @@ internal sealed record CrossoverMixedBattleSnapshot(int Version, CrossoverBattle
 {
     public CrossoverGuestHostActionsSnapshot? Actions { get; init; }
     public ImmutableArray<StatusStatModifier>? StatusStatModifiers { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameplayTuning? RewardTuning { get; init; }
 }
 
 internal sealed record CrossoverMixedBattleGuestSnapshot(Ff7BattleGuestVitalsBinding Vitals, CrossoverGunbladeHostSnapshot Attack, CrossoverGuestActorSnapshot Actions);
 internal sealed record CrossoverMixedBattlePartySnapshot(int Version, CrossoverBattleRoster Roster, CrossoverMixedBattleGuestSnapshot[] Guests, CrossoverGuestEncounterSnapshot SharedActions)
 {
     public ImmutableArray<StatusStatModifier>? StatusStatModifiers { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameplayTuning? RewardTuning { get; init; }
 }
 
 internal sealed class CrossoverMixedBattle : IDisposable
@@ -30,6 +35,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private readonly Ff7BattleGuestVitalsBinding[] vitals;
     private readonly CrossoverGuestEncounter encounter;
     private readonly ImmutableArray<StatusStatModifier> statusStatModifiers;
+    private readonly GameplayTuning rewardTuning;
     private CrossoverGuestCapabilityPreparation? capabilityPreparation;
 
     public Ff7BattleSession Host { get; }
@@ -38,7 +44,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     public CrossoverGunbladeHostAttack Attack => Actions.Attack;
     public CrossoverGuestHostActions? ActiveGuest => Guests.SingleOrDefault(guest => guest.Invocation is not null) ?? Guests.FirstOrDefault(guest => guest.HasProcessBackground);
 
-    public CrossoverMixedBattle(string directory, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<IResourceSource>? openOriginalReader = null)
+    public CrossoverMixedBattle(string directory, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<IResourceSource>? openOriginalReader = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null)
     {
         try
         {
@@ -53,6 +59,8 @@ internal sealed class CrossoverMixedBattle : IDisposable
             }
 
             GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
+            GameplayTuning savedTuning = document.Progression?.Rules.Preferences.Tuning ?? new();
+            GameplayTuning? capturedRewardTuning = previousFormation?.rewardTuning;
             NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
             NativeCharacterVitals origin = document.RestoreCharacterVitals(installed);
             NativeGlobalRandomState originRandom = document.Progression?.Clocks.GlobalRandom ?? throw new NotSupportedException("Mixed combat requires the suspended FFVIII global RNG owner.");
@@ -78,6 +86,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                     shared = saved.Actions?.EncounterState();
                     currentRandom = saved.Attack.GlobalRandom;
                     capturedStatusStats = saved.StatusStatModifiers;
+                    capturedRewardTuning = saved.RewardTuning;
                 }
                 else if (format == 2)
                 {
@@ -91,6 +100,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                     shared = saved.SharedActions;
                     currentRandom = saved.Guests[0].Attack.GlobalRandom;
                     capturedStatusStats = saved.StatusStatModifiers;
+                    capturedRewardTuning = saved.RewardTuning;
                     foreach (CrossoverMixedBattleGuestSnapshot guest in saved.Guests)
                     {
                         if (guest.Attack.GlobalRandom != currentRandom)
@@ -134,7 +144,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                         CrossoverGunbladeHostSnapshot standing = previousFormation.CaptureAttack(guest) with { HostTick = host.Tick, Placement = null, Presentation = null, Auxiliary = NativeBattleAuxiliaryState.Clear(), ReactionTick = null, IdleTextures = null };
                         savedActors.Add(guest.ActorSlot, (standing, guest.CaptureActor()));
                     }
-                    shared = previousFormation.encounter.Capture();
+                    shared = previousFormation.encounter.Capture() with { ConsumedDrawSources = null };
                     currentRandom = previousFormation.encounter.GlobalRandom;
                 }
             }
@@ -148,8 +158,10 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 throw new InvalidDataException("The saved mixed battle has source-specific status stat values. Migrate the checkpoint before resuming it.");
             }
             statusStatModifiers = StatusStatRules.Resolve(capturedStatusStats ?? []);
+            rewardTuning = capturedRewardTuning ?? applyGameplayTuning?.Invoke(savedTuning) ?? savedTuning;
+            rewardTuning.Validate();
             host.BindOriginStatusStats(stats => CrossoverStatusStatProjection.Apply(statusStatModifiers, stats));
-            encounter = new(roster, origin, host, currentRandom, document.Progression?.Clocks.CrtRandom, document.Economy, shared) { OriginBattleSpeed = document.Progression?.Rules.Input?.BattleSpeed };
+            encounter = new(roster, origin, host, currentRandom, document.Progression?.Clocks.CrtRandom, document.Economy, shared, document.Progression?.Rules.Preferences) { OriginBattleSpeed = document.Progression?.Rules.Input?.BattleSpeed };
             if (previousFormation is not null)
             {
                 encounter.LimitLearning = previousFormation.encounter.LimitLearning;
@@ -162,7 +174,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 host.BindGuestVitals(binding);
                 CrossoverFf8BattleKit kit = openingGuests?[index].Kit ?? CrossoverFf8BattleKit.Read(origin, assets, binding.OriginCharacter, binding.OriginRow);
                 savedActors.TryGetValue(binding.HostSlot, out var saved);
-                CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, originRandom, () => host.RenderCameraOutput, _ => 128, saved.Attack, host.GuestEffectTargetAnchor, host.GuestEffectTargetBone);
+                CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, originRandom, () => host.RenderCameraOutput, _ => 128, saved.Attack, host.GuestEffectTargetAnchor, host.GuestEffectTargetBone) { GunbladeMode = encounter.Preferences.GunbladeMode };
                 attack.GlobalRandom = encounter.GlobalRandom;
                 attack.PrepareStanding(host.VisualPlacement(binding.HostSlot));
                 if (previousFormation is not null)
@@ -264,14 +276,28 @@ internal sealed class CrossoverMixedBattle : IDisposable
     {
         if (Guests is [var guest])
         {
-            return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattleSnapshot(1, roster, vitals[0], CaptureAttack(guest)) { Actions = guest.Capture(), StatusStatModifiers = statusStatModifiers });
+            return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattleSnapshot(1, roster, vitals[0], CaptureAttack(guest)) { Actions = guest.Capture(), StatusStatModifiers = statusStatModifiers, RewardTuning = rewardTuning });
         }
 
         CrossoverMixedBattleGuestSnapshot[] captured = vitals.Select((binding, index) => new CrossoverMixedBattleGuestSnapshot(binding, CaptureAttack(Guests[index]), Guests[index].CaptureActor())).ToArray();
-        return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattlePartySnapshot(2, roster, captured, encounter.Capture()) { StatusStatModifiers = statusStatModifiers });
+        return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattlePartySnapshot(2, roster, captured, encounter.Capture()) { StatusStatModifiers = statusStatModifiers, RewardTuning = rewardTuning });
     }
 
     private CrossoverGunbladeHostSnapshot CaptureAttack(CrossoverGuestHostActions guest) => guest.Attack.Capture() with { GlobalRandom = encounter.GlobalRandom };
+
+    internal CrossoverGuestBattleRewards PreviewRewards(CombinedSessionSave source, Ff7BattleReward reward)
+    {
+        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
+        NativeCharacterVitals origin = document.RestoreCharacterVitals(game.ReadNewGameCharacterVitals());
+        NativeCharacterVital[] records = origin.Records.ToArray();
+        foreach (Ff7BattleGuestVitalsBinding guest in vitals)
+        {
+            uint statuses = Host.Actors.Single(actor => actor.Actor.Slot == guest.HostSlot).Actor.Statuses;
+            NativeCharacterVital record = records[guest.OriginRow];
+            records[guest.OriginRow] = record with { Status = Ff7GuestBattleStatuses.ToOrigin(statuses, record.Status) };
+        }
+        return CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, document, rewardTuning, origin with { Records = records }, vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray());
+    }
 
     public CrossoverBattleVitalsSettlementResult Settle(CombinedSessionSave source, Ff7Installation installation)
     {
@@ -283,7 +309,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
         CrossoverGuestMagicSettlement? magic = actions.NextOrdinal > 1 ? new(roster, actions.Stock, actions.OriginCrtRandom, actions.CrtRandom, actions.CommittedSpells!.Value, actions.LegacyBattleMaskContinuation) : null;
         CrossoverGuestItemSettlement? items = actions.Items is { Ledger.IsEmpty: false } inventory ? new(roster.EncounterId, inventory, actions.OriginCrtRandom, actions.CrtRandom) : null;
         CrossoverGuestCrtSettlement? crt = magic is null && items is null && actions.CrtRandom != (actions.OriginCrtRandom ?? NativeCrtRandomState.FromColdProcess()) ? new(actions.OriginCrtRandom, actions.CrtRandom) : null;
-        return CrossoverBattleVitalsSettlement.PrepareResult(source with { MixedBattlePayload = Capture() }, installation, game.ReadNewGameCharacterVitals(), presentations: Guests.Select(CaptureAttack).ToArray(), magic: magic, items: items, crt: crt, limits: encounter.LimitLearning.HasChanges ? encounter.LimitLearning : null);
+        return CrossoverBattleVitalsSettlement.PrepareResult(source with { MixedBattlePayload = Capture() }, installation, game, presentations: Guests.Select(CaptureAttack).ToArray(), magic: magic, items: items, crt: crt, limits: encounter.LimitLearning.HasChanges ? encounter.LimitLearning : null, rewardTuning: rewardTuning);
     }
 
     public void Dispose()

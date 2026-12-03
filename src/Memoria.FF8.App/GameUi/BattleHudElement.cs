@@ -374,19 +374,20 @@ internal sealed partial class BattleHudElement : UiElement
     private void DrawHpGauge(IUiCanvas canvas, VectorUiTheme theme, UiRect bounds, BattleCombatant actor, BattleGuardianForceCast? cast, BattleGuardianFormState? form, BattlePresentedVital vital, int hp)
     {
         float ratio = vital.MaximumHitPoints > 0 ? Math.Clamp(hp / (float)vital.MaximumHitPoints, 0, 1) : 0;
+        DrawHpGauge(canvas, theme, bounds, ratio, controller.ReadHpChangeFeedback(actor, cast, form, vital));
+    }
+
+    internal static void DrawHpGauge(IUiCanvas canvas, VectorUiTheme theme, UiRect bounds, float ratio, (float FromRatio, float ToRatio, float Strength, bool Healing) change)
+    {
         float fromRatio = ratio;
         float toRatio = ratio;
         UiColor changeColor = default;
-        if (controller.HighlightBattleHpChanges)
+        if (change.Strength > 0)
         {
-            var (before, after, strength, healing) = controller.ReadHpChangeFeedback(actor, cast, form, vital);
-            if (strength > 0)
-            {
-                fromRatio = before;
-                toRatio = after;
-                byte alpha = (byte)MathF.Round(Math.Clamp(strength, 0, 1) * 224);
-                changeColor = healing ? new(80, 240, 118, alpha) : new(255, 88, 85, alpha);
-            }
+            fromRatio = change.FromRatio;
+            toRatio = change.ToRatio;
+            byte alpha = (byte)MathF.Round(Math.Clamp(change.Strength, 0, 1) * 224);
+            changeColor = change.Healing ? new(80, 240, 118, alpha) : new(255, 88, 85, alpha);
         }
         theme.ThinProgress(canvas, bounds, ratio, fromRatio, toRatio, changeColor);
     }

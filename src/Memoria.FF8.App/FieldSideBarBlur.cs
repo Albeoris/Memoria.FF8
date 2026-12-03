@@ -28,6 +28,7 @@ internal sealed class FieldSideBarBlur : IDisposable
     public void Prepare(SpriteBatch batch, Texture2D field, PixelBounds content, bool left, bool right)
     {
         target ??= new RenderTarget2D(device, StripWidth * 2, StripHeight);
+        RenderTargetBinding[] previous = device.GetRenderTargets();
         device.SetRenderTarget(target);
         try
         {
@@ -45,7 +46,7 @@ internal sealed class FieldSideBarBlur : IDisposable
         }
         finally
         {
-            device.SetRenderTarget(null);
+            device.SetRenderTargets(previous);
         }
     }
 

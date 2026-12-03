@@ -23,19 +23,31 @@ public sealed partial class Ff7Session
     private short battleSilkDirection = 1;
     private byte battleCameraPresentationCounter;
     private readonly Dictionary<byte, Ff7BattleCameraScriptResources> battleCameraScripts = [];
+    private readonly HashSet<ushort> scannedEnemies = [];
 
     public Ff7BattleSession? Battle { get; private set; }
     private Ff7EnemyExtensionCatalog? enemyExtensions;
     private Func<IReadOnlyList<int>>? enemyExtensionPartyLevels;
-    private Func<Ff7EnemyLevelRules>? enemyExtensionLevelRules;
+    private Func<Ff7EnemyLevelRules?>? enemyExtensionLevelRules;
 
-    private int? AutolevelCharacterCap => enemyExtensions?.ScalesLevels == true ? (enemyExtensionLevelRules?.Invoke() ?? new()).MaximumCharacterLevel : null;
+    public bool IsEnemyScanned(int enemyId) => (uint)enemyId <= ushort.MaxValue && scannedEnemies.Contains((ushort)enemyId);
 
-    public void ConfigureEnemyExtensions(Ff7EnemyExtensionCatalog catalog, bool enabled, Func<IReadOnlyList<int>>? partyLevels = null, Func<Ff7EnemyLevelRules>? levelRules = null)
+    public void RecordTargetScan(Ff7TargetScan scan) => scannedEnemies.Add(scan.EnemyId);
+
+    private int? AutolevelCharacterCap
+    {
+        get
+        {
+            Ff7EnemyLevelRules? rules = enemyExtensionLevelRules?.Invoke();
+            return rules is { CapFixedEnemyLevels: true } || enemyExtensions?.ScalesLevels == true ? (rules ?? new()).MaximumCharacterLevel : null;
+        }
+    }
+
+    public void ConfigureEnemyExtensions(Ff7EnemyExtensionCatalog catalog, bool enabled, Func<IReadOnlyList<int>>? partyLevels = null, Func<Ff7EnemyLevelRules?>? levelRules = null)
     {
         enemyExtensions = enabled ? catalog : null;
         enemyExtensionPartyLevels = enabled ? partyLevels : null;
-        enemyExtensionLevelRules = enabled ? levelRules : null;
+        enemyExtensionLevelRules = levelRules;
     }
 
     public void SetFullCombatEnabled(bool enabled)

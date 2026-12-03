@@ -98,7 +98,7 @@ internal sealed partial class Ff7Scene
     {
         if (session.Battle?.GuestVitalsBindings is not { Count: > 0 })
         {
-            if (envelope.Ff8Payload is { Length: > 0 } && envelope.Mappings.Length > 0 && !MixedCombatEnabled)
+            if (envelope.Ff8Payload is { Length: > 0 } && envelope.Mappings.Length > 0 && !MixedCombatEnabled && envelope.EnemyIntegration?.EnteredFromFf8 != true)
             {
                 session.SetFullCombatEnabled(true);
             }
@@ -187,7 +187,7 @@ internal sealed partial class Ff7Scene
         }
         CombinedSessionSave source = envelope with { Ff7 = session.Capture(), ActiveGame = SessionGame.Ff7 };
         string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
-        CrossoverMixedBattle mixed = new(directory, source, battle, ReadOriginStatusStatModifiers, previousFormation, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory));
+        CrossoverMixedBattle mixed = new(directory, source, battle, ReadOriginStatusStatModifiers, previousFormation, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning);
         mixed.BindForeignGeometry(slot =>
         {
             if (mixed.GuestAt(slot) is { } guest)

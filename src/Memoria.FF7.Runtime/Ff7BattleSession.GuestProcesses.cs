@@ -46,14 +46,21 @@ public sealed partial class Ff7BattleSession
 {
     private uint GuestAbsoluteAddStatusImmunities(int slot) => (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteAddStatusImmunities ?? 0;
 
-    public bool CancelGuestProcessSelection(int slot)
+    public bool CancelGuestProcessSelection(int slot, bool restoreReadyTurn = true)
     {
         if (GetGuestAttack(slot) is not IFf7BattleGuestProcess { ProcessActive: true } process || state.Action?.Command.ActorSlot == slot || state.Queue.Ready.Any(command => command?.ActorSlot == slot) || state.Queue.Slots.Any(entry => entry?.Command.ActorSlot == slot))
         {
             return false;
         }
         process.CancelProcess();
-        Replace(Actor(slot) with { AwaitingTurn = true });
+        if (restoreReadyTurn)
+        {
+            Replace(Actor(slot) with { AwaitingTurn = true });
+        }
+        else
+        {
+            FinishTurn(slot);
+        }
         return true;
     }
 

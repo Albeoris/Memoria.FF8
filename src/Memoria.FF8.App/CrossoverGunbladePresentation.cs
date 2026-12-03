@@ -32,7 +32,7 @@ internal static class CrossoverGunbladePresentation
         return new(NativeBattleGraphicsModels.SelectSequence(model, commandSequences[1]), NativeBattleUiServices.Initialize(), random);
     }
 
-    public static CrossoverGunbladePresentationStep Advance(CrossoverGunbladePresentationState state, BattlePartyModelOwner sourceOwner, BattleModelRoster roster, NativeBattleGraphicsResource weapon, NativeBattleSequenceInputs services, ushort savedOptions, uint publicationDuration, bool triggerPressed, Action<NativeBattleTriggerReceipt> prepareContact)
+    public static CrossoverGunbladePresentationStep Advance(CrossoverGunbladePresentationState state, BattlePartyModelOwner sourceOwner, BattleModelRoster roster, NativeBattleGraphicsResource weapon, NativeBattleSequenceInputs services, ushort savedOptions, uint publicationDuration, bool triggerPressed, Action<NativeBattleTriggerReceipt> prepareContact, BattleGunbladeMode mode = BattleGunbladeMode.Manual)
     {
         if (state.Complete)
         {
@@ -110,7 +110,7 @@ internal static class CrossoverGunbladePresentation
             {
                 return;
             }
-            NativeBattleTriggerWidgetStep next = NativeBattleTriggerWidgetRules.Advance(active, ui.Frame33 == true, (savedOptions & 1) != 0, state.UiRandom, roster);
+            NativeBattleTriggerWidgetStep next = NativeBattleTriggerWidgetRules.Advance(active, ui.Frame33 == true, (savedOptions & 1) != 0, state.UiRandom, roster, assistedPress: NativeBattleTriggerWidgetRules.ShouldAssist(active, savedOptions, mode));
             state = state with { Widget = next.Unregistered ? null : next.Widget, UiRandom = next.Random, PendingTriggerSound = state.PendingTriggerSound || next.PlayTriggerSound };
             if (next.Contact is { } receipt)
             {

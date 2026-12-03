@@ -17,6 +17,7 @@ public sealed record Ff7EnemyIntegrationContext(Ff7EnemyIntegrationPreference Pr
 public sealed record Ff7EnemyLevelRules(int MaximumEnemyLevel = 100, int MaximumCharacterLevel = 100, int AdditionalPartyLevel = 0)
 {
     public const int HighestLevel = 300;
+    public bool CapFixedEnemyLevels { get; init; }
 
     internal void Validate()
     {
@@ -210,7 +211,7 @@ public sealed partial class Ff7BattleSession
         return extension is null ? null : extension with { DrawSlots = extension.DrawSlots.ToArray(), Items = extension.Items.ToArray() };
     }
 
-    private static SceneBattleData ApplyEnemyExtensions(SceneBattleData source, Ff7ResolvedEnemyExtension[] extensions)
+    private static SceneBattleData ApplyEnemyExtensions(SceneBattleData source, Ff7ResolvedEnemyExtension[] extensions, Ff7EnemyLevelRules? rules)
     {
         if (extensions.Any(e => e is null || !source.Enemies.Any(enemy => enemy.FormationSlot + 4 == e.ActorSlot)) || extensions.Select(e => e.ActorSlot).Distinct().Count() != extensions.Length)
         {
@@ -221,6 +222,10 @@ public sealed partial class Ff7BattleSession
             Ff7ResolvedEnemyExtension? extension = extensions.SingleOrDefault(e => e.ActorSlot == enemy.FormationSlot + 4);
             if (extension is null)
             {
+                if (rules is { CapFixedEnemyLevels: true } && enemy.Level > rules.MaximumEnemyLevel)
+                {
+                    return enemy with { Level = checked((ushort)rules.MaximumEnemyLevel) };
+                }
                 return enemy;
             }
             if (extension.EnemyId != enemy.Placement.EnemyId || extension.BaseLevel != enemy.Level || extension.Level > Ff7EnemyLevelRules.HighestLevel || extension.DrawSlots is null || extension.Items is null || extension.DrawSlots.Any(slot => slot is null || slot.MagicId is < 1 or > 56))
@@ -253,7 +258,15 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            ushort level = delta.ScalesLevel ? (ushort)Math.Clamp(Math.Max(enemy.Level, partyLevel), 1, rules.MaximumEnemyLevel) : enemy.Level;
+            ushort level = enemy.Level;
+            if (delta.ScalesLevel)
+            {
+                level = checked((ushort)Math.Clamp(Math.Max(enemy.Level, partyLevel), 1, rules.MaximumEnemyLevel));
+            }
+            else if (rules.CapFixedEnemyLevels)
+            {
+                level = checked((ushort)Math.Min(enemy.Level, rules.MaximumEnemyLevel));
+            }
             int growthDelta = Math.Max(0, level - enemy.Level);
             int Grow(string stat, int value, int maximum) => delta.Growth?.TryGetValue(stat, out int[]? row) == true ? Ff7EnemyExtensionCatalog.Scale(value, level, enemy.Level, row, maximum) : value;
             Ff7EnemyDrawSlot[] draw = delta.DrawTiers?.LastOrDefault(t => t.MinimumDelta <= growthDelta)?.Slots ?? [];

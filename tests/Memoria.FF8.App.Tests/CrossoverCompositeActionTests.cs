@@ -103,6 +103,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         private readonly byte crisis;
         private readonly bool separateLinkedRig;
         private readonly bool nativeProcess;
+        private readonly GameplayPreferences? preferences;
         private readonly CrossoverArenaSurfaceCapture? arenaCapture;
         private Ff7BattleSession host;
         private CrossoverGunbladeHostAttack attack = null!;
@@ -112,13 +113,14 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         public int NativeHitCount => action.HitCount;
         public byte NativeTargetFlags => action.TargetFlags!.Value;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false)
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
             Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff8) && !string.IsNullOrWhiteSpace(ff7), "Select both original game installations.");
             this.crisis = crisis;
             this.nativeProcess = nativeProcess;
+            this.preferences = preferences;
             this.arenaCapture = arenaCapture;
             game = new(ff8!);
             assets = new(ff8!);
@@ -422,6 +424,27 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         {
             BattleNativeAction selected = assets.NativeActions.Single(action => action.Command == 16 && action.Name == name);
             typeof(CrossoverGuestHostActions).GetField("mixedSlots", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(provider, new BattleNativeSlotsRoll(checked((byte)selected.ActionId), 1));
+        }
+
+        public void AssertCardSlotsDeal()
+        {
+            Ff7BattleCommandOption invocation = Option();
+            Assert.Null(invocation.UnsupportedReason);
+            NativeBattleRandomState random = provider.Capture().LimitSelection!.Random;
+            _ = attack.GlobalRandom.Draw(out ushort reveal);
+            Assert.Equal("Slot", provider.ExecuteOperation(invocation.Argument, 0, () => throw new InvalidOperationException("Card Slots must use the source random owners.")));
+            BattleNativeSlotsDeal deal = Assert.IsType<BattleNativeSlotsDeal>(provider.SlotsDeal);
+            Assert.Equal(2 * crisis + 1, deal.Candidates.Length);
+            Assert.Equal(reveal & ((1 << deal.Candidates.Length) - 1), deal.RevealMask);
+            foreach (BattleNativeSlotsRoll roll in deal.Candidates)
+            {
+                random = random.Draw(out byte level).Draw(out byte bucket).Draw(out byte spell).Draw(out byte repeats);
+                Assert.Equal(NativeBattleSlotsRules.Roll(kit.Limit, kit.Level, crisis, level, bucket, spell, repeats), roll);
+            }
+            Assert.Throws<InvalidOperationException>(provider.RerollProcessSlots);
+            Assert.True(provider.SelectSlotsCard(deal.Id, 0));
+            Assert.False(provider.SelectSlotsCard(deal.Id, 1));
+            Assert.Equal(0, provider.SlotsDeal!.SelectedIndex);
         }
 
         public void ExecuteNativeProcess(byte command, ushort? selection = null, bool automaticDuel = false, byte? angeloFlags = null, byte? duelAction = null)
@@ -839,7 +862,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 }
                 economy = economy with { Items = items };
             }
-            provider = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, saved, originEconomy: economy, originLimitOptions: nativeProcess ? (ushort)0 : null, originLimitUiRandom: nativeProcess ? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom() : null);
+            provider = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, saved, originEconomy: economy, originLimitOptions: nativeProcess ? (ushort)0 : null, originLimitUiRandom: nativeProcess ? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom() : null, preferences: preferences);
             provider.BindLimitProgress(learned);
             if (nativeProcess)
             {

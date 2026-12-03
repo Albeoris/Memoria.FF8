@@ -13,10 +13,14 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
-    internal readonly record struct BattleChoiceRow(string Name, string Value = "", bool Unsupported = false);
-    internal readonly record struct BattleTargetRow(int Slot, string Name, string? UnsupportedReason = null, uint Statuses = 0);
+    internal readonly record struct BattleChoiceRow(string Name, string Value = "", bool Unsupported = false, BattleResistanceTone Tone = BattleResistanceTone.Normal);
+    internal readonly record struct BattleTargetRow(int Slot, string Name, string? UnsupportedReason = null, uint Statuses = 0, IReadOnlyList<BattleResistanceBadge>? ResistanceBadges = null);
+
+    private Ff7BattleSession? hpFeedbackBattle;
+    private readonly Ff7PartyHpFeedback[] battleHpFeedback = new Ff7PartyHpFeedback[3];
 
     private bool IsBattleHudVisible => mixedCombat?.ActiveGuest?.PresentationUi is not { } nativeUi || (nativeUi.Flags942 & 0x841) == 0x40;
+    private bool ShowFullMagicScanHints => battleCommandPage is { Command: Ff7BattleCommand.Magic, Name: "Magic" } && PresentationPreferences.BattleScanHints == BattleScanHintMode.Full;
 
     private void DrawBattle(SpriteBatch batch, Rectangle bounds, Rectangle sceneBounds, Ff7BattleSession battle)
     {
@@ -40,7 +44,7 @@ internal sealed partial class Ff7Scene
             return;
         }
 
-        DrawBattleParty(canvas, theme, layout, textScale, battle);
+        DrawBattleParty(canvas, theme, layout, textScale, battle, preferences);
         if (DrawGuestLimitProcess(canvas, theme, layout, textScale))
         {
         }
@@ -62,10 +66,17 @@ internal sealed partial class Ff7Scene
             {
                 bool guest = IsMixedBattleSlot(ready);
                 Ff7BattleCommandOption[] options = menu.OptionsFor(page);
-                BattleChoiceRow[] actions = options.Select(option => new BattleChoiceRow(CommandName(option, ready), option.CapabilityPending ? "Checking…" : BattleCommandValue(option, guest), option.UnsupportedReason is not null)).ToArray();
-                int index = Array.FindIndex(options, option => option.Argument == highlightedBattleArgument);
+                int index = Math.Max(0, Array.FindIndex(options, option => option.Argument == highlightedBattleArgument));
+                var scans = ShowFullMagicScanHints ? ReadKnownScanTargets(battle, battle.Actors) : null;
+                BattleChoiceRow[] actions = options.Select(option => new BattleChoiceRow(CommandName(option, ready), option.CapabilityPending ? "Checking…" : BattleCommandValue(option, guest), option.UnsupportedReason is not null,
+                    scans is { Count: > 0 } ? Ff7MagicHintTone(BattleResistanceProfile(battle, ready, option), option.ValidTargets, scans) : BattleResistanceTone.Normal)).ToArray();
                 string caption = menu.Groups.FirstOrDefault(group => group.Category == page).Name ?? page.Name;
-                DrawBattleChoices(canvas, theme, layout, textScale, caption.ToUpperInvariant(), actions, Math.Max(0, index), menu.Guest is null && page.Command == Ff7BattleCommand.Magic, (row, bounds) => battlePointerRows.Add((bounds, ready, page, options[row].Argument, null)), guestPages: menu.Guest is not null, onPage: (direction, bounds) => battlePointerRows.Add((bounds, ready, page, direction < 0 ? PreviousGuestBattlePagePointer : NextGuestBattlePagePointer, null)));
+                UiRect commandPanel = DrawBattleChoices(canvas, theme, layout, textScale, caption.ToUpperInvariant(), actions, index, menu.Guest is null && page.Command == Ff7BattleCommand.Magic, (row, bounds) => battlePointerRows.Add((bounds, ready, page, options[row].Argument, null)), guestPages: menu.Guest is not null, onPage: (direction, bounds) => battlePointerRows.Add((bounds, ready, page, direction < 0 ? PreviousGuestBattlePagePointer : NextGuestBattlePagePointer, null)));
+                if (scans is { Count: > 0 } && options.Length > 0)
+                {
+                    Ff7BattleCommandOption option = options[index];
+                    DrawFf7MagicModelHints(canvas, theme, layout, textScale, sceneBounds, commandPanel, BattleResistanceProfile(battle, ready, option), option.ValidTargets, scans);
+                }
             }
             else
             {
@@ -92,18 +103,27 @@ internal sealed partial class Ff7Scene
             Ff7BattleCommand.Magic when option.Category is "GF" => $"{option.Cost} HP",
             Ff7BattleCommand.Magic when option.Category is not (null or "Magic") => "",
             Ff7BattleCommand.Magic when option.Cost == int.MaxValue => "∞",
+            Ff7BattleCommand.Magic when option.MagicStockCapacity is int capacity => $"{option.Cost}/{capacity}",
             Ff7BattleCommand.Magic or Ff7BattleCommand.Item => option.Cost.ToString(),
             _ => ""
         };
     }
 
-    private static void DrawBattleParty(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleSession battle)
+    private void DrawBattleParty(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleSession battle, UiPreferences preferences)
     {
+        bool showHpGauges = theme is VectorUiTheme && preferences.ShowBattleHpGauges;
+        if (!ReferenceEquals(battle, hpFeedbackBattle) || !showHpGauges || !preferences.HighlightBattleHpChanges)
+        {
+            Array.Clear(battleHpFeedback);
+            hpFeedbackBattle = battle;
+        }
+        double presentationSeconds = battle.Tick / (double)Ff7BattleSession.LogicUpdatesPerSecond;
         int row = 0;
         foreach (Ff7BattleActorState actor in battle.Actors.Where(actor => actor.Actor.Slot < 3))
         {
             int slot = actor.Actor.Slot;
-            float y = BattleHudLayout.PartyTop + row * BattleHudLayout.PartyRowHeight;
+            BattleHudPartyRow partyRow = BattleHudLayout.PartyRow(row, 3, textScale, showHpGauges);
+            float y = partyRow.Top;
             bool alive = actor.Actor.HitPoints > 0;
             UiColor nameColor = alive ? new(238, 238, 238) : new(148, 148, 164);
             UiColor hpColor = !alive ? new(255, 41, 24) : actor.Actor.HitPoints * 4L <= actor.Actor.MaxHitPoints ? new(255, 255, 123) : new(255, 255, 255);
@@ -115,9 +135,18 @@ internal sealed partial class Ff7Scene
                 hpColor = BattleHudLayout.Modulate(hpColor, shade);
             }
             int? mp = battle.GuestVitalsBindings.Any(binding => binding.HostSlot == slot) ? null : actor.Actor.MagicPoints;
-            layout.DrawVitals(canvas, battle.Name(slot), actor.Actor.HitPoints, actor.Actor.MaxHitPoints, y, textScale, nameColor, hpColor, mp, actor.Actor.MaxMagicPoints);
+            BattleHudVitalColumns? columns = showHpGauges ? layout.MeasureHpGaugeColumns(canvas, textScale, partyRow.VitalHeight, actor.Actor.MaxHitPoints) : null;
+            layout.DrawVitals(canvas, battle.Name(slot), actor.Actor.HitPoints, actor.Actor.MaxHitPoints, y, textScale, nameColor, hpColor, mp, actor.Actor.MaxMagicPoints, columns: columns, mpOffset: showHpGauges ? partyRow.StatusOffset : 23);
+            if (showHpGauges && theme is VectorUiTheme vector)
+            {
+                Ff7PartyHpSample sample = new(actor.Identity, actor.Actor.HitPoints, actor.Actor.MaxHitPoints);
+                var change = preferences.HighlightBattleHpChanges
+                    ? (battleHpFeedback[slot] = battleHpFeedback[slot].Observe(sample, presentationSeconds)).Change.Read(presentationSeconds)
+                    : default;
+                BattleHudElement.DrawHpGauge(canvas, vector, layout.PartyHpGauge(partyRow, columns), sample.Ratio, change);
+            }
             BattleHudElement.DrawGauge(canvas, layout.AtbGauge(y), actor.Gauge / (float)ushort.MaxValue, actor.AwaitingTurn, alive, false, Ff7AtbStatus(actor.Actor.Statuses));
-            BattleHudElement.DrawStatusBadges(canvas, theme, layout, textScale, battle.Tick / (double)Ff7BattleSession.LogicUpdatesPerSecond, Ff7StatusBadges(actor.Actor.Statuses), 520, y + 25, 150);
+            BattleHudElement.DrawStatusBadges(canvas, theme, layout, textScale, presentationSeconds, Ff7StatusBadges(actor.Actor.Statuses), 520, y + partyRow.StatusOffset, 150);
             if (actor.LimitGauge != 0)
             {
                 float fill = 100 * actor.LimitGauge / (float)byte.MaxValue;
@@ -127,7 +156,25 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    internal static void DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null, bool guestPages = false, Action<int, UiRect>? onPage = null)
+    internal readonly record struct Ff7PartyHpSample(int Identity, uint Hp, uint MaximumHp)
+    {
+        public float Ratio => MaximumHp == 0 ? 0 : Math.Clamp(Hp / (float)MaximumHp, 0, 1);
+    }
+
+    internal readonly record struct Ff7PartyHpFeedback(Ff7PartyHpSample Sample, PartyHpChange Change)
+    {
+        public Ff7PartyHpFeedback Observe(Ff7PartyHpSample next, double now)
+        {
+            if (next.MaximumHp == 0 || next.MaximumHp != Sample.MaximumHp || next.Identity != Sample.Identity)
+            {
+                return new(next, default);
+            }
+
+            return next.Hp == Sample.Hp ? this : new(next, new(Sample.Ratio, next.Ratio, now));
+        }
+    }
+
+    internal static UiRect DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null, bool guestPages = false, Action<int, UiRect>? onPage = null)
     {
         if (choices.Count == 0)
         {
@@ -135,9 +182,11 @@ internal sealed partial class Ff7Scene
             {
                 float emptyCaptionSize = UiTheme.DefaultCaptionFontSize * layout.Scale * textScale;
                 UiRect empty = BattleHudLayout.CommandPanel(194, 0, theme.CaptionContentHeight(emptyCaptionSize) / layout.Scale);
-                theme.Panel(canvas, layout.Rect(empty.X, empty.Y, empty.Width, empty.Height), caption, emptyCaptionSize);
+                UiRect bounds = layout.Rect(empty.X, empty.Y, empty.Width, empty.Height);
+                theme.Panel(canvas, bounds, caption, emptyCaptionSize);
+                return bounds;
             }
-            return;
+            return default;
         }
         selected = Math.Min(selected, choices.Count - 1);
         float scale = layout.Scale;
@@ -188,7 +237,7 @@ internal sealed partial class Ff7Scene
             {
                 layout.DrawCommandPointer(canvas, theme, x, y);
             }
-            UiColor color = choices[index].Unsupported ? new(255, 80, 80) : theme.Foreground;
+            UiColor color = choices[index].Unsupported ? new(255, 80, 80) : choices[index].Tone.Color(theme);
             UiRect name = layout.Rect(x + 30, y, columnWidth - 38 - valueWidth - valueGap, rowHeight);
             canvas.PushClip(name);
             try
@@ -201,9 +250,10 @@ internal sealed partial class Ff7Scene
             }
             if (choices[index].Value.Length > 0)
             {
-                canvas.AlignedText(choices[index].Value, fontSize * scale, layout.Rect(x + columnWidth - valueWidth - 8, y, valueWidth, rowHeight), color, UiAlignment.End);
+                canvas.AlignedText(choices[index].Value, fontSize * scale, layout.Rect(x + columnWidth - valueWidth - 8, y, valueWidth, rowHeight), choices[index].Unsupported ? color : theme.Foreground, UiAlignment.End);
             }
         }
+        return layout.Rect(panel.X, panel.Y, panel.Width, panel.Height);
     }
 
     internal static void DrawBattleUnsupportedAbility(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleCommandOption option)
@@ -235,6 +285,8 @@ internal sealed partial class Ff7Scene
             battleTargetRows = new BattleTargetRow[targets.Count];
         }
         BattleTargetRow[] rows = battleTargetRows;
+        var profile = selectingDrawSource || PresentationPreferences.BattleScanHints == BattleScanHintMode.Off ? default : BattleResistanceProfile(battle, ready, action, displayedGuestSmartPreview);
+        var scans = profile == default ? null : ReadKnownScanTargets(battle, targets);
         for (int index = 0; index < targets.Count; index++)
         {
             rows[index] = TargetRow(targets[index]);
@@ -307,7 +359,11 @@ internal sealed partial class Ff7Scene
             {
                 return new(slot, $"{name} (checking…)", Statuses: target.Actor.Statuses);
             }
-            return new(slot, name, battle.GuestAbilityTargetUnsupportedReason(ready, action.Command, action.Argument, slot), target.Actor.Statuses);
+            bool matchesPreview = displayedGuestSmartPreview is not { Ability: BattleAbility.Magic } preview || preview.TargetIndex == slot;
+            BattleResistanceBadge[]? badges = scans is not null && slot >= 4 && (action.ValidTargets & (1 << slot)) != 0 && matchesPreview
+                ? Ff7ResistanceBadges(profile, scans.GetValueOrDefault(slot), localizeSystemText)
+                : null;
+            return new(slot, name, battle.GuestAbilityTargetUnsupportedReason(ready, action.Command, action.Argument, slot), target.Actor.Statuses, badges);
         }
     }
 
@@ -333,6 +389,16 @@ internal sealed partial class Ff7Scene
         float captionSize = UiTheme.DefaultCaptionFontSize * scale * textScale;
         int columns = (targets.Count + 3) / 4;
         (UiRect panel, float columnWidth, float rowHeight, float contentOffset) = layout.MeasureTargets(canvas, theme, targets.Select(target => target.Name), columns, textScale);
+        float inset = columns > 1 ? 54 : 30;
+        float labelWidth = columnWidth - inset - 12;
+        BattleTargetResistanceRow[]? resistanceRows = null;
+        if (targets.Any(target => target.ResistanceBadges is { Count: > 0 }))
+        {
+            resistanceRows = targets.Select(target => target.ResistanceBadges is { Count: > 0 } badges
+                ? new BattleTargetResistanceRow { Badges = badges, Grid = BattleResistanceGrid.Measure(canvas, scale, textScale, badges) }
+                : default).ToArray();
+            BattleTargetResistanceRow.Arrange(canvas, resistanceRows, targets.Select(target => target.Name).ToArray(), fontSize, scale, labelWidth, 25);
+        }
         string caption = group && allTargets ? "TARGET  < ALL >" : enemies ? "TARGET  < ENEMIES >" : "TARGET  < ALLIES >";
         theme.Panel(canvas, layout.Rect(panel.X, panel.Y, panel.Width, panel.Height), caption, captionSize);
         for (int index = 0; index < targets.Count; index++)
@@ -340,13 +406,13 @@ internal sealed partial class Ff7Scene
             BattleTargetRow target = targets[index];
             float x = panel.X + index / 4 * columnWidth;
             float rowY = panel.Y + contentOffset + index % 4 * rowHeight;
-            float inset = columns > 1 ? 54 : 30;
             onRow?.Invoke(index, layout.Rect(x, rowY, columnWidth, rowHeight));
             if (index == selected || group && (allTargets || (target.Slot >= 4) == enemies))
             {
                 theme.Pointer(canvas, layout.Left + (x + (columns > 1 ? 3 : -48)) * scale, layout.Top + (rowY + 5) * scale, 24 * scale);
             }
-            UiRect label = layout.Rect(x + inset, rowY, columnWidth - inset - 12, rowHeight);
+            BattleTargetResistanceRow resistance = resistanceRows?[index] ?? default;
+            UiRect label = layout.Rect(x + inset, rowY, resistance.Badges is not null ? Math.Max(1, resistance.BadgeX - BattleTargetResistanceRow.Gap) : labelWidth, rowHeight);
             UiColor color = target.UnsupportedReason is null ? theme.Foreground : new(255, 80, 80);
             canvas.PushClip(label);
             try
@@ -357,7 +423,11 @@ internal sealed partial class Ff7Scene
             {
                 canvas.PopClip();
             }
-            BattleHudElement.DrawStatusBadges(canvas, theme, layout, textScale, presentationSeconds, Ff7StatusBadges(target.Statuses), x + inset, rowY + 25, columnWidth - inset - 12);
+            if (resistance.Badges is { } badges)
+            {
+                BattleHudElement.DrawResistanceBadges(canvas, theme, scale, resistance.Grid, badges, layout.Rect(x + inset + resistance.BadgeX, rowY, resistance.Grid.Width, resistance.Grid.Height));
+            }
+            BattleHudElement.DrawStatusBadges(canvas, theme, layout, textScale, presentationSeconds, Ff7StatusBadges(target.Statuses), x + inset, rowY + 25, labelWidth);
         }
         return panel;
     }
@@ -365,6 +435,7 @@ internal sealed partial class Ff7Scene
     private BattleResultPager? battleResultPager;
     private string[] battleResultRows = [];
     private Ff7BattleReward? battleResultReward;
+    private ushort? battleResultGuestAbilityPoints;
 
     private void PrepareBattleResult(Ff7Session session, Ff7BattleSession battle)
     {
@@ -379,6 +450,18 @@ internal sealed partial class Ff7Scene
             uint experience = growth.Experience - growth.PreviousExperience;
             string level = growth.Level == growth.PreviousLevel ? "" : $"   Lv {growth.PreviousLevel} ? {growth.Level}";
             rows.Add($"{growth.Name}   +{experience} EXP{level}");
+        }
+        CrossoverGuestBattleRewards? guestRewards = mixedCombat?.PreviewRewards(envelope, result.Reward);
+        battleResultGuestAbilityPoints = guestRewards?.AbilityPoints;
+        if (guestRewards is not null)
+        {
+            foreach (Ff7BattleGuestVitalsBinding guest in battle.GuestVitalsBindings)
+            {
+                if (guestRewards.Experience.Characters.TryGetValue(checked((byte)guest.OriginRow), out ushort experience))
+                {
+                    rows.Add($"{guest.OriginName}   +{experience} EXP");
+                }
+            }
         }
         foreach (Ff7VictoryMateriaGrowth growth in result.Materia)
         {
@@ -418,7 +501,7 @@ internal sealed partial class Ff7Scene
         if (battleResultReward is { } reward && battleResultPager is { } pager)
         {
             bool guests = battle.GuestVitalsBindings.Count != 0;
-            DrawBattleRewards(canvas, theme, layout, textScale, reward, guests);
+            DrawBattleRewards(canvas, theme, layout, textScale, reward, battleResultGuestAbilityPoints);
             string[] rows = pager.Rows(battleResultRows).ToArray();
             if (rows.Length > 0)
             {
@@ -436,15 +519,15 @@ internal sealed partial class Ff7Scene
         canvas.AlignedText("Confirm", fontSize, layout.ResultRect(26, 192, 332, 12), theme.Foreground, UiAlignment.Center);
     }
 
-    internal static void DrawBattleRewards(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleReward reward, bool hasFf8Characters)
+    internal static void DrawBattleRewards(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleReward reward, ushort? guestAbilityPoints)
     {
         float fontSize = 20 * layout.Scale * textScale;
-        theme.Panel(canvas, layout.ResultRect(30, 34, 323, hasFf8Characters ? 58 : 43));
+        theme.Panel(canvas, layout.ResultRect(30, 34, 323, guestAbilityPoints.HasValue ? 58 : 43));
         canvas.Text($"{reward.Experience} EXP   {reward.Gil} Gil", fontSize, layout.ResultRect(40, 41, 303, 12), theme.Foreground);
         canvas.Text($"{reward.AbilityPoints} AP", fontSize, layout.ResultRect(40, 56, 303, 12), theme.Foreground);
-        if (hasFf8Characters)
+        if (guestAbilityPoints is ushort points)
         {
-            canvas.Text($"{reward.Ff8AbilityPoints} AP (FF8)", fontSize, layout.ResultRect(40, 71, 303, 12), theme.Foreground);
+            canvas.Text($"{points} AP (FF8)", fontSize, layout.ResultRect(40, 71, 303, 12), theme.Foreground);
         }
     }
 

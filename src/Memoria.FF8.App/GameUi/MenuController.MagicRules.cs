@@ -1,7 +1,31 @@
+using Memoria.FF8.Runtime;
+
 namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
+    internal IReadOnlyList<string> DescribeMagicMigration(MagicModePreview preview, Func<int, string> spellName)
+    {
+        List<string> lines = [];
+        foreach (MagicStockMove move in preview.Moves)
+        {
+            lines.Add(FormatSystemText("magic.moved", MagicUiText.Get("Moved"), move.RecordId, 0, spellName(move.SpellId), move.Quantity));
+        }
+        foreach (MagicStockMove overflow in preview.Overflow)
+        {
+            lines.Add(FormatSystemText("magic.overflow", MagicUiText.Get("Overflow"), overflow.RecordId, spellName(overflow.SpellId), overflow.Quantity));
+        }
+        foreach (MagicJunctionChange removed in preview.RemovedJunctions)
+        {
+            lines.Add(FormatSystemText("magic.removed", MagicUiText.Get("Removed"), removed.RecordId, LiveMenuData.JunctionSlotName(removed.Slot), spellName(removed.SpellId)));
+        }
+        foreach (MagicHitPointChange hp in preview.HitPointChanges)
+        {
+            lines.Add(FormatSystemText("magic.hpchange", MagicUiText.Get("HpChange"), hp.RecordId, hp.PreviousMaximum, hp.Maximum));
+        }
+        return lines.Count == 0 ? [MagicText("NoStockChanges")] : lines;
+    }
+
     private Func<IReadOnlyList<string>> readMagicRulesReview = () => [];
     private Action? applyMagicRules;
     private Action? cancelMagicRules;

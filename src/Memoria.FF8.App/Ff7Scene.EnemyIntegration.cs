@@ -51,21 +51,19 @@ internal sealed partial class Ff7Scene
     private void ApplyEnemyIntegration()
     {
         bool enabled = (envelope.EnemyIntegration ?? new()).Effective && enemyExtensionCatalog.Count > 0;
-        if (enabled && Session is { Battle: null } session)
-        {
-            session.SetFullCombatEnabled(true);
-        }
-        Session?.ConfigureEnemyExtensions(enemyExtensionCatalog, enabled, ReadEnemyIntegrationPartyLevels, ReadEnemyIntegrationLevelRules);
+        Session?.ConfigureEnemyExtensions(enemyExtensionCatalog, enabled, ReadEnemyIntegrationPartyLevels, () => ReadEnemyIntegrationLevelRules(enabled));
     }
 
-    private Ff7EnemyLevelRules ReadEnemyIntegrationLevelRules()
+    private Ff7EnemyLevelRules? ReadEnemyIntegrationLevelRules(bool extensionsEnabled)
     {
-        GameplaySaveComponentDocument? campaign = envelope.Ff8PayloadFormat == CrossoverSaveAdapter.Ff8Codec && envelope.Ff8Payload is { Length: > 0 }
-            ? CrossoverSaveAdapter.ReadFf8(envelope)
-            : null;
+        GameplaySaveComponentDocument? campaign = CrossoverSaveAdapter.TryReadFf8(envelope);
+        if (campaign is null && !extensionsEnabled)
+        {
+            return null;
+        }
         BattleDifficulty difficulty = campaign?.Progression?.Rules.Preferences.Difficulty ?? PresentationPreferences.Difficulty;
         GameplayLevelRules rules = campaign?.NewGamePlus?.LevelRules ?? GameplayLevelRules.ForDifficulty(difficulty);
-        return new(rules.MaximumEnemyLevel, rules.MaximumCharacterLevel, rules.AdditionalPartyLevel);
+        return new(rules.MaximumEnemyLevel, rules.MaximumCharacterLevel, rules.AdditionalPartyLevel) { CapFixedEnemyLevels = campaign is not null };
     }
 
     private IReadOnlyList<int> ReadEnemyIntegrationPartyLevels()

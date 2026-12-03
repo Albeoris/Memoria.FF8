@@ -8,13 +8,17 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private int mixedSlotsChoice;
+    private SlotsCardController? guestSlotsCards;
+    private Guid guestSlotsDealId;
+    private UiRect guestSlotsBounds;
 
     private CrossoverGuestHostActions? InputLimitProcess => mixedCombat?.Guests.FirstOrDefault(guest => guest.ProcessActive);
 
-    private bool ReadGuestLimitProcess()
+    private bool ReadGuestLimitProcess(TimeSpan elapsed, bool mouseHeld, bool mouseClicked)
     {
         if (InputLimitProcess is not { } guest)
         {
+            guestSlotsCards = null;
             return false;
         }
         guest.SetProcessButtons(sharedInput.HeldFieldButtons);
@@ -22,8 +26,19 @@ internal sealed partial class Ff7Scene
         {
             unavailableBattleCommand = new(Ff7BattleCommand.Magic, 0, 0, true, false) { DisplayName = guest.SlotsChoosing ? guest.ProcessSlotsName : guest.DuelProcess is not null ? "Duel" : guest.ShotProcess is not null ? "Shot" : "Limit", UnsupportedReason = failure };
             guest.ClearProcessFailure();
+            if (guest.SlotsDeal is not null)
+            {
+                (mixedCombat?.Host ?? Session?.Battle)!.CancelGuestProcessSelection(guest.ActorSlot, restoreReadyTurn: false);
+                guestSlotsCards = null;
+            }
             return true;
         }
+        if (guest.SlotsDeal is { } deal)
+        {
+            ReadGuestSlotsCards(guest, deal, elapsed, mouseHeld, mouseClicked);
+            return true;
+        }
+        guestSlotsCards = null;
         if (guest.SlotsChoosing && semanticInput.Cancel)
         {
             (mixedCombat?.Host ?? Session?.Battle)!.CancelGuestProcessSelection(guest.ActorSlot);
@@ -59,13 +74,62 @@ internal sealed partial class Ff7Scene
         return true;
     }
 
+    private void ReadGuestSlotsCards(CrossoverGuestHostActions guest, BattleNativeSlotsDeal deal, TimeSpan elapsed, bool mouseHeld, bool mouseClicked)
+    {
+        if (guestSlotsCards is null || guestSlotsDealId != deal.Id)
+        {
+            guestSlotsDealId = deal.Id;
+            guestSlotsCards = new(deal.Candidates.Length, deal.RevealMask, deal.SelectedIndex);
+            guestSlotsCards.Begin();
+        }
+        SlotsCardController cards = guestSlotsCards;
+        cards.Advance(elapsed, (sharedInput.HeldControlButtons & 0x40) != 0, mouseHeld);
+        if (cards.Finished)
+        {
+            guest.SubmitSlotsCard(deal.Id);
+            return;
+        }
+        if (semanticInput.MenuHorizontal != 0)
+        {
+            cards.Navigate(semanticInput.MenuHorizontal < 0 ? MenuInput.Left : MenuInput.Right);
+        }
+        if (semanticInput.MenuVertical != 0)
+        {
+            cards.Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
+        }
+        int pointer = -1;
+        for (int index = 0; index < cards.Count; index++)
+        {
+            if (SlotsCardView.CardBounds(guestSlotsBounds, index, cards.Spread).Contains(pointerState.X, pointerState.Y))
+            {
+                pointer = index;
+                break;
+            }
+        }
+        cards.Hover(pointerState.X, pointerState.Y, pointer);
+        bool click = mouseClicked && pointer >= 0;
+        int selected = click ? pointer : cards.FocusIndex;
+        if ((click || semanticInput.Confirm) && cards.CanConfirm(click) && guest.SelectSlotsCard(deal.Id, selected))
+        {
+            cards.Select(selected);
+        }
+    }
+
     private bool DrawGuestLimitProcess(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale)
     {
         if (InputLimitProcess is not { } guest)
         {
             return false;
         }
-        if (guest.SlotsChoosing && guest.SlotsProcess is { } roll)
+        if (guest.SlotsDeal is { } deal)
+        {
+            guestSlotsBounds = layout.Bounds;
+            if (guestSlotsCards is { } cards && guestSlotsDealId == deal.Id && !cards.Finished)
+            {
+                SlotsCardView.Draw(canvas, theme, layout.Bounds, cards, index => guest.SlotsCardLabel(deal.Candidates[index]), index => deal.Candidates[index].Repetitions, textScale, "Navigate", sharedInput.NativeButtonBindingHint(0x40));
+            }
+        }
+        else if (guest.SlotsChoosing && guest.SlotsProcess is { } roll)
         {
             string? reason = guest.SlotsCastUnsupportedReason;
             string? status = guest.ProcessCapabilityStatus(reason);

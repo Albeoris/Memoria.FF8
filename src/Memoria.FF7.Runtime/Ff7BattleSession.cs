@@ -27,6 +27,8 @@ public sealed record Ff7BattleActorState(int Identity, Ff7BattleAiActor Actor, u
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ushort? OriginSavedStatuses { get; init; }
     public bool ParameterStatusInitialized { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReceivedGuestInvincibility { get; init; }
 }
 public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long StartedAt, int Animation, bool Applied = false, BattleActionPoseState? Pose = null, Ff7BattleTargetCallbacks? Reactions = null, Ff7BattleMotion? Motion = null, Ff7BattleFireState? Fire = null, Ff7BattleIceState? Ice = null, Ff7BattleBoltState? Bolt = null, Ff7BattleCureState? Cure = null, Ff7BattleBraverState? Braver = null)
 {
@@ -98,7 +100,11 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     public Ff7BattleQueueEntry? PendingGuestDispatch { get; init; }
     public Ff7ResolvedEnemyExtension[]? EnemyExtensions { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7EnemyLevelRules? EnemyLevelRules { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? MaximumCharacterLevel { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SelectedReadyPlayer { get; init; }
     public byte[]? AiGlobalMemory { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleAiMasks? AiMasks { get; init; }
@@ -186,17 +192,18 @@ public sealed partial class Ff7BattleSession
     {
         Formation = formation;
         SceneBattleData nativeData = SceneBattleData.Read(formation);
-        Ff7EnemyLevelRules activeLevelRules = enemyLevelRules ?? new();
-        activeLevelRules.Validate();
+        Ff7EnemyLevelRules? retainedLevelRules = snapshot is not null ? snapshot.EnemyLevelRules : previousFormation?.EnemyLevelRules ?? enemyLevelRules;
+        retainedLevelRules?.Validate();
+        Ff7EnemyLevelRules activeLevelRules = retainedLevelRules ?? new();
         int? maximumCharacterLevel = (snapshot, previousFormation) switch
         {
             ({ } current, _) => current.MaximumCharacterLevel,
             (_, { } previous) => previous.MaximumCharacterLevel,
-            _ when enemyExtensions?.ScalesLevels == true => activeLevelRules.MaximumCharacterLevel,
+            _ when activeLevelRules.CapFixedEnemyLevels || enemyExtensions?.ScalesLevels == true => activeLevelRules.MaximumCharacterLevel,
             _ => null
         };
         Ff7ResolvedEnemyExtension[] resolvedExtensions = snapshot is null ? ResolveEnemyExtensions(nativeData, enemyExtensions, enemyExtensionPartyLevels ?? progress.Party.Where(id => id != 255).Select(id => progress.Characters.Single(c => c.Id == Ff7NativeCharacterIdentity.RecordId(id)).Level).ToArray(), activeLevelRules) : snapshot.EnemyExtensions ?? [];
-        Data = ApplyEnemyExtensions(nativeData, resolvedExtensions);
+        Data = ApplyEnemyExtensions(nativeData, resolvedExtensions, retainedLevelRules);
         Formation = formation with { EnemyRewards = formation.EnemyRewards.Select(reward => Data.Enemies.FirstOrDefault(e => e.Placement.EnemyId == reward.EnemyId)?.Rewards ?? reward).ToArray() };
         this.kernel = kernel;
         this.systemMessages = systemMessages;
@@ -271,7 +278,7 @@ public sealed partial class Ff7BattleSession
         }
         byte layout = Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, (requestFlags & 4) != 0);
         Ff7BattleAiActor[] setup = Ff7NativeAtb.ApplyFormationConditions(layout, initialActors.Select(actor => actor.Actor).ToArray(), Data);
-        state = new(requestId, formation.FormationId, layout, 0, initialActors.Select((actor, index) => actor with { Actor = setup[index] }).ToArray(), random.Capture(), Ff7BattleCommandQueueState.Create(), (Ff7InventorySlot[])progress.Inventory.Clone(), Escape: Ff7NativeBattleEscape.Start(formation, Ff7NativeAtb.BattleTypeForLayout(layout)), RequestFlags: requestFlags, RequestMode: requestMode, EntryMusicTrack: musicTrack) { BigShotChargeRotation = bigShotChargeRotation, BigShotCounterRotation = bigShotCounterRotation, SearchScopeScaleCounter = searchScopeScaleCounter, SilkDirection = silkDirection, EnemyExtensions = resolvedExtensions, MaximumCharacterLevel = maximumCharacterLevel, NativeBattleSpeed = nativeBattleSpeed };
+        state = new(requestId, formation.FormationId, layout, 0, initialActors.Select((actor, index) => actor with { Actor = setup[index] }).ToArray(), random.Capture(), Ff7BattleCommandQueueState.Create(), (Ff7InventorySlot[])progress.Inventory.Clone(), Escape: Ff7NativeBattleEscape.Start(formation, Ff7NativeAtb.BattleTypeForLayout(layout)), RequestFlags: requestFlags, RequestMode: requestMode, EntryMusicTrack: musicTrack) { BigShotChargeRotation = bigShotChargeRotation, BigShotCounterRotation = bigShotCounterRotation, SearchScopeScaleCounter = searchScopeScaleCounter, SilkDirection = silkDirection, EnemyExtensions = resolvedExtensions, EnemyLevelRules = retainedLevelRules, MaximumCharacterLevel = maximumCharacterLevel, NativeBattleSpeed = nativeBattleSpeed };
         state = state with { PartyAiAliases = progress.PartyAiAliases?.ToArray() ?? Ff7KernelBattleAi.InitialAliases() };
         state = state with { GuestProjectedBattleMask = Ff7GuestBattleStatuses.SupportedOriginBattle };
         if (previousFormation is not null)
@@ -329,6 +336,7 @@ public sealed partial class Ff7BattleSession
     public short SilkDirection => state.SilkDirection;
     public long PresentationTick => (Tick + LogicUpdatesPerPresentation - 1) / LogicUpdatesPerPresentation;
     public Ff7BattleOutcome Outcome => state.Outcome;
+    public bool RewardsSuppressed => (state.RequestFlags & 0x80) != 0;
     public IReadOnlyList<Ff7BattleActorState> Actors => Array.AsReadOnly(state.Actors);
     public Ff7BattleActionState? Action => state.Action;
     public Ff7BattleHit? LastHit => state.LastHit;
@@ -359,14 +367,38 @@ public sealed partial class Ff7BattleSession
         {
             return null;
         }
-        foreach (Ff7BattleActorState actor in state.Actors)
+        if (state.SelectedReadyPlayer is int slot && state.Actors.FirstOrDefault(actor => actor.Actor.Slot == slot) is { } selected && IsReadyPlayer(selected))
         {
-            if (actor.Actor.Slot < 3 && (actor.Actor.Conditions & 0x10) == 0 && actor.AwaitingTurn && CanAct(actor) && GetGuestAttack(actor.Actor.Slot) is not IFf7BattleGuestProcess { ProcessActive: true } && !HasCompelledPlayerTurn(actor))
-            {
-                return actor;
-            }
+            return selected;
         }
-        return null;
+        return state.Actors.FirstOrDefault(IsReadyPlayer);
+    }
+
+    private bool IsReadyPlayer(Ff7BattleActorState actor)
+    {
+        return actor.Actor.Slot < 3 && (actor.Actor.Conditions & 0x10) == 0 && actor.AwaitingTurn && CanAct(actor) &&
+            GetGuestAttack(actor.Actor.Slot) is not IFf7BattleGuestProcess { ProcessActive: true } && !HasCompelledPlayerTurn(actor);
+    }
+
+    public bool CycleReadyPlayer()
+    {
+        if (ReadReadyPlayer() is not { } current)
+        {
+            return false;
+        }
+        int slot = current.Actor.Slot;
+        Ff7BattleActorState? next = state.Actors.FirstOrDefault(actor => actor.Actor.Slot > slot && IsReadyPlayer(actor))
+            ?? state.Actors.FirstOrDefault(IsReadyPlayer);
+        if (next is null || next.Actor.Slot == slot)
+        {
+            return false;
+        }
+        if (GetGuestAttack(next.Actor.Slot) is IFf7BattleGuestLimit { RerollOnReselect: true })
+        {
+            ObserveGuestLimitReady(next, null, reroll: true);
+        }
+        state = state with { SelectedReadyPlayer = next.Actor.Slot };
+        return true;
     }
     public bool BeatRushSelecting => Outcome == Ff7BattleOutcome.Fighting && state.BeatRush is { Reel.Stopped: false };
     public Ff7BeatRushSlot? BeatRushVisible => state.BeatRush?.Reel.ReadVisibleSymbol(beatRushSymbols);

@@ -30,7 +30,25 @@ internal sealed partial class Ff7Scene
 
     private bool UpdateEnemyScan(Ff7BattleSession battle, double seconds)
     {
-        Ff7TargetScan? latest = mixedCombat?.Guests.Select(guest => guest.LastScan).Append(battle.LastSense).OfType<Ff7TargetScan>().MaxBy(scan => scan.Tick) ?? battle.LastSense;
+        Ff7TargetScan? latest = battle.LastSense;
+        if (latest is not null)
+        {
+            Session?.RecordTargetScan(latest);
+        }
+        if (mixedCombat is not null)
+        {
+            foreach (var guest in mixedCombat.Guests)
+            {
+                if (guest.LastScan is { } scan)
+                {
+                    Session?.RecordTargetScan(scan);
+                    if (latest is null || scan.Tick >= latest.Tick)
+                    {
+                        latest = scan;
+                    }
+                }
+            }
+        }
         if (autoPlay is { Running: true, Paused: false })
         {
             dismissedEnemyScan = latest;
@@ -99,12 +117,11 @@ internal sealed partial class Ff7Scene
 
         canvas.Fill(layout.Bounds, new(0, 0, 0));
         var elements = new List<TargetScanResistance>(9);
-        int[] nativeOrder = [0, 1, 2, 3, 4, 7, 6, 8];
-        for (int index = 0; index < nativeOrder.Length; index++)
+        int[] hostOrder = [0, 1, 2, 3, 4, 7, 6, 8, 5];
+        foreach (int index in hostOrder)
         {
-            elements.Add(TargetScanScreen.Element(index, scan.ElementResistances[nativeOrder[index]], localizeSystemText));
+            elements.Add(Ff7ScanElement(index, scan.ElementResistances[index], localizeSystemText));
         }
-        elements.Add(new(SystemTextCatalog.Translate(localizeSystemText, "battle.scan.gravity", "Gravity"), null, scan.ElementResistances[5]));
 
         List<TargetScanResistance> statuses = [];
         for (int index = 0; index < TargetScanScreen.Statuses.Length; index++)
@@ -128,5 +145,16 @@ internal sealed partial class Ff7Scene
                 batch.Draw(enemyScanRenderer.Target, new Rectangle((int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height), Color.White);
             }
         }
+    }
+
+    private static TargetScanResistance Ff7ScanElement(int hostIndex, int percent, Func<string, string, string>? localize)
+    {
+        return hostIndex switch
+        {
+            5 => new(SystemTextCatalog.Translate(localize, "battle.scan.gravity", "Gravity"), null, percent),
+            7 => TargetScanScreen.Element(5, percent, localize),
+            8 => TargetScanScreen.Element(7, percent, localize),
+            _ => TargetScanScreen.Element(hostIndex, percent, localize)
+        };
     }
 }

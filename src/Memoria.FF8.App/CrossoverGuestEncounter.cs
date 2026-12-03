@@ -4,7 +4,13 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnapshot Stock, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom, long NextOrdinal, ImmutableArray<CrossoverGuestCommittedSpell>? CommittedSpells, bool LegacyBattleMaskContinuation, CrossoverGuestAudioState? Audio, CrossoverGuestItemInventory? Items);
+internal readonly record struct CrossoverGuestDrawSource(int ActorSlot, byte Spell);
+
+internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnapshot Stock, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom, long NextOrdinal, ImmutableArray<CrossoverGuestCommittedSpell>? CommittedSpells, bool LegacyBattleMaskContinuation, CrossoverGuestAudioState? Audio, CrossoverGuestItemInventory? Items)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<CrossoverGuestDrawSource>? ConsumedDrawSources { get; init; }
+}
 
 /// <summary>Owns the suspended FFVIII state shared by all mapped combatants in one host encounter.</summary>
 internal sealed class CrossoverGuestEncounter
@@ -22,12 +28,20 @@ internal sealed class CrossoverGuestEncounter
     public CrossoverGuestAudioState Audio { get; set; }
     public CrossoverGuestItemInventory? Items { get; set; }
     public IReadOnlyList<byte>? ItemOrder { get; }
+    public GameplayPreferences Preferences { get; }
+    public ImmutableArray<CrossoverGuestDrawSource> ConsumedDrawSources { get; private set; }
     public byte? OriginBattleSpeed { get; init; }
     public CrossoverGuestLimitLearningSettlement LimitLearning { get; set; }
 
-    public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved)
+    public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved, GameplayPreferences? preferences = null)
     {
         this.roster = roster;
+        Preferences = preferences ?? new();
+        ConsumedDrawSources = saved?.ConsumedDrawSources ?? [];
+        if (ConsumedDrawSources.IsDefault || !Preferences.DrawOncePerSpell && ConsumedDrawSources.Length != 0 || ConsumedDrawSources.Distinct().Count() != ConsumedDrawSources.Length || ConsumedDrawSources.Any(source => source.ActorSlot is < 4 or > 9 || source.Spell is < 1 or > 56 || host.EnemyExtension(source.ActorSlot)?.DrawSlots.Any(slot => slot.MagicId == source.Spell) != true))
+        {
+            throw new InvalidDataException("The saved guest Draw sources disagree with the current formation.");
+        }
         LimitLearning = new(roster.EncounterId);
         CrossoverBattleParticipant[] participants = roster.Guests.ToArray();
         int[] slots = participants.Select(guest => guest.HostSlot).ToArray();
@@ -59,7 +73,7 @@ internal sealed class CrossoverGuestEncounter
             throw new InvalidDataException("Mixed combat requires the admitted FFVIII owner for each guest.");
         }
         CommittedSpells = saved?.CommittedSpells ?? (NextOrdinal == 1 ? [] : Enumerable.Range(1, checked((int)(NextOrdinal - 1))).Select(ordinal => new CrossoverGuestCommittedSpell(ordinal, 1, rows.Single())).ToImmutableArray());
-        if (CommittedSpells.IsDefault || CommittedSpells.Length != NextOrdinal - 1 || CommittedSpells.Count(cost => cost.DrawQuantity == 0) > Working.MagicSystem.CommittedActionIds.Length || CommittedSpells.Where((cost, index) => cost is null || cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= Working.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity is < 0 or > 9 || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow)).Any())
+        if (CommittedSpells.IsDefault || CommittedSpells.Length != NextOrdinal - 1 || CommittedSpells.Count(cost => cost.DrawQuantity == 0) > Working.MagicSystem.CommittedActionIds.Length || CommittedSpells.Where((cost, index) => cost is null || cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= Working.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity is < 0 or > 100 || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow)).Any())
         {
             throw new InvalidDataException("The guest spell cost ledger contradicts its action ordinals or origin characters.");
         }
@@ -80,5 +94,18 @@ internal sealed class CrossoverGuestEncounter
         }
     }
 
-    public CrossoverGuestEncounterSnapshot Capture() => new(CrossoverBattleStockSnapshot.Capture(roster, Working), OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items is null ? null : Items with { Slots = Items.Slots.ToArray() });
+    public bool CanDraw(int sourceSlot, byte spell) => !ConsumedDrawSources.Contains(new(sourceSlot, spell));
+
+    public void ConsumeDrawSource(int sourceSlot, byte spell)
+    {
+        if (Preferences.DrawOncePerSpell && CanDraw(sourceSlot, spell))
+        {
+            ConsumedDrawSources = ConsumedDrawSources.Add(new(sourceSlot, spell));
+        }
+    }
+
+    public CrossoverGuestEncounterSnapshot Capture() => new(CrossoverBattleStockSnapshot.Capture(roster, Working), OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items is null ? null : Items with { Slots = Items.Slots.ToArray() })
+    {
+        ConsumedDrawSources = ConsumedDrawSources.IsEmpty ? null : ConsumedDrawSources
+    };
 }

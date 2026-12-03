@@ -55,6 +55,12 @@ public sealed record NativeBattleTriggerReceipt(BattleModelOwner Actor, [propert
 
 public static class NativeBattleTriggerWidgetRules
 {
+    public static bool ShouldAssist(NativeBattleTriggerWidget widget, ushort options, BattleGunbladeMode mode)
+    {
+        return mode == BattleGunbladeMode.Automatic && (options & 1) == 0 && widget is { ClosingPhase: 0, Input: { TriggerTiming: 0, Phase: 4 or 6 } input } &&
+            input.PoseClock + input.SubframeClock - widget.Block.Timeline.InputThresholds[input.ContactIndex] == 20;
+    }
+
     /// <summary>One actual4B9C80 service invocation, with BYTE33 supplied by4A8E30 rather than an elapsed-time adapter.</summary>
     public static NativeBattleTriggerWidgetStep Advance(NativeBattleTriggerWidget widget, bool frame33, bool automatic, NativeBattleUiRandomState? random, BattleModelRoster roster, bool assistedPress = false)
     {

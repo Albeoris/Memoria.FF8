@@ -16,6 +16,8 @@ internal sealed partial class Ff7Scene
     private readonly Dictionary<int, int> menuPortraits = [];
     private MonoGameUiCanvas? nativePortraitCanvas;
     private Action<ControlsProfile>? writeSharedControls;
+    private Func<int, int>? previewQuickSaveRetention;
+    private Func<int, int, QuickSaveCleanupResult>? commitQuickSaveRetention;
     private bool menuPointerPressed;
     private int? menuWheelPosition;
     private bool playerMenuClockChanged;
@@ -24,7 +26,7 @@ internal sealed partial class Ff7Scene
     private long? storyPlayerMenuRequest;
     private bool IsStoryPlayerMenuPending => Session?.Host.PendingStoryPlayerMenu is not null;
     private static readonly IReadOnlySet<string> PlayerPreferenceKeys = SettingsPlacement.All.Where(setting => setting.Page is "config-graphics" or "config-frame-limits" or "config-audio" or "config-interface" or "config-text" or "config-speed")
-        .Select(setting => setting.LegacyKey).Except(["Native field shadows", "Field side bars", "Achievement progress", "Enemy spell names", "Battle HP gauges", "Highlight HP changes", "Scan hints", "Native font profile"]).Concat(UiPreferences.AutoSaveSettingKeys)
+        .Select(setting => setting.LegacyKey).Except(["Native field shadows", "Achievement progress", "Native font profile"]).Concat(UiPreferences.AutoSaveSettingKeys)
         .Concat(["Battle ATB mode", "Battle policy", "Random encounters"]).ToHashSet(StringComparer.Ordinal);
 
     internal MenuController? ActivePlayerMenu => titleConfigMenu?.IsOpen == true ? titleConfigMenu : guestPlayerMenu?.IsOpen == true ? guestPlayerMenu : playerMenu?.IsOpen == true ? playerMenu : null;
@@ -38,6 +40,7 @@ internal sealed partial class Ff7Scene
             return;
         }
         playerMenu = new(ReadPlayerMenuData, ApplyPlayerMenuAction) { ShowMainScreenTitle = true, Ff7Settings = true };
+        playerMenu.HasNewGamePlusLevelRules = () => ReadGuestGameplayDocument()?.NewGamePlus is not null;
         playerMenu.ConnectPreferences(() => PresentationPreferences, ApplyPlayerMenuAction);
         ConnectMenuControls(playerMenu);
         playerMenu.Register(new()
@@ -55,7 +58,7 @@ internal sealed partial class Ff7Scene
                 new("status", "Status", "View the current party.", "ff7-status"),
                 new("order", "Order", "Change the party order or battle row.", "ff7-order"),
                 new("limit", "Limit", "View learned Limits or change the active level.", "ff7-limit"),
-                new("config", "Config", "Shared controls, graphics, audio, interface and autosave preferences.", "config"),
+                new("config", "Config", "Configure controls, presentation, saves and gameplay rules.", "config"),
                 new("mods", "Mods", "Configure FFVII enemy integration and installed packages.", "ff7-enemy-integration"),
                 new("phs", "PHS", CanUsePlayerMenuPhs ? "Exchange active and reserve party members." : "PHS is unavailable at this location.", "ff7-phs", Enabled: CanUsePlayerMenuPhs),
                 new("save", "Save", "Save the current continuation.", Action: new("ff7-save"), Enabled: CanSave),
@@ -101,6 +104,30 @@ internal sealed partial class Ff7Scene
         {
             menu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
         }
+        if (previewQuickSaveRetention is { } preview && commitQuickSaveRetention is { } commit)
+        {
+            menu.ConnectQuickSaveRetention(preview, commit);
+        }
+    }
+
+    internal void ConfigureQuickSaveRetention(Func<int, int> preview, Func<int, int, QuickSaveCleanupResult> commit)
+    {
+        previewQuickSaveRetention = preview;
+        commitQuickSaveRetention = commit;
+    }
+
+    internal void PersistQuickSaveRetention(int count)
+    {
+        UiPreferences current = dialoguePreferences?.Invoke() ?? throw new InvalidOperationException("FFVII quick-save retention requires a preference store.");
+        (setDialoguePreferences ?? throw new InvalidOperationException("Shared preferences are read-only in this host."))(current with { QuickSaveCount = count });
+    }
+
+    private void PopulateQuickSaveRetention(MenuController menu, MenuData data)
+    {
+        if (previewQuickSaveRetention is not null)
+        {
+            menu.PopulateHostSettingValues(data, ["Quick saves"]);
+        }
     }
 
     internal static void RegisterPlayerCombatSettings(MenuController menu)
@@ -120,7 +147,8 @@ internal sealed partial class Ff7Scene
         menuText ??= Ff7KernelTextResources.Load(installation);
         MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, session.World is null ? session.Field.Name : "World map", TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, session.GuestFieldVitals?.ReadAll());
         playerMenu!.PopulateHostSettingValues(data, PlayerPreferenceKeys);
-        data.Settings["Difficulty"] = PresentationPreferences.Difficulty.ToString();
+        PopulateGuestGameplaySettings(data);
+        PopulateQuickSaveRetention(playerMenu, data);
         return data;
     }
 
@@ -173,6 +201,10 @@ internal sealed partial class Ff7Scene
         }
         if (action.Kind == "config")
         {
+            if (ApplyGuestGameplaySetting(action))
+            {
+                return;
+            }
             if (!PlayerPreferenceKeys.Contains(action.SubjectId) && !UiPreferences.IsAppearanceSetting(action.SubjectId))
             {
                 throw new NotSupportedException("This setting is unavailable in the FFVII menu.");
@@ -191,15 +223,16 @@ internal sealed partial class Ff7Scene
                 }
                 return;
             }
-            UiPreferences current = action.SubjectId == "Battle ATB mode" ? PresentationPreferences : dialoguePreferences?.Invoke() ?? new UiPreferences();
+            if (action.SubjectId == "Battle ATB mode")
+            {
+                SetSharedBattleAtbMode(PresentationPreferences.WithSetting(action.SubjectId, action.Value).AtbMode);
+                return;
+            }
+            UiPreferences current = dialoguePreferences?.Invoke() ?? new UiPreferences();
             UiPreferences updated = current.WithSetting(action.SubjectId, action.Value);
             if (updated != current)
             {
                 (setDialoguePreferences ?? throw new InvalidOperationException("Shared preferences are read-only in this host."))(updated);
-                if (action.SubjectId == "Battle ATB mode")
-                {
-                    SetSharedBattleAtbMode(updated.AtbMode);
-                }
                 playerMenu!.Presentation = updated.MenuPresentation;
             }
             return;

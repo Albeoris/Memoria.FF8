@@ -12,6 +12,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     private BattleNativeDuelState? mixedDuel;
     private BattleNativeShotState? mixedShot;
     private BattleNativeSlotsRoll? mixedSlots;
+    private BattleNativeSlotsDeal? mixedSlotsDeal;
     private BattleNativeAction? processAction;
     private BattleNativeAction? nextProcessAction;
     private byte? pendingDuelFinisher;
@@ -54,6 +55,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     public BattleNativeDuelState? DuelProcess => mixedDuel;
     public BattleNativeShotState? ShotProcess => mixedShot;
     public BattleNativeSlotsRoll? SlotsProcess => mixedSlots;
+    public BattleNativeSlotsDeal? SlotsDeal => mixedSlotsDeal;
     public string ProcessSlotsName => mixedSlots is { } slots ? assets.NativeActions.Single(action => action.Command == 16 && action.ActionId == slots.MagicId).Name ?? "Slots" : "Slots";
     public string? SlotsCastUnsupportedReason
     {
@@ -206,6 +208,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             mixedShot = new(id, ReadMixedLimitTarget(target), timer, timer, ammo, BattleNativeShotPhase.Opening) { Ui = new(BattleTimedInputUiPhase.Opening) };
             SelectProcessAction(14, id);
         }
+        else if (choice.Command == 16 && encounter.Preferences.SelphieCardSlots)
+        {
+            BeginProcessSlotsDeal(crisis);
+        }
         else if (choice.Command == 16)
         {
             RerollProcessSlots();
@@ -279,24 +285,69 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public void RerollProcessSlots()
     {
-        if (!mixedProcessActive || kit.Limit.Command != 16 || mixedSlotsAccepted)
+        if (!mixedProcessActive || kit.Limit.Command != 16 || mixedSlotsAccepted || mixedSlotsDeal is not null)
         {
             throw new InvalidOperationException("Do over requires the active native Slots selection.");
         }
-        byte Next()
-        {
-            limitSelection = limitSelection! with { Random = limitSelection!.Random.Draw(out byte value) };
-            return value;
-        }
-        byte crisis = limitSelection!.Crisis;
-        if (crisis == 0)
-        {
-            crisis = retainedProcessCrisis;
-        }
-        mixedSlots = NativeBattleSlotsRules.Roll(kit.Limit, kit.Level, crisis, Next(), Next(), Next(), Next());
+        NativeBattleRandomState random = limitSelection!.Random;
+        mixedSlots = RollProcessSlots(retainedProcessCrisis, ref random);
+        limitSelection = limitSelection with { Random = random };
         mixedSlotsRemaining = mixedSlots.Repetitions;
         mixedSlotsChecking = false;
         capabilityVersion++;
+    }
+
+    private BattleNativeSlotsRoll RollProcessSlots(byte crisis, ref NativeBattleRandomState random)
+    {
+        NativeBattleRandomState next = random.Draw(out byte level).Draw(out byte bucket).Draw(out byte spell).Draw(out byte repeats);
+        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(kit.Limit, kit.Level, crisis, level, bucket, spell, repeats, encounter.Preferences.Tuning.Slots, kit.Weapon);
+        _ = SlotsCastAction(roll);
+        random = next;
+        return roll;
+    }
+
+    private void BeginProcessSlotsDeal(byte crisis)
+    {
+        ImmutableArray<BattleNativeSlotsRoll>.Builder candidates = ImmutableArray.CreateBuilder<BattleNativeSlotsRoll>(2 * crisis + 1);
+        NativeBattleRandomState random = limitSelection!.Random;
+        for (int index = 0; index < candidates.Capacity; index++)
+        {
+            candidates.Add(RollProcessSlots(crisis, ref random));
+        }
+        NativeGlobalRandomState global = encounter.GlobalRandom.Draw(out ushort reveal);
+        int revealMask = reveal & ((1 << candidates.Count) - 1);
+        mixedSlotsDeal = new(Guid.NewGuid(), $"guest-{ActorSlot}", crisis, candidates.MoveToImmutable(), revealMask, null) { CharacterLevel = kit.Level };
+        limitSelection = limitSelection with { Random = random };
+        encounter.GlobalRandom = global;
+    }
+
+    public string SlotsCardLabel(BattleNativeSlotsRoll roll)
+    {
+        BattleNativeAction action = SlotsCastAction(roll);
+        string name = action.Name ?? "Slots";
+        return ProcessActionRuleReason(action) is null && ProcessActionTarget(action) >= 0 ? name : $"{name} (Unavailable)";
+    }
+
+    public bool SelectSlotsCard(Guid identity, int index)
+    {
+        if (mixedSlotsDeal is not { SelectedIndex: null } deal || deal.Id != identity || (uint)index >= deal.Candidates.Length)
+        {
+            return false;
+        }
+        mixedSlotsDeal = deal with { SelectedIndex = index };
+        return true;
+    }
+
+    public void SubmitSlotsCard(Guid identity)
+    {
+        if (mixedSlotsDeal is not { SelectedIndex: int index } deal || deal.Id != identity || mixedSlots is not null)
+        {
+            return;
+        }
+        mixedSlots = deal.Candidates[index];
+        mixedSlotsRemaining = mixedSlots.Repetitions;
+        capabilityVersion++;
+        AcceptProcessSlots();
     }
 
     private byte retainedProcessCrisis;
@@ -320,6 +371,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         }
         mixedSlotsChecking = false;
         mixedSlotsAccepted = true;
+        mixedSlotsDeal = null;
         SelectProcessAction(16, mixedSlots!.MagicId);
     }
 
@@ -873,6 +925,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         shotFireRequested = false;
         shotCloseRequested = false;
         mixedSlots = null;
+        mixedSlotsDeal = null;
         mixedSlotsAccepted = false;
         mixedSlotsChecking = false;
         duelCapabilitySelection = null;

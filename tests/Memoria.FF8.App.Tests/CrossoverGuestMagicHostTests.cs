@@ -181,7 +181,7 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
         Assert.Equal(mixed.Actions.CurrentCrtRandom, result.Progression!.Clocks.CrtRandom);
         Assert.Equal(dormant, JsonSerializer.Serialize(settled.Save.Ff7!.Progress.Characters.Single(character => character.Id == 0)));
         Assert.Single(settled.Save.GuestBattleSettlements!);
-        Assert.Same(settled.Save, CrossoverBattleVitalsSettlement.PrepareResult(settled.Save, installation, installed).Save);
+        Assert.Same(settled.Save, CrossoverBattleVitalsSettlement.PrepareResult(settled.Save, installation, game).Save);
         Assert.Equal(originalPayload, source.Ff8Payload);
         output.WriteLine($"Original field request {battle.RequestId}: two original Fire casts settled stock{initialStock}->{initialStock - 2}, maxHP{originalMaximum}->{updated.GetMagicMaximumHitPoints(row)} and native CRT once; recovery mode {recovery}, dormant Cloud preserved.");
     }

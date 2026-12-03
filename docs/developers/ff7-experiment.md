@@ -65,7 +65,11 @@ The generic mixed presentation acknowledges native camera requests without movin
 
 Player saves are disabled throughout FFVII battles, including result presentation, matching FFVIII. Diagnostic stream serialization remains available for supported host state; live guest effect presentation has no cold-save contract. Save before entering battle and resume gameplay from a field or world boundary.
 
-The Battle ATB mode in Config → Combat applies to both battle systems. Classic advances ATB continuously during ordinary command selection. Turn Based advances to the next ready actor, holds ATB during a player decision, and keeps action presentation running. The configured Battle Advance Turn action advances to another readiness event when a player is already ready. FFVII victories award 1 AP per defeated ordinary enemy or 20 AP for a formation with a native boss death type.
+The Battle ATB mode in Config → Combat applies to both battle systems. Classic advances ATB continuously during ordinary command selection. Turn Based advances to the next ready actor, holds ATB during a player decision, and keeps action presentation running. The configured Battle Advance Turn action advances to another readiness event when a player is already ready.
+
+A crossover encounter uses the suspended FFVIII campaign's enemy and character level caps. The party level bonus applies to enemies that declare level scaling. Fixed enemy levels retain their original value up to the cap, including when enemy extensions are disabled.
+
+Each eligible FFVIII guest receives the FFVII victory's EXP subtotal. A guest divides that subtotal equally among their junctioned Guardian Forces, rounding down before scaling and awarding each share to a living Guardian Force. FFVIII AP starts at half of the FFVII AP, rounded down with a minimum of 1 in an encounter that grants rewards. The guest rewards use the FFVIII campaign's New Game+ multipliers when present and round to the nearest point with halves rounded up. The saved Experience gains setting can suppress character EXP independently of Guardian Force EXP and AP. Native FFVII rewards remain in their own progression records.
 
 ### Mixed damage and statuses
 

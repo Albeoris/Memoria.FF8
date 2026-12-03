@@ -84,6 +84,17 @@ internal static class EnemyExtensionTests
         Check(restoredExtended.Data.Enemies[0].Level == 300 && restoredExtended.Capture().MaximumCharacterLevel == 150, "The effective level and character cap must survive an encounter snapshot.");
         Ff7BattleSession limited = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, enemyExtensions: catalog, enemyExtensionPartyLevels: [100], enemyLevelRules: new(1, 100, 0));
         Check(limited.Data.Enemies[0].Level == 1 && limited.Data.Enemies[0].MaxHitPoints == disabled.Data.Enemies[0].MaxHitPoints && limited.EnemyExtension(4)!.DrawSlots[0].MagicId == 1, "A low cap must apply below the native level, preserving anchored stats and the baseline Draw tier.");
+        Ff7EnemyLevelRules campaignRules = new(1, 88, 10) { CapFixedEnemyLevels = true };
+        Ff7BattleSession cappedNative = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, enemyLevelRules: campaignRules);
+        Check(cappedNative.EnemyExtension(4) is null && cappedNative.Data.Enemies[0].Level == 1 && cappedNative.Actors.First(actor => actor.Actor.Slot == 4).Actor.Level == 1 && cappedNative.Capture().MaximumCharacterLevel == 88, "Campaign level rules must reach native enemy allocation and character growth with enemy extensions disabled.");
+        Ff7BattleSnapshot cappedSnapshot = JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(cappedNative.Capture()))!;
+        Ff7BattleSession restoredNativeCap = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: cappedSnapshot);
+        cappedNative.Advance();
+        restoredNativeCap.Advance();
+        Check(restoredNativeCap.Data.Enemies[0].Level == 1 && JsonSerializer.Serialize(cappedNative.Capture()) == JsonSerializer.Serialize(restoredNativeCap.Capture()), "A fixed cap and its next battle callback must survive independent snapshot restoration.");
+        Ff7EnemyExtensionCatalog fixedCatalog = new([new(1, "fixed", deltas.Select(delta => delta with { ScaleLevel = false }).ToArray())]);
+        Ff7BattleSession cappedFixedExtension = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, enemyExtensions: fixedCatalog, enemyLevelRules: campaignRules);
+        Check(cappedFixedExtension.EnemyExtension(4) is { Level: 1 } && cappedFixedExtension.Data.Enemies[0].MaxHitPoints == disabled.Data.Enemies[0].MaxHitPoints, "A fixed extension level must respect the campaign cap while retaining native HP and baseline behavior.");
         int activeRecord = Ff7NativeCharacterIdentity.RecordId(original.Progress.Party.First(id => id != 255));
         Ff7Progress extendedProgress = original.Progress with { Characters = original.Progress.Characters.Select(character => character.Id == activeRecord
             ? character with { Level = 300, NativeRecord = character.NativeRecord.Select((value, offset) => offset == 1 ? (byte)99 : value).ToArray() }

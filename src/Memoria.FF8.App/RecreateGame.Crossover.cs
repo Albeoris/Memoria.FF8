@@ -148,6 +148,7 @@ internal sealed partial class RecreateGame
     private void ConfigureFf7Presentation(Ff7Scene scene)
     {
         scene.ConfigureSystemTextLocalization(LocalizeUiResource, EffectiveUiLanguage);
+        scene.ConfigureQuickSaveRetention(count => ff7PlayerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
         scene.PerformanceTraceRequested += StartPerformanceTrace;
         scene.ConfigureDialoguePresentation(() => uiPreferences, text, uiCanvas!, () => CreateUiTheme(), preferences =>
         {
@@ -231,6 +232,7 @@ internal sealed partial class RecreateGame
         transaction.ToFf7(new(true), payload, CrossoverSaveAdapter.Ff8Codec, () =>
         {
             using Ff7Session firstVisit = Ff7Session.NewGame(Ff7Installation.Discover(options.Ff7GameDirectory!));
+            firstVisit.SetFullCombatEnabled(session.State.FullBattlePlaythrough != false);
             return firstVisit.Capture();
         }, _ =>
         {

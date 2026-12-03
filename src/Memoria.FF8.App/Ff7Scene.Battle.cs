@@ -144,7 +144,7 @@ internal sealed partial class Ff7Scene
             UpdateAudio();
             return;
         }
-        if (ReadGuestLimitProcess())
+        if (ReadGuestLimitProcess(gameTime.ElapsedGameTime, mouseHeld, mouseClicked))
         {
             AdvanceBattleTime(gameTime, battle, escapeHeld: false);
             ShowGuestAbilityFailure(battle);
@@ -153,6 +153,10 @@ internal sealed partial class Ff7Scene
         if (CurrentBattleAtbMode == BattleAtbMode.TurnBased && sharedInput.BattleAdvanceTurnRequested)
         {
             battle.AdvanceTurn();
+        }
+        else if (sharedInput.GameMenuRequested && battleCommandPage is null && selectedBattleCommand is null)
+        {
+            battle.CycleReadyPlayer();
         }
         SynchronizeBattleCommandOwner(battle);
         if (battleInputOwner is int owner)
@@ -762,15 +766,23 @@ internal sealed partial class Ff7Scene
 
     private string? ActionTitle(Ff7BattleSession battle)
     {
-        return battle.ActionTitle switch
+        if (battle.ActionTitle is not { } title || !ShowBattleActionTitle(title, PresentationPreferences.ShowEnemySpellNames))
+        {
+            return null;
+        }
+
+        return title switch
         {
             { Command: 0x20, Argument: var slot } => battle.SceneAttackName(slot),
             { Command: (byte)Ff7BattleCommand.Item, Argument: var item } => BattleItemName(item),
             { Command: (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon, Argument: var spell } => BattleSpellName(spell),
+            { Command: (byte)Ff7BattleCommand.EnemySkill, ActorSlot: >= 4, Argument: var skill } => BattleSpellName(0x48 + skill),
             { Command: (byte)Ff7BattleCommand.Limit, Argument: var limit } => BattleLimitName(limit),
             _ => null
         };
     }
+
+    internal static bool ShowBattleActionTitle(Ff7BattleActionTitle title, bool showEnemySpellNames) => showEnemySpellNames || title.ActorSlot is not >= 4 && title.Command != 0x20;
 
     private string BattleItemName(int item)
     {
@@ -908,7 +920,8 @@ internal sealed partial class Ff7Scene
         arenaSurfaceCapture!.Prepare(guestEffects.SelectMany(effect => effect.Ordering?.Packets.Select(packet => packet.Pilot.ForeignSurface?.Material).OfType<INativeBattleForeignMaterial>() ?? []));
         HashSet<NativeBattleArenaPrimitiveId> replacedArena = mixedCombat?.Guests.SelectMany(guest => guest.ArenaReplacements).SelectMany(replacement => replacement.Geometry.Faces).Select(face => face.Id).ToHashSet() ?? [];
         replacedArena.UnionWith(mixedCombat?.Guests.SelectMany(guest => guest.SuppressedArenaPrimitives) ?? []);
-        renderer.Render(triangles, bounds.Width, bounds.Height, new(battle.GuestRenderCameraOutput, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = selectedBattleCommand is not null || battleCommandPage == GuestDrawCategory, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena });
+        bool captureActorBounds = selectedBattleCommand is not null || battleCommandPage == GuestDrawCategory || ShowFullMagicScanHints;
+        renderer.Render(triangles, bounds.Width, bounds.Height, new(battle.GuestRenderCameraOutput, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena });
     }
 
     private void ResetBattlePresentation()
@@ -922,6 +935,8 @@ internal sealed partial class Ff7Scene
         arenaSurfaceCapture?.Dispose();
         arenaSurfaceCapture = null;
         presentedBattle = null;
+        hpFeedbackBattle = null;
+        Array.Clear(battleHpFeedback);
         battleCursor.Clear();
         battlePointerRows.Clear();
         battlePointerPressed = pointerState.LeftButton == ButtonState.Pressed;

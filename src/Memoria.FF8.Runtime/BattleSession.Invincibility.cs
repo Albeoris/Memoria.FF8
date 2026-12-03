@@ -19,7 +19,7 @@ public sealed partial class BattleSession
             !NativeMagicContactBlocked(action, NativeSavedStatusBits(target), statuses) && !NativeActionReflects(target, action);
     }
 
-    private static bool GrantsInvincibility(BattleNativeAction? action) => action is { AttackType: 2 } && (action.AppliedBattleStatuses & InvincibilityStatus) != 0;
+    private static bool GrantsInvincibility(BattleNativeAction? action) => action?.GrantsInvincibility == true;
 
     public static bool IsInvincibilityItem(BattleActionDefinition action) => action.Ability == BattleAbility.Item && GrantsInvincibility(action.NativeAction);
 

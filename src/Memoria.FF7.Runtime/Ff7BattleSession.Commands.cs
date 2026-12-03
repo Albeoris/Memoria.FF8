@@ -22,6 +22,7 @@ public sealed record Ff7BattleCommandOption(Ff7BattleCommand Command, ushort Arg
 {
     public bool AllTargets { get; init; }
     public int? RemainingUses { get; init; }
+    public int? MagicStockCapacity { get; init; }
     public ushort? CandidateTargets { get; init; }
     public string? DisplayName { get; init; }
     public string? Category { get; init; }
@@ -289,7 +290,7 @@ public sealed partial class Ff7BattleSession
                         {
                             reason = "No valid target is available for this ability.";
                         }
-                        guest.Insert(abilityIndex++, new(ability.Command, ability.Ability, abilityTargets, single, enemies, ability.Stock) { AllTargets = ability.AllTargets, CandidateTargets = candidates, DisplayName = ability.Name, Category = ability.Category, UnsupportedReason = reason, CapabilityPending = reason is null && ability.CapabilityPending });
+                        guest.Insert(abilityIndex++, new(ability.Command, ability.Ability, abilityTargets, single, enemies, ability.Stock) { AllTargets = ability.AllTargets, CandidateTargets = candidates, DisplayName = ability.Name, Category = ability.Category, MagicStockCapacity = ability.MagicStockCapacity, UnsupportedReason = reason, CapabilityPending = reason is null && ability.CapabilityPending });
                     }
                 }
                 else if (guestAttack is IFf7BattleGuestMagic magic && Ff7GuestBattleStatuses.CanCastMagic(actor.Actor.Statuses))
@@ -740,7 +741,7 @@ public sealed partial class Ff7BattleSession
     private void ScheduleActorActionTitle(Ff7BattleQueuedCommand command, byte delay)
     {
         ushort argument = command.CommandId == (byte)Ff7BattleCommand.Summon ? command.AttackId ?? command.Argument : command.Argument;
-        state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleActionTitle(EnsurePrimaryEffects(), command.CommandId, argument, Ff7NativeBattleMessage.DefaultSpeed, delay) };
+        state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleActionTitle(EnsurePrimaryEffects(), command.CommandId, argument, Ff7NativeBattleMessage.DefaultSpeed, delay, command.ActorSlot) };
     }
 
     private void SetActionClockFlag(ReadOnlySpan<byte> operands)
@@ -1037,7 +1038,8 @@ public sealed partial class Ff7BattleSession
         }
         parameter ??= result.AddedParameterStatus;
         ushort originSaved = (ushort)((GetOriginSavedStatuses(targetSlot) | result.AddedOriginSavedStatuses) & ~result.RemovedOriginSavedStatuses & Ff7OriginSavedStatusRules.Supported);
-        Replace(target with { Actor = native, Timers = timers, LimitGauge = gauge, ParameterStatus = parameter, ParameterStatusInitialized = true, OriginSavedStatuses = originSaved });
+        bool receivedInvincibility = target.ReceivedGuestInvincibility || action.LimitGuestInvincibility && (result.AddedStatuses & Ff7NativeBattleStatuses.Peerless) != 0;
+        Replace(target with { Actor = native, Timers = timers, LimitGauge = gauge, ParameterStatus = parameter, ParameterStatusInitialized = true, OriginSavedStatuses = originSaved, ReceivedGuestInvincibility = receivedInvincibility });
         ApplyGuestOriginContact(targetSlot, result);
         state = state with { LastHit = new(command.ActorSlot, targetSlot, command.AttackId ?? command.Argument, result.Damage, Tick) { NativeResultMarker = result.NativeResultMarker, SuppressNumericPopup = result.SuppressNumericPopup } };
         if (runCounters && !result.Damage.Missed)
@@ -1125,7 +1127,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleRng candidate = new(kernel[2].Data.Span, random.Capture());
         bool completed = progress.CompletedBattles.Any(receipt => receipt.FieldGeneration == fieldGeneration && receipt.RequestId == RequestId);
         Ff7Progress resultProgress = completed ? progress : PublishVitals(progress);
-        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: (state.RequestFlags & 0x80) != 0, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel);
+        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel);
     }
 
     public Ff7BattleReward PreviewVictory()
@@ -1134,7 +1136,7 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidOperationException("Only a completed FFVII victory has rewards.");
         }
-        if ((state.RequestFlags & 0x80) != 0)
+        if (RewardsSuppressed)
         {
             return new(0, 0, 0, []);
         }

@@ -100,7 +100,7 @@ public sealed class GuestNativeRowTests
             envelope = envelope with { Ff7 = boundary.Capture() };
         }
         string before = JsonSerializer.Serialize(envelope);
-        CrossoverBattleVitalsSettlementResult settled = CrossoverBattleVitalsSettlement.PrepareResult(envelope, installation, installed);
+        CrossoverBattleVitalsSettlementResult settled = CrossoverBattleVitalsSettlement.PrepareResult(envelope, installation, game);
         Ff7SessionSave settledHost = settled.Save.Ff7!;
         Ff7CharacterState expected = Ff7NativeBattlePartyRecord.ProjectStatusesAndRow(original, changed);
         Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(settledHost.Progress.Characters.Single(character => character.Id == 0)));
@@ -108,13 +108,13 @@ public sealed class GuestNativeRowTests
         Assert.Equal(JsonSerializer.Serialize(document.Characters), JsonSerializer.Serialize(CrossoverSaveAdapter.ReadFf8(settled.Save).Characters));
         Assert.Equal(before, JsonSerializer.Serialize(envelope));
         Assert.Equal(origin, envelope.Ff8Payload);
-        Assert.Same(settled.Save, CrossoverBattleVitalsSettlement.PrepareResult(settled.Save, installation, installed).Save);
+        Assert.Same(settled.Save, CrossoverBattleVitalsSettlement.PrepareResult(settled.Save, installation, game).Save);
         CombinedSessionSave cold = JsonSerializer.Deserialize<CombinedSessionSave>(JsonSerializer.Serialize(settled.Save))!;
-        Assert.Same(cold, CrossoverBattleVitalsSettlement.PrepareResult(cold, installation, installed).Save);
+        Assert.Same(cold, CrossoverBattleVitalsSettlement.PrepareResult(cold, installation, game).Save);
         byte[] corrupt = expected.NativeRecord.ToArray();
         corrupt[33] ^= 1;
         Ff7SessionSave corruptHost = settledHost with { Progress = settledHost.Progress with { Characters = settledHost.Progress.Characters.Select(character => character.Id == 0 ? character with { NativeRecord = corrupt } : character).ToArray() } };
-        Assert.Throws<InvalidDataException>(() => CrossoverBattleVitalsSettlement.PrepareResult(settled.Save with { Ff7 = corruptHost }, installation, installed));
+        Assert.Throws<InvalidDataException>(() => CrossoverBattleVitalsSettlement.PrepareResult(settled.Save with { Ff7 = corruptHost }, installation, game));
     }
 
     private static string Hash(Ff7CharacterState character) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(character)));

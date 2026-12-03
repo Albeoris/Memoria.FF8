@@ -12,6 +12,7 @@ internal sealed partial class CrossoverGuestHostActions
     private readonly CrossoverGuestAbilityCatalogCache abilityCatalog;
     private IReadOnlyList<CrossoverGuestAbility>? menuCatalog;
     private CrossoverGuestItemInventory? menuItems;
+    private ImmutableArray<CrossoverGuestDrawSource> menuDrawSources;
     private bool menuLimitReady;
     private ushort menuPresentationReady;
     private ushort menuSceneParticipants;
@@ -71,10 +72,11 @@ internal sealed partial class CrossoverGuestHostActions
                     }
                 }
             }
-            if (menuState is null || !ReferenceEquals(menuCatalog, catalog) || !ReferenceEquals(menuItems, encounter.Items) || menuLimitReady != ready || menuPresentationReady != presentationReady || menuSceneParticipants != sceneParticipants || menuCapabilityVersion != capabilityVersion)
+            if (menuState is null || !ReferenceEquals(menuCatalog, catalog) || !ReferenceEquals(menuItems, encounter.Items) || menuDrawSources != encounter.ConsumedDrawSources || menuLimitReady != ready || menuPresentationReady != presentationReady || menuSceneParticipants != sceneParticipants || menuCapabilityVersion != capabilityVersion)
             {
                 menuCatalog = catalog;
                 menuItems = encounter.Items;
+                menuDrawSources = encounter.ConsumedDrawSources;
                 menuLimitReady = ready;
                 menuPresentationReady = presentationReady;
                 menuSceneParticipants = sceneParticipants;
@@ -86,6 +88,37 @@ internal sealed partial class CrossoverGuestHostActions
     }
 
     private BattleNativeAction NativeAbility(ushort ability) => ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability)?.NativeAction ?? throw new InvalidOperationException("The selected ability is not available in the original guest's current command state.");
+
+    internal (ushort Elements, uint Statuses) ReadResistanceProfile(Ff7BattleCommandOption option, BattleSmartAttackPreview? smartPreview)
+    {
+        Ff7BattleGuestPhysicalHit hit;
+        if (option.Command == Ff7BattleCommand.Attack && smartPreview is not { Ability: BattleAbility.Magic })
+        {
+            hit = CrossoverGunbladeHostAttack.ProjectContact(kit, 0);
+        }
+        else
+        {
+            BattleNativeAction? action = option.Command switch
+            {
+                Ff7BattleCommand.Attack when smartPreview is { Ability: BattleAbility.Magic } preview => kit.Spells.FirstOrDefault(spell => spell.ActionId == preview.ActionId),
+                Ff7BattleCommand.Magic or Ff7BattleCommand.Summon => ReadOriginAbilities().FirstOrDefault(choice => choice.Key == option.Argument)?.NativeAction,
+                _ => null
+            };
+            if (action is null || CrossoverBattleAbilityRules.UnsupportedReason(action) is not null)
+            {
+                return default;
+            }
+            hit = CrossoverBattleAbilityRules.Describe(kit, action);
+        }
+
+        if (hit.Attack.Healing)
+        {
+            return default;
+        }
+        ushort elements = hit.Attack.IgnoreNativeAffinity || hit.ElementPercent == 0 ? (ushort)0 : hit.Elements;
+        uint statuses = Ff7NativeBattleStatuses.ReadRecordMode(hit.StatusRecord) == 0 ? Ff7NativeBattleStatuses.ReadRecordMask(hit.StatusRecord) : 0;
+        return (elements, statuses & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
+    }
 
     internal string? AbilityTargetUnsupportedReason(ushort ability, int target)
     {
@@ -207,7 +240,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
             string? operationReason = choice.RuleUnsupportedReason ?? (available ? null : "No compatible enemy is available.");
-            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = true };
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = true, MagicStockCapacity = choice.MagicStockCapacity };
         }
         if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
         {
@@ -248,7 +281,7 @@ internal sealed partial class CrossoverGuestHostActions
             reason = supported || pending ? null : lastReason ?? "No valid target is available for this ability.";
         }
         byte hostFlags = CrossoverBattleAbilityRules.HostTargetFlags(flags);
-        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(flags), AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending };
+        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(flags), AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending, MagicStockCapacity = choice.MagicStockCapacity };
     }
 
     public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)

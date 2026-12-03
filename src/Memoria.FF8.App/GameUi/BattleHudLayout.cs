@@ -254,7 +254,7 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         }
     }
 
-    public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null, BattleHudVitalColumns? columns = null, float? nameCenterY = null)
+    public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null, BattleHudVitalColumns? columns = null, float? nameCenterY = null, float mpOffset = 23)
     {
         float fontSize = columns?.FontSize ?? VitalsFontSize(textScale, compactHeight);
         float hpLeft = columns?.CurrentHpLeft ?? CurrentHpLeft;
@@ -278,13 +278,13 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         canvas.Text(maximumHp.ToString(), fontSize, Rect(MaximumHpLeft, y, MaximumHpWidth, height), white);
         if (mp is int currentMp)
         {
-            canvas.AlignedText($"MP {currentMp}/{maximumMp}", Math.Min(13 * textScale, 15) * Scale, Rect(674, y + 23, 150, 15), new UiColor(120, 227, 255), UiAlignment.End);
+            canvas.AlignedText($"MP {currentMp}/{maximumMp}", Math.Min(13 * textScale, 15) * Scale, Rect(674, y + mpOffset, 150, 15), new UiColor(120, 227, 255), UiAlignment.End);
         }
     }
 
     private float VitalsFontSize(float textScale, float? compactHeight) => Math.Min(22 * textScale, compactHeight ?? float.PositiveInfinity) * Scale;
 
-    public BattleHudVitalColumns MeasureHpGaugeColumns(IUiCanvas canvas, float textScale, float? compactHeight, int maximumHp)
+    public BattleHudVitalColumns MeasureHpGaugeColumns(IUiCanvas canvas, float textScale, float? compactHeight, long maximumHp)
     {
         float fontSize = VitalsFontSize(textScale, compactHeight);
         fontSize = UiTextOverflow.FitFontSize(fontSize, (compactHeight ?? 30) * Scale, canvas.MeasureText("Mg", fontSize, float.PositiveInfinity).Height);

@@ -107,8 +107,10 @@ public sealed class CrossoverEnemyDrawTests
         }
     }
 
-    [Fact]
-    public void Original_Scan_spends_one_stock_and_keeps_literature_separate_from_statistics_without_rng()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_Scan_keeps_literature_separate_and_Draw_rules_resume_with_the_host_formation(bool testDraw)
     {
         string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -125,19 +127,22 @@ public sealed class CrossoverEnemyDrawTests
         NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
         int row = origin.FindPhysicalRow(0);
         int magicCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
-        origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)magicCommand } };
+        int drawCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)6) + 20;
+        origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)(magicCommand | drawCommand << 8) } };
+        GameplayPreferences preferences = new() { SharedMagicStock = testDraw, DrawOncePerSpell = testDraw, Tuning = new() { DrawBonus = testDraw ? 100 : 0 } };
+        origin = MagicModeCoordinator.Preview(origin, preferences).Vitals;
         origin = origin.ChangeMagicStock(row, 50, 2, MagicOperationReason.ScriptReward, out _);
         origin = origin.ChangeMagicStock(row, 21, 13, MagicOperationReason.ScriptReward, out _);
         CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, assets, 0);
         short enemyId = formation.EnemyRewards.First(enemy => enemy.EnemyId >= 0).EnemyId;
         const string description = "A sentinel left behind by a city that no longer sleeps.";
-        Ff7EnemyExtensionCatalog catalog = new([new(1, "test.scan", [new() { EnemyId = enemyId, ScanDescription = description }])]);
+        Ff7EnemyExtensionCatalog catalog = new([new(1, "test.scan", [new() { EnemyId = enemyId, ScanDescription = description, DrawTiers = testDraw ? [new(0, [new(1, 0)])] : [] }])]);
         Ff7BattleSession host = new(formation, original.Progress, kernel, Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers, 1, animations: animations, enemyExtensions: catalog);
         CrossoverBattleRoster roster = CrossoverBattleRoster.Create(Guid.NewGuid(), host.Capture(), [new(0, 0, 0)], []);
         Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
         host.BindGuestVitals(new(roster.EncounterId, new('A', 64), 0, 0, 0, row, kit.HitPoints, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense));
         CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, game.ReadNewGameGlobalRandom(), () => host.Data.Cameras[0], _ => 128);
-        CrossoverGuestHostActions actions = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets);
+        CrossoverGuestHostActions actions = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, preferences: preferences);
         string randomBefore = JsonSerializer.Serialize(host.Capture().Random);
         NativeCrtRandomState crtBefore = actions.Capture().CrtRandom;
         Assert.True(actions.HandlesOperation(50));
@@ -168,6 +173,17 @@ public sealed class CrossoverEnemyDrawTests
         Assert.Equal(1, settled.GetMagicCount(row, 50));
         Assert.Equal(13, settled.GetMagicCount(row, 21));
         Assert.Equal(JsonSerializer.Serialize(settled), JsonSerializer.Serialize(CrossoverBattleVitalsSettlement.RestoreCommittedStock(settlement, origin, [row])));
+        if (testDraw)
+        {
+            Assert.StartsWith("Drew 100", actions.ExecuteOperation(0xE001, 4, () => 31));
+            Assert.Equal(100, actions.WorkingStock.GetMagicCount(1, 1));
+            CrossoverGuestHostActionsSnapshot afterDraw = JsonSerializer.Deserialize<CrossoverGuestHostActionsSnapshot>(JsonSerializer.Serialize(actions.Capture()))!;
+            Assert.Equal(new CrossoverGuestDrawSource(4, 1), Assert.Single(afterDraw.ConsumedDrawSources!.Value));
+            CrossoverGuestHostActions resumed = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, afterDraw, preferences: preferences);
+            Assert.Equal("The enemy is no longer available.", resumed.ExecuteOperation(0xE001, 4, () => throw new InvalidOperationException("An exhausted Draw source must not take another random byte.")));
+            CrossoverGuestMagicSettlement drawn = new(roster, afterDraw.Stock, afterDraw.OriginCrtRandom, afterDraw.CrtRandom, afterDraw.CommittedSpells!.Value);
+            Assert.Equal(100, CrossoverBattleVitalsSettlement.RestoreCommittedStock(drawn, origin, [row]).GetMagicCount(1, 1));
+        }
     }
 
     [Theory]
