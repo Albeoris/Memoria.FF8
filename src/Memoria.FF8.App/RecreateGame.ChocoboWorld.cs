@@ -10,6 +10,8 @@ internal static class ChocoboWorldSettings
 {
     internal static ChocoboWorldMode DefaultMode(GameDataEdition edition) => edition == GameDataEdition.Remastered ? ChocoboWorldMode.AngeloSearch : ChocoboWorldMode.NativeImport;
 
+    internal static bool ShouldOfferClaim(GameState state) => state.GameplayPreferences.ChocoboWorldMode == ChocoboWorldMode.Memoria && ChocoboRewardCatalog.Entries.Any(reward => !state.ChocoboRewards.AcquiredUniqueRewardIds.Contains(reward.Id));
+
     internal static string Label(ChocoboWorldMode mode) => mode switch
     {
         ChocoboWorldMode.NativeImport => "Native Import",

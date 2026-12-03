@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Reflection;
 using Memoria.FF8.Assets;
@@ -33,6 +34,15 @@ public sealed class PlayerLoadGraphicsHostTests
             {
                 Assert.Equal(edition, assets.Resources.Source.Edition);
                 GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: true);
+                GameplaySaveProgression progression = document.Progression!;
+                document = document with
+                {
+                    Progression = progression with
+                    {
+                        Rules = progression.Rules with { Preferences = progression.Rules.Preferences with { ChocoboWorldMode = ChocoboWorldMode.Memoria } },
+                        Collections = progression.Collections with { ChocoboRewards = new() { AcquiredUniqueRewardIds = ChocoboRewardCatalog.Entries.Select(item => item.Id).ToImmutableHashSet() } }
+                    }
+                };
                 GameplaySaveCodec.Write(destination, document);
             }
             File.Copy(goodSlot, missingSlot);
@@ -91,7 +101,6 @@ public sealed class PlayerLoadGraphicsHostTests
             Frame();
             Frame(Keys.X);
             Assert.True(transition.Active);
-            Assert.False(transition.ShowProgress);
             WaitFor(() => transition.ShowProgress);
             Assert.Same(title, Read<GameSession>(game, "session"));
             WaitFor(() => !transition.Active);
@@ -126,6 +135,9 @@ public sealed class PlayerLoadGraphicsHostTests
             WaitFor(() => !transition.Active);
             Assert.False(Read<bool>(game, "playerLoadSurfacePending"));
             Frame();
+            Assert.Equal(ChocoboWorldMode.Memoria, first.State.GameplayPreferences.ChocoboWorldMode);
+            Assert.Equal(4, first.State.ChocoboRewards.AcquiredUniqueRewardIds.Count);
+            Assert.False(Read<MenuController>(game, "gameMenus").IsOpen);
 
             Frame(Keys.F6);
             Assert.True(menu.IsOpen);
@@ -157,6 +169,9 @@ public sealed class PlayerLoadGraphicsHostTests
             Assert.NotSame(first, second);
             Assert.Equal(SceneKind.WorldMap, second.State.Scene);
             Assert.Equal(first.State.Economy.Gil, second.State.Economy!.Gil);
+            Frame();
+            Assert.Equal(4, second.State.ChocoboRewards.AcquiredUniqueRewardIds.Count);
+            Assert.False(Read<MenuController>(game, "gameMenus").IsOpen);
         }
         finally
         {

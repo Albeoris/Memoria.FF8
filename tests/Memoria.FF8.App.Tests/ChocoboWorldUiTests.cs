@@ -36,6 +36,21 @@ public sealed class ChocoboWorldUiTests
         Assert.Equal(expected, ChocoboWorldSettings.Migrate(migrated, edition == GameDataEdition.Classic ? GameDataEdition.Remastered : GameDataEdition.Classic).GameplayPreferences.ChocoboWorldMode);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public void Automatic_offer_uses_saved_acquisition_history_even_without_the_items(int acquired, bool expected)
+    {
+        GameState saved = new()
+        {
+            GameplayPreferences = new() { ChocoboWorldMode = ChocoboWorldMode.Memoria },
+            ChocoboRewards = new() { AcquiredUniqueRewardIds = ChocoboRewardCatalog.Entries.Take(acquired).Select(item => item.Id).ToImmutableHashSet() }
+        };
+        GameState restored = ChocoboWorldSettings.Migrate(saved, GameDataEdition.Remastered);
+        Assert.Equal(expected, ChocoboWorldSettings.ShouldOfferClaim(restored));
+    }
+
     [Fact]
     public void Enum_choice_is_independent_of_hardcore_boolean_rules()
     {
@@ -189,24 +204,46 @@ public sealed class ChocoboWorldUiTests
     }
 
     [Theory]
-    [InlineData(MenuPresentation.Classic)]
-    [InlineData(MenuPresentation.Vector)]
-    public void Claim_modal_shows_four_icons_and_legible_enlarged_text(MenuPresentation presentation)
+    [InlineData(MenuPresentation.Classic, true)]
+    [InlineData(MenuPresentation.Vector, true)]
+    [InlineData(MenuPresentation.Classic, false)]
+    [InlineData(MenuPresentation.Vector, false)]
+    public void Claim_uses_compact_item_rows_with_enlarged_text(MenuPresentation presentation, bool completed)
     {
         MenuController menus = CreateMenus(() => "");
-        ChocoboRewardRow[] rows = ChocoboRewardCatalog.Entries.Select(entry => new ChocoboRewardRow(entry.DisplayName, entry.Description, new(UiImageKind.Icon, 223))).ToArray();
-        menus.ConnectChocoboWorld(() => [], () => null, _ => new([], [], false), () => "", () => new(rows, true), () => "");
+        UiImageSource icon = new(UiImageKind.Icon, 223);
+        ChocoboRewardRow[] rows = ChocoboRewardCatalog.Entries.Select((entry, index) => new ChocoboRewardRow(entry.DisplayName, entry.Description, icon, Obtained: completed || index == 0)).ToArray();
+        menus.ConnectChocoboWorld(() => [], () => null, _ => new([], [], false), () => "", () => new(rows, !completed), () => "");
         menus.Open("config-chocobo");
         menus.Presentation = presentation;
         menus.Data.Settings["Text scale"] = "150%";
         menus.ShowChocoboClaim();
         UiView view = menus.BuildView();
-        Assert.Equal(4, Descendants(view.Root).OfType<UiImage>().Count());
+        UiList rewards = Descendants(view.Root).OfType<UiList>().Single(list => list.Id == "chocobo-claim-items");
+        Assert.Equal(rows.Skip(completed ? 0 : 1).Select(row => row.Name), rewards.Items);
+        Assert.Equal("commands", view.FocusedElement?.Id);
+
+        BattleUiTests.TestCanvas layout = new();
+        UiTheme theme = menus.CreateTheme();
+        view.Draw(layout, theme);
+        Assert.Equal(37 * menus.TextScale + theme.RowSpacing, rewards.RowHeight);
+        Assert.Equal(25 * menus.TextScale, rewards.FontSize);
+        UiRect[] icons = layout.Images.Where(image => image.Source == icon).Select(image => image.Bounds).ToArray();
+        Assert.Equal(completed ? 4 : 3, icons.Length);
+        Assert.All(icons, bounds =>
+        {
+            Assert.Equal(rewards.RowHeight - 4, bounds.Width);
+            Assert.Equal(bounds.Width, bounds.Height);
+        });
+        Assert.Equal(rewards.RowHeight, icons[1].Y - icons[0].Y, precision: 3);
+        Assert.DoesNotContain(layout.Texts, text => text.Contains("· Obtained"));
+        Assert.Equal(completed ? 1 : 0, layout.Texts.Count(text => text.Contains("All exclusive items have already been obtained.")));
         using SkiaSharp.SKBitmap bitmap = new(1280, 896);
-        using BattlePreviewCanvas canvas = new(bitmap);
+        using BattlePreviewCanvas canvas = new(bitmap, gameDirectory: "");
+        view.Draw(canvas, theme);
         foreach (UiLabel label in Descendants(view.Root).OfType<UiLabel>())
         {
-            UiSize measured = canvas.MeasureText(label.Text, label.FontSize, label.Bounds.Width, menus.CreateTheme().FontFamily);
+            UiSize measured = canvas.MeasureText(label.Text, label.FontSize, label.Bounds.Width, theme.FontFamily);
             Assert.True(measured.Height <= label.Bounds.Height, $"{label.Text}: {measured.Height} > {label.Bounds.Height}");
         }
     }

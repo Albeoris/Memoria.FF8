@@ -55,7 +55,7 @@ internal static class ChocoboWorldPresentation
             ChocoboPresentationText description = ItemText(entry.ItemId, itemDescription, entry.DescriptionText);
             return new ChocoboRewardRow(name.Fallback, description.Fallback, itemIcon(entry.ItemId), state.ChocoboRewards.AcquiredUniqueRewardIds.Contains(entry.Id)) { NameText = name, DetailsText = description };
         }).ToArray();
-        ChocoboPresentationText? reason = preview.Status == ChocoboRewardGrantStatus.Granted ? null : preview.MessageText ?? Literal(preview.Message);
+        ChocoboPresentationText? reason = preview.Status is ChocoboRewardGrantStatus.Granted or ChocoboRewardGrantStatus.AlreadyAcquired ? null : preview.MessageText ?? Literal(preview.Message);
         if (preview.Status == ChocoboRewardGrantStatus.InventoryFull)
         {
             int remaining = rows.Count(row => !row.Obtained);

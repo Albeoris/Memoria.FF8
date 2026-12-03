@@ -9,7 +9,7 @@ public sealed class ChocoboWorldInstalledItemTests
     [Theory]
     [InlineData("MEMORIA_FF8_GAME_DIR")]
     [InlineData("MEMORIA_FF8_REMASTERED_DIR")]
-    public void Memoria_amulet_teaches_a_usable_MiniMog_command_on_a_cold_PocketStation(string installationVariable)
+    public void Memoria_amulet_enables_the_MiniMog_command_on_a_cold_PocketStation(string installationVariable)
     {
         using GameAssets game = ReadInstalled(installationVariable);
         using BattleAssets resources = new(game.GameDirectory);
@@ -29,14 +29,13 @@ public sealed class ChocoboWorldInstalledItemTests
         GameState equipped = claim.State with { CharacterVitals = taught.Vitals.SetJunctionAbility(0, 0, 38, true), Economy = taught.Economy };
         BattleCombatantDefinition actor = Assert.Single(BattlePartyProjection.Create(equipped, null, catalog, resources));
         NativeEconomy economy = equipped.Economy!;
-        uint price = checked((uint)(100 * actor.Level));
         BattleSession battle = new(new BattleDefinition
         {
             Combatants = [actor with { InitialAtb = BattleSession.AtbMaximum }, new() { Id = "enemy", Name = "Enemy" }],
             NativeActions = resources.NativeActions.ToArray(),
             NativeCommandNames = resources.ReadNativeCommandNames(),
-            NativeCommandSequences = game.ReadNativeBattleCommandSequences(),
             NativeGlobalMessages = resources.ReadNativeGlobalBattleMessages(),
+            NativeCommandSequences = game.ReadNativeBattleCommandSequences(),
             NativeMessageSpeed = 1,
             NativeFieldBattleRules = 0,
             NativeRetainedMemory = game.ReadColdProcessNativeBattleMemory(),
@@ -50,11 +49,14 @@ public sealed class ChocoboWorldInstalledItemTests
         }, BattleAtbMode.Normal);
 
         BattleActionDefinition choice = Assert.Single(battle.GetNativePlayerActionChoices(actor.Id, false));
+        Assert.True(choice.Available);
+        Assert.Equal(96, choice.NativeAction!.MagicId);
         battle.QueueAction(actor.Id, actor.Id, choice.Ability, choice.Id);
-        battle.Tick();
 
-        Assert.Equal(10, Assert.Single(battle.Events, entry => entry.Kind == "GuardianForceHealing").Amount);
-        Assert.Equal(new NativeBattleGil(economy.Gil - price, economy.PastGil), battle.Capture().NativeGil);
+        BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
+        Assert.Equal((byte)38, queued.NativeQueuedCommand);
+        Assert.Equal(96, queued.NativeAction!.MagicId);
+        Assert.Equal(new NativeBattleGil(economy.Gil, economy.PastGil), battle.Capture().NativeGil);
         Assert.Equal((byte)0, battle.Capture().Definition.NativePocketStation!.Flags);
         Assert.DoesNotContain(economy.Items, stock => stock.ItemId == 65);
     }

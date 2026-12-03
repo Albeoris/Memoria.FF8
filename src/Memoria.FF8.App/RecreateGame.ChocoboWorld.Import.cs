@@ -129,7 +129,10 @@ internal sealed partial class RecreateGame
         if (promptNewGameChocoboClaim && session.State.Scene is SceneKind.Field or SceneKind.WorldMap && session.State.Economy is not null && ChocoboWorldBoundaryUnavailableReason is null && gameMenus?.IsOpen != true)
         {
             promptNewGameChocoboClaim = false;
-            gameMenus?.ShowChocoboClaim();
+            if (ChocoboWorldSettings.ShouldOfferClaim(session.State))
+            {
+                gameMenus?.ShowChocoboClaim();
+            }
         }
     }
 }

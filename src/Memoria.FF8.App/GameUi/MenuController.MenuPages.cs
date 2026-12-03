@@ -302,6 +302,21 @@ public sealed partial class MenuController
         return label;
     }
 
+    private const float ItemListRowHeight = 37;
+    private const float ItemListFontSize = 25;
+
+    private UiList ItemStockList(string id, IList<string> names, IList<UiImageSource?> icons) => new()
+    {
+        Id = id,
+        Items = names,
+        Images = icons,
+        TextFlow = UiTextFlow.SingleLine,
+        TextInset = CommandTextInset,
+        FontSize = ItemListFontSize * TextScale,
+        RowHeight = ItemListRowHeight * TextScale,
+        ShowSelection = false
+    };
+
     private UiElement BuildItemPage()
     {
         bool rootPage = ScreenId == "item";
@@ -314,14 +329,11 @@ public sealed partial class MenuController
         UiElement inventory;
         if (!rootPage && !targetPage)
         {
-            inventory = Commands(37, 25);
+            inventory = Commands(ItemListRowHeight, ItemListFontSize);
         }
         else
         {
-            var stock = new UiList { Id = "inventory-preview", TextFlow = UiTextFlow.SingleLine, TextInset = CommandTextInset, FontSize = 25 * TextScale, RowHeight = 37 * TextScale, ShowSelection = false, Focusable = true };
-            stock.Items = Data.Items.Select(value => value.Name).ToList();
-            stock.Images = Data.Items.Select(value => value.Icon).ToList();
-            inventory = stock;
+            inventory = ItemStockList("inventory-preview", Data.Items.Select(value => value.Name).ToList(), Data.Items.Select(value => value.Icon).ToList());
         }
         if (inventory is UiList inventoryList && ScreenId != "item-target")
         {

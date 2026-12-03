@@ -60,6 +60,18 @@ public sealed partial class MenuController
     private string? ChocoboClaimReason(ChocoboClaimReview? review) => review?.ReasonText?.Format(SystemText) ?? review?.Reason;
     private IReadOnlyList<string> ChocoboHeader(ChocoboImportReview? review) => review?.HeaderText is { } text ? text.Select(row => row.Format(SystemText)).ToArray() : review?.Header ?? [];
 
+    private bool ChocoboClaimComplete => chocoboClaim?.Items.All(item => item.Obtained) != false;
+
+    private IEnumerable<ChocoboRewardRow> ChocoboClaimRows()
+    {
+        IReadOnlyList<ChocoboRewardRow> items = chocoboClaim?.Items ?? [];
+        return ChocoboClaimComplete ? items : items.Where(item => !item.Obtained);
+    }
+
+    private string ChocoboClaimStatus() => ChocoboClaimComplete
+        ? SystemText("ui.buildchocoboclaim.items.all.exclusive.items.have.already.been.obtained", "All exclusive items have already been obtained.")
+        : SystemText("ui.buildchocoboclaim.items.would.you.like.to.receive.all.remaining.chocobo", "Would you like to receive all remaining Chocobo World-exclusive items now?");
+
     private IEnumerable<MenuEntry> ChocoboWorldActions()
     {
         if (IsFixtureContext || IsSettingsTitle?.Invoke() == true)
@@ -109,10 +121,10 @@ public sealed partial class MenuController
             Id = "chocobo-claim",
             Title = "Memoria Chocobo World",
             Help = "This minigame is under development.",
-            Entries = _ => chocoboClaim?.Items.All(item => item.Obtained) != false
+            Entries = _ => ChocoboClaimComplete
                 ? [new("close", SystemText("ui.registerchocoboworldscreens.entry.label.close", "Close"), SystemText("ui.registerchocoboworldscreens.entry.help.all.exclusive.items.have.already.been.obtained", "All exclusive items have already been obtained."), Action: new("menu-back"))]
                 : [new("no", SystemText("ui.registerchocoboworldscreens.entry.label.no", "No"), SystemText("ui.registerchocoboworldscreens.entry.help.leave.inventory.and.acquisition.history.unchanged", "Leave inventory and acquisition history unchanged."), Action: new("menu-back")), new("yes", SystemText("ui.registerchocoboworldscreens.entry.label.yes", "Yes"), ChocoboClaimReason(chocoboClaim) ?? SystemText("ui.registerchocoboworldscreens.entry.help.receive.all.remaining.exclusive.items.once", "Receive all remaining exclusive items once."), Action: new("chocobo-claim-commit"), Enabled: chocoboClaim?.CanClaim == true)],
-            Details = _ => [SystemText("ui.registerchocoboworldscreens.details.this.minigame.is.under.development", "This minigame is under development."), chocoboClaim?.Items.All(item => item.Obtained) != false ? SystemText("ui.registerchocoboworldscreens.details.all.exclusive.items.have.already.been.obtained", "All exclusive items have already been obtained.") : SystemText("ui.registerchocoboworldscreens.details.would.you.like.to.receive.all.remaining.chocobo", "Would you like to receive all remaining Chocobo World-exclusive items now?"), .. chocoboClaim?.Items.Select(item => ChocoboRewardName(item) + (item.Obtained ? SystemText("chocobo.item.obtained", " · Obtained") : " · " + ChocoboRewardDetails(item))) ?? [], ChocoboClaimReason(chocoboClaim) ?? ""],
+            Details = _ => [SystemText("ui.registerchocoboworldscreens.details.this.minigame.is.under.development", "This minigame is under development."), ChocoboClaimStatus(), .. ChocoboClaimRows().Select(item => item.Obtained ? ChocoboRewardName(item) : ChocoboRewardName(item) + " · " + ChocoboRewardDetails(item)), .. ChocoboClaimReason(chocoboClaim) is { Length: > 0 } reason ? new[] { reason } : Array.Empty<string>()],
             BuildContent = (menus, root) => menus.BuildChocoboClaim(root)
         });
         Register(new MenuScreenDefinition
@@ -155,30 +167,26 @@ public sealed partial class MenuController
     private void BuildChocoboClaim(UiPanel root)
     {
         UiAnchorPanel anchor = new();
-        UiGrid content = Grid([2, 5, 1.5f], [1], 12);
-        bool all = chocoboClaim?.Items.All(item => item.Obtained) != false;
-        Place(content, new UiList
+        UiGrid content = new() { Columns = 1, Gap = 12 };
+        content.RowDefinitions.Add(UiGridLength.Auto);
+        content.RowDefinitions.Add(UiGridLength.Star());
+        content.RowDefinitions.Add(UiGridLength.Auto);
+        string message = FormatSystemText("ui.buildchocoboclaim.items.this.minigame.is.under.development.template", "This minigame is under development.\n{0}", ChocoboClaimStatus());
+        if (ChocoboClaimReason(chocoboClaim) is { Length: > 0 } reason)
         {
-            Id = "chocobo-claim-message",
-            Items = [FormatSystemText("ui.buildchocoboclaim.items.this.minigame.is.under.development.template", "This minigame is under development.\n{0}", (all ? SystemText("ui.buildchocoboclaim.items.all.exclusive.items.have.already.been.obtained", "All exclusive items have already been obtained.") : SystemText("ui.buildchocoboclaim.items.would.you.like.to.receive.all.remaining.chocobo", "Would you like to receive all remaining Chocobo World-exclusive items now?"))), .. ChocoboClaimReason(chocoboClaim) is { Length: > 0 } reason ? new[] { reason } : Array.Empty<string>()],
-            Paginated = true,
-            TextFlow = UiTextFlow.Wrap,
-            FontSize = 20 * TextScale,
-            RowHeight = 42 * TextScale,
-            ShowSelection = false
-        }, 0);
-        IReadOnlyList<ChocoboRewardRow> rows = chocoboClaim?.Items ?? [];
-        UiGrid items = Grid(Enumerable.Repeat(1f, Math.Max(1, rows.Count)).ToArray(), [1], 5);
-        for (int index = 0; index < rows.Count; index++)
+            message += "\n" + reason;
+        }
+        UiLabel header = Label(message, 20, UiTextFlow.Wrap);
+        header.Margin = new UiThickness(CommandTextInset, 8, 8, 0);
+        Place(content, header, 0);
+        ChocoboRewardRow[] rows = ChocoboClaimRows().ToArray();
+        UiList items = ItemStockList("chocobo-claim-items", rows.Select(ChocoboRewardName).ToList(), rows.Select(row => row.Icon).ToList());
+        items.Paginated = true;
+        if (!ChocoboClaimComplete)
         {
-            ChocoboRewardRow item = rows[index];
-            UiGrid row = Grid([1], [0.08f, 0.92f], 8);
-            if (item.Icon is { } icon)
-            {
-                Place(row, new UiImage { Source = icon }, 0, 0);
-            }
-            Place(row, Label(FormatSystemText("ui.buildchocoboclaim.label.obtained.template", "{0}{1}", ChocoboRewardName(item), (item.Obtained ? SystemText("chocobo.item.obtained", " · Obtained") : "\n" + ChocoboRewardDetails(item))), 18, UiTextFlow.Wrap), 0, 1);
-            Place(items, row, index);
+            items.SecondaryItems = rows.Select(ChocoboRewardDetails).ToList();
+            items.SecondaryWidth = 0.58f;
+            items.TextFlow = UiTextFlow.Wrap;
         }
         Place(content, items, 1);
         Place(content, Commands(28, 22), 2);
