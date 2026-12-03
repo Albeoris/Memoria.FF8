@@ -281,6 +281,21 @@ public sealed partial class MenuController
         }
     }
 
+    internal void RefreshCachedPlayTime(TimeSpan playTime)
+    {
+        if (_liveData is not { } data)
+        {
+            return;
+        }
+
+        bool displayChanged = data.PlayTime?.Ticks / TimeSpan.TicksPerMinute != playTime.Ticks / TimeSpan.TicksPerMinute;
+        data.PlayTime = playTime;
+        if (displayChanged && ScreenId == "main")
+        {
+            _view = null;
+        }
+    }
+
     private static string? AbilityShopDestination(MenuAction? action) => action?.Kind switch
     {
         "call-shop-open" => "shop",

@@ -32,43 +32,85 @@ public sealed class Ff7PlayerMenuTests
     }
 
     [Fact]
-    public void Ff7ClockTicksRefreshOnlyTheHostMenu()
+    public void Ff7ClockTicksRefreshBothMenuReadoutsWithoutReprojectingStock()
     {
         const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
         Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
         Ff7Session session = (Ff7Session)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Session));
         typeof(Ff7Scene).GetProperty(nameof(Ff7Scene.Session))!.SetValue(scene, session);
-        var hostPlaytime = TimeSpan.FromSeconds(10);
-        var suspendedPlaytime = TimeSpan.FromSeconds(100);
+        SetClock(58);
+
+        int hostReads = 0;
         int guestReads = 0;
-        MenuController host = new(() => new MenuData { PlayTime = hostPlaytime });
+        int guestStock = 2;
+        MenuController host = new(() =>
+        {
+            hostReads++;
+            return new MenuData { PlayTime = TimeSpan.FromSeconds(session.Clock.ElapsedSeconds) };
+        });
         MenuController guest = new(() =>
         {
             guestReads++;
-            return new MenuData { PlayTime = suspendedPlaytime };
-        });
+            MenuData data = new() { PlayTime = TimeSpan.FromSeconds(session.Clock.ElapsedSeconds) };
+            data.Items.Add(new MenuItem { Id = "item", Quantity = guestStock });
+            data.SupportedActions.Add("spend-guest-stock");
+            return data;
+        }, _ => guestStock--);
         Ff7Scene.RegisterGuestMainMenu(guest);
-        guest.Open();
         typeof(Ff7Scene).GetField("playerMenu", members)!.SetValue(scene, host);
         typeof(Ff7Scene).GetField("guestPlayerMenu", members)!.SetValue(scene, guest);
+        host.Open();
+        guest.Open();
         MenuData oldHost = host.Data;
         MenuData oldGuest = guest.Data;
+        UiView hostView = host.BuildView();
+        UiView guestView = guest.BuildView();
 
-        hostPlaytime += TimeSpan.FromSeconds(1);
-        typeof(Ff7Scene).GetField("playerMenuClockChanged", members)!.SetValue(scene, true);
-        typeof(Ff7Scene).GetMethod("RefreshPlayerMenuPresentation", members)!.Invoke(scene, null);
+        RefreshAt(59);
+        Assert.Equal(TimeSpan.FromSeconds(59), host.Data.PlayTime);
+        Assert.Equal(TimeSpan.FromSeconds(59), guest.Data.PlayTime);
+        Assert.Same(hostView, host.BuildView());
+        Assert.Same(guestView, guest.BuildView());
 
-        Assert.NotSame(oldHost, host.Data);
-        Assert.Equal(hostPlaytime, host.Data.PlayTime);
+        RefreshAt(60);
+        Assert.Equal(TimeSpan.FromMinutes(1), host.Data.PlayTime);
+        Assert.Equal(TimeSpan.FromMinutes(1), guest.Data.PlayTime);
+        Assert.NotSame(hostView, host.BuildView());
+        UiView guestMinuteView = guest.BuildView();
+        Assert.NotSame(guestView, guestMinuteView);
+        Assert.Same(oldHost, host.Data);
         Assert.Same(oldGuest, guest.Data);
-        Assert.Equal(suspendedPlaytime, guest.Data.PlayTime);
+        Assert.Equal(1, hostReads);
         Assert.Equal(1, guestReads);
 
-        suspendedPlaytime += TimeSpan.FromSeconds(5);
-        guest.Close();
-        guest.Open();
-        Assert.Equal(suspendedPlaytime, guest.Data.PlayTime);
+        guest.Execute(new("spend-guest-stock"));
+        Assert.NotSame(oldGuest, guest.Data);
+        Assert.NotSame(guestMinuteView, guest.BuildView());
+        Assert.Equal(TimeSpan.FromMinutes(1), guest.Data.PlayTime);
+        Assert.Equal(1, Assert.Single(guest.Data.Items).Quantity);
         Assert.Equal(2, guestReads);
+        Assert.Equal(1, hostReads);
+
+        void SetClock(uint seconds)
+        {
+            Ff7Progress progress = new()
+            {
+                InitialKernelData = [1],
+                Characters = [],
+                Party = [255, 255, 255],
+                Inventory = [],
+                Materia = [],
+                Clock = new Ff7ClockState(seconds)
+            };
+            typeof(Ff7Session).GetProperty(nameof(Ff7Session.Progress))!.SetValue(session, progress);
+        }
+
+        void RefreshAt(uint seconds)
+        {
+            SetClock(seconds);
+            typeof(Ff7Scene).GetField("playerMenuClockChanged", members)!.SetValue(scene, true);
+            typeof(Ff7Scene).GetMethod("RefreshPlayerMenuPresentation", members)!.Invoke(scene, null);
+        }
     }
 
     [Fact]
