@@ -155,6 +155,83 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SameStoreResumeKeepsPreviousRootsUntilAFullCollectionIsNeeded(bool ampleHeadroom)
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130, X = 17, AppliedBattleResultIds = ["earned-first"] };
+        string source;
+        using (AutoPlayController previous = fixture.Controller(state))
+        {
+            previous.StartFromCurrentState();
+            source = previous.LatestCheckpoint!;
+        }
+        string previousAlias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        string orphan = Path.Combine(fixture.Blocks, new string('d', 64) + ".br");
+        File.WriteAllBytes(orphan, [0]);
+        if (!ampleHeadroom)
+        {
+            fixture.Grant(8 * 1024 * 1024, 20 * 1024 * 1024);
+        }
+        using AutoPlayController current = fixture.Controller();
+        current.ResumeFrom(source);
+        Assert.Equal(ampleHeadroom, File.Exists(orphan));
+        Assert.Equal(ampleHeadroom, File.Exists(previousAlias));
+        Assert.True(File.Exists(source));
+        string manifest = current.LatestCheckpoint!;
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        GameState resumed = AutoPlayCheckpointStore.Load(Path.Combine(fixture.Store, saved.Snapshot!));
+        Assert.Equal(17, resumed.X);
+        Assert.Equal(["earned-first"], resumed.AppliedBattleResultIds);
+
+        current.MaintainCapture();
+        Assert.False(File.Exists(orphan));
+        Assert.False(File.Exists(previousAlias));
+        Assert.True(File.Exists(manifest));
+    }
+
+    [Fact]
+    public void SameStoreResumeStillVerifiesColdTerminalRootsBeforeDeletion()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        string source;
+        using (AutoPlayController previous = fixture.Controller(GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 }))
+        {
+            previous.StartFromCurrentState();
+            source = previous.LatestCheckpoint!;
+        }
+        string terminal;
+        using (AutoPlayCampaignStore store = fixture.Open())
+        {
+            terminal = Publish(fixture, store, "failure-0001");
+        }
+        string terminalSnapshot = Path.Combine(fixture.Store, terminal[..^9] + ".json");
+        byte[] intact = File.ReadAllBytes(terminalSnapshot);
+        File.WriteAllBytes(terminalSnapshot, [0]);
+        string orphan = Path.Combine(fixture.Blocks, new string('d', 64) + ".br");
+        File.WriteAllBytes(orphan, [0]);
+
+        using AutoPlayController current = fixture.Controller();
+        current.ResumeFrom(source);
+        string resumed = current.LatestCheckpoint!;
+        Assert.True(File.Exists(orphan));
+        Exception? error = Record.Exception(() => current.MaintainCapture());
+        Assert.True(error is IOException or InvalidDataException, error?.ToString());
+        Assert.True(File.Exists(orphan));
+        Assert.True(File.Exists(resumed));
+        Assert.True(File.Exists(Path.Combine(fixture.Store, terminal)));
+
+        File.WriteAllBytes(terminalSnapshot, intact);
+        current.MaintainCapture();
+        Assert.False(File.Exists(orphan));
+        Assert.True(File.Exists(terminalSnapshot));
+        Assert.True(File.Exists(resumed));
+    }
+
     [Fact]
     public void OneWriterOwnsTheFreshDirectoryAndCannotAdoptAnExistingCapture()
     {

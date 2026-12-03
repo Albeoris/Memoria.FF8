@@ -422,10 +422,10 @@ internal sealed partial class AutoPlayController : IDisposable
             throw new InvalidDataException("A named checkpoint index must be local to its run manifest.");
         }
         AutoPlayCheckpointStore.VerifyBundleSnapshot(Path.Combine(directory, saved.Snapshot), saved.SnapshotIndexSha256);
-        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest, json);
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();
+        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest, json, resume: saved);
         AutoPlayCheckpointStore.Importer? checkpointImporter = null;
         Dictionary<string, string> imported = new(StringComparer.OrdinalIgnoreCase);
         string? ImportCheckpoint(string? checkpoint)
@@ -525,7 +525,7 @@ internal sealed partial class AutoPlayController : IDisposable
             campaignSourceResults = session.State.AppliedBattleResultIds.ToArray();
         }
         SaveBundle("resume-start", session.State);
-        MaintainCapture();
+        MaintainCapture(deferWhileHeadroom: campaignCollectionDeferred);
     }
 
     /// <summary>Runs immediately, bounded by wall time only for keeping the graphical host responsive.</summary>

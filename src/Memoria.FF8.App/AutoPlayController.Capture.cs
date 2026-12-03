@@ -55,7 +55,7 @@ internal sealed partial class AutoPlayController
         campaignStore = null;
     }
 
-    private void BeginCaptureSession(string defaultName, string? source = null, string? sourceJson = null, string? standaloneSnapshot = null)
+    private void BeginCaptureSession(string defaultName, string? source = null, string? sourceJson = null, string? standaloneSnapshot = null, AutoPlayRunState? resume = null)
     {
         Dispose();
         campaignSource = null;
@@ -71,6 +71,7 @@ internal sealed partial class AutoPlayController
         OwnedCaptureConfiguration owned = ReadOwnedCaptureConfiguration() ?? throw new IOException("Campaign checkpoint reuse requires a bounded owner grant.");
         string lineage = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_LINEAGE") ?? throw new IOException("Campaign checkpoint reuse requires an owner lineage.");
         AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(shared, owned.Root, lineage);
+        campaignStore = store;
         try
         {
             string? pin = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_PIN");
@@ -95,6 +96,23 @@ internal sealed partial class AutoPlayController
             {
                 throw new IOException("An existing campaign store must resume from one of its local manifests.");
             }
+            if (campaignSource is not null && pin is null && resume?.SnapshotIndexSha256 is not null &&
+                ReadOwnedCaptureBudget(store.Directory, owned).Remaining >= CampaignCollectionWorkingHeadroom)
+            {
+                // Resume streams and verifies the selected state. Keep every other root until
+                // collection is needed and the entire retained closure can be verified before deletion.
+                foreach (string dependency in CaptureDependencies(resume))
+                {
+                    store.RequireLocalName(dependency);
+                }
+                if (resume.InterruptedFieldCallbackEntry is { } fallback)
+                {
+                    store.RequireLocalName(fallback);
+                }
+                campaignCollectionDeferred = true;
+                runDirectory = store.Directory;
+                return;
+            }
             HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase);
             if (pin is not null)
             {
@@ -108,10 +126,9 @@ internal sealed partial class AutoPlayController
         }
         catch
         {
-            store.Dispose();
+            Dispose();
             throw;
         }
-        campaignStore = store;
         runDirectory = store.Directory;
     }
 
@@ -858,7 +875,7 @@ internal sealed partial class AutoPlayController
         }
         if (campaignStore is { } store)
         {
-            store.Collect(retained, manifests, campaignSource, hasPublished: true);
+            store.Collect(retained, manifests, campaignSource, hasPublished: latestBundleManifest is not null);
         }
         else
         {
