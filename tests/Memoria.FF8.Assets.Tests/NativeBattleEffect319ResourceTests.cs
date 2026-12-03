@@ -15,11 +15,14 @@ public sealed class NativeBattleEffect319ResourceTests
         using GameAssets game = Open();
         NativeBattleEffect319Resources resources = game.ReadNativeEffect319Resources();
         resources.Validate();
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(CameraAddress, 428), resources.Camera.Data.ToArray());
         Assert.Equal(202784, resources.MainTim.Data.Length);
         Assert.Equal(428, resources.Camera.Data.Length);
         Assert.Equal(4360, resources.ReadMesh(0xFF13F0).Bytes.Length);
         Assert.Equal(272, resources.Sprite(0xFF12E0).Bytes.Length);
         NativeBattleEffectFileAsset file = resources.ReadFile(360);
+        Assert.Equal(NativeBattleEffectFileDirectoryReader.Read(selected, [360])[0].Name, file.Name);
         Assert.Equal("MA8DEF_0.TIM", file.Name);
         Assert.Equal(33824, file.Data.Length);
         Assert.Equal(8u, BinaryPrimitives.ReadUInt32LittleEndian(file.Data.AsSpan(4, 4)));

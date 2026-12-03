@@ -1,6 +1,4 @@
-using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Memoria.FF8.Runtime;
 using static Memoria.FF8.Runtime.NativeBattleEffect319Profile;
@@ -12,17 +10,19 @@ public static class NativeBattleEffect319ResourcesReader
 {
     public static string ReadFileName(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
-        uint address = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB84CCC + 360 * 4, 4));
-        byte[] bytes = memory.Read(address, 128);
-        int end = bytes.AsSpan().IndexOf((byte)0);
-        return end > 0 ? Encoding.ASCII.GetString(bytes.AsSpan(0, end)) : throw new InvalidDataException("Effect319 file input has no original directory name.");
+        return ReadFileName(new NativeExecutableMemory(executable));
     }
+
+    public static string ReadFileName(IGameNativeMemorySource memory) => NativeBattleEffectFileDirectoryReader.Read(memory, [360])[0].Name;
 
     public static NativeBattleEffect319Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, NativeBattleEffectFileAsset file360)
     {
-        NativeExecutableMemory memory = new(executable);
-        string fileName = ReadFileName(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, file360);
+    }
+
+    public static NativeBattleEffect319Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, NativeBattleEffectFileAsset file360)
+    {
+        string fileName = ReadFileName(memory);
         if (file360.FileId != 360 || file360.Name != fileName)
         {
             throw new InvalidDataException("Effect319 completion file disagrees with its original directory.");
@@ -61,12 +61,12 @@ public sealed partial class GameAssets
     {
         if (nativeEffect319Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive magic = OpenArchive("magic");
             using IFlArchive battle = OpenArchive("battle");
-            string fileName = NativeBattleEffect319ResourcesReader.ReadFileName(executable);
+            string fileName = NativeBattleEffect319ResourcesReader.ReadFileName(memory);
             NativeBattleEffectFileAsset file360 = new(360, fileName, Read(battle, fileName).ToImmutableArray());
-            nativeEffect319Resources = NativeBattleEffect319ResourcesReader.Read(executable, new("mag318.tim", Read(magic, "mag318.tim").ToImmutableArray()), file360);
+            nativeEffect319Resources = NativeBattleEffect319ResourcesReader.Read(memory, new("mag318.tim", Read(magic, "mag318.tim").ToImmutableArray()), file360);
         }
         return nativeEffect319Resources;
     }
