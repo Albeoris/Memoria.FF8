@@ -56,6 +56,11 @@ internal sealed partial class AutoPlayController
         }
         if (run.CastlePrisonSupportArmorReturn && session.State.Scene == SceneKind.Field && world.Events.FieldId == 596)
         {
+            if (world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true) || world.TryPrepareStrategicPrisonMedicine())
+            {
+                return true;
+            }
+
             run.CastlePrisonSupportWorldCourse = false;
             return false;
         }

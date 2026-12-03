@@ -114,6 +114,22 @@ internal sealed partial class GameWorld
                 return true;
             }
         }
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        foreach ((int row, int spell) in new[] { (4, 13), (4, 21), (0, 23) })
+        {
+            if (vitals.GetMagicCount(row, spell) != 0)
+            {
+                continue;
+            }
+            int donor = Enumerable.Range(0, vitals.Records.Length)
+                .Where(candidate => IsFinalReserve(vitals, candidate, active) && vitals.GetMagicCount(candidate, spell) > 0)
+                .OrderByDescending(candidate => vitals.GetMagicCount(candidate, spell)).FirstOrDefault(-1);
+            if (donor >= 0 && Apply(new(PlayerActionKind.TransferMagic, 1, Text: FormattableString.Invariant($"{donor}:{spell}:{row}"))).Accepted)
+            {
+                return true;
+            }
+        }
+
         return Equip(0, 60, 42) || Equip(0, 60, 0) || Equip(0, 46, 0) || Equip(0, 74, 0) || Equip(0, 40, 0) ||
             Equip(1, 45, 0) || Equip(1, 46, 0) || Equip(1, 55, 0) ||
             Equip(4, 46, 0) || Equip(4, 46, 49) || Equip(4, 47, 0) || Equip(4, 47, 39);
