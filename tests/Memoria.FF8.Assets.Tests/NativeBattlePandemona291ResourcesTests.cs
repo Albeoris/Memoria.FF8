@@ -1,4 +1,4 @@
-﻿using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Assets.Remastered;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -35,4 +35,3 @@ public sealed class NativeBattlePandemona291ResourcesTests
         });
     }
 }
-
