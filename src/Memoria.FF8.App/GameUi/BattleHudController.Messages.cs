@@ -163,6 +163,7 @@ public sealed partial class BattleHudController
         AdvanceCommandRowTransition(elapsed);
         CollectBattleMessages();
         battlePresentationSeconds += elapsed.TotalSeconds;
+        AdvanceHpChangeFeedback(elapsed);
         battleMessageElapsed += elapsed;
         while (activeBattleMessage is { } message && battleMessageElapsed >= MessageDuration(message))
         {

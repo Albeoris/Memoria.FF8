@@ -205,6 +205,7 @@ internal sealed partial class RecreateGame
         data.Settings["Cursor"] = uiPreferences.CursorMemory ? "Memory" : "Initial";
         data.Settings["Enemy spell names"] = uiPreferences.ShowEnemySpellNames ? "On" : "Off";
         data.SupportedActions.Add("config:Enemy spell names");
+        gameMenus?.PopulateHostSettingValues(data, ["Battle HP gauges", "Highlight HP changes"]);
         data.Settings["Scan hints"] = uiPreferences.BattleScanHints.ToString();
         data.SupportedActions.Add("config:Scan hints");
         data.Settings["Quick saves"] = uiPreferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture);

@@ -533,6 +533,12 @@ public sealed class UiView
             return canvas.MeasureTextInkCenter(text, fontSize * scale, maximumHeight * scale, fontFamily) / scale;
         }
 
+        public UiTextInkBounds? MeasureTextInkBounds(string text, float fontSize, float maximumHeight, string? fontFamily = null)
+        {
+            UiTextInkBounds? ink = canvas.MeasureTextInkBounds(text, fontSize * scale, maximumHeight * scale, fontFamily);
+            return ink is { } bounds ? new(bounds.Top / scale, bounds.Bottom / scale) : null;
+        }
+
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, string? fontFamily, UiAlignment verticalAlignment, UiTextFlow flow)
         {
             canvas.Text(text, fontSize * scale, MapText(bounds), color, fontFamily, verticalAlignment, flow);

@@ -119,6 +119,10 @@ The same setting is stored in the `Graphics` section of `%LOCALAPPDATA%/Memoria/
 }
 ```
 
+## Battle HP gauges
+
+With the Vector theme selected, enable **Settings → Interface & Language → Battle HP gauges** to show a slim HP bar beneath each party member’s HP in battle. The cyan fill matches the party menu. Enable **Highlight HP changes** to briefly mark lost HP in red and recovered HP in green. Both settings default to **Off**.
+
 ## Enemy spell names
 
 **Settings → Interface & Language → Show enemy ability names** shows brief names of spells and abilities used by enemies when the original action provides a title. It defaults to **Off**. The setting applies immediately and is shared across saves and launches.

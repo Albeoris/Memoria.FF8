@@ -144,6 +144,8 @@ public sealed partial class MenuController
             "Show FPS" => preferences.ShowFps ? "On" : "Off",
             "Achievement progress" => preferences.AchievementNotifications.ToString(),
             "Enemy spell names" => preferences.ShowEnemySpellNames ? "On" : "Off",
+            "Battle HP gauges" => preferences.ShowBattleHpGauges ? "On" : "Off",
+            "Highlight HP changes" => preferences.HighlightBattleHpChanges ? "On" : "Off",
             "Scan hints" => preferences.BattleScanHints.ToString(),
             "Quick saves" => preferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "Autosaves" => preferences.AutoSaveEnabled ? "On" : "Off",

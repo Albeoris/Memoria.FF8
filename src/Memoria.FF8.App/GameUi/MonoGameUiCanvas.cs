@@ -31,12 +31,12 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private long artworkGeneration = -1;
     private readonly Dictionary<(int Icon, ControllerPresentation Presentation, int Size), Texture2D> controllerButtons = [];
     private readonly Dictionary<(string Text, float Size, float Width, string Family), UiSize> textMeasurements = [];
-    private readonly Dictionary<(string Text, float Size, float Height, string Family), float?> textInkCenters = [];
+    private readonly Dictionary<(string Text, float Size, float Height, string Family), UiTextInkBounds?> textInkBounds = [];
 
     internal void ClearTextMeasurements()
     {
         textMeasurements.Clear();
-        textInkCenters.Clear();
+        textInkBounds.Clear();
         buttonPromptLayouts.Clear();
     }
 
@@ -393,28 +393,32 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         return result;
     }
 
-    public float? MeasureTextInkCenter(string value, float size, float maximumHeight, string? fontFamily = null)
+    public UiTextInkBounds? MeasureTextInkBounds(string value, float size, float maximumHeight, string? fontFamily = null)
     {
         if (UseNativeFonts && NativeFont is not null)
         {
             NativeTextContext context = NativeContextFor(value);
             float scale = size / NativeFont.LineHeightFor(context);
             NativeFontLayoutResult layout = NativeFont.Layout(value, context);
-            return layout.Glyphs.Count > 0
-                ? (Math.Max(0, layout.Glyphs.Min(glyph => glyph.Y) * scale) + Math.Min(maximumHeight, layout.Glyphs.Max(glyph => glyph.Y + glyph.Image.Height) * scale)) / 2
-                : null;
+            if (layout.Glyphs.Count == 0)
+            {
+                return null;
+            }
+            float top = Math.Max(0, layout.Glyphs.Min(glyph => glyph.Y) * scale);
+            float bottom = Math.Min(maximumHeight, layout.Glyphs.Max(glyph => glyph.Y + glyph.Image.Height) * scale);
+            return bottom > top ? new(top, bottom) : null;
         }
         var key = (value, size, maximumHeight, fontFamily ?? text.FontFamily);
-        if (!textInkCenters.TryGetValue(key, out float? center))
+        if (!textInkBounds.TryGetValue(key, out UiTextInkBounds? bounds))
         {
-            center = SystemTextLayout.MeasureInkCenter(value, size, maximumHeight, key.Item4);
-            if (textInkCenters.Count >= 128)
+            bounds = SystemTextLayout.MeasureInkBounds(value, size, maximumHeight, key.Item4);
+            if (textInkBounds.Count >= 128)
             {
-                textInkCenters.Clear();
+                textInkBounds.Clear();
             }
-            textInkCenters.Add(key, center);
+            textInkBounds.Add(key, bounds);
         }
-        return center;
+        return bounds;
     }
 
     public void OutlinedText(string value, float size, UiRect bounds, UiColor color, UiColor outline, float thickness)

@@ -25,7 +25,7 @@ public sealed class SettingsCompatibilityTests
             menus.Open(page);
             foreach (MenuEntry entry in menus.Entries.ToArray())
             {
-                menus.SelectEntry(page, entry.Id);
+                menus.SelectEntry(page, entry.Id, allowDisabled: true);
                 _ = menus.BuildView();
             }
         }

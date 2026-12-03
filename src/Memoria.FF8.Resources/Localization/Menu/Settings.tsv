@@ -23,6 +23,8 @@ setting.dialogue-speed	Dialogue text speed	Vitesse du texte des dialogues	Dialog
 setting.cursor-memory	Remember battle cursor	Mémoriser le curseur en combat	Kampf-Cursor merken	Memorizza cursore in battaglia	Recordar el cursor en combate	バトルカーソル記憶	Запоминать курсор в бою
 setting.achievement-progress	Achievement notifications	Notifications de succès	Erfolgsmeldungen	Notifiche obiettivi	Avisos de logros	実績の通知	Уведомления о достижениях
 setting.enemy-spell-names	Show enemy ability names	Afficher le nom des attaques ennemies	Namen gegnerischer Aktionen anzeigen	Mostra nomi delle abilità nemiche	Mostrar nombres de habilidades enemigas	敵の技名を表示	Показывать названия приёмов врагов
+setting.battle-hp-gauges	Battle HP gauges	Jauges de HP en combat	KP-Balken im Kampf	Barre HP in battaglia	Barras de VIT en combate	バトル中のHPゲージ	Шкалы HP в бою
+setting.battle-hp-changes	Highlight HP changes	Mettre en évidence les variations de HP	KP-Änderungen hervorheben	Evidenzia le variazioni di HP	Resaltar cambios de VIT	HPの増減を強調	Подсвечивать изменения HP
 setting.scan-hints	Scan hints	Aide après Scan	Tipps nach Analyse	Suggerimenti dopo Scan	Ayuda tras Libra	ライブラ後のヒント	Подсказки после Сканирования
 setting.text-font-source	Font source	Source des polices	Schriftquelle	Origine dei caratteri	Origen de las fuentes	フォントの種類	Источник шрифтов
 setting.text-layout	Text layout	Mise en page du texte	Textlayout	Impaginazione del testo	Distribución del texto	テキストのレイアウト	Компоновка текста
@@ -36,6 +38,7 @@ setting.atb-mode	ATB mode	Mode ATB	ATB-Modus	Modalità ATB	Modo ATB	ATBモード
 setting.gunblade	Gunblade trigger	Gâchette de la gunblade	Gunblade-Abzug	Grilletto del gunblade	Gatillo del sable pistola	ガンブレードのトリガー	Спуск ганблейда
 setting.battle-roster-size	Maximum party size	Taille maximale de l’équipe	Maximale Gruppengröße	Dimensione massima del gruppo	Tamaño máximo del grupo	パーティ人数の上限	Максимальный размер отряда
 setting.additional-enemies	Additional enemies	Ennemis supplémentaires	Zusätzliche Gegner	Nemici aggiuntivi	Enemigos adicionales	追加の敵の数	Дополнительные враги
+setting.experience-gains	Experience gains	Gain d’EXP	Erfahrungspunkte erhalten	Guadagno di ESP	Obtención de EXP	経験値の獲得	Получение опыта
 setting.limit-once-per-turn	One Limit Break check per turn	Une vérification de Limit Break par tour	Eine Limit-Prüfung pro Zug	Una verifica del Limit Break per turno	Una comprobación de límite por turno	特殊技の判定はターンに1回	Одна проверка лимита за ход
 setting.selphie-card-slots	Choose Selphie’s Slots from cards	Choisir les résultats de Slot de Selphie parmi des cartes	Selphies Tombola per Karten wählen	Scegli le Slot di Selphie dalle carte	Elegir con cartas la ruleta de Selphie	セルフィのスロットをカードから選ぶ	Выбирать результат «Слотов» Сельфи из карт
 setting.invincibility-once-per-battle	Invincibility once per fighter per battle	Invincibilité une fois par combattant et par combat	Unverwundbarkeit einmal pro Figur und Kampf	Invincibilità una volta per personaggio a battaglia	Invulnerabilidad una vez por personaje y combate	無敵は1戦につき各キャラ1回	Неуязвимость один раз за бой на персонажа

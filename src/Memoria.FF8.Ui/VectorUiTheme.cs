@@ -100,14 +100,39 @@ public sealed class VectorUiTheme : UiTheme
 
     public override void Progress(IUiCanvas canvas, UiRect bounds, float ratio, bool enabled)
     {
-        if (bounds.IsEmpty)
+        DrawProgress(canvas, bounds, ratio, enabled, 1);
+    }
+
+    public void ThinProgress(IUiCanvas canvas, UiRect bounds, float ratio, float changeFrom, float changeTo, UiColor changeColor)
+    {
+        UiRect track = DrawProgress(canvas, bounds, ratio, true, Math.Min(1, bounds.Height / 4));
+        if (track.IsEmpty || changeColor.A == 0)
         {
             return;
         }
 
-        ratio = float.IsFinite(ratio) ? Math.Clamp(ratio, 0, 1) : 0;
+        float fromX = track.X + track.Width * ClampProgress(changeFrom);
+        float toX = track.X + track.Width * ClampProgress(changeTo);
+        float width = Math.Abs(fromX - toX);
+        if (width <= 0)
+        {
+            return;
+        }
+        width = Math.Min(track.Width, Math.Max(1, width));
+        float x = Math.Min(Math.Min(fromX, toX), track.Right - width);
+        canvas.Fill(new UiRect(x, track.Y, width, track.Height), changeColor);
+    }
+
+    private UiRect DrawProgress(IUiCanvas canvas, UiRect bounds, float ratio, bool enabled, float border)
+    {
+        if (bounds.IsEmpty)
+        {
+            return default;
+        }
+
+        ratio = ClampProgress(ratio);
         canvas.Fill(bounds, BorderDark);
-        UiRect track = bounds.Inset(1);
+        UiRect track = bounds.Inset(border);
         canvas.Fill(track, new UiColor(12, 30, 45, 230));
         UiRect fill = new(track.X, track.Y, track.Width * ratio, track.Height);
         if (!fill.IsEmpty)
@@ -115,11 +140,14 @@ public sealed class VectorUiTheme : UiTheme
             Gradient(canvas, fill, enabled ? new UiColor(126, 240, 250) : Muted, enabled ? new UiColor(24, 132, 165) : new UiColor(77, 94, 109));
             if (enabled)
             {
-                canvas.Line(fill.X, fill.Y, Math.Max(fill.X, fill.Right - 1), fill.Y, new UiColor(203, 255, 255, 210), 1);
+                canvas.Line(fill.X, fill.Y, Math.Max(fill.X, fill.Right - 1), fill.Y, new UiColor(203, 255, 255, 210), border);
                 canvas.Fill(new UiRect(Math.Max(fill.X, fill.Right - 2), fill.Y, Math.Min(2, fill.Width), fill.Height), new UiColor(172, 251, 255, 150));
             }
         }
+        return track;
     }
+
+    private static float ClampProgress(float ratio) => float.IsFinite(ratio) ? Math.Clamp(ratio, 0, 1) : 0;
 
     private static void DrawFeather(IUiCanvas canvas, UiRect bounds)
     {

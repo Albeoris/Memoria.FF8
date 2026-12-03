@@ -4,9 +4,11 @@ namespace Memoria.FF8.GameUi;
 
 internal readonly record struct BattleHudPartyRow(float Top, float Height, float VitalHeight, float StatusOffset, float StatusTextScale, float GaugeOffset);
 
+internal readonly record struct BattleHudVitalColumns(float FontSize, float CurrentHpLeft);
+
 internal readonly record struct BattleHudPartyContent(string Name, string CurrentHp, string MaximumHp, float StatusWidth);
 
-internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, int VisibleRows, int Count, float ColumnWidth, float VitalLineHeight, float StatusHeight, float FontSize, float GaugeWidth, bool StackedVitals)
+internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, int VisibleRows, int Count, float ColumnWidth, float VitalLineHeight, float StatusHeight, float FontSize, float GaugeWidth, bool StackedVitals, bool ShowHpGauges)
 {
     private const int RowsPerColumn = 6;
     private const float ColumnGap = 14;
@@ -17,7 +19,7 @@ internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, i
     public int EndRow => StartRow + VisibleRows;
     public bool Scrolls => VisibleRows < Rows;
     public bool TwoColumns => Count > RowsPerColumn;
-    public float VitalHeight => VitalLineHeight * (StackedVitals ? 2 : 1);
+    public float VitalHeight => VitalLineHeight * (StackedVitals ? 2 : 1) + (ShowHpGauges ? BattleHudLayout.HpGaugeSpace : 0);
     public UiRect PreviousPage => new(Panel.X + Padding, Panel.Bottom - FooterHeight - 4, 44, FooterHeight);
     public UiRect NextPage => new(Panel.Right - Padding - 44, PreviousPage.Y, 44, FooterHeight);
 
@@ -39,7 +41,7 @@ internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, i
         return new(x, Panel.Y + Padding + (index % RowsPerColumn - StartRow) * height, ColumnWidth, height);
     }
 
-    public static BattleHudPartyList Measure(IUiCanvas canvas, BattleHudLayout layout, IReadOnlyList<BattleHudPartyContent> content, float textScale, int previousRow, int selectedIndex)
+    public static BattleHudPartyList Measure(IUiCanvas canvas, BattleHudLayout layout, IReadOnlyList<BattleHudPartyContent> content, float textScale, int previousRow, int selectedIndex, bool showHpGauges = false)
     {
         const float maximumHeight = 264;
         const float bottom = 660;
@@ -49,14 +51,16 @@ internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, i
         float lineHeight = Math.Max(22, canvas.MeasureText("Mg", fontSize * layout.Scale, float.PositiveInfinity).Height / layout.Scale + 2);
         float statusHeight = Math.Max(12, canvas.MeasureText("Mg", 11 * textScale * layout.Scale, float.PositiveInfinity).Height / layout.Scale);
         float nameWidth = content.Max(member => Measure(member.Name));
-        float hpWidth = content.Max(member => Measure(member.CurrentHp) + Measure(member.MaximumHp)) + 4;
+        float hpWidth = showHpGauges
+            ? 2 * BattleHudLayout.MeasureHpDigitsWidth(canvas, fontSize * layout.Scale, content.Max(member => member.MaximumHp.Length)) / layout.Scale + 4
+            : content.Max(member => Measure(member.CurrentHp) + Measure(member.MaximumHp)) + 4;
         float statusWidth = content.Max(member => member.StatusWidth) + 16;
         float gaugeWidth = columns == 2 ? 66 : 104;
         float minimumWidth = columns == 2 ? 260 : 380;
         float maximumWidth = columns == 2 ? 310 : 438;
         float columnWidth = Math.Clamp(Math.Max(nameWidth + hpWidth + gaugeWidth + 50, statusWidth), minimumWidth, maximumWidth);
         bool stacked = hpWidth + gaugeWidth + 50 + Math.Min(nameWidth, fontSize * 2) > columnWidth;
-        float rowHeight = lineHeight * (stacked ? 2 : 1) + statusHeight;
+        float rowHeight = lineHeight * (stacked ? 2 : 1) + statusHeight + (showHpGauges ? BattleHudLayout.HpGaugeSpace : 0);
         int visibleRows = Math.Clamp((int)((maximumHeight - 2 * Padding) / rowHeight), 1, rows);
         if (visibleRows < rows)
         {
@@ -65,7 +69,7 @@ internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, i
         int start = BattleHudGridWindow.Reveal(previousRow, rows, visibleRows, selectedIndex < 0 ? -1 : selectedIndex % RowsPerColumn);
         float width = columns * columnWidth + (columns - 1) * ColumnGap;
         float height = 2 * Padding + visibleRows * rowHeight + (visibleRows < rows ? FooterHeight : 0);
-        return new(new(layout.ViewportRight - 26 - width, bottom - height, width, height), start, visibleRows, content.Count, columnWidth, lineHeight, statusHeight, fontSize, gaugeWidth, stacked);
+        return new(new(layout.ViewportRight - 26 - width, bottom - height, width, height), start, visibleRows, content.Count, columnWidth, lineHeight, statusHeight, fontSize, gaugeWidth, stacked, showHpGauges);
 
         float Measure(string text) => canvas.MeasureText(text, fontSize * layout.Scale, float.PositiveInfinity).Width / layout.Scale;
     }
@@ -130,6 +134,15 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
     public const float PartyLeft = 496;
     public const float PartyTop = 528;
     public const float PartyRowHeight = 38;
+    private const float HpGaugeHeight = 4;
+    private const float HpGaugeGap = 1;
+    public const float HpGaugeSpace = HpGaugeHeight + 2 * HpGaugeGap;
+    private const float NameLeft = 520;
+    private const float CurrentHpLeft = 674;
+    private const float CurrentHpRight = 730;
+    private const float MaximumHpLeft = 760;
+    private const float MaximumHpWidth = 64;
+    private static readonly string[] HpDigits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
     private const float PartyWidth = 438;
 
     public float Scale => Math.Min(Bounds.Width / 960, Bounds.Height / 672);
@@ -162,14 +175,22 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         return new(CommandX, Math.Min(516, 660 - height), width, height);
     }
 
-    public static BattleHudPartyRow PartyRow(int index, int count, float textScale)
+    public static BattleHudPartyRow PartyRow(int index, int count, float textScale, bool showHpGauges = false)
     {
-        if (count <= 3)
+        bool compact = count > 3;
+        float height = compact ? 3 * PartyRowHeight / 4 : PartyRowHeight;
+        float vitalHeight = compact ? 18 : 30;
+        float statusOffset = compact ? 18 : 25;
+        float statusScale = compact ? 1 : textScale;
+        float top = PartyTop;
+        if (showHpGauges)
         {
-            return new(PartyTop + index * PartyRowHeight, PartyRowHeight, 30, 25, textScale, 11);
+            float statusHeight = Math.Max(height - statusOffset, Math.Max(12, 11 * statusScale));
+            statusOffset = vitalHeight + HpGaugeSpace;
+            height = statusOffset + statusHeight;
+            top = Math.Min(top, 660 - count * height);
         }
-        const float height = 3 * PartyRowHeight / 4;
-        return new(PartyTop + index * height, height, 18, 18, 1, 5);
+        return new(top + index * height, height, vitalHeight, statusOffset, statusScale, compact ? 5 : 11);
     }
 
     public UiRect PartyRowBounds(BattleHudPartyRow row) => Rect(PartyLeft, row.Top, PartyWidth, row.Height);
@@ -233,22 +254,24 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         }
     }
 
-    public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null)
+    public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null, BattleHudVitalColumns? columns = null)
     {
-        float fontSize = VitalsFontSize(textScale, compactHeight);
+        float fontSize = columns?.FontSize ?? VitalsFontSize(textScale, compactHeight);
+        float hpLeft = columns?.CurrentHpLeft ?? CurrentHpLeft;
         float height = compactHeight ?? 30;
         UiColor white = new(255, 255, 255);
-        if (compactHeight.HasValue)
+        UiRect nameBounds = Rect(NameLeft, y, Math.Min(150, hpLeft - NameLeft - 4), height);
+        if (compactHeight.HasValue || columns.HasValue)
         {
-            canvas.Text(name, fontSize, Rect(520, y, 150, height), nameColor, UiAlignment.Start, UiTextFlow.SingleLine);
+            canvas.Text(name, fontSize, nameBounds, nameColor, UiAlignment.Start, UiTextFlow.SingleLine);
         }
         else
         {
-            canvas.Text(name, fontSize, Rect(520, y, 150, height), nameColor);
+            canvas.Text(name, fontSize, nameBounds, nameColor);
         }
-        canvas.AlignedText(hp.ToString(), fontSize, Rect(674, y, 56, height), hpColor, UiAlignment.End);
+        canvas.AlignedText(hp.ToString(), fontSize, Rect(hpLeft, y, CurrentHpRight - hpLeft, height), hpColor, UiAlignment.End);
         canvas.Text("/", fontSize, Rect(738, y, 14, height), white);
-        canvas.Text(maximumHp.ToString(), fontSize, Rect(760, y, 64, height), white);
+        canvas.Text(maximumHp.ToString(), fontSize, Rect(MaximumHpLeft, y, MaximumHpWidth, height), white);
         if (mp is int currentMp)
         {
             canvas.AlignedText($"MP {currentMp}/{maximumMp}", Math.Min(13 * textScale, 15) * Scale, Rect(674, y + 23, 150, 15), new UiColor(120, 227, 255), UiAlignment.End);
@@ -257,12 +280,53 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
 
     private float VitalsFontSize(float textScale, float? compactHeight) => Math.Min(22 * textScale, compactHeight ?? float.PositiveInfinity) * Scale;
 
+    public BattleHudVitalColumns MeasureHpGaugeColumns(IUiCanvas canvas, float textScale, float? compactHeight, int maximumHp)
+    {
+        float fontSize = VitalsFontSize(textScale, compactHeight);
+        fontSize = UiTextOverflow.FitFontSize(fontSize, (compactHeight ?? 30) * Scale, canvas.MeasureText("Mg", fontSize, float.PositiveInfinity).Height);
+        float maximumWidth = (MaximumHpWidth - 1) * Scale;
+        float fullWidth = MeasureHpDigitsWidth(canvas, fontSize, maximumHp.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
+        if (fullWidth > maximumWidth)
+        {
+            fontSize *= maximumWidth / fullWidth;
+        }
+        float hpLeft = Math.Min(CurrentHpLeft, CurrentHpRight - Math.Min(fullWidth + 1, maximumWidth + 1) / Scale);
+        return new(fontSize, hpLeft);
+    }
+
+    public static float MeasureHpDigitsWidth(IUiCanvas canvas, float fontSize, int digits)
+    {
+        float widestDigit = 0;
+        foreach (string digit in HpDigits)
+        {
+            widestDigit = Math.Max(widestDigit, canvas.MeasureText(digit, fontSize, float.PositiveInfinity).Width);
+        }
+        return widestDigit * digits;
+    }
+
     public UiRect AtbGauge(float rowY, float offset = 11) => Rect(830, rowY + offset, 104, 12);
+
+    public UiRect PartyHpGauge(BattleHudPartyRow row, BattleHudVitalColumns? columns = null)
+    {
+        float left = columns?.CurrentHpLeft ?? CurrentHpLeft;
+        return HpGauge(left, row.Top + row.VitalHeight, MaximumHpLeft + MaximumHpWidth - left);
+    }
+
+    public UiRect HpGauge(float x, float textBottom, float width) => Rect(x, textBottom + HpGaugeGap, width, HpGaugeHeight);
 
     public UiRect PartyAtbGauge(IUiCanvas canvas, UiTheme theme, BattleHudPartyRow row, float textScale, bool compactParty)
     {
-        float offset = VitalsGaugeOffset(canvas, theme, row.VitalHeight, VitalsFontSize(textScale, compactParty ? row.VitalHeight : null), row.GaugeOffset);
+        float fontSize = VitalsFontSize(textScale, compactParty ? row.VitalHeight : null);
+        float offset = VitalsGaugeOffset(canvas, theme, row.VitalHeight, fontSize, row.GaugeOffset);
         return AtbGauge(row.Top, offset);
+    }
+
+    public UiRect CenterAtbOnHp(IUiCanvas canvas, UiRect atbBounds, UiRect hpBounds, float textY, float textHeight, float fontSize)
+    {
+        // Use the font's digit extents so the ATB bar stays anchored as the HP counter rolls.
+        float inkTop = canvas.MeasureTextInkBounds("0123456789", fontSize, textHeight * Scale)?.Top ?? 0;
+        float top = Top + textY * Scale + inkTop;
+        return atbBounds with { Y = (top + hpBounds.Bottom - atbBounds.Height) / 2 };
     }
 
     public float VitalsGaugeOffset(IUiCanvas canvas, UiTheme theme, float height, float fontSize, float classicOffset)

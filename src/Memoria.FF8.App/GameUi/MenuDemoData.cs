@@ -206,6 +206,8 @@ public static class MenuSettings
     [
         new("Show FPS", "Show presentation FPS and visual Changes/s. A static scene can present frames while Changes/s is zero.", ["Off", "On"]),
         new("Enemy spell names", "Show brief names of spells and abilities used by enemies. Off by default; shared by all saves.", ["Off", "On"]),
+        new("Battle HP gauges", SystemTextCatalog.Defaults["setting.battle-hp-gauges.help"], ["Off", "On"]),
+        new("Highlight HP changes", SystemTextCatalog.Defaults["setting.battle-hp-changes.help"], ["Off", "On"]),
         new("Scan hints", SystemTextCatalog.Defaults["setting.scan-hints.help"], ["Off", "Targets", "Full"]),
         new("Achievement progress", "Choose which achievement notifications appear during play. Achievements are tracked in all modes.", Enum.GetNames<AchievementNotificationMode>()),
         new("Window mode", "Choose a resizable window or borderless full-screen display. Alt+Enter toggles the mode. Shared across saves and retained across launches.", ["Windowed", "Borderless"]),

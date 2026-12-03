@@ -200,9 +200,9 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
         return new UiSize(measured.X, measured.Y);
     }
 
-    public float? MeasureTextInkCenter(string text, float fontSize, float maximumHeight, string? fontFamily = null)
+    public UiTextInkBounds? MeasureTextInkBounds(string text, float fontSize, float maximumHeight, string? fontFamily = null)
     {
-        return SystemTextLayout.MeasureInkCenter(text, fontSize, maximumHeight, fontFamily);
+        return SystemTextLayout.MeasureInkBounds(text, fontSize, maximumHeight, fontFamily);
     }
 
     public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds)

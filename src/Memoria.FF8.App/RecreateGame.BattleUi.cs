@@ -333,6 +333,7 @@ internal sealed partial class RecreateGame
         battleHud.CursorMemory = uiPreferences.CursorMemory;
         battleHud.ScanHintMode = uiPreferences.BattleScanHints;
         battleHud.ShowEnemySpellNames = uiPreferences.ShowEnemySpellNames;
+        battleHud.ConfigureHpGauges(uiPreferences.MenuPresentation == MenuPresentation.Vector && uiPreferences.ShowBattleHpGauges, uiPreferences.HighlightBattleHpChanges);
         battleHud.SlotsNavigationHint = string.Join(" / ", new[] { ControlAction.MoveUp, ControlAction.MoveDown, ControlAction.MoveLeft, ControlAction.MoveRight }.Select(keyboard.BindingPrompt));
         battleHud.SlotsConfirmHint = keyboard.BindingPrompt(ControlAction.Confirm);
         battleHud.GunbladeBindingHint = keyboard.BindingPrompt(ControlAction.RotateRight);

@@ -29,6 +29,11 @@ public readonly record struct UiColor(byte R, byte G, byte B, byte A = 255);
 
 public readonly record struct UiSize(float Width, float Height);
 
+public readonly record struct UiTextInkBounds(float Top, float Bottom)
+{
+    public float Center => (Top + Bottom) / 2;
+}
+
 public readonly record struct UiThickness(float Left, float Top, float Right, float Bottom)
 {
     public UiThickness(float all) : this(all, all, all, all)
@@ -147,7 +152,10 @@ public interface IUiCanvas
     }
 
     /// <summary>Measures the vertical midpoint of visible glyphs from the top of a single-line text box.</summary>
-    float? MeasureTextInkCenter(string text, float fontSize, float maximumHeight, string? fontFamily = null) => null;
+    float? MeasureTextInkCenter(string text, float fontSize, float maximumHeight, string? fontFamily = null) => MeasureTextInkBounds(text, fontSize, maximumHeight, fontFamily)?.Center;
+
+    /// <summary>Visible glyph extents relative to the top of a single text line, clipped to its height.</summary>
+    UiTextInkBounds? MeasureTextInkBounds(string text, float fontSize, float maximumHeight, string? fontFamily = null) => null;
 
     void Text(string text, float fontSize, UiRect bounds, UiColor color, string? fontFamily, UiAlignment verticalAlignment, UiTextFlow flow)
     {

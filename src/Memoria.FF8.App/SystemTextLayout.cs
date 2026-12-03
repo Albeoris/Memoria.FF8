@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF8.Ui;
 using SkiaSharp;
 using XnaColor = Microsoft.Xna.Framework.Color;
 
@@ -22,9 +23,9 @@ internal static class SystemTextLayout
 
     public static SystemTextMeasurer CreateMeasurer(float size, string? fontFamily = null) => new(size, fontFamily);
 
-    public static float? MeasureInkCenter(string text, float size, float maximumHeight, string? fontFamily)
+    public static UiTextInkBounds? MeasureInkBounds(string text, float size, float maximumHeight, string? fontFamily)
     {
-        size = Memoria.FF8.Ui.UiTextOverflow.FitFontSize(size, maximumHeight, LineHeight(size, fontFamily));
+        size = UiTextOverflow.FitFontSize(size, maximumHeight, LineHeight(size, fontFamily));
         using SystemTextMeasurer measurer = CreateMeasurer(size, fontFamily);
         var glyphs = measurer.SourceClusters(text);
         if (glyphs.Count == 0)
@@ -33,7 +34,7 @@ internal static class SystemTextLayout
         }
         float top = Math.Max(0, measurer.Baseline + glyphs.Min(glyph => glyph.Bounds.Top));
         float bottom = Math.Min(maximumHeight, measurer.Baseline + glyphs.Max(glyph => glyph.Bounds.Bottom));
-        return bottom > top ? (top + bottom) / 2 : null;
+        return bottom > top ? new(top, bottom) : null;
     }
 
     internal static int RasterMargin(float size) => (int)MathF.Ceiling(size * RasterScale);

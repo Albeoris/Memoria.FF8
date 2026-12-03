@@ -26,6 +26,8 @@ internal sealed record UiPreferences
     public bool ShowFps { get; init; }
     public AchievementNotificationMode AchievementNotifications { get; init; } = AchievementNotificationMode.Unlocks;
     public bool ShowEnemySpellNames { get; init; }
+    public bool ShowBattleHpGauges { get; init; }
+    public bool HighlightBattleHpChanges { get; init; }
     public BattleScanHintMode BattleScanHints { get; init; } = BattleScanHintMode.Targets;
     public int FieldFps { get; init; } = 60;
     public int WorldFps { get; init; } = 60;
@@ -249,6 +251,16 @@ internal sealed record UiPreferences
                 "Off" => this with { ShowEnemySpellNames = false },
                 _ => throw new ArgumentException("Enemy spell names requires On or Off.")
             };
+        }
+        if (key is "Battle HP gauges" or "Highlight HP changes")
+        {
+            bool enabled = value switch
+            {
+                "On" => true,
+                "Off" => false,
+                _ => throw new ArgumentException($"{key} requires On or Off.")
+            };
+            return key == "Battle HP gauges" ? this with { ShowBattleHpGauges = enabled } : this with { HighlightBattleHpChanges = enabled };
         }
         if (key == "Achievement progress")
         {

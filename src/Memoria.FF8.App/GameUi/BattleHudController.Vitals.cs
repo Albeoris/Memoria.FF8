@@ -45,6 +45,7 @@ public sealed partial class BattleHudController
 
     internal void UpdateVitalsPresentationPhase(TimeSpan? pendingPresentationElapsed)
     {
+        UpdateHpChangeFeedbackPhase(pendingPresentationElapsed);
         if (vitalsCallback is null || vitalsCallback != session.NativeHostCallbacks || session.Presentation?.Graphics is not { } graphics)
         {
             vitalsPhase = 1;

@@ -9,6 +9,78 @@ public sealed class ConfigSettingsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void BattleHpGaugesAndHighlightsPersistWithVectorAndGaugeDependencies(bool activeGame)
+    {
+        const string gauges = "Battle HP gauges";
+        const string highlight = "Highlight HP changes";
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            UiPreferences defaults = UiPreferences.Load(path);
+            Assert.False(defaults.ShowBattleHpGauges);
+            Assert.False(defaults.HighlightBattleHpChanges);
+            File.WriteAllText(path, """{"MusicVolume":75}""");
+            UiPreferences preferences = UiPreferences.Load(path);
+            Assert.False(preferences.ShowBattleHpGauges);
+            Assert.False(preferences.HighlightBattleHpChanges);
+
+            MenuData data = new();
+            MenuController menu = new(() => data, action =>
+            {
+                preferences = preferences.WithInstallationSetting(action.SubjectId, action.Value, activeGame);
+                preferences.Save(path);
+                data.Settings[action.SubjectId] = action.Value;
+            });
+            menu.ConnectPreferences(() => preferences);
+            menu.PopulateHostSettingValues(data, [gauges, highlight, "UI presentation"]);
+            menu.Open("config-interface");
+            UiToggleSettingRow Toggle(string id) => Assert.Single(Descendants(menu.BuildView().Root).OfType<UiToggleSettingRow>(), row => row.Id == id);
+            void SetPresentation(MenuPresentation presentation)
+            {
+                menu.Execute(new MenuAction("config", "UI presentation", Value: presentation.ToString()));
+                menu.Presentation = preferences.MenuPresentation;
+            }
+
+            Assert.False(Toggle(gauges).ReadOnly);
+            Assert.True(Toggle(highlight).ReadOnly);
+            Assert.False(Toggle(highlight).Key(UiKey.Confirm));
+            Assert.Contains("Turn on Battle HP gauges", menu.Entries.Single(entry => entry.Id == highlight).DisabledReason);
+            Assert.True(Toggle(gauges).Key(UiKey.Confirm));
+            Assert.False(Toggle(highlight).ReadOnly);
+            Assert.True(Toggle(highlight).Key(UiKey.Confirm));
+            UiPreferences enabled = UiPreferences.Load(path);
+            Assert.True(enabled.ShowBattleHpGauges);
+            Assert.True(enabled.HighlightBattleHpChanges);
+
+            SetPresentation(MenuPresentation.Classic);
+            Assert.True(Toggle(gauges).ReadOnly);
+            Assert.True(Toggle(highlight).ReadOnly);
+            Assert.Contains("Choose the Vector interface style", menu.Entries.Single(entry => entry.Id == gauges).DisabledReason);
+            SetPresentation(MenuPresentation.Vector);
+            Assert.False(Toggle(gauges).ReadOnly);
+            Assert.True(Toggle(highlight).Value);
+
+            Assert.True(Toggle(gauges).Key(UiKey.Confirm));
+            Assert.True(Toggle(highlight).ReadOnly);
+            UiPreferences disabled = UiPreferences.Load(path);
+            Assert.False(disabled.ShowBattleHpGauges);
+            Assert.True(disabled.HighlightBattleHpChanges);
+            Assert.True(Toggle(gauges).Key(UiKey.Confirm));
+            Assert.True(Toggle(highlight).Value);
+            Assert.False(Toggle(highlight).ReadOnly);
+            Assert.True(Toggle(highlight).Key(UiKey.Confirm));
+            Assert.False(UiPreferences.Load(path).HighlightBattleHpChanges);
+            Assert.Equal(75, preferences.MusicVolume);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Scan_hints_default_to_targets_and_every_menu_choice_persists(bool activeGame)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");

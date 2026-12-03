@@ -110,6 +110,8 @@ public sealed partial class MenuController
             int next = (Array.IndexOf(setting.Values, value) + 1) % setting.Values.Length;
             string? unavailableReason = setting.Id switch
             {
+                "Battle HP gauges" or "Highlight HP changes" when Presentation != MenuPresentation.Vector => SystemText("setting.battle-hp.vector-required", "Choose the Vector interface style to use battle HP gauges."),
+                "Highlight HP changes" when ConfigValue("Battle HP gauges") != "On" => SystemText("setting.battle-hp-changes.gauges-required", "Turn on Battle HP gauges to highlight HP changes."),
                 "Text layout" when ConfigValue("Text fonts") == "System" => SystemText("setting.text-layout.system", "System fonts always use Adaptive layout."),
                 "Chocobo World" => Data.ChocoboWorldUnavailableReason,
                 "Experience gains" when Data.ExperienceGainsPreferenceLocked => SystemText("setting.experience-gains.locked", "Experience gains can be changed between battles."),

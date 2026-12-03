@@ -71,6 +71,11 @@ internal sealed class UiFontCanvas(IUiCanvas canvas, string fontFamily) : IUiCan
         return canvas.MeasureTextInkCenter(text, fontSize, maximumHeight, explicitFamily ?? fontFamily);
     }
 
+    public UiTextInkBounds? MeasureTextInkBounds(string text, float fontSize, float maximumHeight, string? explicitFamily = null)
+    {
+        return canvas.MeasureTextInkBounds(text, fontSize, maximumHeight, explicitFamily ?? fontFamily);
+    }
+
     public void Text(string text, float fontSize, UiRect bounds, UiColor color)
     {
         canvas.Text(text, fontSize, bounds, color, fontFamily);
