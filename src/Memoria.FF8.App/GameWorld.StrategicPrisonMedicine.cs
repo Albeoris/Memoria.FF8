@@ -10,7 +10,7 @@ internal sealed partial class GameWorld
     private const int PrisonHighMedicineRefinement = 114;
     private const int PrisonAutoPotion = 74;
 
-    internal bool CanPrepareStrategicPrisonMedicine() => session.State.CharacterVitals is { } vitals &&
+    internal bool CanPrepareStrategicPrisonMedicine(int wearers = 1) => session.State.CharacterVitals is { } vitals &&
         vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Contains((byte)0) &&
         vitals.JunctionLearnedAbilities(0).Contains(PrisonAutoPotion) &&
         (HasPrisonAutoPotion(vitals) || PrisonAutoPotionSlot(vitals) >= 0) &&
@@ -18,20 +18,20 @@ internal sealed partial class GameWorld
         vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Any(row => (vitals.Records[row].Junction.GuardianForces & 1 << PrisonMedicineLearner) != 0) &&
         vitals.GuardianForceAbilities(PrisonMedicineLearner).Any(ability => ability.Ability == PrisonMedicineRefinement) &&
         assets.ReadNativeRefinementDefinitions().LearnedAbilities(vitals).Contains(PrisonHighMedicineRefinement) &&
-        HasStrategicPrisonMedicineIngredients(session.State.Economy);
+        HasStrategicPrisonMedicineIngredients(session.State.Economy, wearers);
 
-    internal static bool HasStrategicPrisonMedicineIngredients(NativeEconomy? economy)
+    internal static bool HasStrategicPrisonMedicineIngredients(NativeEconomy? economy, int wearers = 1)
     {
         int Stock(int id) => economy?.Items.FirstOrDefault(stock => stock.ItemId == id)?.Count ?? 0;
-        return Stock(3) + 3 * Stock(4) + 9 * Stock(5) + 6 * Stock(70) + 2 * Stock(113) >= 13;
+        return Stock(3) + 3 * Stock(4) + 9 * Stock(5) + 6 * Stock(70) + 2 * Stock(113) >= 13 * wearers;
     }
 
-    internal bool HasStrategicPrisonMedicine() => session.State.CharacterVitals is { } vitals && HasPrisonAutoPotion(vitals) &&
-        PrisonMedicineStock(3) > 0 && PrisonMedicineStock(4) > 0 && PrisonMedicineStock(5) > 0;
+    internal bool HasStrategicPrisonMedicine(int wearers = 1) => session.State.CharacterVitals is { } vitals && HasPrisonAutoPotion(vitals) &&
+        PrisonMedicineStock(3) >= wearers && PrisonMedicineStock(4) >= wearers && PrisonMedicineStock(5) >= wearers;
 
-    internal bool TryPrepareStrategicPrisonMedicine()
+    internal bool TryPrepareStrategicPrisonMedicine(int wearers = 1)
     {
-        if (HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None || !CanPrepareStrategicPrisonMedicine() ||
+        if (HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None || !CanPrepareStrategicPrisonMedicine(wearers) ||
             session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||
             (session.State.Scene == SceneKind.WorldMap ? WorldScene is not { CurrentDialogue: null, State.DrawPoint: null } : !Events.CanOpenFieldMenu))
         {
@@ -43,18 +43,18 @@ internal sealed partial class GameWorld
             return learner.Learning != PrisonMedicineRefinement &&
                 Apply(new(PlayerActionKind.SelectGuardianForceLearning, PrisonMedicineLearner, Text: FormattableString.Invariant($"{PrisonMedicineRefinement}"))).Accepted;
         }
-        if (PrisonMedicineStock(5) == 0)
+        if (PrisonMedicineStock(5) < wearers)
         {
             return Refine(PrisonHighMedicineRefinement, 4, 5, 1) ||
                 Refine(PrisonHighMedicineRefinement, 3, 4, 3 - PrisonMedicineStock(4)) || Replenish(3);
         }
-        if (PrisonMedicineStock(4) == 0)
+        if (PrisonMedicineStock(4) < wearers)
         {
             return Refine(PrisonHighMedicineRefinement, 3, 4, 1) || Replenish(3);
         }
-        if (PrisonMedicineStock(3) == 0)
+        if (PrisonMedicineStock(3) < wearers)
         {
-            return Replenish(1);
+            return Replenish(wearers);
         }
         if (HasPrisonAutoPotion(vitals))
         {

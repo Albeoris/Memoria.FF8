@@ -108,6 +108,23 @@ internal sealed partial class GameWorld
             : TryEquipStrategicPrisonPassive(vitals, zell, 55, 58));
     }
 
+    internal bool HasStrategicPrisonSupportAutoPotion() => session.State.CharacterVitals is { } vitals &&
+        Enumerable.Range(0, vitals.JunctionAbilitySlots(4)).Any(slot => (byte)(vitals.Records[4].Junction.Abilities >> (slot * 8)) == PrisonAutoPotion);
+
+    internal bool TryEquipStrategicPrisonSupportAutoPotion() => session.State.CharacterVitals is { } vitals &&
+        (TryEquipStrategicPrisonPassive(vitals, 4, PrisonAutoPotion, 49) || TryEquipStrategicPrisonPassive(vitals, 4, PrisonAutoPotion, 0));
+
+    internal bool TryPrepareStrategicCactuarWaterJunction()
+    {
+        const int zell = 1;
+        const int water = 10;
+        const int elementAttack = 9;
+        return session.State.CharacterVitals is { } vitals && vitals.GetMagicCount(zell, water) >= 80 &&
+            vitals.JunctionMagicSlotAvailable(zell, elementAttack) && vitals.Records[zell].Junction.MagicJunctions[elementAttack] == 0 &&
+            !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[zell], water) &&
+            Apply(new(PlayerActionKind.ReassignJunctionMagic, zell, Text: FormattableString.Invariant($"{water}"), Quantity: elementAttack)).Accepted;
+    }
+
     internal bool TryTransferStrategicPrisonBattleMagic(bool afterTraining = false)
     {
         const int squall = 0;
