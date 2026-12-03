@@ -1,12 +1,40 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleRecover93ResourcesTests
 {
+    [Fact]
+    public void SelectedRemasteredOwnerBindsRecoverAndItsMountedInitializer()
+    {
+        string directory = TestResources.GameDirectory;
+        string loose = Path.Combine(directory, "DEMASTER_EXP");
+        string[] paths = ["data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs", "data/magic.fl", "data/magic.fi", "data/magic.fs"];
+        Assert.SkipUnless(paths.All(path => File.Exists(Path.Combine(loose, path))), "Installed loose Remastered resources are required.");
+        using RemasteredGameDataSource source = new(directory);
+        source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(loose, path)))));
+        source.SealLooseData();
+        ResourceService selected = new(source, "en");
+        using GameAssets game = new(directory, resources: selected);
+        Assert.Equal(NativeFieldRuntimeProfile.RemasteredEnImageHash, GameDataResources.ReadNativeMemory(selected).SourceHash);
+        NativeBattleEffectBinding binding = Assert.Single(game.ReadNativeEffectCatalogForEffects([93]), entry => entry.Effect == 93);
+        NativeBattleRecover93Resources effect = Assert.IsType<NativeBattleRecover93Resources>(binding.Recover93Resources);
+        Assert.Equal(0x74E370u, binding.Initializer);
+        Assert.Equal("mag092.tim", binding.InitializerAsset!.Name);
+        Assert.NotEmpty(binding.InitializerAsset.Data);
+        Assert.Equal(34, effect.Model.PoseSource.BoneCount);
+        Assert.Equal(0x8420, effect.ModelTim.Data.Length);
+        Assert.Equal(0x16B8480u, effect.ProgramSource.Address);
+        Assert.Equal(0x21C8, effect.Nodes.Data.Length);
+        Assert.Equal(effect.Nodes.Data.ToArray(), game.ReadNativeRecover93NodeResource().Data.ToArray());
+        Assert.Same(game.ReadNativeRecover93Resources(), effect);
+    }
+
     [Fact]
     public void Original_Recover_profile_retains_independent_model_TIM_nodebank_program_and_control_owners()
     {

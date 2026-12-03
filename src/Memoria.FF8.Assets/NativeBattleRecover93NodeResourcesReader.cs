@@ -7,12 +7,11 @@ public static class NativeBattleRecover93NodeResourcesReader
 {
     public static NativeBattleRecover93NodeResource Read(byte[] executable)
     {
-        return Read(executable, NativeBattleAngeloRestorationProfile.Recover93);
+        return Read(new NativeExecutableMemory(executable), NativeBattleAngeloRestorationProfile.Recover93);
     }
 
-    internal static NativeBattleRecover93NodeResource Read(byte[] executable, NativeBattleAngeloRestorationProfile profile)
+    internal static NativeBattleRecover93NodeResource Read(IGameNativeMemorySource memory, NativeBattleAngeloRestorationProfile profile)
     {
-        NativeExecutableMemory memory = new(executable);
         byte[] bytes = memory.Read(profile.SourceAddress, profile.SourceLength);
         if (BinaryPrimitives.ReadUInt32LittleEndian(bytes) != 0)
         {
@@ -53,5 +52,5 @@ public static class NativeBattleRecover93NodeResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleRecover93NodeResource? nativeRecover93Nodes;
-    public NativeBattleRecover93NodeResource ReadNativeRecover93NodeResource() => nativeRecover93Nodes ??= NativeBattleRecover93NodeResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleRecover93NodeResource ReadNativeRecover93NodeResource() => nativeRecover93Nodes ??= NativeBattleRecover93NodeResourcesReader.Read(ReadNativeMemory(), NativeBattleAngeloRestorationProfile.Recover93);
 }

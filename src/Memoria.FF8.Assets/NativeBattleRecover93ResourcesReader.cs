@@ -13,11 +13,15 @@ public static class NativeBattleRecover93ResourcesReader
 
     internal static NativeBattleRecover93Resources Read(byte[] executable, NativeBattleAngeloRestorationProfile profile)
     {
+        return Read(new NativeExecutableMemory(executable), profile);
+    }
+
+    internal static NativeBattleRecover93Resources Read(IGameNativeMemorySource memory, NativeBattleAngeloRestorationProfile profile)
+    {
         if (profile.Effect is not (93 or 94))
         {
             throw new NotSupportedException("Native restoration resources require a proved physical profile.");
         }
-        NativeExecutableMemory memory = new(executable);
         bool reverse = profile.Effect == 94;
         uint modelAddress = reverse ? 0x153407Cu : 0x1538B38u;
         uint animationAddress = reverse ? 0x1533E88u : 0x1538728u;
@@ -56,7 +60,7 @@ public static class NativeBattleRecover93ResourcesReader
                 throw new InvalidDataException("Native Recover program requires its original12-byte single-shape geometry headers.");
             }
         }
-        return new(new($"FF8_EN:{animationAddress:X}", NativeBattleEffectStaticResourcesReader.Read(memory, animationAddress, reverse ? 0x1F4 : 0x410)), model, new($"FF8_EN:{timAddress:X}", NativeBattleEffectStaticResourcesReader.Read(memory, timAddress, 0x8420)), Sound(0xB8B9A8), NativeBattleRecover93NodeResourcesReader.Read(executable, profile), program, Sound(reverse ? 0x1533E80u : 0x1538720u), Sound(reverse ? 0x1533E84u : 0x1538724u), Sound(reverse ? 0x16B62B0u : 0x16C0DB0u), Sound(reverse ? 0x16B62B4u : 0x16C0DB4u));
+        return new(new($"FF8_EN:{animationAddress:X}", NativeBattleEffectStaticResourcesReader.Read(memory, animationAddress, reverse ? 0x1F4 : 0x410)), model, new($"FF8_EN:{timAddress:X}", NativeBattleEffectStaticResourcesReader.Read(memory, timAddress, 0x8420)), Sound(0xB8B9A8), NativeBattleRecover93NodeResourcesReader.Read(memory, profile), program, Sound(reverse ? 0x1533E80u : 0x1538720u), Sound(reverse ? 0x1533E84u : 0x1538724u), Sound(reverse ? 0x16B62B0u : 0x16C0DB0u), Sound(reverse ? 0x16B62B4u : 0x16C0DB4u));
 
         uint Sound(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(address, 4));
         uint U32(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(program.Data.AsSpan().Slice(offset));
@@ -66,5 +70,5 @@ public static class NativeBattleRecover93ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleRecover93Resources? nativeRecover93Resources;
-    public NativeBattleRecover93Resources ReadNativeRecover93Resources() => nativeRecover93Resources ??= NativeBattleRecover93ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleRecover93Resources ReadNativeRecover93Resources() => nativeRecover93Resources ??= NativeBattleRecover93ResourcesReader.Read(ReadNativeMemory(), NativeBattleAngeloRestorationProfile.Recover93);
 }
