@@ -43,6 +43,30 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Fact]
+    public void AutoPotionUsesTheSameItemAllowanceAndKeepsTheNativePriority()
+    {
+        BattleSession battle = new(new()
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Items = [new(1, 5), new(2, 5), new(3, 5)],
+            Combatants = [new() { Id = "party-0", Name = "First", IsPlayer = true }, new() { Id = "party-1", Name = "Second", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        BattleSession restored = BattleSession.Restore(battle.Capture() with
+        {
+            StrategicActionUses = [new("party-0", BattleAbility.Item, 3), new("party-0", BattleAbility.Item, 1)]
+        });
+
+        Assert.Equal(3, Select(battle, "party-0", 1200));
+        Assert.Equal(2, Select(restored, "party-0", 1200));
+        Assert.Equal(0, Select(restored, "party-0", 800));
+        Assert.Equal(3, Select(restored, "party-1", 1200));
+        Assert.All(restored.Items, stock => Assert.Equal(5, stock.Count));
+
+        static int Select(BattleSession battle, string actor, int missing) =>
+            Assert.IsType<int>(DetachedExpandedAiFixture.InvokeBattle(battle, "SelectNativeAutoPotionItem", actor, missing));
+    }
+
+    [Fact]
     public void ScanUsesTheOtherAvailableCasterAndNeverWaitsForASpentCaster()
     {
         BattleSession battle = Prepare();

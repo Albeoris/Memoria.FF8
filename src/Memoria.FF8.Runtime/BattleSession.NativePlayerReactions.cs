@@ -59,19 +59,20 @@ public sealed partial class BattleSession
         {
             return;
         }
-        int item = SelectNativeAutoPotionItem(missing);
+        int item = SelectNativeAutoPotionItem(actor.Id, missing);
         if (item != 0)
         {
             QueueNativePlayerReaction(actor, BattleNativePlayerReaction.AutoPotion, 4, checked((ushort)item), SelectBattleTarget(actor));
         }
     }
 
-    private int SelectNativeAutoPotionItem(int missing)
+    private int SelectNativeAutoPotionItem(string actorId, int missing)
     {
         IReadOnlyList<int> choices = missing <= 1000 ? [1]
             : definition.StatusTimingPolicy?.AutoPotionHighMissingHpItems is { IsDefaultOrEmpty: false } configured ? configured
             : [3, 1, 2, 4, 5, 9];
-        return choices.FirstOrDefault(id => nativeItems.Any(stock => stock.ItemId == id && stock.Count != 0));
+        return choices.FirstOrDefault(id => nativeItems.Any(stock => stock.ItemId == id && stock.Count != 0) &&
+            (strategicActionUses is null || CanUseStrategicResource(actorId, BattleAbility.Item, id)));
     }
 
     private void QueueNativePlayerReaction(BattleCombatant actor, BattleNativePlayerReaction reaction, byte command, ushort id, BattleTargetRequest request)
@@ -87,6 +88,10 @@ public sealed partial class BattleSession
         BattleCombatant target = ResolveBattleTargets(request, sampleRandom: false).FirstOrDefault() ?? actor;
         BattleAbility ability = reaction == BattleNativePlayerReaction.Counter ? BattleAbility.Attack : reaction == BattleNativePlayerReaction.AutoPotion ? BattleAbility.Item : BattleAbility.EnemyAbility;
         BattleAttackCommand queued = new(actor.Id, target.Id, request, ability, id) { NativePlayerReaction = reaction, NativeQueuedCommand = command, NativeAction = native, ReservedNativeItemSlot = command == 4 ? ConsumeNativeItem(id) : null };
+        if (reaction == BattleNativePlayerReaction.AutoPotion)
+        {
+            RecordStrategicActionUse(new BattleStrategicActionUse(actor.Id, BattleAbility.Item, id));
+        }
         if (producingExpandedAiCallback)
         {
             ProduceExpandedAiCallbackCommand(queued);

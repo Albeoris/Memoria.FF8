@@ -151,7 +151,7 @@ public sealed partial class BattleSession
 
     private static BattleStrategicActionUse? StrategicUse(string actorId, BattleAbility ability, int actionId, bool drawCast, BattleNativePlayerReaction? reaction = null)
     {
-        if (reaction is not null)
+        if (reaction is not (null or BattleNativePlayerReaction.AutoPotion))
         {
             return null;
         }

@@ -264,7 +264,7 @@ public sealed class BattleStatusTimingPolicyTests
             Items = [new(available, 1)],
             Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
         }, BattleAtbMode.Normal);
-        Assert.Equal(expected, Assert.IsType<int>(DetachedExpandedAiFixture.InvokeBattle(session, "SelectNativeAutoPotionItem", missing)));
+        Assert.Equal(expected, Assert.IsType<int>(DetachedExpandedAiFixture.InvokeBattle(session, "SelectNativeAutoPotionItem", "party", missing)));
         Assert.Equal(1, Assert.Single(session.Items).Count);
     }
 
