@@ -12,7 +12,7 @@ internal static class FieldEditorWire
 {
     internal const string LaunchSwitch = "--field-editor-play-host";
     internal const string StartStateName = "test-state.json";
-    internal const string BaselineName = "baseline.ff8save";
+    internal const string BaselineDirectoryName = "baseline";
     internal static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web);
 
     internal static JsonElement Encode<T>(T value) => JsonSerializer.SerializeToElement(value, Json);

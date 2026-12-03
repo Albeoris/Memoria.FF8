@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Resources;
@@ -8,10 +9,10 @@ namespace Memoria.FF8;
 /// <summary>Reads player checkpoints with lazy access to the selected resources for historical initialization.</summary>
 internal static partial class PlayerStateLoader
 {
-    internal static LaunchOptions Parse(string[] args)
+    internal static LaunchOptions Parse(string[] args, bool deferStateLoad = false)
     {
         bool hasLanguageOverride = args.Contains("--resource-language", StringComparer.Ordinal);
-        return ResolveLanguage(LaunchOptions.Parse(args, loadConfiguredState: (path, options) => LoadConfigured(path, ResolveLanguage(options, hasLanguageOverride))), hasLanguageOverride);
+        return ResolveLanguage(LaunchOptions.Parse(args, loadConfiguredState: (path, options) => deferStateLoad ? options.InitialState : LoadConfigured(path, ResolveLanguage(options, hasLanguageOverride))), hasLanguageOverride);
     }
 
     internal static string LanguageSettingsPath(LaunchOptions options)
@@ -80,6 +81,31 @@ internal static partial class PlayerStateLoader
     private static GameResourceHost OpenSelectedHost(LaunchOptions options)
     {
         return new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations);
+    }
+
+    internal static GameState LoadEditorBaseline(string path, LaunchOptions options, GameResourceHost? selected)
+    {
+        if (!HasOriginalPcEnvelope(path))
+        {
+            return LoadConfigured(path, options);
+        }
+        using GameResourceHost? owned = selected is null ? OpenSelectedHost(options) : null;
+        GameResourceHost host = selected ?? owned!;
+        using GameAssets assets = new(options.GameDirectory, resources: host.Resources, modelOverrides: host);
+        return OriginalPlayerSaveLoader.Load(path, options.GameDirectory, assets, host.Resources, options.MediaToolsDirectory, host.ResolveGameFile);
+    }
+
+    private static bool HasOriginalPcEnvelope(string path)
+    {
+        using FileStream source = File.OpenRead(path);
+        const int longestLiteralEncoding = 4 + NativePcSaveData.BlockSize + (NativePcSaveData.BlockSize + 7) / 8;
+        if (source.Length is < 5 or > longestLiteralEncoding)
+        {
+            return false;
+        }
+        Span<byte> length = stackalloc byte[4];
+        source.ReadExactly(length);
+        return BinaryPrimitives.ReadUInt32LittleEndian(length) == source.Length - length.Length;
     }
 
     private static GameplaySaveComponentDocument? ReadGameplayDocument(string path)

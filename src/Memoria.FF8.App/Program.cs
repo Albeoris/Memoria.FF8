@@ -100,7 +100,7 @@ internal static partial class Program
                 return HeadlessControlHost.Run(args[1..]);
             }
             FieldEditorStartup? editor = FieldEditorStartup.Parse(ref args);
-            LaunchOptions options = PlayerStateLoader.Parse(args);
+            LaunchOptions options = PlayerStateLoader.Parse(args, deferStateLoad: editor is not null);
             if (editor is not null)
             {
                 options = options with { FieldEditorSessionDirectory = editor.Directory, FieldEditorFreshEntry = editor.FreshEntry, FieldEditorTargetField = editor.FieldId, Ff7GameDirectory = null };

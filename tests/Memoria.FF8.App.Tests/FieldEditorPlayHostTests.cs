@@ -119,6 +119,34 @@ public sealed class FieldEditorPlayHostTests
     }
 
     [Fact]
+    public async Task OriginalPcSlotUsesNativeEditorImportAndKeepsSourceBytesAndName()
+    {
+        string installation = TestResources.GameDirectory;
+        using GameAssets assets = new(installation);
+        GameState fixture = GameplaySaveSessionLoader.Restore(GameplaySaveFieldPartyResumeTests.ThreePartyDocument(assets), installation, sharedAssets: assets);
+        byte[] source = NativePcSaveConverter.Export(fixture, assets.ReadNewGameCharacterVitals(), originalPlaceId: 0);
+        string path = TestResources.ArtifactFile("slot1_save07.ff8");
+        File.WriteAllBytes(path, source);
+        LaunchOptions options = PlayerStateLoader.Parse(["--game-dir", installation, "--resource-language", "en", "--state", path], deferStateLoad: true) with { FieldEditorTargetField = fixture.FieldId };
+        GameSession exact = FieldEditorStartup.CreateSession(options, null, out _);
+        Assert.Equal(fixture.FieldId, exact.State.FieldId);
+        Assert.NotNull(exact.State.OriginalSave);
+        Assert.NotNull(exact.State.EventState);
+        GameSession seeded = FieldEditorStartup.CreateSession(options with { FieldEditorFreshEntry = true }, new(Party: [0]), out SceneEventState? entry);
+        Assert.Equal(fixture.FieldId, seeded.State.FieldId);
+        Assert.Null(seeded.State.EventState);
+        Assert.NotNull(entry);
+        string? executable = Environment.GetEnvironmentVariable("MEMORIA_FF8_APP_PATH");
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_EDITOR_GRAPHICS_TEST") == "1" && File.Exists(executable))
+        {
+            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(60));
+            await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation, FieldId: fixture.FieldId, SourceStatePath: path, ResourceLanguage: "en"), deadline.Token);
+            await WaitForField(host, fixture.FieldId, deadline.Token);
+        }
+        Assert.Equal(source, File.ReadAllBytes(path));
+    }
+
+    [Fact]
     public void BattleEnemyModelContributesItsOwnAnimatedGeometryToFieldRendering()
     {
         string? installation = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");

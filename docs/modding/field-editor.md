@@ -15,7 +15,7 @@ To borrow a model from another field, open the actor's presentation settings in 
 
 Choose **Test profiles** to create, edit or copy a profile. Choose the active party and the original game variables read by the scene. The early corridor encounter uses the story value at word 256 and the students' progress flags. Selecting an actor in the editor does not cause the game to execute that actor's event during play.
 
-A standalone save can supply a profile's world state. Resume it to inspect the saved field, or select **Enter the selected field with the save's progress** and change the party, variables or starting position for a fresh entry. The original save remains available for another run.
+A standalone Memoria save or an original PC `.ff8` slot can supply a profile's world state. Resume it to inspect the saved field, or select **Enter the selected field with the save's progress** and change the party, variables or starting position for a fresh entry. An original PC slot uses the game's normal save-load initialization. The editor runs from a temporary copy and preserves the selected file.
 
 To reproduce the first student encounter, create a fresh profile on `bgroad_3`. Set the story to **17**, select **Squall** as party leader and set byte **434** to **16**. For a reproducible starting point, use triangle **186**, coordinates **1234, 76, −242** and direction **192**. Save the profile and run it again to try the other reply. A value of **24** at byte 434 represents a visit after the students' original escape. On that visit both students are already standing in the corridor.
 

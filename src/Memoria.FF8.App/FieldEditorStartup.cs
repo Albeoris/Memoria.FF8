@@ -34,9 +34,19 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         int? field = fieldOption >= 0 && fieldOption < arguments.Length - 1 && int.TryParse(arguments[fieldOption + 1], out int id) ? id : null;
         RequireOwnedOption(arguments, "--settings-dir", Path.Combine(directory, "settings"));
         RequireOwnedOption(arguments, "--save-state", Path.Combine(directory, "checkpoint.ff8save"));
-        if (arguments.Contains("--state", StringComparer.Ordinal))
+        int stateOption = Array.IndexOf(arguments, "--state");
+        if (stateOption >= 0)
         {
-            RequireOwnedOption(arguments, "--state", Path.Combine(directory, FieldEditorWire.BaselineName));
+            if (stateOption == arguments.Length - 1)
+            {
+                throw new ArgumentException("--state requires a baseline file inside the editor's session directory.");
+            }
+            string name = Path.GetFileName(arguments[stateOption + 1]);
+            if (string.IsNullOrEmpty(name) || name is "." or "..")
+            {
+                throw new ArgumentException("--state requires a baseline file inside the editor's session directory.");
+            }
+            RequireOwnedOption(arguments, "--state", Path.Combine(directory, FieldEditorWire.BaselineDirectoryName, name));
         }
         if (arguments.Any(argument => argument is "--control-dir" or "--control-exclusive" or "--control-step" or "--battle-test" or "--effect-preview" or "--ff7-debug" or "--ff7-new-game" or "--crossover-state" or "--update-control-dir"))
         {
@@ -62,7 +72,7 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         GameSession session;
         if (options.StatePath is { } path)
         {
-            GameState baseline = PlayerStateLoader.LoadConfigured(path, options);
+            GameState baseline = PlayerStateLoader.LoadEditorBaseline(path, options, resources);
             if (!options.FieldEditorFreshEntry)
             {
                 if (baseline.Scene is not SceneKind.Field)
@@ -127,7 +137,7 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
             configured = configured with { CharacterVitals = (vitals with { CombatParty = [slots[1], slots[0], slots[2]], AdditionalCombatParty = null, AdditionalCombatPartyMinimumCapacities = null }).RebuildParty() };
         }
         session.Restore(configured);
-        int field = options.FieldEditorTargetField ?? options.InitialState.FieldId;
+        int field = options.FieldEditorTargetField ?? (options.StatePath is null ? options.InitialState.FieldId : session.State.FieldId);
         if (test?.Spawn is { } spawn)
         {
             using GameAssets assets = new(options.GameDirectory, resources: resources?.Resources, modelOverrides: resources);

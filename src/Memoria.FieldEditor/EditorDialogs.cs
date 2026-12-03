@@ -51,7 +51,7 @@ internal static class EditorDialogs
 
     public static async Task<string?> PickSnapshotAsync(Window owner, string title)
     {
-        IReadOnlyList<IStorageFile> selected = await owner.StorageProvider.OpenFilePickerAsync(new() { Title = title, FileTypeFilter = [new("Memoria FFVIII") { Patterns = ["*.ff8save", "*.ff8", "*.json"] }] });
+        IReadOnlyList<IStorageFile> selected = await owner.StorageProvider.OpenFilePickerAsync(new() { Title = title, FileTypeFilter = [new("Final Fantasy VIII") { Patterns = ["*.ff8save", "*.ff8", "*.json"] }] });
         return selected.FirstOrDefault()?.TryGetLocalPath();
     }
 

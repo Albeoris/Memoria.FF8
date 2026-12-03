@@ -136,8 +136,10 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
         Add("--field", start.FieldId?.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (start.SourceStatePath is { } source)
         {
-            string copy = Path.Combine(directory, FieldEditorWire.BaselineName);
-            File.Copy(Path.GetFullPath(source), copy);
+            string original = Path.GetFullPath(source);
+            string baseline = Directory.CreateDirectory(Path.Combine(directory, FieldEditorWire.BaselineDirectoryName)).FullName;
+            string copy = Path.Combine(baseline, Path.GetFileName(original));
+            File.Copy(original, copy);
             Add("--state", copy);
         }
         if (start.TestState is { } state)
