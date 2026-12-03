@@ -5,6 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class AutoPlayController
 {
+    private const string CastleCourtyardProgram = "0114232BBCC58F787AA77028BC98C81701C3FF634958966A2D1506A4F3D2F70A";
     private const string CastleLiftProgram = "215357185F40FC26E2F2CF130AD6D7E40BFC06D782E0567AAF53CAA2C58E3E04";
     private const string CastleFloodgateProgram = "A58E7938791444485F8A519B02FD302E7E4980D1EBF81F236AB6B1BAF917BEEA";
     private const string CastleFloodgateKeyProgram = "327CA22C2BDD4F7279E1A086ECB22EAC9AADE8CF814B3C87FEE2B56BAD6B069E";
@@ -105,12 +106,16 @@ internal sealed partial class AutoPlayController
         }
         int station = world.Events.EventMemory.Read(370, 1).RequireExact();
         bool hasFloodgateKey = (world.Events.EventMemory.Read(373, 1).RequireExact() & 1) != 0;
-        return (world.Events.FieldId, station, dialogue) switch
+        byte[] active = session.State.CharacterVitals?.GetBattlePartyRows(3) ?? [];
+        bool light = active.Order().SequenceEqual((byte[])[3, 4, 5]);
+        bool heavy = active.Order().SequenceEqual((byte[])[0, 1, 2]);
+        return (world.Events.FieldId, dialogue) switch
         {
-            (582, 1, { ObjectId: 8, ScriptId: 67, Operation: 452, MessageId: 4 }) when world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram => 1,
-            (575, 2 or 3 or 6, { ObjectId: 7, ScriptId: 110, Operation: 844, MessageId: 3 }) => 1,
-            (575, 3, { ObjectId: 10, Operation: 1406, MessageId: 3 }) => 1,
-            (575, 4, { ObjectId: 8, ScriptId: 118, Operation: 1042, MessageId: 3 }) => hasFloodgateKey ? 1 : 3,
+            (582, { ObjectId: 8, ScriptId: 67, Operation: 452, MessageId: 4 }) when world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram => heavy && station == 1 ? 1 : 3,
+            (574, { ObjectId: 7, ScriptId: 47, Operation: 261, MessageId: 3 }) when world.ReadAutoPlayFieldProgramHash(574) == CastleCourtyardProgram => 3,
+            (575, { ObjectId: 7, ScriptId: 110, Operation: 844, MessageId: 3 }) => light && !hasFloodgateKey && station is 2 or 3 or 6 ? 1 : 3,
+            (575, { ObjectId: 10, ScriptId: 133, Operation: 1406, MessageId: 3 }) => heavy && !hasFloodgateKey && station == 3 ? 1 : 3,
+            (575, { ObjectId: 8, ScriptId: 118, Operation: 1042, MessageId: 3 }) => light && hasFloodgateKey && station == 4 ? 1 : 3,
             _ => null
         };
     }
