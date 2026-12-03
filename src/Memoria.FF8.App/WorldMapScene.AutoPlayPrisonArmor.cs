@@ -26,15 +26,33 @@ internal sealed partial class WorldMapScene
         byte permission = NativeWorldTerrain.PermissionMask(foot.EntityType);
         int radius = NativeWorldTerrain.ProbeRadius(foot.EntityType);
         (int X, int Z) start = (origin.X, origin.Z);
+        WorldSpawn spawn = assets.Spawns[PrisonArmorPortal];
         (int X, int Z) portal = ReadTrainingPortal(PrisonArmorPortal);
         WorldPrisonArmorRoute? fallback = null;
         (int X, int Z)[] directions = [(1, 0), (0, 1), (-1, 0), (0, -1)];
         Dictionary<(int X, int Z), (int X, int Z)> previous = new() { [start] = start };
         Dictionary<(int X, int Z), WorldGroundSelection?> terrain = [];
-        Queue<(int X, int Z)> frontier = new([start]);
+        Queue<(int X, int Z)> frontier = new();
+        int baseX = spawn.X + stride * (int)Math.Floor((start.X - spawn.X) / (double)stride);
+        int baseZ = spawn.Z + stride * (int)Math.Floor((start.Z - spawn.Z) / (double)stride);
+        var nearby = from x in Enumerable.Range(-1, 4)
+                     from z in Enumerable.Range(-1, 4)
+                     select (X: baseX + x * stride, Z: baseZ + z * stride);
+        foreach (var point in nearby.OrderBy(point => DistanceSquared(point.X, point.Z, start)))
+        {
+            if (point == start || WalkableConnector(start, point))
+            {
+                previous[point] = start;
+                frontier.Enqueue(point);
+            }
+        }
+        if (frontier.Count == 0)
+        {
+            frontier.Enqueue(start);
+        }
         while (previous.Count < maximumPositions && frontier.TryDequeue(out var point))
         {
-            if (returning && DistanceSquared(point.X, point.Z, portal) <= 512L * 512)
+            if (returning && DistanceSquared(point.X, point.Z, portal) <= 512L * 512 && WalkableConnector(point, portal))
             {
                 return BuildRoute(point, portal, false);
             }
@@ -99,15 +117,21 @@ internal sealed partial class WorldMapScene
             NativeWorldTerrain.CanSelectUncachedGround(prior.Triangle.GroundType, candidate.Triangle.GroundType, Math.Abs((int)candidate.Height - (int)prior.Height));
 
         bool WalkableSegment((int X, int Z) position, int stepX, int stepZ, int distance)
+            => WalkableConnector(position, (position.X + stepX * distance, position.Z + stepZ * distance), sampleDistance);
+
+        bool WalkableConnector((int X, int Z) from, (int X, int Z) to, int interval = 32)
         {
-            if (Ground(position.X, position.Z) is not { Ground: var prior })
+            if (Ground(from.X, from.Z) is not { Ground: var prior })
             {
                 return false;
             }
-            for (int step = sampleDistance; step <= distance; step += sampleDistance)
+            int dx = to.X - from.X;
+            int dz = to.Z - from.Z;
+            int samples = (Math.Max(Math.Abs(dx), Math.Abs(dz)) + interval - 1) / interval;
+            for (int step = 1; step <= samples; step++)
             {
-                int x = position.X + stepX * step;
-                int z = position.Z + stepZ * step;
+                int x = from.X + dx * step / samples;
+                int z = from.Z + dz * step / samples;
                 if (!Walkable(x, z, prior) || !Walkable(x + radius, z, prior) || !Walkable(x - radius, z, prior) || !Walkable(x, z + radius, prior) || !Walkable(x, z - radius, prior))
                 {
                     return false;
