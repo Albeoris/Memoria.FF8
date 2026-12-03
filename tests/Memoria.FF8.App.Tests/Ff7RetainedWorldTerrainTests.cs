@@ -145,6 +145,189 @@ public sealed class Ff7RetainedWorldTerrainTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ViewportFarDepthMatchesFullScanOnMovingOriginalWorldCameras(int worldId)
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources for the exact world depth comparison.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using Ff7WorldResources resources = Ff7WorldResources.Load(installation, worldId);
+        Ff7WorldPresentationData data = Ff7PcExecutableData.LoadWorldPresentation(installation, resources);
+        Ff7WorldPresentation scene = new(installation, resources);
+        Ff7WorldVisibility visibility = new(data);
+        Ff7WorldCameraProjection camera = new(data);
+        bool underwater = worldId == 2;
+        bool snow = worldId == 3;
+        Vector3[] landmarks = worldId switch
+        {
+            2 => [new(164668, -4000, 141000), new(0, -4000, 0), new(0x47FFF, -4000, 0x37FFF)],
+            3 => [new(4096, 0, 4096), new(0, 0, 0), new(0x47FFF, 0, 0x37FFF)],
+            _ => [new(185636, 308, 123325), new(0, 0, 0), new(0x47FFF, 0, 0x37FFF), new(180224, 308, 180224)]
+        };
+        (int Width, int Height)[] formats = [(640, 480), (960, 540), (1720, 667)];
+        Dictionary<(int Block, int Mesh), PcWorldMesh> meshes = [];
+        PcWorldMesh ReadMesh(Ff7WorldChunkPlacement chunk)
+        {
+            var key = (chunk.BlockIndex, chunk.MeshIndex);
+            if (!meshes.TryGetValue(key, out PcWorldMesh? mesh))
+            {
+                mesh = resources.Map.ReadMesh(chunk.BlockIndex, chunk.MeshIndex);
+                meshes.Add(key, mesh);
+            }
+            return mesh;
+        }
+
+        List<(IReadOnlyList<Ff7WorldChunkPlacement> Chunks, Ff7WorldView View)> moving = [];
+        int allVertices = 0;
+        int selectedVertices = 0;
+        int bounds = 0;
+        bool sawSeam = false;
+        bool sawVariant = false;
+        for (int step = 0; step < 48; step++)
+        {
+            foreach (Vector3 landmark in landmarks)
+            {
+                int x = ((int)landmark.X + step * 183) % 0x48000;
+                int z = ((int)landmark.Z + step * 319) % 0x38000;
+                Vector3 focus = new(x, landmark.Y, z);
+                int heading = step * 113 & 4095;
+                int pitch = 1500 + step * 17 % 400;
+                int roll = step * 7 - 160;
+                int state = worldId == 0 ? step % 5 : 0;
+                IReadOnlyList<Ff7WorldChunkPlacement> native = visibility.RequiredChunks(x, z, heading, state, underwater, snow);
+                sawSeam |= native.Any(chunk => chunk.Origin.X < 0 || chunk.Origin.X >= 0x48000 || chunk.Origin.Z < 0 || chunk.Origin.Z >= 0x38000);
+                sawVariant |= native.Any(chunk => chunk.BlockIndex >= 63);
+                foreach ((int width, int height) in formats)
+                {
+                    Ff7WorldView view = camera.Create(focus, heading, pitch, 10000 - step * 83, (int)landmark.Y, roll, 400, width, height, step % 4, step % 3 - 1, step % 5 - 2);
+                    float expected = ReferenceDepth(native, view, ReadMesh);
+                    float actual = scene.ReadFarDepth(native, view, out int vertices);
+                    Assert.Equal(BitConverter.SingleToInt32Bits(expected), BitConverter.SingleToInt32Bits(actual));
+                    Assert.Equal(Ff7WorldViewportChunks.Extend(native, focus, view, expected, state, underwater, snow), Ff7WorldViewportChunks.Extend(native, focus, view, actual, state, underwater, snow));
+                    if (width * 3 <= height * 4)
+                    {
+                        Assert.Equal(0, vertices);
+                    }
+                    else
+                    {
+                        moving.Add((native, view));
+                        allVertices += native.Sum(chunk => ReadMesh(chunk).Vertices.Count);
+                        selectedVertices += vertices;
+                        bounds += native.Count;
+                    }
+                }
+            }
+        }
+        Assert.True(sawSeam);
+        Assert.Equal(worldId == 0, sawVariant);
+        Assert.True(selectedVertices + bounds < allVertices / 2, $"Only avoided {allVertices - selectedVertices - bounds} of {allVertices} transforms.");
+
+        double[] referenceTimes = new double[moving.Count];
+        double[] retainedTimes = new double[moving.Count];
+        for (int i = 0; i < moving.Count; i++)
+        {
+            (IReadOnlyList<Ff7WorldChunkPlacement> chunks, Ff7WorldView view) = moving[i];
+            long start = Stopwatch.GetTimestamp();
+            float baseline = ReferenceDepth(chunks, view, ReadMesh);
+            referenceTimes[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            start = Stopwatch.GetTimestamp();
+            float retained = scene.ReadFarDepth(chunks, view, out _);
+            retainedTimes[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert.Equal(baseline, retained);
+        }
+        Array.Sort(referenceTimes);
+        Array.Sort(retainedTimes);
+        int p99 = (int)Math.Ceiling(moving.Count * 0.99) - 1;
+        output.WriteLine($"World {worldId}, {moving.Count} moving widescreen views: {allVertices} full-depth transforms vs {selectedVertices} actual vertices plus {bounds} bounds, CPU p99 {referenceTimes[p99]:F5} -> {retainedTimes[p99]:F5} ms.");
+        if (worldId == 0)
+        {
+            Vector3 foot = landmarks[0];
+            Ff7WorldView view = camera.Create(foot, 0, 1500, 10000, 308, 0, 400, 1720, 667, 0);
+            IReadOnlyList<Ff7WorldChunkPlacement> native = visibility.RequiredChunks((int)foot.X, (int)foot.Z, 0);
+            Assert.Equal(ReferenceDepth(native, view, ReadMesh), scene.ReadFarDepth(native, view, out int vertices));
+            output.WriteLine($"Surface foot reference X{foot.X}/Z{foot.Z}: {native.Sum(chunk => ReadMesh(chunk).Vertices.Count)} transforms vs {vertices} actual vertices plus {native.Count} bounds.");
+        }
+    }
+
+    [Theory]
+    [InlineData(640, 480)]
+    [InlineData(960, 540)]
+    [InlineData(1720, 667)]
+    public void ViewportDepthPreservesExactRetainedTerrainPixels(int width, int height)
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources for the world depth pixel comparison.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using Ff7WorldResources resources = Ff7WorldResources.Load(installation);
+        Ff7WorldPresentationData data = Ff7PcExecutableData.LoadWorldPresentation(installation, resources);
+        Ff7WorldCameraProjection camera = new(data);
+        Ff7WorldVisibility visibility = new(data);
+        Ff7WorldPresentation scene = new(installation, resources);
+        Ff7WorldTerrainAdapter terrain = new(new Ff7WorldTextureResources(installation, resources));
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        Dictionary<(int Block, int Mesh), PcWorldMesh> meshes = [];
+        PcWorldMesh ReadMesh(Ff7WorldChunkPlacement placement)
+        {
+            var key = (placement.BlockIndex, placement.MeshIndex);
+            if (!meshes.TryGetValue(key, out PcWorldMesh? mesh))
+            {
+                mesh = resources.Map.ReadMesh(placement.BlockIndex, placement.MeshIndex);
+                meshes.Add(key, mesh);
+            }
+            return mesh;
+        }
+        (Vector3 Focus, int Heading, int State)[] positions =
+        [
+            (new(185636, 308, 123325), 3712, 0),
+            (new(0x47FF0, 250, 0x37FF0), 3936, 0),
+            (new(16, 250, 16), 0, 0),
+            (new(180224, 308, 180224), 778, 3)
+        ];
+        bool drewTerrain = false;
+        foreach ((Vector3 focus, int heading, int state) in positions)
+        {
+            Ff7WorldView view = camera.Create(focus, heading, 1660, 7000, (int)focus.Y, 29, 400, width, height, 2);
+            IReadOnlyList<Ff7WorldChunkPlacement> native = visibility.RequiredChunks((int)focus.X, (int)focus.Z, heading, state);
+            IReadOnlyList<Ff7WorldChunkPlacement> expected = Ff7WorldViewportChunks.Extend(native, focus, view, ReferenceDepth(native, view, ReadMesh), state);
+            IReadOnlyList<Ff7WorldChunkPlacement> actual = Ff7WorldViewportChunks.Extend(native, focus, view, scene.ReadFarDepth(native, view, out _), state);
+            Color[] reference = Draw(expected);
+            drewTerrain |= reference.Any(color => color != Color.Black);
+            Assert.True(reference.AsSpan().SequenceEqual(Draw(actual)), $"World pixels changed at {focus}, {width}×{height}.");
+
+            Color[] Draw(IReadOnlyList<Ff7WorldChunkPlacement> chunks)
+            {
+                renderer.Begin(width, height, Vector4.UnitW, 0);
+                foreach (Ff7WorldChunkPlacement placement in chunks)
+                {
+                    terrain.DrawRetained(renderer, ReadMesh(placement), placement.Origin, view, _ => 0, 5000);
+                }
+                renderer.End();
+                return GpuTestDevice.Read(renderer.Target);
+            }
+        }
+        Assert.True(drewTerrain);
+    }
+
+    private static float ReferenceDepth(IReadOnlyList<Ff7WorldChunkPlacement> chunks, Ff7WorldView view, Func<Ff7WorldChunkPlacement, PcWorldMesh> readMesh)
+    {
+        float depth = 1;
+        if (view.Width * 3L > view.Height * 4L)
+        {
+            foreach (Ff7WorldChunkPlacement chunk in chunks)
+            {
+                foreach (Vector3 vertex in readMesh(chunk).Vertices)
+                {
+                    depth = MathF.Max(depth, Vector3.Transform(vertex + chunk.Origin, view.NativeView).Z);
+                }
+            }
+        }
+        return depth;
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(0, true)]
     [InlineData(1, false)]

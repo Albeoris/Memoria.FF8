@@ -70,7 +70,7 @@ public sealed class Ff7WorldPresentation
     private Ff7WorldEffectsAdapter? effectsRenderer;
     private Ff7WorldMarshAdapter? marshRenderer;
     private Ff7WorldSnowAdapter? snowRenderer;
-    private readonly Dictionary<(int Block, int Mesh, int Bridge), PcWorldMesh> meshes = [];
+    private readonly Dictionary<(int Block, int Mesh, int Bridge), LoadedWorldMesh> meshes = [];
     private readonly Dictionary<(int Model, int? Tint, int? Area), Ff7WorldModelAdapter?> models = [];
 
     public Ff7WorldPresentation(Ff7Installation installation, Ff7WorldResources resources, IFf7ActorAppearance? appearance = null)
@@ -93,6 +93,120 @@ public sealed class Ff7WorldPresentation
         if (resources.World != 2)
         {
             shadows = new(environment.Shadow, new Ff7WorldMath(data));
+        }
+    }
+
+    private LoadedWorldMesh ReadMesh(Ff7WorldChunkPlacement placement, Ff7WorldBridgeDefinition? bridge)
+    {
+        var key = (placement.BlockIndex, placement.MeshIndex, bridge?.Index ?? -1);
+        if (!meshes.TryGetValue(key, out LoadedWorldMesh? mesh))
+        {
+            mesh = new(resources.Map.ReadMesh(placement.BlockIndex, placement.MeshIndex));
+            meshes.Add(key, mesh);
+        }
+        return mesh;
+    }
+
+    internal float ReadFarDepth(IReadOnlyList<Ff7WorldChunkPlacement> nativeChunks, Ff7WorldView view, out int visitedVertices)
+    {
+        visitedVertices = 0;
+        if (view.Width * 3L <= view.Height * 4L)
+        {
+            return 1;
+        }
+
+        // The native visibility routine selects at most a 5 by 5 grid of chunks.
+        Span<float> upperBounds = stackalloc float[nativeChunks.Count];
+        int first = -1;
+        float highestBound = 1;
+        LoadedWorldMesh? firstMesh = null;
+        for (int index = 0; index < nativeChunks.Count; index++)
+        {
+            Ff7WorldChunkPlacement placement = nativeChunks[index];
+            LoadedWorldMesh mesh = ReadDepthMesh(placement);
+            float upper = mesh.UpperDepth(placement.Origin, view.NativeView);
+            if (float.IsNaN(upper))
+            {
+                // The viewport validator rejects an invalid projection before extending.
+                return upper;
+            }
+            upperBounds[index] = upper;
+            if (upper > highestBound)
+            {
+                first = index;
+                highestBound = upper;
+                firstMesh = mesh;
+            }
+        }
+        if (firstMesh is null)
+        {
+            return 1;
+        }
+
+        // A tight first sample lets nearer chunks retire against the exact depth.
+        visitedVertices = firstMesh.Mesh.Vertices.Count;
+        float farDepth = firstMesh.ReadFarDepth(nativeChunks[first].Origin, view.NativeView, 1);
+        for (int index = 0; index < nativeChunks.Count; index++)
+        {
+            if (index != first && upperBounds[index] > farDepth)
+            {
+                Ff7WorldChunkPlacement placement = nativeChunks[index];
+                LoadedWorldMesh mesh = ReadDepthMesh(placement);
+                visitedVertices += mesh.Mesh.Vertices.Count;
+                farDepth = mesh.ReadFarDepth(placement.Origin, view.NativeView, farDepth);
+            }
+        }
+        return farDepth;
+    }
+
+    private LoadedWorldMesh ReadDepthMesh(Ff7WorldChunkPlacement placement)
+    {
+        return ReadMesh(placement, resources.World == 2 ? null : bridges.Definition(placement.ChunkX, placement.ChunkZ));
+    }
+
+    private sealed class LoadedWorldMesh(PcWorldMesh mesh)
+    {
+        private (Vector3 Minimum, Vector3 Maximum)? depthBounds;
+
+        public PcWorldMesh Mesh { get; } = mesh;
+
+        public float UpperDepth(Vector3 origin, Matrix4x4 view)
+        {
+            if (Mesh.Vertices.Count == 0)
+            {
+                return float.NegativeInfinity;
+            }
+            if (depthBounds is not { } bounds)
+            {
+                Vector3 minimum = Mesh.Vertices[0];
+                Vector3 maximum = minimum;
+                for (int index = 1; index < Mesh.Vertices.Count; index++)
+                {
+                    Vector3 vertex = Mesh.Vertices[index];
+                    minimum = Vector3.Min(minimum, vertex);
+                    maximum = Vector3.Max(maximum, vertex);
+                }
+                bounds = (minimum, maximum);
+                depthBounds = bounds;
+            }
+            // Camera depth is monotone in each coordinate, with the sign of
+            // the corresponding Z coefficient. Use exactly the same origin
+            // addition and transform as for a real vertex, including rounding.
+            Vector3 corner = new(view.M13 < 0 ? bounds.Minimum.X : bounds.Maximum.X,
+                view.M23 < 0 ? bounds.Minimum.Y : bounds.Maximum.Y,
+                view.M33 < 0 ? bounds.Minimum.Z : bounds.Maximum.Z);
+            return Vector3.Transform(corner + origin, view).Z;
+        }
+
+        public float ReadFarDepth(Vector3 origin, Matrix4x4 view, float lowerBound)
+        {
+            float far = lowerBound;
+            IReadOnlyList<Vector3> vertices = Mesh.Vertices;
+            for (int index = 0; index < vertices.Count; index++)
+            {
+                far = MathF.Max(far, Vector3.Transform(vertices[index] + origin, view).Z);
+            }
+            return far;
         }
     }
 
@@ -125,31 +239,11 @@ public sealed class Ff7WorldPresentation
             int TextureFrame(int texture) => textureCycles?.Frame(texture, frame.Counter) ?? 0;
             int curvatureThreshold = underwater ? int.MaxValue : frame.CurvatureThreshold;
             IReadOnlyList<Ff7WorldChunkPlacement> nativeChunks = visibility.RequiredChunks((int)focus.X, (int)focus.Z, nativeCamera.Heading, frame.WorldMapState, underwater, resources.World == 3);
-            PcWorldMesh ReadMesh(Ff7WorldChunkPlacement placement, Ff7WorldBridgeDefinition? bridge)
-            {
-                var key = (placement.BlockIndex, placement.MeshIndex, bridge?.Index ?? -1);
-                if (!meshes.TryGetValue(key, out PcWorldMesh? mesh))
-                {
-                    mesh = resources.Map.ReadMesh(placement.BlockIndex, placement.MeshIndex);
-                    meshes.Add(key, mesh);
-                }
-                return mesh;
-            }
-            float farDepth = 1;
-            if (width * 3L > height * 4L)
-            {
-                foreach (Ff7WorldChunkPlacement placement in nativeChunks)
-                {
-                    foreach (Vector3 vertex in ReadMesh(placement, underwater ? null : bridges.Definition(placement.ChunkX, placement.ChunkZ)).Vertices)
-                    {
-                        farDepth = MathF.Max(farDepth, Vector3.Transform(vertex + placement.Origin, view.NativeView).Z);
-                    }
-                }
-            }
+            float farDepth = ReadFarDepth(nativeChunks, view, out _);
             foreach (Ff7WorldChunkPlacement placement in Ff7WorldViewportChunks.Extend(nativeChunks, focus, view, farDepth, frame.WorldMapState, underwater, resources.World == 3))
             {
                 Ff7WorldBridgeDefinition? bridge = underwater ? null : bridges.Definition(placement.ChunkX, placement.ChunkZ);
-                PcWorldMesh mesh = ReadMesh(placement, bridge);
+                PcWorldMesh mesh = ReadMesh(placement, bridge).Mesh;
                 terrain.DrawRetained(hardware, mesh, placement.Origin, view, TextureFrame, curvatureThreshold, bridge, bridges.RotationAxis(bridge, frame.BridgeDeformation));
             }
             if (frame.MarshSegments.Count != 0)
