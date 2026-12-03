@@ -5,7 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
-    internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm)
+    internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm, bool deepSea = false)
     {
         WorldState current = State;
         if (current.NativeRagnarokRuntime is not { } ship)
@@ -17,7 +17,7 @@ internal sealed partial class WorldMapScene
         int story = WorldEntryVariables.Read(session.State).StoryWord;
         if (current.NativeFootRuntime is not null)
         {
-            if (story != 3600)
+            if (story != 3600 && !deepSea)
             {
                 return null;
             }
@@ -27,11 +27,11 @@ internal sealed partial class WorldMapScene
                 return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
             }
             NativeWorldPathPosition parked = ship.Objects[ship.Allocation.RagnarokIndex].Position;
-            if (current.X < -28750 && current.Z > 69380)
+            if (!deepSea && current.X < -28750 && current.Z > 69380)
             {
                 return WorldNavigationGuide.Next(current, current.X, 69345);
             }
-            if (current.X < -28750)
+            if (!deepSea && current.X < -28750)
             {
                 return WorldNavigationGuide.Next(current, -28715, 69345);
             }
@@ -44,7 +44,7 @@ internal sealed partial class WorldMapScene
         // NG-080: The native contact tests the actual allocated Pandora object.
         NativeRagnarokWorldObject? pandora = story is >= 3790 and < 3900 ? ship.Objects.SingleOrDefault(item => item.ShapeId == 91) : null;
         // NG-076, NG-078, NG-079: Approach the original landing or dock area.
-        (int X, int Z)? landing = story switch
+        (int X, int Z)? landing = deepSea ? (-118_784, 86_016) : story switch
         {
             3167 => (76288, 11520),
             3400 or 3410 => (-28160, 69632),
@@ -59,11 +59,17 @@ internal sealed partial class WorldMapScene
         double dx = NearWrapped(target.X, current.X, 262144) - current.X;
         double dz = NearWrapped(target.Z, current.Z, 196608) - current.Z;
         double distance = Math.Sqrt(dx * dx + dz * dz);
+        // NG-083: Original World705 enters F848 by a fresh Confirm while in flight.
+        if (deepSea && distance < 100 && ship.Motor.Speed == 0 && Math.Abs(current.NativeHeight + 1368) <= 160)
+        {
+            return new(PlayerActionKind.WorldButtons, waitForConfirm ? 0 : 0x40);
+        }
+
         if (story == 3600 && distance < 70 && ship.Motor.Speed == 0)
         {
             return new(PlayerActionKind.WorldButtons, waitForConfirm ? 0 : 0x40);
         }
-        if (story != 3600 && pandora is null && distance < 650 && ship.Motor.Speed == 0 && PrepareRagnarokLanding(current) is not null)
+        if (!deepSea && story != 3600 && pandora is null && distance < 650 && ship.Motor.Speed == 0 && PrepareRagnarokLanding(current) is not null)
         {
             return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
         }
@@ -75,7 +81,18 @@ internal sealed partial class WorldMapScene
         {
             buttons |= 0x80;
         }
-        if (distance > 5000 && current.NativeHeight > -2600)
+        if (deepSea && distance <= 2200)
+        {
+            if (current.NativeHeight > -1208)
+            {
+                buttons |= 0x4000;
+            }
+            else if (current.NativeHeight < -1528)
+            {
+                buttons |= 0x1000;
+            }
+        }
+        else if (distance > 5000 && current.NativeHeight > -2600)
         {
             buttons |= 0x4000;
         }

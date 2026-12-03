@@ -2235,7 +2235,8 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         bool releaseConfirm = NeedsWorldConfirmRelease(session.State.WorldProcess?.InputHistory);
-        if (TryFollowCastlePrisonMountedTravel(world.WorldScene!, current, releaseConfirm))
+        if (TryFollowCastlePrisonBahamutFlight(world.WorldScene!, current, releaseConfirm) ||
+            TryFollowCastlePrisonMountedTravel(world.WorldScene!, current, releaseConfirm))
         {
             return;
         }
@@ -2599,7 +2600,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             authoredSelection = swapSelection;
         }
-        if (session.State.Scene == SceneKind.Field && (CastlePrisonSupportChocoboChoice(getWorld(), dialogue) ?? CastlePrisonSupportChoice(getWorld(), dialogue) ?? CastlePrisonRelicChoice(getWorld(), dialogue)) is int relicSelection)
+        if (session.State.Scene == SceneKind.Field && (CastlePrisonBahamutChoice(getWorld(), dialogue) ?? CastlePrisonSupportChocoboChoice(getWorld(), dialogue) ?? CastlePrisonSupportChoice(getWorld(), dialogue) ?? CastlePrisonRelicChoice(getWorld(), dialogue)) is int relicSelection)
         {
             authoredSelection = relicSelection;
         }

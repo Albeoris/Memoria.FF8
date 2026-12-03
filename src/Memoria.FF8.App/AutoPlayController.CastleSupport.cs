@@ -349,6 +349,81 @@ internal sealed partial class AutoPlayController
         return true;
     }
 
+    private const string DeepSeaExteriorProgram = "FAE0552E728EAE4EB61C802261549673BC47FC28527C3CF114482323333A8D2C";
+    private const string DeepSeaCoreProgram = "D30B8B40DE88610D5A9AEB010ED1B9B7ABC4A109A9F4D2D34705E5975F3F6263";
+
+    private int? CastlePrisonBahamutChoice(GameWorld world, DialogueState dialogue)
+    {
+        if (!WantsCastlePrisonBahamut)
+        {
+            return null;
+        }
+        // NG-083: The mouth and blue core accept their original displayed AASK rows.
+        return (world.Events.FieldId, dialogue) switch
+        {
+            (848, { Channel: 0, ObjectId: 0, ScriptId: 4, Operation: 48, MessageId: 9, FirstChoice: 3, LastChoice: 4 }) when world.ReadAutoPlayFieldProgramHash(848) == DeepSeaExteriorProgram => 3,
+            (848, { Channel: 0, ObjectId: 0, ScriptId: 4, Operation: 79, MessageId: 14, FirstChoice: 3, LastChoice: 4 }) when world.ReadAutoPlayFieldProgramHash(848) == DeepSeaExteriorProgram => 3,
+            (846, { Channel: 2, ObjectId: 11, ScriptId: 110, Operation: 1008, MessageId: 20, FirstChoice: 1, LastChoice: 1 }) when world.ReadAutoPlayFieldProgramHash(846) == DeepSeaCoreProgram => 1,
+            (846, { Channel: 2, ObjectId: 11, ScriptId: 110, Operation: 1045, MessageId: 21, FirstChoice: 1, LastChoice: 2 }) when world.ReadAutoPlayFieldProgramHash(846) == DeepSeaCoreProgram => 2,
+            (846, { Channel: 2, ObjectId: 11, ScriptId: 110, Operation: 1103, MessageId: 22, FirstChoice: 1, LastChoice: 3 }) when world.ReadAutoPlayFieldProgramHash(846) == DeepSeaCoreProgram => 3,
+            _ => null
+        };
+    }
+
+    private bool WantsCastlePrisonBahamut =>
+        StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonSupportArmorReturn &&
+        ReadStoryWord(session.State) == 4050 && session.State.CharacterVitals?.GuardianForces[12].HasLearnedAbility(70) != true;
+
+    private WorldTerrainRoute? castlePrisonShipRoute;
+    private int castlePrisonShipWaypoint;
+    private bool castlePrisonShipApproached;
+
+    private bool TryFollowCastlePrisonBahamutFlight(WorldMapScene world, WorldState previous, bool releaseConfirm)
+    {
+        if (!WantsCastlePrisonBahamut || previous.NativeRagnarokRuntime is not { } ship)
+        {
+            return false;
+        }
+        PlayerAction? action;
+        if (previous.NativeFootRuntime is not null && !castlePrisonShipApproached)
+        {
+            // NG-083: The desert portal and the original parked object share a walkable shore.
+            if (Math.Abs(previous.X - 41_920) <= 64 && Math.Abs(previous.Z - 49_088) <= 64 ||
+                ship.BroadContact == ship.Allocation.RagnarokIndex)
+            {
+                castlePrisonShipApproached = true;
+            }
+            else
+            {
+                castlePrisonShipRoute ??= world.ReadAutoPlayShoreFootRoute((41_920, 49_088), approach: true);
+            }
+        }
+        if (previous.NativeFootRuntime is not null && !castlePrisonShipApproached && castlePrisonShipRoute is { } approach)
+        {
+            action = world.PlanAutoPlayChocoboForestWalk(approach, ref castlePrisonShipWaypoint);
+        }
+        else
+        {
+            action = world.PlanAutoPlayRagnarokFlight(releaseConfirm, deepSea: true);
+        }
+        if (action is null)
+        {
+            return false;
+        }
+        SaveLocationEntry();
+        PlayerActionResult result = Apply(action);
+        if (!result.Accepted || result.FramesAdvanced == 0)
+        {
+            throw new NotSupportedException($"The original Deep Sea travel control was rejected: {result.Detail}");
+        }
+        if (session.State.World is { } advanced && (advanced.X != previous.X || advanced.Z != previous.Z ||
+            advanced.BodyYaw != previous.BodyYaw || advanced.NativeHeight != previous.NativeHeight))
+        {
+            ResetIdleDeadline();
+        }
+        return true;
+    }
+
     private bool WantsCastlePrisonSupportCourse =>
         StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonArmorTraining &&
         ReadStoryWord(session.State) == 4050 && session.State.CharacterVitals?.GuardianForces[7].HasLearnedAbility(19) == true &&
