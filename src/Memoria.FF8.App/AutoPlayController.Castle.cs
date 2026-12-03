@@ -674,6 +674,8 @@ internal sealed partial class AutoPlayController
         // NG-083: The southern descent reaches the final readiness question even with seals remaining.
         return world.Events.FieldId switch
         {
+            557 when world.Events.Scene.PreviousFieldWord84 == 585 && world.ReadAutoPlayFieldProgramHash(557) == CastleGalleryProgram &&
+                available("557:gateway:1") => "557:gateway:1",
             566 => new[] { "566:line:6", "566:line-action:8", "566:line:8" }.FirstOrDefault(available),
             583 => new[] { "583:line:9", "583:line-action:9" }.FirstOrDefault(available),
             _ => CastleGatewayToward(world, 566, available, finalApproach: true)
@@ -687,6 +689,7 @@ internal sealed partial class AutoPlayController
         // NG-083: The earned prison key, drainage and organ leave an alternate approach past the gallery.
         bool openedPrisonPassage = finalApproach && CastlePrisonReleasedResurrection(world) &&
             world.Events.EventMemory.Read(373, 1).Values is [int keys] && (keys & 8) != 0 &&
+            world.Events.EventMemory.Read(374, 1).Values is [int doors] && (doors & 32) != 0 &&
             world.Events.EventMemory.Read(375, 1).Values is [int puzzles] && (puzzles & 2) != 0 &&
             world.Events.EventMemory.Read(377, 1).Values is [15] && world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
         return world.FindAutoPlayGatewayToward(destination, 556, 595, available,
