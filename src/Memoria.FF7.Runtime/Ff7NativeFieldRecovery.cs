@@ -191,11 +191,6 @@ public static class Ff7NativeFieldRecovery
         public static Target From(Ff7CharacterState member) => new(member, member.HitPoints, Maximum(member, 56), member.MagicPoints, Maximum(member, 58));
     }
 
-    internal static (int Hp, int MaximumHp)? ReadHitPoints(Ff7Progress progress, int identity, IFf7GuestFieldVitals? guests)
-    {
-        return ReadTarget(progress, identity, guests?.StoryCharacters, guests as IFf7GuestFieldRecovery) is { } target ? (target.HitPoints, target.MaxHp) : null;
-    }
-
     /// <summary>Writes active, recoverable party rows in native slot order and returns the count.</summary>
     public static int ReadPartyHitPoints(Ff7Progress progress, IFf7GuestFieldVitals? guests, Span<Ff7FieldRecoveryVitals> destination)
     {

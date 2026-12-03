@@ -70,20 +70,17 @@ public sealed class NativeEyesTests
         world.EnsureField();
         EventEngine engine = world.Events;
         engine.LoadField(689, Program(), [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        engine.Step();
         if (missingResource)
         {
+            NativeActorEyes before = Assert.IsType<NativeActorEyes>(engine.Actors[0].NativeEyes);
             engine.ReadNativeEyes = _ => null;
-            Assert.Throws<EventScriptException>(() =>
-            {
-                engine.Step();
-                engine.Step();
-            });
+            Assert.Throws<EventScriptException>(engine.Step);
             Assert.Equal("CLOSEEYES", engine.LastFault!.Opcode);
-            Assert.Equal(0u, engine.Actors[0].NativeEyes!.Mode);
+            Assert.Equal(before, engine.Actors[0].NativeEyes);
         }
         else
         {
-            engine.Step();
             engine.Step();
             Assert.Equal(0x100000u, engine.Actors[0].NativeEyes!.Mode);
             Assert.Equal((byte)0x40, engine.Actors[0].NativeEyes!.BackendHighNibble114);

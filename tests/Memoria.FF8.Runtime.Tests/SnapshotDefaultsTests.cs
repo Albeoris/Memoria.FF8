@@ -21,6 +21,96 @@ public sealed class SnapshotDefaultsTests
         Assert.Equal(JsonSerializer.Serialize(session.State, Options), JsonSerializer.Serialize(restored, Options));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void LegacyCardOwnersKeepSavedBytesAndCompleteOnlyMissingProcessValues(bool usesEventMemory, bool hasSavedProcessValues)
+    {
+        JsonObject saved = ColdSnapshot();
+        saved["SnapshotSchemaVersion"] = 9;
+        if (usesEventMemory)
+        {
+            saved["EventMemory"] = JsonSerializer.SerializeToNode(NativeEventMemory.Empty, Options);
+        }
+        else
+        {
+            saved.Remove("EventMemory");
+            saved["Variables"] = new JsonObject();
+        }
+
+        NativeCardInventory legacy = NativeCardInventory.CreateNewGame() with
+        {
+            Rule = NativeCardInventoryMigration.LegacyInitializationRule,
+            TripleTriadRandomState = 453,
+            TripleTriadStatistics = new(7, 8, 9),
+            CollectionFlags = 3
+        };
+        legacy.Cards[12] = 0x81;
+        legacy.Cards[77] = 0;
+        legacy.Cards[78] = 0xF0;
+        legacy.ObtainedRareCards[0] = 2;
+        JsonObject cardNode = JsonSerializer.SerializeToNode(legacy, Options)!.AsObject();
+        if (!hasSavedProcessValues)
+        {
+            cardNode.Remove("TripleTriadRandomState");
+            cardNode.Remove("TripleTriadStatistics");
+            cardNode.Remove("CollectionFlags");
+        }
+
+        saved["CardInventory"] = cardNode;
+        saved["DepartingFieldState"] = new JsonObject { ["CardInventory"] = cardNode.DeepClone() };
+        GameState restored = Deserialize(saved);
+        NativeCardInventory cards = Assert.IsType<NativeCardInventory>(restored.CardInventory);
+        cards.Validate();
+        Assert.Equal(legacy.Cards, cards.Cards);
+        Assert.Equal(legacy.ObtainedRareCards, cards.ObtainedRareCards);
+        Assert.Equal(hasSavedProcessValues ? 453u : 1u, cards.TripleTriadRandomState);
+        Assert.Equal(hasSavedProcessValues ? new(7, 8, 9) : new TripleTriadStatistics(0, 0, 0), cards.TripleTriadStatistics);
+        Assert.Equal(hasSavedProcessValues ? (byte)3 : (byte)0, cards.CollectionFlags);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(cards, Options), restored.DepartingFieldState!.Value.GetProperty("CardInventory")));
+    }
+
+    [Fact]
+    public void LegacyCardCompletionStillRejectsUnknownRulesAndDisagreeingOwners()
+    {
+        JsonObject saved = ColdSnapshot();
+        saved["SnapshotSchemaVersion"] = 9;
+        JsonObject cards = JsonSerializer.SerializeToNode(NativeCardInventory.CreateNewGame() with { Rule = "unknown" }, Options)!.AsObject();
+        saved["CardInventory"] = cards;
+        using MemoryStream unknown = new(Encoding.UTF8.GetBytes(saved.ToJsonString(Options)));
+        Assert.Throws<InvalidDataException>(() => GameSession.Load(unknown));
+
+        cards["Rule"] = NativeCardInventoryMigration.LegacyInitializationRule;
+        JsonObject eventCards = cards.DeepClone().AsObject();
+        eventCards["TripleTriadRandomState"] = 13;
+        saved["EventState"] = new JsonObject { ["CardInventory"] = eventCards };
+        using MemoryStream conflicting = new(Encoding.UTF8.GetBytes(saved.ToJsonString(Options)));
+        InvalidDataException failure = Assert.Throws<InvalidDataException>(() => GameSession.Load(conflicting));
+        Assert.Contains("Root and event card inventory checkpoints disagree.", failure.Message);
+    }
+
+    [Fact]
+    public void PendingHistoricalFieldInitializesOnlyAnUnrecordedCrtProcess()
+    {
+        JsonObject saved = ColdSnapshot();
+        saved["SnapshotSchemaVersion"] = 9;
+        saved["Scene"] = nameof(SceneKind.Field);
+        saved["CrtRandom"] = null;
+        var sourceScene = new JsonObject { ["WorldTransitionRequest"] = null };
+        saved["DepartingFieldState"] = new JsonObject { ["TransitionRequested"] = true, ["Scene"] = sourceScene };
+        Assert.Equal(NativeCrtRandomState.FromColdProcess(), Deserialize(saved).CrtRandom);
+
+        saved["CrtRandom"] = JsonSerializer.SerializeToNode(new NativeCrtRandomState(43), Options);
+        Assert.Equal(new NativeCrtRandomState(43), Deserialize(saved).CrtRandom);
+
+        saved["CrtRandom"] = null;
+        sourceScene["NativeEyeProcess"] = new JsonObject();
+        Assert.Null(Deserialize(saved).CrtRandom);
+        sourceScene.Remove("NativeEyeProcess");
+        saved["SnapshotSchemaVersion"] = GameState.CurrentSnapshotSchemaVersion;
+        Assert.Null(Deserialize(saved).CrtRandom);
+    }
+
     [Fact]
     public void Missing_retained_process_properties_are_filled_recursively()
     {

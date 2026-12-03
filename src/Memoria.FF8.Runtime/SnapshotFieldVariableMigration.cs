@@ -28,14 +28,6 @@ internal static class SnapshotFieldVariableMigration
             {
                 controls.TryAdd("EventFlags103", owner["Variables"]?["103"]?.DeepClone() ?? 0);
             }
-            if (owner["CardInventory"] is JsonObject cards && cards["Rule"]?.GetValue<string>() == "ff8-en-newgame-56d9f0-card-zero-v1")
-            {
-                var initial = NativeCardInventory.CreateNewGame();
-                cards["Rule"] = NativeCardInventory.InitializationRule;
-                cards.TryAdd("TripleTriadRandomState", initial.TripleTriadRandomState);
-                cards.TryAdd("TripleTriadStatistics", JsonSerializer.SerializeToNode(initial.TripleTriadStatistics, options));
-                cards.TryAdd("CollectionFlags", initial.CollectionFlags);
-            }
         }
         if (!saved.ContainsKey("WorldEntryMemory"))
         {

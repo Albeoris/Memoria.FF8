@@ -33,6 +33,8 @@ internal static class SnapshotDefaults
         }
         if (originalVersion < GameState.CurrentSnapshotSchemaVersion)
         {
+            CompleteLegacyCardInventories(saved, options);
+            CompleteHistoricalPendingFieldCrtRandom(saved, options);
             foreach (JsonObject field in new[] { saved["EventState"] as JsonObject, saved["DepartingFieldState"] as JsonObject }.OfType<JsonObject>())
             {
                 if (!field.ContainsKey("NativeDialogueMaskVersion") && field["Fibers"] is JsonArray fibers && fibers.OfType<JsonObject>().Any(fiber => fiber["WaitReason"] is JsonValue reason && reason.TryGetValue(out string? wait) && wait is "Frames" or "Dialogue"))
@@ -90,6 +92,38 @@ internal static class SnapshotDefaults
         // Current, complete saves can deserialize directly from the original UTF-8 payload.
         GameState? state = modified ? completed.Deserialize<GameState>(options) : payload.Deserialize<GameState>(options);
         return state ?? throw new JsonException("Empty checkpoint.");
+    }
+
+    private static void CompleteLegacyCardInventories(JsonObject saved, JsonSerializerOptions options)
+    {
+        NativeCardInventory? initial = null;
+        foreach (JsonObject owner in new[] { saved, saved["EventState"] as JsonObject, saved["DepartingFieldState"] as JsonObject }.OfType<JsonObject>())
+        {
+            if (owner["CardInventory"] is JsonObject cards && cards["Rule"] is JsonValue rule &&
+                rule.TryGetValue(out string? marker) && marker == NativeCardInventoryMigration.LegacyInitializationRule)
+            {
+                initial ??= NativeCardInventory.CreateNewGame();
+                cards["Rule"] = NativeCardInventory.InitializationRule;
+                cards.TryAdd("TripleTriadRandomState", initial.TripleTriadRandomState);
+                cards.TryAdd("TripleTriadStatistics", JsonSerializer.SerializeToNode(initial.TripleTriadStatistics, options));
+                cards.TryAdd("CollectionFlags", initial.CollectionFlags);
+            }
+        }
+    }
+
+    private static void CompleteHistoricalPendingFieldCrtRandom(JsonObject saved, JsonSerializerOptions options)
+    {
+        if (saved["CrtRandom"] is not null || saved["EventState"] is not null || saved["Battle"] is not null ||
+            saved["Scene"] is not JsonValue scene || !(scene.TryGetValue(out string? sceneName) && sceneName == nameof(SceneKind.Field) || scene.TryGetValue(out int sceneId) && sceneId == (int)SceneKind.Field) ||
+            saved["DepartingFieldState"] is not JsonObject departing || departing["TransitionRequested"] is not JsonValue request || !request.TryGetValue(out bool requested) || !requested ||
+            departing["Scene"] is not JsonObject departingScene || departingScene["WorldTransitionRequest"] is not null || departingScene["NativeEyeProcess"] is not null)
+        {
+            return;
+        }
+
+        // A historical pending arrival has no retained destination blink phase or recorded CRT stream.
+        // Its first native registration starts the previously unrecorded process at the cold seed.
+        saved["CrtRandom"] = JsonSerializer.SerializeToNode(NativeCrtRandomState.FromColdProcess(), options);
     }
 
     private static bool CompleteStatBonusPolicy(JsonObject saved)

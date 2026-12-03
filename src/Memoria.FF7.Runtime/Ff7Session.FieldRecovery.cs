@@ -7,8 +7,6 @@ public sealed partial class Ff7Session
 {
     private IReadOnlyList<KernelSection> FieldRecoveryKernel => battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
 
-    public (int Hp, int MaximumHp)? ReadFieldRecoveryHitPoints(int identity) => Ff7NativeFieldRecovery.ReadHitPoints(Progress, identity, GuestFieldVitals);
-
     public bool SupportsFieldItem(int itemId) => Ff7NativeFieldRecovery.SupportsItem(itemId, FieldRecoveryKernel);
 
     public IReadOnlyList<Ff7BattleSpell> ReadFieldMagic(int casterId)
