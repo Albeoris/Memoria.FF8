@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
-using System.Text;
-using Albeoris.Games.FF8.FlArchives.Abstractions;
 using System.Collections.Immutable;
+using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -10,18 +9,12 @@ public static class NativeBattlePandemona291ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
-        return Enumerable.Range(719, 8).Concat(new[] { 360, 361, 362 }).Select(id =>
-        {
-            uint address = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)id * 4), 4));
-            byte[] bytes = memory.Read(address, 128);
-            int end = bytes.AsSpan().IndexOf((byte)0);
-            if (end < 1)
-            {
-                throw new InvalidDataException("Native Pandemona requires its original terminated archive names.");
-            }
-            return new NativeBattleEffectFileAsset(checked((short)id), Encoding.ASCII.GetString(bytes.AsSpan(0, end)), []);
-        }).ToImmutableArray();
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
+        return NativeBattleEffectFileDirectoryReader.Read(memory, Enumerable.Range(719, 8).Concat([360, 361, 362]).Select(id => checked((short)id)));
     }
 
     public static NativeBattlePandemona291Resources Read(byte[] executable) => Read(new NativeExecutableMemory(executable));
@@ -62,10 +55,10 @@ public sealed partial class GameAssets
     {
         if (nativePandemona291Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattlePandemona291ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativePandemona291Resources = NativeBattlePandemona291ResourcesReader.Read(executable) with { Files = files };
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattlePandemona291ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativePandemona291Resources = NativeBattlePandemona291ResourcesReader.Read(memory) with { Files = files };
         }
         return nativePandemona291Resources;
     }
