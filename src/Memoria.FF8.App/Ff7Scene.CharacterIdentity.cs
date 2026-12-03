@@ -12,10 +12,10 @@ internal sealed partial class Ff7Scene
         ArgumentException.ThrowIfNullOrWhiteSpace(ff8Directory);
         if (!string.Equals(identityFf8Directory, ff8Directory, StringComparison.Ordinal))
         {
-            DisposeGuestCapabilityPreparation();
-            guestEffectResources = new(guestEffectCacheDirectory);
+            ReplaceGuestEffectResources();
         }
         identityFf8Directory = ff8Directory;
+        PrepareGuestEffectResources();
         RefreshCharacterIdentity();
     }
 

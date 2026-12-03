@@ -5,7 +5,7 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Installed graphics, audio and text resources required by the battle presentation process.</summary>
 public sealed class BattlePresentationResources
 {
-    public BattlePresentationResources(BattleDefinition source, NativeBattleGraphicsDefinition? graphics, Func<NativeBattleEffectBinding, NativeBattleCinematicModelOperands>? readCinematicModelOperands = null)
+    public BattlePresentationResources(BattleDefinition source, NativeBattleGraphicsDefinition? graphics, Func<NativeBattleEffectBinding, NativeBattleCinematicModelOperands>? readCinematicModelOperands = null, NativeBattleColdPresentationTemplate? coldTemplate = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ReadCinematicModelOperands = readCinematicModelOperands;
@@ -46,13 +46,22 @@ public sealed class BattlePresentationResources
         NativeMessageSpeed = source.NativeMessageSpeed;
         NativeSavedOptions = source.NativeSavedOptions;
         TriggerOptions = source.LimitProgress?.Options978;
-        InitialState = source.NativeRetainedMemory is { } memory ? NativeBattleStorageSnapshots.Capture(memory) : null;
+        if (coldTemplate is not null && source.NativeRetainedMemory is not null)
+        {
+            throw new ArgumentException("Battle presentation requires either a cold template or its own retained state.", nameof(coldTemplate));
+        }
+        InitialState = coldTemplate?.Retained ?? (source.NativeRetainedMemory is { } memory ? NativeBattleStorageSnapshots.Capture(memory) : null);
         InitialVibration = source.NativeVibrationProcess;
         InitialSound = source.NativeGlobalSoundProcess;
         InitialMusic = source.NativeMusicProcess;
         InitialGlobalRandom = source.NativeGlobalRandom;
         InitialCrtRandom = source.NativeCrtRandom;
         InitialUiRandom = source.NativeBattleUiRandom;
+    }
+
+    internal NativeBattleEffectMemory CreateInitialEffectMemory()
+    {
+        return NativeBattleStorageSnapshots.Fork(InitialState?.EffectMemory ?? NativeBattleEffectMemory.FromColdProcess()).ReleaseReturnedTask();
     }
 
     internal NativeBattleGraphicsDefinition RequirePrimitiveExecution()

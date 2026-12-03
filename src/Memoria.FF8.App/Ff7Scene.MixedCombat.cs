@@ -38,11 +38,11 @@ internal sealed partial class Ff7Scene
     {
         if (!ReferenceEquals(sharedOriginGameplayResources, resources))
         {
-            DisposeGuestCapabilityPreparation();
-            guestEffectResources = new(guestEffectCacheDirectory);
+            ReplaceGuestEffectResources();
         }
         sharedOriginGameplayResources = resources;
         OpenOriginGameplayResources = resources.OpenIndependentGameplayProfile;
+        PrepareGuestEffectResources();
     }
 
     private OriginGameplayProfile? PrepareOriginGameplayProfile(CombinedSessionSave metadata, GameplaySaveComponentDocument? document)
@@ -71,8 +71,25 @@ internal sealed partial class Ff7Scene
         {
             OriginGameplayProfile? previous = originGameplayProfile;
             ReleaseGuestAssets();
+            ReplaceGuestEffectResources();
             originGameplayProfile = prepared;
             previous?.Dispose();
+            PrepareGuestEffectResources();
+        }
+    }
+
+    private void ReplaceGuestEffectResources()
+    {
+        DisposeGuestCapabilityPreparation();
+        guestEffectResources.Dispose();
+        guestEffectResources = new(guestEffectCacheDirectory);
+    }
+
+    private void PrepareGuestEffectResources()
+    {
+        if (originGameplayProfile is not null && identityFf8Directory is { } directory)
+        {
+            guestEffectResources.PrepareColdTemplate(directory, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory));
         }
     }
 

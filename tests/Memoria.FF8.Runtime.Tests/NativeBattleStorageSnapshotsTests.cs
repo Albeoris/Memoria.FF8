@@ -5,6 +5,29 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleStorageSnapshotsTests
 {
     [Fact]
+    public void Hosted_presentations_share_the_cold_template_and_fork_its_writable_storage()
+    {
+        NativeBattleEffectArena loaderArena = NativeBattleEffectArena.Clear();
+        loaderArena.WriteByte(0, 17);
+        NativeBattleRetainedMemory loader = NativeBattleRetainedMemory.FromColdProcess();
+        loader = loader with { EffectMemory = loader.EffectMemory! with { Arena = loaderArena } };
+        NativeBattleColdPresentationTemplate template = NativeBattleColdPresentationTemplate.Prepare(loader);
+        BattlePresentationResources first = new(new(), null, coldTemplate: template);
+        BattlePresentationResources second = new(new(), null, coldTemplate: template);
+        Assert.Same(first.InitialState, second.InitialState);
+
+        loaderArena.WriteByte(0, 27);
+        NativeBattleEffectArena firstArena = first.CreateInitialEffectMemory().Arena!;
+        NativeBattleEffectArena secondArena = second.CreateInitialEffectMemory().Arena!;
+        Assert.Equal(17, firstArena.ReadByte(0));
+        firstArena.WriteByte(0, 99);
+        Assert.Equal(17, secondArena.ReadByte(0));
+        Assert.Equal(17, second.CreateInitialEffectMemory().Arena!.ReadByte(0));
+        Assert.Equal(27, loaderArena.ReadByte(0));
+        Assert.Equal(99, firstArena.ReadByte(0));
+    }
+
+    [Fact]
     public void Capture_and_two_restores_preserve_aliases_without_sharing_writable_authority()
     {
         byte[] authority = [1, 2, 3];

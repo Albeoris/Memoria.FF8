@@ -85,7 +85,7 @@ public sealed partial class BattlePresentationProcess
         {
             nativeActionPackets = NativeBattleActionPacketsState.Create(roster, NativeBattleRetainedActionPackets.Fresh(), aliases);
         }
-        NativeEffectMemory = NativeBattleStorageSnapshots.Fork(this.resources.InitialState?.EffectMemory ?? NativeBattleEffectMemory.FromColdProcess()).ReleaseReturnedTask() with { Textures = inputs.Textures };
+        NativeEffectMemory = this.resources.CreateInitialEffectMemory() with { Textures = inputs.Textures };
         NativeEffectMemory = NativeBattleGraphicsInitialization.Initialize500520(NativeEffectMemory);
         NativeCamera = BindEffectPresentationHostProjection(NativeBattleCameraState.FromColdProcess(), inputs.Projection);
         if (presentationCameraMode == NativeBattleEffectCameraMode.NativeCinematic)
