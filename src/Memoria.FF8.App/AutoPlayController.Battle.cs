@@ -121,6 +121,9 @@ internal sealed partial class AutoPlayController
             { FieldId: 570, ObjectId: 6, ScriptId: 27, Operation: 124, Encounter: 363, ProgramHash: AutoPlayTraversalPolicy.SphinxMagicProgram };
         bool castleFinale = world.Events.PendingInteractiveBattle is
             { FieldId: 573, ObjectId: 7, ScriptId: 36, Operation: 334, Encounter: 511, ProgramHash: CastleFinalBattleProgram };
+        bool preparedPrison = run.CastlePrisonMedicinePrepared && world.Events.PendingInteractiveBattle is
+            { FieldId: 572, ObjectId: 9, Encounter: 441, ProgramHash: AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram } prison &&
+            (prison.ScriptId, prison.Operation) is (52, 343) or (54, 404);
         bool preparedGallery = world.Events.PendingInteractiveBattle is
             { FieldId: 557, ObjectId: 6, ScriptId: 27, Operation: 126, Encounter: 431, ProgramHash: CastleGalleryProgram };
         for (int callback = 0; callback < 30; callback++)
@@ -137,7 +140,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat || prisonExperienceEncounter && active.HasStrategicCompoundDisableThreat(), preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter && !run.CastlePrisonArmorTraining || preparedSphinx || castleFinale || preparedGallery, protectGuardianForces: trainingEncounter ? run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceGuardians : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseGuardians : CastleWardGuardians : null, preferFinaleSupport: castleFinale || preparedGallery, preferredMugItem: preferredMugItem, preserveHealthJunctions: prisonExperienceEncounter) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat || prisonExperienceEncounter && active.HasStrategicCompoundDisableThreat(), preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter && !run.CastlePrisonArmorTraining || preparedSphinx || castleFinale || preparedGallery || preparedPrison, protectGuardianForces: trainingEncounter ? run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceGuardians : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseGuardians : CastleWardGuardians : null, preferFinaleSupport: castleFinale || preparedGallery || preparedPrison, preferredMugItem: preferredMugItem, preserveHealthJunctions: prisonExperienceEncounter) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();
