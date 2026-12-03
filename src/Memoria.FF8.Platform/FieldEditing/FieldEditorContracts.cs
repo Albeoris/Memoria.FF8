@@ -6,7 +6,10 @@ public enum FieldEditorSaveMode
     FreshFieldEntry
 }
 
-public sealed record FieldEditorPlayStart(string EnginePath, string GameDirectory, int? FieldId = null, string? SourceStatePath = null, string? ResourceLanguage = null, string? ModelSourceDirectory = null, GraphicsBackend? GraphicsBackend = null, string? MediaToolsDirectory = null, string? ModsDirectory = null, string? WorkingDirectory = null, FieldEditorTestState? TestState = null, FieldEditorSaveMode SaveMode = FieldEditorSaveMode.ExactContinuation);
+public sealed record FieldEditorPlayStart(string EnginePath, string GameDirectory, int? FieldId = null, string? SourceStatePath = null, string? ResourceLanguage = null, string? ModelSourceDirectory = null, GraphicsBackend? GraphicsBackend = null, string? MediaToolsDirectory = null, string? ModsDirectory = null, string? WorkingDirectory = null, FieldEditorTestState? TestState = null, FieldEditorSaveMode SaveMode = FieldEditorSaveMode.ExactContinuation)
+{
+    public bool IsAuthoringPreview { get; init; }
+}
 
 public sealed record FieldEditorTestState(int? Story = null, int[]? Party = null, IReadOnlyDictionary<int, int>? Bytes = null, IReadOnlyDictionary<int, int>? Words = null, FieldEditorSpawn? Spawn = null, IReadOnlyDictionary<int, int>? Dwords = null, FieldEditorNamedVariable[]? NamedVariables = null);
 

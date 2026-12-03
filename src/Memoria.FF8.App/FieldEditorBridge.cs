@@ -28,15 +28,17 @@ internal sealed class FieldEditorBridge : IDisposable
     private bool issuedViewport;
     private volatile bool disconnected;
 
-    internal FieldEditorBridge(string directory, string pipeName, FieldEditorTestState? initialState)
+    internal FieldEditorBridge(FieldEditorStartup startup)
     {
-        this.pipeName = pipeName;
-        Directory = directory;
-        TestState = initialState;
-        frames = new(directory, create: false);
+        pipeName = startup.PipeName;
+        Directory = startup.Directory;
+        TestState = startup.TestState;
+        IsAuthoringPreview = startup.IsAuthoringPreview;
+        frames = new(Directory, create: false);
     }
 
     internal string Directory { get; }
+    internal bool IsAuthoringPreview { get; }
     internal FieldEditorTestState? TestState { get; set; }
     internal SceneEventState? StartupScene { get; set; }
     internal bool Focused => input.Focused && !Paused;

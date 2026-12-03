@@ -13,7 +13,18 @@ public sealed partial class FieldRenderer
 
     private float HorizontalOrigin => offsetX + horizontalPresentationOffset;
 
-    public PixelBounds ContentBounds => new(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
+    public PixelBounds ContentBounds
+    {
+        get
+        {
+            // The field shader admits pixel centres on both edges of the active camera clip.
+            int left = (int)MathF.Ceiling(WorldClip.X - 0.5f);
+            int top = (int)MathF.Ceiling(WorldClip.Y - 0.5f);
+            int right = (int)MathF.Floor(WorldClip.Z + 0.5f);
+            int bottom = (int)MathF.Floor(WorldClip.W + 0.5f);
+            return new(left, top, right - left, bottom - top);
+        }
+    }
 
     private bool UpdateHorizontalViewport(int cameraIndex, Vector2 scroll)
     {

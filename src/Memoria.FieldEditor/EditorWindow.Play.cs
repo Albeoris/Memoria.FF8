@@ -89,7 +89,11 @@ internal sealed partial class EditorWindow
                 modsDirectory = Directory.CreateDirectory(DraftModsDirectory(stagedRoot)).FullName;
             }
             FieldEditorSaveMode mode = profile?.FreshEntry == true ? FieldEditorSaveMode.FreshFieldEntry : FieldEditorSaveMode.ExactContinuation;
-            host = await FieldEditorPlayHost.StartAsync(new(executable, gameDirectory, selected.Field.Id, profile?.SnapshotPath, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory, modsDirectory, TestState: profile?.State, SaveMode: mode), lifetime.Token);
+            FieldEditorPlayStart start = new(executable, gameDirectory, selected.Field.Id, profile?.SnapshotPath, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory, modsDirectory, TestState: profile?.State, SaveMode: mode)
+            {
+                IsAuthoringPreview = !testPlay
+            };
+            host = await FieldEditorPlayHost.StartAsync(start, lifetime.Token);
             playing = testPlay;
             viewport.Playing = testPlay;
             lastViewport = default;

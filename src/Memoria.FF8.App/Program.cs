@@ -121,7 +121,7 @@ internal static partial class Program
             Directory.SetCurrentDirectory(options.GameDirectory);
             if (editor is not null)
             {
-                using FieldEditorBridge bridge = new(editor.Directory, editor.PipeName, editor.TestState);
+                using FieldEditorBridge bridge = new(editor);
                 options = options with { MediaToolsDirectory = MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory) };
                 GameSession preview = FieldEditorStartup.CreateSession(options, editor.TestState, out var startupScene);
                 bridge.StartupScene = startupScene;

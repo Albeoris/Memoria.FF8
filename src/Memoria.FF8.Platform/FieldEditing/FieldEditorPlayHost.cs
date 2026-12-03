@@ -108,7 +108,7 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        Add(FieldEditorWire.LaunchSwitch, directory);
+        Add(start.IsAuthoringPreview ? FieldEditorWire.PreviewSwitch : FieldEditorWire.PlaySwitch, directory);
         Add("--field-editor-pipe", pipeName);
         if (start.SaveMode == FieldEditorSaveMode.FreshFieldEntry)
         {

@@ -6,11 +6,12 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record FieldEditorStartup(string Directory, string PipeName, FieldEditorTestState? TestState, bool FreshEntry, int? FieldId)
+internal sealed record FieldEditorStartup(string Directory, string PipeName, FieldEditorTestState? TestState, bool FreshEntry, int? FieldId, bool IsAuthoringPreview)
 {
     internal static FieldEditorStartup? Parse(ref string[] arguments)
     {
-        if (arguments.FirstOrDefault() != FieldEditorWire.LaunchSwitch)
+        string? launchSwitch = arguments.FirstOrDefault();
+        if (launchSwitch is not (FieldEditorWire.PlaySwitch or FieldEditorWire.PreviewSwitch))
         {
             return null;
         }
@@ -54,7 +55,7 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         }
         string configuration = Path.Combine(directory, FieldEditorWire.StartStateName);
         FieldEditorTestState? state = File.Exists(configuration) ? JsonSerializer.Deserialize<FieldEditorTestState>(File.ReadAllText(configuration), FieldEditorWire.Json) : null;
-        return new(directory, pipe, state, freshEntry, field);
+        return new(directory, pipe, state, freshEntry, field, launchSwitch == FieldEditorWire.PreviewSwitch);
     }
 
     private static void RequireOwnedOption(string[] args, string name, string expected)

@@ -10,7 +10,8 @@ internal readonly record struct FieldEditorPixel(int X, int Y);
 
 internal static class FieldEditorWire
 {
-    internal const string LaunchSwitch = "--field-editor-play-host";
+    internal const string PlaySwitch = "--field-editor-play-host";
+    internal const string PreviewSwitch = "--field-editor-preview-host";
     internal const string StartStateName = "test-state.json";
     internal const string BaselineDirectoryName = "baseline";
     internal static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web);

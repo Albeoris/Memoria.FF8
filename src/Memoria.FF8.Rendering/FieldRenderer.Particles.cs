@@ -143,6 +143,7 @@ public sealed partial class FieldRenderer
             };
             TriangleMaterial material = GpuMaterial(texture, gpuBlend, !transparentPass) with
             {
+                ClipRectangle = WorldClip,
                 MinimumAlpha = !transparentPass && blend != MapBlendMode.None ? 0.75f : 1f / 255,
                 MaximumAlpha = transparentPass ? 0.75f : 1
             };

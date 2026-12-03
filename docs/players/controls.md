@@ -109,7 +109,7 @@ Open **Settings → Display & Graphics → Frame rate limits** to choose **Field
 
 ## Graphics
 
-**Settings → Display & Graphics → Field side bars** selects **Black** (the default) or **Blur**. Blur fills the side bars of narrow FFVIII locations with colors from the scene's edges. The choice applies immediately and is shared across saves. To set it directly, change `BlurFieldSideBars` to `true` in `ui-settings.json` while the game is closed.
+**Settings → Display & Graphics → Field side bars** selects **Black** (the default) or **Blur**. Blur fills the side bars of narrow FFVIII locations with colors from the scene's edges. Field editor previews keep black bars. Choosing **Play** in the editor uses the gameplay setting. The choice applies immediately and is shared across saves. To set it directly, change `BlurFieldSideBars` to `true` in `ui-settings.json` while the game is closed.
 
 **Settings → Display & Graphics → Anti-aliasing** offers **Off**, **MSAA 2x**, **MSAA 4x** and **MSAA 8x**. The default is **MSAA 8x**. Changes apply immediately and are shared by all saves. The graphics device uses a supported sample count when the requested quality is unavailable. The bundled MonoGame Native runtime currently caps Vulkan at four samples, so selecting **MSAA 8x** there retains that preference and renders with **MSAA 4x**.
 

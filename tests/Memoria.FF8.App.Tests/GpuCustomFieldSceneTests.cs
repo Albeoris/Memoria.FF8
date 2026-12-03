@@ -4,7 +4,9 @@ using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
 using Color = Microsoft.Xna.Framework.Color;
+using FieldSceneFrameFit = Memoria.FF8.Rendering.FieldSceneFrameFit;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -63,6 +65,31 @@ public sealed class GpuCustomFieldSceneTests
         Assert.True(renderer.TryScreenRay(new Vector2(16, 16), out Vector3 origin, out Vector3 direction));
         Assert.Equal(Vector3.Zero, origin);
         Assert.Equal(Vector3.UnitZ, direction);
+    }
+
+    [Theory]
+    [InlineData(FieldSceneFrameFit.Expand, 0, 96)]
+    [InlineData(FieldSceneFrameFit.Crop, 0, 96)]
+    [InlineData(FieldSceneFrameFit.Contain, 10, 76)]
+    public void FieldContentBoundsIncludeEveryPixelDrawnByTheActiveCamera(FieldSceneFrameFit fit, int left, int width)
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        FieldRenderer renderer = RenderOrthographicScene(gpu, 96, 48);
+        renderer.CustomSceneCamera = renderer.CustomSceneCamera! with { VerticalScale = 0.5f, AspectRatio = 1.5625f, FrameFit = fit };
+        renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero, backgroundVisible: false);
+        Assert.Equal(new PixelBounds(left, 0, width, 48), renderer.ContentBounds);
+        Color[] pixels = GpuTestDevice.Read(gpu.Target);
+        for (int y = 0; y < renderer.OutputHeight; y++)
+        {
+            for (int x = 0; x < renderer.OutputWidth; x++)
+            {
+                Assert.Equal(x < left || x >= left + width, pixels[y * renderer.OutputWidth + x] == Color.Black);
+            }
+        }
+
+        renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero, backgroundVisible: true);
+        Assert.Equal(new PixelBounds(16, 0, 64, 48), renderer.ContentBounds);
     }
 
     [Fact]
@@ -140,7 +167,7 @@ public sealed class GpuCustomFieldSceneTests
         }
     }
 
-    private static FieldRenderer RenderOrthographicScene(ITriangleRenderer backend)
+    private static FieldRenderer RenderOrthographicScene(ITriangleRenderer backend, int width = 32, int height = 32)
     {
         EditableMesh Mesh(string name, Vector3[] positions, Vector4 color)
         {
@@ -155,7 +182,7 @@ public sealed class GpuCustomFieldSceneTests
         ], [], [], JsonSerializer.SerializeToElement(new { }));
         FieldSceneAsset scene = FieldSceneAsset.ImportGlb(ModelExchange.ExportGlb(source));
         FieldCamera camera = new(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Vector3.Zero, Vector2.Zero, 256);
-        FieldRenderer renderer = new(new FieldAssets(0, "test", [], [], [], camera, new FieldWalkmesh([]), []), 32, 32)
+        FieldRenderer renderer = new(new FieldAssets(0, "test", [], [], [], camera, new FieldWalkmesh([]), []), width, height)
         {
             TriangleRenderer = backend,
             CustomSceneInstances = [new(scene, Matrix4x4.CreateScale(1, -1, -1))],

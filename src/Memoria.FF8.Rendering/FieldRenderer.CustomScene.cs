@@ -64,7 +64,6 @@ public sealed partial class FieldRenderer
     private readonly List<Vector3> customSceneReceivers = [];
     private readonly List<FieldShadowTriangle> customSceneCasters = [];
     private FieldSceneRenderCamera? renderedSceneCamera;
-    private Vector4 sceneViewport;
     private Vector4 sceneProjectionFrame;
 
     public IReadOnlyList<FieldSceneRenderInstance> CustomSceneInstances { get; set; } = [];
@@ -74,14 +73,14 @@ public sealed partial class FieldRenderer
 
     private bool OrthographicScene => renderedSceneCamera?.Orthographic == true;
     private float SceneNearPlane => renderedSceneCamera?.NearPlane ?? 1;
-    private Vector4 WorldClip => new(sceneViewport.X, sceneViewport.Y, sceneViewport.X + sceneViewport.Z, sceneViewport.Y + sceneViewport.W);
+    private Vector4 WorldClip { get; set; }
 
     private void PrepareSceneView(FieldCamera nativeCamera, bool backgroundVisible)
     {
         Vector2 principal = new(HorizontalOrigin + (drawingOrigin.X + actorScrollOffset.X + nativeCamera.Pan.X) * scale, offsetY + (drawingOrigin.Y + actorScrollOffset.Y + nativeCamera.Pan.Y) * verticalScale);
         Vector4 nativeViewport = new(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
         NativeView = new(nativeCamera, drawingOrigin, actorScrollOffset, nativeViewport, nativeCamera.FocalLength * new Vector2(scale, verticalScale), principal);
-        sceneViewport = nativeViewport;
+        Vector4 sceneViewport = nativeViewport;
         sceneProjectionFrame = nativeViewport;
         renderedSceneCamera = !backgroundVisible && InspectionCamera is null && TriangleRenderer is not null ? CustomSceneCamera : null;
         if (renderedSceneCamera is { } authored)
@@ -100,6 +99,7 @@ public sealed partial class FieldRenderer
                 }
             }
         }
+        WorldClip = new(sceneViewport.X, sceneViewport.Y, sceneViewport.X + sceneViewport.Z, sceneViewport.Y + sceneViewport.W);
     }
 
     private Vector3 SceneCameraPoint(Vector3 world)

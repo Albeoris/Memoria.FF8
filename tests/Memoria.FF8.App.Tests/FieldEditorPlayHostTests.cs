@@ -10,6 +10,28 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class FieldEditorPlayHostTests
 {
+    [Theory]
+    [InlineData("--field-editor-play-host", false)]
+    [InlineData("--field-editor-preview-host", true)]
+    public void HostReceivesPresentationRoleBeforeFirstFrame(string launchSwitch, bool isAuthoringPreview)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("memoria-editor-role-");
+        try
+        {
+            File.WriteAllBytes(Path.Combine(directory.FullName, "frames.bin"), []);
+            string[] arguments = [launchSwitch, directory.FullName, "--field-editor-pipe", $"memoria-field-editor-{Guid.NewGuid():N}", "--field-editor-fresh-entry", "--settings-dir", Path.Combine(directory.FullName, "settings"), "--save-state", Path.Combine(directory.FullName, "checkpoint.ff8save")];
+            FieldEditorStartup startup = Assert.IsType<FieldEditorStartup>(FieldEditorStartup.Parse(ref arguments));
+            using FieldEditorBridge bridge = new(startup);
+            Assert.Equal(isAuthoringPreview, bridge.IsAuthoringPreview);
+            Assert.True(startup.FreshEntry);
+            Assert.Equal("--settings-dir", arguments[0]);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task PackagedViewportPresentsActualFieldAndCanPauseResizePickAndRestart()
     {

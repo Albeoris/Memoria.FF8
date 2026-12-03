@@ -115,6 +115,7 @@ public sealed partial class FieldRenderer
         clipTop = Math.Clamp((int)MathF.Ceiling(offsetY - 0.5f), 0, outputHeight);
         clipRight = Math.Clamp((int)MathF.Ceiling(offsetX + Width * scale - 0.5f), 0, outputWidth);
         clipBottom = Math.Clamp((int)MathF.Ceiling(offsetY + presentationHeight * scale - 0.5f), 0, outputHeight);
+        WorldClip = new(clipLeft, clipTop, clipRight, clipBottom);
         widescreen = !nativeMovieViewport;
         originalClipLeft = clipLeft;
         originalClipRight = clipRight;
@@ -280,7 +281,7 @@ public sealed partial class FieldRenderer
             }
             if (TriangleRenderer is not null)
             {
-                SceneFadeComposite.Draw(TriangleRenderer, presentationFade ?? (fade is null ? null : FieldFadeSample.FromNative(fade)), OutputWidth, OutputHeight, new Vector4(clipLeft, clipTop, clipRight, clipBottom));
+                SceneFadeComposite.Draw(TriangleRenderer, presentationFade ?? (fade is null ? null : FieldFadeSample.FromNative(fade)), OutputWidth, OutputHeight, WorldClip);
                 TriangleRenderer.End();
             }
         }

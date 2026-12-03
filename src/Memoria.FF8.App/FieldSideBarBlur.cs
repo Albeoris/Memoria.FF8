@@ -29,6 +29,7 @@ internal sealed class FieldSideBarBlur : IDisposable
     {
         target ??= new RenderTarget2D(device, StripWidth * 2, StripHeight);
         RenderTargetBinding[] previous = device.GetRenderTargets();
+        Viewport viewport = device.Viewport;
         device.SetRenderTarget(target);
         try
         {
@@ -47,6 +48,7 @@ internal sealed class FieldSideBarBlur : IDisposable
         finally
         {
             device.SetRenderTargets(previous);
+            device.Viewport = viewport;
         }
     }
 
@@ -84,10 +86,24 @@ internal sealed class FieldSideBarBlur : IDisposable
         }
     }
 
-    public static (Rectangle Left, Rectangle Right) GetDestinations(PixelBounds content, int surfaceWidth, int surfaceHeight, Rectangle target)
+    public static (Rectangle Left, Rectangle Right) GetDestinations(PixelBounds content, int surfaceWidth, int surfaceHeight, Rectangle target, bool linearSampling = false)
     {
-        int left = target.X + MapEdge(content.X, surfaceWidth, target.Width);
-        int right = target.X + MapEdge(content.X + content.Width, surfaceWidth, target.Width);
+        int left;
+        int right;
+        if (linearSampling)
+        {
+            // A scaled pixel can sample the first scene texel even when its centre lies in the bar.
+            double scale = (double)target.Width / surfaceWidth;
+            int leftMargin = content.X;
+            int rightMargin = surfaceWidth - content.X - content.Width;
+            left = target.Left + Math.Max(0, (int)Math.Floor((leftMargin - 0.5) * scale + 0.5));
+            right = target.Right - Math.Max(0, (int)Math.Floor((rightMargin - 0.5) * scale + 0.5));
+        }
+        else
+        {
+            left = target.X + MapEdge(content.X, surfaceWidth, target.Width);
+            right = target.X + MapEdge(content.X + content.Width, surfaceWidth, target.Width);
+        }
         int top = target.Y + MapEdge(content.Y, surfaceHeight, target.Height);
         int bottom = target.Y + MapEdge(content.Y + content.Height, surfaceHeight, target.Height);
         return (new Rectangle(target.X, top, left - target.X, bottom - top), new Rectangle(right, top, target.Right - right, bottom - top));

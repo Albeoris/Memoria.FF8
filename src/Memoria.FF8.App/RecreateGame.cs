@@ -2074,7 +2074,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private (Rectangle Left, Rectangle Right)? PrepareFieldSideBars(bool presentBattle)
     {
-        if (!uiPreferences.BlurFieldSideBars || startup.Active || presentBattle || world?.Field is null || world.ActiveTripleTriad is not null || lightingEditor is not null || sceneInspector is not null ||
+        if (!uiPreferences.BlurFieldSideBars || startup.Active || presentBattle || world?.Field is null || world.ActiveTripleTriad is not null ||
+            fieldEditor?.IsAuthoringPreview == true || lightingEditor is not null || sceneInspector is not null || scene3DDraft is not null ||
             session.State.Scene != SceneKind.Field || texturePresentedScene != SceneKind.Field || !ReferenceEquals(texturePresentedWorldOwner, world) || !CanDrawFieldSurface() ||
             presentedFieldContentBounds is not { Width: > 0, Height: > 0 } content)
         {
@@ -2084,7 +2085,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         Viewport viewport = GraphicsDevice.Viewport;
         PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, viewport.Width, viewport.Height);
         Rectangle target = new(viewport.X + fit.X, viewport.Y + fit.Y, fit.Width, fit.Height);
-        var (left, right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, target);
+        var (left, right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, target, linearSampling: true);
         if (left.Height == 0 || (left.Width == 0 && right.Width == 0))
         {
             return null;

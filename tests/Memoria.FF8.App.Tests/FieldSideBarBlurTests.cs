@@ -52,15 +52,17 @@ public sealed class FieldSideBarBlurTests
         Assert.Equal(0, right.Width);
     }
 
-    [Fact]
-    public void Each_bar_blurs_its_own_edge_and_leaves_the_scene_intact()
+    [Theory]
+    [InlineData(128, 96)]
+    [InlineData(321, 241)]
+    public void Each_bar_blurs_its_own_edge_and_leaves_the_scene_intact(int width, int height)
     {
         Assert.SkipUnless(GraphicsHostReadiness.Backend == "Direct3D11", "This check uses the offscreen Direct3D11 device.");
         using GpuTestDevice host = new();
         using SpriteBatch batch = new(host.Device);
         using FieldSideBarBlur blur = new(host.Device);
         using Texture2D scene = new(host.Device, 128, 96);
-        using RenderTarget2D output = host.CreateTarget(128, 96);
+        using RenderTarget2D output = host.CreateTarget(width, height);
         PixelBounds content = new(16, 8, 96, 80);
         Color[] pixels = new Color[scene.Width * scene.Height];
         Array.Fill(pixels, Color.Black);
@@ -73,10 +75,20 @@ public sealed class FieldSideBarBlurTests
             }
         }
         scene.SetData(pixels);
-        blur.Prepare(batch, scene, content, left: true, right: true);
         Rectangle frame = new(0, 0, output.Width, output.Height);
-        var (left, right) = FieldSideBarBlur.GetDestinations(content, scene.Width, scene.Height, frame);
+        var (left, right) = FieldSideBarBlur.GetDestinations(content, scene.Width, scene.Height, frame, linearSampling: true);
         host.Device.SetRenderTarget(output);
+        batch.Begin(samplerState: SamplerState.LinearClamp);
+        batch.Draw(scene, frame, Color.White);
+        batch.End();
+        Color[] baseline = GpuTestDevice.Read(output);
+
+        host.Device.SetRenderTarget(output);
+        Viewport inset = new(3, 5, width - 10, height - 12);
+        host.Device.Viewport = inset;
+        blur.Prepare(batch, scene, content, left: true, right: true);
+        Assert.Equal(inset, host.Device.Viewport);
+        host.Device.Viewport = new Viewport(frame);
         batch.Begin(samplerState: SamplerState.LinearClamp);
         batch.Draw(scene, frame, Color.White);
         blur.Draw(batch, left, right);
@@ -88,19 +100,22 @@ public sealed class FieldSideBarBlurTests
             for (int x = 0; x < output.Width; x++)
             {
                 Color pixel = result[y * output.Width + x];
+                Color original = baseline[y * output.Width + x];
                 if (left.Contains(x, y))
                 {
+                    Assert.Equal(Color.Black, original);
                     Assert.InRange(pixel.R, 105, 205);
                     Assert.Equal(0, pixel.B);
                 }
                 else if (right.Contains(x, y))
                 {
+                    Assert.Equal(Color.Black, original);
                     Assert.InRange(pixel.B, 105, 205);
                     Assert.Equal(0, pixel.R);
                 }
                 else
                 {
-                    Assert.Equal(pixels[y * output.Width + x], pixel);
+                    Assert.Equal(original, pixel);
                 }
             }
         }
