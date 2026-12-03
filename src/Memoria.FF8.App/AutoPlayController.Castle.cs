@@ -279,7 +279,7 @@ internal sealed partial class AutoPlayController
     private bool PrepareCastleWardTraining(GameWorld world)
     {
         int field = world.Events.FieldId;
-        if (!run.CastleWardTraining && !run.CastlePrisonDefenseTraining && field == 572 && !world.HasPendingBattle &&
+        if (!run.CastleWardTraining && !run.CastlePrisonDefenseTraining && field is 596 or 598 && !world.HasPendingBattle &&
             WantsCastlePrisonGuardian(world, VisitKey()) && session.State.CharacterVitals is { } prisonParty &&
             prisonParty.GuardianForces[3].HasLearnedAbility(100) && (prisonParty.GuardianForces[5].Flags & 1) != 0 &&
             prisonParty.GuardianForceAbilities(6).Any(ability => ability is { Ability: 45, Learned: false }))
@@ -381,6 +381,10 @@ internal sealed partial class AutoPlayController
         if (!worldMenu && (session.State.Scene != SceneKind.Field || field is not (596 or 598) || !world.Events.CanOpenFieldMenu))
         {
             return false;
+        }
+        if (run.CastlePrisonDefenseTraining && !worldMenu && (world.TryPrepareStrategicPrisonHealth() || world.TryPrepareStrategicArmoryMagic()))
+        {
+            return true;
         }
         byte[] party = vitals.GetBattlePartyRows(3);
         foreach (var skill in outstanding)
