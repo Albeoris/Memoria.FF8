@@ -335,7 +335,7 @@ internal sealed partial class GameWorld
         return false;
     }
 
-    private bool TryMakeRoomForStrategicMagic(NativeCharacterVitals vitals, int target, byte[] active, int[] reserves, IReadOnlySet<int>? protectedSpells = null)
+    private bool TryMakeRoomForStrategicMagic(NativeCharacterVitals vitals, int target, byte[] active, int[] reserves, IReadOnlySet<int>? protectedSpells = null, bool allowSplit = false)
     {
         HashSet<int> ordinaryDamage = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, AttackType: 1 or 2, Power: > 0, Statuses0: 0, Statuses1: 0 })
             .Select(action => (int)action.ActionId).ToHashSet();
@@ -344,10 +344,21 @@ internal sealed partial class GameWorld
             active.Any(row => row != target && vitals.GetMagicCount(row, stock.SpellId) > 0)).OrderBy(stock => stock.Count))
         {
             int reserve = reserves.FirstOrDefault(row => vitals.GetMagicCapacity(row, spare.SpellId) == 0 && vitals.GetMagicCount(row, spare.SpellId) + spare.Count <= 100, -1);
-            if (reserve >= 0 && Apply(new(PlayerActionKind.TransferMagic, spare.Count, Text: FormattableString.Invariant($"{target}:{spare.SpellId}:{reserve}"))).Accepted)
+            int amount = spare.Count;
+            if (reserve < 0 && allowSplit)
             {
-                return session.State.CharacterVitals?.GetMagicCount(target, spare.SpellId) == 0;
+                int[] partial = reserves.Where(row => vitals.GetMagicCapacity(row, spare.SpellId) == 0 && vitals.GetMagicCount(row, spare.SpellId) < 100).ToArray();
+                if (partial.Sum(row => 100 - vitals.GetMagicCount(row, spare.SpellId)) >= spare.Count)
+                {
+                    reserve = partial[0];
+                    amount = 100 - vitals.GetMagicCount(reserve, spare.SpellId);
+                }
             }
+            if (reserve >= 0 && Apply(new(PlayerActionKind.TransferMagic, amount, Text: FormattableString.Invariant($"{target}:{spare.SpellId}:{reserve}"))).Accepted)
+            {
+                return session.State.CharacterVitals?.GetMagicCount(target, spare.SpellId) < spare.Count;
+            }
+
         }
         return false;
     }
