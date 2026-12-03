@@ -615,6 +615,7 @@ internal sealed partial class GameWorld : IDisposable
         NativeFieldFadeState fade = Events.FieldFade ?? throw new NotSupportedException("Native field rendering requires its actual fade process owner.");
         fade.Validate();
         renderer!.TriangleRenderer = triangleRenderer;
+        renderer.UsePinnedBackgroundRevision(assets.Resources.CatalogGeneration);
         renderer.ActiveLighting = ActiveLighting;
         renderer.ColorGrade = grades.Resolve("field/" + ReadFieldResourceName(session.State), lighting);
         renderer.NativeFieldShadows = nativeFieldShadows;

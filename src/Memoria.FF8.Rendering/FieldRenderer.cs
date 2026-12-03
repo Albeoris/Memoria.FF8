@@ -293,15 +293,63 @@ public sealed partial class FieldRenderer
         }
     }
 
+    private long? wrapResourceRevision;
+    private ValidatedWrapFrame currentWrapValidation;
+    private ValidatedWrapFrame previousWrapValidation;
+
+    // Only the owning GameWorld binds a pinned resource and its catalog revision.
+    // Standalone rendering callers still validate their independently supplied assets.
+    internal void UsePinnedBackgroundRevision(long revision)
+    {
+        if (wrapResourceRevision != revision)
+        {
+            wrapResourceRevision = revision;
+            currentWrapValidation = default;
+            previousWrapValidation = default;
+        }
+    }
+
+    private readonly record struct ValidatedWrapFrame(FieldNativeBackgroundWrapFrame? Frame, int CameraIndex, Vector2 ActorOffset)
+    {
+        public bool Matches(FieldNativeBackgroundWrapFrame frame, int cameraIndex, Vector2 actorOffset) =>
+            ReferenceEquals(Frame, frame) && CameraIndex == cameraIndex && ActorOffset == actorOffset;
+    }
+
+    private bool WrapOffsetsMatch(IReadOnlyDictionary<int, Vector2> offsets, Vector2 actorOffset)
+    {
+        int entries = 0;
+        foreach (int layer in backgroundLayers)
+        {
+            if (offsets.TryGetValue(layer, out Vector2 offset))
+            {
+                entries++;
+            }
+            if (offset != actorOffset)
+            {
+                return false;
+            }
+        }
+        return entries == offsets.Count;
+    }
+
     private void ValidateNativeWrapFrame(FieldNativeBackgroundWrapFrame? frame, int cameraIndex, Vector2 actorOffset, IReadOnlyDictionary<int, Vector2> offsets)
     {
         if (frame is null)
         {
             return;
         }
+        if (wrapResourceRevision.HasValue && (currentWrapValidation.Matches(frame, cameraIndex, actorOffset) || previousWrapValidation.Matches(frame, cameraIndex, actorOffset)) && WrapOffsetsMatch(offsets, actorOffset))
+        {
+            return;
+        }
         if (frame.NativeNormalVersion is not (1 or 2) || !FieldNativeNormalBackgroundWrap.Validate(field, cameraIndex, actorOffset, offsets, frame))
         {
             throw new NotSupportedException("Native tile wrapping requires the current normal or linear contract, original periods, camera center and shared drawing offset.");
+        }
+        if (wrapResourceRevision.HasValue)
+        {
+            previousWrapValidation = currentWrapValidation;
+            currentWrapValidation = new(frame, cameraIndex, actorOffset);
         }
     }
 

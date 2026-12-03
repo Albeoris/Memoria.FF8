@@ -8,6 +8,7 @@ namespace Memoria.FF8;
 internal sealed partial class GameWorld
 {
     private readonly FieldPresentation fieldPresentation = new();
+    private readonly FieldBackgroundPresentation fieldBackgroundPresentation = new();
     private readonly Dictionary<int, FieldActorSpringState> fieldSpringBones = [];
 
     private sealed record FieldActorSpringState(object Scene, object Actor, FieldModel Model, long Frame, long PositionRevision, FieldSpringBoneVisual Visual);
@@ -15,6 +16,7 @@ internal sealed partial class GameWorld
     private void ResetFieldPresentation()
     {
         fieldPresentation.Reset();
+        fieldBackgroundPresentation.Reset();
         fieldSpringBones.Clear();
     }
 
@@ -31,22 +33,7 @@ internal sealed partial class GameWorld
     private FieldPresentationFrame CaptureFieldPresentation(bool advanceSprings = false)
     {
         RefreshSceneMods();
-        BackgroundScrollFrame? scroll = ActorBackgroundScrollCertificate.Prepare(Field!, Events.Scene);
-        int? cameraActorId = scroll is not null ? Events.Scene.ActorBackgroundScroll!.ObjectId : null;
-        if (scroll is null)
-        {
-            scroll = DirectBackgroundScrollCertificate.Prepare(Field!, Events.Scene);
-            if (scroll is null)
-            {
-                scroll = NativeWrappedBackgroundScrollCertificate.Prepare(Field!, Events.Scene, Events.Actors) ?? NormalCameraCertificate.Prepare(Field!, Events.Scene, Events.Actors);
-                cameraActorId = Events.PlayerActor?.ObjectId;
-            }
-        }
-        if (scroll is null)
-        {
-            throw new NotSupportedException("Field rendering requires a supported current native camera contract.");
-        }
-        scroll = scroll with { LayerScales = Field!.Background.Select(tile => tile.Layer).Distinct().ToDictionary(layer => layer, layer => layer <= Events.Scene.CameraIndex ? (short)256 : Events.Scene.BackgroundScrollLayers.GetValueOrDefault(layer)?.ScaleX ?? (short)256) };
+        BackgroundScrollFrame scroll = fieldBackgroundPresentation.Read(Field!, assets.Resources.CatalogGeneration, Events.Scene, Events.Actors, out int? cameraActorId);
         FieldActorSample[] actors = Events.Actors.Select(CaptureFieldActor).ToArray();
         if (fieldSpringBones.Count != 0 || presentationField!.Models.Any(model => model.SpringBones.Count != 0))
         {

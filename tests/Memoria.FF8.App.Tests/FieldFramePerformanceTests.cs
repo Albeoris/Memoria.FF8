@@ -54,6 +54,84 @@ public sealed class FieldFramePerformanceTests
         Assert.Fail($"Fresh opening infirmary exceeded its bounded action budget: field{world.Events.FieldId}/frame{world.Events.Frame}, trigger {world.Events.NextTrigger}, dialogue {world.Events.CurrentDialogue}, fault {world.Events.LastFault}.");
     }
 
+    [Fact]
+    public void Dense_field_reuses_camera_placement_and_reads_same_tick_actor_and_layer_changes()
+    {
+        string? source = Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_PERFORMANCE_SNAPSHOT");
+        Assert.SkipUnless(source is not null && File.Exists(source), "Select the optional dense field standalone.");
+        string directory = TestResources.GameDirectory;
+        using GameAssets assets = new(directory);
+        GameState saved = PlayerStateLoader.Load(source!, directory, sharedAssets: assets);
+        using GameWorld world = new(new GameSession(saved), directory, sharedAssets: assets);
+        world.EnsureField();
+        Assert.Equal(135, world.Events.FieldId);
+        MethodInfo capture = typeof(GameWorld).GetMethod("CaptureFieldPresentation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldPresentationFrame Read() => Assert.IsType<FieldPresentationFrame>(capture.Invoke(world, [false]));
+        FieldPresentationFrame initial = Read();
+        Assert.Same(initial.Scroll, Read().Scroll);
+
+        ActorState actor = Assert.IsType<ActorState>(world.Events.PlayerActor);
+        int id = actor.ObjectId;
+        float oldX = actor.X;
+        try
+        {
+            typeof(ActorState).GetProperty(nameof(ActorState.X))!.SetValue(actor, oldX + 16);
+            FieldPresentationFrame moved = Read();
+            Assert.Equal(initial.Frame, moved.Frame);
+            Assert.NotSame(initial.Scroll, moved.Scroll);
+            Assert.Equal(initial.Actors.Single(value => value.Visual.ObjectId == id).Visual.X + 16, moved.Actors.Single(value => value.Visual.ObjectId == id).Visual.X);
+        }
+        finally
+        {
+            typeof(ActorState).GetProperty(nameof(ActorState.X))!.SetValue(actor, oldX);
+        }
+
+        SceneEventState scene = world.Events.Scene;
+        int layer = initial.Scroll.NativeWrap!.Layers.First(layer => layer.Layer > scene.CameraIndex).Layer;
+        BackgroundScrollSettings oldSettings = scene.BackgroundScrollLayers[layer];
+        try
+        {
+            scene.BackgroundScrollLayers[layer] = oldSettings with { OffsetX = (short)(oldSettings.OffsetX + 1) };
+            FieldPresentationFrame shifted = Read();
+            Assert.Equal(initial.Frame, shifted.Frame);
+            Assert.NotSame(initial.Scroll, shifted.Scroll);
+            Assert.NotEqual(initial.Scroll.NativeWrap.Layers.Single(item => item.Layer == layer).OffsetX, shifted.Scroll.NativeWrap!.Layers.Single(item => item.Layer == layer).OffsetX);
+        }
+        finally
+        {
+            scene.BackgroundScrollLayers[layer] = oldSettings;
+        }
+
+        (int module, BackgroundShadeLoop oldShade) = scene.BackgroundShadeLoops.First();
+        try
+        {
+            Vector3 changedColor = oldShade.CurrentColor + Vector3.One;
+            scene.BackgroundShadeLoops[module] = oldShade with { CurrentColor = changedColor };
+            FieldPresentationFrame shaded = Read();
+            Assert.Equal(initial.Frame, shaded.Frame);
+            Assert.Equal(changedColor, shaded.BackgroundShades![module]);
+        }
+        finally
+        {
+            scene.BackgroundShadeLoops[module] = oldShade;
+        }
+
+        world.ApplyDebug(new(DebugSceneTarget.Actor, ActorId: id, X: oldX - 40));
+        FieldPresentationFrame inspected = Read();
+        Assert.Equal(initial.Frame, inspected.Frame);
+        Assert.Equal(oldX - 40, inspected.Actors.Single(value => value.Visual.ObjectId == id).Visual.X);
+        Assert.NotSame(initial.Scroll, inspected.Scroll);
+        world.ApplyDebug(new(DebugSceneTarget.Clear));
+
+        using GameWorld cold = new(new GameSession(saved), directory, sharedAssets: assets);
+        cold.EnsureField();
+        FieldPresentationFrame restored = Assert.IsType<FieldPresentationFrame>(capture.Invoke(cold, [false]));
+        Assert.NotSame(initial.Owner, restored.Owner);
+        Assert.Equal(initial.Scroll.ActorOffset, restored.Scroll.ActorOffset);
+        Assert.Equal(initial.Scroll.NativeWrap.Layers.ToArray(), restored.Scroll.NativeWrap!.Layers.ToArray());
+        Assert.Equal(initial.Scroll.NativeWrap.LayerCurrents.ToArray(), restored.Scroll.NativeWrap.LayerCurrents.ToArray());
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
