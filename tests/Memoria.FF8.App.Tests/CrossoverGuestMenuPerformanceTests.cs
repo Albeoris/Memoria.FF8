@@ -18,6 +18,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
     {
         Field,
         Entry,
+        Swirl,
         Intro,
         TeammateTurn,
         Menu,
@@ -80,6 +81,11 @@ public sealed class CrossoverGuestMenuPerformanceTests
         long lastNativeTick = -1;
         long lastNativeAdvance = 0;
         double longestNativeHold = 0;
+        (Stage Stage, long Tick) longestNativeHoldAt = default;
+        double guestMenuDelay = 0;
+        double acknowledgementDelay = 0;
+        long introAllocations = 0;
+        long dispatchAllocations = 0;
         int interpolatedGuardianFrames = 0;
         int? previousReadyPlayer = null;
 
@@ -128,7 +134,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
             {
                 interpolatedGuardianFrames++;
             }
-            if (stage != Stage.Entry)
+            if (stage is not (Stage.Entry or Stage.Swirl))
             {
                 Assert.Null(scene.BattleCommandRejectionReason);
                 if (battle.Tick != lastNativeTick)
@@ -138,7 +144,12 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 }
                 else
                 {
-                    longestNativeHold = Math.Max(longestNativeHold, Stopwatch.GetElapsedTime(lastNativeAdvance, end).TotalMilliseconds);
+                    double hold = Stopwatch.GetElapsedTime(lastNativeAdvance, end).TotalMilliseconds;
+                    if (hold > longestNativeHold)
+                    {
+                        longestNativeHold = hold;
+                        longestNativeHoldAt = (stage, battle.Tick);
+                    }
                 }
             }
             var rows = scene.BattlePointerRows;
@@ -146,6 +157,9 @@ public sealed class CrossoverGuestMenuPerformanceTests
             switch (stage)
             {
                 case Stage.Entry:
+                    next = Stage.Swirl;
+                    break;
+                case Stage.Swirl when !scene.IsBattleEntryTransitionActive:
                     next = expectedGuest is null ? Stage.Menu : Stage.Intro;
                     break;
                 case Stage.Intro when battle.ReadyPlayer is int:
@@ -183,9 +197,8 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     if (command.Category is not null)
                     {
                         Assert.NotEqual(0, readyAt);
-                        double visibleDelay = Stopwatch.GetElapsedTime(readyAt, end).TotalMilliseconds;
-                        TestContext.Current.TestOutputHelper!.WriteLine($"Guest readiness to first visible command rows: {visibleDelay:F2} ms.");
-                        Assert.True(visibleDelay < 500, $"Ready guest waited {visibleDelay:F2} ms to show the command rows.");
+                        guestMenuDelay = Stopwatch.GetElapsedTime(readyAt, end).TotalMilliseconds;
+                        TestContext.Current.TestOutputHelper!.WriteLine($"Guest readiness to first visible command rows: {guestMenuDelay:F2} ms.");
                         owner = command.Owner;
                         if (expectedGuest is int expectedOwner)
                         {
@@ -221,9 +234,8 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     if (acknowledged == 0 && (scene.BattleTargetConfirmationPending || dispatched))
                     {
                         acknowledged = end;
-                        double latency = Stopwatch.GetElapsedTime(stageStart, end).TotalMilliseconds;
-                        TestContext.Current.TestOutputHelper!.WriteLine($"Target click acknowledged in {latency:F2} ms.");
-                        Assert.True(latency < 500, $"Target confirmation had no visible response for {latency:F2} ms.");
+                        acknowledgementDelay = Stopwatch.GetElapsedTime(stageStart, end).TotalMilliseconds;
+                        TestContext.Current.TestOutputHelper!.WriteLine($"Target click acknowledged in {acknowledgementDelay:F2} ms.");
                     }
                     if (dispatched)
                     {
@@ -239,8 +251,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     TestContext.Current.TestOutputHelper!.WriteLine($"Target click to live action: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms.");
                     if (ability == Ifrit)
                     {
-                        long dispatchAllocations = GC.GetTotalAllocatedBytes() - targetClickAllocated;
-                        Assert.True(dispatchAllocations < 1400L * 1024 * 1024, $"Cold Ifrit confirmation allocated {dispatchAllocations / 1048576d:F2} MiB before the action started.");
+                        dispatchAllocations = GC.GetTotalAllocatedBytes() - targetClickAllocated;
                     }
                     next = Stage.Contact;
                     break;
@@ -264,10 +275,9 @@ public sealed class CrossoverGuestMenuPerformanceTests
             {
                 long currentAllocated = GC.GetTotalAllocatedBytes();
                 TestContext.Current.TestOutputHelper!.WriteLine($"{stage} → {next}: {Stopwatch.GetElapsedTime(stageStart, end).TotalMilliseconds:F2} ms, native tick {battle.Tick}, process allocations {(currentAllocated - allocated) / 1048576d:F2} MiB.");
-                if (stage == Stage.Intro || stage == Stage.Menu && expectedGuest is null)
+                if (stage is Stage.Swirl or Stage.Intro || stage == Stage.Menu && expectedGuest is null)
                 {
-                    long introAllocations = currentAllocated - allocated;
-                    Assert.True(introAllocations < 256L * 1024 * 1024, $"The cold battle intro allocated {introAllocations / 1048576d:F2} MiB before the first guest command.");
+                    introAllocations += currentAllocated - allocated;
                 }
                 allocated = currentAllocated;
                 stageStart = end;
@@ -275,26 +285,36 @@ public sealed class CrossoverGuestMenuPerformanceTests
             }
         };
         game.Run();
-        Assert.Equal(Stage.Done, stage);
-        Assert.True(acknowledged > 0);
-        TestContext.Current.TestOutputHelper!.WriteLine($"Longest stationary native tick from entry to contact was {longestNativeHold:F2} ms.");
-        Assert.True(longestNativeHold < 1000, $"Battle stopped advancing for {longestNativeHold:F2} ms during the encounter.");
+        TestContext.Current.TestOutputHelper!.WriteLine($"Longest stationary active battle tick: {longestNativeHold:F2} ms during {longestNativeHoldAt.Stage} at tick {longestNativeHoldAt.Tick}.");
+        List<(Stage Stage, int Count, double MedianFps, double MaxMilliseconds)> timing = new();
         foreach (var group in presents.GroupBy(sample => sample.Stage))
         {
             double[] times = group.Select(sample => sample.Interval).Order().ToArray();
             double Percentile(double fraction) => times[(int)Math.Ceiling(times.Length * fraction) - 1];
-            TestContext.Current.TestOutputHelper!.WriteLine($"{group.Key}: {times.Length} presents, median {1000 / Percentile(0.5):F2} FPS, p95/p99/max {Percentile(0.95):F2}/{Percentile(0.99):F2}/{times[^1]:F2} ms.");
+            double medianFps = 1000 / Percentile(0.5);
+            timing.Add((group.Key, times.Length, medianFps, times[^1]));
+            TestContext.Current.TestOutputHelper!.WriteLine($"{group.Key}: {times.Length} presents, median {medianFps:F2} FPS, p95/p99/max {Percentile(0.95):F2}/{Percentile(0.99):F2}/{times[^1]:F2} ms, {group.Sum(sample => sample.Gen2Collections)} process generation-2 collections.");
             var worst = group.MaxBy(sample => sample.Interval);
             if (worst.Update != 0 || worst.Draw != 0)
             {
                 TestContext.Current.TestOutputHelper!.WriteLine($"Longest {group.Key} interval included {Stopwatch.GetElapsedTime(0, worst.Update).TotalMilliseconds:F2} ms Update, {Stopwatch.GetElapsedTime(0, worst.Draw).TotalMilliseconds:F2} ms Draw and {worst.Gen2Collections} process generation-2 collections.");
             }
-            if (group.Key is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact or Stage.Release && times.Length >= fps / 2)
+        }
+
+        Assert.Equal(Stage.Done, stage);
+        Assert.True(acknowledged > 0);
+        Assert.True(guestMenuDelay < 500, $"Ready guest waited {guestMenuDelay:F2} ms to show the command rows.");
+        Assert.True(acknowledgementDelay < 500, $"Target confirmation had no visible response for {acknowledgementDelay:F2} ms.");
+        Assert.True(introAllocations < 256L * 1024 * 1024, $"The cold battle intro allocated {introAllocations / 1048576d:F2} MiB before the first ready turn.");
+        Assert.True(dispatchAllocations < 1400L * 1024 * 1024, $"Cold Ifrit confirmation allocated {dispatchAllocations / 1048576d:F2} MiB before the action started.");
+        Assert.True(longestNativeHold < 1000, $"Battle stopped advancing for {longestNativeHold:F2} ms during {longestNativeHoldAt.Stage} at tick {longestNativeHoldAt.Tick}.");
+        foreach (var phase in timing)
+        {
+            if (phase.Stage is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact or Stage.Release && phase.Count >= fps / 2)
             {
-                double medianFps = 1000 / Percentile(0.5);
-                Assert.True(medianFps >= fps * 11d / 12d, $"{group.Key} median fell to {medianFps:F2} FPS at a {fps} FPS cap.");
+                Assert.True(phase.MedianFps >= fps * 11d / 12d, $"{phase.Stage} median fell to {phase.MedianFps:F2} FPS at a {fps} FPS cap.");
             }
-            Assert.True(times[^1] < (group.Key == Stage.Entry ? 1250 : 500), $"Cold {group.Key} blocked presentation for {times[^1]:F2} ms.");
+            Assert.True(phase.MaxMilliseconds < (phase.Stage == Stage.Entry ? 1250 : 500), $"Cold {phase.Stage} blocked presentation for {phase.MaxMilliseconds:F2} ms.");
         }
 
         void Click(UiRect bounds)

@@ -7,6 +7,8 @@ internal sealed partial class Ff7Scene
     private bool battleEntryObserved;
     private Ff7BattleSwirl? battleEntry;
 
+    internal bool IsBattleEntryTransitionActive => battleEntry is not null;
+
     private void ObserveBattleEntry()
     {
         if (Session?.Battle is null)

@@ -79,14 +79,22 @@ public sealed class CrossoverForeignBodyTopologyTests
         Ff7BattleActorGeometry moved = renderer.CaptureActorPoseGeometry(originalPose with { Position = originalPose.Position + movement });
         CrossoverNativeForeignTarget originalTarget = CrossoverNativeForeignTarget.Read(host, target.Actor.Slot, captured, Matrix4x4.Identity);
         CrossoverNativeForeignTarget movedTarget = CrossoverNativeForeignTarget.Read(host, target.Actor.Slot, moved, Matrix4x4.Identity);
-        NativeBattleForeignModelGeometry originalMesh = originalTarget.ToActor(OriginalOwner(3)).Geometry!;
-        NativeBattleForeignModelGeometry movedMesh = movedTarget.ToActor(OriginalOwner(3)).Geometry!;
+        BattleModelOwner owner = OriginalOwner(3);
+        NativeBattleForeignActor originalActor = originalTarget.ToActor(owner);
+        NativeBattleForeignModelGeometry originalMesh = originalActor.Geometry!;
+        NativeBattleForeignModelGeometry movedMesh = movedTarget.ToActor(owner).Geometry!;
         Assert.NotEqual(originalMesh.Anchors.Anchor240, movedMesh.Anchors.Anchor240);
         NativeBattleForeignModelGeometry shiftedWorld = originalMesh with { World = originalMesh.World with { X = originalMesh.World.X + 32 } };
         Assert.False(captured.DeferredMesh!.IsValueCreated);
         Assert.False(moved.DeferredMesh!.IsValueCreated);
 
-        NativeBattleForeignModelGeometry detached = originalMesh.Materialize();
+        Assert.Same(originalActor, CrossoverNativePreflightParticipants.Read(null, target.Actor.Slot, owner, () => originalActor));
+        Assert.False(captured.DeferredMesh.IsValueCreated);
+        CrossoverNativePreflightParticipants preflight = new();
+        NativeBattleForeignActor capturedActor = CrossoverNativePreflightParticipants.Read(preflight, target.Actor.Slot, owner, () => originalActor);
+        Assert.NotSame(originalActor, capturedActor);
+        Assert.Same(capturedActor, CrossoverNativePreflightParticipants.Read(preflight, target.Actor.Slot, owner, () => throw new InvalidOperationException("The preflight actor was already captured.")));
+        NativeBattleForeignModelGeometry detached = capturedActor.Geometry!;
         Assert.True(captured.DeferredMesh.IsValueCreated);
         Assert.False(moved.DeferredMesh.IsValueCreated);
         Assert.Equal(detached.Faces, originalMesh.Faces);

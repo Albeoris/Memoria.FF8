@@ -89,7 +89,7 @@ internal sealed class CrossoverNativePreflightParticipants
         }
         if (!snapshot.actors.TryGetValue((slot, owner), out NativeBattleForeignActor? actor))
         {
-            actor = read();
+            actor = read().MaterializeGeometry();
             snapshot.actors.Add((slot, owner), actor);
         }
         return actor;

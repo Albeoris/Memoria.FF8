@@ -16,6 +16,12 @@ public sealed record NativeBattleForeignActor(BattleModelOwner Owner, NativeBatt
     public bool? AtStandingPose { get; init; }
     public uint? StatusFlags { get; init; }
     public bool IsParty => Owner.Side == BattleSide.Allies;
+
+    public NativeBattleForeignActor MaterializeGeometry()
+    {
+        NativeBattleForeignModelGeometry? geometry = Geometry?.Materialize();
+        return ReferenceEquals(geometry, Geometry) ? this : this with { Geometry = geometry };
+    }
 }
 
 public abstract record NativeBattleEffectInvocation
