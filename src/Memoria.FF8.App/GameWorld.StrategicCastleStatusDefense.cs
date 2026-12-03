@@ -5,14 +5,18 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
-    internal bool TryPrepareStrategicFinalMagic()
+    internal bool TryPrepareStrategicFinalMagic(bool includeReserves)
     {
         if (session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals || HasPendingBattle)
         {
             return false;
         }
         byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
-        int[] roster = [.. active.Select(row => (int)row), .. Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active))];
+        IEnumerable<int> roster = active.Select(row => (int)row);
+        if (includeReserves)
+        {
+            roster = [.. roster, .. Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active))];
+        }
         const int hitPoints = 0;
         const int magicPower = 3;
         int magicCommand = 20 + vitals.MenuDefinitions.CommandAbilityCommands.IndexOf(2);

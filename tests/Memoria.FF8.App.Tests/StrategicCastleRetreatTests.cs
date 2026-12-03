@@ -276,6 +276,43 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void GalleryPreparationKeepsTheLeadPartyGuardianForce()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.15");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(582, original.FieldId);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-gallery-loadout");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy);
+        world.EnsureField();
+        Assert.True(world.Events.CanOpenFieldMenu);
+        Assert.True(world.PrepareStrategicAutoPlayParty(false, saved.StrategicCombatActions));
+        Assert.NotEqual(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+        Assert.True(world.TryPrepareStrategicFinalMagic(includeReserves: true));
+        Assert.Equal(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+        Assert.NotEqual(0, session.State.CharacterVitals!.Records[4].Junction.GuardianForces & 2);
+        Assert.True(world.PrepareStrategicAutoPlayParty(false, saved.StrategicCombatActions));
+        Assert.NotEqual(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+
+        int preparations = 0;
+        while (preparations < 32 && world.TryPrepareStrategicFinalMagic(includeReserves: false))
+        {
+            preparations++;
+        }
+        Assert.True(preparations < 32);
+        Assert.NotEqual(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+        Assert.Equal(0, session.State.CharacterVitals!.Records[4].Junction.GuardianForces & 2);
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+    }
+
     public void PreparedCastlePartyDefeatsTheNativeSphinxGuardian()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");

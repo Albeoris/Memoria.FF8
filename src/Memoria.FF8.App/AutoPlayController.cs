@@ -726,6 +726,7 @@ internal sealed partial class AutoPlayController : IDisposable
     private void Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation)
     {
         GameWorld world;
+        bool preparesGalleryGuardian;
         using (idleDeadline.Suspend())
         using (performance.Measure("World.Prepare"))
         {
@@ -738,7 +739,9 @@ internal sealed partial class AutoPlayController : IDisposable
             RetainClassroomPreparationCheckpoint(world);
             bool keepsFinalLoadout = (world.Events.FieldId is 583 or 573 || world.Events.FieldId is >= 556 and <= 596 && run.CastleRecovery is { ForFinalReserves: true }) &&
                 CanPrepareCastleFinalMagic(world);
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && run.CastleRecovery is not { ReturnedInside: false } &&
+            preparesGalleryGuardian = world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
+                !world.HasStrategicCastlePartyKnockouts(1) && !CastleGalleryShouldSwitchParties();
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && !preparesGalleryGuardian && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;
@@ -772,9 +775,8 @@ internal sealed partial class AutoPlayController : IDisposable
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
         bool preparesFinalMagic = world.Events.FieldId == 583 && CanPrepareCastleFinalMagic(world);
         bool preparesFinalReserves = restoringCastleParty && (run.CastleRecovery is { ForFinalReserves: true } || WantsCastleGallery(world));
-        bool preparesGalleryGuardian = world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
-            !world.HasStrategicCastlePartyKnockouts(1) && !CastleGalleryShouldSwitchParties();
-        if ((preparesFinalMagic || preparesFinalReserves || preparesGalleryGuardian) && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicFinalMagic())
+        if ((preparesFinalMagic || preparesFinalReserves || preparesGalleryGuardian) && world.Events.CanOpenFieldMenu &&
+            world.TryPrepareStrategicFinalMagic(includeReserves: preparesFinalMagic || preparesFinalReserves))
         {
             ResetIdleDeadline();
             return;
