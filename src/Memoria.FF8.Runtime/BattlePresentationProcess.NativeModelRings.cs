@@ -118,7 +118,7 @@ public sealed partial class BattlePresentationProcess
             }
             return graphics;
         }
-        graphics = graphics with { ActorModels = graphics.ActorModels.Set(source, SetNativeGraphicsFlags(source, graphics.ActorModels.Get(source), argument, graphics)) };
+        graphics = graphics with { ActorModels = graphics.ActorModels.Set(source, SetNativeGraphicsFlags(source, graphics.ActorModels.Get(source), argument, graphics, auxiliaryStatusCall: 0x50A010)) };
         NativeBattleGraphicsModel root = graphics.ActorModels.Get(source);
         ushort ownerFlags = root.Flags2 ?? throw new NotSupportedException("Native50A000 requires its source flags WORD2.");
         uint preserved = NativeBattleModelRings.PreservedStatusMask50A000(ownerFlags);
@@ -135,7 +135,7 @@ public sealed partial class BattlePresentationProcess
             if ((model.Flags0 & 2) != 0)
             {
                 uint previous = model.Flags8 ?? throw new NotSupportedException("Native50A000 requires its linked model status DWORD8.");
-                graphics = graphics with { ActorModels = graphics.ActorModels.Set(current, SetNativeGraphicsFlags(current, model, propagated | (preserved & previous), graphics)) };
+                graphics = graphics with { ActorModels = graphics.ActorModels.Set(current, SetNativeGraphicsFlags(current, model, propagated | (preserved & previous), graphics, auxiliaryStatusCall: 0x50A050)) };
             }
             BattleModelOwner? next = graphics.ActorModels.Get(current).ReadLinkedModel();
             if (next is null || next == source)

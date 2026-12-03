@@ -354,11 +354,15 @@ public sealed partial class BattlePresentationProcess
         return this.resources.NativeModuleResources.SingleOrDefault(resource => resource.Id == id) ?? throw new NotSupportedException($"Native contact effect requires its installed module resource{id}.");
     }
 
-    private NativeBattleGraphicsModel SetNativeGraphicsFlags(BattleModelOwner owner, NativeBattleGraphicsModel model, uint flags, NativeBattleGraphicsState graphics)
+    private NativeBattleGraphicsModel SetNativeGraphicsFlags(BattleModelOwner owner, NativeBattleGraphicsModel model, uint flags, NativeBattleGraphicsState graphics, uint? auxiliaryStatusCall = null)
     {
         uint previous = model.Flags8 ?? throw new InvalidDataException("Native509D10 requires its current graphics status DWORD.");
         uint added = (previous ^ flags) & flags;
         uint removed = (previous ^ flags) & ~flags;
+        if (auxiliaryStatusCall is uint call && graphics.EntryLifecycle == 4 && nativePreRootStack is { } stack)
+        {
+            nativePreRootStack = NativeBattlePreRootStackObserver.ObserveModelStatus50A000(stack, removed, call);
+        }
         ImmutableArray<byte?> timers = model.StatusTimers;
         for (int bit = 0; bit < 32; bit++)
         {

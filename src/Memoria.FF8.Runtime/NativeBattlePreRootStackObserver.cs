@@ -89,6 +89,17 @@ public static class NativeBattlePreRootStackObserver
         return ObserveUnknownCall(stack, 0x5057D0, phase);
     }
 
+    internal static NativeBattleStackBytes ObserveModelStatus50A000(NativeBattleStackBytes stack, uint removedStatuses, uint call)
+    {
+        RequireInterval(stack);
+        if (call is not (0x50A010 or 0x50A050))
+        {
+            throw new InvalidDataException("The model-status stack word requires a reached 50A000 call site.");
+        }
+        // In the A8C pass, 509D10 reuses the model argument at C-88 for removed status bits.
+        return stack.StoreUInt32(CommonWordOffset, call + 5, call, "model status call").StoreUInt32(HeroScaleWordOffset, removedStatuses, 0x509D2C, "removed model status bits");
+    }
+
     public static NativeBattleStackBytes ObserveModuleCallback(NativeBattleStackBytes stack, NativeBattleModuleTask task, string phase)
     {
         RequireInterval(stack);

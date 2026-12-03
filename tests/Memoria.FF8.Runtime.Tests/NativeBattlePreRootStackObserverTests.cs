@@ -127,6 +127,27 @@ public sealed class NativeBattlePreRootStackObserverTests
         Assert.True(stack.IsNonzero(-0x8C));
         Assert.Throws<NotSupportedException>(() => stack.IsNonzero(-0x88));
     }
+    [Theory]
+    [InlineData(0u, false)]
+    [InlineData(0x20u, true)]
+    public void Reached_model_status_call_replaces_the_Hero_operand_with_the_last_removed_mask(uint linkedRemoved, bool scaleEnabled)
+    {
+        NativeBattleStackBytes stack = NativeBattlePreRootStackObserver.ObserveUnknownCall(Vitals(), 0x508434, "auxiliary model status");
+        Assert.Throws<NotSupportedException>(() => stack.IsNonzero(-0x88));
+
+        NativeBattleStackBytes root = NativeBattlePreRootStackObserver.ObserveModelStatus50A000(stack, 0x10, 0x50A010);
+        Assert.Equal(0x50A015u, root.ReadUInt32(-0x8C));
+        Assert.Equal(0x10u, root.ReadUInt32(-0x88));
+        Assert.True(root.IsNonzero(-0x88));
+
+        NativeBattleStackBytes linked = NativeBattlePreRootStackObserver.ObserveModelStatus50A000(root, linkedRemoved, 0x50A050);
+        Assert.Equal(0x50A055u, linked.ReadUInt32(-0x8C));
+        Assert.Equal(linkedRemoved, linked.ReadUInt32(-0x88));
+        Assert.Equal(scaleEnabled, linked.IsNonzero(-0x88));
+        Assert.Equal(0x509D2Cu, linked.Observations[^1].Instruction);
+        Assert.Throws<InvalidDataException>(() => NativeBattlePreRootStackObserver.ObserveModelStatus50A000(linked, 0, 0x509CE5));
+    }
+
     private static NativeBattleStackBytes Vitals()
     {
         return NativeBattlePreRootStackObserver.ObserveUiWindowUpdate(NativeBattlePreRootStackObserver.BeginHostFrame(125), 0x4B0500, NativeBattleUiStackContext.NormalPreCore47CF60, "vitals");
