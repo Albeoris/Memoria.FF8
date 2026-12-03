@@ -1648,8 +1648,8 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Saved expanded Angel Wing spell lacks its installed command or logical recipient.");
         }
-        if (ability == BattleAbility.NativeCommand && (nativeAction is null || !actor.IsPlayer || !SupportsExpandedOrdinaryCommand(nativeAction, guardianForm: learnedBinding is not null) ||
-            learnedBinding is null && !actor.NativeCommands.Any(binding => binding.Command == nativeAction.Command && NativeBindingActionId(binding) == nativeAction.ActionId) ||
+        if (ability == BattleAbility.NativeCommand && (nativeAction is null || !actor.IsPlayer || !SupportsExpandedOrdinaryCommand(actor, nativeAction, guardianForm: learnedBinding is not null) ||
+            learnedBinding is null && !HasRetainedReservedCommand(actor, nativeAction.Command) && !actor.NativeCommands.Any(binding => binding.Command == nativeAction.Command && NativeBindingActionId(binding) == nativeAction.ActionId) ||
             nativeQueuedCommand != nativeAction.Command || actionId != (nativeAction.Command << 16 | nativeAction.ActionId) ||
             IsExpandedMiniMogAction(nativeAction) && !target.IsPlayer ||
             !allowDefeatedTarget && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))

@@ -139,7 +139,7 @@ public sealed partial class BattleSession
     private bool CanSelectGuardianFormLearnedAction(BattleCombatant actor, BattleActionDefinition action)
     {
         BattleNativeAction native = action.NativeAction!;
-        return !IsPlayerCommandSealed(actor, native.Command) && SupportsExpandedOrdinaryCommand(native, guardianForm: true) &&
+        return !IsPlayerCommandSealed(actor, native.Command) && SupportsExpandedOrdinaryCommand(actor, native, guardianForm: true) &&
             (!IsExpandedMiniMogAction(native) || ReadMiniMogFailure() is null);
     }
 

@@ -147,7 +147,7 @@ public sealed partial class BattleSession
             }
             return choices.Where(SupportsExpandedLimit).Select(action => ExpandedLimitDefinition(actor, action)).ToArray();
         }
-        return choices.Where(action => SupportsExpandedOrdinaryCommand(action) && !IsGuardianCommandBlocked(action)).Select(action => ExpandedOrdinaryCommandDefinition(actor, action)).ToArray();
+        return choices.Where(action => SupportsExpandedOrdinaryCommand(actor, action) && !IsGuardianCommandBlocked(action)).Select(action => ExpandedOrdinaryCommandDefinition(actor, action)).ToArray();
     }
 
     private static BattleActionDefinition CreateNativePlayerActionChoice(BattleAbility ability, BattleNativeAction action, byte targetFlags, string? name)
@@ -160,7 +160,7 @@ public sealed partial class BattleSession
         };
     }
 
-    private bool SupportsExpandedOrdinaryCommand(BattleNativeAction action, bool guardianForm = false)
+    private bool SupportsExpandedOrdinaryCommand(BattleCombatant actor, BattleNativeAction action, bool guardianForm = false)
     {
         if (guardianForm && action is { Command: 28, DispatchCommand: 28, ActionId: 0, KernelSection: 3, TargetFlags: byte formTargets })
         {
@@ -168,8 +168,8 @@ public sealed partial class BattleSession
         }
         if (action is { Command: 28, DispatchCommand: 28, ActionId: 0, KernelSection: 4, CharacterId: not null, MagicId: 0, HitCount: 1, AttackFlags: 0, TargetFlags: byte weaponTargets })
         {
-            // The hosted event tail applies the fixed HP cost for this weapon invocation.
-            bool gunblade = guardianForm && action is { AttackType: 10, PresentationOnly: false, CrisisLevel: null } && (action.Statuses1 & 0x10000) == 0;
+            // Native485160 recalculates the ordinary gunblade contact for command28. The hosted event also owns its self-cost.
+            bool gunblade = (guardianForm || actor.IsPlayer && HasEquippedGunblade(actor)) && action is { AttackType: 10, PresentationOnly: false, CrisisLevel: null } && (action.Statuses1 & 0x10000) == 0;
             return (weaponTargets & 0x31) == 0x10 && (gunblade || action.AttackType is 1 or 7 or 9 or 18 or 34 or 36 && ExpandedBattleActionRules.SupportsContacts(action));
         }
         if (IsExpandedMiniMogAction(action))
@@ -303,7 +303,7 @@ public sealed partial class BattleSession
             {
                 throw new InvalidOperationException("Another Guardian Force is already summoned.");
             }
-            if (!limit && !SupportsExpandedOrdinaryCommand(native))
+            if (!limit && !SupportsExpandedOrdinaryCommand(actor, native))
             {
                 throw new NotSupportedException("The equipped command requires a battle process outside the expanded host.");
             }

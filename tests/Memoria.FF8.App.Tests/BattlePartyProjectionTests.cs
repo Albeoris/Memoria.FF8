@@ -60,19 +60,21 @@ public sealed class BattlePartyProjectionTests
     public void Every_installed_command_ability_reaches_its_battle_menu_route()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        using BattleAssets resources = new(game.GameDirectory);
+        using GameWorld world = CreateInstalledWorld(game);
+        BattleAssets resources = world.BattleResources;
         LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(game);
-        NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals() with { CombatParty = [0, 255, 255] };
+        const int row = 1;
+        NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals() with { CombatParty = [row, 255, 255] };
         GameState state = new() { CharacterVitals = vitals, CharacterAppearance = game.ReadNewGameCharacterAppearance() };
-        BattleNativeAction[] nativeActions = resources.NativeActions.ToArray();
-        NativeCharacterVital initial = vitals.Records[0];
+        BattleDefinition encounter = world.CreateEncounterBattle(512);
+        NativeCharacterVital initial = vitals.Records[row];
         for (int index = 0; index < vitals.MenuDefinitions.CommandAbilityCommands.Length; index++)
         {
             byte command = vitals.MenuDefinitions.CommandAbilityCommands[index];
             int reservedAbility = command == 38 ? 20 : 38;
             byte reservedCommand = vitals.MenuDefinitions.CommandAbilityCommands[reservedAbility - 20];
             uint commands = (uint)(20 + index) << (8 * (index % 3)) | (uint)reservedAbility << 24;
-            vitals.Records[0] = initial with { Junction = initial.Junction with { Commands = commands } };
+            vitals.Records[row] = initial with { Junction = initial.Junction with { Commands = commands } };
             BattleCombatantDefinition actor = Assert.Single(BattlePartyProjection.Create(state, null, catalog, resources));
             Assert.Equal(command, actor.NativeCommandSlots[index % 3 + 1]);
             Assert.DoesNotContain(reservedCommand, actor.NativeCommandSlots);
@@ -94,11 +96,16 @@ public sealed class BattlePartyProjectionTests
                 _ => BattleAbility.NativeCommand
             };
             Assert.Contains(ability, actor.Abilities);
-            BattleSession battle = new(new BattleDefinition
+            BattleCombatantDefinition[] targets = encounter.Combatants.Where(member => !member.IsPlayer).ToArray();
+            if (command == 27)
             {
-                Combatants = [actor with { InitialAtb = BattleSession.AtbMaximum }, new() { Id = "enemy", Name = "Enemy" }],
-                NativeActions = nativeActions
-            }, BattleAtbMode.Normal);
+                targets = [.. targets, new() { Id = "fallen-ally", Name = "Fallen ally", IsPlayer = true, CurrentHp = 0, NativeStatus0 = 1 }];
+            }
+            BattleDefinition definition = world.BindExpandedEnemyLevels(encounter with
+            {
+                Combatants = [actor with { InitialAtb = BattleSession.AtbMaximum }, .. targets]
+            });
+            BattleSession battle = new(definition, BattleAtbMode.Normal);
             IReadOnlyList<BattleActionDefinition> choices = battle.GetNativePlayerActionChoices(actor.Id, false);
             if (ability != BattleAbility.NativeCommand)
             {
@@ -108,8 +115,11 @@ public sealed class BattlePartyProjectionTests
             BattleActionDefinition choice = Assert.Single(choices);
             Assert.Equal(binding.Name, choice.Name);
             Assert.Equal(command, choice.NativeAction!.Command);
-            battle.QueueAction(actor.Id, choice.Allies ? actor.Id : "enemy", choice.Ability, choice.Id);
-            Assert.Equal(command, Assert.Single(battle.QueuedActions).NativeQueuedCommand);
+            BattleCombatant caster = Assert.Single(battle.Combatants, member => member.Id == actor.Id);
+            BattleCombatant? target = battle.Combatants.FirstOrDefault(member => (member.IsPlayer == choice.Allies) && BattleSession.IsValidSelectedActionTarget(caster, choice, member));
+            Assert.True(target is not null, $"The installed {binding.Name} command has no target in this fixture.");
+            battle.QueueAction(actor.Id, target!.Id, choice.Ability, choice.Id);
+            Assert.Equal(command, Assert.Single(battle.QueuedActions, queued => queued.ActorId == actor.Id).NativeQueuedCommand);
         }
     }
 
@@ -119,59 +129,197 @@ public sealed class BattlePartyProjectionTests
     public void Legacy_fourth_command_is_removed_from_menu_and_retains_queued_and_active_actions(int savedAbility, byte command, BattleAbility ability, int actionId)
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        using BattleAssets resources = new(game.GameDirectory);
+        using GameWorld world = CreateInstalledWorld(game);
+        BattleAssets resources = world.BattleResources;
         LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(game);
-        NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals() with { CombatParty = [0, 255, 255] };
-        NativeCharacterVital initial = vitals.Records[0];
+        const int row = 1;
+        NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals() with { CombatParty = [row, 255, 255] };
+        NativeCharacterVital initial = vitals.Records[row];
         NativeMagicStock[] inventory = initial.MagicInventory.ToArray();
         inventory[0] = new(1, 4);
         uint savedCommands = (uint)savedAbility << 24;
-        vitals.Records[0] = initial with { Junction = initial.Junction with { Commands = savedCommands }, MagicInventory = inventory };
+        vitals.Records[row] = initial with { Junction = initial.Junction with { Commands = savedCommands }, MagicInventory = inventory };
         GameState state = new() { CharacterVitals = vitals, CharacterAppearance = game.ReadNewGameCharacterAppearance() };
         BattleCombatantDefinition current = Assert.Single(BattlePartyProjection.Create(state, null, catalog, resources)) with { InitialAtb = BattleSession.AtbMaximum };
         BattleNativeCommandBinding obsolete = resources.ReadNativeCommand(command);
         BattleCombatantDefinition legacy = current with { Abilities = [.. current.Abilities, ability], NativeCommands = current.NativeCommands.Add(obsolete) };
-        BattleSession old = new(new BattleDefinition
+        BattleDefinition encounter = world.CreateEncounterBattle(512);
+        BattleCombatantDefinition[] enemies = encounter.Combatants.Where(member => !member.IsPlayer).ToArray();
+        BattleDefinition definition = encounter with
         {
-            Combatants = [legacy, new() { Id = "enemy", Name = "Enemy" }],
-            MagicVitals = vitals,
-            ActionDefinitions = resources.ActionDefinitions.ToArray(),
-            NativeActions = resources.NativeActions.ToArray(),
-            NativeCommandNames = resources.ReadNativeCommandNames(),
-            NativeCommandSequences = game.ReadNativeBattleCommandSequences(),
-            NativeRetainedMemory = game.ReadColdProcessNativeBattleMemory()
-        }, BattleAtbMode.Normal);
-        old.QueueAction(current.Id, "enemy", ability, actionId);
-        BattleSnapshot queued = old.Capture();
+            Combatants = [legacy, .. enemies],
+            MagicVitals = vitals
+        };
+        BattleSession old = EnterInstalledBattle(game, resources, definition, current.Id);
+        BattleSession currentMenu = NormalizeAndRestore(old.CaptureForContinuation());
+        Assert.True(currentMenu.CanChoosePlayerCommand(current.Id));
+        Assert.Throws<InvalidOperationException>(() => currentMenu.QueueAction(current.Id, enemies[0].Id, ability, actionId));
+        old.QueueAction(current.Id, enemies[0].Id, ability, actionId);
+        BattleSnapshot queued = old.CaptureForContinuation();
         BattleSession restored = NormalizeAndRestore(queued);
-        Assert.Equal(JsonSerializer.Serialize(Assert.Single(old.QueuedActions)), JsonSerializer.Serialize(Assert.Single(restored.QueuedActions)));
+        Assert.Equal(JsonSerializer.Serialize(Assert.Single(old.QueuedActions, action => action.ActorId == current.Id)), JsonSerializer.Serialize(Assert.Single(restored.QueuedActions, action => action.ActorId == current.Id)));
+        BattleSnapshot suppressed = restored.CaptureForContinuation();
+        NativeCharacterVitals rejectedEntry = ClearReservedCommand(suppressed.Definition.MagicVitals!);
+        NativeCharacterVitals rejectedLive = ClearReservedCommand(suppressed.MagicVitals!);
+        Assert.Throws<InvalidDataException>(() => InstalledBattlePresentation.Restore(suppressed with { Definition = suppressed.Definition with { MagicVitals = rejectedEntry }, MagicVitals = rejectedLive }, game, resources));
 
-        old.Tick();
-        restored.Tick();
-        Assert.NotNull(old.ActiveAction);
-        BattleSession restoredActive = NormalizeAndRestore(old.Capture());
+        for (int callback = 0; callback < 160 && old.ActiveAction?.ActorId != current.Id; callback++)
+        {
+            old.Tick();
+        }
+        Assert.Equal(current.Id, old.ActiveAction?.ActorId);
+        BattleSession restoredActive = NormalizeAndRestore(old.CaptureForContinuation());
         Assert.Equal(JsonSerializer.Serialize(old.ActiveAction), JsonSerializer.Serialize(restoredActive.ActiveAction));
-        Assert.Equal(JsonSerializer.Serialize(restored.Capture()), JsonSerializer.Serialize(restoredActive.Capture()));
+        Assert.DoesNotContain(restoredActive.QueuedActions, action => action.ActorId == current.Id);
 
         BattleCombatantDefinition unrelated = legacy with { NativeCommands = current.NativeCommands.Add(obsolete with { Name = "Unexpected command" }) };
-        BattleSnapshot inconsistent = queued with { Definition = queued.Definition with { Combatants = [unrelated, queued.Definition.Combatants[1]] } };
+        BattleSnapshot inconsistent = queued with { Definition = queued.Definition with { Combatants = [unrelated, .. queued.Definition.Combatants.Skip(1)] } };
         Assert.Same(inconsistent, BattlePartyProjection.RestoreLegacyCommandProjection(inconsistent, resources));
+
+        NativeCharacterVitals ClearReservedCommand(NativeCharacterVitals source)
+        {
+            NativeCharacterVitals cleared = source.DeepCopy();
+            NativeCharacterVital record = cleared.Records[row];
+            cleared.Records[row] = record with { Junction = record.Junction with { Commands = 0 } };
+            return cleared;
+        }
 
         BattleSession NormalizeAndRestore(BattleSnapshot snapshot)
         {
             BattleSnapshot corrected = BattlePartyProjection.RestoreLegacyCommandProjection(snapshot, resources);
-            BattleDefinition expected = snapshot.Definition with { Combatants = [current, snapshot.Definition.Combatants[1]] };
+            BattleDefinition expected = snapshot.Definition with { Combatants = [current, .. snapshot.Definition.Combatants.Skip(1)] };
             GameWorld.ValidateBattleDefinition(expected, corrected.Definition);
-            Assert.Equal(savedCommands, corrected.Definition.MagicVitals!.Records[0].Junction.Commands);
-            Assert.Equal(savedCommands, corrected.MagicVitals!.Records[0].Junction.Commands);
+            Assert.Equal(savedCommands, corrected.Definition.MagicVitals!.Records[row].Junction.Commands);
+            Assert.Equal(savedCommands, corrected.MagicVitals!.Records[row].Junction.Commands);
             Assert.Same(snapshot.QueuedActions, corrected.QueuedActions);
             Assert.Same(snapshot.ActiveAction, corrected.ActiveAction);
             Assert.Same(corrected, BattlePartyProjection.RestoreLegacyCommandProjection(corrected, resources));
-            BattleSession session = BattleSession.Restore(NativeBattleStorageSnapshots.Capture(corrected));
+            BattleSession session = InstalledBattlePresentation.Restore(corrected, game, resources);
             Assert.DoesNotContain(ability, session.Combatants.Single(actor => actor.IsPlayer).Abilities);
             Assert.Empty(session.GetNativePlayerActionChoices(current.Id, false));
             return session;
         }
+    }
+
+    [Fact]
+    public void Installed_Squall_Darkside_uses_manual_gunblade_contact_after_cold_restore_and_pays_one_cost()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using GameWorld world = CreateInstalledWorld(game);
+        BattleAssets resources = world.BattleResources;
+        BattleDefinition encounter = world.CreateEncounterBattle(512);
+        BattleCombatantDefinition squall = Assert.Single(encounter.Combatants, member => member.IsPlayer);
+        BattleNativeCommandBinding darkside = resources.ReadNativeCommand(28);
+        const int darksideAbility = 30;
+        const int actionId = 28 << 16;
+        NativeCharacterVitals vitals = encounter.MagicVitals!.DeepCopy();
+        NativeCharacterVital saved = vitals.Records[0];
+        vitals.Records[0] = saved with { Junction = saved.Junction with { Commands = darksideAbility } };
+        squall = squall with
+        {
+            InitialAtb = BattleSession.AtbMaximum,
+            Abilities = [BattleAbility.Attack, BattleAbility.NativeCommand],
+            NativeCommands = [resources.ReadNativeCommand(1), darkside],
+            NativeCommandSlots = [1, 28, 0, 0]
+        };
+        BattleCombatantDefinition[] enemies = encounter.Combatants.Where(actor => !actor.IsPlayer).ToArray();
+        enemies[0] = enemies[0] with { MaximumHp = 1000, CurrentHp = 1000 };
+        string targetId = enemies[0].Id;
+        BattleSession original = EnterInstalledBattle(game, resources, encounter with { Combatants = [squall, .. enemies], MagicVitals = vitals }, squall.Id);
+        original.SetGunbladeMode(BattleGunbladeMode.Manual);
+        BattleSession attack = InstalledBattlePresentation.Restore(original.CaptureForContinuation(), game, resources);
+        BattleActionDefinition choice = Assert.Single(original.GetNativePlayerActionChoices(squall.Id, false));
+        Assert.Equal((byte)10, choice.NativeAction!.AttackType);
+        Assert.Equal(actionId, choice.Id);
+        original.QueueAction(squall.Id, targetId, BattleAbility.NativeCommand, actionId);
+        ReachTriggerWindow(original);
+        BattleSnapshot window = original.CaptureForContinuation();
+        BattleSession restored = InstalledBattlePresentation.Restore(window, game, resources);
+        NativeBattleDamageStages damageStages = window.Definition.NativeDamageStages ?? new(null, null, null, null);
+        BattleDefinition unscaled = window.Definition with { NativeDamageStages = damageStages with { DarksideMultiplier = 1 } };
+        BattleSession control = InstalledBattlePresentation.Restore(window with { Definition = unscaled }, game, resources);
+        Assert.True(restored.GunbladeTriggerWindowOpen);
+        Assert.True(control.GunbladeTriggerWindowOpen);
+        (int damage, int cost, short timing) = Finish(original);
+        Assert.Equal((damage, cost, timing), Finish(restored));
+        (int unscaledDamage, int unscaledCost, short unscaledTiming) = Finish(control);
+        Assert.True(unscaledDamage > 0);
+        Assert.Equal(timing, unscaledTiming);
+        Assert.Equal(unscaledDamage * 3, damage);
+        Assert.Equal(squall.MaximumHp / 10, cost);
+        Assert.Equal(cost, unscaledCost);
+
+        attack.QueueAttack(squall.Id, targetId);
+        ReachTriggerWindow(attack);
+        (int attackDamage, int attackCost, _) = Finish(attack);
+        Assert.True(attackDamage > 0);
+        Assert.Equal(0, attackCost);
+
+        static void ReachTriggerWindow(BattleSession battle)
+        {
+            for (int callback = 0; callback < 600 && !battle.GunbladeTriggerWindowOpen; callback++)
+            {
+                battle.Tick();
+            }
+            Assert.True(battle.GunbladeTriggerWindowOpen);
+        }
+
+        (int Damage, int Cost, short Timing) Finish(BattleSession battle)
+        {
+            BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.Id == squall.Id);
+            BattleCombatant target = Assert.Single(battle.Combatants, actor => actor.Id == targetId);
+            int hpBefore = caster.CurrentHp;
+            int targetHpBefore = target.CurrentHp;
+            int eventStart = battle.Events.Count;
+            Assert.True(battle.TriggerGunblade());
+            for (int callback = 0; callback < 600 && battle.ActiveAction is not null; callback++)
+            {
+                battle.Tick();
+            }
+            Assert.Null(battle.ActiveAction);
+            short timing = battle.Capture().NativeActionScratch?.WeaponSetupMemory?.LastGunbladeTiming ?? 0;
+            Assert.True(timing >= 20);
+            int damage = Assert.Single(battle.Events.Skip(eventStart), entry => entry is { Kind: "Damage" } && entry.ActorId == squall.Id && entry.TargetId == targetId).Amount;
+            Assert.True(target.CurrentHp > 0);
+            Assert.Equal(targetHpBefore - target.CurrentHp, damage);
+            return (damage, hpBefore - caster.CurrentHp, timing);
+        }
+    }
+
+    private static BattleSession EnterInstalledBattle(GameAssets game, BattleAssets resources, BattleDefinition definition, string actorId)
+    {
+        NativeBattleMusicEntryPreparation music = NativeBattleMusicEntry.Prepare52CE30(checked((ushort)definition.EncounterId!.Value), definition.NativeFlags, new(1, null, null, null, 0, null), 5, -1, NativeGlobalSoundProcess.FromBufferlessColdProcess(), new NativeMusicCatalog(game.GameDirectory).ReadBattleEntryResources());
+        definition = definition with { NativeMusicProcess = music.MusicProcess, NativeGlobalSoundProcess = music.SoundProcess };
+        BattleSession battle = GameWorld.CreateLiveBattleSession(definition, new GameplayPreferences { AtbMode = BattleAtbMode.TurnBased }, game, resources);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true, readinessActorId: actorId);
+        for (int callback = 0; callback < 600 && (!battle.NativeEntryReady || !battle.CanChoosePlayerCommand(actorId)); callback++)
+        {
+            battle.Tick();
+        }
+        Assert.True(battle.NativeEntryReady);
+        Assert.True(battle.CanChoosePlayerCommand(actorId));
+        return battle;
+    }
+
+    private static GameWorld CreateInstalledWorld(GameAssets game)
+    {
+        GameState state = GameSession.CreateColdProcess().State with
+        {
+            Scene = SceneKind.Field,
+            FieldId = 999,
+            CharacterVitals = game.ReadNewGameCharacterVitals(),
+            CharacterAppearance = game.ReadNewGameCharacterAppearance(),
+            InputConfiguration = game.ReadNewGameInputConfiguration(),
+            Economy = game.ReadNewGameEconomy(),
+            BattleVariables = NativeBattleVariableState.CreateNewGame(),
+            GlobalRandom = game.ReadNewGameGlobalRandom(),
+            NativeBattleMemory = game.ReadColdProcessNativeBattleMemory(),
+            PocketStation = game.ReadNewGamePocketStation(),
+            LimitProgress = game.ReadNewGameLimitProgress(),
+            SavedBattleFlags = game.ReadNewGameSavedBattleFlags(),
+            CardInventory = NativeCardInventory.CreateNewGame()
+        };
+        return new(new GameSession(state), game.GameDirectory, sharedAssets: game);
     }
 
     [Fact]
