@@ -11,6 +11,19 @@ internal static class AutoPlayTraversalPolicy
     internal const string SphinxMagicProgram = "A5A07941BB1E40AC849E8F3A1B121BF08202C014AE395DE0D04EB0F1516953A9";
     internal const string CastleBridgeProgram = "54D1208457E90255DFC07DCC369078BE8BCDF87326DD714DB3AC36CC738330BA";
 
+    internal static int? CastleSealChoice(string? program, DialogueState dialogue, NativeCommandSeal remaining)
+    {
+        const string sealChoiceProgram = "81BFBF31B7498C2B6630114ED7FA27F6590EF97AA59BD35CE3B4A3C5AA059160";
+        if (program != sealChoiceProgram || remaining == NativeCommandSeal.None ||
+            dialogue is not { ObjectId: 6, ScriptId: 25, Operation: 204, Channel: 1, MessageId: 9, FirstChoice: 1, LastChoice: 8, CanConfirm: true })
+        {
+            return null;
+        }
+
+        // NG-083: The common reward scene keeps a fixed row for each of the eight bits.
+        return remaining.HasFlag(NativeCommandSeal.Resurrection) ? 7 : System.Numerics.BitOperations.TrailingZeroCount((uint)remaining) + 1;
+    }
+
     public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item)
     {
         return ProgressionEntryOrder(visit, item, 0, false, 0);

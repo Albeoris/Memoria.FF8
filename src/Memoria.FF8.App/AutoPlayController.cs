@@ -2562,6 +2562,16 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return;
         }
+        if (StrategicCombatEnabled && session.State is { Scene: SceneKind.Field, FieldId: 98 } && run.ActiveTravelRoute is null &&
+            session.InputConfiguration?.CommandSeals is NativeCommandSeal seals &&
+            getWorld().Events.EventMemory.Read(334, 1).Values is [int released] &&
+            AutoPlayTraversalPolicy.CastleSealChoice(getWorld().ReadAutoPlayFieldProgramHash(98), dialogue, seals & ~(NativeCommandSeal)released) is int sealSelection)
+        {
+            run.DialogueSelections[key] = sealSelection;
+            run.ActiveSelections?.Add(new(key, sealSelection));
+            ApplyDialogueSelection(sealSelection);
+            return;
+        }
         if (StrategicCombatEnabled && session.State.Scene == SceneKind.Field && getWorld().Events.FindDrawPointChoiceWithNativeBody() is int drawSelection)
         {
             run.DialogueSelections[key] = drawSelection;
