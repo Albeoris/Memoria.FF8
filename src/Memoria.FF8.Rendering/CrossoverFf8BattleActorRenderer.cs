@@ -149,8 +149,11 @@ public static class CrossoverFf8BattleActorRenderer
 
     public static Ff7BattleActorGeometry CaptureActorGeometry(CrossoverFf8BattleActorVisual visual)
     {
-        ImmutableArray<(Vector3 A, Vector3 B, Vector3 C)>.Builder faces = ImmutableArray.CreateBuilder<(Vector3 A, Vector3 B, Vector3 C)>();
-        ImmutableArray<NativeBattleForeignSurface>.Builder surfaces = ImmutableArray.CreateBuilder<NativeBattleForeignSurface>();
+        return CaptureActorPoseGeometry(visual).Materialize();
+    }
+
+    public static Ff7BattleActorGeometry CaptureActorPoseGeometry(CrossoverFf8BattleActorVisual visual)
+    {
         ImmutableArray<Vector3>.Builder skeleton = ImmutableArray.CreateBuilder<Vector3>();
         ImmutableArray<(Vector3 Start, Vector3 End)>.Builder segments = ImmutableArray.CreateBuilder<(Vector3 Start, Vector3 End)>();
         NativeBattleGraphicsModel model = visual.Model;
@@ -168,6 +171,19 @@ public static class CrossoverFf8BattleActorRenderer
             NativeBattleVector second = NativeBattlePoseMatrices.ReadBone(model, source, checked((byte)bone), 4096);
             segments.Add((Vector3.Transform(new(first.X, first.Y, first.Z), visual.OriginToHost), Vector3.Transform(new(second.X, second.Y, second.Z), visual.OriginToHost)));
         }
+        Ff7BattleActorGeometry pose = new([], skeleton.ToImmutable())
+        {
+            GuestRoot = root,
+            GuestEffectAnchor = EffectAnchor(visual),
+            Bones = segments.ToImmutable()
+        };
+        return pose with { DeferredMesh = new(() => CaptureActorMesh(visual, pose)) };
+    }
+
+    private static Ff7BattleActorGeometry CaptureActorMesh(CrossoverFf8BattleActorVisual visual, Ff7BattleActorGeometry pose)
+    {
+        ImmutableArray<(Vector3 A, Vector3 B, Vector3 C)>.Builder faces = ImmutableArray.CreateBuilder<(Vector3 A, Vector3 B, Vector3 C)>();
+        ImmutableArray<NativeBattleForeignSurface>.Builder surfaces = ImmutableArray.CreateBuilder<NativeBattleForeignSurface>();
         VisitGeometry(visual, (mesh, textures, bones, bodyOwner) =>
         {
             Vector3[] vertices = WorldVertices(visual, mesh, bones);
@@ -204,14 +220,7 @@ public static class CrossoverFf8BattleActorRenderer
                 }
             }
         });
-        return new([], skeleton.ToImmutable())
-        {
-            GuestRoot = root,
-            GuestEffectAnchor = EffectAnchor(visual),
-            GuestFaces = faces.ToImmutable(),
-            GuestSurfaces = surfaces.ToImmutable(),
-            Bones = segments.ToImmutable()
-        };
+        return pose with { GuestFaces = faces.ToImmutable(), GuestSurfaces = surfaces.ToImmutable() };
     }
 
     private static NativeBattleFaceMaterial? BindTextureMaterial(BattleFace face, CrossoverFf8BattleActorVisual visual, bool bodyOwner, bool drawLinkedWeapon)

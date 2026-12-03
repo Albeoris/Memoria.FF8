@@ -9,7 +9,7 @@ internal sealed record BattleExternalEffectActorState(NativeBattleModelTransform
     internal static BattleExternalEffectActorState Capture(NativeBattleForeignActor actor)
     {
         BattleExternalEffectPoseState? pose = actor.Pose is { } currentPose ? new(currentPose.World, currentPose.Endpoints, currentPose.BoneParents, currentPose.BoneMatrices) : null;
-        return new(actor.Transform, actor.Anchor, actor.Facing, actor.BoneCount, actor.Geometry, pose, actor.NativeModel, actor.NativeResource, actor.CanReact, actor.AtStandingPose, actor.StatusFlags);
+        return new(actor.Transform, actor.Anchor, actor.Facing, actor.BoneCount, actor.Geometry?.Materialize(), pose, actor.NativeModel, actor.NativeResource, actor.CanReact, actor.AtStandingPose, actor.StatusFlags);
     }
 
     internal NativeBattleForeignActor Bind(BattleModelOwner owner, BattleExternalEffectActorReaders readers)

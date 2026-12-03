@@ -13,6 +13,7 @@ internal sealed class CrossoverGuestMenuCapabilityCache
     private readonly HashSet<MenuCapability> results = [];
     private readonly Queue<MenuCapability> publicationOrder = [];
     private readonly Dictionary<ushort, ImmutableArray<NativeBattleEffectBinding>> effectInputs = [];
+    private readonly Dictionary<ushort, TaskCompletionSource<ImmutableArray<NativeBattleEffectBinding>>> effectLoads = [];
     private readonly Queue<ushort> effectOrder = [];
 
     public bool HasResults => results.Count != 0;
@@ -33,28 +34,54 @@ internal sealed class CrossoverGuestMenuCapabilityCache
 
     internal ImmutableArray<NativeBattleEffectBinding> ReadEffectCatalog(GameAssets game, ushort effect)
     {
+        return ReadEffectCatalog(effect, id => game.ReadNativeEffectCatalogForEffects([id]));
+    }
+
+    internal ImmutableArray<NativeBattleEffectBinding> ReadEffectCatalog(ushort effect, Func<ushort, ImmutableArray<NativeBattleEffectBinding>> read)
+    {
+        TaskCompletionSource<ImmutableArray<NativeBattleEffectBinding>>? load;
+        bool ownsLoad;
         lock (effectInputs)
         {
             if (effectInputs.TryGetValue(effect, out ImmutableArray<NativeBattleEffectBinding> existing))
             {
                 return existing;
             }
+            ownsLoad = !effectLoads.TryGetValue(effect, out load);
+            if (load is null)
+            {
+                load = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                effectLoads.Add(effect, load);
+            }
         }
 
-        // Separate archive readers may materialize different effects in parallel.
-        ImmutableArray<NativeBattleEffectBinding> loaded = game.ReadNativeEffectCatalogForEffects([effect]);
-        lock (effectInputs)
+        if (ownsLoad)
         {
-            if (!effectInputs.TryAdd(effect, loaded))
+            // The first caller owns the archive reader. Only callers for this ID wait for it.
+            try
             {
-                return effectInputs[effect];
+                ImmutableArray<NativeBattleEffectBinding> loaded = read(effect);
+                lock (effectInputs)
+                {
+                    effectInputs.Add(effect, loaded);
+                    effectOrder.Enqueue(effect);
+                    if (effectOrder.Count > EffectCapacity)
+                    {
+                        effectInputs.Remove(effectOrder.Dequeue());
+                    }
+                    load.SetResult(loaded);
+                    effectLoads.Remove(effect);
+                }
             }
-            effectOrder.Enqueue(effect);
-            if (effectOrder.Count > EffectCapacity)
+            catch (Exception error)
             {
-                effectInputs.Remove(effectOrder.Dequeue());
+                lock (effectInputs)
+                {
+                    load.SetException(error);
+                    effectLoads.Remove(effect);
+                }
             }
-            return loaded;
         }
+        return load.Task.GetAwaiter().GetResult();
     }
 }

@@ -164,7 +164,7 @@ public sealed class CrossoverGuestStatusHostTests
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -191,14 +191,20 @@ public sealed class CrossoverGuestStatusHostTests
             {
                 origin = origin.ChangeMagicStock(0, Spell(name), name == "Cure" ? cureStock : 8, MagicOperationReason.ScriptReward, out _);
             }
-            if (guardianName is not null)
+            if (guardianName is not null || allGuardians)
             {
-                BattleActionDefinition guardian = Assert.Single(assets.ActionDefinitions, action => action.Ability == BattleAbility.GuardianForce && (action.DisplayName ?? action.Name) == guardianName);
+                BattleActionDefinition[] guardians = assets.ActionDefinitions.Where(action => action.Ability == BattleAbility.GuardianForce && (allGuardians || (action.DisplayName ?? action.Name) == guardianName)).ToArray();
+                Assert.Equal(allGuardians ? 16 : 1, guardians.Length);
+                ushort junctioned = 0;
+                foreach (BattleActionDefinition guardian in guardians)
+                {
+                    junctioned |= checked((ushort)(1 << guardian.Id));
+                    NativeGuardianForceVital acquired = origin.GuardianForces[guardian.Id] with { Flags = (byte)(origin.GuardianForces[guardian.Id].Flags | 1) };
+                    origin.GuardianForces[guardian.Id] = acquired with { HitPoints = origin.Definitions.GuardianForceMaximum(guardian.Id, acquired) };
+                }
                 int guardianCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3) + 20;
                 int row = origin.FindPhysicalRow(0);
-                origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = origin.Records[row].Junction.Commands | checked((uint)guardianCommand << 16), GuardianForces = checked((ushort)(1 << guardian.Id)) } };
-                NativeGuardianForceVital acquired = origin.GuardianForces[guardian.Id] with { Flags = (byte)(origin.GuardianForces[guardian.Id].Flags | 1) };
-                origin.GuardianForces[guardian.Id] = acquired with { HitPoints = origin.Definitions.GuardianForceMaximum(guardian.Id, acquired) };
+                origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = origin.Records[row].Junction.Commands | checked((uint)guardianCommand << 16), GuardianForces = junctioned } };
             }
             source = origin;
             if (additionalItems is not null)

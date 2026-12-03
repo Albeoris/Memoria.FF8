@@ -34,7 +34,7 @@ internal sealed partial class CrossoverGuestHostActions
         return new(NativeBattleSummonFloorMode.BelowTargetPlane, NativeBattleTargetBoundsMode.AllContacts)
         {
             MirroredSurfaceMode = NativeBattleMirroredSurfaceMode.InitialCapture,
-            ReadOpposingTransforms = () => host.Actors.Where(actor => actor.Actor.Slot >= 4 && (actor.Actor.Conditions & 8) != 0).Select(actor => ReadAbilityForeign(placement, actor.Actor.Slot).Transform).ToImmutableArray()
+            ReadOpposingTransforms = () => host.Actors.Where(actor => actor.Actor.Slot >= 4 && (actor.Actor.Conditions & 8) != 0).Select(actor => ReadAbilityForeign(placement, actor.Actor.Slot, deferMesh: true).Transform).ToImmutableArray()
         };
     }
 

@@ -21,6 +21,13 @@ public sealed record Ff7BattleActorGeometry(ImmutableArray<Ff7BattleActorFace> F
     public ImmutableArray<(Vector3 Start, Vector3 End)> Bones { get; init; } = [];
     public ImmutableArray<int> BoneParents { get; init; } = [];
     public ImmutableArray<Matrix4x4> BoneTransforms { get; init; } = [];
+    internal Lazy<Ff7BattleActorGeometry>? DeferredMesh { get; init; }
+    public bool HasDeferredMesh => DeferredMesh is not null;
+
+    public Ff7BattleActorGeometry Materialize()
+    {
+        return DeferredMesh?.Value ?? this;
+    }
 
     public IEnumerable<(Vector3 A, Vector3 B, Vector3 C)> FaceVertices()
         => GuestFaces.IsEmpty ? Faces.Select(face => (face.A, face.B, face.C)) : GuestFaces;
@@ -30,15 +37,36 @@ public sealed partial class Ff7BattleRenderer
 {
     public Ff7BattleActorGeometry CaptureActorGeometry(Ff7BattleActorVisual actor)
     {
+        return CaptureActorPoseGeometry(actor).Materialize();
+    }
+
+    public Ff7BattleActorGeometry CaptureActorPoseGeometry(Ff7BattleActorVisual actor)
+    {
+        List<ActorPartPose> parts = [];
+        ImmutableArray<Vector3> skeleton = [];
+        ImmutableArray<Matrix4x4> boneTransforms = [];
+        VisitActorGeometry(actor, (model, textures, transform) => parts.Add(new(model, textures, transform)), points => skeleton = points, transforms => boneTransforms = transforms);
+        Ff7BattleActorGeometry pose = new([], skeleton)
+        {
+            Bones = Enumerable.Range(0, (skeleton.Length - 1) / 2).Select(index => (skeleton[index * 2 + 1], skeleton[index * 2 + 2])).ToImmutableArray(),
+            BoneParents = LoadActor(actor.ModelPrefix).Data.Bones.Select(bone => bone.Parent).ToImmutableArray(),
+            BoneTransforms = boneTransforms
+        };
+        return pose with { DeferredMesh = new(() => CaptureActorMesh(actor, pose, parts)) };
+    }
+
+    private readonly record struct ActorPartPose(PcPolygonModel Model, IReadOnlyList<PcTexture> Textures, Matrix4x4 Transform);
+
+    private Ff7BattleActorGeometry CaptureActorMesh(Ff7BattleActorVisual actor, Ff7BattleActorGeometry pose, List<ActorPartPose> parts)
+    {
         ImmutableArray<Ff7BattleActorFace>.Builder faces = ImmutableArray.CreateBuilder<Ff7BattleActorFace>();
         ImmutableArray<Vector3>.Builder vertices = ImmutableArray.CreateBuilder<Vector3>();
         int part = 0;
         Ff7ModelMaterialState opaqueMaterial = new();
         Ff7ModelMaterialState transparentMaterial = new();
-        ImmutableArray<Vector3> skeleton = [];
-        ImmutableArray<Matrix4x4> boneTransforms = [];
-        VisitActorGeometry(actor, (model, textures, transform) =>
+        foreach (ActorPartPose posedPart in parts)
         {
+            (PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform) = posedPart;
             int vertexStart = vertices.Count;
             foreach (Vector3 vertex in model.Vertices)
             {
@@ -95,8 +123,8 @@ public sealed partial class Ff7BattleRenderer
                 }
             }
             part++;
-        }, points => skeleton = points, transforms => boneTransforms = transforms);
-        return new(faces.ToImmutable(), skeleton) { Vertices = vertices.ToImmutable(), Bones = Enumerable.Range(0, (skeleton.Length - 1) / 2).Select(index => (skeleton[index * 2 + 1], skeleton[index * 2 + 2])).ToImmutableArray(), BoneParents = LoadActor(actor.ModelPrefix).Data.Bones.Select(bone => bone.Parent).ToImmutableArray(), BoneTransforms = boneTransforms };
+        }
+        return pose with { Faces = faces.ToImmutable(), Vertices = vertices.ToImmutable() };
     }
 
     private void VisitActorGeometry(Ff7BattleActorVisual actor, Action<PcPolygonModel, IReadOnlyList<PcTexture>, Matrix4x4> visit, Action<ImmutableArray<Vector3>>? captureSkeleton = null, Action<ImmutableArray<Matrix4x4>>? captureBones = null)
@@ -110,7 +138,7 @@ public sealed partial class Ff7BattleRenderer
         BattleClipFrame frame = Frame(resource.GetClip(actor.ClipIndex, false, actor.Limit), actor.ClipFrame);
         Span<Matrix4x4> transforms = stackalloc Matrix4x4[resource.Data.Bones.Count];
         BattleRigidPose.WriteTransforms(resource.Data, frame, world, transforms, actor.ModelModifiers?.PoseTransform);
-        captureBones?.Invoke(transforms.ToArray().ToImmutableArray());
+        captureBones?.Invoke(ImmutableArray.Create((ReadOnlySpan<Matrix4x4>)transforms));
         if (captureSkeleton is not null)
         {
             ImmutableArray<Vector3>.Builder points = ImmutableArray.CreateBuilder<Vector3>();

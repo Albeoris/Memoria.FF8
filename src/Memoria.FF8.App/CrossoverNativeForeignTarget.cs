@@ -18,22 +18,15 @@ internal sealed record CrossoverNativeForeignTarget(int HostSlot, NativeBattleMo
 
     public NativeBattleForeignActor ToActor(BattleModelOwner owner)
     {
-        ImmutableArray<NativeBattleForeignModelFace> faces;
-        if (!Geometry.GuestFaces.IsDefaultOrEmpty)
+        NativeBattleForeignModelGeometry mesh;
+        if (Geometry.HasDeferredMesh)
         {
-            if (Geometry.GuestSurfaces.IsDefault || Geometry.GuestSurfaces.Length != Geometry.GuestFaces.Length)
-            {
-                throw new NotSupportedException("The host guest geometry has no original material provider.");
-            }
-            faces = Geometry.GuestFaces.Select((face, index) => new NativeBattleForeignModelFace(LocalVertex(face.A), LocalVertex(face.B), LocalVertex(face.C), Geometry.GuestSurfaces[index])).ToImmutableArray();
+            mesh = NativeBattleForeignModelGeometry.FromPose(World, Anchors, ReadMesh);
         }
         else
         {
-            faces = Geometry.Faces.Select(face => new NativeBattleForeignModelFace(LocalVertex(face.A), LocalVertex(face.B), LocalVertex(face.C), face.Surface ?? throw new NotSupportedException("The host posed geometry has no original material provider.")) { VertexIndices = face.VertexIndices }).ToImmutableArray();
-        }
-        if (faces.IsEmpty)
-        {
-            throw new NotSupportedException("The host posed geometry has no material-bearing triangle provider.");
+            var (faces, vertices) = ReadMesh();
+            mesh = new(World, Anchors, faces) { Vertices = vertices };
         }
         NativeBattleVector anchor = Anchors.Anchor241;
         NativeBattleActionMatrix poseWorld = NativeBattleForeignPlacement.World(Transform, 0, Facing, 0);
@@ -47,9 +40,32 @@ internal sealed record CrossoverNativeForeignTarget(int HostSlot, NativeBattleMo
             AtStandingPose = AtStandingPose,
             StatusFlags = NativeStatusFlags,
             BoneCount = Geometry.Bones.Length,
-            Geometry = new(World, Anchors, faces) { Vertices = Geometry.Vertices.Select(LocalVertex).ToImmutableArray() },
+            Geometry = mesh,
             Pose = new(poseWorld, Geometry.Bones.SelectMany(bone => new[] { bone.Start, bone.End }).Select(point => NativeBattleGfMatrices.Transform460840(inversePose, Word(Vector3.Transform(point, HostToOrigin)))).ToImmutableArray(), (selector, fraction) => NativeBattleGfMatrices.Transform460840(inversePose, ReadBone(selector, fraction))) { BoneParents = Geometry.BoneParents, BoneMatrices = Geometry.BoneTransforms.Select(matrix => BoneMatrix(matrix * HostToOrigin)).ToImmutableArray() }
         };
+
+        (ImmutableArray<NativeBattleForeignModelFace> Faces, ImmutableArray<NativeBattleVector> Vertices) ReadMesh()
+        {
+            Ff7BattleActorGeometry posed = Geometry.Materialize();
+            ImmutableArray<NativeBattleForeignModelFace> faces;
+            if (!posed.GuestFaces.IsDefaultOrEmpty)
+            {
+                if (posed.GuestSurfaces.IsDefault || posed.GuestSurfaces.Length != posed.GuestFaces.Length)
+                {
+                    throw new NotSupportedException("The host guest geometry has no original material provider.");
+                }
+                faces = posed.GuestFaces.Select((face, index) => new NativeBattleForeignModelFace(LocalVertex(face.A), LocalVertex(face.B), LocalVertex(face.C), posed.GuestSurfaces[index])).ToImmutableArray();
+            }
+            else
+            {
+                faces = posed.Faces.Select(face => new NativeBattleForeignModelFace(LocalVertex(face.A), LocalVertex(face.B), LocalVertex(face.C), face.Surface ?? throw new NotSupportedException("The host posed geometry has no original material provider.")) { VertexIndices = face.VertexIndices }).ToImmutableArray();
+            }
+            if (faces.IsEmpty)
+            {
+                throw new NotSupportedException("The host posed geometry has no material-bearing triangle provider.");
+            }
+            return (faces, posed.Vertices.Select(LocalVertex).ToImmutableArray());
+        }
 
         NativeBattleActionMatrix BoneMatrix(Matrix4x4 matrix)
         {
@@ -95,7 +111,7 @@ internal sealed record CrossoverNativeForeignTarget(int HostSlot, NativeBattleMo
 
     public static CrossoverNativeForeignTarget Read(Ff7BattleSession host, int slot, Ff7BattleActorGeometry geometry, Matrix4x4 originToHost, NativeBattleGraphicsRules? graphicsRules = null)
     {
-        if (slot is < 0 or 3 or > 9 || geometry.SkeletonPoints.IsDefaultOrEmpty || geometry.Faces.IsDefaultOrEmpty && geometry.GuestFaces.IsDefaultOrEmpty || !Matrix4x4.Invert(originToHost, out Matrix4x4 inverse))
+        if (slot is < 0 or 3 or > 9 || geometry.SkeletonPoints.IsDefaultOrEmpty || !geometry.HasDeferredMesh && geometry.Faces.IsDefaultOrEmpty && geometry.GuestFaces.IsDefaultOrEmpty || !Matrix4x4.Invert(originToHost, out Matrix4x4 inverse))
         {
             throw new InvalidDataException("The native effect requires the actual posed host actor geometry.");
         }

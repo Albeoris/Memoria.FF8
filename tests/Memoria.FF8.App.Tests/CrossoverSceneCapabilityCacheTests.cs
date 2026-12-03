@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
@@ -68,6 +69,61 @@ public sealed class CrossoverSceneCapabilityCacheTests(ITestOutputHelper output)
         Assert.Null(equivalent.Host.Action);
         Assert.Null(equivalent.Host.LastHit);
         reused.StopDispatchPreparation();
+    }
+
+    [Fact]
+    public async Task All_sixteen_guardians_open_immediately_in_the_next_equivalent_battle()
+    {
+        using CrossoverGuestStatusHostTests.Fixture first = new(guestCount: 1, allGuardians: true);
+        using CrossoverGuestStatusHostTests.Fixture next = new(guestCount: 1, equivalentFormationId: 304, allGuardians: true);
+        first.Ready(0);
+        next.Ready(0);
+        Assert.NotEqual(first.Host.Formation.FormationId, next.Host.Formation.FormationId);
+
+        CrossoverGuestMenuCapabilityCache cache = new();
+        using CrossoverGuestCapabilityPreparation work = new(TestResources.GameDirectory);
+        CrossoverGuestHostActions coldGuest = first.Providers[0];
+        CrossoverGuestHostActions warmGuest = next.Providers[0];
+        coldGuest.EnableCapabilityPreparation(work, cache);
+        warmGuest.EnableCapabilityPreparation(work, cache);
+
+        Stopwatch timer = Stopwatch.StartNew();
+        Ff7BattleCommandOption[] cold = ReadGuardianMenu(first.Host, coldGuest);
+        Assert.Equal(16, cold.Length);
+        Assert.All(cold, option => Assert.True(option.CapabilityPending, option.DisplayName));
+        work.SetInterest(new(0, cold.Select(option => new CrossoverMenuChoice(option.Command, option.Argument)).ToImmutableHashSet(), null, 0));
+        while (cold.Any(option => option.CapabilityPending) && timer.Elapsed < TimeSpan.FromMinutes(6))
+        {
+            coldGuest.PrepareCommandCapabilities();
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+            cold = ReadGuardianMenu(first.Host, coldGuest);
+        }
+        TimeSpan coldDuration = timer.Elapsed;
+        coldGuest.StopCapabilityPreparation();
+
+        timer.Restart();
+        Ff7BattleCommandOption[] warm = ReadGuardianMenu(next.Host, warmGuest);
+        TimeSpan warmDuration = timer.Elapsed;
+        Assert.Equal(16, warm.Length);
+        Assert.Equal(cold.Select(option => option.Argument), warm.Select(option => option.Argument));
+        foreach (Ff7BattleCommandOption option in cold.Concat(warm))
+        {
+            Assert.False(option.CapabilityPending, option.DisplayName);
+            Assert.Null(option.UnsupportedReason);
+            Assert.NotEqual((ushort)0, option.ValidTargets);
+        }
+        Assert.Null(first.Host.Action);
+        Assert.Null(next.Host.Action);
+        Assert.Null(first.Host.GuestDispatchPreparationSlot);
+        Assert.Null(next.Host.GuestDispatchPreparationSlot);
+        output.WriteLine($"All 16 GF menu rows ready in cold encounter after {coldDuration.TotalSeconds:F2} s and on the first read in equivalent encounter in {warmDuration.TotalMilliseconds:F2} ms.");
+
+        static Ff7BattleCommandOption[] ReadGuardianMenu(Ff7BattleSession host, CrossoverGuestHostActions guest)
+        {
+            return Assert.Single(Ff7Scene.ReadGuestBattleMenuGroups(host.PlayerMenuCommands(0), guest.ReadEquippedBattleCommands(), guest.HasOriginItems),
+                group => group.Category == (Ff7BattleCommand.Magic, "GF") && group.OpensSubmenu).Options;
+        }
+
     }
 
     [Fact]

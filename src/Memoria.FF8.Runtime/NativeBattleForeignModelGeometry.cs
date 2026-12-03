@@ -38,7 +38,38 @@ public sealed record NativeBattleForeignModelFace(NativeBattleVector A, NativeBa
 /// <summary>Already posed host geometry in source-local coordinates, including any host weapon parts.</summary>
 public sealed record NativeBattleForeignModelGeometry(NativeBattleActionMatrix World, NativeBattleEffectActorGeometry Anchors, ImmutableArray<NativeBattleForeignModelFace> Faces)
 {
-    public ImmutableArray<NativeBattleVector> Vertices { get; init; } = [];
+    private ImmutableArray<NativeBattleForeignModelFace> faces = Faces;
+    private ImmutableArray<NativeBattleVector> vertices = [];
+    private readonly Lazy<(ImmutableArray<NativeBattleForeignModelFace> Faces, ImmutableArray<NativeBattleVector> Vertices)>? deferredMesh;
+
+    public ImmutableArray<NativeBattleForeignModelFace> Faces
+    {
+        get => faces.IsDefault && deferredMesh is not null ? deferredMesh.Value.Faces : faces;
+        init => faces = value;
+    }
+
+    public ImmutableArray<NativeBattleVector> Vertices
+    {
+        get => vertices.IsDefault && deferredMesh is not null ? deferredMesh.Value.Vertices : vertices;
+        init => vertices = value;
+    }
+
+    private NativeBattleForeignModelGeometry(NativeBattleActionMatrix world, NativeBattleEffectActorGeometry anchors, Func<(ImmutableArray<NativeBattleForeignModelFace> Faces, ImmutableArray<NativeBattleVector> Vertices)> readMesh)
+        : this(world, anchors, default(ImmutableArray<NativeBattleForeignModelFace>))
+    {
+        deferredMesh = new(readMesh);
+        vertices = default;
+    }
+
+    public static NativeBattleForeignModelGeometry FromPose(NativeBattleActionMatrix world, NativeBattleEffectActorGeometry anchors, Func<(ImmutableArray<NativeBattleForeignModelFace> Faces, ImmutableArray<NativeBattleVector> Vertices)> readMesh)
+    {
+        return new(world, anchors, readMesh);
+    }
+
+    internal NativeBattleForeignModelGeometry Materialize()
+    {
+        return deferredMesh is null ? this : new(World, Anchors, Faces) { Vertices = Vertices };
+    }
 
     public static NativeBattleActionMatrix Identity { get; } = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096);
 

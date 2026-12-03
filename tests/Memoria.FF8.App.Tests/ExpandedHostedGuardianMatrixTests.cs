@@ -188,8 +188,17 @@ public sealed class ExpandedHostedGuardianMatrixTests
 
     private static void VerifyNextAttack(GameWorld world, BattleSession battle, BattlePresentationProcess process, BattleCombatant caster)
     {
+        for (int callback = 0; callback < 1200 && battle.Outcome == BattleOutcome.Active && !battle.CanChoosePlayerCommand(caster.Id); callback++)
+        {
+            if (battle.ActiveAction is null && process.ActiveActionToken is null && battle.QueuedActions.Count == 0)
+            {
+                world.ApplyBattleInput(new(BattleInputKind.AdvanceTurn));
+            }
+            world.ApplyBattleInput(new(BattleInputKind.Tick));
+            Assert.Same(process, battle.Presentation);
+        }
+        Assert.True(battle.CanChoosePlayerCommand(caster.Id), "The summoner did not become ready for the next command.");
         BattleCombatant target = battle.Combatants.First(actor => !actor.IsPlayer && actor.IsActive && actor.IsAlive && !actor.Untargetable && !actor.IsEjected);
-        caster.Atb = BattleSession.AtbMaximum;
         int start = battle.Events.Count;
         world.ApplyBattleInput(new(BattleInputKind.Attack, ActorId: caster.Id, TargetId: target.Id));
         for (int callback = 0; callback < 1200 && !Completed(battle, start); callback++)

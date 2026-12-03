@@ -34,7 +34,7 @@ internal sealed partial class CrossoverGuestHostActions
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(host.VisualPlacement(ActorSlot).Position), host.VisualPlacement(ActorSlot).Yaw);
         if (readForeignGeometry is not null || encounter.GuestAt(slot)?.Visual is not null)
         {
-            CrossoverNativeForeignTarget foreign = ReadAbilityForeign(placement, slot);
+            CrossoverNativeForeignTarget foreign = ReadAbilityForeign(placement, slot, deferMesh: true);
             return foreign.ToActor(owner) with { ReadGeometry = () => foreign.Anchors };
         }
         return BuildPresentationParticipantFallback(slot, owner, placement, () => placement.ResolvePosition(host.GuestEffectTargetBone(slot, 0)));
@@ -57,11 +57,15 @@ internal sealed partial class CrossoverGuestHostActions
         };
     }
 
-    private CrossoverNativeForeignTarget ReadAbilityForeign(CrossoverGunbladeHostPlacement placement, int slot)
+    private CrossoverNativeForeignTarget ReadAbilityForeign(CrossoverGunbladeHostPlacement placement, int slot, bool deferMesh = false)
     {
         CrossoverGuestHostActions? guest = encounter.GuestAt(slot);
         CrossoverFf8BattleActorVisual? visual = guest?.Visual;
-        Ff7BattleActorGeometry geometry = visual is null ? (readForeignGeometry ?? throw new NotSupportedException("The target has no posed actor geometry provider."))(slot) : CrossoverFf8BattleActorRenderer.CaptureActorGeometry(visual);
+        Ff7BattleActorGeometry geometry = visual is null ? (readForeignGeometry ?? throw new NotSupportedException("The target has no posed actor geometry provider."))(slot) : CrossoverFf8BattleActorRenderer.CaptureActorPoseGeometry(visual);
+        if (!deferMesh)
+        {
+            geometry = geometry.Materialize();
+        }
         CrossoverNativeForeignTarget foreign = CrossoverNativeForeignTarget.Read(host, slot, geometry, placement.Matrix, graphicsRules);
         if (visual is null)
         {

@@ -199,10 +199,10 @@ internal sealed partial class Ff7Scene
         {
             if (mixed.GuestAt(slot) is { } guest)
             {
-                return CrossoverFf8BattleActorRenderer.CaptureActorGeometry(guest.Visual ?? throw new InvalidDataException("The mapped ally has no loaded battle pose."));
+                return CrossoverFf8BattleActorRenderer.CaptureActorPoseGeometry(guest.Visual ?? throw new InvalidDataException("The mapped ally has no loaded battle pose."));
             }
             Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == slot);
-            return BattleRenderer(battle).CaptureActorGeometry(BattleActorVisual(battle, actor));
+            return BattleRenderer(battle).CaptureActorPoseGeometry(BattleActorVisual(battle, actor));
         });
         mixed.BindArena(() => BattleRenderer(battle).CaptureArenaGeometry(), material =>
         {

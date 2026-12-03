@@ -71,5 +71,36 @@ public sealed class CrossoverForeignBodyTopologyTests
                 Assert.NotNull(face.Surface);
             }
         }
+
+        Ff7BattleActorState target = host.Actors.First(actor => actor.Actor.Slot >= 4);
+        Ff7BattleActorVisual originalPose = (Ff7BattleActorVisual)actorVisual.Invoke(null, [host, target])!;
+        Vector3 movement = new(80, 0, 0);
+        Ff7BattleActorGeometry captured = renderer.CaptureActorPoseGeometry(originalPose);
+        Ff7BattleActorGeometry moved = renderer.CaptureActorPoseGeometry(originalPose with { Position = originalPose.Position + movement });
+        CrossoverNativeForeignTarget originalTarget = CrossoverNativeForeignTarget.Read(host, target.Actor.Slot, captured, Matrix4x4.Identity);
+        CrossoverNativeForeignTarget movedTarget = CrossoverNativeForeignTarget.Read(host, target.Actor.Slot, moved, Matrix4x4.Identity);
+        NativeBattleForeignModelGeometry originalMesh = originalTarget.ToActor(OriginalOwner(3)).Geometry!;
+        NativeBattleForeignModelGeometry movedMesh = movedTarget.ToActor(OriginalOwner(3)).Geometry!;
+        Assert.NotEqual(originalMesh.Anchors.Anchor240, movedMesh.Anchors.Anchor240);
+        NativeBattleForeignModelGeometry shiftedWorld = originalMesh with { World = originalMesh.World with { X = originalMesh.World.X + 32 } };
+        Assert.False(captured.DeferredMesh!.IsValueCreated);
+        Assert.False(moved.DeferredMesh!.IsValueCreated);
+
+        NativeBattleForeignModelGeometry detached = originalMesh.Materialize();
+        Assert.True(captured.DeferredMesh.IsValueCreated);
+        Assert.False(moved.DeferredMesh.IsValueCreated);
+        Assert.Equal(detached.Faces, originalMesh.Faces);
+        Assert.Equal(detached.Vertices, originalMesh.Vertices);
+        Assert.Equal(detached.Faces, shiftedWorld.Faces);
+        Assert.Equal(detached.World.X + 32, shiftedWorld.World.X);
+
+        NativeBattleForeignModelFace originalFace = detached.Faces[0];
+        NativeBattleForeignModelFace movedFace = movedMesh.Faces[0];
+        Assert.True(moved.DeferredMesh.IsValueCreated);
+        Assert.Equal(originalFace.VertexIndices.ToArray(), movedFace.VertexIndices.ToArray());
+        Assert.Equal(originalFace.Surface.Uv.ToArray(), movedFace.Surface.Uv.ToArray());
+        Assert.InRange(movedFace.A.X - originalFace.A.X, 79, 81);
+        Assert.Equal(originalFace.A.Y, movedFace.A.Y);
+        Assert.Equal(originalFace.A.Z, movedFace.A.Z);
     }
 }
