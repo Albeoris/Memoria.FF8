@@ -27,12 +27,14 @@ public sealed class BattleHudHpGaugeLayoutTests
         BattleHudLayout layout = new(new(0, 0, width, height));
         var gauges = canvas.Fills.Where(fill => fill.Color == theme.BorderDark && Math.Abs(fill.Bounds.Height - 4 * layout.Scale) < 0.01f).Select(fill => fill.Bounds).ToArray();
         var atb = canvas.Fills.Where(fill => fill.Color == new UiColor(22, 22, 27)).Select(fill => fill.Bounds).ToArray();
+        var names = canvas.TextDraws.Where(draw => draw.Text.StartsWith("Al", StringComparison.Ordinal)).Select(draw => draw.Bounds).ToArray();
         var currentHp = canvas.TextDraws.Where(draw => draw.Text == "36000").Select(draw => draw.Bounds).ToArray();
         var hp = canvas.TextDraws.Where(draw => draw.Text == "60000").Select(draw => draw.Bounds).ToArray();
         var statuses = canvas.TextDraws.Where(draw => draw.Text == "Haste").Select(draw => draw.Bounds).ToArray();
         Assert.NotEmpty(gauges);
         Assert.Equal(hp.Length, gauges.Length);
         Assert.Equal(hp.Length, atb.Length);
+        Assert.Equal(hp.Length, names.Length);
         Assert.Equal(hp.Length, statuses.Length);
         if (count < 11)
         {
@@ -50,6 +52,8 @@ public sealed class BattleHudHpGaugeLayoutTests
             Assert.True(gauge.X < hp[index].X && gauge.Right >= hp[index].Right - 0.01f);
             Assert.True(gauge.Y > hp[index].Bottom && gauge.Right < atb[index].X);
             Assert.Equal((hp[index].Y + gauge.Bottom) / 2, atb[index].Y + atb[index].Height / 2, 3);
+            Assert.Equal(atb[index].Y + atb[index].Height / 2, names[index].Y + names[index].Height / 2, 3);
+            Assert.True(names[index].Right < gauge.X);
             Assert.True(gauge.Bottom < statuses[index].Y && statuses[index].Bottom <= height);
             Assert.Contains(canvas.Fills, fill => fill.Color == new UiColor(126, 240, 250) && fill.Bounds.X >= gauge.X && fill.Bounds.Right <= gauge.Right && fill.Bounds.Y > gauge.Y && fill.Bounds.Bottom < gauge.Bottom);
             if (count <= 4)
@@ -122,11 +126,12 @@ public sealed class BattleHudHpGaugeLayoutTests
     }
 
     [Theory]
+    [InlineData(2, 1654, 1071, 1f)]
     [InlineData(3, 1280, 896, 1f)]
     [InlineData(4, 640, 448, 1.5f)]
     [InlineData(6, 960, 672, 1f)]
     [InlineData(11, 1440, 810, 3f)]
-    public void FillSurvivesRasterizationWithTheActualVectorFont(int count, int width, int height, float textScale)
+    public void FillAndAlignmentSurviveRasterizationWithTheActualVectorFont(int count, int width, int height, float textScale)
     {
         BattleHudController hud = Create(count, textScale);
         hud.ConfigureHpGauges(true, false);
@@ -171,7 +176,8 @@ public sealed class BattleHudHpGaugeLayoutTests
                 {
                     Assert.Equal(5, CountGlyphRuns(bitmap, currentHp));
                 }
-                AssertAtbCenter(currentHp, maximumHp, (int)layout.Rect(925, 0, 0, 0).X, Math.Min(InkTop(currentHp), InkTop(maximumHp)), (int)MathF.Round(layout.PartyHpGauge(row).Bottom));
+                UiRect name = layout.Rect(520, row.Top, 126, row.VitalHeight + BattleHudLayout.HpGaugeSpace);
+                AssertCenters(name, currentHp, maximumHp, (int)layout.Rect(925, 0, 0, 0).X, (int)MathF.Round(layout.PartyHpGauge(row).Bottom));
             }
         }
         else
@@ -204,15 +210,17 @@ public sealed class BattleHudHpGaugeLayoutTests
                 {
                     gaugeBottom++;
                 }
-                AssertAtbCenter(currentHp, maximumHp, (int)layout.Rect(row.Right - 15, 0, 0, 0).X, Math.Min(InkTop(currentHp), InkTop(maximumHp)), gaugeBottom);
+                UiRect name = band with { Width = firstHpPixel - band.X - 3, Height = gaugeBottom - band.Y };
+                AssertCenters(name, currentHp, maximumHp, (int)layout.Rect(row.Right - 15, 0, 0, 0).X, gaugeBottom);
             }
         }
         SaveOptionalRender(bitmap, $"vector-hp-gauges-{count}-{width}x{height}.png");
 
         static bool IsHpFill(SKColor pixel) => pixel.Blue >= 80 && pixel.Blue - pixel.Red > 26 && pixel.Green - pixel.Red > 22;
 
-        int InkTop(UiRect bounds)
+        int[] InkRows(UiRect bounds)
         {
+            List<int> rows = [];
             for (int y = (int)bounds.Y; y < (int)bounds.Bottom; y++)
             {
                 for (int x = (int)bounds.X; x < (int)bounds.Right; x++)
@@ -220,21 +228,27 @@ public sealed class BattleHudHpGaugeLayoutTests
                     SKColor pixel = bitmap.GetPixel(x, y);
                     if (pixel.Red > 150 && pixel.Red == pixel.Green && pixel.Green == pixel.Blue)
                     {
-                        return y;
+                        rows.Add(y);
+                        break;
                     }
                 }
             }
-            throw new InvalidOperationException("The HP digits are missing from the raster.");
+            Assert.NotEmpty(rows);
+            return rows.ToArray();
         }
 
-        void AssertAtbCenter(UiRect currentHp, UiRect maximumHp, int x, int inkTop, int gaugeBottom)
+        void AssertCenters(UiRect name, UiRect currentHp, UiRect maximumHp, int x, int gaugeBottom)
         {
+            int inkTop = Math.Min(InkRows(currentHp)[0], InkRows(maximumHp)[0]);
             int scanTop = Math.Min(inkTop, (int)Math.Min(currentHp.Y, maximumHp.Y));
             int scanBottom = Math.Min(height, gaugeBottom + 8);
             int[] atbRows = Enumerable.Range(scanTop, scanBottom - scanTop).Where(y => bitmap.GetPixel(x, y) == new SKColor(22, 22, 27)).ToArray();
             Assert.NotEmpty(atbRows);
             float center = (atbRows[0] + atbRows[^1] + 1) / 2f;
             Assert.InRange(center - (inkTop + gaugeBottom) / 2f, -2, 2);
+            int[] nameRows = InkRows(name);
+            float nameCenter = (nameRows[0] + nameRows[^1] + 1) / 2f;
+            Assert.InRange(nameCenter - center, -2, 2);
         }
     }
 

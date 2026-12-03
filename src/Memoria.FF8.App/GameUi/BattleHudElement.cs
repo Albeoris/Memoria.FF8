@@ -321,11 +321,12 @@ internal sealed partial class BattleHudElement : UiElement
         {
             float? compactHeight = compactParty ? row.VitalHeight : null;
             BattleHudVitalColumns? columns = drewPartyHpGauges ? Layout.MeasureHpGaugeColumns(canvas, controller.TextScale, compactHeight, maximumHp) : null;
-            Layout.DrawVitals(canvas, label, hp, maximumHp, row.Top, controller.TextScale, nameColor, hpColor, compactHeight: compactHeight, columns: columns);
             hpBounds = Layout.PartyHpGauge(row, columns);
             atbBounds = columns is { } measured
                 ? Layout.CenterAtbOnHp(canvas, Layout.AtbGauge(row.Top), hpBounds, row.Top, row.VitalHeight, measured.FontSize)
                 : Layout.PartyAtbGauge(canvas, theme, row, controller.TextScale, compactParty);
+            float? nameCenterY = drewPartyHpGauges ? atbBounds.Y + atbBounds.Height / 2 : null;
+            Layout.DrawVitals(canvas, label, hp, maximumHp, row.Top, controller.TextScale, nameColor, hpColor, compactHeight: compactHeight, columns: columns, nameCenterY: nameCenterY);
         }
         else
         {
@@ -443,8 +444,9 @@ internal sealed partial class BattleHudElement : UiElement
         float hpFont = font;
         float gaugeWidth = partyList.GaugeWidth;
         float gaugeX = row.Right - 8 - gaugeWidth;
-        float hpRight = partyList.StackedVitals && !drewPartyHpGauges ? row.Right - 8 : gaugeX - 10;
+        float hpRight = partyList.StackedVitals ? row.Right - 8 : gaugeX - 10;
         const float minimumSeparatorWidth = 14;
+        const float nameGap = 6;
         float separatorWidth = minimumSeparatorWidth;
         float hpHeight = height;
         string current = hp.ToString(CultureInfo.InvariantCulture);
@@ -455,10 +457,12 @@ internal sealed partial class BattleHudElement : UiElement
         {
             float digitsWidth = BattleHudLayout.MeasureHpDigitsWidth(canvas, font, maximum.Length) / Scale;
             float slashWidth = canvas.MeasureText("/", font, float.PositiveInfinity).Width / Scale;
-            float availableWidth = hpRight - (row.X + 8);
-            if (2 * digitsWidth + Math.Max(minimumSeparatorWidth, slashWidth + 4) + 4 > availableWidth)
+            float nameWidth = Math.Min(canvas.MeasureText(name, font, float.PositiveInfinity).Width / Scale, 2 * partyList.FontSize);
+            float availableWidth = hpRight - (row.X + 8) - nameGap - 4;
+            float textWidth = 2 * digitsWidth + nameWidth;
+            if (textWidth + Math.Max(minimumSeparatorWidth, slashWidth + 4) > availableWidth)
             {
-                hpFont *= Math.Clamp((availableWidth - minimumSeparatorWidth - 4) / (2 * digitsWidth + slashWidth), 0, 1);
+                hpFont *= Math.Min((availableWidth - minimumSeparatorWidth) / textWidth, (availableWidth - 4) / (textWidth + slashWidth));
                 digitsWidth = BattleHudLayout.MeasureHpDigitsWidth(canvas, hpFont, maximum.Length) / Scale;
                 slashWidth = canvas.MeasureText("/", hpFont, float.PositiveInfinity).Width / Scale;
                 hpHeight = Math.Min(height, canvas.MeasureText("Mg", hpFont, float.PositiveInfinity).Height / Scale + 2);
@@ -474,11 +478,22 @@ internal sealed partial class BattleHudElement : UiElement
         float maximumX = hpRight - maximumWidth;
         float separatorX = maximumX - separatorWidth;
         float currentX = separatorX - currentWidth;
-        float textRight = partyList.StackedVitals ? drewPartyHpGauges ? row.Right - 8 : gaugeX : currentX;
-        UiRect nameBounds = Rect(row.X + 8, row.Y, Math.Max(0, textRight - row.X - 14), height);
+        float textRight = partyList.StackedVitals ? gaugeX : currentX;
         float nameFont = partyList.StackedVitals ? font : hpFont;
-        canvas.Text(FitLabel(canvas, name, nameFont, nameBounds.Width), nameFont, nameBounds, nameColor, UiAlignment.Start, UiTextFlow.SingleLine);
         float vitalY = partyList.StackedVitals ? row.Y + height : row.Y;
+        float hpLeft = Math.Max(row.X + 8, currentX);
+        UiRect hpBounds = Layout.HpGauge(hpLeft, vitalY + hpHeight, hpRight - hpLeft);
+        UiRect atbBounds = drewPartyHpGauges
+            ? Layout.CenterAtbOnHp(canvas, Rect(gaugeX, vitalY, gaugeWidth, 12), hpBounds, vitalY, hpHeight, hpFont)
+            : Rect(gaugeX, row.Y + Layout.VitalsGaugeOffset(canvas, theme, height, nameFont, (height - 12) / 2), gaugeWidth, 12);
+        UiRect nameBounds = Rect(row.X + 8, row.Y, Math.Max(0, textRight - row.X - 8 - nameGap), height);
+        string label = FitLabel(canvas, name, nameFont, nameBounds.Width);
+        if (drewPartyHpGauges)
+        {
+            nameBounds = BattleHudLayout.CenterName(canvas, label, nameFont, nameBounds, atbBounds.Y + atbBounds.Height / 2);
+        }
+        canvas.Text(label, nameFont, nameBounds, nameColor, UiAlignment.Start, UiTextFlow.SingleLine);
+
         UiRect currentBounds = Rect(currentX, vitalY, currentWidth, hpHeight);
         if (drewPartyHpGauges)
         {
@@ -490,11 +505,6 @@ internal sealed partial class BattleHudElement : UiElement
         }
         canvas.AlignedText("/", hpFont, Rect(separatorX, vitalY, separatorWidth, hpHeight), new UiColor(255, 255, 255), UiAlignment.Center);
         canvas.Text(maximum, hpFont, Rect(maximumX, vitalY, maximumWidth, hpHeight), new UiColor(255, 255, 255));
-        float hpLeft = Math.Max(row.X + 8, currentX);
-        UiRect hpBounds = Layout.HpGauge(hpLeft, vitalY + hpHeight, hpRight - hpLeft);
-        UiRect atbBounds = drewPartyHpGauges
-            ? Layout.CenterAtbOnHp(canvas, Rect(gaugeX, vitalY, gaugeWidth, 12), hpBounds, vitalY, hpHeight, hpFont)
-            : Rect(gaugeX, row.Y + Layout.VitalsGaugeOffset(canvas, theme, height, nameFont, (height - 12) / 2), gaugeWidth, 12);
         return (atbBounds, hpBounds);
     }
 

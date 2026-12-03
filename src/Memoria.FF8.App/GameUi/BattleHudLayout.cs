@@ -59,7 +59,7 @@ internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, i
         float minimumWidth = columns == 2 ? 260 : 380;
         float maximumWidth = columns == 2 ? 310 : 438;
         float columnWidth = Math.Clamp(Math.Max(nameWidth + hpWidth + gaugeWidth + 50, statusWidth), minimumWidth, maximumWidth);
-        bool stacked = hpWidth + gaugeWidth + 50 + Math.Min(nameWidth, fontSize * 2) > columnWidth;
+        bool stacked = !showHpGauges && hpWidth + gaugeWidth + 50 + Math.Min(nameWidth, fontSize * 2) > columnWidth;
         float rowHeight = lineHeight * (stacked ? 2 : 1) + statusHeight + (showHpGauges ? BattleHudLayout.HpGaugeSpace : 0);
         int visibleRows = Math.Clamp((int)((maximumHeight - 2 * Padding) / rowHeight), 1, rows);
         if (visibleRows < rows)
@@ -254,13 +254,17 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         }
     }
 
-    public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null, BattleHudVitalColumns? columns = null)
+    public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null, BattleHudVitalColumns? columns = null, float? nameCenterY = null)
     {
         float fontSize = columns?.FontSize ?? VitalsFontSize(textScale, compactHeight);
         float hpLeft = columns?.CurrentHpLeft ?? CurrentHpLeft;
         float height = compactHeight ?? 30;
         UiColor white = new(255, 255, 255);
         UiRect nameBounds = Rect(NameLeft, y, Math.Min(150, hpLeft - NameLeft - 4), height);
+        if (nameCenterY is float centerY)
+        {
+            nameBounds = CenterName(canvas, name, fontSize, nameBounds, centerY);
+        }
         if (compactHeight.HasValue || columns.HasValue)
         {
             canvas.Text(name, fontSize, nameBounds, nameColor, UiAlignment.Start, UiTextFlow.SingleLine);
@@ -327,6 +331,12 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         float inkTop = canvas.MeasureTextInkBounds("0123456789", fontSize, textHeight * Scale)?.Top ?? 0;
         float top = Top + textY * Scale + inkTop;
         return atbBounds with { Y = (top + hpBounds.Bottom - atbBounds.Height) / 2 };
+    }
+
+    public static UiRect CenterName(IUiCanvas canvas, string name, float fontSize, UiRect bounds, float centerY)
+    {
+        float inkCenter = canvas.MeasureTextInkCenter(name, fontSize, bounds.Height) ?? bounds.Height / 2;
+        return bounds with { Y = centerY - inkCenter };
     }
 
     public float VitalsGaugeOffset(IUiCanvas canvas, UiTheme theme, float height, float fontSize, float classicOffset)
