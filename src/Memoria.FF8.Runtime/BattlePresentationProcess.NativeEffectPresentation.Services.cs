@@ -36,8 +36,7 @@ public sealed partial class BattlePresentationProcess
 
     private static bool HasOriginalPresentationSourceSlot(NativeBattleGraphicsState graphics, BattleModelOwner owner)
     {
-        return graphics.NativeBindings.TryEncodeExactActor(owner, graphics.ActorModels, out byte operand) && operand == 0 &&
-            graphics.ActorModels.Owners.All(candidate => graphics.NativeBindings.TryEncodeExactActor(candidate, graphics.ActorModels, out _));
+        return graphics.NativeBindings.TryEncodeExactActor(owner, graphics.ActorModels, out byte operand) && operand == 0;
     }
 
     internal NativeBattleScriptValue ReadEffectPresentationSourceVariable(NativeBattleGraphicsModel source, byte variable)

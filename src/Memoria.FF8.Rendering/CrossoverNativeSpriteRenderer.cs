@@ -58,14 +58,15 @@ public sealed record CrossoverNativeEffectVisual(CrossoverNativeSpriteRenderer R
 }
 
 /// <summary>Original module sprite packets composed with the encounter camera and depth buffer.</summary>
-public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables tables, ImmutableArray<NativeBattleStaticMeshResource> meshes, NativeBattleSummonColors colors, Func<ImmutableArray<NativeBattleDefensiveResource>>? readDefensiveResources = null)
+public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables tables, ImmutableArray<NativeBattleStaticMeshResource> meshes, NativeBattleSummonColors colors, Func<ImmutableArray<NativeBattleDefensiveResource>>? readDefensiveResources = null, Func<NativeSoftwarePrimitiveTable>? readSoftwareTable = null)
 {
     private const int CameraWidth = 320;
     private const int CameraHeight = 240;
     private const int NativeDrawHeight = 216;
     private readonly WeakReference<NativeBattlePrimitiveFrame> orderingPublication = new(null!);
     private readonly WeakReference<NativeBattleEffectMemory> orderingMemory = new(null!);
-    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) preparedOrdering;
+    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows, NativeBattleEffectTextureState Textures) preparedOrdering;
+    private bool preparedModelMaterials;
     private (SceneCameraPlacement? Host, Matrix4x4 Origin, NativeBattleCameraProjection? Projection) moduleCamera;
     private ImmutableArray<NativeBattleModuleDraw> moduleDraws;
     private NativeBattleCameraProjection? moduleProjection;
@@ -173,11 +174,11 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
 
     public NativeBattlePreparedPresentation? PrepareGuardianMotion(CrossoverNativeEffectVisual visual, long callback, ushort effect, NativeBattleCameraPose camera, NativeBattleCameraProjection projection)
     {
-        if (!visual.Draws.IsDefaultOrEmpty || visual.Ordering is not { } ordering || visual.Memory is not { Textures: { } textures } memory || visual.PublishedFrame is not { } publication || !NativeBattleSmoothPresentation.Supports(effect))
+        if (!visual.Draws.IsDefaultOrEmpty || visual.Ordering is not { } ordering || visual.Memory is not { Textures: not null } memory || visual.PublishedFrame is not { } publication || !NativeBattleSmoothPresentation.Supports(effect))
         {
             return null;
         }
-        var (frame, windows) = PrepareEffectOrdering(ordering, memory, publication);
+        var (frame, windows, textures) = PrepareEffectOrdering(ordering, memory, publication, visual.SkipUnsupportedVisualOperations);
         foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in frame.LastCommands)
         {
             if (resolved.Command.SceneCapture is not null || resolved.Command.Pilot.ForeignSurface?.Material is NativeBattleArenaCaptureMaterial)
@@ -214,29 +215,57 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
     internal int DrawEffectOrdering(ITriangleRenderer renderer, NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, NativeBattlePrimitiveFrame? publication, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect = null)
     {
         ValidateDimensions(width, height, originToHostScale);
-        var prepared = PrepareEffectOrdering(ordering, memory, publication);
-        return RenderOrdering(renderer, prepared, memory.Textures!, width, height, originToHostScale, effect);
+        var (frame, windows, textures) = PrepareEffectOrdering(ordering, memory, publication, effect?.SkipUnsupportedVisualOperations == true);
+        return RenderOrdering(renderer, (frame, windows), textures, width, height, originToHostScale, effect);
     }
 
-    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) PrepareEffectOrdering(NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, NativeBattlePrimitiveFrame? publication)
+    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows, NativeBattleEffectTextureState Textures) PrepareEffectOrdering(NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, NativeBattlePrimitiveFrame? publication, bool supportModelMaterials)
     {
         // A working ordering can change in place. Reuse it only within the producer's published frame and memory.
         if (publication is null || !ReferenceEquals(publication.Pending, ordering))
         {
-            return PrepareOrderingWithMemory(ordering, memory);
+            return PrepareOrderingWithMemory(ordering, memory, supportModelMaterials);
         }
-        if (!orderingPublication.TryGetTarget(out NativeBattlePrimitiveFrame? cachedFrame) || !ReferenceEquals(cachedFrame, publication) || !orderingMemory.TryGetTarget(out NativeBattleEffectMemory? cachedMemory) || !ReferenceEquals(cachedMemory, memory))
+        if (!orderingPublication.TryGetTarget(out NativeBattlePrimitiveFrame? cachedFrame) || !ReferenceEquals(cachedFrame, publication) || !orderingMemory.TryGetTarget(out NativeBattleEffectMemory? cachedMemory) || !ReferenceEquals(cachedMemory, memory) || preparedModelMaterials != supportModelMaterials)
         {
-            preparedOrdering = PrepareOrderingWithMemory(ordering, memory);
+            preparedOrdering = PrepareOrderingWithMemory(ordering, memory, supportModelMaterials);
+            preparedModelMaterials = supportModelMaterials;
             orderingPublication.SetTarget(publication);
             orderingMemory.SetTarget(memory);
         }
         return preparedOrdering;
     }
 
-    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) PrepareOrderingWithMemory(NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory)
+    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows, NativeBattleEffectTextureState Textures) PrepareOrderingWithMemory(NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, bool supportModelMaterials)
     {
-        return PrepareOrdering(ordering, (reference, count) => reference.Bank == "20DFAB8" ? memory.Arena!.Read(reference.ByteOffset, count) : (memory.PrimitiveProcess! with { PacketBank = reference.Bank, PacketBuffer = reference.Buffer }).ReadCommonPacket(reference.ByteOffset, count), memory.PrimitiveProcess);
+        NativeBattleEffectTextureState textures = memory.Textures ?? throw new InvalidDataException("Mixed effects require their published texture state.");
+        if (!supportModelMaterials || textures.PresentationTextures is null || !ordering.Packets.Any(packet => packet.ModelTextureOwner is not null))
+        {
+            var (frame, windows) = PrepareOrdering(ordering, ReadPhysical, memory.PrimitiveProcess);
+            return (frame, windows, textures);
+        }
+
+        NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new InvalidDataException("Mixed model materials require their published primitive process.");
+        NativeBattleSoftwarePrimitiveState software = process.Software ?? throw new InvalidDataException("Mixed model materials require their published software draw state.");
+        NativeBattlePcTextureWindowCache cache = process.TextureWindowCache ?? throw new InvalidDataException("Mixed model materials require their published texture window cache.");
+        byte buffer = process.Buffer80 ?? throw new InvalidDataException("Mixed model materials require their published draw buffer.");
+        NativeSoftwarePrimitiveTable softwareTable = readSoftwareTable?.Invoke() ?? throw new NotSupportedException("Mixed model materials require the original software dispatch table.");
+        NativeBattleSoftwarePrimitiveExecution execution = new(software, textures, softwareTable, true, cache, isolateVramWrites: true);
+        execution.ApplyEnvironment45B660(buffer ^ 1);
+        NativeBattlePrimitiveDrawMode initial = new(process.TexturePage) { TextureWindowBits = process.TextureWindowBits };
+        var executed = NativeBattleLogicalPasses.Execute(ordering, tables, initial, execution, ReadPhysical);
+        NativeBattlePreparedPrimitiveFrame prepared = new(executed.Commands, [])
+        {
+            LastDescriptorPerspective = true,
+            LastDepthState = process.Depth,
+            LastColorState = process.Color,
+            LastTextureSnapshots = execution.TextureSnapshots
+        };
+        return (prepared, executed.Cache, execution.Textures);
+
+        byte[] ReadPhysical(NativeBattlePrimitiveReference reference, int count) => reference.Bank == "20DFAB8"
+            ? memory.Arena!.Read(reference.ByteOffset, count)
+            : (memory.PrimitiveProcess! with { PacketBank = reference.Bank, PacketBuffer = reference.Buffer }).ReadCommonPacket(reference.ByteOffset, count);
     }
 
     private static void ValidateDimensions(int width, int height, float originToHostScale)

@@ -160,7 +160,7 @@ public sealed partial class BattlePresentationProcess
         InitializeEffectPresentationServices(inputs.Invocation);
         if (hasExtendedOwners)
         {
-            NativeGraphics!.Validate();
+            NativeGraphics!.Validate(owner => NativeGraphicsUsesForeignPose(NativeGraphics!, owner));
             BindHostedCinematicActors();
         }
         presentationInitialModels = NativeGraphics!.ActorModels;
@@ -269,7 +269,7 @@ public sealed partial class BattlePresentationProcess
         NativeGraphics = NativeGraphics with { ActorModels = NativeGraphics.ActorModels.Set(RequirePresentationSourceOwner(), source) };
         if (NativeModelTextureCache?.PresentationActors is not null)
         {
-            NativeGraphics.Validate();
+            NativeGraphics.Validate(owner => NativeGraphicsUsesForeignPose(NativeGraphics, owner));
         }
         BindHostedCinematicActors();
         nativeCrtRandom = randomState;

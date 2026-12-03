@@ -7,6 +7,7 @@ namespace Memoria.FF8.Runtime;
 public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogicalExecutionContext
 {
     private byte[]? image;
+    private bool isolateVramWrites;
     private bool imageChanged;
     private readonly Dictionary<object, byte[]> modelTextureImages = new(ReferenceEqualityComparer.Instance);
     private readonly List<NativeBattlePcTextureWindowPixels> textureSnapshots = [];
@@ -37,7 +38,13 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     }
 
     public NativeBattleSoftwarePrimitiveExecution(NativeBattleSoftwarePrimitiveState state, NativeBattleEffectTextureState textures, NativeSoftwarePrimitiveTable table, bool hardwareEnabled, NativeBattlePcTextureWindowCache cache)
+        : this(state, textures, table, hardwareEnabled, cache, isolateVramWrites: false)
     {
+    }
+
+    public NativeBattleSoftwarePrimitiveExecution(NativeBattleSoftwarePrimitiveState state, NativeBattleEffectTextureState textures, NativeSoftwarePrimitiveTable table, bool hardwareEnabled, NativeBattlePcTextureWindowCache cache, bool isolateVramWrites)
+    {
+        this.isolateVramWrites = isolateVramWrites;
         textures.Validate();
         cache.Validate();
         State = state;
@@ -652,9 +659,21 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         }
         if (end > first)
         {
-            Textures = Textures.PublishVramSpan(first, image.AsSpan(first, end - first));
+            PublishVramSpan(first, image.AsSpan(first, end - first));
         }
         imageChanged = false;
+    }
+
+    private void PublishVramSpan(int offset, ReadOnlySpan<byte> bytes)
+    {
+        if (isolateVramWrites)
+        {
+            // Software writes target global VRAM. Model banks supply read-only pixels and immutable cache records.
+            var modelBanks = Textures.PresentationTextures;
+            Textures = NativeBattleStorageSnapshots.Fork(Textures with { PresentationTextures = null }) with { PresentationTextures = modelBanks };
+            isolateVramWrites = false;
+        }
+        Textures = Textures.PublishVramSpan(offset, bytes);
     }
 
     private void PublishImage()
@@ -676,7 +695,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         }
         if (end > first)
         {
-            Textures = Textures.PublishVramSpan(first, image.AsSpan(first, end - first));
+            PublishVramSpan(first, image.AsSpan(first, end - first));
         }
         imageChanged = false;
     }

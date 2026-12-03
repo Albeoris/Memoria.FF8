@@ -44,7 +44,8 @@ public sealed partial class BattlePresentationProcess
         NativeBattleGraphicsState graphics = RequireNativeGraphics();
         BattleModelOwner sourceOwner = parameters.Source;
         if (presentationForeignActors is null || !EffectPresentationInvoked || sourceOwner != presentationSourceOwner ||
-            !HasOriginalPresentationSourceSlot(graphics, sourceOwner) || !packets.ModelAliases.TryEncodeExact(sourceOwner, out byte operand) || operand != 0)
+            !HasOriginalPresentationSourceSlot(graphics, sourceOwner) || !packets.ModelAliases.TryEncodeExact(sourceOwner, out byte operand) || operand != 0 ||
+            graphics.ActorModels.Owners.Any(owner => !graphics.NativeBindings.TryEncodeExactActor(owner, graphics.ActorModels, out _)))
         {
             throw new InvalidOperationException("A direct presentation phase requires its invoked retained presentation owner and original source alias.");
         }
