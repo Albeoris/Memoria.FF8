@@ -245,8 +245,19 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 selectedCrisis = 0;
             }
             CrossoverFf8BattleKit current = CrossoverFf8BattleKit.Read(unavailable, assets, kit.CharacterId);
-            Assert.DoesNotContain(CrossoverGuestAbilityCatalog.Read(assets, unavailable, current, progress, selectedCrisis), choice => choice.Key == ability.Key);
-            Assert.Contains(CrossoverGuestAbilityCatalog.Read(assets, origin, kit, learned, crisis), choice => choice.Key == ability.Key);
+            IReadOnlyList<CrossoverGuestAbility> choices = CrossoverGuestAbilityCatalog.Read(assets, unavailable, current, progress, selectedCrisis);
+            if (action.Command == 254)
+            {
+                CrossoverGuestAbility knockedOut = Assert.Single(choices, choice => choice.Key == ability.Key);
+                Assert.Equal(0, knockedOut.Stock);
+                Assert.Equal("This Guardian Force is knocked out.", knockedOut.RuleUnsupportedReason);
+            }
+            else
+            {
+                Assert.DoesNotContain(choices, choice => choice.Key == ability.Key);
+            }
+            CrossoverGuestAbility available = Assert.Single(CrossoverGuestAbilityCatalog.Read(assets, origin, kit, learned, crisis), choice => choice.Key == ability.Key);
+            Assert.Null(available.RuleUnsupportedReason);
         }
 
         public Result Execute(bool queuedRoundTrip = false, Action<Ff7BattleRenderer, Ff7BattleSession, CrossoverGuestHostActions>? observe = null, int? targetSlot = null)
