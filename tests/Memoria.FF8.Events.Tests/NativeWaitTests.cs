@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
@@ -61,6 +62,65 @@ internal static partial class Program
         live.Step();
         restored.Step();
         Require(Successor(live) && Fiber(live).GetProperty("Results").GetProperty("7").GetInt32() == 123 && JsonElement.DeepEquals(live.Capture(), restored.Capture()), "Native WAIT failed its next-callback successor or preserved lower operand.");
+
+        (Jsm.Opcode, int)[] computed = [(Jsm.Opcode.PSHN_L, 5), (Jsm.Opcode.POPM_L, 5004), (Jsm.Opcode.PSHN_L, 123), (Jsm.Opcode.PSHM_L, 5004), .. Waiting(5).Skip(2)];
+        EventEngine oldSource = Create(computed, preempt: true);
+        oldSource.Step();
+        oldSource.Step();
+        JsonElement source = oldSource.Capture();
+        Require(source.GetProperty("Fibers").EnumerateArray().Any(fiber => fiber.GetProperty("ObjectId").GetInt32() == 0 && fiber.GetProperty("ScriptId").GetInt32() == 2 && !fiber.GetProperty("Complete").GetBoolean()), "Legacy WAIT regression did not reach a competing request.");
+        int originalWait = Fiber(oldSource).GetProperty("Position").GetInt32();
+        long checkpointFrame = source.GetProperty("Frame").GetInt64();
+        JsonElement LegacyDeadline(long deadline, bool markHistorical)
+        {
+            JsonObject snapshot = JsonObject.Create(source)!;
+            JsonObject lower = snapshot["Fibers"]!.AsArray().Select(node => node!.AsObject()).Single(fiber => fiber["ObjectId"]!.GetValue<int>() == 0 && fiber["ScriptId"]!.GetValue<int>() == 1);
+            lower["WaitReason"] = "Frames";
+            lower["WaitUntil"] = deadline;
+            lower["Position"] = originalWait + 1;
+            lower["Stack"]!.AsArray().RemoveAt(0);
+            lower["StackExpressions"]!.AsArray().RemoveAt(0);
+            if (markHistorical)
+            {
+                snapshot["LegacyFieldScheduler"] = true;
+                lower.Remove("NativeResultFrameEntered");
+                lower.Remove("NativeDoorDefaultFrame");
+                snapshot["Actors"]![0]!.AsObject().Remove("NativeOperandMemory");
+            }
+            return JsonSerializer.SerializeToElement(snapshot);
+        }
+        EventEngine legacyPending = Create(computed, preempt: true);
+        legacyPending.Restore(LegacyDeadline(checkpointFrame + 5, markHistorical: true));
+        JsonElement migrated = Fiber(legacyPending);
+        Require(migrated.GetProperty("Position").GetInt32() == originalWait && migrated.GetProperty("Stack").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual([4, 123]) && migrated.GetProperty("WaitReason").GetString() == "None", "Computed legacy WAIT did not reattach the four saved callbacks and its lower operand.");
+        EventEngine legacyExpired = Create(computed, preempt: true);
+        legacyExpired.Restore(LegacyDeadline(checkpointFrame - 1, markHistorical: true));
+        Require(Fiber(legacyExpired).GetProperty("Position").GetInt32() == originalWait + 1 && Fiber(legacyExpired).GetProperty("Stack").GetArrayLength() == 1 && Fiber(legacyExpired).GetProperty("WaitReason").GetString() == "None", "An elapsed legacy WAIT was issued again beneath a competing request.");
+        legacyPending.Step();
+        legacyExpired.Step();
+        Require(!Successor(legacyPending) && !Successor(legacyExpired) && Fiber(legacyPending).GetProperty("Stack")[0].GetInt32() == 4, "Legacy WAIT moved while another physical slot was selected.");
+        int StepsToSuccessor(EventEngine engine)
+        {
+            for (int step = 1; step <= 24; step++)
+            {
+                engine.Step();
+                if (Successor(engine))
+                {
+                    return step;
+                }
+            }
+            throw new InvalidOperationException("Migrated WAIT never reached its original successor.");
+        }
+        Require(StepsToSuccessor(legacyPending) - StepsToSuccessor(legacyExpired) == 4 && Fiber(legacyPending).GetProperty("Results").GetProperty("7").GetInt32() == 123, "Legacy WAIT lost the saved delay or altered the lower operand during continuation.");
+        EventEngine modernInvalid = Create(computed, preempt: true);
+        try
+        {
+            modernInvalid.Restore(LegacyDeadline(checkpointFrame + 5, markHistorical: false));
+            throw new InvalidOperationException("A current checkpoint admitted a legacy elapsed WAIT without migration provenance.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("elapsed deadline", StringComparison.Ordinal))
+        {
+        }
 
         EventEngine one = Create(Waiting(1));
         one.Step();

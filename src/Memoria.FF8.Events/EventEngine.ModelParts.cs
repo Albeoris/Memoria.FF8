@@ -6,11 +6,12 @@ using Memoria.FF8.Runtime;
 namespace Memoria.FF8.Events;
 
 public sealed record NativeFieldModelInstance([property: JsonRequired] int ObjectId, [property: JsonRequired] int ModelId);
-/// <summary>Distinguishes callback samples from normal-load reconstruction.</summary>
+/// <summary>Distinguishes callback samples from reconstructed presentations.</summary>
 public enum NativeModelPartDrawOrigin
 {
     NativeCallback,
-    GameplayReconstruction
+    GameplayReconstruction,
+    SnapshotReconstruction
 }
 
 /// <summary>Logical model sample input; selected-resource skin translations rebuild without advancing live state.</summary>

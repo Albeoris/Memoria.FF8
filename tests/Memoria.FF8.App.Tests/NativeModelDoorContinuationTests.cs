@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
@@ -7,6 +8,34 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeModelDoorContinuationTests
 {
+    [Fact]
+    public void HistoricalFieldInputKeepsTheRecordedSampleAndNextPulseAcrossResourceFreeSave()
+    {
+        JsonObject source = JsonNode.Parse(File.ReadAllBytes(Evidence("App.Tests.NativeModelDoorContinuationTests.1")))!.AsObject();
+        JsonObject buttons = source["EventState"]!["Scene"]!["ButtonInput"]!.AsObject();
+        buttons["Held"] = 0x1010;
+        buttons["Pressed"] = 0x10;
+        buttons["PhysicalHeld"] = 0x1000;
+        buttons["PendingPulse"] = 0x40;
+        buttons["PendingPressed"] = 0x40;
+        using MemoryStream payload = new();
+        JsonSerializer.Serialize(payload, source);
+        payload.Position = 0;
+        var unresolved = new GameSession(GameSession.Load(payload));
+        using MemoryStream saved = new();
+        unresolved.WriteSnapshotPayload(saved);
+        saved.Position = 0;
+        var session = new GameSession(GameSession.Load(saved));
+        using var world = new GameWorld(session, GameDirectory());
+        world.EnsureField();
+        NativeFieldButtonInput sample = Assert.IsType<NativeFieldButtonInput>(session.FieldButtonInput);
+        NativeInputConfiguration configuration = Assert.IsType<NativeInputConfiguration>(session.InputConfiguration);
+        Assert.Equal((ushort)0x1010, sample.Held);
+        Assert.Equal((ushort)0x10, sample.Pressed);
+        Assert.Equal(0x1000, configuration.Map(sample.PhysicalHeld));
+        Assert.Equal(0x40, configuration.Map(sample.PendingPulse));
+    }
+
     [Fact]
     public void AuthenticMidDoorRenderingIsPureAndItsExecutedSamplesRestoreAcrossTheNextCallback()
     {
@@ -18,6 +47,7 @@ public sealed class NativeModelDoorContinuationTests
         world.EnsureField();
         Assert.Equal(919, world.Events.FieldId);
         Assert.Equal(244, world.Events.Frame);
+        AssertStandingArrival(source, session.State, world.Events.Capture(), 1591, 28);
         NativeModelPartResourceState resource = world.Events.Scene.ModelParts!.Resources[13];
         for (int callback = 0; (!resource.Translations.TryGetValue(1, out var translation) || translation.Mode != 1); callback++)
         {
@@ -67,6 +97,7 @@ public sealed class NativeModelDoorContinuationTests
         world.EnsureField();
         Assert.Equal(919, world.Events.FieldId);
         Assert.Equal(820, world.Events.Frame);
+        AssertStandingArrival(source, session.State, world.Events.Capture(), 1588, 22);
         Assert.True(world.Events.IsUserControlEnabled);
         Assert.Equal(4, world.Events.Scene.ModelParts!.Resources[13].Translations[1].Mode);
         WithRestored(world, session, directory, restored =>
@@ -86,6 +117,20 @@ public sealed class NativeModelDoorContinuationTests
             Assert.Equal(world.Render(TimeSpan.Zero), restored.Render(TimeSpan.Zero));
             Assert.Null(world.Events.LastFault);
         });
+    }
+
+    private static void AssertStandingArrival(string source, GameState state, JsonElement snapshot, int waitInstruction, int remaining)
+    {
+        using JsonDocument original = JsonDocument.Parse(File.ReadAllBytes(source));
+        JsonElement saved = original.RootElement;
+        Assert.Equal(saved.GetProperty("Variables").GetProperty("256").GetUInt16(), state.WorldEntryMemory!.StoryWord);
+        Assert.Equal(saved.GetProperty("EventState").GetProperty("RandomState").GetUInt32(), state.EventRandom!.State);
+        Assert.Equal(saved.GetProperty("ExamTimer").GetProperty("ClockCalls").GetInt64(), state.Playtime!.ClockCalls);
+        Assert.Equal(new NativeWorldPathPosition(-21872, -757, 6492), state.DepartingWorldState!.NativeScriptedRuntime!.Path.EndpointPriorEntityPosition);
+        Assert.Equal(new NativeSavedWorldPose(-21872, -6492, -757, 3480), state.SavedWorld!.ScriptedReturn!.Pose0);
+        JsonElement waiting = Assert.Single(snapshot.GetProperty("Fibers").EnumerateArray(), fiber => fiber.GetProperty("ObjectId").GetInt32() == 12 && fiber.GetProperty("ScriptId").GetInt32() == 101 && !fiber.GetProperty("Complete").GetBoolean());
+        Assert.Equal(waitInstruction, waiting.GetProperty("Position").GetInt32());
+        Assert.Equal(remaining, waiting.GetProperty("Stack")[0].GetInt32());
     }
 
     private static void WithRestored(GameWorld world, GameSession session, string directory, Action<GameWorld> check)
@@ -116,7 +161,6 @@ public sealed class NativeModelDoorContinuationTests
 
     private static string Evidence(string name)
     {
-        DirectoryInfo? directory = new(TestResources.FixtureDirectory);
         return TestResources.FixturePath(name);
     }
 }

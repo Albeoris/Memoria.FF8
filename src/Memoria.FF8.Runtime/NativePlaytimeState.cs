@@ -33,18 +33,13 @@ public sealed record NativePlaytimeState([property: JsonRequired] uint Seconds, 
         {
             throw new InvalidDataException("Native playtime cannot consume a reversed4701B0 call count.");
         }
-        uint phase = Phase;
-        uint seconds = Seconds;
-        for (long call = ClockCalls; call < clockCalls; call++)
+        if (clockCalls == ClockCalls)
         {
-            phase += NativeExamTimerState.Increment;
-            if ((phase & 0xFFFE0000) != 0)
-            {
-                seconds = unchecked(seconds + 1);
-                phase = (ushort)phase;
-            }
+            return this;
         }
-        return new(seconds, phase, clockCalls);
+        UInt128 elapsed = Phase + (UInt128)(clockCalls - ClockCalls) * NativeExamTimerState.Increment;
+        uint seconds = unchecked(Seconds + (uint)(elapsed / NativeExamTimerState.Threshold));
+        return new(seconds, (uint)(elapsed % NativeExamTimerState.Threshold), clockCalls);
     }
 
     public NativeBattleUiRandomState CreateBattleUiRandom()

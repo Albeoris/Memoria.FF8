@@ -11,7 +11,7 @@ internal static class SnapshotLimitProgressMigration
 
     internal static bool Apply(JsonObject saved, JsonSerializerOptions options, int originalVersion, Func<NativeLimitProgress>? initialize)
     {
-        if (originalVersion > 8 || saved[nameof(GameState.Battle)] is not null)
+        if (originalVersion > 8 && saved[nameof(GameState.RequiresLegacyLimitInitialization)]?.GetValue<bool>() != true || saved[nameof(GameState.Battle)] is not null)
         {
             return false;
         }

@@ -37,7 +37,8 @@ internal static partial class Program
             return engine;
         }
         (Jsm.Opcode, int)[] commands = [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.MODELDOOROPEN, 0), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.MODELDOORCLOSE, 0), (Jsm.Opcode.PSHN_L, 77), (Jsm.Opcode.POPM_L, 6000), (Jsm.Opcode.PSHN_L, 30), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.MODELDOORCLOSE, 0), (Jsm.Opcode.PSHN_L, 88), (Jsm.Opcode.POPM_L, 6001), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)];
-        EventEngine idle = Create([(Jsm.Opcode.LBL, 1), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]);
+        (Jsm.Opcode, int)[] idleScript = [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)];
+        EventEngine idle = Create(idleScript);
         idle.Step();
         idle.Step();
         IReadOnlyDictionary<int, Vector3> empty = idle.GetNativeModelPartTranslations(0)!;
@@ -78,6 +79,15 @@ internal static partial class Program
         }
         bank.Instances[0] = instance;
         Require(live.GetNativeModelPartTranslations(0)![1] == new Vector3(1, 0, 6), "Restoring the live registration did not restore the draw sample.");
+        JsonObject legacyActive = JsonNode.Parse(live.Capture().GetRawText())!.AsObject();
+        legacyActive["LegacyModelPresentation"] = new JsonObject { ["Version"] = 1 };
+        JsonNode legacyActiveDraw = legacyActive["Scene"]!["ModelParts"]!["Draws"]!["0"]!;
+        legacyActiveDraw["SampleState"]!["Translations"] = new JsonObject();
+        legacyActiveDraw["LegacySkinTranslations"] = new JsonObject { ["1"] = new JsonObject { ["X"] = 1, ["Y"] = 0, ["Z"] = 6 } };
+        EventEngine reconstructedActive = Create(commands);
+        reconstructedActive.Restore(JsonSerializer.SerializeToElement(legacyActive));
+        Require(reconstructedActive.GetNativeModelPartTranslations(0)![1] == new Vector3(1, 0, 6) && reconstructedActive.Scene.ModelParts!.Draws[0].SampleState.Translations[1].Counter == 1 && reconstructedActive.Scene.ModelParts.Resources[13].Translations[1].Counter == 2, "Historical active draw did not resolve its prior native sample separately from live progression.");
+
         for (int tick = 0; tick < 9; tick++)
         {
             live.Step();
@@ -197,6 +207,54 @@ internal static partial class Program
             JsonElement fiber = failed.GetProperty("Fibers").EnumerateArray().Single(item => item.GetProperty("ScriptId").GetInt32() == 1);
             Require(blocked.LastFault?.Opcode == "MODELDOOROPEN" && fiber.GetProperty("Position").GetInt32() == blocked.LastFault.Operation && fiber.GetProperty("Stack")[0].GetInt32() == 1 && JsonElement.DeepEquals(before, failed.GetProperty("Scene").GetProperty("ModelParts")), "Overlapping native geometry refusal changed PC, operands or physical rows.");
         }
+        JsonObject legacyIdle = JsonNode.Parse(idle.Capture().GetRawText())!.AsObject();
+        legacyIdle["LegacyModelPresentation"] = new JsonObject { ["Version"] = 1 };
+        legacyIdle["Scene"]!["ModelParts"] = null;
+        legacyIdle["Actors"]![0]!["NativeAnimationHeader"] = null;
+        legacyIdle["Actors"]![0]!["NativeAnimationBackup"] = null;
+        foreach (bool withInvalidMarker in new[] { false, true })
+        {
+            JsonObject invalid = (JsonObject)legacyIdle.DeepClone();
+            if (withInvalidMarker)
+            {
+                invalid["LegacyModelPresentation"]!["Version"] = 2;
+            }
+            else
+            {
+                invalid.Remove("LegacyModelPresentation");
+            }
+            JsonElement beforeInvalidMigration = idle.Capture();
+            try
+            {
+                idle.Restore(JsonSerializer.SerializeToElement(invalid));
+                throw new InvalidOperationException("A current or corrupt migration shape silently recovered a missing native model bank.");
+            }
+            catch (InvalidDataException)
+            {
+            }
+            Require(JsonElement.DeepEquals(beforeInvalidMigration, idle.Capture()), "Invalid historical model input mutated the native VM.");
+        }
+        EventEngine reconstructedIdle = Create(idleScript);
+        reconstructedIdle.Restore(JsonSerializer.SerializeToElement(legacyIdle));
+        Require(reconstructedIdle.Actors[0].RenderModelId == 13 && reconstructedIdle.GetNativeModelPartTranslations(0)!.Count == 0 && reconstructedIdle.Scene.ModelParts!.Draws[0].Origin == NativeModelPartDrawOrigin.SnapshotReconstruction, "A historical model-less bank did not recover current presentation from installed model 13.");
+
+        JsonObject legacySettled = JsonNode.Parse(live.Capture().GetRawText())!.AsObject();
+        legacySettled["LegacyModelPresentation"] = new JsonObject { ["Version"] = 1 };
+        JsonNode legacyDraw = legacySettled["Scene"]!["ModelParts"]!["Draws"]!["0"]!;
+        legacyDraw["SampleState"]!["Translations"] = new JsonObject();
+        legacyDraw["LegacySkinTranslations"] = new JsonObject { ["1"] = new JsonObject { ["X"] = 0, ["Y"] = 0, ["Z"] = 0 } };
+        EventEngine reconstructedSettled = Create(commands);
+        reconstructedSettled.Restore(JsonSerializer.SerializeToElement(legacySettled));
+        Require(reconstructedSettled.Scene.ModelParts!.Resources[13].Translations[1] == live.Scene.ModelParts!.Resources[13].Translations[1] && reconstructedSettled.GetNativeModelPartTranslations(0)![1] == Vector3.Zero, "A settled historical door lost its live translation or retained rendered position.");
+        Require(!ReferenceEquals(reconstructedSettled.Scene.ModelParts!.Resources[13], reconstructedSettled.Scene.ModelParts.Draws[0].SampleState), "Historical draw fallback shares the live translation owner.");
+        EventEngine reconstructedAgain = Create(commands);
+        JsonElement reconstructed = reconstructedSettled.Capture();
+        Require(!reconstructed.TryGetProperty("LegacyModelPresentation", out _), "A converted native model save retained the compatibility input marker.");
+        reconstructedAgain.Restore(reconstructed);
+        reconstructedAgain.Step();
+        reconstructedSettled.Step();
+        Require(JsonElement.DeepEquals(reconstructedAgain.Capture(), reconstructedSettled.Capture()), "A converted native model snapshot changed after cold restore and the next callback.");
+
         EventEngine changedModel = Create([(Jsm.Opcode.LBL, 1), (Jsm.Opcode.SETMODEL, 14), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]);
         changedModel.Step();
         changedModel.Step();

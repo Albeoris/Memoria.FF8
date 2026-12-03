@@ -44,6 +44,10 @@ public sealed record GameplaySaveCharacters
     public static GameplaySaveCharacters Capture(NativeCharacterVitals source)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (source.LegacyGuardianForceRows.HasValue)
+        {
+            throw new InvalidOperationException("Gameplay character saves require the selected original GF definitions.");
+        }
         source.Validate();
         source = GameplaySaveGuardianForceAdapter.PrepareCapture(source.WithoutPartyAbilityJunctions(), out GameplaySaveGuardianForceRecovery? recovery);
         GameplaySaveCharacters result = new()

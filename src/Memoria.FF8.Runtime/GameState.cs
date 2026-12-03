@@ -36,8 +36,17 @@ public sealed record GameState
 
     public int SnapshotSchemaVersion { get; init; } = CurrentSnapshotSchemaVersion;
 
-    [JsonIgnore]
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     internal bool RequiresLegacyLimitInitialization { get; init; }
+
+    [JsonIgnore]
+    internal JsonElement? LegacyLimitSource { get; init; }
+
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool RequiresLegacyInputConfiguration { get; init; }
+
+    [JsonIgnore]
+    internal PendingScriptedWorldEndpoint? PendingScriptedWorldEndpoint { get; init; }
 
     public ImmutableArray<EnemyDefeatedEvent> PendingAchievementFacts { get; init; } = [];
     public ImmutableArray<BattleKillTotalObservedEvent> PendingAchievementObservations { get; init; } = [];

@@ -13,6 +13,81 @@ public static class NativeCharacterInitialization
     private const string ClassicKernelSha256 = "E378FB8F198EDE3DAE858F0DED6670F9BA423AA79ABFFF7237E701DFC7F9E7F6";
     private const string RemasteredKernelSha256 = "6A9E9AA4B99B98AEC966D42537E9E119BF1BC1AF668CE8B791E7EAD00934397B";
     private const string SharedStatusPassiveFlagsSha256 = "5F072E4739C4B5CC796BDB779609A2E58D48588C9FB70252D130668DDB2FA914";
+    public static bool NeedsLegacyGuardianForceDefinitions(GameState saved)
+    {
+        return saved.CharacterVitals?.LegacyGuardianForceRows.HasValue == true || NeedsCheckpoint(saved.EventState) || NeedsCheckpoint(saved.DepartingFieldState);
+
+        static bool NeedsCheckpoint(JsonElement? checkpoint)
+        {
+            return checkpoint is { ValueKind: JsonValueKind.Object } value && value.TryGetProperty(nameof(GameState.CharacterVitals), out JsonElement vitals) &&
+                vitals.ValueKind == JsonValueKind.Object && vitals.TryGetProperty(nameof(NativeCharacterVitals.LegacyGuardianForceRows), out JsonElement rows) && rows.ValueKind == JsonValueKind.Number;
+        }
+    }
+
+    /// <summary>Completes omitted legacy GF data from the selected original initialization without replacing retained progression.</summary>
+    public static GameState RestoreLegacyGuardianForceDefinitions(GameState saved, NativeCharacterVitals source)
+    {
+        source.Validate();
+        if (source.LegacyGuardianForceRows.HasValue)
+        {
+            throw new InvalidDataException("Installing legacy GF definitions requires a complete original resource owner.");
+        }
+        JsonSerializerOptions checkpointOptions = new() { Converters = { new JsonStringEnumConverter() } };
+        return saved with
+        {
+            CharacterVitals = saved.CharacterVitals is { } vitals ? Restore(vitals) : null,
+            EventState = RestoreCheckpoint(saved.EventState),
+            DepartingFieldState = RestoreCheckpoint(saved.DepartingFieldState)
+        };
+
+        NativeCharacterVitals Restore(NativeCharacterVitals vitals)
+        {
+            if (vitals.LegacyGuardianForceRows is not ushort legacyRows)
+            {
+                return vitals;
+            }
+            vitals.Validate();
+            if (!string.Equals(vitals.InitOutSha256, source.InitOutSha256, StringComparison.OrdinalIgnoreCase) || !string.Equals(vitals.KernelSha256, source.KernelSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new NotSupportedException("Restoring legacy GF definitions requires the saved original initialization and kernel.");
+            }
+            NativeGuardianForceVital[] rows = vitals.GuardianForces.ToArray();
+            for (int id = 0; id < rows.Length; id++)
+            {
+                if ((legacyRows & (1 << id)) == 0)
+                {
+                    continue;
+                }
+                NativeGuardianForceVital retained = rows[id];
+                NativeGuardianForceVital installed = source.GuardianForces[id];
+                rows[id] = retained with
+                {
+                    LearnedBank = retained.LearnedBank with { Low = installed.LearnedBank.Low },
+                    AbilityProgress = installed.AbilityProgress,
+                    Learning = installed.Learning,
+                    ForgottenAbilities = installed.ForgottenAbilities
+                };
+            }
+            NativeCharacterVitals restored = vitals with { GuardianForces = rows, MenuDefinitions = vitals.MenuDefinitions ?? source.MenuDefinitions, LegacyGuardianForceRows = null };
+            restored.Validate();
+            return restored;
+        }
+
+        JsonElement? RestoreCheckpoint(JsonElement? checkpoint)
+        {
+            if (checkpoint is not { ValueKind: JsonValueKind.Object } value || !value.TryGetProperty(nameof(GameState.CharacterVitals), out JsonElement characters) ||
+                characters.ValueKind != JsonValueKind.Object || !characters.TryGetProperty(nameof(NativeCharacterVitals.LegacyGuardianForceRows), out JsonElement rows) || rows.ValueKind != JsonValueKind.Number)
+            {
+                return checkpoint;
+            }
+            NativeCharacterVitals vitals = characters.Deserialize<NativeCharacterVitals>(checkpointOptions) ?? throw new InvalidDataException("Empty event character vitals.");
+            NativeCharacterVitals restored = Restore(vitals);
+            JsonObject result = JsonNode.Parse(value.GetRawText())!.AsObject();
+            result[nameof(GameState.CharacterVitals)] = JsonSerializer.SerializeToNode(restored, checkpointOptions);
+            return JsonSerializer.SerializeToElement(result);
+        }
+    }
+
     public static GameState RestoreMissingStatusPassiveFlags(GameState saved, NativeCharacterVitals source)
     {
         if (saved.CharacterVitals is not { } vitals || !vitals.Definitions.CharacterStatusPassiveFlags.IsDefault)

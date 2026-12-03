@@ -1,4 +1,5 @@
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Resources;
 using System.Buffers.Binary;
 
 namespace Memoria.FF8.Assets;
@@ -14,11 +15,30 @@ public sealed partial class WorldAssets
         int cameraList = selectedCameraList ?? trackIndex;
         if (!scriptedPaths.TryGetValue((trackIndex, cameraList), out NativeWorldScriptedPathDefinition? definition))
         {
-            byte[] rail = Read("rail.obj");
-            definition = NativeWorldScriptedPathReader.Read(rail, wmset.AsSpan(sections[17], sections[18] - sections[17]), NativeWorldMemory, trackIndex, cameraList);
+            definition = ReadScriptedPath(resources, wmset, sections, trackIndex, cameraList);
             scriptedPaths.Add((trackIndex, cameraList), definition);
         }
         return definition;
+    }
+
+    /// <summary>Reads the original rail and camera tables without allocating world terrain or a presentation owner.</summary>
+    public static NativeWorldScriptedPathDefinition ReadDormantScriptedPath(ResourceService resources, WorldTransition packet)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(packet);
+        if (!NativeWorldScriptedPathState.SupportsPacket(packet))
+        {
+            throw new InvalidDataException("Dormant scripted endpoint references an unsupported original world packet.");
+        }
+        int cameraList = unchecked((byte)packet.EntryIndex);
+        byte[] settings = resources.Read(NativeResourceNames.WorldSettings(resources.ResourceLanguage));
+        return ReadScriptedPath(resources, settings, WorldAssetReader.ReadSections(settings), cameraList % 14, cameraList);
+    }
+
+    private static NativeWorldScriptedPathDefinition ReadScriptedPath(ResourceService resources, byte[] settings, int[] sectionOffsets, int trackIndex, int cameraList)
+    {
+        byte[] rail = resources.Read(new ResourceKey("world/rail.obj"));
+        return NativeWorldScriptedPathReader.Read(rail, settings.AsSpan(sectionOffsets[17], sectionOffsets[18] - sectionOffsets[17]), ReadNativeWorldMemory(resources), trackIndex, cameraList);
     }
 
     public WorldStaticModel ReadScriptedStaticModel(byte shape)

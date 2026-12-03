@@ -26,10 +26,16 @@ internal static class SnapshotDefaults
         }
         JsonObject saved = JsonObject.Create(payload, new JsonNodeOptions { PropertyNameCaseInsensitive = options.PropertyNameCaseInsensitive })!;
         int originalVersion = SnapshotMigrations.ReadVersion(saved);
+        bool legacyVariables = originalVersion < GameState.CurrentSnapshotSchemaVersion && SnapshotFieldVariableMigration.Matches(saved);
+        if (legacyVariables)
+        {
+            SnapshotFieldVariableMigration.Prepare(saved, options);
+        }
         // The versioned migrations, including initial owner completion, only mutate older saves.
-        bool modified = originalVersion < GameState.CurrentSnapshotSchemaVersion;
+        bool modified = originalVersion < GameState.CurrentSnapshotSchemaVersion || saved[nameof(GameState.RequiresLegacyLimitInitialization)]?.GetValue<bool>() == true;
         bool requiresLegacyLimitInitialization = SnapshotLimitProgressMigration.Apply(saved, options, originalVersion, initializeLegacyAngelo);
         SnapshotMigrations.Apply(saved, options);
+        modified |= SnapshotLegacyGuardianForceMigration.Apply(saved, originalVersion);
         modified |= CompleteStatBonusPolicy(saved);
         if (saved["GameplayPreferences"] is JsonObject preferences && new[] { "SharedMagicStock", "InfiniteMagic" }.Any(flag => preferences[flag] is JsonValue value && value.TryGetValue(out bool enabled) && enabled) && saved["CharacterVitals"] is JsonObject vitals && !vitals.ContainsKey("MagicSystem"))
         {
@@ -39,10 +45,12 @@ internal static class SnapshotDefaults
         modified |= CompleteBattleRule(saved, nameof(GameplayPreferences.InvincibilityOncePerBattle));
         modified |= CompleteTripleTriadSettings(saved, options);
         modified |= PreserveHistoricalWorldGlobals(saved);
+        PendingScriptedWorldEndpoint? endpoint = PendingScriptedWorldEndpoint.Detach(saved, options);
+        modified |= endpoint is not null;
         // Execution snapshots require their saved counters and matching retained-memory copies verbatim.
         if (saved["Battle"] is JsonObject existingBattle && !IsIdleBattle(existingBattle))
         {
-            return ReadState(payload, saved, options, modified);
+            return ReadState(payload, saved, options, modified) with { PendingScriptedWorldEndpoint = endpoint };
         }
         JsonObject defaults = ColdDefaults.GetValue(options, CreateColdDefaults);
         modified |= Complete(saved, defaults);
@@ -60,7 +68,11 @@ internal static class SnapshotDefaults
 
         SnapshotMigrations.CompleteInitialOwners(saved, options, originalVersion);
         GameState state = ReadState(payload, saved, options, modified);
-        return state with { RequiresLegacyLimitInitialization = requiresLegacyLimitInitialization };
+        if (legacyVariables)
+        {
+            state = SnapshotFieldVariableMigration.Complete(state, saved, options);
+        }
+        return state with { RequiresLegacyLimitInitialization = requiresLegacyLimitInitialization, LegacyLimitSource = requiresLegacyLimitInitialization && saved[nameof(GameState.LimitProgress)] is JsonObject limits ? JsonSerializer.SerializeToElement(limits, options) : null, PendingScriptedWorldEndpoint = endpoint };
     }
 
     private static GameState ReadState(JsonElement payload, JsonObject completed, JsonSerializerOptions options, bool modified)

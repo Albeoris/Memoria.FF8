@@ -161,10 +161,42 @@ public sealed class SnapshotMigrationTests
     }
 
     [Fact]
-    public void Nonempty_legacy_draws_fail_with_a_migration_error_instead_of_resetting_samples()
+    public void Nonempty_legacy_draw_preserves_its_saved_geometry_for_resource_aware_restore()
     {
         JsonObject saved = LegacySnapshot();
-        Bank(saved)["Draws"]!["4"]!["SkinTranslations"] = new JsonObject { ["0"] = new JsonObject { ["X"] = 1, ["Y"] = 2, ["Z"] = 3 } };
+        var offsets = new JsonObject { ["0"] = new JsonObject { ["X"] = 1, ["Y"] = -2, ["Z"] = 3 } };
+        Bank(saved)["Draws"]!["4"]!["SkinTranslations"] = offsets;
+        GameState restored = Deserialize(saved);
+        JsonElement draw = restored.EventState!.Value.GetProperty("Scene").GetProperty("ModelParts").GetProperty("Draws").GetProperty("4");
+        Assert.Empty(draw.GetProperty("SampleState").GetProperty("Translations").EnumerateObject());
+        Assert.True(JsonNode.DeepEquals(offsets, JsonNode.Parse(draw.GetProperty("LegacySkinTranslations").GetRawText())));
+        Assert.False(draw.TryGetProperty("SkinTranslations", out _));
+    }
+
+    [Fact]
+    public void Missing_historical_model_bank_marks_resource_completion_and_preserves_known_actor_fields()
+    {
+        JsonObject saved = LegacySnapshot();
+        var checkpoint = saved["EventState"]!.AsObject();
+        checkpoint["Scene"]!.AsObject().Remove("ModelParts");
+        checkpoint["Actors"] = new JsonArray(new JsonObject { ["NativeEyes"] = new JsonObject { ["Mode"] = 0 } });
+        GameState restored = Deserialize(saved);
+        JsonElement state = restored.EventState!.Value;
+        Assert.Equal(1, state.GetProperty("LegacyModelPresentation").GetProperty("Version").GetInt32());
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("Scene").GetProperty("ModelParts").ValueKind);
+        JsonElement actor = state.GetProperty("Actors")[0];
+        Assert.Equal(JsonValueKind.Null, actor.GetProperty("NativeAnimationHeader").ValueKind);
+        Assert.Equal(0, actor.GetProperty("NativeEyes").GetProperty("Mode").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("01", 1)]
+    [InlineData("-1", 1)]
+    [InlineData("0", 65535)]
+    public void Invalid_legacy_draw_coordinates_are_rejected(string skin, int x)
+    {
+        JsonObject saved = LegacySnapshot();
+        Bank(saved)["Draws"]!["4"]!["SkinTranslations"] = new JsonObject { [skin] = new JsonObject { ["X"] = x, ["Y"] = 2, ["Z"] = 3 } };
         Assert.Throws<InvalidDataException>(() => Deserialize(saved));
     }
 

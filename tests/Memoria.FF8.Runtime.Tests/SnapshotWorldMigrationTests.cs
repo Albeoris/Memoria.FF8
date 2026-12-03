@@ -74,6 +74,30 @@ public sealed class SnapshotWorldMigrationTests
         Assert.Equal(original, saved.ToJsonString());
     }
 
+    [Theory]
+    [InlineData("null", "null")]
+    [InlineData("120000", "120000")]
+    [InlineData(null, "0")]
+    public void Historical_new_game_fuel_completion_only_restores_an_absent_distance(string? fuel, string expected)
+    {
+        JsonObject saved = new()
+        {
+            [nameof(GameState.SavedWorld)] = new JsonObject
+            {
+                [nameof(NativeSavedWorldState.Origin)] = new JsonObject { [nameof(NativeSavedWorldOrigin.InitializationRule)] = NativeSavedWorldState.NewGameInitializationRule }
+            }
+        };
+        JsonObject bank = saved[nameof(GameState.SavedWorld)]!.AsObject();
+        if (fuel is not null)
+        {
+            bank[nameof(NativeSavedWorldState.FuelDistance112)] = JsonNode.Parse(fuel);
+        }
+
+        SnapshotWorldMigration.Apply(saved);
+
+        Assert.Equal(expected, bank[nameof(NativeSavedWorldState.FuelDistance112)]?.ToJsonString() ?? "null");
+    }
+
     [Fact]
     public void Absent_world_owners_are_not_created()
     {

@@ -85,9 +85,6 @@ public sealed partial class EventEngine
         return new(snapshot, saved, ValidateNativeEyeProcessCheckpoint(saved));
     }
 
-    private static Checkpoint DecodeFieldCheckpoint(JsonElement snapshot) =>
-        snapshot.Deserialize<Checkpoint>(CheckpointOptions) ?? throw new InvalidDataException("Empty event checkpoint.");
-
     /// <summary>A one-use decoded checkpoint bound to the exact source document.</summary>
     public sealed class PreparedFieldRestore
     {
@@ -181,6 +178,7 @@ public sealed partial class EventEngine
         {
             throw new InvalidDataException("Event checkpoint does not match the loaded field/program or has invalid timing.");
         }
+        RestoreLegacyFieldScheduler(saved, snapshot);
         ValidateSavedFieldScriptVariables(saved.FieldScriptBindingsSha256, saved.FieldScriptLocals);
         if (!snapshot.TryGetProperty("WorldControls", out _) || saved.WorldControls is null && services.WorldControls is not null)
         {
@@ -219,6 +217,7 @@ public sealed partial class EventEngine
         {
             throw new InvalidDataException("Saved VM requires exactly three native party character bytes; compressed or malformed party slots require authentic reconstruction.");
         }
+        RestoreLegacyModelPresentation(saved, snapshot);
         if (NativeRuntimeProfile is { IsVerified: true } && saved.Scene.NativeActorObjectIds.Any(id => saved.Actors[id].NativeTurnMode580 is null or > 3))
         {
             throw new InvalidDataException("Saved physical actor requires its explicit native turn mode580; migrate this save explicitly.");
@@ -872,6 +871,10 @@ public sealed partial class EventEngine
         if (restoreSharedState && !IsDormantWorldReturnCheckpoint(snapshot) && services is GameSession eyeSession && eyeSession.OwnsNativeFieldMemory(FieldId) && Scene.NativeEyeProcess is not null)
         {
             PublishNativeFieldEyeProcess(restoredEyeProcess ?? throw new InvalidDataException("Saved field eye ownership was not prepared before restoration."));
+        }
+        else if (restoreSharedState && Scene.NativeFieldRegistration is null && Scene.NativeEyeProcess is null && snapshot.TryGetProperty("LegacyModelPresentation", out _) && services is GameSession legacySession && legacySession.OwnsNativeFieldMemory(FieldId))
+        {
+            RestoreLegacyModelResources(legacySession);
         }
         if (restoreSharedState)
         {

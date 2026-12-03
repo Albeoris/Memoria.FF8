@@ -6,23 +6,56 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Converts historical copied model rows to logical translation state before deserialization.</summary>
 internal static class SnapshotModelPartMigration
 {
+    private static readonly string[] ModelActorFields = ["NativeAnimationHeader", "NativeAnimationBackup", "NativeEyes", "NativeFootstepSpecial", "NativeFootstepModelOrigin"];
+
     internal static void Apply(JsonObject saved)
     {
-        List<(JsonObject Owner, string Key, JsonObject Replacement)> replacements = [];
+        List<(JsonObject Owner, string Key, JsonObject? Replacement)> replacements = [];
+        List<JsonObject> historicalActors = [];
         foreach (string owner in new[] { nameof(GameState.EventState), nameof(GameState.DepartingFieldState) })
         {
-            if (saved[owner] is JsonObject events && events["Scene"] is JsonObject scene && scene["ModelParts"] is JsonObject bank)
+            if (saved[owner] is not JsonObject events || events["Scene"] is not JsonObject scene)
+            {
+                continue;
+            }
+            int priorReplacements = replacements.Count;
+            if (scene["ModelParts"] is JsonObject bank)
             {
                 Collect(bank, owner + ".Scene.ModelParts", replacements);
             }
+            if (events["Actors"] is JsonArray actors)
+            {
+                int priorActors = historicalActors.Count;
+                historicalActors.AddRange(actors.OfType<JsonObject>().Where(actor => ModelActorFields.Any(field => !actor.ContainsKey(field))));
+                if (priorActors != historicalActors.Count || priorReplacements != replacements.Count || !scene.ContainsKey("ModelParts"))
+                {
+                    if (events.ContainsKey("LegacyModelPresentation"))
+                    {
+                        throw new InvalidDataException(owner + ": legacy model migration provenance was already present.");
+                    }
+                    replacements.Add((events, "LegacyModelPresentation", new JsonObject { ["Version"] = 1 }));
+                    if (!scene.ContainsKey("ModelParts"))
+                    {
+                        replacements.Add((scene, "ModelParts", null));
+                    }
+                }
+            }
         }
-        foreach ((JsonObject owner, string key, JsonObject replacement) in replacements)
+        foreach ((JsonObject owner, string key, JsonObject? replacement) in replacements)
         {
             owner[key] = replacement;
         }
+        foreach (JsonObject actor in historicalActors)
+        {
+            // Resource-aware restore completes the allocated actors after selecting the original field.
+            foreach (string field in ModelActorFields)
+            {
+                actor.TryAdd(field, null);
+            }
+        }
     }
 
-    private static void Collect(JsonObject bank, string path, List<(JsonObject Owner, string Key, JsonObject Replacement)> replacements)
+    private static void Collect(JsonObject bank, string path, List<(JsonObject Owner, string Key, JsonObject? Replacement)> replacements)
     {
         if (bank["Resources"] is JsonObject resources)
         {
@@ -116,16 +149,34 @@ internal static class SnapshotModelPartMigration
                     throw new InvalidDataException(address + ": invalid legacy draw frame.");
                 }
                 ReadInteger(draw["ModelId"], address + ".ModelId", 0, int.MaxValue);
-                if (draw["SkinTranslations"] is not JsonObject { Count: 0 })
+                if (draw["SkinTranslations"] is not JsonObject skins || skins.Count > 1000)
                 {
-                    throw new InvalidDataException(address + ": cannot migrate a nonempty legacy skin sample because its pre-callback logical sample was not saved. Shared instances, completion and later commands prevent reliable reconstruction; use a compatible save or an explicit evidence-backed migration.");
+                    throw new InvalidDataException(address + ": legacy skin translations must be a bounded object.");
                 }
-                replacements.Add((draws, actor, new JsonObject
+                foreach ((string skin, JsonNode? offset) in skins)
+                {
+                    if (!int.TryParse(skin, NumberStyles.None, CultureInfo.InvariantCulture, out int index) || index is < 0 or >= 1000 || skin != index.ToString(CultureInfo.InvariantCulture) || offset is not JsonObject vector)
+                    {
+                        throw new InvalidDataException(address + ": invalid skin index or translation.");
+                    }
+                    RequireKeys(vector, address, "X", "Y", "Z");
+                    foreach (string axis in new[] { "X", "Y", "Z" })
+                    {
+                        // Active displacement added two signed WORDs after interpolation.
+                        ReadInteger(vector[axis], address + ".SkinTranslations." + axis, 2 * short.MinValue, 2 * short.MaxValue);
+                    }
+                }
+                JsonObject migrated = new()
                 {
                     ["Frame"] = frame,
                     ["ModelId"] = draw["ModelId"]!.DeepClone(),
                     ["SampleState"] = new JsonObject { ["Translations"] = new JsonObject() }
-                }));
+                };
+                if (skins.Count != 0)
+                {
+                    migrated["LegacySkinTranslations"] = skins.DeepClone();
+                }
+                replacements.Add((draws, actor, migrated));
             }
         }
     }

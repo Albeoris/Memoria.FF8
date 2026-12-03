@@ -26,6 +26,11 @@ internal static class SnapshotWorldMigration
         {
             owner["MapDisplayMode"] = mode;
         }
+        if (saved[nameof(GameState.SavedWorld)] is JsonObject bank && !bank.ContainsKey(nameof(NativeSavedWorldState.FuelDistance112)) && bank[nameof(NativeSavedWorldState.Origin)]?[nameof(NativeSavedWorldOrigin.InitializationRule)]?.GetValue<string>() == NativeSavedWorldState.NewGameInitializationRule)
+        {
+            // These historical New Game snapshots precede the car fuel-distance writer.
+            bank[nameof(NativeSavedWorldState.FuelDistance112)] = 0u;
+        }
     }
 
     private static void Collect(JsonNode? node, string path, string sourceName, int maximum, List<(JsonObject Owner, int Mode)> additions)

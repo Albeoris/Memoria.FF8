@@ -97,6 +97,33 @@ internal sealed partial class GameWorld : IDisposable
         }
         ownsAssets = sharedAssets is null;
         assets = sharedAssets ?? new GameAssets(gameDirectory, resources: resources, modelOverrides: modelOverrides);
+        session.RestoreLegacyInputConfiguration(assets.ReadNewGameInputConfiguration);
+        if (session.HasDormantScriptedWorldEndpoint)
+        {
+            try
+            {
+                session.RestoreDormantScriptedWorldEndpoint(packet => WorldAssets.ReadDormantScriptedPath(assets.Resources, packet));
+            }
+            catch
+            {
+                if (ownsAssets)
+                {
+                    assets.Dispose();
+                }
+                throw;
+            }
+        }
+        session.RestoreLegacyLimitProgress(assets.ReadNewGameLimitProgress);
+        if (NativeCharacterInitialization.NeedsLegacyGuardianForceDefinitions(session.State))
+        {
+            GameState restored = NativeCharacterInitialization.RestoreLegacyGuardianForceDefinitions(session.State, assets.ReadNewGameCharacterVitals());
+            if (restored.CharacterVitals is { } vitals)
+            {
+                session.SetCharacterVitals(vitals);
+            }
+            session.SetEventState(restored.EventState);
+            session.SetDepartingFieldState(restored.DepartingFieldState);
+        }
         if (session.State.CharacterVitals is { } savedVitals && savedVitals.Definitions.CharacterStatusPassiveFlags.IsDefault)
         {
             GameState restored = NativeCharacterInitialization.RestoreMissingStatusPassiveFlags(session.State, assets.ReadNewGameCharacterVitals());
@@ -447,7 +474,9 @@ internal sealed partial class GameWorld : IDisposable
         Events.ReadNativeEyes = model => (uint)model < next.Models.Count ? next.Models[model].NativeEyes : null;
         Events.ReadNativeModelParts = model => (uint)model < next.Models.Count ? next.Models[model].NativeParts : null;
         Events.ReadNativeModelRegistrationParts = model => (uint)model < next.Models.Count ? next.Models[model].NativeRegistrationParts ?? next.Models[model].NativeParts : null;
-        Events.CaptureFootstepModelOrigin = query => NativeFootstepSoundAdapter.Capture(ReadNativeFootstepCamera(next, false), Events.Scene.CameraIndex, query);
+        Events.CaptureFootstepModelOrigin = query => query.CameraIndex is int savedCamera
+            ? NativeFootstepSoundAdapter.Capture(next.GetCamera(savedCamera), savedCamera, query)
+            : NativeFootstepSoundAdapter.Capture(ReadNativeFootstepCamera(next, false), Events.Scene.CameraIndex, query);
         Events.ResolveFootstepSound = (actor, mode, beforeCameraSelection) => NativeFootstepSoundAdapter.Resolve(ReadNativeFootstepCamera(next, beforeCameraSelection), actor, mode, () => assets.LoadFieldSoundEffects(next.Id));
         Events.ReadFaceBaseline = actor =>
         {

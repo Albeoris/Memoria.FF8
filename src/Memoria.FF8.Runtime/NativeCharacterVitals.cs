@@ -88,6 +88,9 @@ public sealed partial record NativeCharacterVitals
     public required NativeStatDefinitions Definitions { get; init; }
     [JsonRequired]
     public required NativeGuardianForceMenuDefinitions MenuDefinitions { get; init; }
+    /// <summary>Rows carrying the older upper learned bank until the selected original initialization is available.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort? LegacyGuardianForceRows { get; init; }
     [JsonRequired]
     public required byte[] DreamWeapons { get; init; }
     /// <summary>Physical event-bank bytes188..193, cleared by executed native52CA90 and overwritten by JUNCTION.</summary>
@@ -123,13 +126,31 @@ public sealed partial record NativeCharacterVitals
         {
             throw new InvalidDataException("Saved additional battle party rows are invalid.");
         }
-        if (Definitions is null || MenuDefinitions is null || GuardianForces is not { Length: 16 } || GuardianForces.Any(row => row is null || row.LearnedBank is null || row.AbilityProgress.IsDefault || row.AbilityProgress.Length != 21 || row.ForgottenAbilities > 0xFFFFFF) || DreamWeapons is not { Length: 3 } || JunctionPartyBackup is not { Length: 6 })
+        bool awaitingGuardianForceDefinitions = LegacyGuardianForceRows.HasValue;
+        if (Definitions is null || MenuDefinitions is null && !awaitingGuardianForceDefinitions || GuardianForces is not { Length: 16 } || GuardianForces.Any(row => row is null || row.LearnedBank is null || row.AbilityProgress.IsDefault || row.AbilityProgress.Length != 21 || row.ForgottenAbilities > 0xFFFFFF) || DreamWeapons is not { Length: 3 } || JunctionPartyBackup is not { Length: 6 })
         {
             throw new InvalidDataException("Native saved-stat owner lacks current GF records, dream weapons or immutable kernel inputs.");
         }
+        if (awaitingGuardianForceDefinitions)
+        {
+            if (LegacyGuardianForceRows == 0 && MenuDefinitions is not null || GuardianForceProfile is not null || GuardianForceRecoveryProfile is not null || MagicSystem.RequiresMemoriaFormat ||
+                GuardianForces.Any(gf => gf.Progression is not null || gf.LastProjection is not null))
+            {
+                throw new InvalidDataException("Pending legacy GF definitions require original fixed-bank character data.");
+            }
+            for (int id = 0; id < GuardianForces.Length; id++)
+            {
+                NativeGuardianForceVital gf = GuardianForces[id];
+                if ((LegacyGuardianForceRows!.Value & (1 << id)) != 0 &&
+                    (gf.LearnedBank.Low != 0 || gf.AbilityProgress.Any(points => points != 0) || gf.Learning != byte.MaxValue || gf.ForgottenAbilities != 0))
+                {
+                    throw new InvalidDataException("A pending legacy GF row already contains current learned or AP data.");
+                }
+            }
+        }
         foreach (NativeGuardianForceVital gf in GuardianForces)
         {
-            if (gf.Progression is { } progression && (progression.Abilities.IsDefault || progression.Abilities.Select(entry => entry.Ability).Distinct().Count() != progression.Abilities.Length || progression.Abilities.Any(entry => entry is null || entry.Ability <= 0 || entry.Ability >= MenuDefinitions.AbilityPoints.Length || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten)))
+            if (gf.Progression is { } progression && (progression.Abilities.IsDefault || progression.Abilities.Select(entry => entry.Ability).Distinct().Count() != progression.Abilities.Length || progression.Abilities.Any(entry => entry is null || entry.Ability <= 0 || entry.Ability >= MenuDefinitions!.AbilityPoints.Length || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten)))
             {
                 throw new InvalidDataException("GF progression requires distinct supported abilities and bounded earned AP.");
             }
@@ -149,11 +170,11 @@ public sealed partial record NativeCharacterVitals
         GuardianForceProfile?.Validate();
         if (GuardianForceProfile is { } profile)
         {
-            MenuDefinitions.ValidateTemplates(profile.Source);
+            MenuDefinitions!.ValidateTemplates(profile.Source);
         }
         MagicSystem.Validate(Records.Length);
         Definitions.Validate();
-        MenuDefinitions.Validate();
+        MenuDefinitions?.Validate();
         foreach (NativeCharacterVital record in Records)
         {
             record.HitPoints.Validate();

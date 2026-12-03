@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -113,6 +114,95 @@ public sealed class NativeScriptedWorldModeTwoTests
             Assert.Equal(JsonSerializer.Serialize(runtime), JsonSerializer.Serialize(restored));
         }
         Assert.True(runtime.Path.FieldTransitionReady);
+        using CountingRailResources railResources = new(GameDataSourceFactory.Open(TestResources.GameDirectory));
+        ResourceService selected = new(railResources);
+        VerifyDormantEndpointSnapshot(saved, runtime, definition, transition.FieldId, selected);
+        Assert.Equal(new[] { NativeResourceNames.WorldSettings(selected.ResourceLanguage), new ResourceKey("world/rail.obj") }, railResources.Requested);
+    }
+
+    private static void VerifyDormantEndpointSnapshot(NativeSavedWorldState saved, NativeScriptedWorldRuntimeState runtime, NativeWorldScriptedPathDefinition definition, int field, ResourceService selected)
+    {
+        GameState fresh = GameSession.CreateColdProcess().State;
+        NativeSavedWorldScriptedReturn receipt = runtime.Return!;
+        GameSession active = new(fresh with
+        {
+            Scene = SceneKind.Field,
+            FieldId = field,
+            DepartingWorldState = runtime.ToWorldState(),
+            WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame(),
+            SavedWorld = saved with { FootReturn = null, CarReturn = null, ScriptedReturn = runtime.Return }
+        });
+        using MemoryStream payload = new();
+        active.WriteSnapshotPayload(payload);
+        payload.Position = 0;
+        JsonObject snapshot = JsonNode.Parse(payload)!.AsObject();
+        JsonObject legacy = snapshot.DeepClone().AsObject();
+        JsonObject owner = legacy[nameof(GameState.DepartingWorldState)]![nameof(WorldState.NativeScriptedRuntime)]!.AsObject();
+        owner[nameof(NativeScriptedWorldRuntimeState.Path)]!.AsObject().Remove(nameof(NativeWorldScriptedPathState.EndpointPriorEntityPosition));
+        owner[nameof(NativeScriptedWorldRuntimeState.Load)]!.AsObject().Remove(nameof(NativeScriptedWorldLoadReceipt.RetainedCameraVelocity));
+        RemoveLegacyFields(owner[nameof(NativeScriptedWorldRuntimeState.Return)]!.AsObject());
+        RemoveLegacyFields(legacy[nameof(GameState.SavedWorld)]![nameof(NativeSavedWorldState.ScriptedReturn)]!.AsObject());
+
+        GameSession resourceFree = Read(legacy);
+        Assert.Null(resourceFree.State.DepartingWorldState!.NativeScriptedRuntime);
+        Assert.True(resourceFree.HasDormantScriptedWorldEndpoint);
+        using MemoryStream compact = new();
+        resourceFree.SaveCompactSnapshot(compact);
+        GameSession restored = new(GameSession.Load(compact));
+        restored.RestoreDormantScriptedWorldEndpoint(packet =>
+        {
+            Assert.Equal(runtime.Path.Packet, packet);
+            return WorldAssets.ReadDormantScriptedPath(selected, packet);
+        });
+        Assert.Equal(JsonSerializer.Serialize(runtime), JsonSerializer.Serialize(restored.State.DepartingWorldState!.NativeScriptedRuntime));
+        Assert.Equal(runtime.Return, restored.State.SavedWorld!.ScriptedReturn);
+
+        // A present incorrect receipt is never replaced while filling absent historical data.
+        owner[nameof(NativeScriptedWorldRuntimeState.Return)]![nameof(NativeSavedWorldScriptedReturn.Pose0)] = JsonSerializer.SerializeToNode(receipt.Pose0 with { X = receipt.Pose0.X + 1 });
+        Assert.Throws<InvalidDataException>(() => Read(legacy).RestoreDormantScriptedWorldEndpoint(_ => definition));
+
+        if (runtime.Path.Mode == 2)
+        {
+            JsonObject currentOwner = snapshot[nameof(GameState.DepartingWorldState)]![nameof(WorldState.NativeScriptedRuntime)]!.AsObject();
+            NativeWorldPathPosition priorBody = runtime.Path.EndpointPriorEntityPosition!.Value;
+            NativeWorldPathPosition falseBody = priorBody with { X = priorBody.X + 1 };
+            currentOwner[nameof(NativeScriptedWorldRuntimeState.Path)]![nameof(NativeWorldScriptedPathState.EndpointPriorEntityPosition)] = JsonSerializer.SerializeToNode(falseBody);
+            NativeSavedWorldPose falsePose = FootPose(falseBody, runtime.Load.RetainedBodyYaw);
+            currentOwner[nameof(NativeScriptedWorldRuntimeState.Return)]![nameof(NativeSavedWorldScriptedReturn.Pose0)] = JsonSerializer.SerializeToNode(falsePose);
+            snapshot[nameof(GameState.SavedWorld)]![nameof(NativeSavedWorldState.ScriptedReturn)]![nameof(NativeSavedWorldScriptedReturn.Pose0)] = JsonSerializer.SerializeToNode(falsePose);
+            Assert.Throws<InvalidDataException>(() => Read(snapshot).RestoreDormantScriptedWorldEndpoint(_ => definition));
+        }
+
+        static void RemoveLegacyFields(JsonObject receipt)
+        {
+            receipt.Remove(nameof(NativeSavedWorldScriptedReturn.Pose0));
+            receipt[nameof(NativeSavedWorldScriptedReturn.Load)]!.AsObject().Remove(nameof(NativeScriptedWorldLoadReceipt.RetainedCameraVelocity));
+        }
+
+        static GameSession Read(JsonObject source)
+        {
+            using MemoryStream stream = new(System.Text.Encoding.UTF8.GetBytes(source.ToJsonString()));
+            return new(GameSession.Load(stream));
+        }
+    }
+
+    private sealed class CountingRailResources(IResourceSource original) : IResourceSource, IResourceSourceProvider
+    {
+        public List<ResourceKey> Requested { get; } = [];
+        public ResourceSourceDescriptor Descriptor => original.Descriptor;
+
+        public ResourceContent? Find(ResourceKey key)
+        {
+            Requested.Add(key);
+            return original.Find(key);
+        }
+
+        public object? GetSource(Type capability, ResourceService? resources = null)
+        {
+            return (original as IResourceSourceProvider)?.GetSource(capability, resources) ?? (capability.IsInstanceOfType(original) ? original : null);
+        }
+
+        public void Dispose() => original.Dispose();
     }
 
     private static NativeSavedWorldPose FootPose(NativeWorldPathPosition position, ushort retainedYaw)

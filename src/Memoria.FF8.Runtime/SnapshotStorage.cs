@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Memoria.FF8.Runtime;
 
@@ -77,7 +78,7 @@ internal static class SnapshotStorage
         {
             using (GZipStream compressed = new(hashed, CompressionLevel.Fastest, leaveOpen: true))
             {
-                JsonSerializer.Serialize(compressed, state, options);
+                WritePayload(compressed, state, options);
             }
             hashed.FlushFinalBlock();
         }
@@ -87,6 +88,22 @@ internal static class SnapshotStorage
         stream.Position = 56;
         header.Write(hash.Hash!);
         stream.Position = end;
+    }
+
+    internal static void WritePayload(Stream stream, GameState state, JsonSerializerOptions options)
+    {
+        if (state.PendingScriptedWorldEndpoint is not null || state.RequiresLegacyLimitInitialization)
+        {
+            JsonObject saved = JsonSerializer.SerializeToNode(state, options)!.AsObject();
+            state.PendingScriptedWorldEndpoint?.Attach(saved);
+            if (state.RequiresLegacyLimitInitialization)
+            {
+                saved[nameof(GameState.LimitProgress)] = state.LegacyLimitSource is { } source ? JsonObject.Create(source) : null;
+            }
+            JsonSerializer.Serialize(stream, saved, options);
+            return;
+        }
+        JsonSerializer.Serialize(stream, state, options);
     }
 
     internal static GameState Read(Stream stream, JsonSerializerOptions options, Func<NativeLimitProgress>? initializeLegacyAngelo = null)

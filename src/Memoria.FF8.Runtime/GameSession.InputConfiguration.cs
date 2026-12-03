@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Memoria.FF8.Runtime;
 
@@ -32,6 +33,55 @@ public sealed partial class GameSession
         ArgumentNullException.ThrowIfNull(configuration);
         configuration.Validate();
         State = State with { InputConfiguration = configuration };
+    }
+
+    public void RestoreLegacyInputConfiguration(Func<NativeInputConfiguration> readConfiguration)
+    {
+        GameState prior = State;
+        if (!prior.RequiresLegacyInputConfiguration)
+        {
+            return;
+        }
+        NativeInputConfiguration configuration = prior.InputConfiguration ?? readConfiguration();
+        configuration.Validate();
+        NativeFieldButtonInput? input = Remap(prior.FieldButtonInput);
+        JsonElement? active = RestoreField(prior.EventState, true);
+        JsonElement? departed = RestoreField(prior.DepartingFieldState, false);
+        Change(prior with { InputConfiguration = configuration, FieldButtonInput = input, EventState = active, DepartingFieldState = departed, RequiresLegacyInputConfiguration = false }, advancePlaytime: false);
+
+        NativeFieldButtonInput? Remap(NativeFieldButtonInput? buttons)
+        {
+            return buttons is null ? null : buttons with { Held = configuration.Map(buttons.RawHeld), Pressed = configuration.Map(buttons.RawPressed) };
+        }
+
+        JsonElement? RestoreField(JsonElement? snapshot, bool current)
+        {
+            if (snapshot is not { } field)
+            {
+                return null;
+            }
+            JsonObject owner = JsonObject.Create(field)!;
+            owner["InputConfiguration"] ??= JsonSerializer.SerializeToNode(configuration, JsonOptions);
+            var sample = Remap(owner["FieldButtonInput"]?.Deserialize<NativeFieldButtonInput>(JsonOptions));
+            if (sample is { Origin: NativeFieldInputOrigin.GameplayContinuationReset } && owner["Scene"]?["ButtonInput"] is JsonObject legacy && legacy["Version"]?.GetValue<int>() == 2)
+            {
+                ushort held = legacy["Held"]!.GetValue<ushort>();
+                ushort pressed = legacy["Pressed"]!.GetValue<ushort>();
+                ushort pulse = legacy["PendingPulse"]!.GetValue<ushort>();
+                if (legacy["PendingPressed"]!.GetValue<ushort>() != pulse || legacy["SampledFrame"]!.GetValue<long>() != sample.SampledFrame)
+                {
+                    throw new InvalidDataException("The legacy field input sample disagrees with its pending edge or field clock.");
+                }
+                sample = sample with { Origin = NativeFieldInputOrigin.Sampled, RawHeld = configuration.RawForMappedPulse(held), RawPressed = configuration.RawForMappedPulse(pressed), PhysicalHeld = configuration.RawForMappedPulse(legacy["PhysicalHeld"]!.GetValue<ushort>()), PendingPulse = configuration.RawForMappedPulse(pulse), Held = held, Pressed = pressed };
+                sample.ValidateSample(sample.SampledFieldId, sample.SampledFrame, configuration);
+            }
+            if (current)
+            {
+                input = sample;
+            }
+            owner["FieldButtonInput"] = JsonSerializer.SerializeToNode(sample, JsonOptions);
+            return JsonSerializer.SerializeToElement(owner, JsonOptions);
+        }
     }
 
     private static void ValidateInputConfigurationCheckpoint(GameState state, JsonElement? vm)

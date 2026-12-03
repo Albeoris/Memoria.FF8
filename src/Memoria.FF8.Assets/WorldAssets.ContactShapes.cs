@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets;
 
@@ -6,14 +7,13 @@ public sealed record NativeWorldContactShape(short Length, short Width, short He
 
 public sealed partial class WorldAssets
 {
-    private IGameNativeMemorySource NativeWorldMemory
+    private IGameNativeMemorySource NativeWorldMemory => ReadNativeWorldMemory(resources);
+
+    private static IGameNativeMemorySource ReadNativeWorldMemory(ResourceService resources)
     {
-        get
-        {
-            IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(resources);
-            WorldNativeMemoryContracts.RequireSupported(memory);
-            return memory;
-        }
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(resources);
+        WorldNativeMemoryContracts.RequireSupported(memory);
+        return memory;
     }
 
     private readonly Dictionary<byte, NativeWorldContactShape> contactShapes = [];

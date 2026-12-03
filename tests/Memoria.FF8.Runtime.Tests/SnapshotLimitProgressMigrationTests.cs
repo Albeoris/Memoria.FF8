@@ -14,7 +14,7 @@ public sealed class SnapshotLimitProgressMigrationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Resource_free_parse_cannot_promote_unresolved_historical_features_or_replace_a_save(bool wholeOwner)
+    public void Resource_free_parse_and_save_retain_unresolved_features_for_the_selected_game(bool wholeOwner)
     {
         JsonObject saved = Historical(8);
         if (wholeOwner)
@@ -36,9 +36,16 @@ public sealed class SnapshotLimitProgressMigrationTests
         try
         {
             GameSession session = new(parsed);
-            Assert.Throws<InvalidOperationException>(() => session.Save(path, compact: false));
-            Assert.Throws<InvalidOperationException>(() => session.Save(path, compact: true));
-            Assert.Equal(original, File.ReadAllBytes(path));
+            foreach (bool compact in new[] { false, true })
+            {
+                session.Save(path, compact: compact);
+                var pending = new GameSession(GameSession.Load(path));
+                Assert.True(pending.State.RequiresLegacyLimitInitialization);
+                pending.RestoreLegacyLimitProgress(Initial);
+                Assert.False(pending.State.RequiresLegacyLimitInitialization);
+                Assert.Equal(Initial().PetPalsFlags, pending.State.LimitProgress!.PetPalsFlags);
+                Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(pending.State.LimitProgress), JsonSerializer.SerializeToElement(GameSession.Load(path, Initial).LimitProgress)));
+            }
             Assert.False(File.Exists(path + ".tmp"));
             GameState prepared = Deserialize(saved, Initial);
             Assert.False(prepared.RequiresLegacyLimitInitialization);

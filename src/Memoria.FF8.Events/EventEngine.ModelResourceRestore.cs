@@ -28,20 +28,7 @@ public sealed partial class EventEngine
             EventObject script = program!.Objects[instance.ObjectId];
             return new NativeFieldRetainedActor(instance.ObjectId, instance.ModelId, script.Label, checked(script.Label + script.Scripts.Count));
         }).ToArray();
-        NativeFieldRetainedPresentation[] presentation = registration.Instances.Select(instance =>
-        {
-            ActorState actor = actors[instance.ObjectId];
-            NativeActorAnimationHeader header = RequireNativeAnimationHeader(actor);
-            NativeActorPartyFlags flags = actor.NativePartyFlags ?? throw new NotSupportedException("Model resource restoration requires retained animation flags.");
-            byte renderer = actor.NativeRendererMode599 ?? throw new NotSupportedException("Model resource restoration requires retained renderer mode.");
-            System.Numerics.Vector3 color = actor.PolygonColor ?? throw new NotSupportedException("Model resource restoration requires retained polygon color.");
-            if (!ValidNativePolygonColor(color))
-            {
-                throw new InvalidDataException("Retained model polygon color is outside its byte domain.");
-            }
-            NativeActorEyes eyes = actor.NativeEyes ?? throw new NotSupportedException("Model resource restoration requires retained logical eye state.");
-            return new NativeFieldRetainedPresentation(actor.ObjectId, header.AnimationId, header.Frame, flags.AutoAnimation4, checked((byte)actor.BaseAnimationId), actor.Visible, renderer, actor.RootTranslationZ, (byte)color.X, (byte)color.Y, (byte)color.Z, actor.ResolvedModelAdditionalControlDisabled, actor.PrimitiveTransparencyEnabled, eyes.Mode) { EyeBlinkParameter611 = actor.NativeEyeBlinkParameter611 };
-        }).ToArray();
+        NativeFieldRetainedPresentation[] presentation = RetainedModelPresentation(registration);
         NativeFieldRegistrationStep rebuilt = NativeFieldRegistrationMachine.RehydrateInactiveResources(source, registration, process.Memory, retained, presentation);
         NativeFieldEyeProcess next = new(process.Version, rebuilt.Memory, process.CrtRandom);
         next.Validate(rebuilt.State);
@@ -55,5 +42,53 @@ public sealed partial class EventEngine
             Scene.NativeEyeProcess = next;
         }
         return true;
+    }
+
+    private NativeFieldRetainedPresentation[] RetainedModelPresentation(NativeFieldRegistrationState registration)
+    {
+        return registration.Instances.Select(instance =>
+        {
+            ActorState actor = actors[instance.ObjectId];
+            NativeActorAnimationHeader header = RequireNativeAnimationHeader(actor);
+            NativeActorPartyFlags flags = actor.NativePartyFlags ?? throw new NotSupportedException("Model resource restoration requires retained animation flags.");
+            byte renderer = actor.NativeRendererMode599 ?? throw new NotSupportedException("Model resource restoration requires retained renderer mode.");
+            System.Numerics.Vector3 color = actor.PolygonColor ?? throw new NotSupportedException("Model resource restoration requires retained polygon color.");
+            if (!ValidNativePolygonColor(color))
+            {
+                throw new InvalidDataException("Retained model polygon color is outside its byte domain.");
+            }
+            NativeActorEyes eyes = actor.NativeEyes ?? throw new NotSupportedException("Model resource restoration requires retained logical eye state.");
+            return new NativeFieldRetainedPresentation(actor.ObjectId, header.AnimationId, header.Frame, flags.AutoAnimation4, checked((byte)actor.BaseAnimationId), actor.Visible, renderer, actor.RootTranslationZ, (byte)color.X, (byte)color.Y, (byte)color.Z, actor.ResolvedModelAdditionalControlDisabled, actor.PrimitiveTransparencyEnabled, eyes.Mode) { EyeBlinkParameter611 = actor.NativeEyeBlinkParameter611 };
+        }).ToArray();
+    }
+
+    private void RestoreLegacyModelResources(GameSession session)
+    {
+        if (Scene.NativeFieldInitialization?.Stage != NativeFieldInitializationStage.Completed || !defaultsStarted)
+        {
+            return;
+        }
+        InitializeNativeFieldEyeProcess(applyEyeModes: false);
+        if (Scene.NativeFieldRegistration is not { } registration || Scene.NativeEyeProcess is not { } process)
+        {
+            return;
+        }
+        NativeFieldRetainedPresentation[] sampled = RetainedModelPresentation(registration);
+        for (int index = 0; index < sampled.Length; index++)
+        {
+            sampled[index] = sampled[index] with { AutoAnimation = false };
+        }
+        NativeBattleFieldResourceReloadResult result = NativeFieldRegistrationMachine.RestoreRetainedPresentation(registration, process.Memory, sampled, session.State.CrtRandom);
+        foreach (var instance in registration.Instances)
+        {
+            ActorState actor = actors[instance.ObjectId];
+            if (actor.NativeEyes is { Mode: not 0 } eyes)
+            {
+                byte? backend = instance.ModelId >= 0 && ReadNativeEyes?.Invoke(instance.ModelId) is { Bank.Length: > 0 } ? (byte)(result.Memory.FileStaging!.Read(instance.Address + 114, 1)[0] & 0xF0) : null;
+                actor.NativeEyes = eyes with { BoundModelId = instance.ModelId, BackendHighNibble114 = backend };
+            }
+        }
+        // Rehydrating an old visual sample must not consume the live game's next random number.
+        PublishNativeFieldEyeProcess(new(process.Version, result.Memory, process.CrtRandom));
     }
 }

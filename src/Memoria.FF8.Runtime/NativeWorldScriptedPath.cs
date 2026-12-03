@@ -203,7 +203,10 @@ public sealed record NativeWorldScriptedPathState
         }
         if (EndpointRequested)
         {
-            ValidateEndpointBodyWitness(definition);
+            if (ReadEndpointPriorBody(definition) != EndpointPriorEntityPosition)
+            {
+                throw new InvalidDataException("Native scripted saved body witness differs from the actual rail callbacks before549E80.");
+            }
         }
         foreach (NativeWorldScriptedPathNode node in Nodes)
         {
@@ -326,8 +329,12 @@ public sealed record NativeWorldScriptedPathState
         return distance;
     }
 
-    private void ValidateEndpointBodyWitness(NativeWorldScriptedPathDefinition definition)
+    internal NativeWorldPathPosition ReadEndpointPriorBody(NativeWorldScriptedPathDefinition definition)
     {
+        if (!EndpointRequested || EndpointCallback is null or < 30 || CameraReceipt?.Nodes.IsDefault != false || ChunkHash != definition.ChunkHash || CameraHash != definition.CameraHash)
+        {
+            throw new InvalidDataException("Native scripted endpoint is missing its original rail or camera authority.");
+        }
         NativeWorldScriptedPathState initial = Create(definition, Packet, StopAtEndpoint);
         ImmutableArray<NativeWorldScriptedPathNode> nodes = initial.Nodes;
         NativeWorldPathPosition committedBody = initial.EntityPosition;
@@ -339,11 +346,11 @@ public sealed record NativeWorldScriptedPathState
             NativeWorldRailAdvance advance = AdvanceRail(definition, nodes, initial.Direction, pause, speed, MaximumSpeed, NativeMovementMultiplier);
             if (advance.Endpoint)
             {
-                if (callback != EndpointCallback || committedBody != EndpointPriorEntityPosition || currentBody != EntityPosition || !nodes.SequenceEqual(CameraReceipt.Nodes))
+                if (callback != EndpointCallback || currentBody != EntityPosition || !nodes.SequenceEqual(CameraReceipt.Nodes))
                 {
-                    throw new InvalidDataException("Native scripted saved body witness differs from the actual rail callbacks before549E80.");
+                    throw new InvalidDataException("Native scripted endpoint sample differs from the actual rail callbacks before549E80.");
                 }
-                return;
+                return committedBody;
             }
             committedBody = currentBody;
             nodes = advance.Nodes;

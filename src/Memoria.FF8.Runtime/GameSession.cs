@@ -572,14 +572,10 @@ public sealed partial class GameSession : IEventServices
     }
 
     /// <summary>Writes the exact current snapshot payload without a compact file header.</summary>
-    public void WriteSnapshotPayload(Stream stream) => JsonSerializer.Serialize(stream, CaptureSaveState(), CompactJsonOptions);
+    public void WriteSnapshotPayload(Stream stream) => SnapshotStorage.WritePayload(stream, CaptureSaveState(), CompactJsonOptions);
 
     private GameState CaptureSaveState()
     {
-        if (State.RequiresLegacyLimitInitialization)
-        {
-            throw new InvalidOperationException("This historical save requires loading with the selected game's initial Limit definitions before it can be saved in the current format.");
-        }
         return SaveAccountPrivacy.Detach(SnapshotOwnership.Prepare(PrepareSnapshot()));
     }
 
@@ -601,7 +597,7 @@ public sealed partial class GameSession : IEventServices
                 }
                 else
                 {
-                    JsonSerializer.Serialize(stream, snapshot, SnapshotJsonOptions);
+                    SnapshotStorage.WritePayload(stream, snapshot, SnapshotJsonOptions);
                 }
                 stream.Flush(true);
             }
@@ -1062,7 +1058,7 @@ public sealed partial class GameSession : IEventServices
         }
         if (state.DepartingWorldState is WorldState departingWorld)
         {
-            ValidateWorldState(departingWorld);
+            ValidateWorldState(departingWorld, state.PendingScriptedWorldEndpoint is not null);
         }
     }
 
@@ -1103,7 +1099,7 @@ public sealed partial class GameSession : IEventServices
         };
     }
 
-    private static void ValidateWorldState(WorldState world)
+    private static void ValidateWorldState(WorldState world, bool pendingScriptedEndpoint = false)
     {
         world.DrawPoint?.Validate(world);
         world.NativeFootRuntime?.Validate();
@@ -1202,7 +1198,9 @@ public sealed partial class GameSession : IEventServices
         {
             throw new InvalidDataException("World scripted projection globals disagree with their executed native callback.");
         }
-        if (world.Frame < 0 || world.X is < -131072 or >= 131072 || world.Z is < -98304 or >= 98304 || world.NativeHeight is < short.MinValue or > short.MaxValue || world.BodyYaw is < 0 or >= 4096 || world.NativeScriptedRuntime is null && world.NativeTrainRuntime is null && world.CameraYaw is < 0 or >= 4096 || world.AnimationId < 0 || world.AnimationCounter < 0)
+        // The dormant scripted camera retains the original full WORD pending resource hydration.
+        int cameraYawRange = pendingScriptedEndpoint || world.NativeScriptedRuntime is not null ? ushort.MaxValue + 1 : 4096;
+        if (world.Frame < 0 || world.X is < -131072 or >= 131072 || world.Z is < -98304 or >= 98304 || world.NativeHeight is < short.MinValue or > short.MaxValue || world.BodyYaw is < 0 or >= 4096 || world.NativeTrainRuntime is null && (uint)world.CameraYaw >= cameraYawRange || world.AnimationId < 0 || world.AnimationCounter < 0)
         {
             throw new InvalidDataException("Invalid world checkpoint.");
         }
