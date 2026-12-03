@@ -63,13 +63,17 @@ public sealed class Ff7BattleAudioTests
         Assert.Empty(saved.Battle!.SoundRequests);
         Assert.Equal(voice, Assert.Single(saved.AudioPresentation!.Sounds, voice => !voice.Cached));
 
+        TimeSpan step = TimeSpan.FromMilliseconds(34);
         for (int tick = 0; tick < 2000 && battle.ReadyPlayer is null; tick++)
         {
-            session.AdvanceTick();
+            scene.Update(new GameTime(step * tick, step), default);
+            Assert.Null(scene.Error);
+            if (battle.ReadyPlayer is null)
+            {
+                Assert.DoesNotContain(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 2);
+            }
         }
         Assert.NotNull(battle.ReadyPlayer);
-        scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState());
-        Assert.Null(scene.Error);
         Ff7SoundVoicePosition ready = Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 2);
         Assert.False(ready.Loop);
         mixer.Render(new short[64]);
@@ -77,6 +81,17 @@ public sealed class Ff7BattleAudioTests
         Assert.True(advanced.PositionFrames > ready.PositionFrames);
         scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState());
         Assert.Equal(advanced, Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 2));
+        Assert.DoesNotContain(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 1);
+
+        scene.Update(new GameTime(), new KeyboardState(Keys.Down));
+        Assert.Null(scene.Error);
+        Ff7SoundVoicePosition move = Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 1);
+        Assert.False(move.Loop);
+        mixer.Render(new short[64]);
+        Ff7SoundVoicePosition advancedMove = Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 1);
+        Assert.True(advancedMove.PositionFrames > move.PositionFrames);
+        scene.Update(new GameTime(), default);
+        Assert.Equal(advancedMove, Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 1));
 
         Ff7MovieSource MovieSource(int id)
         {

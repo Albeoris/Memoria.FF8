@@ -16,6 +16,8 @@ internal sealed partial class Ff7Scene
     internal readonly record struct BattleChoiceRow(string Name, string Value = "", bool Unsupported = false);
     internal readonly record struct BattleTargetRow(int Slot, string Name, string? UnsupportedReason = null, uint Statuses = 0);
 
+    private bool IsBattleHudVisible => mixedCombat?.ActiveGuest?.PresentationUi is not { } nativeUi || (nativeUi.Flags942 & 0x841) == 0x40;
+
     private void DrawBattle(SpriteBatch batch, Rectangle bounds, Rectangle sceneBounds, Ff7BattleSession battle)
     {
         IUiCanvas canvas = dialogueCanvas ?? throw new InvalidOperationException("FFVII battle requires the shared host presentation context.");
@@ -33,7 +35,7 @@ internal sealed partial class Ff7Scene
             DrawBattleResult(canvas, theme, layout, textScale, battle);
             return;
         }
-        if (mixedCombat?.ActiveGuest?.PresentationUi is { } nativeUi && (nativeUi.Flags942 & 0x841) != 0x40)
+        if (!IsBattleHudVisible)
         {
             return;
         }

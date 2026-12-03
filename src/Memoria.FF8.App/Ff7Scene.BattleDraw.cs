@@ -121,6 +121,10 @@ internal sealed partial class Ff7Scene
             int pointer = Array.FindIndex(spells, spell => spell.Stock.Argument == pointerArgument);
             int next = pointer >= 0 ? pointer : MoveBattleChoice(Math.Max(index, 0), spells.Length, semanticInput.MenuVertical);
             highlightedBattleArgument = spells[next].Stock.Argument;
+            if (next != Math.Max(index, 0))
+            {
+                PlayBattleCursorMoveSound();
+            }
             if (pointer >= 0 || semanticInput.Confirm && (index >= 0 || spells.Length == 1 || semanticInput.MenuVertical != 0))
             {
                 choosingGuestDrawMode = true;
@@ -152,6 +156,10 @@ internal sealed partial class Ff7Scene
         var target = BattleTargetIdentity(targets[index]);
         bool confirm = pointer >= 0 || semanticInput.Confirm && (highlightedBattleTarget is null || previous >= 0 || direction != 0);
         highlightedBattleTarget = target;
+        if (index != Math.Max(0, previous))
+        {
+            PlayBattleCursorMoveSound();
+        }
         if (!confirm)
         {
             return;
@@ -171,7 +179,12 @@ internal sealed partial class Ff7Scene
     private void ReadGuestDrawMode(Ff7BattleSession battle, int owner, (int Slot, int Identity) source, GuestDrawSpell spell, int? pointerArgument)
     {
         bool pointer = pointerArgument is 0 or 1;
-        guestDrawMode = pointer ? pointerArgument!.Value : MoveBattleChoice(guestDrawMode, 2, semanticInput.MenuVertical);
+        int next = pointer ? pointerArgument!.Value : MoveBattleChoice(guestDrawMode, 2, semanticInput.MenuVertical);
+        if (next != guestDrawMode)
+        {
+            guestDrawMode = next;
+            PlayBattleCursorMoveSound();
+        }
         if (!pointer && !semanticInput.Confirm)
         {
             return;

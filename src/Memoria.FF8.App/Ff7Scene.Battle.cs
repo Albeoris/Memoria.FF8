@@ -35,6 +35,7 @@ internal sealed partial class Ff7Scene
     private Ff7BattleGuestAbilityFailure? presentedGuestAbilityFailure;
     private bool battleTargetGroup;
     private int? battleInputOwner;
+    private bool battleCommandOpenSoundPlayed;
     private readonly BattleCursorMemory<(int Slot, int Character), (Ff7BattleCommand Command, string Name), BattleCursorChoice> battleCursor = new();
     private sealed record BattleCursorChoice(int Action, int TargetSlot, int TargetIdentity, bool Group, (int Slot, int Identity)? DrawSource = null);
     private (Ff7BattleCommand Command, string Name)? highlightedBattleCategory;
@@ -153,27 +154,7 @@ internal sealed partial class Ff7Scene
         {
             battle.AdvanceTurn();
         }
-        int? readyPlayer = battle.ReadyPlayer;
-        if (battleInputOwner != readyPlayer)
-        {
-            battleInputOwner = readyPlayer;
-            if (readyPlayer is not null && audioEnabled)
-            {
-                // The original command window plays cached sound 2 when it opens (6D921E).
-                PlayCachedBattleSound(2, 64);
-            }
-            highlightedBattleCategory = null;
-            if (battleInputOwner is int ready && PresentationPreferences.CursorMemory && battleCursor.TryGetCommand(BattleCursorActor(battle, ready), out var remembered))
-            {
-                highlightedBattleCategory = remembered;
-            }
-            highlightedBattleArgument = null;
-            highlightedBattleTarget = null;
-            battleCommandPage = null;
-            ResetGuestDrawSelection();
-            selectedBattleCommand = null;
-            deferredBattleConfirmation = null;
-        }
+        SynchronizeBattleCommandOwner(battle);
         if (battleInputOwner is int owner)
         {
             ReadBattleCommand(battle, owner, mouseClicked);
@@ -199,6 +180,50 @@ internal sealed partial class Ff7Scene
         ReadMixedTrigger();
         AdvanceBattleTime(gameTime, battle, escapeHeld);
         ShowGuestAbilityFailure(battle);
+        if (ReferenceEquals(Session?.Battle, battle) && battle.Outcome == Ff7BattleOutcome.Fighting)
+        {
+            SynchronizeBattleCommandOwner(battle);
+            PlayBattleCommandOpenSound(battle);
+        }
+    }
+
+    private void SynchronizeBattleCommandOwner(Ff7BattleSession battle)
+    {
+        int? readyPlayer = battle.ReadyPlayer;
+        if (battleInputOwner == readyPlayer)
+        {
+            return;
+        }
+        battleInputOwner = readyPlayer;
+        battleCommandOpenSoundPlayed = false;
+        highlightedBattleCategory = null;
+        if (readyPlayer is int ready && PresentationPreferences.CursorMemory && battleCursor.TryGetCommand(BattleCursorActor(battle, ready), out var remembered))
+        {
+            highlightedBattleCategory = remembered;
+        }
+        highlightedBattleArgument = null;
+        highlightedBattleTarget = null;
+        battleCommandPage = null;
+        ResetGuestDrawSelection();
+        selectedBattleCommand = null;
+        deferredBattleConfirmation = null;
+    }
+
+    private void PlayBattleCommandOpenSound(Ff7BattleSession battle)
+    {
+        if (audioEnabled && !battleCommandOpenSoundPlayed && battleInputOwner is int owner && IsBattleHudVisible && displayedEnemyScan is null && unavailableBattleCommand is null && InputLimitProcess is null && !battle.BeatRushSelecting && selectedBattleCommand is null && battleCommandPage is null && ReadBattleMenu(battle, owner).Groups.Length > 0)
+        {
+            PlayCachedBattleSound(2, 64);
+            battleCommandOpenSoundPlayed = true;
+        }
+    }
+
+    private void PlayBattleCursorMoveSound()
+    {
+        if (audioEnabled && IsBattleHudVisible)
+        {
+            PlayCachedBattleSound(1, 64);
+        }
     }
 
     internal static bool IsBattleEscapeHeld(ushort sharedButtons)
@@ -313,7 +338,8 @@ internal sealed partial class Ff7Scene
             }
             selectedBattleCommand = current;
             SynchronizeGuestMagicSelection(battle, owner, current);
-            if (current.GroupUses > 0 && semanticInput.MenuPage != 0)
+            bool groupChanged = current.GroupUses > 0 && semanticInput.MenuPage != 0;
+            if (groupChanged)
             {
                 battleTargetGroup = !battleTargetGroup;
             }
@@ -329,6 +355,10 @@ internal sealed partial class Ff7Scene
             int targetIndex = pointer >= 0 ? pointer : MoveBattleChoice(Math.Max(0, previous), targets.Count, direction);
             Ff7BattleActorState target = targets[targetIndex];
             highlightedBattleTarget = BattleTargetIdentity(target);
+            if (groupChanged || targetIndex != Math.Max(0, previous))
+            {
+                PlayBattleCursorMoveSound();
+            }
             int targetSlot = target.Actor.Slot;
             if (previous != targetIndex && battle.IsGuestTargetCapabilityPending(owner, current.Command, current.Argument, targetSlot))
             {
@@ -459,6 +489,10 @@ internal sealed partial class Ff7Scene
                 actionIndex = MoveBattleChoice(actionIndex, actions.Length, semanticInput.MenuVertical);
             }
             highlightedBattleArgument = actions[actionIndex].Argument;
+            if (actionIndex != Math.Max(0, previousAction))
+            {
+                PlayBattleCursorMoveSound();
+            }
             if (previousAction != actionIndex)
             {
                 PrioritizeHighlightedBattleOption(battle, owner, actions[actionIndex]);
@@ -476,6 +510,10 @@ internal sealed partial class Ff7Scene
         int commandIndex = pointerCategory >= 0 ? pointerCategory : MoveBattleChoice(Math.Max(0, previousCategory), groups.Length, semanticInput.MenuVertical);
         BattleMenuGroup selectedGroup = groups[commandIndex];
         highlightedBattleCategory = selectedGroup.Category;
+        if (commandIndex != Math.Max(0, previousCategory))
+        {
+            PlayBattleCursorMoveSound();
+        }
         if (pointerCategory >= 0 || validCategory && semanticInput.Confirm)
         {
             var category = selectedGroup.Category;
@@ -894,6 +932,7 @@ internal sealed partial class Ff7Scene
         battleResultRows = [];
         battleResultReward = null;
         battleInputOwner = null;
+        battleCommandOpenSoundPlayed = false;
         battleMenuView = null;
         orderedBattleTargets?.Clear();
         battleTargetRows = [];
