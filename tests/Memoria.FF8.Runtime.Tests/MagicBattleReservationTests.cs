@@ -262,6 +262,19 @@ public sealed class MagicBattleReservationTests
         }
     }
 
+    [Fact]
+    public void OptionalTrainingPreservesAHealthJunctionStatusSpell()
+    {
+        BattleSession ordinary = Create(infinite: false, stock: 100, statusSupportSpell: true);
+        BattleInput cast = ordinary.PlanStrategicAutoPlayInput(null);
+        Assert.Equal(("caster", BattleAbility.Magic, 1), (cast.ActorId, cast.Ability, cast.ActionId));
+
+        BattleSession training = Create(infinite: false, stock: 100, statusSupportSpell: true);
+        BattleInput reserved = training.PlanStrategicAutoPlayInput(null, preserveHealthJunctions: true);
+        Assert.NotEqual(BattleAbility.Magic, reserved.Ability);
+        Assert.Equal(100, training.MagicVitals!.GetMagicCount(4, 1));
+    }
+
     private static void Advance(BattleSession battle)
     {
         for (int frame = 0; frame < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); frame++)
@@ -272,12 +285,16 @@ public sealed class MagicBattleReservationTests
         Assert.Empty(battle.QueuedActions);
     }
 
-    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false, uint passive = 0, BattleDrawPolicy? drawPolicy = null, int drawResistance = 0, int? magic = null)
+    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false, uint passive = 0, BattleDrawPolicy? drawPolicy = null, int drawResistance = 0, int? magic = null, bool statusSupportSpell = false)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Modes(MagicSystemFixture.Stock(MagicSystemFixture.Create(), 0, 1, stock), shared: true, infinite: infinite);
         vitals = vitals with { MagicSystem = vitals.MagicSystem with { UnlimitedMagic = unlimited } };
         vitals = MagicJunctionPolicy.Assign(vitals, 4, 0, 1);
         BattleNativeAction spell = new(2, 1, 1, 1) { Name = "Spell", MagicId = 1, AttackType = 2, Power = 255, HitCount = 1, TargetFlags = 0x50, AttackFlags = 1, DamagePresentation = 0, Element = 0, ElementPercent = null, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, RawRecord = [], SupplementalRecord = [] };
+        if (statusSupportSpell)
+        {
+            spell = spell with { Power = 0, TargetFlags = 0x10, StatusAttack = 255, Statuses1 = 2 };
+        }
         byte[] character = new byte[36];
         for (int offset = 12; offset < 36; offset += 4)
         {
@@ -301,11 +318,11 @@ public sealed class MagicBattleReservationTests
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [spell],
-            ActionDefinitions = [new(BattleAbility.Magic, 1, "Spell", BattleActionEffect.Native, 0, false, DrawResist: drawResistance) { NativeAction = spell }],
+            ActionDefinitions = [new(BattleAbility.Magic, 1, "Spell", BattleActionEffect.Native, 0, statusSupportSpell, DrawResist: drawResistance) { NativeAction = spell }],
             DrawPolicy = drawPolicy,
             Combatants =
             [
-                new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 4, MaximumHp = maximumHp, CurrentHp = maximumHp, InitialAtb = BattleSession.AtbMaximum, Magic = magic ?? 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic], NativePlayerStatRules = rules, NativeStatusResistances = new byte[40], NativeGrowth = growth, NativeCommandSlots = [1, 2, 0, 0], NativeStatus1 = transient },
+                new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 4, MaximumHp = maximumHp, CurrentHp = maximumHp, InitialAtb = BattleSession.AtbMaximum, Magic = magic ?? 100, Abilities = statusSupportSpell ? [BattleAbility.Magic] : [BattleAbility.Attack, BattleAbility.Magic], NativePlayerStatRules = rules, NativeStatusResistances = new byte[40], NativeGrowth = growth, NativeCommandSlots = [1, 2, 0, 0], NativeStatus1 = transient },
                 new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800] }
             ]
         });

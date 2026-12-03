@@ -203,7 +203,7 @@ public sealed partial class BattleSession
                 System.Numerics.BitOperations.PopCount(attack.Statuses1 & battleDisables) > 1));
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null, bool preferFinaleSupport = false, int preferredMugItem = 0)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null, bool preferFinaleSupport = false, int preferredMugItem = 0, bool preserveHealthJunctions = false)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
@@ -313,7 +313,7 @@ public sealed partial class BattleSession
         List<(BattleInput Input, double Score)> options = [];
         foreach (BattleCombatant actor in ready)
         {
-            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: true, protectedEnemy);
+            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: true, protectedEnemy, preserveHealthJunctions: preserveHealthJunctions);
             AddStrategicRecoveryDrawOptions(actor, targets, options, protectedEnemy);
         }
         if (BestStrategicOption(options) is { } urgent)
@@ -359,7 +359,7 @@ public sealed partial class BattleSession
             foreach (BattleCombatant actor in ready)
             {
                 // Ally-side support and exact physical targets cannot consume an unfinished enemy's opportunity.
-                AddStrategicOptions(actor, [], usedActions, options, urgentOnly: false, protectedEnemy, protectGuardianForces);
+                AddStrategicOptions(actor, [], usedActions, options, urgentOnly: false, protectedEnemy, protectGuardianForces, preserveHealthJunctions);
                 if (protectedEnemy is null || !allyBusy)
                 {
                     AddStrategicAttackOptions(actor, covered, options);
@@ -374,7 +374,7 @@ public sealed partial class BattleSession
 
         foreach (BattleCombatant actor in ready)
         {
-            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: false, protectedEnemy, protectGuardianForces);
+            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: false, protectedEnemy, protectGuardianForces, preserveHealthJunctions);
             AddStrategicDrawCastOptions(actor, targets, usedActions, options, protectedEnemy);
             AddStrategicLimitOptions(actor, targets, usedActions, options, protectedEnemy);
         }
@@ -919,7 +919,7 @@ public sealed partial class BattleSession
 
     private static bool IsStrategicSingleLimitTarget(BattleNativeAction action) => (action.TargetFlags.GetValueOrDefault() & 0x32) == 0x10;
 
-    private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy, IReadOnlySet<int>? protectGuardianForces = null)
+    private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy, IReadOnlySet<int>? protectGuardianForces = null, bool preserveHealthJunctions = false)
     {
         List<BattleActionDefinition> choices = [];
         foreach (BattleActionDefinition action in definition.ActionDefinitions.Where(action => action.Available && action.Effect != BattleActionEffect.Scan))
@@ -939,6 +939,12 @@ public sealed partial class BattleSession
         choices.AddRange(GetNativePlayerActionChoices(actor.Id, limits: false));
         foreach (BattleActionDefinition choice in choices)
         {
+            if (preserveHealthJunctions && choice is { Ability: BattleAbility.Magic, NativeAction: { AttackType: 2, Power: 0 } } &&
+                actor.MagicRecordId is int row && magicVitals is { } vitals &&
+                vitals.Records[row].Junction.MagicJunctions is [var hp, _, var vitality, ..] && (choice.Id == hp || choice.Id == vitality))
+            {
+                continue;
+            }
             AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly, protectedEnemy);
         }
         if (!urgentOnly)
