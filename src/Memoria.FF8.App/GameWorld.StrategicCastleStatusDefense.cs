@@ -55,9 +55,12 @@ internal sealed partial class GameWorld
         const int squall = 0;
         const int zell = 1;
         const int carbuncle = 6;
+        const int smallVitalityPassive = 45;
         const int vitalitySlot = 2;
         const int vitalityPassive = 46;
         const int spiritPassive = 52;
+        const int hpPassive = 39;
+        const int curaga = 23;
         const int life = 24;
         const int fullLife = 25;
         const int demi = 13;
@@ -72,12 +75,32 @@ internal sealed partial class GameWorld
 
         uint equipped = vitals.Records[squall].Junction.Abilities;
         int[] slots = Enumerable.Range(0, vitals.JunctionAbilitySlots(squall)).ToArray();
-        if (vitals.JunctionLearnedAbilities(squall).Contains(vitalityPassive) && !slots.Any(slot => (byte)(equipped >> (slot * 8)) == vitalityPassive))
+        IReadOnlySet<int> squallAbilities = vitals.JunctionLearnedAbilities(squall);
+        if (squallAbilities.Contains(vitalityPassive) && !slots.Any(slot => (byte)(equipped >> (slot * 8)) == vitalityPassive))
         {
             int slot = slots.FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) is spiritPassive or 0, -1);
             if (slot >= 0 && Apply(new(PlayerActionKind.SetJunctionAbility, squall, Text: FormattableString.Invariant($"{vitalityPassive}"), Quantity: slot)).Accepted)
             {
                 return true;
+            }
+        }
+        int freeSlot = slots.FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) == 0, -1);
+        if (freeSlot >= 0 && squallAbilities.Contains(hpPassive) && !slots.Any(slot => (byte)(equipped >> (slot * 8)) == hpPassive) &&
+            Apply(new(PlayerActionKind.SetJunctionAbility, squall, Text: FormattableString.Invariant($"{hpPassive}"), Quantity: freeSlot)).Accepted)
+        {
+            return true;
+        }
+        bool trainedZell = (vitals.Records[zell].Junction.GuardianForces & 1 << carbuncle) != 0 &&
+            vitals.GuardianForces[carbuncle].HasLearnedAbility(smallVitalityPassive) && vitals.GuardianForces[carbuncle].HasLearnedAbility(vitalityPassive);
+        if (trainedZell)
+        {
+            foreach ((int slot, int passive) in new[] { (0, smallVitalityPassive), (1, vitalityPassive) })
+            {
+                if ((byte)(vitals.Records[zell].Junction.Abilities >> (slot * 8)) != passive &&
+                    Apply(new(PlayerActionKind.SetJunctionAbility, zell, Text: FormattableString.Invariant($"{passive}"), Quantity: slot)).Accepted)
+                {
+                    return true;
+                }
             }
         }
         foreach (int row in new[] { squall, zell })
@@ -90,8 +113,10 @@ internal sealed partial class GameWorld
             {
                 return true;
             }
-            if (vitals.GetMagicCount(row, life) == 100 && vitals.Records[row].Junction.MagicJunctions[vitalitySlot] != life &&
-                Apply(new(PlayerActionKind.ReassignJunctionMagic, row, Text: FormattableString.Invariant($"{life}"), Quantity: vitalitySlot)).Accepted)
+            bool useCuraga = row == zell && trainedZell && VitalityJunctionBonus(row, curaga) > VitalityJunctionBonus(row, life);
+            int vitalitySpell = useCuraga ? curaga : life;
+            if ((useCuraga || vitals.GetMagicCount(row, life) == 100) && vitals.Records[row].Junction.MagicJunctions[vitalitySlot] != vitalitySpell &&
+                Apply(new(PlayerActionKind.ReassignJunctionMagic, row, Text: FormattableString.Invariant($"{vitalitySpell}"), Quantity: vitalitySlot)).Accepted)
             {
                 return true;
             }
@@ -110,7 +135,10 @@ internal sealed partial class GameWorld
                 return true;
             }
         }
-        return active.Any(row => TryShare(demi, row, 1, includeActive: true));
+        return trainedZell && TryShare(curaga, zell, 100, includeActive: true) || active.Any(row => TryShare(demi, row, 1, includeActive: true));
+
+        int VitalityJunctionBonus(int row, int spell) =>
+            BattleResources.ReadPlayerNativeStatRules(vitals, row).MagicRecords[spell][23 + vitalitySlot] * vitals.GetMagicCount(row, spell);
 
         bool TryShare(int spell, int row, int target, bool includeActive = false)
         {

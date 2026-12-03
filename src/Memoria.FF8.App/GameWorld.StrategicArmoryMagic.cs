@@ -27,7 +27,7 @@ internal sealed partial class GameWorld
         return Apply(new(PlayerActionKind.UseFieldItem, 35, Quantity: 0)).Accepted;
     }
 
-    internal bool TryPrepareStrategicArmoryMagic()
+    internal bool TryPrepareStrategicArmoryMagic(bool preparePrisonDefense = false)
     {
         if (HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None ||
             session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||
@@ -40,7 +40,9 @@ internal sealed partial class GameWorld
         byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
         int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
         int sirenOwner = reserves.FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & 1 << siren) != 0, -1);
-        if (sirenOwner >= 0 && vitals.GuardianForces[siren].HasLearnedAbility(55) &&
+        bool canTeachSpeed = preparePrisonDefense && economy.Items.Any(item => item.ItemId == 90 && item.Count > 0) &&
+            FieldItemCatalog.FieldItem(90) is { SupportsGuardianForceUse: true, Type: 17, Power: 55 };
+        if (sirenOwner >= 0 && (vitals.GuardianForces[siren].HasLearnedAbility(55) || canTeachSpeed) &&
             Apply(new(PlayerActionKind.ReassignGuardianForce, zell, Text: FormattableString.Invariant($"{siren}"), Quantity: sirenOwner)).Accepted)
         {
             return true;
@@ -70,7 +72,7 @@ internal sealed partial class GameWorld
 
         var definitions = assets.ReadNativeRefinementDefinitions();
         if (TryRefine(LightMagicRefinement, 150, holy, 0, 4) || TryRefine(LightMagicRefinement, 74, 25, 3, 4) ||
-            TryRefine(LightMagicRefinement, 74, 25, 2, 1) || TryRefine(LightMagicRefinement, 111, 23, 2, 7))
+            TryRefine(LightMagicRefinement, 74, 25, 2, 1) || TryRefine(LightMagicRefinement, 111, 23, preparePrisonDefense ? zell : irvine, 7))
         {
             return true;
         }

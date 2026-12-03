@@ -317,7 +317,9 @@ internal sealed partial class AutoPlayController
                 }
                 if (!run.CastleWardTraining && !run.CastleWardLoadoutPrepared && field == 596 && world.Events.CanOpenFieldMenu)
                 {
-                    if (StopBeforeBattleFormation == 441 && world.TryPrepareStrategicPrisonHealth() || world.TryPrepareStrategicArmoryMagic())
+                    if (StopBeforeBattleFormation == 441 && world.TryPrepareStrategicPrisonHealth() ||
+                        run.CastlePrisonDefenseTraining && world.TryPrepareStrategicPrisonGuardian() ||
+                        world.TryPrepareStrategicArmoryMagic(run.CastlePrisonDefenseTraining))
                     {
                         return true;
                     }
@@ -382,7 +384,7 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        if (run.CastlePrisonDefenseTraining && !worldMenu && (world.TryPrepareStrategicPrisonHealth() || world.TryPrepareStrategicArmoryMagic()))
+        if (run.CastlePrisonDefenseTraining && !worldMenu && (world.TryPrepareStrategicPrisonHealth() || world.TryPrepareStrategicArmoryMagic(preparePrisonDefense: true)))
         {
             return true;
         }
