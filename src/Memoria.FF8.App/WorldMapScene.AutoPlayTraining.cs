@@ -71,6 +71,23 @@ internal sealed partial class WorldMapScene
         return route;
     }
 
+    internal WorldTerrainRoute ReadAutoPlayShoreReturnRoute((int X, int Z) target)
+    {
+        if (State.NativeFootRuntime is not { EntityType: 0 or 1 } ||
+            assets.LookupNativeGround(State.X, State.Z, replacements, []) is not { Ground: var start })
+        {
+            throw new NotSupportedException("The selected shore return requires the original walking world owner.");
+        }
+        ushort story = WorldEntryVariables.Read(session.State).StoryWord;
+        WorldTerrainRoute route = WorldTerrainNavigationGuide.Plan(assets, State.X, State.Z, (int)start.Height, State.ReplacementMask,
+            story, target.X, target.Z, grid: 64, padding: 1536, maximumNodes: 10_000, simplify: false);
+        if (route.Waypoints.Count < 2)
+        {
+            throw new NotSupportedException($"Shore return advisory point ({target.X}, {target.Z}): {route.Refusal}");
+        }
+        return route;
+    }
+
     internal PlayerAction PlanAutoPlayChocoboForestWalk(WorldTerrainRoute route, ref int waypoint)
     {
         WorldTerrainWaypoint target = route.Waypoints[waypoint];
@@ -158,6 +175,13 @@ internal sealed partial class WorldMapScene
                 .Select(item => (item.Position.X, Z: -item.Position.Z))
                 .MinBy(point => DistanceSquared(spawn.X, spawn.Z, point));
         }
+        if (WorldEventGardenObjects(State) is { } garden)
+        {
+            return garden.Objects.Where(item => item.ShapeId == CastlePortalShape)
+                .Select(item => (item.Position.X, Z: -item.Position.Z))
+                .MinBy(point => DistanceSquared(spawn.X, spawn.Z, point));
+        }
+
         NativeTrainWorldObject portal = WorldEventStaticAllocation(State).Objects.Single(item => item.ShapeId == CastlePortalShape && item.CoordinateIndex == portalIndex);
         return (portal.Pose.X, portal.Pose.RawZ);
     }

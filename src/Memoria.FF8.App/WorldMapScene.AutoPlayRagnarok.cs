@@ -5,35 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
-    internal PlayerAction? PlanAutoPlayCastleRagnarokBoarding(bool releaseConfirm)
-    {
-        if (State.NativeRagnarokRuntime?.Transfer is not null)
-        {
-            return new(PlayerActionKind.Wait, Frames: 12);
-        }
-        if (State.NativeFootRuntime is null)
-        {
-            return null;
-        }
-        if (State.NativeRagnarokRuntime is { } ship)
-        {
-            return Approach(ship.Objects[ship.Allocation.RagnarokIndex].Position, ship.BroadContact == ship.Allocation.RagnarokIndex);
-        }
-        if (State.NativeGardenRuntime is { Allocation.RagnarokIndex: >= 0 } garden)
-        {
-            return Approach(garden.Objects[garden.Allocation.RagnarokIndex].Position, garden.BroadContact == garden.Allocation.RagnarokIndex);
-        }
-        return null;
-
-        PlayerAction Approach(NativeWorldPathPosition parked, bool broadContact)
-        {
-            return broadContact
-                ? new(releaseConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm)
-                : WorldNavigationGuide.Next(State, NearWrapped(parked.X, State.X, 262144), NearWrapped(-parked.Z, State.Z, 196608));
-        }
-    }
-
-    internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm, (int X, int Z, int Yaw)? plannedLanding = null)
+    internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm)
     {
         WorldState current = State;
         if (current.NativeRagnarokRuntime is not { } ship)
@@ -72,7 +44,7 @@ internal sealed partial class WorldMapScene
         // NG-080: The native contact tests the actual allocated Pandora object.
         NativeRagnarokWorldObject? pandora = story is >= 3790 and < 3900 ? ship.Objects.SingleOrDefault(item => item.ShapeId == 91) : null;
         // NG-076, NG-078, NG-079: Approach the original landing or dock area.
-        (int X, int Z)? landing = plannedLanding is { } planned ? (planned.X, planned.Z) : story switch
+        (int X, int Z)? landing = story switch
         {
             3167 => (76288, 11520),
             3400 or 3410 => (-28160, 69632),
@@ -91,20 +63,7 @@ internal sealed partial class WorldMapScene
         {
             return new(PlayerActionKind.WorldButtons, waitForConfirm ? 0 : 0x40);
         }
-        if (plannedLanding is { } precise && distance <= 48 && ship.Motor.Speed == 0)
-        {
-            int alignment = YawDelta(precise.Yaw, current.BodyYaw);
-            if (Math.Abs(alignment) > 16)
-            {
-                return new(PlayerActionKind.WorldButtons, alignment > 0 ? 0x2000 : 0x8000);
-            }
-            if (PrepareRagnarokLanding(current) is not null)
-            {
-                return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
-            }
-        }
-
-        if (plannedLanding is null && story != 3600 && pandora is null && distance < 650 && ship.Motor.Speed == 0 && PrepareRagnarokLanding(current) is not null)
+        if (story != 3600 && pandora is null && distance < 650 && ship.Motor.Speed == 0 && PrepareRagnarokLanding(current) is not null)
         {
             return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
         }
@@ -112,7 +71,7 @@ internal sealed partial class WorldMapScene
         int turn = YawDelta(desired, current.BodyYaw);
         int buttons = Math.Abs(turn) <= 16 ? 0 : turn > 0 ? 0x2000 : 0x8000;
         int braking = Math.Max(0, ship.Motor.Speed) * Math.Max(0, ship.Motor.Speed - 16) / 32;
-        if (Math.Abs(turn) < 80 && distance > Math.Max(plannedLanding is null ? 65 : 48, braking + ship.Motor.Speed))
+        if (Math.Abs(turn) < 80 && distance > Math.Max(65, braking + ship.Motor.Speed))
         {
             buttons |= 0x80;
         }

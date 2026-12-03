@@ -10,6 +10,8 @@ internal sealed partial class AutoPlayRunState
     public bool CastlePrisonSupportAlternateForest { get; set; }
     public bool CastlePrisonSupportMountedTravel { get; set; }
     public bool CastlePrisonSupportArmorShore { get; set; }
+    public bool CastlePrisonSupportArmorReturn { get; set; }
+    public int CastlePrisonSupportArmorReturnLeg { get; set; }
     public int CastlePrisonSupportMountedLeg { get; set; }
 }
 
@@ -38,7 +40,7 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        if (!run.CastlePrisonSupportWorldCourse && !WantsCastlePrisonSupportRecovery && world.Events.FieldId is >= 556 and < 596 and not 572 &&
+        if (!run.CastlePrisonSupportWorldCourse && !run.CastlePrisonSupportArmorReturn && !WantsCastlePrisonSupportRecovery && world.Events.FieldId is >= 556 and < 596 and not 572 &&
             NeedsCastlePrisonSupportWorldCourse)
         {
             run.CastlePrisonSupportWorldCourse = true;
@@ -51,6 +53,12 @@ internal sealed partial class AutoPlayController
         {
             run.CastlePrisonSupportAlternateForest = true;
         }
+        if (run.CastlePrisonSupportArmorReturn && session.State.Scene == SceneKind.Field && world.Events.FieldId == 596)
+        {
+            run.CastlePrisonSupportWorldCourse = false;
+            return false;
+        }
+
         if (!run.CastlePrisonSupportAlternateForest && !NeedsCastlePrisonSupportWorldCourse && session.State.Scene == SceneKind.Field && world.Events.FieldId == 596)
         {
             run.CastlePrisonSupportWorldCourse = false;
@@ -60,9 +68,18 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        if (run.CastlePrisonSupportArmorShore && world.WorldScene.State.NativeFootRuntime is not null && world.TryTeachStrategicPrisonArmor())
+        if (run.CastlePrisonSupportArmorShore && world.WorldScene.State.NativeFootRuntime is not null)
         {
-            return true;
+            if (world.TryTeachStrategicPrisonArmor())
+            {
+                return true;
+            }
+            if (!run.CastlePrisonSupportArmorReturn && world.HasStrategicPrisonArmor())
+            {
+                run.CastlePrisonSupportArmorReturn = true;
+                castlePrisonMountedRoute = null;
+                castlePrisonMountedWaypoint = 0;
+            }
         }
 
         if (world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
@@ -153,6 +170,14 @@ internal sealed partial class AutoPlayController
         (39_104, 64_448), (41_920, 61_120), (41_920, 54_976), (41_920, 49_088)
     ];
 
+    // NG-083: The eastern shore and world43 share the selected, ordinary walking component.
+    private static readonly (int X, int Z)[] CastlePrisonArmorReturnCorridor =
+    [
+        (44_992, 67_136), (42_944, 68_672), (41_152, 66_624), (38_336, 65_600),
+        (39_744, 63_168), (40_768, 60_864), (38_848, 58_944), (37_056, 56_896),
+        (35_776, 54_336), (35_776, 50_496), (35_648, 46_784)
+    ];
+
     private bool TryFollowCastlePrisonMountedTravel(WorldMapScene world, WorldState previous, bool releaseConfirm)
     {
         if (!run.CastlePrisonSupportWorldCourse || !run.CastlePrisonSupportAlternateForest ||
@@ -196,6 +221,7 @@ internal sealed partial class AutoPlayController
                 }
                 else
                 {
+                    shoreDismount = true;
                     action = new(releaseConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
                 }
             }
@@ -204,19 +230,32 @@ internal sealed partial class AutoPlayController
             previous.X is >= 43_800 and <= 48_400 && previous.Z is >= 65_000 and <= 69_000))
         {
             run.CastlePrisonSupportArmorShore = true;
-            castlePrisonShoreRoute ??= world.ReadAutoPlayPrisonArmorRoute(seaside: true);
-            action = world.PlanAutoPlayPrisonArmorTraining(castlePrisonShoreRoute, returning: false, ref castlePrisonShoreWaypoint);
-        }
-        else if (previous.NativeFootRuntime is null && previous.NativeRagnarokRuntime is { Transfer: null } &&
-            world.PlanAutoPlayRagnarokFlight(releaseConfirm, (44_288, 67_072, 0)) is { } flight)
-        {
-            action = flight;
+            if (run.CastlePrisonSupportArmorReturn)
+            {
+                int leg = run.CastlePrisonSupportArmorReturnLeg;
+                while (leg < CastlePrisonArmorReturnCorridor.Length && IsNear(CastlePrisonArmorReturnCorridor[leg]))
+                {
+                    run.CastlePrisonSupportArmorReturnLeg = ++leg;
+                    castlePrisonMountedRoute = null;
+                    castlePrisonMountedWaypoint = 0;
+                }
+                if (leg < CastlePrisonArmorReturnCorridor.Length)
+                {
+                    castlePrisonMountedRoute ??= world.ReadAutoPlayShoreReturnRoute(CastlePrisonArmorReturnCorridor[leg]);
+                    action = world.PlanAutoPlayChocoboForestWalk(castlePrisonMountedRoute, ref castlePrisonMountedWaypoint);
+                }
+                else
+                {
+                    action = world.PlanAutoPlayEncounterTraining(completed: true, desertPortal: true);
+                }
+            }
+            else
+            {
+                castlePrisonShoreRoute ??= world.ReadAutoPlayPrisonArmorRoute(seaside: true);
+                action = world.PlanAutoPlayPrisonArmorTraining(castlePrisonShoreRoute, returning: false, ref castlePrisonShoreWaypoint);
+            }
         }
 
-        else if (world.PlanAutoPlayCastleRagnarokBoarding(releaseConfirm) is { } boarding)
-        {
-            action = boarding;
-        }
         else
         {
             return false;
