@@ -5,6 +5,8 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
+internal sealed class CrossoverUnsupportedContactException(string message) : NotSupportedException(message);
+
 internal sealed record CrossoverNativeMagicParticipant(int HostSlot, BattleModelOwner Owner, NativeBattleModelSlot? Alias)
 {
     internal static ImmutableArray<CrossoverNativeMagicParticipant> Bind(IEnumerable<int> slots, Func<int, BattleModelOwner> readOwner)
@@ -101,14 +103,14 @@ internal sealed class CrossoverNativePreflightParticipants
 internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBattleGraphicsResource resource, Func<NativeBattlePrimitiveTables> readPrimitiveTables, Func<NativeSoftwarePrimitiveTable> readSoftwareTable, CrossoverNativeMagicPresentation.StandingInputs? standing, int sourceSlot, Func<int, BattleModelOwner> readOwner, Func<ImmutableArray<int>>? readParticipants, Func<int, BattleModelOwner, NativeBattleForeignActor>? readParticipantGeometry, Func<NativeBattleEffectSceneContext>? readSceneContext, Func<int>? readPartyActorCount, ImmutableArray<BattleNativeRenzokukenResource> sourcePrograms)
 {
     private const int MaximumProbeCallbacks = 4096;
-    internal sealed record StandingInputs(NativeBattleGraphicsRules Rules, NativeBattlePrimitiveTables PrimitiveTables, ImmutableArray<byte> Sequences, ImmutableArray<NativeBattleModuleResource> Sprites, ImmutableArray<BattleNativeRenzokukenResource> SourcePrograms, CrossoverGuestMenuCapabilityCache? SharedPreparationCache)
+    internal sealed record StandingInputs(NativeBattleGraphicsRules Rules, NativeBattlePrimitiveTables PrimitiveTables, ImmutableArray<byte> Sequences, ImmutableArray<NativeBattleModuleResource> Sprites, ImmutableArray<BattleNativeRenzokukenResource> SourcePrograms, CrossoverEffectResourceCache? SharedPreparationCache)
     {
         public Func<BattleNativeAction, BattleLimitFamily?, NativeBattleGraphicsResource>? ResolveActionResource { get; init; }
     }
     private readonly ImmutableArray<NativeBattleModuleResource> sprites = standing?.Sprites ?? game.ReadNativeBattleModuleResources();
     private StandingInputs? capturedStanding;
     internal Func<BattleNativeAction, BattleLimitFamily?, NativeBattleGraphicsResource>? ResolveActionResource { private get; set; } = standing?.ResolveActionResource;
-    private CrossoverGuestMenuCapabilityCache? sharedPreparationCache = standing?.SharedPreparationCache;
+    private CrossoverEffectResourceCache? sharedPreparationCache = standing?.SharedPreparationCache;
 
     internal CrossoverNativeMagicPresentation(GameAssets game, NativeBattleGraphicsResource resource, BattleAssets battle, int sourceSlot, Func<int, BattleModelOwner> readOwner, Func<ImmutableArray<int>>? readParticipants = null, Func<int, BattleModelOwner, NativeBattleForeignActor>? readParticipantGeometry = null, Func<NativeBattleEffectSceneContext>? readSceneContext = null, Func<int>? readPartyActorCount = null, ImmutableArray<BattleNativeRenzokukenResource> sourcePrograms = default)
         : this(game, resource, battle.ReadNativePrimitiveTables, battle.ReadNativeSoftwarePrimitiveTable, null, sourceSlot, readOwner, readParticipants, readParticipantGeometry, readSceneContext, readPartyActorCount, sourcePrograms)
@@ -122,7 +124,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
 
     internal StandingInputs CaptureStandingInputs() => standing ?? (capturedStanding ??= new(ReadGraphicsRules(), readPrimitiveTables(), ReadSequences(), sprites, sourcePrograms, sharedPreparationCache) { ResolveActionResource = ResolveActionResource });
 
-    internal void UseSharedPreparationCache(CrossoverGuestMenuCapabilityCache? cache)
+    internal void UseSharedPreparationCache(CrossoverEffectResourceCache? cache)
     {
         sharedPreparationCache = cache;
         capturedStanding = null;
@@ -205,7 +207,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         {
             if (packet.Secondary is not null)
             {
-                throw new NotSupportedException("The native presentation requires a secondary contact operation that this host action cannot represent.");
+                throw new CrossoverUnsupportedContactException("The native presentation requires a secondary contact operation that this host action cannot represent.");
             }
             if (packet.Occurrence is not { } occurrence || !occurrences.TryGetValue(occurrence, out int ordinal) || contacts[ordinal].Contact.Recipient != packet.Primary.Recipient)
             {
@@ -305,7 +307,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         {
             return new(source, false, []);
         }
-        BattleNativeAction action = source.Action ?? throw new NotSupportedException("The selected presentation has no original kernel action record.");
+        BattleNativeAction action = source.Action ?? throw new InvalidDataException("The selected presentation has no original kernel action record.");
         NativeBattleGraphicsResource selectedResource = ResolveActionResource?.Invoke(action, source.SourceLimitFamily) ?? resource;
         BattleModelOwner sourceOwner = readOwner(sourceSlot);
         (BattleModelRoster roster, NativeBattleModelAliases aliases) = source.Roster is { } capturedRoster && source.Aliases is { } capturedAliases

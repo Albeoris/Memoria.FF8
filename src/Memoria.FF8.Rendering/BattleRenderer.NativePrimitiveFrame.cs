@@ -352,6 +352,10 @@ public sealed partial class BattleRenderer
             }
             if ((command.Opcode & 0xE0) != 0x20)
             {
+                if (viewportRenderer?.SkipUnsupportedVisualOperations == true)
+                {
+                    continue;
+                }
                 throw new NotSupportedException($"Native battle opcode{command.Opcode:X2} requires its original CPU rasterizer.");
             }
             bool textured = (command.Opcode & 4) != 0;
@@ -397,6 +401,10 @@ public sealed partial class BattleRenderer
                 if (capturedSurface.Uv.Length != corners || capturedSurface.Colors.Length != corners)
                 {
                     throw new InvalidDataException("Arena image sampling requires complete native primitive corner attributes.");
+                }
+                if (viewportRenderer?.IsUnavailableMaterial(capturedSurface.Material) == true)
+                {
+                    continue;
                 }
                 texture = ForeignMaterialResolver?.Invoke(capturedSurface.Material).Material.Texture ?? throw new NotSupportedException("Arena image sampling requires its resolved captured framebuffer.");
             }
@@ -470,11 +478,16 @@ public sealed partial class BattleRenderer
             PrimitiveVertex c = At(command, pilot, 2, projected[2], words, projectedPoints);
             if (capturedSurface is null && foreignSurface is { } foreign)
             {
-                NativeBattleForeignRenderMaterial? hostMaterial = foreign.Material as NativeBattleForeignRenderMaterial ?? ForeignMaterialResolver?.Invoke(foreign.Material);
-                if (hostMaterial is null || foreign.Uv.Length != corners || foreign.Colors.Length != corners)
+                if (foreign.Uv.Length != corners || foreign.Colors.Length != corners)
                 {
-                    throw new NotSupportedException("A foreign primitive requires its original host material or captured surface and complete corner attributes.");
+                    throw new InvalidDataException("A foreign primitive requires complete original corner attributes.");
                 }
+                if (viewportRenderer?.IsUnavailableMaterial(foreign.Material) == true)
+                {
+                    continue;
+                }
+                NativeBattleForeignRenderMaterial hostMaterial = foreign.Material as NativeBattleForeignRenderMaterial ?? ForeignMaterialResolver?.Invoke(foreign.Material)
+                    ?? throw new NotSupportedException("A foreign primitive requires its original host material or captured surface.");
                 ITriangleRenderer target = TriangleRenderer ?? throw new NotSupportedException("Foreign actor materials require the host triangle renderer.");
                 TriangleMaterial original = hostMaterial.Material with { ActorOpacity = actorOpacity };
                 if (semi)

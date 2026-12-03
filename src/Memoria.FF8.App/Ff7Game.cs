@@ -52,7 +52,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
     protected override void LoadGameContent()
     {
         batch = GraphicsHostReadiness.Initialize(() => new SpriteBatch(GraphicsDevice));
-        scene = new Ff7Scene(GraphicsDevice, installation, mediaToolsDirectory, projection, resolveMovie, initialEnvelope, appearance, launchOptions?.AudioEnabled ?? true, audioOutput);
+        scene = new Ff7Scene(GraphicsDevice, installation, mediaToolsDirectory, projection, resolveMovie, initialEnvelope, appearance, launchOptions?.AudioEnabled ?? true, audioOutput, launchOptions?.SettingsDirectory);
         scene.ConfigureEnemyIntegrationMods(launchOptions?.ModsDirectory, launchOptions?.ModLocations);
         GameResourceHost OpenOriginResources(BattleDifficulty? difficulty) => new(launchOptions?.GameDirectory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat."), modsDirectory: launchOptions?.ModsDirectory, resourceLanguage: launchOptions?.ResourceLanguage, modelSourceDirectory: launchOptions?.ModelSourceDirectory, modLocations: launchOptions?.ModLocations, startupDifficulty: difficulty, waitForStartupCapture: difficulty is null);
         GameResourceHost OriginResources() => scene.OriginGameplayResources ?? (originResources ??= OpenOriginResources(null));

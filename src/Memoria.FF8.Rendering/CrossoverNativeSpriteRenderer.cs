@@ -9,6 +9,8 @@ namespace Memoria.FF8.Rendering;
 internal interface INativeBattleViewportRenderer
 {
     bool UseFullViewport { set; }
+    bool SkipUnsupportedVisualOperations { get; }
+    bool IsUnavailableMaterial(INativeBattleForeignMaterial material);
 }
 
 public sealed record CrossoverNativeStageColor(NativeBattleSummonColors Colors, short Depth, uint TargetRgb = 0)
@@ -29,6 +31,8 @@ public sealed record CrossoverNativeEffectVisual(CrossoverNativeSpriteRenderer R
     public NativeBattleEffectMemory? Memory { get; init; }
     public NativeBattlePrimitiveFrame? PublishedFrame { get; init; }
     public bool HideArena { get; init; }
+    public bool SkipUnsupportedVisualOperations { get; init; }
+    internal HashSet<INativeBattleForeignMaterial>? UnavailableMaterials { get; set; }
     internal NativeBattlePreparedPresentation? EarlierMotion { get; init; }
     internal NativeBattlePreparedPresentation? LaterMotion { get; init; }
     internal NativeBattleCameraProjection? MotionProjection { get; init; }
@@ -38,18 +42,18 @@ public sealed record CrossoverNativeEffectVisual(CrossoverNativeSpriteRenderer R
     {
         if (EarlierMotion is { } earlier && LaterMotion is { } later && MotionProjection is { } projection)
         {
-            return Renderer.DrawPilotOrdering(renderer, earlier, later, projection, MotionAlpha, width, height, Scale);
+            return Renderer.DrawPilotOrdering(renderer, earlier, later, projection, MotionAlpha, width, height, Scale, this);
         }
         int triangles = 0;
         if (Ordering is { } ordering && Memory is { } memory)
         {
-            triangles += Renderer.DrawEffectOrdering(renderer, ordering, memory, PublishedFrame, width, height, Scale);
+            triangles += Renderer.DrawEffectOrdering(renderer, ordering, memory, PublishedFrame, width, height, Scale, this);
         }
         if (Draws.IsDefaultOrEmpty)
         {
             return triangles;
         }
-        return triangles + Renderer.Draw(renderer, Draws, Textures, Renderer.ModuleCamera(camera, OriginToHost), width, height, Scale);
+        return triangles + Renderer.Draw(renderer, Draws, Textures, Renderer.ModuleCamera(camera, OriginToHost), width, height, Scale, this);
     }
 }
 
@@ -65,6 +69,7 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
     private (SceneCameraPlacement? Host, Matrix4x4 Origin, NativeBattleCameraProjection? Projection) moduleCamera;
     private ImmutableArray<NativeBattleModuleDraw> moduleDraws;
     private NativeBattleCameraProjection? moduleProjection;
+    private bool moduleSkipsUnsupportedOperations;
     private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows)? preparedModule;
     private BattleRenderer? native;
     public Func<INativeBattleForeignMaterial, NativeBattleForeignRenderMaterial>? ForeignMaterialResolver { get; set; }
@@ -98,27 +103,34 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
 
     public int Draw(ITriangleRenderer renderer, ImmutableArray<NativeBattleModuleDraw> draws, NativeBattleEffectTextureState source, NativeBattleCameraProjection camera, int width, int height, float originToHostScale)
     {
+        return Draw(renderer, draws, source, camera, width, height, originToHostScale, null);
+    }
+
+    internal int Draw(ITriangleRenderer renderer, ImmutableArray<NativeBattleModuleDraw> draws, NativeBattleEffectTextureState source, NativeBattleCameraProjection camera, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect)
+    {
         ValidateDimensions(width, height, originToHostScale);
         if (draws.IsDefaultOrEmpty)
         {
             return 0;
         }
-        if (moduleDraws != draws || !ReferenceEquals(moduleProjection, camera))
+        bool skipUnsupported = effect?.SkipUnsupportedVisualOperations == true;
+        if (moduleDraws != draws || !ReferenceEquals(moduleProjection, camera) || moduleSkipsUnsupportedOperations != skipUnsupported)
         {
-            preparedModule = PrepareModule(draws, camera);
+            preparedModule = PrepareModule(draws, camera, skipUnsupported);
             moduleDraws = draws;
             moduleProjection = camera;
+            moduleSkipsUnsupportedOperations = skipUnsupported;
         }
-        return preparedModule is { } prepared ? RenderOrdering(renderer, prepared, source, width, height, originToHostScale) : 0;
+        return preparedModule is { } prepared ? RenderOrdering(renderer, prepared, source, width, height, originToHostScale, effect) : 0;
     }
 
-    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows)? PrepareModule(ImmutableArray<NativeBattleModuleDraw> draws, NativeBattleCameraProjection camera)
+    private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows)? PrepareModule(ImmutableArray<NativeBattleModuleDraw> draws, NativeBattleCameraProjection camera, bool skipUnsupported)
     {
         NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
         int cursor = 0;
         foreach (NativeBattleModuleDraw draw in draws)
         {
-            if (draw.Kind == NativeBattleModuleDrawKind.Sound)
+            if (draw.Kind == NativeBattleModuleDrawKind.Sound || skipUnsupported && draw.Kind is NativeBattleModuleDrawKind.Defensive or NativeBattleModuleDrawKind.Impact570860)
             {
                 continue;
             }
@@ -181,19 +193,19 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         native?.ClearNativePilotInterval();
     }
 
-    internal int DrawPilotOrdering(ITriangleRenderer renderer, NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, NativeBattleCameraProjection projection, float alpha, int width, int height, float originToHostScale)
+    internal int DrawPilotOrdering(ITriangleRenderer renderer, NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, NativeBattleCameraProjection projection, float alpha, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect = null)
     {
         ValidateDimensions(width, height, originToHostScale);
-        BattleRenderer target = BindHostRenderer(renderer, width, height, originToHostScale);
+        BattleRenderer target = BindHostRenderer(renderer, width, height, originToHostScale, effect);
         target.RenderNativePilotPrimitiveFrame(earlier, later, alpha, capabilities: NativeBattlePrimitiveCapabilities.PrimaryRgba8(), sampledProjection: projection);
         return target.DrawnTriangles;
     }
 
-    internal int DrawEffectOrdering(ITriangleRenderer renderer, NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, NativeBattlePrimitiveFrame? publication, int width, int height, float originToHostScale)
+    internal int DrawEffectOrdering(ITriangleRenderer renderer, NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, NativeBattlePrimitiveFrame? publication, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect = null)
     {
         ValidateDimensions(width, height, originToHostScale);
         var prepared = PrepareEffectOrdering(ordering, memory, publication);
-        return RenderOrdering(renderer, prepared, memory.Textures!, width, height, originToHostScale);
+        return RenderOrdering(renderer, prepared, memory.Textures!, width, height, originToHostScale, effect);
     }
 
     private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) PrepareEffectOrdering(NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, NativeBattlePrimitiveFrame? publication)
@@ -238,30 +250,33 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         return (frame, executed.Cache);
     }
 
-    private int RenderOrdering(ITriangleRenderer renderer, (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) prepared, NativeBattleEffectTextureState source, int width, int height, float originToHostScale)
+    private int RenderOrdering(ITriangleRenderer renderer, (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows) prepared, NativeBattleEffectTextureState source, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect = null)
     {
         if (prepared.Frame.LastCommands.Count == 0)
         {
             return 0;
         }
-        BattleRenderer target = BindHostRenderer(renderer, width, height, originToHostScale);
+        BattleRenderer target = BindHostRenderer(renderer, width, height, originToHostScale, effect);
         target.RenderNativePrimitiveFrame(prepared.Frame, source, capabilities: NativeBattlePrimitiveCapabilities.PrimaryRgba8(), textureWindowCache: prepared.Windows);
         return target.DrawnTriangles;
     }
 
     private BattleRenderer NativeRenderer => native ??= new(CameraWidth, CameraHeight, new(0, 0, CameraWidth, NativeDrawHeight));
 
-    private BattleRenderer BindHostRenderer(ITriangleRenderer renderer, int width, int height, float originToHostScale)
+    private BattleRenderer BindHostRenderer(ITriangleRenderer renderer, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect)
     {
         BattleRenderer target = NativeRenderer;
         target.ForeignMaterialResolver = ForeignMaterialResolver;
-        target.TriangleRenderer = new HostPass(renderer, width, height, originToHostScale);
+        target.TriangleRenderer = new HostPass(renderer, width, height, originToHostScale, effect);
         return target;
     }
 
-    private sealed class HostPass(ITriangleRenderer host, int width, int height, float originToHostScale) : ITriangleRenderer, ILineRenderer, INativeBattleViewportRenderer
+    private sealed class HostPass(ITriangleRenderer host, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect) : ITriangleRenderer, ILineRenderer, INativeBattleViewportRenderer
     {
         public bool UseFullViewport { get; set; }
+        public bool SkipUnsupportedVisualOperations => effect?.SkipUnsupportedVisualOperations == true;
+
+        public bool IsUnavailableMaterial(INativeBattleForeignMaterial material) => SkipUnsupportedVisualOperations && effect?.UnavailableMaterials?.Contains(material) == true;
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
@@ -292,7 +307,14 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
             {
                 return;
             }
-            ILineRenderer lines = host as ILineRenderer ?? throw new NotSupportedException("Mixed native lines require an ordered line-capable host renderer.");
+            if (host is not ILineRenderer lines)
+            {
+                if (SkipUnsupportedVisualOperations)
+                {
+                    return;
+                }
+                throw new NotSupportedException("Mixed native lines require an ordered line-capable host renderer.");
+            }
             TriangleMaterial mapped = material with { DepthComparison = material.DepthComparison == TriangleDepthComparison.Always ? TriangleDepthComparison.Always : TriangleDepthComparison.GreaterEqual };
             lines.DrawLine(first, second, mapped);
         }

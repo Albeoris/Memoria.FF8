@@ -13,7 +13,7 @@ internal sealed partial class Ff7Scene
         if (!string.Equals(identityFf8Directory, ff8Directory, StringComparison.Ordinal))
         {
             DisposeGuestCapabilityPreparation();
-            guestMenuCapabilityCache = new();
+            guestEffectResources = new(guestEffectCacheDirectory);
         }
         identityFf8Directory = ff8Directory;
         RefreshCharacterIdentity();

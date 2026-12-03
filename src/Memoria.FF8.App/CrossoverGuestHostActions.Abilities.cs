@@ -155,6 +155,10 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return unsupported;
         }
+        if (UsesOrdinaryPresentationBridge(original))
+        {
+            return null;
+        }
         NativeBattleContactHalf contact = PreparedPresentationContact(original, receipt, ReadPresentationOwner(receipt.Invocation.TargetSlot));
         string? reason = ProbeAbility(original, receipt.Invocation.TargetSlot, contact);
         RecordPreparedRejection(original, receipt.Invocation, item, reason);
@@ -462,15 +466,24 @@ internal sealed partial class CrossoverGuestHostActions
         return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, choice.Key, target, prioritize);
     }
 
+    private bool UsesOrdinaryPresentationBridge(BattleNativeAction action)
+    {
+        return !ProcessActive && selectedContinuation is null && action.Command is 2 or 4 or 254 && !action.PresentationOnly && action.DispatchCommand is null;
+    }
+
     private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target, bool prioritize = false, bool processUi = false)
     {
+        if (UsesOrdinaryPresentationBridge(original))
+        {
+            return null;
+        }
         ushort targets = AbilityTargetMask(original, target);
-        var key = AbilityCapabilityKey(ability, target, targets);
         if (attack.Visual is null || host.Actors.Any(actor => (targets & (1 << actor.Actor.Slot)) != 0 && !host.IsActorPresentationReady(actor.Actor.Slot)))
         {
             return "The original actor presentation is not ready.";
         }
-        if (!TryReadPreparedMenuCapability(original, key, out string? reason))
+        var key = AbilityCapabilityKey(ability, target, targets);
+        if (!abilityCapabilities.TryGetValue(key, out string? reason))
         {
             if (capabilityPreparation is not null && (!ProcessActive || processUi))
             {

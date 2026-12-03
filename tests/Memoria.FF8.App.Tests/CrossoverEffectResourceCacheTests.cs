@@ -8,8 +8,8 @@ public sealed class CrossoverEffectResourceCacheTests
     [Fact]
     public async Task Concurrent_requests_share_one_archive_read_for_the_same_effect()
     {
-        CrossoverGuestMenuCapabilityCache cache = new();
-        CrossoverGuestMenuCapabilityCache otherInstallation = new();
+        CrossoverEffectResourceCache cache = new();
+        CrossoverEffectResourceCache otherInstallation = new();
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource joining = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,7 +58,7 @@ public sealed class CrossoverEffectResourceCacheTests
     [Fact]
     public void Failed_load_can_retry_and_completed_effects_remain_bounded()
     {
-        CrossoverGuestMenuCapabilityCache cache = new();
+        CrossoverEffectResourceCache cache = new();
         InvalidDataException failure = new("The original resource could not be decoded.");
         Assert.Same(failure, Assert.Throws<InvalidDataException>(() => cache.ReadEffectCatalog(201, _ => throw failure)));
         ImmutableArray<NativeBattleEffectBinding> original = cache.ReadEffectCatalog(201, ReadOriginal);

@@ -396,6 +396,7 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Equal(otherEnemyHp, fixture.Hp(5));
         Assert.Equal(7, fixture.Providers[0].ItemStock(item));
         Assert.Single(fixture.Providers[0].Capture().Items!.Ledger, debit => debit.Selection.ItemId == item && !debit.Refunded);
+        Assert.Null(fixture.Providers[0].LastPresentationOmission);
     }
 
     internal sealed class Fixture : IDisposable
@@ -410,11 +411,12 @@ public sealed class CrossoverGuestStatusHostTests
         private readonly CrossoverBattleRoster roster;
         private readonly Func<Ff7BattleSnapshot, Ff7BattleSession> restoreHost;
         private readonly Ff7BattleRenderer renderer;
+        private readonly Action? beforeArenaCapture;
         private readonly GameplaySaveEconomy? economy;
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -511,6 +513,7 @@ public sealed class CrossoverGuestStatusHostTests
             encounter = new(roster, origin, Host, game.ReadNewGameGlobalRandom(), NativeCrtRandomState.FromColdProcess(), economy, null);
             Providers = new CrossoverGuestHostActions[guestCount];
             renderer = new(archive, formation.LocationId);
+            this.beforeArenaCapture = beforeArenaCapture;
             MethodInfo actorVisual = typeof(Ff7Scene).GetMethod("BattleActorVisual", BindingFlags.Static | BindingFlags.NonPublic)!;
             for (int slot = 0; slot < guestCount; slot++)
             {
@@ -518,10 +521,16 @@ public sealed class CrossoverGuestStatusHostTests
                 attack.PrepareStanding(Host.VisualPlacement(slot));
                 CrossoverGuestHostActions provider = new(roster, kits[slot], attack, Host, game, assets, encounter, null, null, null);
                 provider.BindForeignGeometry(target => renderer.CaptureActorGeometry((Ff7BattleActorVisual)actorVisual.Invoke(null, [Host, Host.Actors.Single(actor => actor.Actor.Slot == target)])!));
-                provider.BindArena(renderer.CaptureArenaGeometry);
+                provider.BindArena(CaptureArenaGeometry);
                 Host.BindGuestAttack(provider);
                 Providers[slot] = provider;
             }
+        }
+
+        private Ff7BattleArenaGeometry CaptureArenaGeometry()
+        {
+            beforeArenaCapture?.Invoke();
+            return renderer.CaptureArenaGeometry();
         }
 
         public ushort Spell(string name) => SpellRecord(name).ActionId;
@@ -689,7 +698,7 @@ public sealed class CrossoverGuestStatusHostTests
                 CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, encounter.GlobalRandom, () => Host.RenderCameraOutput, _ => 128, attacks[slot], Host.GuestEffectTargetAnchor, Host.GuestEffectTargetBone);
                 CrossoverGuestHostActions provider = new(roster, kit, attack, Host, game, assets, encounter, actors[slot], null, null);
                 provider.BindForeignGeometry(target => renderer.CaptureActorGeometry((Ff7BattleActorVisual)actorVisual.Invoke(null, [Host, Host.Actors.Single(actor => actor.Actor.Slot == target)])!));
-                provider.BindArena(renderer.CaptureArenaGeometry);
+                provider.BindArena(CaptureArenaGeometry);
                 Host.BindGuestAttack(provider);
                 Providers[slot] = provider;
             }

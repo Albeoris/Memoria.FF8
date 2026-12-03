@@ -133,7 +133,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
     }
 
     [Fact]
-    public async Task Cold_confirmed_Fire_uses_actual_contacts_without_a_nominal_result()
+    public void Ordinary_Fire_uses_actual_contacts_without_waiting_for_a_preflight()
     {
         using CrossoverGuestStatusHostTests.Fixture fixture = new(guestCount: 1, additionalSpells: ["Fire"]);
         using CrossoverGuestStatusHostTests.Fixture warm = new(guestCount: 1, additionalSpells: ["Fire"]);
@@ -144,31 +144,38 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         const ushort mask = 1 << target;
         Ff7BattleSession host = fixture.Host;
         CrossoverGuestHostActions provider = fixture.Providers[0];
-        using CrossoverGuestCapabilityPreparation work = new(TestResources.GameDirectory);
+        int reads = 0;
+        using CrossoverGuestCapabilityPreparation work = new(TestResources.GameDirectory, () =>
+        {
+            Interlocked.Increment(ref reads);
+            throw new InvalidOperationException("Ordinary Fire must not open a preview archive.");
+        });
         provider.EnableCapabilityPreparation(work);
-        Assert.True(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
+        Assert.False(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
         Ff7BattleGuestAbility menuFire = Assert.Single(provider.Abilities, option => option.Command == Ff7BattleCommand.Magic && option.Ability == fire);
-        Assert.True(menuFire.CapabilityPending);
+        Assert.False(menuFire.CapabilityPending);
         Assert.Equal(menuFire, provider.ReadAbility(Ff7BattleCommand.Magic, fire));
         Assert.Null(provider.ReadAbility(Ff7BattleCommand.Item, fire));
-        Assert.False(host.Submit(0, Ff7BattleCommand.Magic, fire, mask));
         int stock = fixture.Stock(fire);
         Assert.True(host.TrySubmitConfirmedGuestMagic(0, fire, mask, false, out string? refusal), refusal);
         Assert.Null(refusal);
+        Ff7BattleQueuedCommand queued = Assert.Single(host.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>(),
+            command => command is { ActorSlot: 0, GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Magic });
+        Assert.Equal(fire, queued.GuestAbility);
+        Assert.Equal(mask, queued.TargetMask);
         Assert.Equal(stock, fixture.Stock(fire));
         Assert.Null(host.LastHit);
 
-        CancellationToken stop = TestContext.Current.CancellationToken;
-        Stopwatch timeout = Stopwatch.StartNew();
-        while (host.Action is null && host.GuestAbilityFailure is null && timeout.Elapsed < TimeSpan.FromSeconds(15))
+        for (int step = 0; step < 16 && host.Action is null; step++)
         {
             host.Advance(waitForCommand: true);
             provider.PrepareCommandCapabilities(prioritizedOnly: true);
-            await Task.Delay(1, stop);
+            Assert.Null(host.GuestDispatchPreparationSlot);
         }
         Assert.Null(host.GuestAbilityFailure);
         Assert.NotNull(host.Action);
-        Assert.True(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
+        Assert.False(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
+        Assert.Equal(0, Volatile.Read(ref reads));
         Assert.True(warm.Host.Submit(0, Ff7BattleCommand.Magic, fire, mask));
         for (int step = 0; step < 16 && warm.Host.Action is null; step++)
         {
@@ -188,7 +195,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
     }
 
     [Fact]
-    public async Task Original_potion_is_admitted_and_consumed_once_with_worker_preparation()
+    public async Task Ordinary_Potion_survives_queued_restore_and_spends_or_refunds_its_reservation_once()
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root), "Select the original FFVII installation.");
@@ -226,28 +233,23 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         Stopwatch timeout = Stopwatch.StartNew();
         CancellationToken stop = TestContext.Current.CancellationToken;
 
-        mixed.SetMenuInterest(new(0, null, new(Ff7BattleCommand.Item, 1), 1));
-        battle.PrioritizeGuestTargetCapability(0, Ff7BattleCommand.Item, 1, 0);
-        while (timeout.Elapsed < TimeSpan.FromSeconds(15))
+        for (int tick = 0; tick < 16 && battle.ReadyPlayer is null; tick++)
         {
-            battle.Advance(waitForCommand: battle.ReadyPlayer is not null);
-            mixed.PrepareCommandCapabilities();
-            if (battle.ReadyPlayer == 0 && battle.Commands(0).Any(option => option.Command == Ff7BattleCommand.Item && option.Argument == 1 && (option.ValidTargets & 1) != 0))
-            {
-                break;
-            }
-            await Task.Delay(1, stop);
+            battle.Advance();
         }
+        Assert.Equal(0, battle.ReadyPlayer);
+        Ff7BattleCommandOption potion = Assert.Single(battle.PlayerMenuCommands(0), option => option.Command == Ff7BattleCommand.Item && option.Argument == 1);
+        Assert.False(potion.CapabilityPending);
+        Assert.NotEqual(0, potion.ValidTargets & 1);
         Assert.True(battle.SubmitGuestItem(0, 0, 1), $"Potion admission did not settle. {DescribeBattle(battle, mixed)}");
         Assert.Equal(0, mixed.Actions.ItemStock(1));
-        for (int step = 0; step < 16 && battle.GuestDispatchPreparationSlot is null; step++)
-        {
-            battle.Advance(waitForCommand: true);
-        }
-        Assert.Equal(0, battle.GuestDispatchPreparationSlot);
         CombinedSessionSave pending = save with { Ff7 = session.Capture(), MixedBattlePayload = mixed.Capture() };
         Ff7BattleSnapshot pendingBattle = pending.Ff7!.Battle!;
-        Assert.Equal((byte)Ff7BattleCommand.Item, pendingBattle.PendingGuestDispatch?.Command.CommandId);
+        Ff7BattleQueuedCommand queued = Assert.Single(pendingBattle.Queue.Ready.OfType<Ff7BattleQueuedCommand>(),
+            command => command is { ActorSlot: 0, GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Item });
+        Assert.Equal((ushort)1, queued.GuestAbility);
+        Assert.Equal((ushort)1, queued.TargetMask);
+        Assert.Null(pendingBattle.PendingGuestDispatch);
         Assert.Empty(mixed.Actions.Capture().Items!.Ledger);
         int originSlot = Assert.IsType<CrossoverGuestItemDebit>(mixed.Actions.Capture().Items!.Pending).OriginSlot;
 
@@ -255,7 +257,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         Ff7BattleSession restoredBattle = Assert.IsType<Ff7BattleSession>(restored.Battle);
         using CrossoverMixedBattle restoredMixed = new(ff8Root, pending, restoredBattle);
         restoredMixed.EnableCapabilityPreparation(ff8Root);
-        Assert.True(restoredBattle.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Item, 1, 0));
+        Assert.False(restoredBattle.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Item, 1, 0));
         Assert.Equal(0, restoredMixed.Actions.ItemStock(1));
 
         await WaitForContact(battle, mixed);
@@ -267,7 +269,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         using Ff7Session cancelled = Ff7Session.Restore(installation, pending.Ff7! with { Battle = pendingBattle with { Actors = sleeping } });
         Ff7BattleSession cancelledBattle = Assert.IsType<Ff7BattleSession>(cancelled.Battle);
         using CrossoverMixedBattle cancelledMixed = new(ff8Root, pending, cancelledBattle);
-        for (int step = 0; step < 16 && cancelledBattle.GuestDispatchPreparationSlot is not null; step++)
+        for (int step = 0; step < 16 && cancelledMixed.Actions.Capture().Items!.Pending is not null; step++)
         {
             cancelledBattle.Advance(waitForCommand: true);
         }
@@ -286,6 +288,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
             {
                 activeBattle.Advance(waitForCommand: true);
                 activeMixed.PrepareCommandCapabilities();
+                Assert.Null(activeBattle.GuestDispatchPreparationSlot);
                 await Task.Delay(1, stop);
             }
             Assert.Null(activeBattle.GuestAbilityFailure);

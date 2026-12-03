@@ -242,12 +242,12 @@ internal sealed class CrossoverMixedBattle : IDisposable
         ownsCapabilityPreparation = true;
     }
 
-    internal void EnableCapabilityPreparation(CrossoverGuestCapabilityPreparation preparation, CrossoverGuestMenuCapabilityCache? menuCache = null)
+    internal void EnableCapabilityPreparation(CrossoverGuestCapabilityPreparation preparation, CrossoverEffectResourceCache? effectResources = null)
     {
         capabilityPreparation = preparation;
         foreach (CrossoverGuestHostActions guest in Guests)
         {
-            guest.EnableCapabilityPreparation(preparation, menuCache);
+            guest.EnableCapabilityPreparation(preparation, effectResources);
         }
     }
 

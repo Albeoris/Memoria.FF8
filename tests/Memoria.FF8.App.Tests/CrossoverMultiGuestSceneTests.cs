@@ -193,17 +193,9 @@ public sealed class CrossoverMultiGuestSceneTests
             var magic = Assert.Single(scene.BattlePointerRows, row => row.Owner == owner && row.Category == (Ff7BattleCommand.Magic, "Magic") && row.Argument is null && row.Target is null);
             MouseState click = new((int)(magic.Bounds.X + magic.Bounds.Width / 2), (int)(magic.Bounds.Y + magic.Bounds.Height / 2), 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
             scene.Update(new GameTime(), default, mouse: click);
-            battle.PrioritizeGuestTargetCapability(owner, Ff7BattleCommand.Magic, 21, targetSlot);
-            long battleTick = battle.Tick;
-            var elapsed = System.Diagnostics.Stopwatch.StartNew();
-            while (battle.IsGuestTargetCapabilityPending(owner, Ff7BattleCommand.Magic, 21, targetSlot) && elapsed.Elapsed < TimeSpan.FromSeconds(15))
-            {
-                scene.Update(new GameTime(), default);
-                Assert.Null(scene.Error);
-                Thread.Sleep(1);
-            }
-            Assert.False(battle.IsGuestTargetCapabilityPending(owner, Ff7BattleCommand.Magic, 21, targetSlot), $"Guest {owner} Cure still awaits its native target {targetSlot} presentation.");
-            Assert.Equal(battleTick, battle.Tick);
+            Assert.Null(scene.Error);
+            Assert.False(battle.IsGuestTargetCapabilityPending(owner, Ff7BattleCommand.Magic, 21, targetSlot));
+            Assert.Null(battle.GuestAbilityTargetUnsupportedReason(owner, Ff7BattleCommand.Magic, 21, targetSlot));
             scene.Update(new GameTime(), new KeyboardState(Keys.Escape));
             scene.Update(new GameTime(), default);
             return Assert.Single(battle.Commands(owner), option => option.Command == Ff7BattleCommand.Magic && option.Argument == 21);

@@ -154,11 +154,17 @@ public sealed partial class GameAssets
 
     public ImmutableArray<NativeBattleEffectBinding> ReadNativeEffectCatalog()
     {
+        return ReadNativeEffectCatalog(null);
+    }
+
+    private ImmutableArray<NativeBattleEffectBinding> ReadNativeEffectCatalog(NativeBattleEffectPlanCache? originalPlan, IFlArchive? selectedMagic = null)
+    {
         if (nativeEffectCatalog.IsDefault)
         {
             _ = GameDataResources.RequireNativeRuntimeProfile(resources);
             IGameNativeMemorySource memory = ReadNativeMemory();
-            ImmutableArray<NativeBattleEffectBinding> catalog = NativeBattleEffectCatalogReader.Read(memory as IGameNativeImageSource ?? throw new NotSupportedException("Native effect entry bindings require retained guest image section permissions."));
+            IGameNativeImageSource image = memory as IGameNativeImageSource ?? throw new NotSupportedException("Native effect entry bindings require retained guest image section permissions.");
+            ImmutableArray<NativeBattleEffectBinding> catalog = originalPlan?.Read(image) ?? NativeBattleEffectCatalogReader.Read(image);
             NativeBattleEffectBinding fire = catalog[1];
             if (fire.Entry != 0x6298A0 || fire.Initializer != 0x629880)
             {
@@ -168,15 +174,20 @@ public sealed partial class GameAssets
             {
                 throw new InvalidDataException("Native Fire resource loader differs from its original571B80/global-store contract.");
             }
-            using IFlArchive magic = OpenArchive("magic");
+            using IFlArchive? ownedMagic = selectedMagic is null ? OpenArchive("magic") : null;
             //6298A0 passes DED5FC to5099A0; its next static object is the first Fire sprite at DEDC2C.
             NativeBattleEffectProgramResources program = new(new("FF8_EN:DED5FC", NativeBattleEffectStaticResourcesReader.Read(memory, 0xDED5FC, 0x630)), [NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDC2C), NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDDD8), NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDF84)], BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(memory, 0xDEE130, 4).AsSpan()));
-            nativeEffectCatalog = catalog.SetItem(1, fire with { InitializerAsset = new("mag001.tim", NativeBattleTelemetry.Immutable(1153, Read(magic, "mag001.tim"))), ProgramResources = program });
+            nativeEffectCatalog = catalog.SetItem(1, fire with { InitializerAsset = new("mag001.tim", NativeBattleTelemetry.Immutable(1153, Read(selectedMagic ?? ownedMagic!, "mag001.tim"))), ProgramResources = program });
         }
         return nativeEffectCatalog;
     }
 
     public ImmutableArray<NativeBattleEffectBinding> ReadNativeEffectCatalogForEffects(IEnumerable<ushort> effects)
+    {
+        return ReadNativeEffectCatalogForEffects(effects, null);
+    }
+
+    public ImmutableArray<NativeBattleEffectBinding> ReadNativeEffectCatalogForEffects(IEnumerable<ushort> effects, NativeBattleEffectPlanCache? originalPlan)
     {
         ArgumentNullException.ThrowIfNull(effects);
         ushort[] requested = effects.Distinct().ToArray();
@@ -184,8 +195,8 @@ public sealed partial class GameAssets
         {
             throw new ArgumentOutOfRangeException(nameof(effects), "Native effect materialization requires original effect IDs1..400.");
         }
-        ImmutableArray<NativeBattleEffectBinding> catalog = ReadNativeEffectCatalog();
         using IFlArchive magic = OpenArchive("magic");
+        ImmutableArray<NativeBattleEffectBinding> catalog = ReadNativeEffectCatalog(originalPlan, magic);
         foreach (ushort requestedEffect in requested)
         {
             int index = catalog[requestedEffect - 1].Entry == 0 ? 0 : requestedEffect - 1;

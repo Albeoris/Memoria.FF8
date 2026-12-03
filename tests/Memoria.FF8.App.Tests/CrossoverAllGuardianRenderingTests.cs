@@ -138,6 +138,7 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
             ifritMeteor?.Observe(host, provider);
             if (guardianEffect is ushort expectedEffect)
             {
+                Assert.True(provider.LastPresentationOmission is null, $"{name} omitted effect {provider.LastPresentationOmission?.Effect} during native presentation: {provider.LastPresentationOmission?.Reason}");
                 if (provider.ActiveAbility?.Presentation.Effect is { Graphics.OriginalEffect: { } native } presentation)
                 {
                     Assert.Equal(expectedEffect, native.RequestedEffect);

@@ -63,6 +63,10 @@ internal sealed partial class CrossoverGuestHostActions
                     return Task.FromResult<string?>(unsupported);
                 }
             }
+            if (UsesOrdinaryPresentationBridge(original))
+            {
+                return Task.FromResult<string?>(null);
+            }
             (ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> stream) = ReadCompositePresentationContacts(contacts, original);
             return ScheduleDispatchProbe(original, visual.Model, targets, stream);
         }
@@ -92,6 +96,10 @@ internal sealed partial class CrossoverGuestHostActions
                 {
                     return unsupported;
                 }
+            }
+            if (UsesOrdinaryPresentationBridge(original))
+            {
+                return null;
             }
             CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(host.VisualPlacement(ActorSlot).Position), host.VisualPlacement(ActorSlot).Yaw);
             CrossoverNativeMagicPresentationState state = BeginCompositePresentation(visual.Model, invocation, original, contacts, placement);

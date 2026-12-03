@@ -9,7 +9,8 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private CrossoverMixedBattle? mixedCombat;
-    private CrossoverGuestMenuCapabilityCache guestMenuCapabilityCache = new();
+    private readonly string guestEffectCacheDirectory;
+    private CrossoverEffectResourceCache guestEffectResources;
     private CrossoverGuestCapabilityPreparation? guestCapabilityPreparation;
     private CrossoverGuestFieldVitals? mixedFieldVitals;
     private CrossoverSuspendedGuestState? settlingGuestState;
@@ -38,7 +39,7 @@ internal sealed partial class Ff7Scene
         if (!ReferenceEquals(sharedOriginGameplayResources, resources))
         {
             DisposeGuestCapabilityPreparation();
-            guestMenuCapabilityCache = new();
+            guestEffectResources = new(guestEffectCacheDirectory);
         }
         sharedOriginGameplayResources = resources;
         OpenOriginGameplayResources = resources.OpenIndependentGameplayProfile;
@@ -216,7 +217,7 @@ internal sealed partial class Ff7Scene
             return arenaSurfaceCapture!.Resolve(material);
         });
         guestCapabilityPreparation ??= mixed.OpenCapabilityPreparation(directory);
-        mixed.EnableCapabilityPreparation(guestCapabilityPreparation, guestMenuCapabilityCache);
+        mixed.EnableCapabilityPreparation(guestCapabilityPreparation, guestEffectResources);
         previousFormation?.Dispose();
         mixedCombat = mixed;
         RestoreOpenedGuestEnemyScan(battle, mixed.GuestScan);

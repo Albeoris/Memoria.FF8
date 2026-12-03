@@ -1,40 +1,21 @@
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
-using MenuCapability = Memoria.FF8.CrossoverGuestHostActions.ReusableMenuCapability;
 
 namespace Memoria.FF8;
 
-/// <summary>Successful menu previews and immutable native effect inputs for a selected pair of installations.</summary>
-internal sealed class CrossoverGuestMenuCapabilityCache
+/// <summary>Immutable native effect inputs for the selected resources.</summary>
+internal sealed class CrossoverEffectResourceCache(string? diskDirectory = null)
 {
-    private const int MenuCapacity = 2048;
     private const int EffectCapacity = 16;
-    private readonly HashSet<MenuCapability> results = [];
-    private readonly Queue<MenuCapability> publicationOrder = [];
+    private readonly NativeBattleEffectPlanCache? originalPlan = diskDirectory is null ? null : new(diskDirectory);
     private readonly Dictionary<ushort, ImmutableArray<NativeBattleEffectBinding>> effectInputs = [];
     private readonly Dictionary<ushort, TaskCompletionSource<ImmutableArray<NativeBattleEffectBinding>>> effectLoads = [];
     private readonly Queue<ushort> effectOrder = [];
 
-    public bool HasResults => results.Count != 0;
-    public bool Contains(MenuCapability key) => results.Contains(key);
-
-    public void Remember(MenuCapability key)
-    {
-        if (!results.Add(key))
-        {
-            return;
-        }
-        publicationOrder.Enqueue(key);
-        if (publicationOrder.Count > MenuCapacity)
-        {
-            results.Remove(publicationOrder.Dequeue());
-        }
-    }
-
     internal ImmutableArray<NativeBattleEffectBinding> ReadEffectCatalog(GameAssets game, ushort effect)
     {
-        return ReadEffectCatalog(effect, id => game.ReadNativeEffectCatalogForEffects([id]));
+        return ReadEffectCatalog(effect, id => game.ReadNativeEffectCatalogForEffects([id], originalPlan));
     }
 
     internal ImmutableArray<NativeBattleEffectBinding> ReadEffectCatalog(ushort effect, Func<ushort, ImmutableArray<NativeBattleEffectBinding>> read)

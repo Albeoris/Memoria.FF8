@@ -213,6 +213,10 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return Task.FromResult<string?>(unsupported);
         }
+        if (UsesOrdinaryPresentationBridge(original))
+        {
+            return Task.FromResult<string?>(null);
+        }
         ImmutableArray<CrossoverNativeMagicTarget> targets = [new(invocation.TargetSlot, PreparedPresentationContact(original, receipt, ReadPresentationOwner(invocation.TargetSlot)))];
         return ScheduleDispatchProbe(original, visual.Model, targets, targets, allowSingleTargetGeometry: true);
     }
@@ -255,11 +259,27 @@ internal sealed partial class CrossoverGuestHostActions
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         NativeBattleGraphicsModel model = attack.Visual?.Model ?? throw new InvalidDataException("The guest item has no loaded original caster.");
         BattleNativeAction original = OriginalItem(invocation.GuestAbility);
-        NativeBattleContactHalf contact = PreparedPresentationContact(original, receipt, ReadPresentationOwner(target.Slot));
-        CrossoverNativeMagicPresentationState program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, contact, original, encounter.GlobalRandom, CreateArena(placement));
+        CrossoverNativeMagicPresentationState? program;
+        try
+        {
+            NativeBattleContactHalf contact = PreparedPresentationContact(original, receipt, ReadPresentationOwner(target.Slot));
+            program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, contact, original, encounter.GlobalRandom, CreateArena(placement));
+        }
+        catch (NotSupportedException error) when (CanOmitPresentation(original, error))
+        {
+            LastPresentationOmission = new(invocation, original.MagicId, error.Message);
+            program = null;
+        }
         encounter.Items = inventory.Complete(ActorSlot, target.Slot, invocation.GuestAbility, refund: false);
-        BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
-        fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, hit, null, program, false) { ItemCost = cost };
+        if (program is null)
+        {
+            fallback = new(invocation, original, hit) { ItemCost = cost };
+        }
+        else
+        {
+            BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
+            fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, hit, null, program, false) { ItemCost = cost };
+        }
         prepared = null;
     }
 }

@@ -43,6 +43,7 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
 
     public void Prepare(CrossoverNativeEffectVisual effect)
     {
+        effect.UnavailableMaterials = null;
         if (effect.Ordering is not { } ordering)
         {
             return;
@@ -55,9 +56,16 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
             ordering.CopyForeignMaterialsTo(packetMaterials);
             materialFrame.SetTarget(published ? frame! : null!);
         }
-        foreach (var material in packetMaterials)
+        foreach (INativeBattleForeignMaterial material in packetMaterials)
         {
-            Resolve(material);
+            try
+            {
+                Resolve(material);
+            }
+            catch (UnsupportedArenaMaterialException) when (effect.SkipUnsupportedVisualOperations)
+            {
+                (effect.UnavailableMaterials ??= new(ReferenceEqualityComparer.Instance)).Add(material);
+            }
         }
     }
 
@@ -70,7 +78,7 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
         }
         if (material is not NativeBattleArenaCaptureMaterial request)
         {
-            throw new NotSupportedException("Arena sampling requires an original host material or an explicit surface capture request.");
+            throw new UnsupportedArenaMaterialException("Arena sampling requires an original host material or an explicit surface capture request.");
         }
         if (images.TryGetValue(request, out NativeBattleForeignRenderMaterial? retained))
         {
@@ -80,21 +88,25 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
         long bytes = checked((long)request.Width * request.Height * 4);
         if (bytes > MaximumImageBytes)
         {
-            throw new NotSupportedException("The arena surface image exceeds the bounded capture budget.");
+            throw new UnsupportedArenaMaterialException("The arena surface image exceeds the bounded capture budget.");
         }
         renderer ??= createRenderer();
         if (renderer is not IFramebufferCaptureRenderer capture || renderer is not IDisposable)
         {
-            throw new NotSupportedException("Arena capture requires an owned offscreen renderer with framebuffer readback.");
+            throw new UnsupportedArenaMaterialException("Arena capture requires an owned offscreen renderer with framebuffer readback.");
         }
         renderer.Begin(request.Width, request.Height, new Vector4(0, 0, 0, 1), 0);
         uint[] pixels;
         try
         {
             Draw(request, renderer);
-            if (!capture.TryCaptureArgb(out pixels) || pixels.Length != checked(request.Width * request.Height))
+            if (!capture.TryCaptureArgb(out pixels))
             {
-                throw new NotSupportedException("The original arena surface could not be captured from its offscreen framebuffer.");
+                throw new UnsupportedArenaMaterialException("The original arena surface could not be captured from its offscreen framebuffer.");
+            }
+            if (pixels.Length != checked(request.Width * request.Height))
+            {
+                throw new InvalidDataException("Arena framebuffer readback returned an unexpected pixel count.");
             }
         }
         finally
@@ -131,9 +143,13 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
         foreach (NativeBattleArenaFace face in request.Geometry.Faces)
         {
             NativeBattleForeignSurface surface = face.Surface;
-            if (surface.Material is not NativeBattleForeignRenderMaterial material || surface.Uv.Length != 3 || surface.Colors.Length != 3)
+            if (surface.Uv.Length != 3 || surface.Colors.Length != 3)
             {
-                throw new NotSupportedException("Arena capture requires original host triangle materials and complete corner attributes.");
+                throw new InvalidDataException("Arena capture requires complete corner attributes.");
+            }
+            if (surface.Material is not NativeBattleForeignRenderMaterial material)
+            {
+                throw new UnsupportedArenaMaterialException("Arena capture requires original host triangle materials.");
             }
             CameraSpaceVertex Vertex(Vector3 point, int corner)
             {
@@ -143,6 +159,10 @@ public sealed class CrossoverArenaSurfaceCapture(Func<ITriangleRenderer> createR
             }
             CameraSpaceTriangleSubmission.Draw(projected, Vertex(face.A, 0), Vertex(face.B, 1), Vertex(face.C, 2), request.Width, request.Height, focal, material.Material, material.Cull, clockwiseFront: true);
         }
+    }
+
+    private sealed class UnsupportedArenaMaterialException(string message) : NotSupportedException(message)
+    {
     }
 
     private sealed class ProjectionOffset(ITriangleRenderer target, Vector2 offset) : ITriangleRenderer

@@ -52,8 +52,10 @@ internal sealed partial class Ff7Scene : IDisposable
     private string? error;
     private bool focusPaused;
 
-    public Ff7Scene(GraphicsDevice device, Ff7Installation installation, string mediaToolsDirectory, Ff7ProjectionDepth projection, Func<int, Ff7MovieSource>? resolveMovie, CombinedSessionSave? envelope = null, IFf7ActorAppearance? appearance = null, bool audioEnabled = true, PcmAudioOutput? audioOutput = null)
+    public Ff7Scene(GraphicsDevice device, Ff7Installation installation, string mediaToolsDirectory, Ff7ProjectionDepth projection, Func<int, Ff7MovieSource>? resolveMovie, CombinedSessionSave? envelope = null, IFf7ActorAppearance? appearance = null, bool audioEnabled = true, PcmAudioOutput? audioOutput = null, string? isolatedSettingsDirectory = null)
     {
+        guestEffectCacheDirectory = Path.Combine(isolatedSettingsDirectory ?? Memoria.FF8.Platform.ApplicationPaths.Current.Cache, "ff8-battle-effects");
+        guestEffectResources = new(guestEffectCacheDirectory);
         this.device = device;
         this.audioEnabled = audioEnabled;
         this.audioOutput = audioOutput ?? new PcmAudioOutput();

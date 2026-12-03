@@ -41,12 +41,18 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     public CrossoverGuestRenzokukenHostState? Limit { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleUiRandomState? LimitUiRandom { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestFallbackState? Fallback { get; init; }
 
     public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic };
-    public CrossoverGuestActorSnapshot ActorState() => new(Fire, LimitSelection, Limit, LimitUiRandom);
+    public CrossoverGuestActorSnapshot ActorState() => new(Fire, LimitSelection, Limit, LimitUiRandom) { Fallback = Fallback };
 }
 
-internal sealed record CrossoverGuestActorSnapshot(CrossoverGuestFireHostState? Fire, CrossoverNativeRenzokukenSelection? LimitSelection, CrossoverGuestRenzokukenHostState? Limit, NativeBattleUiRandomState? LimitUiRandom);
+internal sealed record CrossoverGuestActorSnapshot(CrossoverGuestFireHostState? Fire, CrossoverNativeRenzokukenSelection? LimitSelection, CrossoverGuestRenzokukenHostState? Limit, NativeBattleUiRandomState? LimitUiRandom)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestFallbackState? Fallback { get; init; }
+}
 
 /// <summary>One host provider for original attacks and source-owned abilities through the common encounter bridge.</summary>
 internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack, IFf7BattleGuestMagic, IFf7BattleGuestGroupMagic, IFf7BattleGuestCompositeActions, IFf7BattleGuestAbilities, IFf7BattleGuestCamera, IFf7BattleGuestItems, IFf7BattleGuestLimit, IFf7BattleGuestOperation
@@ -118,6 +124,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 completedDrawStock = fire.Invocation.GuestAbility;
             }
         }
+        RestoreFallback(saved?.Fallback);
         // A fresh encounter resets spell-use masks and reservations, leaving the admitted stock and junctions intact.
         if (!useOpeningKit)
         {
@@ -161,27 +168,34 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 active.Invocation.TargetSlot is >= 4 and <= 9 && active.Presentation.BoundContacts is [{ HostSlot: var source }] && source == active.Invocation.TargetSlot &&
                 encounter.CommittedSpells.LastOrDefault() is { DrawQuantity: > 0 } drawStock && drawStock.Ordinal == encounter.NextOrdinal - 1 && drawStock.OriginRow == kit.RecordRow && drawStock.Spell == active.Presentation.Ability;
         }
-        if (active.PrepaidMagic)
+        BattleNativeAction action = active.Presentation.Action!;
+        return (active.Invocation.GuestCommand != 4 || active.Presentation.Command == action.ReadPresentationInvocation().Command) &&
+            OwnsAbilityCost(active.Invocation, action, active.StockAction, active.ItemCost, active.DrawCast, active.PrepaidMagic);
+    }
+
+    private bool OwnsAbilityCost(Ff7BattleGuestInvocation invocation, BattleNativeAction action, CrossoverBattleAction? stockAction, CrossoverGuestItemDebit? itemCost, CrossoverDrawCastReceipt? drawCast, bool prepaidMagic)
+    {
+        if (prepaidMagic)
         {
-            return active.StockAction is null && active.ItemCost is null && host.GuestMagicPrepaidAbility(ActorSlot) == active.Invocation.GuestAbility;
+            return stockAction is null && itemCost is null && host.GuestMagicPrepaidAbility(ActorSlot) == invocation.GuestAbility;
         }
-        if (active.DrawCast is { } draw)
+        if (drawCast is { } draw)
         {
-            return active.StockAction is null && active.ItemCost is null && IsDrawCast(draw.Ability) && draw.SourceSlot == DrawSource(draw.Ability) && draw.SourceSlot is >= 4 and <= 9 && draw.Magic == DrawMagic(draw.Ability) && draw.Magic is >= 1 and <= 56 && draw.Quantity is >= 1 and <= 100 && active.Presentation.Action is { Command: 2 } action && action.ActionId == draw.Magic;
+            return stockAction is null && itemCost is null && IsDrawCast(draw.Ability) && draw.SourceSlot == DrawSource(draw.Ability) && draw.SourceSlot is >= 4 and <= 9 && draw.Magic == DrawMagic(draw.Ability) && draw.Magic is >= 1 and <= 56 && draw.Quantity is >= 1 and <= 100 && action.Command == 2 && action.ActionId == draw.Magic;
         }
-        if (active.Invocation.GuestCommand == 4)
+        if (invocation.GuestCommand == 4)
         {
-            return active.StockAction is null && active.Presentation.Action is { Command: 4 } item && active.Presentation.Command == item.ReadPresentationInvocation().Command && active.ItemCost is { Refunded: false } cost &&
-                cost.Selection.ActorSlot == ActorSlot && cost.Selection.TargetSlot == active.Invocation.TargetSlot && cost.Selection.ItemId == active.Invocation.GuestAbility &&
-                cost.Selection.SubmittedAt <= active.Invocation.StartedAt &&
+            return stockAction is null && action.Command == 4 && itemCost is { Refunded: false } cost &&
+                cost.Selection.ActorSlot == ActorSlot && cost.Selection.TargetSlot == invocation.TargetSlot && cost.Selection.ItemId == invocation.GuestAbility &&
+                cost.Selection.SubmittedAt <= invocation.StartedAt &&
                 encounter.Items?.Ledger.Any(debit => !debit.Refunded && debit.Ordinal == cost.Ordinal && debit.Selection == cost.Selection && debit.OriginSlot == cost.OriginSlot) == true;
         }
-        if (active.Presentation.Action?.Command != 2)
+        if (action.Command != 2)
         {
-            return active.StockAction is null && active.ItemCost is null;
+            return stockAction is null && itemCost is null;
         }
-        return active.ItemCost is null && active.StockAction is { } stock && stock.Actor.Occurrence == ActorSlot &&
-            stock.Target.Occurrence == active.Invocation.TargetSlot && stock.Ability.NativeId == active.Invocation.GuestAbility &&
+        return itemCost is null && stockAction is { } stock && stock.Actor.Occurrence == ActorSlot &&
+            stock.Target.Occurrence == invocation.TargetSlot && stock.Ability.NativeId == invocation.GuestAbility &&
             encounter.CommittedSpells.Any(cost => cost.Ordinal == stock.Ordinal && cost.OriginRow == stock.OriginRow && cost.Spell == stock.Ability.NativeId) &&
             CrossoverBattleBridge.HasCommittedStock(roster, encounter.Working, stock);
     }
@@ -258,9 +272,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     }
     public int ActorSlot => attack.ActorSlot;
     public Guid EncounterId => attack.EncounterId;
-    public Ff7BattleGuestInvocation? Invocation => limit?.Invocation ?? fire?.Invocation ?? attack.Invocation;
-    public long HostTick => limit?.HostTick ?? fire?.HostTick ?? attack.HostTick;
-    public bool ContactPublished => limit is { } current ? current.Program.PublishedContacts > 0 : fire?.ContactPublished ?? attack.ContactPublished;
+    public Ff7BattleGuestInvocation? Invocation => limit?.Invocation ?? fire?.Invocation ?? fallback?.Invocation ?? attack.Invocation;
+    public long HostTick => limit?.HostTick ?? fire?.HostTick ?? fallback?.Invocation.StartedAt ?? attack.HostTick;
+    public bool ContactPublished => limit is { } current ? current.Program.PublishedContacts > 0 : fallback is null && (fire?.ContactPublished ?? attack.ContactPublished);
     public CrossoverFf8BattleActorVisual? Visual
     {
         get
@@ -292,6 +306,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 Memory = current.Presentation.Memory,
                 PublishedFrame = frame,
                 HideArena = current.Presentation.Effect?.HidesHostStage == true,
+                SkipUnsupportedVisualOperations = current.Presentation.Action is { } action && UsesOrdinaryPresentationBridge(action),
                 StageColor = stageColor.Depth is not 0 ? new(graphicsRules.SummonColors!, stageColor.Depth, stageColor.TargetRgb) : null
             };
         }
@@ -313,7 +328,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             throw new NotSupportedException("A guest Card Slots deal cannot be captured before the turn continues.");
         }
-        return new(fire is { } current ? current with { Presentation = CrossoverNativeMagicPresentation.Capture(current.Presentation) } : null, limitSelection, CaptureLimit(), limitUiRandom);
+        return new(fire is { } current ? current with { Presentation = CrossoverNativeMagicPresentation.Capture(current.Presentation) } : null, limitSelection, CaptureLimit(), limitUiRandom) { Fallback = fallback };
     }
 
     public CrossoverGuestHostActionsSnapshot Capture()
@@ -331,7 +346,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             KnownDrawMagic = shared.KnownDrawMagic,
             LimitSelection = actor.LimitSelection,
             Limit = actor.Limit,
-            LimitUiRandom = actor.LimitUiRandom
+            LimitUiRandom = actor.LimitUiRandom,
+            Fallback = actor.Fallback
         };
     }
 
@@ -404,7 +420,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             encounter.GlobalRandom = attack.GlobalRandom;
             return;
         }
-        // The composite owner stages its receipts only after the actual contact stream has passed preflight.
+        // The host stages composite receipts before starting the caster presentation.
         bool composite = !preparedComposite.IsEmpty;
         if (Invocation is not null || prepared is not { PreparedContact: { } receipt } hit || (composite ? receipt.Invocation with { TargetSlot = invocation.TargetSlot } : receipt.Invocation) != invocation ||
             (invocation.Reflected ? !hit.Attack.Reflectable : !composite && !SupportsMagic(invocation.GuestAbility, target)))
@@ -425,7 +441,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         NativeBattleGraphicsModel model = attack.Visual?.Model ?? throw new InvalidDataException("The mixed spell has no loaded native caster.");
-        CrossoverNativeMagicPresentationState program;
+        CrossoverNativeMagicPresentationState? program;
         try
         {
             if (!preparedComposite.IsEmpty)
@@ -437,6 +453,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 ImmutableArray<CrossoverNativeMagicTarget> targets = PresentationTargets(preparedGroup.IsEmpty ? [hit] : preparedGroup, original);
                 program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(original));
             }
+        }
+        catch (NotSupportedException error) when (CanOmitPresentation(original, error))
+        {
+            LastPresentationOmission = new(invocation, original.MagicId, error.Message);
+            program = null;
         }
         catch
         {
@@ -469,7 +490,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             encounter.ConsumeDrawSource(draw.SourceSlot, draw.Magic);
             encounter.DiscoverDrawMagic(draw.Magic);
         }
-        fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, hit, stockAction, program, false) { DrawCast = preparedDrawCast, GroupPrepared = preparedGroup, CompositePrepared = preparedComposite, PrepaidMagic = prepaidMagic };
+        if (program is null)
+        {
+            fallback = new(invocation, original, hit) { StockAction = stockAction, DrawCast = preparedDrawCast, PrepaidMagic = prepaidMagic };
+        }
+        else
+        {
+            fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, hit, stockAction, program, false) { DrawCast = preparedDrawCast, GroupPrepared = preparedGroup, CompositePrepared = preparedComposite, PrepaidMagic = prepaidMagic };
+        }
         preparedDrawCast = null;
         prepared = null;
         preparedGroup = [];
@@ -482,6 +510,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         if (limit is { } activeLimit)
         {
             return AdvanceLimit(activeLimit, hostTick);
+        }
+        if (fallback is { } withoutPresentation)
+        {
+            if (hostTick != withoutPresentation.Invocation.StartedAt + 1)
+            {
+                throw new InvalidDataException("The guest action without presentation skipped its host contact tick.");
+            }
+            return FinishWithoutPresentation(withoutPresentation.Invocation, withoutPresentation.Prepared, hostTick);
         }
         if (fire is not { } current)
         {
@@ -534,17 +570,37 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             NativeBattleEffectPresentation? cameraOwner = current.Presentation.InitialHostCamera is not null ? current.Presentation.Effect : null;
             NativeBattleGuardianCameraProcess? renderCameraBanks = cameraOwner?.Memory.GuardianCameraProcess;
             NativeBattleCameraState? renderCameraTrack = cameraOwner?.CameraState;
-            CrossoverNativeMagicPresentationStep next = fireProgram.Advance(current.Presentation, () =>
+            CrossoverNativeMagicPresentationStep next;
+            try
             {
-                NativeBattleVector anchor = current.Placement.ResolvePosition(host.GuestEffectTargetAnchor(current.Invocation.TargetSlot));
-                return new(anchor.X, anchor.Y, anchor.Z, Word(current.TargetRadius / CrossoverGunbladeHostPlacement.OriginToHostScale));
-            }, () =>
+                next = fireProgram.Advance(current.Presentation, () =>
+                {
+                    NativeBattleVector anchor = current.Placement.ResolvePosition(host.GuestEffectTargetAnchor(current.Invocation.TargetSlot));
+                    return new(anchor.X, anchor.Y, anchor.Z, Word(current.TargetRadius / CrossoverGunbladeHostPlacement.OriginToHostScale));
+                }, () =>
+                {
+                    NativeBattleVector point = current.Placement.ResolvePosition(host.RenderActorPlacement(current.Invocation.TargetSlot).Position);
+                    short scale = checked((short)NativePrecision53.RoundInteger(current.TargetRadius / CrossoverGunbladeHostPlacement.OriginToHostScale * 4096 / 2000));
+                    return new(point, point, 0, 0, scale);
+                }, CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, current.Placement.Matrix), readForeignGeometry is null && encounter.GuestAt(current.Invocation.TargetSlot) is null ? null : () => ReadAbilityForeign(current.Placement, current.Invocation.TargetSlot, deferMesh: true),
+                    readGroupForeign: readForeignGeometry is null && current.Presentation.BoundTargets.Any(target => encounter.GuestAt(target.HostSlot) is null) ? null : slot => ReadAbilityForeign(current.Placement, slot, deferMesh: true));
+            }
+            catch (NotSupportedException error) when (current.Presentation.Action is { } action && CanOmitPresentation(action, error))
             {
-                NativeBattleVector point = current.Placement.ResolvePosition(host.RenderActorPlacement(current.Invocation.TargetSlot).Position);
-                short scale = checked((short)NativePrecision53.RoundInteger(current.TargetRadius / CrossoverGunbladeHostPlacement.OriginToHostScale * 4096 / 2000));
-                return new(point, point, 0, 0, scale);
-            }, CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, current.Placement.Matrix), readForeignGeometry is null && encounter.GuestAt(current.Invocation.TargetSlot) is null ? null : () => ReadAbilityForeign(current.Placement, current.Invocation.TargetSlot, deferMesh: true),
-                readGroupForeign: readForeignGeometry is null && current.Presentation.BoundTargets.Any(target => encounter.GuestAt(target.HostSlot) is null) ? null : slot => ReadAbilityForeign(current.Placement, slot, deferMesh: true));
+                LastPresentationOmission = new(current.Invocation, current.Presentation.Action!.MagicId, error.Message);
+                if (current.Presentation.Effect is { } effect)
+                {
+                    effect.Dispose();
+                }
+                else
+                {
+                    current.Presentation.Arena?.ClearPresentation();
+                }
+                NativeBattleGraphicsModel standing = attack.Visual?.Model ?? throw new InvalidDataException("The guest lost its standing model during native casting.");
+                attack.ResumeStandingFromCast(standing, current.HostTick, current.Subticks, current.HalfSubtick);
+                fire = null;
+                return FinishWithoutPresentation(current.Invocation, current.Prepared, hostTick);
+            }
             if (!sourceInvoked && next.State.Effect?.Invoked == true && !next.State.ReinvokePending)
             {
                 AcknowledgeProcessInvocation();
@@ -641,6 +697,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         CancelProcess();
         selectedContinuation = null;
         limit = null;
+        fallback = null;
         if (fire is { } current)
         {
             current.Presentation.Effect?.Dispose();
