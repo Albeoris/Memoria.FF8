@@ -51,7 +51,7 @@ public sealed partial class BattleSession
             (NativeBattleLimitLearningRules.SlotsMask(action) == 0 || definition.LimitProgress?.SpecialMagicFlags is not null);
     }
 
-    private void QueueSlots(BattleCombatant actor, BattleNativeAction action, byte sequence, BattleNativeSlotsRoll roll, bool strategicEmergencyCure = false)
+    private void QueueSlots(BattleCombatant actor, BattleNativeAction action, byte sequence, BattleNativeSlotsRoll roll, bool strategicEmergencyCure = false, bool strategicRecovery = false)
     {
         if (!CanCastSlots(action, roll) || roll.PreflightSelection is not null)
         {
@@ -84,6 +84,11 @@ public sealed partial class BattleSession
                 }
                 BattleRosterSlot slot = selected.Slot ?? throw new InvalidDataException("Slots sampled an unoccupied participant.");
                 casts.Add(new(targets, preflight, reference) { PreflightSlot = slot });
+            }
+            if (strategicRecovery)
+            {
+                BattleActionDefinition choice = ExpandedLimitDefinition(actor, action);
+                RequireStrategicRecoveryAllowance(actor, choice, casts[0].Targets, casts.Count);
             }
         }
         catch

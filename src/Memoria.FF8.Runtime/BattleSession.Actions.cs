@@ -21,10 +21,10 @@ public sealed partial class BattleSession
         {
             throw new InvalidOperationException("Only an action input can submit a battle command.");
         }
-        QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure);
+        QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure, input.StrategicRecovery);
     }
 
-    private void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast, IReadOnlyList<string>? magicTargets, string? drawCastTargetId, bool strategicEmergencyCure)
+    private void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast, IReadOnlyList<string>? magicTargets, string? drawCastTargetId, bool strategicEmergencyCure, bool strategicRecovery = false)
     {
         if (ability is not (BattleAbility.Attack or BattleAbility.Magic or BattleAbility.Item or BattleAbility.Draw or BattleAbility.GuardianForce or BattleAbility.NativeCommand or BattleAbility.LimitBreak))
         {
@@ -51,12 +51,12 @@ public sealed partial class BattleSession
         }
         if (ability == BattleAbility.Draw)
         {
-            QueuePlayerDraw(actorId, targetId, actionId, drawCast, drawCastTargetId, strategicEmergencyCure);
+            QueuePlayerDraw(actorId, targetId, actionId, drawCast, drawCastTargetId, strategicEmergencyCure, strategicRecovery);
             return;
         }
         if (ability is BattleAbility.NativeCommand or BattleAbility.LimitBreak)
         {
-            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure);
+            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure, strategicRecovery);
             return;
         }
         if (ability == BattleAbility.Attack)
@@ -87,6 +87,10 @@ public sealed partial class BattleSession
         }
             RequireExpandedAction(action);
         BattleTargetRequest request = casts.IsDefaultOrEmpty ? BuildActionTargetRequest(actor, target, action) : casts[0].Targets;
+        if (strategicRecovery)
+        {
+            RequireStrategicRecoveryAllowance(actor, action, request, casts.Length);
+        }
         int? reservedItemSlot = null;
         switch (ability)
         {

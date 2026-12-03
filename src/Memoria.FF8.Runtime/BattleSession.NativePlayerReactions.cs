@@ -72,7 +72,9 @@ public sealed partial class BattleSession
             : definition.StatusTimingPolicy?.AutoPotionHighMissingHpItems is { IsDefaultOrEmpty: false } configured ? configured
             : [3, 1, 2, 4, 5, 9];
         return choices.FirstOrDefault(id => nativeItems.Any(stock => stock.ItemId == id && stock.Count != 0) &&
-            (strategicActionUses is null || CanUseStrategicResource(actorId, BattleAbility.Item, id)));
+            (strategicActionUses is null || CanUseStrategicResource(actorId, BattleAbility.Item, id) ||
+                UsesRedGiantRecoveryPolicy && definition.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Item && action.Id == id) is { } recovery &&
+                CanUseStrategicTargetedResource(GetActor(actorId), recovery, GetActor(actorId))));
     }
 
     private void QueueNativePlayerReaction(BattleCombatant actor, BattleNativePlayerReaction reaction, byte command, ushort id, BattleTargetRequest request)

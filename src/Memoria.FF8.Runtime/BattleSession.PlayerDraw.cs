@@ -2,7 +2,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
-    private void QueuePlayerDraw(string actorId, string sourceId, int selection, bool cast, string? castTargetId, bool strategicEmergencyCure)
+    private void QueuePlayerDraw(string actorId, string sourceId, int selection, bool cast, string? castTargetId, bool strategicEmergencyCure, bool strategicRecovery)
     {
         BattleCombatant actor = GetActor(actorId);
         RequireUnsealedPlayerCommand(actor, 6);
@@ -23,7 +23,11 @@ public sealed partial class BattleSession
             request = spell.NativeAction?.TargetFlags is byte flags
                 ? CreatePlayerTargetRequest(actor, recipient, flags)
                 : SelectBattleTarget(recipient, IsNativeRevive(spell), BattleTargetEligibility.DrawnMagic);
-                RequireExpandedAction(spell);
+            RequireExpandedAction(spell);
+            if (strategicRecovery)
+            {
+                RequireStrategicRecoveryAllowance(actor, spell, request, 1);
+            }
         }
         BattleAttackCommand queued = new(actorId, sourceId, request, BattleAbility.Draw, selection, cast) { NativeQueuedCommand = 6, DrawCastTargetId = castTargetId, SmartAttack = pendingSmartAttack, StrategicEmergencyCure = strategicEmergencyCure };
         OnNativePlayerCommandSubmitted(actor, 6);

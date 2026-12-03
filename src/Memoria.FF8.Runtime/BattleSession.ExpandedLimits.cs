@@ -36,9 +36,13 @@ public sealed partial class BattleSession
         return CreateNativePlayerActionChoice(BattleAbility.LimitBreak, native, native.TargetFlags!.Value, native.Name);
     }
 
-    private void QueueExpandedPlayerAction(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, byte sequence, bool strategicEmergencyCure)
+    private void QueueExpandedPlayerAction(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, byte sequence, bool strategicEmergencyCure, bool strategicRecovery)
     {
         BattleAttackCommand command = PrepareExpandedPlayerAction(actor, target, action, sequence);
+        if (strategicRecovery)
+        {
+            RequireStrategicRecoveryAllowance(actor, action, command.TargetRequest, 1);
+        }
         SubmitExpandedPlayerAction(actor, action, command with { StrategicEmergencyCure = strategicEmergencyCure });
     }
 

@@ -242,7 +242,7 @@ public sealed partial class BattleSession
         QueueNativePlayerCommand(actorId, targetId, command, actionId, sequence, crisis, strategicEmergencyCure: false);
     }
 
-    private void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence, byte? crisis, bool strategicEmergencyCure)
+    private void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence, byte? crisis, bool strategicEmergencyCure, bool strategicRecovery = false)
     {
         RequireNoPendingSlotsDeal();
         RequireNativeEntryReady();
@@ -290,7 +290,7 @@ public sealed partial class BattleSession
             BattleNativeAction native = FindNativeCommandAction(actor, command, actionId, crisis);
             if (limit && command == 16)
             {
-                QueueSlots(actor, native, sequence, nativeSlotsRolls[actorId], strategicEmergencyCure);
+                QueueSlots(actor, native, sequence, nativeSlotsRolls[actorId], strategicEmergencyCure, strategicRecovery);
                 return;
             }
             if (limit && command == 14 && IsExpandedShotAction(native))
@@ -308,7 +308,7 @@ public sealed partial class BattleSession
                 throw new NotSupportedException("The equipped command requires a battle process outside the expanded host.");
             }
             BattleActionDefinition expandedAction = limit ? ExpandedLimitDefinition(actor, native) : ExpandedOrdinaryCommandDefinition(actor, native);
-            QueueExpandedPlayerAction(actor, target, expandedAction, sequence, strategicEmergencyCure);
+            QueueExpandedPlayerAction(actor, target, expandedAction, sequence, strategicEmergencyCure, strategicRecovery);
             return;
     }
 

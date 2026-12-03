@@ -186,10 +186,14 @@ public sealed partial class BattleSession
         {
             return true;
         }
-        return strategicActionUses?.Contains(use) != true &&
-            (ActiveAction is not { } active || StrategicUse(active.ActorId, active.Ability, active.ActionId, active.DrawCast, active.NativePlayerReaction) != use) &&
-            !actions.Any(action => StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.NativePlayerReaction) == use) &&
-            (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
+        return strategicActionUses?.Contains(use) != true && !IsStrategicUsePending(use);
+    }
+
+    private bool IsStrategicUsePending(BattleStrategicActionUse use)
+    {
+        return ActiveAction is { } active && StrategicUse(active.ActorId, active.Ability, active.ActionId, active.DrawCast, active.NativePlayerReaction) == use ||
+            actions.Any(action => StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.NativePlayerReaction) == use) ||
+            guardianForceCasts.TryGetValue(use.ActorId, out BattleGuardianForceCast? cast) && StrategicUse(use.ActorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) == use;
     }
 
     public bool HasStrategicCompoundDisableThreat()
@@ -319,6 +323,10 @@ public sealed partial class BattleSession
         if (BestStrategicOption(options) is { } urgent)
         {
             return urgent;
+        }
+        if (PlanStrategicRedGiantMeltdown(ready, targets) is { } meltdown)
+        {
+            return meltdown;
         }
         if (preferredMugItem > 0 &&
             ready.FirstOrDefault(actor => PhysicalCommand(actor) == 12 && CanUseStrategicCommand(actor, BattleAbility.Attack, 12)) is { } mugger &&
@@ -781,7 +789,7 @@ public sealed partial class BattleSession
         }
         foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => action.Effect != BattleActionEffect.Scan && IsSmartSpell(action) && SupportsExpandedAction(action)))
         {
-            if (!CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id))
+            if (!CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id) || UsesRedGiantRecoveryPolicy && spell.Id == StrategicRedGiantMeltdown)
             {
                 continue;
             }
@@ -814,7 +822,8 @@ public sealed partial class BattleSession
         }
         foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => action is { Ability: BattleAbility.Magic, Id: >= 1 and <= 56, Available: true, Allies: true } && SupportsExpandedAction(action)))
         {
-            if (!CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id))
+            bool canUse = CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id);
+            if (!canUse && (!UsesRedGiantRecoveryPolicy || !IsStrategicHpRecovery(spell)))
             {
                 continue;
             }
@@ -823,12 +832,16 @@ public sealed partial class BattleSession
             {
                 continue;
             }
-            foreach (BattleCombatant target in allies.Where(target => IsValidSelectedActionTarget(actor, spell, target) && CanUseStrategicActionWithProtectedEnemy(actor, spell, target, protectedEnemy)))
+            foreach (BattleCombatant target in allies.Where(target => IsValidSelectedActionTarget(actor, spell, target) &&
+                (canUse || CanRepeatStrategicRecovery(actor, spell, BuildActionTargetRequest(actor, target, spell))) && CanUseStrategicActionWithProtectedEnemy(actor, spell, target, protectedEnemy)))
             {
                 double score = ScoreStrategicSupport(actor, target, spell, spell.NativeAction!, urgentOnly: true);
                 if (score > 0)
                 {
-                    BattleInput choice = new(BattleInputKind.Action, ActorId: actor.Id, TargetId: source.Id, Ability: BattleAbility.Draw, ActionId: spell.Id, DrawCast: true) { DrawCastTargetId = target.Id };
+                    BattleInput choice = new(BattleInputKind.Action, ActorId: actor.Id, TargetId: source.Id, Ability: BattleAbility.Draw, ActionId: spell.Id, DrawCast: true) {
+                        DrawCastTargetId = target.Id,
+                        StrategicRecovery = !canUse
+                    };
                     options.Add((choice, score));
                 }
             }
@@ -856,7 +869,9 @@ public sealed partial class BattleSession
         }
         foreach (BattleActionDefinition choice in GetNativePlayerActionChoices(actor.Id, limits: true).Where(choice => choice.Available))
         {
-            if (!CanUseStrategicResource(actor.Id, choice.Ability, choice.Id) || choice.NativeAction is { } native && IsExpandedAngelWingLimit(native) ||
+            bool canUse = CanUseStrategicResource(actor.Id, choice.Ability, choice.Id);
+            if (!canUse && (!UsesRedGiantRecoveryPolicy || !IsStrategicHpRecovery(choice)) ||
+                choice.NativeAction is { } native && IsExpandedAngelWingLimit(native) ||
                 protectedEnemy is not null && !CanUseStrategicLimitNearProtectedEnemy(actor, limit.Command))
             {
                 continue;
@@ -875,14 +890,15 @@ public sealed partial class BattleSession
             else if (limit.Command == 16 && choice.NativeAction is { } slots)
             {
                 BattleCombatant[] side = choice.Allies ? allies.ToArray() : targets;
-                BattleCombatant? target = side.FirstOrDefault(target => IsValidSelectedActionTarget(actor, choice, target));
+                BattleCombatant? target = side.FirstOrDefault(target => IsValidSelectedActionTarget(actor, choice, target) &&
+                    (canUse || (slots.TargetFlags.GetValueOrDefault() & 2) == 0 && CanRepeatStrategicRecovery(actor, choice, BuildActionTargetRequest(actor, target, choice))));
                 if (target is not null)
                 {
                     double score = side.Where(recipient => IsValidSelectedActionTarget(actor, choice, recipient))
                         .Average(recipient => choice.Allies ? ScoreStrategicSupport(actor, recipient, choice, slots, false) : ScoreStrategicOffense(actor, recipient, choice, slots));
                     if (score > 0)
                     {
-                        options.Add((StrategicAction(actor, target, BattleAbility.LimitBreak, choice.Id), score));
+                        options.Add((StrategicAction(actor, target, BattleAbility.LimitBreak, choice.Id) with { StrategicRecovery = !canUse }, score));
                     }
                 }
             }
@@ -973,7 +989,13 @@ public sealed partial class BattleSession
 
     private void AddStrategicActionOptions(BattleCombatant actor, BattleActionDefinition action, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy)
     {
-        if (action.NativeAction is not { } native || !CanUseStrategicResource(actor.Id, action.Ability, action.Id))
+        if (action.NativeAction is not { } native ||
+            UsesRedGiantRecoveryPolicy && action is { Ability: BattleAbility.Magic, Id: StrategicRedGiantMeltdown })
+        {
+            return;
+        }
+        bool canUse = CanUseStrategicResource(actor.Id, action.Ability, action.Id);
+        if (!canUse && (!UsesRedGiantRecoveryPolicy || !IsStrategicHpRecovery(action)))
         {
             return;
         }
@@ -995,7 +1017,7 @@ public sealed partial class BattleSession
                 alternative.Power > native.Power && CanSelectEitherTargetSide(other) && !NativeActionReflects(protectedEnemy, alternative) &&
                 GetAvailableMagicCasts(actor.Id, other.Id) > 0 && CanUseStrategicResource(actor.Id, other.Ability, other.Id));
         foreach (BattleCombatant target in anchors.Where(target => IsValidSelectedActionTarget(actor, action, target) &&
-            CanUseStrategicActionWithProtectedEnemy(actor, action, target, protectedEnemy) &&
+            (canUse || CanRepeatStrategicRecovery(actor, action, BuildActionTargetRequest(actor, target, action))) && CanUseStrategicActionWithProtectedEnemy(actor, action, target, protectedEnemy) &&
             (action.Ability is not (BattleAbility.NativeCommand or BattleAbility.LimitBreak) || IsExpandedPlayerActionTarget(actor, target, action))))
         {
             double ScoreRecipient(BattleCombatant recipient)
@@ -1029,7 +1051,7 @@ public sealed partial class BattleSession
             {
                 score *= 0.75;
             }
-            options.Add((StrategicAction(actor, target, action.Ability, action.Id), score));
+            options.Add((StrategicAction(actor, target, action.Ability, action.Id) with { StrategicRecovery = !canUse }, score));
         }
     }
 
@@ -1106,7 +1128,9 @@ public sealed partial class BattleSession
             return (removable.Saved & 1) != 0 ? target.MaximumHp * (native.AttackType == 6 ? 2.0 : 1.25) : 0;
         }
         int missingHp = target.MaximumHp - target.CurrentHp;
-        bool injured = target.CurrentHp * (urgentOnly ? 5L : 4L) <= target.MaximumHp * (urgentOnly ? 2L : 3L);
+        bool injured = urgentOnly && UsesRedGiantRecoveryPolicy
+            ? target.CurrentHp * 2L < target.MaximumHp
+            : target.CurrentHp * (urgentOnly ? 5L : 4L) <= target.MaximumHp * (urgentOnly ? 2L : 3L);
         ushort savedRemedies = removable.Saved;
         if ((savedRemedies & 0x20) != 0 && ShouldKeepStrategicSelfBerserk(target))
         {

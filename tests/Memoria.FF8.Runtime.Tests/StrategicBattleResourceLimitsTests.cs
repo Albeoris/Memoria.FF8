@@ -459,7 +459,147 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.Equal(expected, input is { Ability: BattleAbility.Magic, ActionId: 30 });
     }
 
-    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false, bool rescueSpells = false, bool nativeBerserkSupport = false)
+    [Theory]
+    [InlineData(441, 49, true)]
+    [InlineData(441, 50, false)]
+    [InlineData(441, 51, false)]
+    [InlineData(440, 49, false)]
+    public void RedGiantRepeatsRecoveryOnlyBelowHalfHp(int encounter, int hp, bool repeats)
+    {
+        BattleSession prepared = Prepare(scanKnown: true, redGiantEncounter: encounter);
+        BattleSession battle = BattleSession.Restore(prepared.Capture() with
+        {
+            StrategicActionUses = [new("party-0", BattleAbility.Magic, 22), new("party-1", BattleAbility.Magic, 22)]
+        });
+        Bind(battle);
+        battle.Combatants[0].CurrentHp = hp;
+        BattleInput planned = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal(repeats, planned is { Ability: BattleAbility.Magic, ActionId: 22 });
+        if (repeats)
+        {
+            battle.Combatants[0].CurrentHp = 50;
+            Assert.Throws<InvalidOperationException>(() => battle.QueueAction(planned));
+            Assert.Empty(battle.QueuedActions);
+            battle.Combatants[0].CurrentHp = hp;
+            battle.QueueAction(planned);
+            Assert.Single(battle.QueuedActions, queued => queued is { TargetId: "party-0", Ability: BattleAbility.Magic, ActionId: 22 });
+        }
+    }
+
+    [Fact]
+    public void RedGiantCanRepeatLifeOnKoButNotDirectCureOrLifeOnLivingAlly()
+    {
+        BattleSession prepared = Prepare(scanKnown: true, redGiantEncounter: 441);
+        BattleSession battle = BattleSession.Restore(prepared.Capture() with
+        {
+            StrategicActionUses = [new("party-1", BattleAbility.Magic, 24), new("party-1", BattleAbility.Magic, 22)]
+        });
+        Bind(battle);
+        battle.Combatants[0].CurrentHp = 0;
+        battle.Combatants[0].NativeStatus0 |= 1;
+        BattleInput planned = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal((BattleAbility.Magic, 24, "party-0"), (planned.Ability, planned.ActionId, planned.TargetId));
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction("party-1", "party-0", BattleAbility.Magic, 22));
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction("party-1", "party-1", BattleAbility.Magic, 24));
+        battle.QueueAction(planned);
+        Assert.Single(battle.QueuedActions, queued => queued is { Ability: BattleAbility.Magic, ActionId: 24 });
+    }
+
+    [Theory]
+    [InlineData(441, 499, 2, 1)]
+    [InlineData(441, 500, 2, 0)]
+    [InlineData(441, 499, 0, 0)]
+    [InlineData(440, 499, 2, 0)]
+    public void RedGiantAutoPotionUsesActualOwnerHpAndRemainingItemStock(int encounter, int hp, int stock, int expected)
+    {
+        BattleSession battle = PrepareRecoveryItem(encounter, hp, stock, NativeCommandSeal.None);
+
+        Assert.Equal(expected, Assert.IsType<int>(DetachedExpandedAiFixture.InvokeBattle(battle, "SelectNativeAutoPotionItem", "party-0", 1000 - hp)));
+        if (expected != 0)
+        {
+            BattleTargetRequest self = new(new BattleTargetSelection.Explicit([new BattlePartyActorReference("party-0")]), BattleTargetEligibility.Living, false, BattleTargetReplacement.None);
+            DetachedExpandedAiFixture.InvokeBattle(battle, "QueueNativePlayerReaction", battle.Combatants[0], BattleNativePlayerReaction.AutoPotion, (byte)4, (ushort)expected, self);
+            BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
+            Assert.Equal(("party-0", "party-0", BattleNativePlayerReaction.AutoPotion), (queued.ActorId, queued.TargetId, queued.NativePlayerReaction));
+            Assert.Equal(stock - 1, Assert.Single(battle.Items).Count);
+        }
+    }
+
+    [Theory]
+    [InlineData(499, 2, NativeCommandSeal.None, true)]
+    [InlineData(500, 2, NativeCommandSeal.None, false)]
+    [InlineData(499, 0, NativeCommandSeal.None, false)]
+    [InlineData(499, 2, NativeCommandSeal.Item, false)]
+    public void RedGiantStrategicItemStillRequiresStockAndAnUnsealedCommand(int hp, int stock, NativeCommandSeal seal, bool repeats)
+    {
+        BattleSession battle = PrepareRecoveryItem(441, hp, stock, seal);
+        battle.Combatants[1].CurrentHp = battle.Combatants[1].MaximumHp;
+        BattleInput planned = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal(repeats, planned is { Ability: BattleAbility.Item, ActionId: 1 });
+        if (repeats)
+        {
+            battle.QueueAction(planned);
+            Assert.Single(battle.QueuedActions, queued => queued is { TargetId: "party-0", Ability: BattleAbility.Item, ActionId: 1 });
+            Assert.Equal(stock - 1, Assert.Single(battle.Items).Count);
+        }
+    }
+
+    private static BattleSession PrepareRecoveryItem(int encounter, int hp, int stock, NativeCommandSeal seal)
+    {
+        BattleNativeAction potion = NativeAction(4, 1, 4, 238, 4, 4, "Potion") with { TargetFlags = 0x10 };
+        BattleNativeAction attack = NativeAction(1, 0, 5, 0, 0, 20, "Attack");
+        BattleSession prepared = new(new()
+        {
+            EncounterId = encounter,
+            NativeFieldBattleRules = (byte)seal,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Items = stock == 0 ? [] : [new(1, stock)],
+            NativeActions = [potion, attack],
+            ActionDefinitions = [new(BattleAbility.Item, 1, "Potion", BattleActionEffect.Native, 0, true) { NativeAction = potion }],
+            Combatants =
+            [
+                new() { Id = "party-0", Name = "Owner", IsPlayer = true, CurrentHp = hp, MaximumHp = 1000, Abilities = [BattleAbility.Attack, BattleAbility.Item], NativeAttack = attack, InitialAtb = BattleSession.AtbMaximum },
+                new() { Id = "party-1", Name = "Other", IsPlayer = true, CurrentHp = 100, MaximumHp = 1000, Abilities = [BattleAbility.Attack], NativeAttack = attack },
+                new() { Id = "enemy-0", Name = "Enemy" }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleSession battle = BattleSession.Restore(prepared.Capture() with
+        {
+            StrategicActionUses = [new("party-0", BattleAbility.Item, 1)]
+        });
+        Bind(battle);
+        return battle;
+    }
+
+    [Fact]
+    public void RedGiantSubmitsOneStockedMeltdownAcrossParty()
+    {
+        BattleSession battle = Prepare(scanKnown: true, redGiantEncounter: 441, hosted: true);
+        BattleInput planned = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal((BattleAbility.Magic, 49, "party-1", "enemy-0"), (planned.Ability, planned.ActionId, planned.ActorId, planned.TargetId));
+
+        battle.QueueAction(planned);
+        Assert.Single(battle.QueuedActions, queued => queued is { Ability: BattleAbility.Magic, ActionId: 49, TargetId: "enemy-0" });
+        Assert.False(battle.PlanStrategicAutoPlayInput(null) is { Ability: BattleAbility.Magic, ActionId: 49 });
+        BattleStrategicActionUse actualCast = new("party-1", BattleAbility.Magic, 49);
+        for (int frame = 0; frame < 64 && !battle.Events.Any(entry => entry is { Kind: "EffectContact", TargetId: "enemy-0" }); frame++)
+        {
+            NativeBattleLogicalHostFixture.StepHosted(battle);
+        }
+        Assert.Contains(actualCast, battle.Capture().StrategicActionUses!);
+        Assert.Single(battle.Events, entry => entry is { Kind: "EffectContact", TargetId: "enemy-0" });
+        Assert.Equal(2, battle.GetAvailableMagicCasts("party-1", 49));
+
+        BattleSession prepared = Prepare(scanKnown: true, redGiantEncounter: 441);
+        BattleSession afterNativeClear = BattleSession.Restore(prepared.Capture() with
+        {
+            StrategicActionUses = [new("party-0", BattleAbility.Magic, 49)]
+        });
+        Bind(afterNativeClear);
+        Assert.False(afterNativeClear.PlanStrategicAutoPlayInput(null) is { Ability: BattleAbility.Magic, ActionId: 49 });
+    }
+
+    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false, bool rescueSpells = false, bool nativeBerserkSupport = false, int? redGiantEncounter = null, bool hosted = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
         BattleNativeAction scan = NativeAction(2, 50, 1, 40, 12, 0, "Scan");
@@ -469,10 +609,11 @@ public sealed class StrategicBattleResourceLimitsTests
         BattleNativeAction shell = NativeAction(2, 30, 1, 33, 2, 0, "Shell") with { TargetFlags = 0x10, Statuses1 = 0x40, StatusAttack = 255 };
         BattleNativeAction life = NativeAction(2, 24, 1, 27, 5, 0, "Life") with { TargetFlags = 0x11, Statuses0 = 1 };
         BattleNativeAction esuna = NativeAction(2, 27, 1, 110, 3, 0, "Esuna") with { TargetFlags = 0x10, Statuses0 = nativeBerserkSupport ? (ushort)0x26 : (ushort)4, Statuses1 = nativeBerserkSupport ? 8u : 0u };
+        BattleNativeAction meltdown = NativeAction(2, 49, 1, 148, 2, 138, "Meltdown") with { Statuses1 = 0x1000000, StatusAttack = 255 };
         List<BattleCombatantDefinition> combatants =
         [
             Ally("party-0"), Ally("party-1"),
-            new() { Id = "enemy-0", Name = "Monster", ModelId = 16, Level = 7, NativeDrawSlots = [new(1, 0), new(sharedGuardian ? (byte)70 : (byte)0, 0), new(recoveryDraw ? (byte)22 : (byte)0, 0), new(0, 0)] }
+            new() { Id = "enemy-0", Name = "Monster", ModelId = redGiantEncounter is null ? 16 : 130, Level = 7, NativeDrawSlots = [new(1, 0), new(sharedGuardian ? (byte)70 : (byte)0, 0), new(recoveryDraw ? (byte)22 : (byte)0, 0), new(0, 0)] }
         ];
         if (solo)
         {
@@ -484,14 +625,14 @@ public sealed class StrategicBattleResourceLimitsTests
         }
         BattleDefinition definition = new()
         {
-            EncounterId = 142,
+            EncounterId = redGiantEncounter ?? 142,
             NativeFieldBattleRules = 0,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [(scanKnown ? 1u << 16 : 0) | (coveredEnemy ? 1u << secondModel : 0), 0, 0, 0, 0]),
+            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [(scanKnown ? 1u << 16 : 0) | (coveredEnemy ? 1u << secondModel : 0), 0, 0, 0, scanKnown && redGiantEncounter is not null ? 4u : 0]),
             NativeKnownMagic = new(NativeInputConfiguration.OriginalInitHash, [0, 0]),
             GuardianForces = sharedGuardian ? [new(6, 100, 100, false)] : [],
-            NativeActions = [cast, scan, attack, cura, protect, shell, life, esuna],
+            NativeActions = [cast, scan, attack, cura, protect, shell, life, esuna, meltdown],
             ActionDefinitions =
             [
                 new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Native, 0, false, DrawResist: 0) { NativeAction = cast },
@@ -500,10 +641,15 @@ public sealed class StrategicBattleResourceLimitsTests
                 new(BattleAbility.Magic, 29, "Protect", BattleActionEffect.Native, 0, true) { NativeAction = protect },
                 new(BattleAbility.Magic, 30, "Shell", BattleActionEffect.Native, 0, true) { NativeAction = shell },
                 new(BattleAbility.Magic, 24, "Life", BattleActionEffect.Revive, 0, true) { NativeAction = life },
-                new(BattleAbility.Magic, 27, "Esuna", BattleActionEffect.Native, 0, true) { NativeAction = esuna }
+                new(BattleAbility.Magic, 27, "Esuna", BattleActionEffect.Native, 0, true) { NativeAction = esuna },
+                new(BattleAbility.Magic, 49, "Meltdown", BattleActionEffect.Native, 0, false) { NativeAction = meltdown }
             ],
             Combatants = [.. combatants]
         };
+        if (hosted)
+        {
+            return NativeBattleLogicalHostFixture.CreateHosted(definition);
+        }
         BattleSession battle = new(definition, BattleAtbMode.Normal);
         Bind(battle);
         return battle;
@@ -515,8 +661,10 @@ public sealed class StrategicBattleResourceLimitsTests
             {
                 Id = id, Name = id, IsPlayer = true, Level = 7, Magic = 12, InitialAtb = BattleSession.AtbMaximum, NativeAttack = attack,
                 MaximumHp = defenseSpells ? 2000 : 100, CurrentHp = defenseSpells ? 2000 : 100,
+                GuardianForceCompatibility = hosted ? Enumerable.Repeat((ushort)3100, 16).ToArray() : null,
                 Abilities = id == "party-0" || secondDrawer ? [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw] : [BattleAbility.Attack, BattleAbility.Magic],
-                MagicStocks = nativeBerserkSupport ? [new(1, fire), new(50, 3), new(22, 1), new(24, 1), new(27, 1)] :
+                MagicStocks = redGiantEncounter is not null ? id == "party-0" ? [new(50, 3), new(22, 3), new(24, 3)] : [new(50, 3), new(22, 3), new(24, 3), new(49, 3)] :
+                    nativeBerserkSupport ? [new(1, fire), new(50, 3), new(22, 1), new(24, 1), new(27, 1)] :
                     rescueSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1), new(24, 1), new(27, 1)] :
                     defenseSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1)] : [new(1, fire), new(50, 3)]
             };
