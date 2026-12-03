@@ -9,6 +9,26 @@ internal sealed partial class GameWorld
     private const int PrisonArmorGuardian = 0;
     private static readonly (int Item, int Ability)[] PrisonArmorLessons = [(81, 46), (82, 47)];
 
+    private const int PrisonRelicItem = 54;
+    private const int PrisonRelicAbility = 19;
+    private const int PrisonRelicGuardian = 7;
+
+    internal bool HasStrategicPrisonRelicToTeach() => session.State.CharacterVitals is { } vitals &&
+        (vitals.GuardianForces[PrisonRelicGuardian].Flags & 1) != 0 &&
+        !vitals.GuardianForces[PrisonRelicGuardian].HasLearnedAbility(PrisonRelicAbility) &&
+        session.State.Economy?.Items.Any(stock => stock.ItemId == PrisonRelicItem && stock.Count > 0) == true;
+
+    internal bool TryTeachStrategicPrisonRelic()
+    {
+        if (HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None ||
+            !HasStrategicPrisonRelicToTeach() || (session.State.Scene == SceneKind.WorldMap ? WorldScene?.CurrentDialogue is not null : !Events.CanOpenFieldMenu) ||
+            FieldItemCatalog.FieldItem(PrisonRelicItem) is not { SupportsGuardianForceUse: true, Type: 17, Power: PrisonRelicAbility })
+        {
+            return false;
+        }
+        return Apply(new(PlayerActionKind.UseFieldItem, PrisonRelicItem, Quantity: 16 + PrisonRelicGuardian)).Accepted;
+    }
+
     internal bool CanTrainStrategicPrisonArmor() => session.State.CharacterVitals is { } vitals &&
         vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, PrisonArmorSupport]) &&
         (vitals.Records[PrisonArmorSupport].Junction.GuardianForces & 1 << PrisonArmorGuardian) != 0 && vitals.JunctionAbilitySlots(PrisonArmorSupport) >= 3 &&

@@ -73,7 +73,7 @@ internal sealed partial class AutoPlayController
     private bool IsCastleTrainingExitContact(GameWorld world, string eventId)
     {
         // NG-083: The selected lower-floor contacts perform the original LASTOUT transition.
-        return run.CastleWardTraining && world.Events.FieldId == 569 && world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram &&
+        return (run.CastleWardTraining || WantsCastlePrisonRelicExit(world)) && world.Events.FieldId == 569 && world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram &&
             eventId is "569:line:11" or "569:line-action:11" or "569:line:12" or "569:line-action:12";
     }
 

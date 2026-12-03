@@ -103,6 +103,10 @@ internal sealed partial class AutoPlayController
     private string? CastlePreparationPassage(GameWorld world, string visit, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> available)
     {
         int field = world.Events.FieldId;
+        if (WantsCastlePrisonRelicExit(world))
+        {
+            return CastlePrisonRelicExit(world, available);
+        }
         if (WantsCastlePrisonRelic(world))
         {
             return CastlePrisonRelicPassage(world, available);
@@ -290,6 +294,10 @@ internal sealed partial class AutoPlayController
     private bool PrepareCastleWardTraining(GameWorld world)
     {
         int field = world.Events.FieldId;
+        if (StopBeforeBattleFormation == 441 && run.CastlePrisonArmorTraining && world.TryTeachStrategicPrisonRelic())
+        {
+            return true;
+        }
         if (run.CastlePrisonEnduranceTraining && run.CastleWardTrainingComplete && !run.CastlePrisonArmorTraining &&
             field is 596 or 598 && !world.HasPendingBattle && WantsCastlePrisonGuardian(world, VisitKey()) &&
             session.InputConfiguration?.CommandSeals == NativeCommandSeal.None && world.CanTrainStrategicPrisonArmor())

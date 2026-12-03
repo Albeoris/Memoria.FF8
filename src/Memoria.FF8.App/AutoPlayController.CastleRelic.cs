@@ -18,6 +18,22 @@ internal sealed partial class AutoPlayController
         world.Events.EventMemory.Read(375, 1).Values is [int flags] && (flags & 32) == 0 &&
         world.ReadAutoPlayFieldProgramHash(575) == CastleLiftProgram && world.ReadAutoPlayFieldProgramHash(591) == CastleRelicProgram;
 
+    private bool WantsCastlePrisonRelicExit(GameWorld world) =>
+        StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonArmorTraining &&
+        world.Events.FieldId is >= 556 and <= 595 and not 572 && ReadStoryWord(session.State) == 4050 &&
+        world.Events.EventMemory.Read(334, 1).Values is [int released] && (released & (byte)NativeCommandSeal.Resurrection) == 0 &&
+        world.Events.EventMemory.Read(375, 1).Values is [int flags] && (flags & 32) != 0 &&
+        world.ReadAutoPlayFieldProgramHash(591) == CastleRelicProgram && world.HasStrategicPrisonRelicToTeach();
+
+    private string? CastlePrisonRelicExit(GameWorld world, Func<string, bool> available) => world.Events.FieldId switch
+    {
+        591 => new[] { "591:gateway:0", "591:gateway:1" }.FirstOrDefault(available),
+        590 => available("590:gateway:0") ? "590:gateway:0" : null,
+        589 => available("589:gateway:0") ? "589:gateway:0" : null,
+        569 => CastleRecoveryExit(world, available) ?? (available("569:gateway:5") ? "569:gateway:5" : null),
+        _ => CastleRecoveryExit(world, available)
+    };
+
     private string? CastlePrisonRelicPassage(GameWorld world, Func<string, bool> available)
     {
         EventEngine events = world.Events;
@@ -36,9 +52,12 @@ internal sealed partial class AutoPlayController
         {
             return field switch
             {
+                569 when world.Events.PlayerActor is { X: < 0, Y: < 1600, Z: >= 700 } => Pick("569:gateway:4"),
+                569 => Pick("569:gateway:3", "569:gateway:1", "569:gateway:2"),
+                570 => Pick("570:gateway:5", "570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4"),
                 574 or 578 => Pick($"{field}:gateway:0"),
                 575 => Contact(7),
-                _ => UpperHall() ?? RouteTo(574)
+                _ => RouteTo(569)
             };
         }
         if (!hasFloodgateKey && heavy && station == 3)
