@@ -108,6 +108,7 @@ public sealed partial class MenuController
             commands.SecondaryItems = Entries.Select(entry => Data.Items.FirstOrDefault(item => item.Id == entry.Id) is { } item ? Number(ScreenId == "shop-sell" ? item.SalePrice ?? item.Price / 2 : item.Price) + " G" : "--").ToList();
             commands.Images = Entries.Select(entry => Data.Items.FirstOrDefault(item => item.Id == entry.Id)?.Icon).ToList();
             commands.AutoSecondaryWidth = true;
+            commands.SecondaryAlignment = UiAlignment.End;
             Place(page, Panel(SystemText("ui.buildsecondaryshop.panel.item", "ITEM"), commands), 1);
         }
         else
@@ -148,6 +149,7 @@ public sealed partial class MenuController
         weapons.EnabledItems = Entries.Skip(characterCount).Select(entry => entry.Enabled).ToList();
         weapons.SecondaryItems = Data.Items.Select(item => Number(item.Price) + " G").ToList();
         weapons.AutoSecondaryWidth = true;
+        weapons.SecondaryAlignment = UiAlignment.End;
         weapons.SelectedIndex = Math.Max(0, SelectedIndex - characterCount);
         weapons.ShowSelection = SelectedIndex >= characterCount;
         weapons.Focusable = weapons.ShowSelection;

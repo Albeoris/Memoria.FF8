@@ -147,6 +147,7 @@ public sealed class NativeWeaponShopUiTests
         Assert.True(weapons.ShowSelection);
         Assert.Equal(controller.Data.Items.Select(item => item.Name), weapons.Items);
         Assert.Equal(controller.Data.Items.Select(item => item.Price + " G"), weapons.SecondaryItems);
+        Assert.Equal(UiAlignment.End, weapons.SecondaryAlignment);
         Assert.Contains(elements.OfType<UiLabel>(), label => label.Text == "Junk Shop");
         Assert.Contains(elements.OfType<UiLabel>(), label => label.Text == selected.Description);
         Assert.DoesNotContain(elements.OfType<UiLabel>(), label => label.Text == "Owned" || label.Text.Contains("live owner"));

@@ -218,6 +218,7 @@ public sealed class NativeShopUiTests
             Assert.Equal(controller.Entries.Select(entry => controller.Data.Items.Single(item => item.Id == entry.Id).Icon), list.Images);
             Assert.Equal(selected.Icon, list.Images[controller.SelectedIndex]);
             Assert.Equal(controller.Entries.Count, list.SecondaryItems.Count);
+            Assert.Equal(UiAlignment.End, list.SecondaryAlignment);
             controller.Navigate(MenuInput.Down);
         }
         Assert.Equal(original, JsonSerializer.Serialize(shop));
