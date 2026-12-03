@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
@@ -103,7 +104,8 @@ public sealed class Ff7PlayerSaveRoutingTests
         CombinedSessionSave incoming = new() { ActiveGame = SessionGame.Ff7 };
         CombinedSessionSave retained = scene.RetainDormantWorld(incoming);
         Assert.Equal(SessionGame.Ff7, retained.ActiveGame);
-        Assert.Same(current.Ff8Payload, retained.Ff8Payload);
+        Assert.Equal(current.Ff8Payload, retained.Ff8Payload);
+        Assert.NotSame(current.Ff8Payload, retained.Ff8Payload);
         Assert.Equal(current.Ff8PayloadFormat, retained.Ff8PayloadFormat);
         Assert.Same(current.Mappings, retained.Mappings);
         Assert.Same(current.CharacterNameOverrides, retained.CharacterNameOverrides);
@@ -111,6 +113,153 @@ public sealed class Ff7PlayerSaveRoutingTests
         Assert.Null(retained.GuestBattleSettlements);
         CombinedSessionSave combined = incoming with { Ff8Payload = [4], Ff8PayloadFormat = "other" };
         Assert.Same(combined, scene.RetainDormantWorld(combined));
+    }
+
+    [Fact]
+    public void Native_slot_load_preserves_live_guest_edits_and_shared_settings_without_a_recent_save()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select installed original FFVIII resources.");
+        using GameAssets assets = new(root!);
+        CombinedSessionSave stale = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Mappings = CharacterMappingAssociations.Assign([], 0, 0)
+        }, GameplaySaveSessionLoaderTests.Document(assets, world: false));
+        Ff7Scene scene = CreateTitle(stale);
+        CrossoverSuspendedGuestState owner = new(stale);
+        Set(scene, "suspendedGuests", owner);
+        CrossoverGuestFieldVitals guest = new(owner, [new(0, 0)], assets.ReadNewGameCharacterVitals);
+        ushort originalHp = guest.Read().Hp;
+        guest.SubtractHitPoints(1);
+        GameplaySaveComponentDocument document = owner.Read();
+        owner.Commit(owner.Revision, document with { Economy = document.Economy with { Gil = 124 } });
+        Set(scene, "envelope", stale with { CharacterNameOverrides = new() { [0] = "Leon" }, TurnBasedBattle = true, EnemyIntegration = new() { EnteredFromFf8 = true } });
+
+        CombinedSessionSave standalone = new() { ActiveGame = SessionGame.Ff7 };
+        CombinedSessionSave retained = scene.RetainDormantWorld(standalone);
+        GameplaySaveComponentDocument restored = CrossoverSaveAdapter.ReadFf8ForResume(retained);
+        Assert.Equal(originalHp - 1, restored.Characters.Records[0].HitPoints.Minimum);
+        Assert.Equal(124u, restored.Economy.Gil);
+        Assert.Equal("Leon", retained.CharacterNameOverrides![0]);
+        Assert.Equal(BattleAtbMode.TurnBased, restored.Progression!.Rules.Preferences.AtbMode);
+        Assert.True(retained.EnemyIntegration!.EnteredFromFf8);
+        Assert.Null(retained.MixedCombat);
+        Assert.Null(retained.MixedBattlePayload);
+        Assert.Null(retained.GuestBattleSettlements);
+        Assert.Same(stale, scene.RetainDormantWorld(stale));
+    }
+
+    [Fact]
+    public void Original_export_projects_native_character_and_current_party_without_changing_combined_slot_or_other_bank_records()
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        Ff7SessionSave initial = original.Capture();
+        if (!initial.Process.Actors.Any(actor => actor.PlayerControlled))
+        {
+            Ff7Actor[] actors = initial.Process.Actors.ToArray();
+            actors[0] = actors[0] with { PlayerControlled = true };
+            initial = initial with { Process = initial.Process with { Actors = actors } };
+        }
+        Ff7CharacterState[] party = initial.Progress.Characters.ToArray();
+        byte[] record = party[0].NativeRecord.ToArray();
+        const string Name = "Native";
+        record.AsSpan(16, 12).Fill(255);
+        for (int index = 0; index < Name.Length; index++)
+        {
+            record[16 + index] = checked((byte)(Name[index] - 0x20));
+        }
+        record[2] = 63;
+        record[28] = 2;
+        record[29] = 1;
+        party[0] = party[0] with { NativeRecord = record, Name = Name, Level = 19, HitPoints = 456, MagicPoints = 27, Experience = 789 };
+        Ff7SessionSave native = initial with { Progress = initial.Progress with { Characters = party, Party = [0, 1, 255], Gil = 124 } };
+        using GameAssets assets = new(ff8Root!);
+        CombinedSessionSave combined = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff7 = native,
+            Mappings = CharacterMappingAssociations.Assign([], 0, 0),
+            CharacterNameOverrides = new() { [0] = "Guest" },
+            MixedCombat = new(0, 0)
+        }, GameplaySaveSessionLoaderTests.Document(assets, world: false));
+
+        string directory = Directory.CreateTempSubdirectory("memoria-ff7-guest-export-").FullName;
+        try
+        {
+            PlayerSaveStore store = new(Path.Combine(directory, "checkpoint.ffsave"), directory: directory, originalDirectory: directory, gameDirectory: ff7Root!, game: SessionGame.Ff7);
+            Ff7NativeSaveSlot neighbor = Ff7NativeSaveCodec.Export(initial, installation);
+            string nativePath = store.GetPath(101);
+            Ff7NativeSaveBank bank = Ff7NativeSaveBank.Create().WithSlot(2, neighbor);
+            File.WriteAllBytes(nativePath, bank.Encode());
+            store.SaveFf7(1, combined);
+            byte[] originalCombined = File.ReadAllBytes(store.GetPath(1));
+            store.SaveFf7(101, combined);
+            store.TransferFf7(1, 102);
+
+            Ff7NativeSaveSlot expected = Ff7NativeSaveCodec.Export(native, installation);
+            Ff7NativeSaveBank exported = Ff7NativeSaveBank.Decode(File.ReadAllBytes(nativePath));
+            Assert.Equal(bank.WithSlot(0, expected).WithSlot(1, expected).Encode(), exported.Encode());
+            Assert.Equal(Name, exported.GetSlot(0).Name);
+            Ff7Progress restored = Ff7NativeSaveCodec.ImportProgress(exported.GetSlot(0), native.Progress.InitialKernelData);
+            Ff7CharacterState cloud = restored.Characters.Single(character => character.Id == 0);
+            Assert.Equal((Name, 19, 456, 27, 789u), (cloud.Name, cloud.Level, cloud.HitPoints, cloud.MagicPoints, cloud.Experience));
+            Assert.Equal((63, 2, 1), ((int)cloud.NativeRecord[2], (int)cloud.NativeRecord[28], (int)cloud.NativeRecord[29]));
+            Assert.Equal(native.Progress.Party, restored.Party);
+            Assert.Equal(native.Progress.Gil, restored.Gil);
+            Assert.Equal(originalCombined, File.ReadAllBytes(store.GetPath(1)));
+            Assert.Equal(combined.Ff8Payload, store.LoadFf7(1).Ff8Payload);
+            Assert.Equal("Guest", store.LoadFf7(1).CharacterNameOverrides![0]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Autoplay_saves_the_guest_revision_owned_by_each_native_checkpoint()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select installed original FFVIII resources.");
+        using GameAssets assets = new(root!);
+        Ff7SessionSave native = CrossoverSaveAdapterTests.Ff7Fixture();
+        CombinedSessionSave envelope = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff7, Ff7 = native }, GameplaySaveSessionLoaderTests.Document(assets, world: false));
+        Ff7Scene scene = CreateTitle(envelope);
+        using PcmAudioOutput audio = new();
+        Set(scene, "audioOutput", audio);
+        CrossoverSuspendedGuestState guests = new(envelope);
+        Set(scene, "suspendedGuests", guests);
+        CrossoverGuestFieldVitals guest = new(guests, [new(0, 0)], assets.ReadNewGameCharacterVitals);
+        ushort originalHp = guest.Read().Hp;
+        guest.SubtractHitPoints(1);
+        Invoke(scene, "RememberAutoPlayCheckpoint", native);
+        guest.SubtractHitPoints(1);
+
+        string directory = Directory.CreateTempSubdirectory("memoria-ff7-guest-checkpoint-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "current.ffsave");
+            scene.ConfigureAutoPlayCheckpoint(path);
+            Invoke(scene, "SaveAutoPlayCheckpoint", native);
+            Assert.Equal(originalHp - 1, ReadHp(path));
+            string choice = Assert.IsType<string>(Invoke(scene, "SaveAutoPlayChoiceCheckpoint", "branch", native));
+            Assert.Equal(originalHp - 2, ReadHp(choice));
+            Ff7SessionSave current = native with { Progress = native.Progress with { Gil = 124 } };
+            Invoke(scene, "SaveAutoPlayCheckpoint", current);
+            Assert.Equal(originalHp - 2, ReadHp(path));
+            Assert.Equal(124u, CrossoverSaveAdapter.ReadEnvelope(path)!.Ff7!.Progress.Gil);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        static ushort ReadHp(string path) => CrossoverSaveAdapter.ReadFf8(CrossoverSaveAdapter.ReadEnvelope(path)!).Characters.Records[0].HitPoints.Minimum;
     }
 
     [Fact]
@@ -203,11 +352,17 @@ public sealed class Ff7PlayerSaveRoutingTests
         Set(scene, "movieSkipGesture", new MovieSkipGesture());
         Set(scene, "noticeWindow", new NoticeWindow());
         Set(scene, "envelope", envelope);
+        Set(scene, "suspendedGuests", new CrossoverSuspendedGuestState(envelope));
         return scene;
     }
 
     private static void Set(Ff7Scene scene, string name, object value)
     {
         typeof(Ff7Scene).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(scene, value);
+    }
+
+    private static object? Invoke(Ff7Scene scene, string name, params object[] arguments)
+    {
+        return typeof(Ff7Scene).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(scene, arguments);
     }
 }

@@ -32,13 +32,17 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<CrossoverGuestDrawSource>? ConsumedDrawSources { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestLimitLearningSettlement? LimitLearning { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<byte> KnownDrawMagic { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverNativeRenzokukenSelection? LimitSelection { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestRenzokukenHostState? Limit { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleUiRandomState? LimitUiRandom { get; init; }
 
-    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources };
+    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic };
     public CrossoverGuestActorSnapshot ActorState() => new(Fire, LimitSelection, Limit, LimitUiRandom);
 }
 
@@ -323,6 +327,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             Audio = shared.Audio,
             Items = shared.Items,
             ConsumedDrawSources = shared.ConsumedDrawSources,
+            LimitLearning = shared.LimitLearning,
+            KnownDrawMagic = shared.KnownDrawMagic,
             LimitSelection = actor.LimitSelection,
             Limit = actor.Limit,
             LimitUiRandom = actor.LimitUiRandom
@@ -456,6 +462,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 throw new InvalidDataException("Draw Cast requires its committed source result before presentation.");
             }
             encounter.ConsumeDrawSource(draw.SourceSlot, draw.Magic);
+            encounter.DiscoverDrawMagic(draw.Magic);
         }
         fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, hit, stockAction, program, false) { DrawCast = preparedDrawCast, GroupPrepared = preparedGroup, CompositePrepared = preparedComposite, PrepaidMagic = prepaidMagic };
         preparedDrawCast = null;

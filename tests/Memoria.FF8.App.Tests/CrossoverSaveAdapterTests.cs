@@ -319,4 +319,38 @@ public sealed class CrossoverSaveAdapterTests
         CombinedSessionSave combined = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = [1, 2, 3], Ff8PayloadFormat = "unsupported" };
         Assert.Throws<NotSupportedException>(() => CrossoverSaveAdapter.ReadFf8(combined));
     }
+
+    [Fact]
+    public void Fresh_FF7_campaign_retains_suspended_FF8_and_mappings_without_previous_native_receipts()
+    {
+        Ff7SessionSave fresh = Ff7Fixture();
+        Ff7BattleReceipt victory = new(0, 1, 42, new(1, 2, 3, []));
+        string hash = new('A', 64);
+        CombinedSessionSave previous = new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff7 = fresh with { Progress = fresh.Progress with { CompletedBattles = [victory] } },
+            Ff8Payload = [1, 2, 3],
+            Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec,
+            Mappings = CharacterMappingAssociations.Assign([], 0, 0),
+            CharacterNameOverrides = new() { [0] = "Leon" },
+            TurnBasedBattle = true,
+            MixedCombat = new(0, 0),
+            GuestBattleSettlements = [new(Guid.NewGuid(), victory.FieldGeneration, victory.RequestId, victory.Formation, 0, 0, hash, hash, 100, hash)]
+        };
+        previous.Validate();
+        Assert.Throws<InvalidDataException>(() => (previous with { Ff7 = fresh }).Validate());
+
+        CombinedSessionSave next = CrossoverSaveAdapter.WithNewFf7Campaign(previous, fresh);
+        next.Validate();
+        Assert.Same(fresh, next.Ff7);
+        Assert.Same(previous.Ff8Payload, next.Ff8Payload);
+        Assert.Same(previous.Mappings, next.Mappings);
+        Assert.Same(previous.CharacterNameOverrides, next.CharacterNameOverrides);
+        Assert.Equal(previous.TurnBasedBattle, next.TurnBasedBattle);
+        Assert.Null(next.MixedCombat);
+        Assert.Null(next.MixedBattlePayload);
+        Assert.Null(next.GuestBattleSettlements);
+        Assert.Single(previous.GuestBattleSettlements!);
+    }
 }

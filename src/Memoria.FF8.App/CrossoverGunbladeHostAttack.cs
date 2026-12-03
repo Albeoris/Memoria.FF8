@@ -129,7 +129,8 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         resource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, Costume = kit.Costume, WeaponId = kit.Weapon, WeaponProfile = kit.WeaponProfile });
         sequences = game.ReadNativeBattleCommandSequences();
         graphicsRules = game.ReadNativeBattleGraphicsRules();
-        entryResource = new(resource.BindPartyEntryAnimationBank);
+        // Native model completion keeps the combat bank when the recipient borrows another style.
+        entryResource = new(() => CombatStyle == kit.CharacterId ? resource.BindPartyEntryAnimationBank() : resource);
         if (graphicsRules.VictoryModelSections?.FirstOrDefault(section => section.Model == CombatStyle) is { } victory)
         {
             victoryBank = "victory-" + victory.Section;

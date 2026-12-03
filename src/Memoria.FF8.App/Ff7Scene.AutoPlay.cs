@@ -9,6 +9,10 @@ internal sealed partial class Ff7Scene
 {
     private Ff7AutoPlayController? autoPlay;
     private Ff7AutoPlayPolicy? autoPlayPolicy;
+    private Ff7SessionSave? autoPlayRetainedNative;
+    private AutoPlayGuestCheckpoint? autoPlayRetainedGuest;
+
+    private sealed record AutoPlayGuestCheckpoint(CombinedSessionSave Envelope, CrossoverSuspendedGuestState Owner, CrossoverSuspendedGuestState Snapshot);
     private string? autoPlayCheckpointPath;
 
     public string AutoPlayStatus => autoPlay is null ? "Ready" : $"{autoPlay.Status} · {autoPlayPolicy?.Status}";
@@ -54,7 +58,7 @@ internal sealed partial class Ff7Scene
                         autoPlayPolicy.State.FrontierProgressKey = null;
                         autoPlayPolicy.State.FrontierIdleSteps = 0;
                     }
-                    autoPlay = new Ff7AutoPlayController(Session, autoPlayPolicy.ChooseInput, present: PrepareAutoPlayDialogue, checkpoint: SaveAutoPlayCheckpoint, advanceTick: AdvanceFieldTick, chooseDialogueSelection: ChooseAutoPlayDialogueSelection, advanceDialoguePresentation: AdvanceCommonDialogue, advanceShop: cancel => Session.AdvanceShop(cancel), readPlanningProgress: () => autoPlayPolicy!.WorkProgress, readFrontierProgress: () => autoPlayPolicy!.FrontierProgress);
+                    autoPlay = new Ff7AutoPlayController(Session, autoPlayPolicy.ChooseInput, present: PrepareAutoPlayDialogue, checkpoint: SaveAutoPlayCheckpoint, advanceTick: AdvanceFieldTick, chooseDialogueSelection: ChooseAutoPlayDialogueSelection, advanceDialoguePresentation: AdvanceCommonDialogue, advanceShop: cancel => Session.AdvanceShop(cancel), readPlanningProgress: () => autoPlayPolicy!.WorkProgress, readFrontierProgress: () => autoPlayPolicy!.FrontierProgress, retainCheckpoint: RememberAutoPlayCheckpoint);
                     autoPlay.Start();
                 }
                 else
@@ -83,12 +87,24 @@ internal sealed partial class Ff7Scene
         (autoPlayPolicy ?? throw new InvalidOperationException("Start automatic play before selecting its native source.")).SetSourceGoal(eventId);
     }
 
+    private void RememberAutoPlayCheckpoint(Ff7SessionSave state)
+    {
+        if (autoPlayRetainedGuest is not { } retained || !ReferenceEquals(retained.Envelope, envelope) || !ReferenceEquals(retained.Owner, suspendedGuests) || retained.Snapshot.Revision != suspendedGuests.Revision)
+        {
+            autoPlayRetainedGuest = new(envelope, suspendedGuests, suspendedGuests.Fork().State);
+        }
+        autoPlayRetainedNative = state;
+    }
+
     private void SaveAutoPlayCheckpoint(Ff7SessionSave state)
     {
         string path = autoPlayCheckpointPath ?? throw new InvalidOperationException("Automatic play requires its host checkpoint destination.");
         // An older native boundary cannot own the current module or failed callback's audio.
         bool captureCurrentAudio = Session is { CanCaptureCheckpoint: true } && autoPlay?.Failure is null;
-        AutoPlayCheckpoint.Save(path, () => envelope with { ActiveGame = SessionGame.Ff7, Ff7 = captureCurrentAudio ? state with { AudioPresentation = CaptureAudioPresentation() } : state }, CombinedSessionCodec.Save);
+        AutoPlayGuestCheckpoint? retained = ReferenceEquals(state, autoPlayRetainedNative) ? autoPlayRetainedGuest : null;
+        CrossoverSuspendedGuestState guests = retained?.Snapshot ?? suspendedGuests;
+        CombinedSessionSave metadata = retained?.Envelope ?? envelope;
+        AutoPlayCheckpoint.Save(path, () => guests.Capture(metadata with { ActiveGame = SessionGame.Ff7, Ff7 = captureCurrentAudio ? state with { AudioPresentation = CaptureAudioPresentation() } : state, MixedBattlePayload = null }), CombinedSessionCodec.Save);
     }
 
     private void AdvanceAutoPlay()
@@ -125,7 +141,7 @@ internal sealed partial class Ff7Scene
     {
         string name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".ffsave";
         string path = Path.Combine(AutoPlayChoiceDirectory(), name);
-        AutoPlayCheckpoint.Save(path, () => envelope with { ActiveGame = SessionGame.Ff7, Ff7 = state with { AutoPlay = null, AudioPresentation = CaptureAudioPresentation() } }, CombinedSessionCodec.Save);
+        AutoPlayCheckpoint.Save(path, () => suspendedGuests.Capture(envelope with { ActiveGame = SessionGame.Ff7, Ff7 = state with { AutoPlay = null, AudioPresentation = CaptureAudioPresentation() }, MixedBattlePayload = null }), CombinedSessionCodec.Save);
         return path;
     }
 
@@ -173,5 +189,7 @@ internal sealed partial class Ff7Scene
         autoPlayPolicy?.Dispose();
         autoPlayPolicy = null;
         autoPlay = null;
+        autoPlayRetainedNative = null;
+        autoPlayRetainedGuest = null;
     }
 }

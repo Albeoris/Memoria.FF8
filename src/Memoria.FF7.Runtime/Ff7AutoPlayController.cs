@@ -5,7 +5,7 @@ using Memoria.FF7.Formats;
 namespace Memoria.FF7.Runtime;
 
 /// <summary>Shared autoplay lifecycle around a game-native FFVII policy and host-owned presentation.</summary>
-public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7AutoplayDriver, Ff7AutoplayInput> chooseInput, Action? present = null, Action<Ff7SessionSave>? checkpoint = null, TimeProvider? clock = null, Action? advanceTick = null, Func<Ff7Dialogue, int?>? chooseDialogueSelection = null, Func<Ff7Dialogue, bool>? advanceDialoguePresentation = null, Func<bool>? hasReachedGoal = null, Action<bool>? advanceShop = null, Func<string?>? readPlanningProgress = null, Func<string?>? readFrontierProgress = null)
+public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7AutoplayDriver, Ff7AutoplayInput> chooseInput, Action? present = null, Action<Ff7SessionSave>? checkpoint = null, TimeProvider? clock = null, Action? advanceTick = null, Func<Ff7Dialogue, int?>? chooseDialogueSelection = null, Func<Ff7Dialogue, bool>? advanceDialoguePresentation = null, Func<bool>? hasReachedGoal = null, Action<bool>? advanceShop = null, Func<string?>? readPlanningProgress = null, Func<string?>? readFrontierProgress = null, Action<Ff7SessionSave>? retainCheckpoint = null)
 {
     private readonly Ff7AutoplayDriver driver = new(session);
     private readonly List<string> recent = [];
@@ -196,8 +196,15 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
     {
         if (session.CanCaptureCheckpoint)
         {
-            lastSafe = session.Capture();
+            RetainCurrentCheckpoint();
         }
+    }
+
+    private void RetainCurrentCheckpoint()
+    {
+        Ff7SessionSave captured = session.Capture();
+        retainCheckpoint?.Invoke(captured);
+        lastSafe = captured;
     }
 
     private void CaptureCheckpoint(bool retainPreStep = false)
@@ -207,7 +214,7 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
         {
             try
             {
-                lastSafe = session.Capture();
+                RetainCurrentCheckpoint();
             }
             catch (Exception captureError)
             {

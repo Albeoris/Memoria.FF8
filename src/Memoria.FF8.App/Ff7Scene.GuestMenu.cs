@@ -14,9 +14,7 @@ internal sealed partial class Ff7Scene
     private MenuController? guestPlayerMenu;
     private GameAssets? guestMenuAssets;
     private LiveMenuCatalog? guestMenuCatalog;
-    private GameplaySaveComponentDocument? guestMenuVitalsSource;
-    private NativeCharacterVitals? guestMenuVitals;
-    private long guestMenuVitalsResourceGeneration;
+    private long guestCatalogGeneration;
 
     private bool HasActiveGuestMenu => Session is { } session && ActiveGuestCharacters(envelope.GetMixedCombatBindings(), session.Progress.Party).Length != 0;
 
@@ -73,10 +71,27 @@ internal sealed partial class Ff7Scene
         return guestPlayerMenu;
     }
 
+    private GameAssets EnsureGuestAssets()
+    {
+        return guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("Guest gameplay requires the selected FFVIII installation."), resources: OriginGameplayResources?.Resources, modelOverrides: OriginGameplayResources);
+    }
+
     private LiveMenuCatalog EnsureGuestMenuCatalog()
     {
-        guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("The guest menu requires the selected FFVIII installation."), resources: OriginGameplayResources?.Resources, modelOverrides: OriginGameplayResources);
-        return guestMenuCatalog ??= LiveMenuCatalog.ReadInstalled(guestMenuAssets);
+        GameAssets assets = EnsureGuestAssets();
+        if (guestMenuCatalog is null || guestCatalogGeneration != assets.Resources.Generation)
+        {
+            guestMenuCatalog = LiveMenuCatalog.ReadInstalled(assets);
+            guestCatalogGeneration = assets.Resources.Generation;
+        }
+        return guestMenuCatalog;
+    }
+
+    private void ReleaseGuestAssets()
+    {
+        guestMenuAssets?.Dispose();
+        guestMenuAssets = null;
+        guestMenuCatalog = null;
     }
 
     private MenuData ReadGuestMenuData()
@@ -101,17 +116,11 @@ internal sealed partial class Ff7Scene
 
     private GameState ReadGuestMenuState(GameplaySaveComponentDocument document)
     {
+        EnsureGuestMenuCatalog();
         GameAssets assets = guestMenuAssets!;
         GameplaySaveProgression progress = document.Progression ?? throw new InvalidDataException("The suspended FFVIII save has no durable menu owners.");
         NativeWorldControlState? controls = progress.Story.Controls is { } savedControls ? NativeWorldControlState.CreateNewGame() with { EventFlags103 = savedControls.Flags, EventFlags104 = savedControls.EventFlags, Menu209 = (byte)(savedControls.Menu & ~2), MusicKeep207 = savedControls.MusicKeep } : null;
-        long resourceGeneration = assets.Resources.Generation;
-        if (!ReferenceEquals(guestMenuVitalsSource, document) || guestMenuVitalsResourceGeneration != resourceGeneration)
-        {
-            guestMenuVitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
-            guestMenuVitalsSource = document;
-            guestMenuVitalsResourceGeneration = resourceGeneration;
-        }
-        NativeCharacterVitals vitals = guestMenuVitals!.DeepCopy();
+        NativeCharacterVitals vitals = suspendedGuests.ReadFieldVitals(ReadInstalledGuestFieldVitals, assets).DeepCopy();
         byte[] party = [255, 255, 255];
         int[] active = ActiveGuestCharacters(envelope.GetMixedCombatBindings(), Session!.Progress.Party);
         for (int index = 0; index < active.Length; index++)

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
@@ -59,6 +60,37 @@ public sealed class Ff7GuestLimitProcessUiTests
                 fixture.ProcessHost.Advance(waitForCommand: true);
             }
         }
+    }
+
+    [Fact]
+    public void Shot_preflights_the_selected_enemy_and_an_exhausted_shared_stock_closes_without_debit()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Shot", 2, 4, nativeProcess: true);
+        CrossoverGuestHostActions provider = fixture.ProcessProvider;
+        CrossoverGuestEncounter encounter = Get<CrossoverGuestEncounter>(provider, "encounter");
+        BattleAssets assets = Get<BattleAssets>(provider, "assets");
+        BattleNativeAction shot = Assert.Single(assets.NativeActions, action => action is { Command: 237, ActionId: 0 });
+        Set(provider, "processTarget", (ushort)(1 << 5));
+        MethodInfo preflightTarget = typeof(CrossoverGuestHostActions).GetMethod("ProcessActionTarget", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.Equal(5, (int)preflightTarget.Invoke(provider, [shot])!);
+
+        Ff7BattleSession host = fixture.ProcessHost;
+        Set(provider, "mixedProcessActive", true);
+        Set(provider, "processClock", host.Tick);
+        Set(provider, "mixedShot", new BattleNativeShotState(0, BattleTargetRequest.None, 200, 200, 3, BattleNativeShotPhase.Ready)
+        {
+            Widget = NativeBattleShotWidgetState.Register(200) with { Phase = 5 }
+        });
+        for (int round = 0; round < 3; round++)
+        {
+            encounter.Items = encounter.Items!.Reserve(new(host.RequestId, host.Tick, 1, 5, 101)).Complete(1, 5, 101, false);
+        }
+        provider.TriggerProcessShot();
+        provider.AdvanceProcess(host.Tick + 4);
+        Assert.Equal((byte)0, provider.ShotProcess?.RemainingAmmo);
+        Assert.Equal(BattleNativeShotPhase.Ending, provider.ShotProcess?.Phase);
+        Assert.DoesNotContain(encounter.Items!.Ledger, debit => debit.Selection.ActorSlot == provider.ActorSlot);
+        Assert.Equal(3, encounter.Items.Ledger.Length);
     }
 
     [Fact]

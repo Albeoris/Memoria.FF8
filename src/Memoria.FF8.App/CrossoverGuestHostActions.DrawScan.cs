@@ -152,6 +152,7 @@ internal sealed partial class CrossoverGuestHostActions
         if (result.Accepted > 0)
         {
             encounter.ConsumeDrawSource(targetSlot, magic);
+            encounter.DiscoverDrawMagic(magic);
         }
         encounter.ReprojectKits(ActorSlot);
         return quantity == 0 ? "Draw failed." : result.Accepted == 0 ? "No room to stock this magic." : $"Drew {result.Accepted} {spell.DisplayName ?? spell.Name}.";

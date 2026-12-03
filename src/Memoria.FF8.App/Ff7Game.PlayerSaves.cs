@@ -199,17 +199,17 @@ internal sealed partial class Ff7Scene
 {
     internal CombinedSessionSave RetainDormantWorld(CombinedSessionSave saved)
     {
-        if (saved.Ff8Payload is { Length: > 0 } || envelope.Ff8Payload is not { Length: > 0 })
+        if (saved.Ff8Payload is { Length: > 0 } || !suspendedGuests.HasPayload)
         {
             return saved;
         }
-        return saved with
+        return suspendedGuests.Capture(saved with
         {
-            Ff8Payload = envelope.Ff8Payload,
-            Ff8PayloadFormat = envelope.Ff8PayloadFormat,
             Mappings = envelope.Mappings,
-            CharacterNameOverrides = envelope.CharacterNameOverrides
-        };
+            CharacterNameOverrides = envelope.CharacterNameOverrides,
+            TurnBasedBattle = envelope.TurnBasedBattle,
+            EnemyIntegration = envelope.EnemyIntegration
+        });
     }
 
     internal void DrawPlayerSaveView(UiView view, SpriteBatch batch, Rectangle bounds, GameTime gameTime)

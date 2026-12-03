@@ -541,11 +541,7 @@ internal sealed partial class Ff7Scene
         storyPartyMenuRequest = null;
         guestPlayerMenu?.Close();
         guestPlayerMenu = null;
-        guestMenuAssets?.Dispose();
-        guestMenuAssets = null;
-        guestMenuCatalog = null;
-        guestMenuVitalsSource = null;
-        guestMenuVitals = null;
+        ReleaseGuestAssets();
         pendingPlayerMenuRequest = false;
         playerMenuClockChanged = false;
         ReleaseNativeMenuPortraits();

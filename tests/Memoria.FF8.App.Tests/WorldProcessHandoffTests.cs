@@ -283,6 +283,16 @@ public sealed class WorldProcessHandoffTests
         }
     }
 
+    [Fact]
+    public void Missing_destination_host_is_reported_as_a_recoverable_transfer_error()
+    {
+        string missingHost = Path.Combine(Path.GetTempPath(), "memoria-missing-host-" + Guid.NewGuid().ToString("N"), "Memoria.FF8.exe");
+        ProcessStartInfo start = new(missingHost) { UseShellExecute = false };
+        IOException error = Assert.Throws<IOException>(() => WorldProcessHandoff.StartDestinationProcess(start));
+        Assert.IsType<System.ComponentModel.Win32Exception>(error.InnerException);
+        Assert.StartsWith("Could not start the destination game host.", error.Message);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));

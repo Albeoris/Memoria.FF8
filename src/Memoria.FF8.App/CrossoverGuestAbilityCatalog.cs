@@ -75,10 +75,10 @@ internal static class CrossoverGuestAbilityCatalog
         return choices;
     }
 
-    public static byte SelectLimitLevel(CrossoverFf8BattleKit kit, Ff7BattleAiActor source, int deadParty, bool disabled, NativeBattleRandomState random, out NativeBattleRandomState nextRandom)
+    public static byte SelectLimitLevel(CrossoverFf8BattleKit kit, Ff7BattleAiActor source, int deadParty, bool disabled, NativeBattleRandomState random, out NativeBattleRandomState nextRandom, ushort? savedStatuses = null, uint? battleStatuses = null)
     {
-        ushort saved = Ff7GuestBattleStatuses.ToOrigin(source.Statuses, kit.Statuses.Saved);
-        uint battle = kit.Statuses.Battle | Ff7GuestBattleStatuses.ToOriginBattle(source.Statuses);
+        ushort saved = savedStatuses ?? Ff7GuestBattleStatuses.ToOrigin(source.Statuses, kit.Statuses.Saved);
+        uint battle = battleStatuses ?? (kit.Statuses.Battle | Ff7GuestBattleStatuses.ToOriginBattle(source.Statuses));
         byte roll = 0;
         nextRandom = disabled || (battle & 0x200) != 0 ? random : random.Draw(out roll);
         return NativeBattleLimitRules.CrisisLevel(kit.Limit, checked((int)source.HitPoints), checked((int)source.MaxHitPoints), saved, battle, deadParty, roll, disabled);

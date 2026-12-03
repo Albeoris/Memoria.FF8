@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -7,10 +8,12 @@ using Memoria.FF7.Events;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("GPU rendering")]
 public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper output)
 {
     [Fact]
@@ -104,12 +107,37 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
             CrossoverFf8BattleKit retainedLegacy = CrossoverFf8BattleKit.Read(installed, assets, 0, row, document, oldStyle);
             Assert.Equal(installed.GetBattleWeapon(row), retainedLegacy.Weapon);
             Assert.NotNull(retainedLegacy.AttackLoadoutUnsupportedReason);
+            Ff7BattleSession battle = restored.Host;
+            for (int tick = 0; tick < 2000 && battle.ReadyPlayer != 0; tick++)
+            {
+                battle.Advance();
+            }
+            Assert.Equal(0, battle.ReadyPlayer);
+            int target = battle.Actors.First(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints != 0).Actor.Slot;
+            Assert.True(battle.SubmitGuestAttack(0, target));
+            for (int tick = 0; tick < 2000 && restored.Attack.Invocation is null; tick++)
+            {
+                battle.Advance();
+            }
+            Assert.NotNull(restored.Attack.Invocation);
+            CombinedSessionSave inFlight = retained with { Ff7 = cold.Capture(), MixedBattlePayload = restored.Capture() };
+            using Ff7Session restoredAttackHost = Ff7Session.Restore(installation, inFlight.Ff7!);
+            using CrossoverMixedBattle restoredAttack = new(ff8Root!, inFlight, restoredAttackHost.Battle!);
+            Assert.Equal(restored.Attack.Invocation, restoredAttack.Attack.Invocation);
+            uint hpBefore = restoredAttack.Host.Actors.Single(actor => actor.Actor.Slot == target).Actor.HitPoints;
+            for (int tick = 0; tick < 2000 && restoredAttack.Attack.Invocation is not null; tick++)
+            {
+                Assert.False(restoredAttack.Attack.TriggerWindowOpen);
+                restoredAttack.Host.Advance();
+            }
+            Assert.Null(restoredAttack.Attack.Invocation);
+            Assert.True(restoredAttack.Host.Actors.Single(actor => actor.Actor.Slot == target).Actor.HitPoints < hpBefore);
         }
 
         void AssertEquipment(CrossoverMixedBattle battle)
         {
             Assert.Equal(new CrossoverGuestEquipment(dress, weapon), battle.Attack.Capture().Equipment);
-            var visual = Assert.IsType<Memoria.FF8.Rendering.CrossoverFf8BattleActorVisual>(battle.Attack.Visual);
+            var visual = Assert.IsType<CrossoverFf8BattleActorVisual>(battle.Attack.Visual);
             Assert.Equal(body.Name, visual.Body.Name);
             Assert.Equal(nativeWeapon.Name, visual.Weapon!.Name);
             Assert.Equal(dress, visual.Model.FileSelector129);
@@ -119,8 +147,31 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
                 Assert.NotNull(visual.Body.EditableOverride);
                 Assert.All(visual.Body.Meshes.SelectMany(mesh => mesh.Vertices), vertex => Assert.NotNull(vertex.NativePosition));
                 Assert.NotEqual(body.Meshes.Sum(mesh => mesh.Faces.Count), visual.Body.Meshes.Sum(mesh => mesh.Faces.Count));
-                Assert.NotEmpty(Memoria.FF8.Rendering.CrossoverFf8BattleActorRenderer.CaptureActorGeometry(visual).GuestFaces);
+                var geometry = CrossoverFf8BattleActorRenderer.CaptureActorGeometry(visual);
+                Assert.NotEmpty(geometry.GuestFaces);
+                Vector3 center = geometry.GuestRoot!.Value;
+                TestBattleGeometryDraw draw = new();
+                CrossoverFf8BattleActorRenderer.Draw(draw, visual, point => point - center + new Vector3(0, 0, 5000), 640, 480, 400);
+                Assert.True(draw.Triangles > 0);
             }
+        }
+    }
+
+    private sealed class TestBattleGeometryDraw : ITriangleRenderer
+    {
+        public int Triangles { get; private set; }
+
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
+        {
+        }
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
+        {
+            Triangles++;
+        }
+
+        public void End()
+        {
         }
     }
 
@@ -326,6 +377,53 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
             Assert.Equal((ushort)1, CrossoverSaveAdapter.ReadFf8(loss.Save).Characters.Records[binding.OriginRow].Status);
             Assert.Equal(JsonSerializer.Serialize(document.Characters.GuardianForces), JsonSerializer.Serialize(CrossoverSaveAdapter.ReadFf8(loss.Save).Characters.GuardianForces));
             Assert.Same(loss.Save, CrossoverBattleVitalsSettlement.PrepareResult(loss.Save, installation, game).Save);
+            GameplaySaveComponentDocument paid = CrossoverSaveAdapter.ReadFf8(loss.Save);
+            CombinedSessionSave progressed = CrossoverSaveAdapter.WithFf8(loss.Save with { ActiveGame = SessionGame.Ff8, Mappings = CharacterMappingAssociations.Assign([], 0, 0) }, paid with { Economy = paid.Economy with { Gil = paid.Economy.Gil + 1 } });
+            WorldSwitch retryWithoutRestart = new(progressed);
+            retryWithoutRestart.ToFf7(new(true), progressed.Ff8Payload!, CrossoverSaveAdapter.Ff8Codec, () => throw new InvalidOperationException("The world switch already has a retained FFVII campaign."), _ => { });
+            Assert.Same(loss.Save.Ff7, retryWithoutRestart.State.Ff7);
+            Assert.Throws<InvalidDataException>(() => CrossoverBattleVitalsSettlement.PrepareResult(retryWithoutRestart.State, installation, game));
+            using (GpuTestDevice device = new())
+            using (Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false))
+            {
+                Ff7ProfileTestResources.Configure(scene, ff8Root!);
+                scene.ConfigureCharacterIdentity(ff8Root!);
+                int handoffs = 0;
+                scene.MixedOriginResumeRequested += _ => handoffs++;
+                scene.Continue(retryWithoutRestart.State);
+                Assert.True(scene.IsTitle);
+                Assert.True(scene.CanResumeMixedOrigin);
+                scene.PrepareMappedCombatForSwitch();
+                Assert.Same(loss.Save.Ff7, scene.CaptureTransferState().Ff7);
+                Assert.Equal(progressed.Ff8Payload, scene.CaptureTransferState().Ff8Payload);
+                Assert.Equal(0, handoffs);
+
+                scene.StartNewGame();
+                Assert.False(scene.IsTitle);
+                Assert.Null(scene.Error);
+                CombinedSessionSave restarted = scene.Capture();
+                Assert.Null(restarted.Ff7!.Battle);
+                Assert.Null(restarted.GuestBattleSettlements);
+                Assert.Equal(progressed.Ff8Payload, restarted.Ff8Payload);
+                Assert.Equal(progressed.Mappings, restarted.Mappings);
+                Assert.Equal(0, handoffs);
+
+                using Ff7Session nativeDefeat = Ff7Session.Restore(installation, source.Ff7!);
+                Ff7BattleSession nativeBattle = Assert.IsType<Ff7BattleSession>(nativeDefeat.Battle);
+                for (int tick = 0; tick < 60000 && !nativeBattle.ResultReady; tick++)
+                {
+                    nativeDefeat.AdvanceTick();
+                }
+                Assert.Equal(Ff7BattleOutcome.Defeat, nativeBattle.Outcome);
+                scene.Continue(progressed with { ActiveGame = SessionGame.Ff7, Ff7 = nativeDefeat.Capture(), GuestBattleSettlements = null });
+                scene.ConfigureAutoPlayCheckpoint(Path.Combine(TestResources.ArtifactDirectory, "native-title.ffsave"));
+                scene.ApplyAutoPlayCommand("start");
+                scene.Update(new Microsoft.Xna.Framework.GameTime(), default);
+                Assert.True(scene.IsTitle);
+                Assert.False(scene.AutoPlayRunning);
+                Assert.Null(scene.Error);
+                Assert.Equal(0, handoffs);
+            }
             Ff7SessionSave terminalLoss = defeated.Capture();
             using Ff7Session returning = Ff7Session.Restore(installation, terminalLoss with { Battle = terminalLoss.Battle! with { RequestMode = 1 } });
             CombinedSessionSave returningSource = source with { Ff7 = returning.Capture() };

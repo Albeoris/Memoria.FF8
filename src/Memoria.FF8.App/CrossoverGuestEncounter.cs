@@ -10,6 +10,10 @@ internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnaps
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<CrossoverGuestDrawSource>? ConsumedDrawSources { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestLimitLearningSettlement? LimitLearning { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<byte> KnownDrawMagic { get; init; }
 }
 
 /// <summary>Owns the suspended FFVIII state shared by all mapped combatants in one host encounter.</summary>
@@ -30,6 +34,7 @@ internal sealed class CrossoverGuestEncounter
     public IReadOnlyList<byte>? ItemOrder { get; }
     public GameplayPreferences Preferences { get; }
     public ImmutableArray<CrossoverGuestDrawSource> ConsumedDrawSources { get; private set; }
+    public ImmutableArray<byte> KnownDrawMagic { get; private set; }
     public byte? OriginBattleSpeed { get; init; }
     public CrossoverGuestLimitLearningSettlement LimitLearning { get; set; }
 
@@ -42,7 +47,13 @@ internal sealed class CrossoverGuestEncounter
         {
             throw new InvalidDataException("The saved guest Draw sources disagree with the current formation.");
         }
-        LimitLearning = new(roster.EncounterId);
+        LimitLearning = saved?.LimitLearning ?? new(roster.EncounterId);
+        LimitLearning.Validate(roster.EncounterId);
+        KnownDrawMagic = saved is { KnownDrawMagic.IsDefault: false } ? saved.KnownDrawMagic : [];
+        if (KnownDrawMagic.Any(spell => spell is < 1 or > 56) || KnownDrawMagic.Distinct().Count() != KnownDrawMagic.Length)
+        {
+            throw new InvalidDataException("The saved guest Draw discoveries exceed the native spell table or repeat an identity.");
+        }
         CrossoverBattleParticipant[] participants = roster.Guests.ToArray();
         int[] slots = participants.Select(guest => guest.HostSlot).ToArray();
         GlobalRandom = globalRandom;
@@ -104,8 +115,18 @@ internal sealed class CrossoverGuestEncounter
         }
     }
 
+    public void DiscoverDrawMagic(byte spell)
+    {
+        if (!KnownDrawMagic.Contains(spell))
+        {
+            KnownDrawMagic = KnownDrawMagic.Add(spell);
+        }
+    }
+
     public CrossoverGuestEncounterSnapshot Capture() => new(CrossoverBattleStockSnapshot.Capture(roster, Working), OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items is null ? null : Items with { Slots = Items.Slots.ToArray() })
     {
-        ConsumedDrawSources = ConsumedDrawSources.IsEmpty ? null : ConsumedDrawSources
+        ConsumedDrawSources = ConsumedDrawSources.IsEmpty ? null : ConsumedDrawSources,
+        LimitLearning = LimitLearning.HasChanges ? LimitLearning : null,
+        KnownDrawMagic = KnownDrawMagic.IsEmpty ? default : KnownDrawMagic
     };
 }

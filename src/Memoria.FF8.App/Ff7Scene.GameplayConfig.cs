@@ -95,8 +95,7 @@ internal sealed partial class Ff7Scene
             "Card Mod once" => current with { CardModOnce = ReadToggle(action) },
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
-        guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation to change guest gameplay rules."));
-        NativeCharacterVitals installed = guestMenuAssets.ReadNewGameCharacterVitals();
+        NativeCharacterVitals installed = ReadInstalledGuestFieldVitals();
         CrossoverSuspendedGuestState expectedOwner = suspendedGuests;
         long expectedRevision = expectedOwner.Revision;
         void Apply()
@@ -118,8 +117,8 @@ internal sealed partial class Ff7Scene
         if (CrossoverGuestGameplayPreferences.NeedsMagicPreview(document, requested) && document.Characters.Magic.SharedMagicStock != requested.NormalizeForDifficulty().SharedMagicStock)
         {
             MagicModePreview preview = CrossoverGuestGameplayPreferences.Preview(document, installed, requested);
-            guestMenuCatalog ??= LiveMenuCatalog.ReadInstalled(guestMenuAssets);
-            playerMenu!.ShowMagicRulesReview(playerMenu.DescribeMagicMigration(preview, spell => guestMenuCatalog.MagicName(spell) ?? $"Magic {spell}"), Apply);
+            LiveMenuCatalog catalog = EnsureGuestMenuCatalog();
+            playerMenu!.ShowMagicRulesReview(playerMenu.DescribeMagicMigration(preview, spell => catalog.MagicName(spell) ?? $"Magic {spell}"), Apply);
         }
         else
         {

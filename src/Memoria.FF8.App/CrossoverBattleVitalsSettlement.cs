@@ -23,9 +23,10 @@ internal static class CrossoverBattleVitalsSettlement
         {
             return updated;
         }
-        if (limits.EncounterId != encounter || (limits.SlotsSetMask & ~0x3F) != 0 || limits.ShotSetMask != 0 && (!characters.Contains(2) || original.Progression?.Collections.ShotAvailability != limits.ShotBefore || limits.ShotBefore is null) || limits.SlotsSetMask != 0 && (!characters.Contains(5) || original.Limits.SpecialMagicFlags != limits.SlotsBefore || limits.SlotsBefore is null))
+        limits.Validate(encounter);
+        if (limits.ShotSetMask != 0 && (!HasAssignedFamily(BattleLimitFamily.Shot) || original.Progression?.Collections.ShotAvailability != limits.ShotBefore) || limits.SlotsSetMask != 0 && (!HasAssignedFamily(BattleLimitFamily.Slot) || original.Limits.SpecialMagicFlags != limits.SlotsBefore))
         {
-            throw new InvalidDataException("Source Limit learning settlement contradicts its original owner or encounter.");
+            throw new InvalidDataException("Source Limit learning settlement contradicts its original save or the admitted Limit families.");
         }
         if (limits.ShotSetMask != 0)
         {
@@ -36,6 +37,25 @@ internal static class CrossoverBattleVitalsSettlement
             updated = updated with { Limits = updated.Limits with { SpecialMagicFlags = (byte)(limits.SlotsBefore!.Value | limits.SlotsSetMask) } };
         }
         return updated;
+
+        bool HasAssignedFamily(BattleLimitFamily family)
+        {
+            return characters.Any(character => BattleLimitFamilyRules.HasAssignment(original.BattleLoadouts, character, family));
+        }
+    }
+
+    internal static GameplaySaveComponentDocument ApplyDrawDiscoveries(GameplaySaveComponentDocument source, ImmutableArray<byte> spells)
+    {
+        if (spells.IsDefaultOrEmpty || source.Progression is not { Collections.KnownMagic: { } known } progression)
+        {
+            return source;
+        }
+        NativeKnownMagic discoveries = new(NativeInputConfiguration.OriginalInitHash, known);
+        foreach (byte spell in spells)
+        {
+            discoveries = discoveries.Add(spell);
+        }
+        return source with { Progression = progression with { Collections = progression.Collections with { KnownMagic = discoveries.Words } } };
     }
 
     public static Ff7BattleGuestVitalsBinding ReadBinding(CombinedSessionSave source, CrossoverBattleRoster roster, NativeCharacterVitals installed, BattleAssets assets)
@@ -94,7 +114,7 @@ internal static class CrossoverBattleVitalsSettlement
     public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
         => PrepareResult(source, installation, game, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null, CrossoverBattleSettlementHost? live = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default)
     {
         source.Validate();
         if (source is not { ActiveGame: SessionGame.Ff7, Ff7: { } host, Ff8Payload: { Length: > 0 } payload })
@@ -165,7 +185,7 @@ internal static class CrossoverBattleVitalsSettlement
             rows[row] = rows[row] with { HitPoints = new(hp, hp), Status = Ff7BattleSession.ProjectOriginSavedStatuses(actor, binding.OriginStatuses) };
             guests.Add(new(binding.StoryCharacter, row, hp, ExpectedCharacterHash(host.Progress.Characters.Single(character => character.Id == binding.StoryCharacter), projected)));
         }
-        GameplaySaveComponentDocument updated = document with { Characters = characters with { Records = rows } };
+        GameplaySaveComponentDocument updated = ApplyDrawDiscoveries(document with { Characters = characters with { Records = rows } }, knownDrawMagic);
         if (magic is not null)
         {
             updated = updated with { Progression = updated.Progression! with { Clocks = updated.Progression!.Clocks with { CrtRandom = magic.CrtRandom } } };

@@ -13,7 +13,6 @@ internal sealed partial class Ff7Scene
     private CrossoverGuestCapabilityPreparation? guestCapabilityPreparation;
     private CrossoverGuestFieldVitals? mixedFieldVitals;
     private CrossoverSuspendedGuestState? settlingGuestState;
-    private GameAssets? guestFieldAssets;
     private Ff7BattleSession? nativeOnlyBattle;
     private GameResourceHost? sharedOriginGameplayResources;
     private OriginGameplayProfile? originGameplayProfile;
@@ -23,7 +22,7 @@ internal sealed partial class Ff7Scene
     public event Action<CombinedSessionSave>? MixedOriginResumeRequested;
     internal bool MixedCombatEnabled => envelope.GetMixedCombatBindings().Count > 0;
     internal bool MixedTriggerWindowOpen => mixedCombat?.ActiveGuest is { } guest && (guest.RenzokukenTrigger?.TriggerWindowOpen ?? guest.Attack.TriggerWindowOpen);
-    internal bool CanResumeMixedOrigin => Session is null && envelope.Ff8Payload is { Length: > 0 } && envelope.GuestBattleSettlements?.LastOrDefault()?.Outcome == Ff7BattleOutcome.Defeat;
+    internal bool CanResumeMixedOrigin => IsTitle && CrossoverSaveAdapter.HasSettledFf7GameOver(envelope) && suspendedGuests.HasPayload;
 
     internal static BattleDifficulty? ReadOriginGameplayDifficulty(CombinedSessionSave save)
     {
@@ -70,6 +69,7 @@ internal sealed partial class Ff7Scene
         if (!ReferenceEquals(prepared, originGameplayProfile))
         {
             OriginGameplayProfile? previous = originGameplayProfile;
+            ReleaseGuestAssets();
             originGameplayProfile = prepared;
             previous?.Dispose();
         }
@@ -101,7 +101,7 @@ internal sealed partial class Ff7Scene
         if (CanResumeMixedOrigin)
         {
             noticeWindow.Clear();
-            MixedOriginResumeRequested?.Invoke(envelope);
+            MixedOriginResumeRequested?.Invoke(CaptureTransferState());
         }
     }
 
@@ -163,7 +163,7 @@ internal sealed partial class Ff7Scene
 
     internal void PrepareMappedCombatForSwitch()
     {
-        if (envelope.Mappings.Length == 0)
+        if (IsTitle || envelope.Mappings.Length == 0)
         {
             return;
         }
@@ -293,13 +293,7 @@ internal sealed partial class Ff7Scene
         envelope = suspendedGuests.Capture(envelope with { Ff7 = settled.Save.Ff7 });
         if (gameOver)
         {
-            ResetMixedCombat();
-            StopAudio();
-            autoPlay = null;
-            Session?.Dispose();
-            Session = null;
-            titleSelection = 1;
-            noticeWindow.Clear();
+            Attach(null, envelope, suspendedGuests, retainedBattleAtbMode, originGameplayProfile);
         }
         else
         {
@@ -338,34 +332,48 @@ internal sealed partial class Ff7Scene
         }
         session.GuestFieldVitals = null;
         session.BeginGuestFieldEntry = suspendedGuests.HasPayload && envelope.Mappings.Length != 0 ? BeginFieldEntry : null;
+        session.ReadGuestRosterLevel = session.BeginGuestFieldEntry is null ? null : ReadGuestRosterLevel;
         if (session.Battle?.GuestVitalsBindings is not { Count: > 0 })
         {
             envelope = envelope with { MixedBattlePayload = null };
         }
         if (MixedCombatEnabled)
         {
-            mixedFieldVitals = new(suspendedGuests, envelope.GetMixedCombatBindings(), ReadInstalledGuestFieldVitals);
+            mixedFieldVitals = new(suspendedGuests, envelope.GetMixedCombatBindings(), ReadInstalledGuestFieldVitals, EnsureGuestAssets);
             session.GuestFieldVitals = mixedFieldVitals;
         }
     }
 
     private IFf7GuestFieldEntry BeginFieldEntry()
     {
-        return new GuestFieldEntry((settlingGuestState ?? suspendedGuests).Fork(), envelope.Mappings.ToArray(), ReadInstalledGuestFieldVitals);
+        return new GuestFieldEntry((settlingGuestState ?? suspendedGuests).Fork(), envelope.Mappings.ToArray(), ReadInstalledGuestFieldVitals, EnsureGuestAssets);
+    }
+
+    private int? ReadGuestRosterLevel(int story)
+    {
+        foreach (CharacterAppearanceMapping mapping in envelope.Mappings)
+        {
+            if (mapping.StoryCharacter == story)
+            {
+                NativeCharacterVitals vitals = suspendedGuests.ReadFieldVitals(ReadInstalledGuestFieldVitals, EnsureGuestAssets());
+                int row = CrossoverGuestRecord.FindOriginalRow(vitals, mapping.AppearanceCharacter);
+                return row < 0 ? null : NativeStatDefinitions.Level(vitals.Records[row].Experience, vitals.Definitions.Characters[mapping.AppearanceCharacter], vitals.MaximumCharacterLevel);
+            }
+        }
+        return null;
     }
 
     private NativeCharacterVitals ReadInstalledGuestFieldVitals()
     {
-        guestFieldAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("Guest field vitals require the selected FFVIII installation."));
-        return guestFieldAssets.ReadNewGameCharacterVitals();
+        return EnsureGuestAssets().ReadNewGameCharacterVitals();
     }
 
-    private sealed class GuestFieldEntry(CrossoverSuspendedGuestState.PreparedEdit edit, CharacterAppearanceMapping[] mappings, Func<NativeCharacterVitals> readInstalled) : IFf7GuestFieldEntry
+    private sealed class GuestFieldEntry(CrossoverSuspendedGuestState.PreparedEdit edit, CharacterAppearanceMapping[] mappings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets> readAssets) : IFf7GuestFieldEntry
     {
         public IFf7GuestFieldVitals? ForParty(IReadOnlyList<int> party)
         {
             Ff7MixedCombatBinding[] bindings = ResolveMappedCombat(party, edit.State, mappings, requireUnique: true);
-            return bindings.Length == 0 ? null : new CrossoverGuestFieldVitals(edit.State, bindings, readInstalled);
+            return bindings.Length == 0 ? null : new CrossoverGuestFieldVitals(edit.State, bindings, readInstalled, readAssets);
         }
 
         public void Commit()

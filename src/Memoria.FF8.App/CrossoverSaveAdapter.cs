@@ -40,6 +40,28 @@ internal static class CrossoverSaveAdapter
         return save with { Ff8Payload = destination.ToArray(), Ff8PayloadFormat = Ff8Codec };
     }
 
+    internal static CombinedSessionSave WithNewFf7Campaign(CombinedSessionSave save, Ff7SessionSave fresh)
+    {
+        return save with
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff7 = fresh,
+            MixedCombat = null,
+            MixedCombatBindings = null,
+            MixedBattlePayload = null,
+            GuestBattleSettlements = null
+        };
+    }
+
+    internal static bool HasSettledFf7GameOver(CombinedSessionSave save)
+    {
+        if (save.Ff7 is not { Battle: { Outcome: Ff7BattleOutcome.Defeat, RequestMode: 0 } battle } host || save.GuestBattleSettlements is not { Length: > 0 } receipts || battle.GetGuestSlotStates().FirstOrDefault().Binding is not { } guest)
+        {
+            return false;
+        }
+        return receipts.Any(receipt => receipt.Outcome == Ff7BattleOutcome.Defeat && receipt.EncounterId == guest.EncounterId && receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId && receipt.FormationId == battle.FormationId && receipt.SourceFf8Hash == guest.SourcePayloadSha256);
+    }
+
     internal static CombinedSessionSave WithMappings(CombinedSessionSave save, CharacterAppearanceMapping[] mappings)
     {
         Dictionary<int, string>? names = save.CharacterNameOverrides;

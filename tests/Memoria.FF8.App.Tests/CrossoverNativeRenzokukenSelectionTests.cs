@@ -41,4 +41,25 @@ public sealed class CrossoverNativeRenzokukenSelectionTests
         Assert.True(triggered.Attack.SuppressCritical);
 
     }
+    [Fact]
+    public void Live_Aura_and_Curse_drive_the_original_crisis_roll()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets assets = new(TestResources.GameDirectory);
+        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(game.ReadNewGameCharacterVitals(), assets, 0);
+        uint hp = (uint)kit.MaximumHitPoints;
+        Ff7BattleAiActor source = new(0, 0, 0, 0, 0, hp, hp);
+        NativeBattleRandomState random = NativeBattleRandomState.ForecastPhase(1);
+        CrossoverNativeRenzokukenSelection initial = new(random);
+        CrossoverNativeRenzokukenSelection unmodified = initial.ObserveReady(100, source, 0, false, kit, 0, 0);
+        Assert.Equal(0, unmodified.Crisis);
+        CrossoverNativeRenzokukenSelection aura = initial.ObserveReady(100, source, 0, false, kit, 0, Ff7GuestBattleStatuses.OriginAura);
+        Assert.True(aura.Crisis > unmodified.Crisis);
+        Assert.Equal(unmodified.Random.Indexes, aura.Random.Indexes);
+        CrossoverNativeRenzokukenSelection expired = aura.ObserveReady(101, source, 0, false, kit, 0, 0);
+        Assert.Equal(0, expired.Crisis);
+        CrossoverNativeRenzokukenSelection cursed = aura.ObserveReady(101, source, 0, false, kit, 0, Ff7GuestBattleStatuses.OriginAura | Ff7GuestBattleStatuses.OriginCurse);
+        Assert.Equal(0, cursed.Crisis);
+        Assert.Same(aura.Random, cursed.Random);
+    }
 }

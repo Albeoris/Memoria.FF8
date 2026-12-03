@@ -95,6 +95,7 @@ internal sealed partial class PlayerSaveStore
         {
             string path = GetPath(slot);
             Ff7NativeSaveBank bank = File.Exists(path) ? Ff7NativeSaveBank.Decode(File.ReadAllBytes(path)) : Ff7NativeSaveBank.Create();
+            // The original bank receives the native FFVII records and current native party.
             Ff7NativeSaveSlot native = Ff7NativeSaveCodec.Export(state, Ff7Installation);
             byte[] bytes = bank.WithSlot((slot - MemoriaSlotCount - 1) % 15, native).Encode();
             WriteFf7Bank(path, bytes);

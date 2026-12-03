@@ -75,7 +75,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             selection = selection with { ReadyTick = null };
         }
-        CrossoverNativeRenzokukenSelection next = selection.ObserveReady(hostTick, source, deadParty, false, kit);
+        CrossoverNativeRenzokukenSelection next = selection.ObserveReady(hostTick, source, deadParty, false, kit, host.GetOriginSavedStatuses(ActorSlot), host.GetOriginBattleStatuses(ActorSlot));
         return () => limitSelection = next;
     }
 

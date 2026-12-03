@@ -33,7 +33,7 @@ internal sealed record CrossoverNativeRenzokukenSelection([property: JsonRequire
         return new(NativeBattleRandomState.Initialize(unchecked((byte)(requestId ^ formationId))));
     }
 
-    public CrossoverNativeRenzokukenSelection ObserveReady(long tick, Ff7BattleAiActor source, int deadParty, bool disabled, CrossoverFf8BattleKit kit)
+    public CrossoverNativeRenzokukenSelection ObserveReady(long tick, Ff7BattleAiActor source, int deadParty, bool disabled, CrossoverFf8BattleKit kit, ushort? savedStatuses = null, uint? battleStatuses = null)
     {
         if (ReadyTick == tick)
         {
@@ -43,11 +43,7 @@ internal sealed record CrossoverNativeRenzokukenSelection([property: JsonRequire
         {
             throw new InvalidDataException("The guest Limit readiness must follow its native command and host clock.");
         }
-        ushort saved = Ff7GuestBattleStatuses.ToOrigin(source.Statuses, kit.Statuses.Saved);
-        uint battle = kit.Statuses.Battle | Ff7GuestBattleStatuses.ToOriginBattle(source.Statuses);
-        byte roll = 0;
-        NativeBattleRandomState random = disabled || (battle & 0x200) != 0 ? Random : Random.Draw(out roll);
-        byte crisis = NativeBattleLimitRules.CrisisLevel(kit.Limit, checked((int)source.HitPoints), checked((int)source.MaxHitPoints), saved, battle, deadParty, roll, disabled);
+        byte crisis = CrossoverGuestAbilityCatalog.SelectLimitLevel(kit, source, deadParty, disabled, Random, out NativeBattleRandomState random, savedStatuses, battleStatuses);
         return new(random, tick, crisis);
     }
 

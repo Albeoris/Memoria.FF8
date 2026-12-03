@@ -100,11 +100,7 @@ internal sealed partial class RecreateGame
 
     private void LoadFf7PlayerSlot(int slot)
     {
-        CombinedSessionSave saved = playerSaves.LoadFf7(slot);
-        if (saved.Ff8Payload is null && crossover is not null)
-        {
-            saved = saved with { Ff8Payload = crossover.Ff8Payload, Ff8PayloadFormat = crossover.Ff8PayloadFormat, Mappings = crossover.Mappings, CharacterNameOverrides = crossover.CharacterNameOverrides };
-        }
+        CombinedSessionSave saved = ff7Scene!.RetainDormantWorld(playerSaves.LoadFf7(slot));
         saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved);
         Ff7Scene prepared = PrepareFf7Scene(saved);
         StopAutoPlayForPlayerSession();

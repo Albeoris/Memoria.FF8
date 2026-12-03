@@ -51,7 +51,7 @@ internal sealed partial class RecreateGame
         if (InFf7)
         {
             ff7Scene!.PrepareMappedCombatForSwitch();
-            crossover = ff7Scene.Capture();
+            crossover = ff7Scene.CaptureTransferState();
         }
         else
         {

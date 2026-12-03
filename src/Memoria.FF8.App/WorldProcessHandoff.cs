@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -54,7 +55,7 @@ internal sealed class WorldProcessHandoff : IDisposable
             string specification = Path.Combine(directory, "launch.json");
             File.WriteAllText(specification, JsonSerializer.Serialize(spec));
             ProcessStartInfo start = CreateStartInfo(specification);
-            child = Process.Start(start) ?? throw new IOException("Could not start the destination game host.");
+            child = StartDestinationProcess(start);
             WorldProcessHandoff handoff = new(directory, server, child, spec);
             handoff.connectionReady = handoff.WaitForConnectionAsync(server);
             return handoff;
@@ -78,6 +79,18 @@ internal sealed class WorldProcessHandoff : IDisposable
 
     private Task? connectionReady;
     internal bool DestinationReady => connectionReady?.IsCompletedSuccessfully == true && protocol.DestinationReady;
+
+    internal static Process StartDestinationProcess(ProcessStartInfo start)
+    {
+        try
+        {
+            return Process.Start(start) ?? throw new IOException("Could not start the destination game host.");
+        }
+        catch (Win32Exception exception)
+        {
+            throw new IOException($"Could not start the destination game host. {exception.Message}", exception);
+        }
+    }
 
     internal static ProcessStartInfo CreateStartInfo(string specification)
     {

@@ -32,7 +32,7 @@ internal static partial class Program
             if (options.Ff7StartNewGame)
             {
                 using Ff7Session fresh = Ff7Session.NewGame(installation);
-                envelope = envelope with { ActiveGame = SessionGame.Ff7, Ff7 = fresh.Capture() };
+                envelope = CrossoverSaveAdapter.WithNewFf7Campaign(envelope, fresh.Capture());
             }
             return RunCombined(options, envelope, mediaTools);
         }
@@ -66,7 +66,7 @@ internal static partial class Program
             candidate.EnsureField();
         }
         Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."));
-        if (envelope.Ff7 is not null)
+        if (envelope.Ff7 is not null && !CrossoverSaveAdapter.HasSettledFf7GameOver(envelope))
         {
             using Ff7Session restored = Ff7Session.Restore(installation, envelope.Ff7);
         }

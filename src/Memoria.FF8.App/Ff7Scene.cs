@@ -127,9 +127,18 @@ internal sealed partial class Ff7Scene : IDisposable
     {
         RunGuarded(() =>
         {
+            bool retainDormant = IsTitle && suspendedGuests.HasPayload;
             Ff7Session fresh = Ff7Session.NewGame(installation);
-            CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
-            Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
+            if (retainDormant)
+            {
+                CombinedSessionSave saved = CrossoverSaveAdapter.WithNewFf7Campaign(envelope, fresh.Capture());
+                Attach(fresh, saved, suspendedGuests, retainedBattleAtbMode, originGameplayProfile);
+            }
+            else
+            {
+                CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
+                Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
+            }
         });
     }
 
@@ -141,7 +150,7 @@ internal sealed partial class Ff7Scene : IDisposable
         Ff7SessionSave ff7 = saved.Ff7 ?? throw new InvalidDataException("This save contains no FFVII continuation.");
         GameplaySaveComponentDocument? origin = guestState.TryRead();
         BattleAtbMode? retainedMode = origin?.Progression?.Rules.Preferences.AtbMode;
-        Ff7Session restored = Ff7Session.Restore(installation, ff7);
+        Ff7Session? restored = CrossoverSaveAdapter.HasSettledFf7GameOver(saved) ? null : Ff7Session.Restore(installation, ff7);
         OriginGameplayProfile? profile = null;
         try
         {
@@ -156,7 +165,7 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             if (!ReferenceEquals(restored, Session))
             {
-                restored.Dispose();
+                restored?.Dispose();
             }
             throw;
         }
@@ -177,6 +186,11 @@ internal sealed partial class Ff7Scene : IDisposable
         CombinedSessionSave saved = CaptureMixedCombat(CaptureNativeSession());
         saved.Validate();
         return saved;
+    }
+
+    internal CombinedSessionSave CaptureTransferState()
+    {
+        return IsTitle && CrossoverSaveAdapter.HasSettledFf7GameOver(envelope) ? suspendedGuests.Capture(envelope) : Capture();
     }
 
     private CombinedSessionSave CaptureNativeSession()
@@ -538,7 +552,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
     }
 
-    private void Attach(Ff7Session session, CombinedSessionSave saved, CrossoverSuspendedGuestState guestState, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
+    private void Attach(Ff7Session? session, CombinedSessionSave saved, CrossoverSuspendedGuestState guestState, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
     {
         highwayOwner = null;
         ReleaseHighwayVisuals();
@@ -556,6 +570,7 @@ internal sealed partial class Ff7Scene : IDisposable
         {
             previous.PartyChanged -= RefreshMappedFieldCombat;
             previous.BeginGuestFieldEntry = null;
+            previous.ReadGuestRosterLevel = null;
             previous.Dispose();
         }
         StopMovie();
@@ -564,30 +579,37 @@ internal sealed partial class Ff7Scene : IDisposable
         preparedMovieIdentity = null;
         Session = session;
         ResetBattleEntry();
-        battleEntryObserved = session.Battle is not null;
+        battleEntryObserved = session?.Battle is not null;
         envelope = saved;
         suspendedGuests = guestState;
         retainedBattleAtbMode = retainedMode;
         ReplaceOriginGameplayProfile(profile);
-        autoSave.Reset(restoring ? ReadAutoSaveLocation(session) : null);
-        AttachEnemyIntegration();
-        session.PartyChanged += RefreshMappedFieldCombat;
-        nativeOnlyBattle = session.Battle is { GuestVitalsBindings.Count: 0 } nativeBattle ? nativeBattle : null;
-        AttachCharacterIdentity(session);
-        if (!restoring && MixedCombatEnabled)
-        {
-            session.SetFullCombatEnabled(true);
-        }
-        Session.Host.NativeBlinkCamera = BlinkCamera;
-        Session.DialogueMessageSpeed = native => Ff7DialoguePresentationPolicy.MessageSpeed(native, dialoguePreferences?.Invoke().FieldMessageSpeed ?? 3);
-        RestoreAudioPresentation(saved.Ff7?.AudioPresentation, restoring);
-        Session.PresentationCommand = PresentationCommand;
+        autoSave.Reset(restoring && session is not null ? ReadAutoSaveLocation(session) : null);
+        nativeOnlyBattle = session?.Battle is { GuestVitalsBindings.Count: 0 } nativeBattle ? nativeBattle : null;
         renderedGeneration = -1;
         renderer = null;
         ResetBattlePresentation();
-        if (restoring)
+        if (session is not null)
         {
-            battleInputOwner = session.Battle?.ReadyPlayer;
+            AttachEnemyIntegration();
+            session.PartyChanged += RefreshMappedFieldCombat;
+            AttachCharacterIdentity(session);
+            if (!restoring && MixedCombatEnabled)
+            {
+                session.SetFullCombatEnabled(true);
+            }
+            session.Host.NativeBlinkCamera = BlinkCamera;
+            session.DialogueMessageSpeed = native => Ff7DialoguePresentationPolicy.MessageSpeed(native, dialoguePreferences?.Invoke().FieldMessageSpeed ?? 3);
+            RestoreAudioPresentation(saved.Ff7?.AudioPresentation, restoring);
+            session.PresentationCommand = PresentationCommand;
+            if (restoring)
+            {
+                battleInputOwner = session.Battle?.ReadyPlayer;
+            }
+        }
+        else
+        {
+            titleSelection = 1;
         }
         ResetWorldPresentation();
         ResetInterpolationPresentation();
@@ -991,7 +1013,6 @@ internal sealed partial class Ff7Scene : IDisposable
         ResetAutoPlay();
         ResetMixedCombat();
         DisposeGuestCapabilityPreparation();
-        guestFieldAssets?.Dispose();
         StopMovie();
         ResetEndingPresentation();
         DisposeNamingPresentation();
@@ -1001,6 +1022,7 @@ internal sealed partial class Ff7Scene : IDisposable
         if (Session is { } session)
         {
             session.BeginGuestFieldEntry = null;
+            session.ReadGuestRosterLevel = null;
             session.Dispose();
         }
         ReplaceOriginGameplayProfile(null);

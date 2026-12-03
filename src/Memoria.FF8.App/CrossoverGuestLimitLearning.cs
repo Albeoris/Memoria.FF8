@@ -7,6 +7,14 @@ internal sealed record CrossoverGuestLimitLearningSettlement(Guid EncounterId, b
     public bool HasChanges => ShotSetMask != 0 || SlotsSetMask != 0;
     public byte? CurrentShot => ShotBefore is byte before ? (byte)(before | ShotSetMask) : null;
 
+    public void Validate(Guid encounter)
+    {
+        if (EncounterId != encounter || ShotSetMask != 0 && ShotBefore is null || SlotsSetMask != 0 && SlotsBefore is null || (SlotsSetMask & ~0x3F) != 0)
+        {
+            throw new InvalidDataException("Source Limit learning contradicts its original owner or encounter.");
+        }
+    }
+
     public CrossoverGuestLimitLearningSettlement Bind(byte? shot, byte? slots)
     {
         if (shot is not null && ShotBefore is not null && shot != ShotBefore || slots is not null && SlotsBefore is not null && slots != SlotsBefore)

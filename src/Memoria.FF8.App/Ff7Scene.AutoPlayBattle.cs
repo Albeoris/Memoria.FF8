@@ -24,10 +24,6 @@ internal sealed partial class Ff7Scene
                 AdvanceBattleTime(gameTime, battle, escapeHeld: false);
                 return true;
             }
-            if (battle.Outcome == Ff7BattleOutcome.Defeat && !battle.ReturnsAfterDefeat)
-            {
-                throw new NotSupportedException("Automatic combat stopped at its actual Defeat outcome.");
-            }
             Ff7Session session = Session!;
             if (battle.Outcome == Ff7BattleOutcome.Victory)
             {

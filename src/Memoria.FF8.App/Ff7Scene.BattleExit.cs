@@ -56,11 +56,7 @@ internal sealed partial class Ff7Scene
             }
             else
             {
-                StopAudio();
-                autoPlay = null;
-                Session = null;
-                session.Dispose();
-                titleSelection = 1;
+                Attach(null, envelope, suspendedGuests, retainedBattleAtbMode, originGameplayProfile);
             }
         }
         tickRemainder = 0;

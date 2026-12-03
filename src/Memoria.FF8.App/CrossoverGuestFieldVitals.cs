@@ -14,29 +14,47 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
     private readonly ImmutableArray<Ff7MixedCombatBinding> bindings;
     private readonly Func<NativeCharacterVitals> readInstalled;
     private IReadOnlyList<Ff7GuestFieldVitalsView>? views;
-    private long viewsRevision = -1;
+    private readonly Func<GameAssets>? readAssets;
+    private NativeCharacterVitals? viewsSource;
+    private NativeCharacterVitals? encounterSource;
+    private Ff7GuestEncounterRate encounterRate;
     private StatusProjection? statusProjection;
 
-    public CrossoverGuestFieldVitals(CrossoverSuspendedGuestState owner, IReadOnlyList<Ff7MixedCombatBinding> bindings, Func<NativeCharacterVitals> readInstalled)
+    public CrossoverGuestFieldVitals(CrossoverSuspendedGuestState owner, IReadOnlyList<Ff7MixedCombatBinding> bindings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets>? readAssets = null)
     {
         this.owner = owner;
         this.bindings = bindings.ToImmutableArray();
         this.readInstalled = readInstalled;
+        this.readAssets = readAssets;
         StoryCharacters = bindings.Select(binding => binding.StoryCharacter).ToImmutableArray();
     }
 
     public IReadOnlyList<int> StoryCharacters { get; }
+    public Ff7GuestEncounterRate EncounterRate
+    {
+        get
+        {
+            NativeCharacterVitals vitals = owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
+            if (!ReferenceEquals(encounterSource, vitals))
+            {
+                byte flags = vitals.GetEncounterAbilityFlags();
+                encounterRate = (flags & 8) != 0 ? Ff7GuestEncounterRate.None : (flags & 4) != 0 ? Ff7GuestEncounterRate.Half : Ff7GuestEncounterRate.Normal;
+                encounterSource = vitals;
+            }
+            return encounterRate;
+        }
+    }
 
     public Ff7GuestFieldVitalsView Read() => ReadAll().Single();
 
     public IReadOnlyList<Ff7GuestFieldVitalsView> ReadAll()
     {
-        if (views is null || viewsRevision != owner.Revision)
+        NativeCharacterVitals vitals = owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
+        if (views is null || !ReferenceEquals(viewsSource, vitals))
         {
             GameplaySaveComponentDocument document = owner.Read();
-            NativeCharacterVitals vitals = owner.ReadFieldVitals(readInstalled);
             views = bindings.Select(binding => ReadGuest(document, vitals, binding)).ToImmutableArray();
-            viewsRevision = owner.Revision;
+            viewsSource = vitals;
         }
         return views;
     }
@@ -51,7 +69,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
         if (statusProjection is not { } current || !ReferenceEquals(current.Assets, originAssets) || !ReferenceEquals(current.Catalog, catalog) || current.ResourceGeneration != resourceGeneration || current.Language != language || current.Revision != owner.Revision)
         {
             GameplaySaveComponentDocument document = owner.Read();
-            NativeCharacterVitals vitals = document.RestoreCharacterVitals(originAssets.ReadNewGameCharacterVitals());
+            NativeCharacterVitals vitals = owner.ReadFieldVitals(originAssets.ReadNewGameCharacterVitals, originAssets);
             IReadOnlyDictionary<int, CrossoverGuestStatus> guests = bindings.ToImmutableDictionary(binding => binding.StoryCharacter, binding => ProjectStatus(document, vitals, binding, catalog, localize));
             current = new(originAssets, catalog, resourceGeneration, language, owner.Revision, guests);
             statusProjection = current;
@@ -117,7 +135,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
                 continue;
             }
             document ??= owner.Read();
-            vitals ??= owner.ReadFieldVitals(readInstalled);
+            vitals ??= owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
             int row = ReadGuestRow(vitals, binding.OriginCharacter);
             NativeCharacterVital saved = document.Characters.Records[row];
             ushort maximum = CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter);

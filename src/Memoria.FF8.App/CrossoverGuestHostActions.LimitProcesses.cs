@@ -534,8 +534,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             for (int poll = 0; poll < polls && mixedShot is { Widget: { Closed: false } widget } shot; poll++)
             {
                 bool frame33 = poll == polls - 1;
-                bool fired = callback == 0 && poll == 0 && requestFire && shot.RemainingAmmo > 0;
-                bool close = processCancelling || (callback == 0 && poll == 0 && requestClose);
+                byte availableAmmo = ReadProcessShotAmmunition(shot.ActionId);
+                shot = shot with { RemainingAmmo = availableAmmo };
+                bool fired = callback == 0 && poll == 0 && requestFire && availableAmmo > 0;
+                bool close = availableAmmo == 0 || processCancelling || (callback == 0 && poll == 0 && requestClose);
                 byte ammunition = fired ? checked((byte)(shot.RemainingAmmo - 1)) : shot.RemainingAmmo;
                 NativeBattleShotWidgetStep step = widget.Advance(frame33, fired, close, ammunition);
                 if (step.Fired)
@@ -554,8 +556,18 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         }
     }
 
+    private byte ReadProcessShotAmmunition(byte actionId)
+    {
+        return encounter.Items?.Slots.FirstOrDefault(stock => stock.ItemId == 101 + actionId)?.Count ?? 0;
+    }
+
     private bool TryCommitProcessShot(byte actionId)
     {
+        if (ReadProcessShotAmmunition(actionId) == 0)
+        {
+            ProcessFailure = "No ammunition remains for this Shot selection.";
+            return false;
+        }
         BattleNativeAction action = assets.NativeActions.Single(action => action.Command == 237 && action.ActionId == actionId);
         if (ProcessActionUnsupportedReason(action) is { } unsupported)
         {
@@ -640,14 +652,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             return reason;
         }
-        if (HasOpenRetainedAction(action))
-        {
-            return null;
-        }
         int target = ProcessActionTarget(action);
         if (target < 0)
         {
             return "No valid target is available for this native Limit phase.";
+        }
+        if (HasOpenRetainedAction(action))
+        {
+            return null;
         }
         if (processUi && capabilityPreparation is not null)
         {
@@ -679,7 +691,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     private int ProcessActionTarget(BattleNativeAction action)
     {
         byte flags = action.TargetFlags.GetValueOrDefault();
-        return NativeBattleLimitRules.IsFixedAllyTarget(flags) ? ActorSlot : host.Actors.FirstOrDefault(actor => AbilityTargetIsLegal(flags, actor.Actor, host.GetOriginSavedStatuses(actor.Actor.Slot)) && ((flags & 0x30) == 0x20 || (actor.Actor.Slot >= 4) == ((flags & 0x40) != 0)))?.Actor.Slot ?? -1;
+        if (NativeBattleLimitRules.IsFixedAllyTarget(flags))
+        {
+            return ActorSlot;
+        }
+        if (action.PresentationOnly || !SelectsProcessTargetAutomatically(action, flags))
+        {
+            int selected = System.Numerics.BitOperations.TrailingZeroCount((uint)processTarget);
+            return selected < 10 && (action.PresentationOnly || AbilityTargetMask(action, selected) != 0) ? selected : -1;
+        }
+        return host.Actors.FirstOrDefault(actor => AbilityTargetIsLegal(flags, actor.Actor, host.GetOriginSavedStatuses(actor.Actor.Slot)) && ((flags & 0x30) == 0x20 || (actor.Actor.Slot >= 4) == ((flags & 0x40) != 0)))?.Actor.Slot ?? -1;
+    }
+
+    private bool SelectsProcessTargetAutomatically(BattleNativeAction action, byte flags)
+    {
+        return mixedSlots is not null || angelWingCast || action.Command == 19 || mixedDuel is { Phase: BattleNativeDuelPhase.Finisher } && (flags & 0x30) != 0x10;
     }
 
     private ushort SelectProcessTargets(BattleNativeAction action)
@@ -694,8 +720,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             return processTarget;
         }
         int target = System.Numerics.BitOperations.TrailingZeroCount((uint)processTarget);
-        bool automatic = mixedSlots is not null || angelWingCast || action.Command == 19 || mixedDuel is { Phase: BattleNativeDuelPhase.Finisher } && (flags & 0x30) != 0x10;
-        if (!automatic)
+        if (!SelectsProcessTargetAutomatically(action, flags))
         {
             return AbilityTargetMask(action, target);
         }

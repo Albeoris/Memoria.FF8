@@ -396,6 +396,12 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             Assert.Equal(stockBefore - 1, provider.WorkingStock.GetMagicCount(row, fire.ActionId));
         }
 
+        public void RestoreCapturedGuest(CrossoverGuestHostActionsSnapshot snapshot)
+        {
+            host = Create(RoundTrip(host.Capture()));
+            Bind(RoundTrip(attack.Capture()), RoundTrip(snapshot));
+        }
+
         public Ff7BattleSession ProcessHost => host;
         public CrossoverGuestHostActions ProcessProvider => provider;
         private CrossoverGuestItemInventory ProcessItems => ((CrossoverGuestEncounter)typeof(CrossoverGuestHostActions).GetField("encounter", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(provider)!).Items!;

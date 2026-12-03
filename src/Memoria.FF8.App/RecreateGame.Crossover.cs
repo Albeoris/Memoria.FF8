@@ -384,7 +384,14 @@ internal sealed partial class RecreateGame
 
     private void ResumeFf8AfterMixedDefeat(CombinedSessionSave saved)
     {
-        BeginWorldTransfer(saved with { ActiveGame = SessionGame.Ff8 });
+        try
+        {
+            BeginWorldTransfer(saved with { ActiveGame = SessionGame.Ff8 });
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            ff7Scene?.ShowNotice("World transfer failed: " + exception.Message, 8);
+        }
     }
 
     private bool DrawCrossover(GameTime time)

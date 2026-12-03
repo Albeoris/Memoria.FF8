@@ -1,5 +1,6 @@
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Assets;
 
 namespace Memoria.FF8;
 
@@ -11,6 +12,7 @@ internal sealed class CrossoverSuspendedGuestState
     private bool payloadCurrent = true;
     private GameplaySaveComponentDocument? document;
     private NativeCharacterVitals? fieldVitals;
+    private (GameAssets? Assets, long Generation) fieldResources;
 
     public CrossoverSuspendedGuestState(CombinedSessionSave source)
     {
@@ -25,6 +27,7 @@ internal sealed class CrossoverSuspendedGuestState
         payloadCurrent = source.payloadCurrent;
         document = source.document;
         fieldVitals = source.fieldVitals;
+        fieldResources = source.fieldResources;
         Revision = source.Revision;
     }
 
@@ -89,9 +92,15 @@ internal sealed class CrossoverSuspendedGuestState
         return new(this, Revision, new(this));
     }
 
-    public NativeCharacterVitals ReadFieldVitals(Func<NativeCharacterVitals> readInstalled)
+    public NativeCharacterVitals ReadFieldVitals(Func<NativeCharacterVitals> readInstalled, GameAssets? assets = null)
     {
-        return fieldVitals ??= Read().RestoreCharacterVitals(readInstalled());
+        var current = (assets, assets?.Resources.Generation ?? 0L);
+        if (fieldVitals is null || fieldResources != current)
+        {
+            fieldVitals = Read().RestoreCharacterVitals(readInstalled());
+            fieldResources = current;
+        }
+        return fieldVitals;
     }
 
     public void CommitFieldVitals(NativeCharacterVital[] savedRows, NativeCharacterVital[] projectedRows)
@@ -133,6 +142,7 @@ internal sealed class CrossoverSuspendedGuestState
             {
                 owner.document = State.document;
                 owner.fieldVitals = State.fieldVitals;
+                owner.fieldResources = State.fieldResources;
                 owner.payload = State.payload;
                 owner.payloadCurrent = State.payloadCurrent;
                 owner.Revision = State.Revision;
