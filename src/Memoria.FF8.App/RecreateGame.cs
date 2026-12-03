@@ -1431,6 +1431,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private object DispatchControl(ControlRequest request)
     {
+        if (autoPlayFieldFrame is not null && !AllowsPendingAutoPlayBattleControl(request) && !request.Command.Equals("capture", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The automatic field action is still running. Wait for its current movement to finish.");
+        }
         if (request.Command.StartsWith("scene3d-", StringComparison.OrdinalIgnoreCase))
         {
             return DispatchScene3DControl(request);
