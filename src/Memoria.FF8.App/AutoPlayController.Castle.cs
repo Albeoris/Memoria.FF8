@@ -111,6 +111,12 @@ internal sealed partial class AutoPlayController
                 _ => null
             };
         }
+        if (WantsCastleItemGuardian(world))
+        {
+            // NG-083: The native armory lock is already open for this selected guardian.
+            return field == 560 ? new[] { "560:push:6", "560:talk:6" }.FirstOrDefault(available) :
+                CastleUpperHallApproach(world, available) ?? CastleGatewayToward(world, 560, available);
+        }
         if (ReadCastleSummoningGuardianStation(world) is int station)
         {
             if (world.Events.EventMemory.Read(334, 1).Values is [int summoningSeals])
@@ -221,6 +227,15 @@ internal sealed partial class AutoPlayController
         }
         return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsPreparation,
             needsMagic: seals.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
+    }
+
+    private bool WantsCastleItemGuardian(GameWorld world)
+    {
+        return StopBeforeBattleFormation == 436 && StrategicCombatEnabled && session.State.Scene == SceneKind.Field &&
+            world.Events.FieldId is >= 556 and <= 595 && ReadStoryWord(session.State) == 4050 &&
+            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & CastleArmoryGuardianCleared) == 0 &&
+            world.Events.EventMemory.Read(374, 1).Values is [int doors] && (doors & CastleArmoryDoor) != 0 &&
+            world.ReadAutoPlayFieldProgramHash(560) == CastleArmoryProgram;
     }
 
     private int? ReadCastleSummoningGuardianStation(GameWorld world)

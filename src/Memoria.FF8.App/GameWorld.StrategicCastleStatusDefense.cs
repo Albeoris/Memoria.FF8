@@ -58,29 +58,6 @@ internal sealed partial class GameWorld
                 return true;
             }
         }
-        if (Events.FieldId == 586)
-        {
-            // NG-083: The matching guardian permits an ordinary Vitality-zero contact.
-            const int meltdown = 49;
-            byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
-            int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
-            int donor = reserves.FirstOrDefault(row => vitals.GetMagicCount(row, meltdown) > 1 && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], meltdown), -1);
-            if (donor >= 0)
-            {
-                foreach (byte row in active.Where(row => vitals.Records[row].HitPoints.IsPositive && vitals.GetMagicCount(row, meltdown) == 0))
-                {
-                    int capacity = vitals.GetMagicCapacity(row, meltdown);
-                    if (capacity == 2 && TryMakeRoomForStrategicMagic(vitals, row, active, reserves))
-                    {
-                        return true;
-                    }
-                    if (capacity == 0 && Apply(new(PlayerActionKind.TransferMagic, 1, Text: FormattableString.Invariant($"{donor}:{meltdown}:{row}"))).Accepted)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
         return false;
     }
 
