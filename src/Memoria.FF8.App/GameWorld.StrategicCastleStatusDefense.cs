@@ -89,6 +89,42 @@ internal sealed partial class GameWorld
         }
     }
 
+    internal bool TryPrepareStrategicPrisonSupportBattle()
+    {
+        if (session.State.CharacterVitals is not { } vitals || HasPendingBattle ||
+            !vitals.GuardianForces[6].HasLearnedAbility(60) || !vitals.GuardianForces[1].HasLearnedAbility(46))
+        {
+            return false;
+        }
+        foreach ((int guardian, int destination) in new[] { (1, 1), (6, 0) })
+        {
+            int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << guardian) != 0);
+            if (owner >= 0 && owner != destination &&
+                Apply(new(PlayerActionKind.ReassignGuardianForce, destination, Text: FormattableString.Invariant($"{guardian}"), Quantity: owner)).Accepted)
+            {
+                return true;
+            }
+        }
+        return Equip(0, 60, 42) || Equip(0, 60, 0) || Equip(0, 46, 0) || Equip(0, 74, 0) || Equip(0, 40, 0) ||
+            Equip(1, 45, 0) || Equip(1, 46, 0) || Equip(1, 55, 0);
+
+        bool Equip(int row, int ability, int replace)
+        {
+            if (!vitals.JunctionLearnedAbilities(row).Contains(ability))
+            {
+                return false;
+            }
+            uint equipped = vitals.Records[row].Junction.Abilities;
+            int[] slots = Enumerable.Range(0, vitals.JunctionAbilitySlots(row)).ToArray();
+            if (slots.Any(slot => (byte)(equipped >> (slot * 8)) == ability))
+            {
+                return false;
+            }
+            int destination = slots.FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) == replace, -1);
+            return destination >= 0 && Apply(new(PlayerActionKind.SetJunctionAbility, row, Text: FormattableString.Invariant($"{ability}"), Quantity: destination)).Accepted;
+        }
+    }
+
     internal bool CanTrainStrategicPrisonArmor() => session.State.CharacterVitals is { } vitals &&
         vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, PrisonArmorSupport]) &&
         (vitals.Records[PrisonArmorSupport].Junction.GuardianForces & 1 << PrisonArmorGuardian) != 0 && vitals.JunctionAbilitySlots(PrisonArmorSupport) >= 3 &&

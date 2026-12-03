@@ -17,11 +17,30 @@ internal sealed partial class AutoPlayController
         ReadStoryWord(session.State) == 4050 && session.State.CharacterVitals?.GuardianForces[7].HasLearnedAbility(19) == true &&
         session.State.LimitProgress is { } limits && (limits.AngeloFlags & (1 << RecoverTraining)) == 0;
 
+    private bool WantsCastlePrisonSupportRecovery =>
+        StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonArmorTraining &&
+        ReadStoryWord(session.State) == 4050 && session.State.LimitProgress is { } limits && (limits.AngeloFlags & (1 << RecoverTraining)) != 0 &&
+        session.State.CharacterVitals is { } vitals && (vitals.Records[PrisonSupportMember].Status & 1) != 0 &&
+        (vitals.GetBattlePartyRows(3).Contains((byte)PrisonSupportMember) || vitals.JunctionPartyBackup.Skip(3).Contains((byte)PrisonSupportMember));
+
     private bool HasCastlePrisonSupportParty => session.State.CharacterVitals?.GetBattlePartyRows(3).Order().SequenceEqual(PrisonSupportParty) == true;
 
     private string? CastlePrisonSupportPassage(GameWorld world, Func<string, bool> available)
     {
         int field = world.Events.FieldId;
+        if (WantsCastlePrisonSupportRecovery)
+        {
+            // NG-083: The eastern station can perform its authored recovery when both teams arrive.
+            return field switch
+            {
+                585 => Pick("585:line:7", "585:line-action:7"),
+                569 when world.Events.PlayerActor is { Z: -3 } => Pick("569:gateway:3"),
+                570 => Pick("570:gateway:6"),
+                582 => Pick("582:gateway:0"),
+                557 => Pick("557:gateway:2"),
+                _ => CastleGatewayToward(world, 585, available, finalApproach: true)
+            };
+        }
         if (HasCastlePrisonSupportParty)
         {
             return field switch
@@ -47,6 +66,12 @@ internal sealed partial class AutoPlayController
 
     private int? CastlePrisonSupportChoice(GameWorld world, DialogueState dialogue)
     {
+        if (WantsCastlePrisonSupportRecovery && world.Events.FieldId == 585 &&
+            world.ReadAutoPlayFieldProgramHash(585) == CastleArmorySwitchProgram &&
+            dialogue is { Channel: 0, FirstChoice: 1, LastChoice: 3, ObjectId: 7, ScriptId: 47, Operation: 265, MessageId: 3 })
+        {
+            return HasCastlePrisonSupportParty && world.Events.EventMemory.Read(370, 1).Values is [5] ? 2 : 1;
+        }
         if (!WantsCastlePrisonSupportCourse || world.Events.FieldId != 582 || world.ReadAutoPlayFieldProgramHash(582) != CastleGallerySwitchProgram ||
             dialogue is not { Channel: 0, FirstChoice: 1, LastChoice: 3, ObjectId: 8, ScriptId: 67, Operation: 452, MessageId: 4 })
         {
@@ -81,6 +106,16 @@ internal sealed partial class AutoPlayController
         int slot = Enumerable.Range(0, party.Length).FirstOrDefault(index => party[index] == byte.MaxValue ||
             !PrisonSupportParty.Contains(party[index]) && (menu.LockedMask & (1 << party[index])) == 0, -1);
         return slot >= 0 ? new(PlayerActionKind.SelectPartySlot, slot) : throw new NotSupportedException("The selected castle party menu has no exchangeable slot.");
+    }
+
+    private bool TryPrepareCastlePrisonSupportBattle(GameWorld world)
+    {
+        if (StopBeforeBattleFormation != 441 || !HasCastlePrisonSupportParty || !run.CastlePrisonArmorTraining || WantsCastlePrisonSupportCourse ||
+            WantsCastlePrisonSupportRecovery || world.Events.FieldId is not (585 or 568) || !world.Events.CanOpenFieldMenu || world.HasPendingBattle)
+        {
+            return false;
+        }
+        return world.TryPrepareStrategicPrisonSupportBattle() || world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true);
     }
 
     private bool TryDriveCastlePrisonSupportCourse(GameWorld world)
