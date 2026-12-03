@@ -98,6 +98,30 @@ internal sealed partial class WorldMapScene
         return MoveTowardTrainingPoint(target.X, target.RawZ);
     }
 
+    internal PlayerAction PlanAutoPlayCactuarCourse(ref int endpoint)
+    {
+        const int rawZ = 58_496;
+        const int near = 51_072;
+        const int far = 51_840;
+        byte disc = session.State.DiscProcess!.SavedDisc204;
+        if (State.NativeFootRuntime is not { EntityType: 0 or 1 } ||
+            assets.LookupNativeGround(near, rawZ, replacements, []) is not { Ground.Triangle.GroundType: 8 } ||
+            assets.ReadRandomEncounterDefinition(near, rawZ, 8, disc) is not { Rate: > 0 } encounter ||
+            !encounter.Formations.Contains((ushort)709) || !encounter.Formations.Contains((ushort)710) || !encounter.Formations.Contains((ushort)711))
+        {
+            throw new NotSupportedException("The selected island does not admit its native Cactuar training table.");
+        }
+        int target = endpoint == 0 ? near : far;
+        if (DistanceSquared(target, rawZ, (State.X, State.Z)) <= 64L * 64)
+        {
+            endpoint ^= 1;
+            target = endpoint == 0 ? near : far;
+        }
+        return MoveTowardTrainingPoint(target, rawZ);
+    }
+
+    internal PlayerAction PlanAutoPlayCactuarReturnApproach() => MoveTowardTrainingPoint(34_320, 46_848);
+
     internal PlayerAction PlanAutoPlayEncounterTraining(bool completed, bool desertPortal)
     {
         if (State.NativeFootRuntime is not { EntityType: 0 or 1 } foot)

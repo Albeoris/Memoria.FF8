@@ -5,7 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
-    internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm, bool deepSea = false)
+    internal PlayerAction? PlanAutoPlayRagnarokFlight(bool releaseConfirm, bool deepSea = false, (int X, int Z, int Yaw)? plannedLanding = null)
     {
         WorldState current = State;
         if (current.NativeRagnarokRuntime is not { } ship)
@@ -17,7 +17,7 @@ internal sealed partial class WorldMapScene
         int story = WorldEntryVariables.Read(session.State).StoryWord;
         if (current.NativeFootRuntime is not null)
         {
-            if (story != 3600 && !deepSea)
+            if (story != 3600 && !deepSea && plannedLanding is null)
             {
                 return null;
             }
@@ -27,11 +27,11 @@ internal sealed partial class WorldMapScene
                 return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
             }
             NativeWorldPathPosition parked = ship.Objects[ship.Allocation.RagnarokIndex].Position;
-            if (!deepSea && current.X < -28750 && current.Z > 69380)
+            if (!deepSea && plannedLanding is null && current.X < -28750 && current.Z > 69380)
             {
                 return WorldNavigationGuide.Next(current, current.X, 69345);
             }
-            if (!deepSea && current.X < -28750)
+            if (!deepSea && plannedLanding is null && current.X < -28750)
             {
                 return WorldNavigationGuide.Next(current, -28715, 69345);
             }
@@ -44,7 +44,7 @@ internal sealed partial class WorldMapScene
         // NG-080: The native contact tests the actual allocated Pandora object.
         NativeRagnarokWorldObject? pandora = story is >= 3790 and < 3900 ? ship.Objects.SingleOrDefault(item => item.ShapeId == 91) : null;
         // NG-076, NG-078, NG-079: Approach the original landing or dock area.
-        (int X, int Z)? landing = deepSea ? (-118_784, 86_016) : story switch
+        (int X, int Z)? landing = deepSea ? (-118_784, 86_016) : plannedLanding is { } planned ? (planned.X, planned.Z) : story switch
         {
             3167 => (76288, 11520),
             3400 or 3410 => (-28160, 69632),
@@ -65,11 +65,24 @@ internal sealed partial class WorldMapScene
             return new(PlayerActionKind.WorldButtons, waitForConfirm ? 0 : 0x40);
         }
 
+        if (plannedLanding is { } precise && distance <= 64 && ship.Motor.Speed == 0)
+        {
+            int alignment = YawDelta(precise.Yaw, current.BodyYaw);
+            if (Math.Abs(alignment) > 16)
+            {
+                return new(PlayerActionKind.WorldButtons, alignment > 0 ? 0x2000 : 0x8000);
+            }
+            if (PrepareRagnarokLanding(current) is not null)
+            {
+                return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
+            }
+        }
+
         if (story == 3600 && distance < 70 && ship.Motor.Speed == 0)
         {
             return new(PlayerActionKind.WorldButtons, waitForConfirm ? 0 : 0x40);
         }
-        if (!deepSea && story != 3600 && pandora is null && distance < 650 && ship.Motor.Speed == 0 && PrepareRagnarokLanding(current) is not null)
+        if (!deepSea && plannedLanding is null && story != 3600 && pandora is null && distance < 650 && ship.Motor.Speed == 0 && PrepareRagnarokLanding(current) is not null)
         {
             return new(waitForConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
         }
@@ -77,7 +90,7 @@ internal sealed partial class WorldMapScene
         int turn = YawDelta(desired, current.BodyYaw);
         int buttons = Math.Abs(turn) <= 16 ? 0 : turn > 0 ? 0x2000 : 0x8000;
         int braking = Math.Max(0, ship.Motor.Speed) * Math.Max(0, ship.Motor.Speed - 16) / 32;
-        if (Math.Abs(turn) < 80 && distance > Math.Max(65, braking + ship.Motor.Speed))
+        if (Math.Abs(turn) < 80 && distance > Math.Max(plannedLanding is null ? 65 : 64, braking + ship.Motor.Speed))
         {
             buttons |= 0x80;
         }

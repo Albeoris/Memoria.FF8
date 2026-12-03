@@ -12,6 +12,7 @@ internal sealed partial class AutoPlayRunState
     public bool CastlePrisonSupportArmorShore { get; set; }
     public bool CastlePrisonSupportArmorGroundReached { get; set; }
     public bool CastlePrisonSupportArmorReturn { get; set; }
+    public bool CastlePrisonBahamutReturned { get; set; }
     public int CastlePrisonSupportArmorReturnLeg { get; set; }
     public int CastlePrisonSupportMountedLeg { get; set; }
 }
@@ -352,6 +353,12 @@ internal sealed partial class AutoPlayController
     private const string DeepSeaExteriorProgram = "FAE0552E728EAE4EB61C802261549673BC47FC28527C3CF114482323333A8D2C";
     private const string DeepSeaCoreProgram = "D30B8B40DE88610D5A9AEB010ED1B9B7ABC4A109A9F4D2D34705E5975F3F6263";
 
+    private const string DeepSeaCompletedProgram = "1F8FE20722B452E2C10B31199DA5E5A022FB7EE526F41509C6CF3435D1BC62D7";
+    private const int PrisonBahamutGuardian = 12;
+    private const int PrisonAutoProtectAbility = 70;
+    private bool HasCastlePrisonBahamut => session.State.CharacterVitals?.GuardianForces[PrisonBahamutGuardian] is { Flags: var flags } && (flags & 1) != 0;
+    private bool HasCastlePrisonAutoProtect => session.State.CharacterVitals?.GuardianForces[PrisonBahamutGuardian].HasLearnedAbility(PrisonAutoProtectAbility) == true;
+
     private int? CastlePrisonBahamutChoice(GameWorld world, DialogueState dialogue)
     {
         if (!WantsCastlePrisonBahamut)
@@ -372,11 +379,55 @@ internal sealed partial class AutoPlayController
 
     private bool WantsCastlePrisonBahamut =>
         StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonSupportArmorReturn &&
-        ReadStoryWord(session.State) == 4050 && session.State.CharacterVitals?.GuardianForces[12].HasLearnedAbility(70) != true;
+        ReadStoryWord(session.State) == 4050 && !run.CastlePrisonBahamutReturned;
+
+    private bool TryPrepareCastlePrisonBahamut(GameWorld world)
+    {
+        if (!WantsCastlePrisonBahamut || !HasCastlePrisonBahamut || world.HasPendingBattle ||
+            session.State.CharacterVitals is not { } vitals || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None ||
+            session.State.Scene == SceneKind.WorldMap && world.WorldScene is not { CurrentDialogue: null, State.NativeFootRuntime: not null } ||
+            session.State.Scene == SceneKind.Field && !world.Events.CanOpenFieldMenu)
+        {
+            return false;
+        }
+        int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << PrisonBahamutGuardian) != 0);
+        if (owner != 0 && Apply(owner < 0
+            ? new(PlayerActionKind.JunctionGuardianForce, 0, Text: FormattableString.Invariant($"{PrisonBahamutGuardian}"))
+            : new(PlayerActionKind.ReassignGuardianForce, 0, Text: FormattableString.Invariant($"{PrisonBahamutGuardian}"), Quantity: owner)).Accepted)
+        {
+            return true;
+        }
+        if (!HasCastlePrisonAutoProtect && vitals.GuardianForces[PrisonBahamutGuardian].Learning != PrisonAutoProtectAbility &&
+            Apply(new(PlayerActionKind.SelectGuardianForceLearning, PrisonBahamutGuardian, Text: FormattableString.Invariant($"{PrisonAutoProtectAbility}"))).Accepted &&
+            session.State.CharacterVitals?.GuardianForces[PrisonBahamutGuardian].Learning == PrisonAutoProtectAbility)
+        {
+            return true;
+        }
+        if (HasCastlePrisonAutoProtect && session.State.Scene == SceneKind.Field && world.Events.FieldId == 596)
+        {
+            uint abilities = vitals.Records[0].Junction.Abilities;
+            int[] slots = Enumerable.Range(0, vitals.JunctionAbilitySlots(0)).ToArray();
+            if (!slots.Any(slot => (byte)(abilities >> (8 * slot)) == PrisonAutoProtectAbility))
+            {
+                int slot = slots.FirstOrDefault(slot => (byte)(abilities >> (8 * slot)) is 0 or 74, -1);
+                if (slot >= 0 && Apply(new(PlayerActionKind.SetJunctionAbility, 0, Text: FormattableString.Invariant($"{PrisonAutoProtectAbility}"), Quantity: slot)).Accepted)
+                {
+                    return true;
+                }
+            }
+            if (world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
+            {
+                return true;
+            }
+            run.CastlePrisonBahamutReturned = true;
+        }
+        return false;
+    }
 
     private WorldTerrainRoute? castlePrisonShipRoute;
     private int castlePrisonShipWaypoint;
     private bool castlePrisonShipApproached;
+    private int castlePrisonCactuarEndpoint;
 
     private bool TryFollowCastlePrisonBahamutFlight(WorldMapScene world, WorldState previous, bool releaseConfirm)
     {
@@ -385,26 +436,42 @@ internal sealed partial class AutoPlayController
             return false;
         }
         PlayerAction? action;
-        if (previous.NativeFootRuntime is not null && !castlePrisonShipApproached)
+        if (HasCastlePrisonBahamut)
         {
-            // NG-083: The desert portal and the original parked object share a walkable shore.
-            if (Math.Abs(previous.X - 41_920) <= 64 && Math.Abs(previous.Z - 49_088) <= 64 ||
-                ship.BroadContact == ship.Allocation.RagnarokIndex)
+            if (previous.NativeFootRuntime is not null && previous.X is >= 49_000 and <= 53_000 && previous.Z is >= 57_500 and <= 60_000)
             {
-                castlePrisonShipApproached = true;
+                action = HasCastlePrisonAutoProtect
+                    ? world.PlanAutoPlayRagnarokFlight(releaseConfirm, plannedLanding: (33_792, 46_080, 0))
+                    : world.PlanAutoPlayCactuarCourse(ref castlePrisonCactuarEndpoint);
+            }
+            else if (HasCastlePrisonAutoProtect && previous.NativeFootRuntime is not null && previous.X is >= 33_500 and <= 34_900 && previous.Z is >= 45_800 and <= 47_100)
+            {
+                action = previous.Z < 46_784 ? world.PlanAutoPlayCactuarReturnApproach() : world.PlanAutoPlayEncounterTraining(completed: true, desertPortal: true);
             }
             else
             {
-                castlePrisonShipRoute ??= world.ReadAutoPlayShoreFootRoute((41_920, 49_088), approach: true);
+                action = world.PlanAutoPlayRagnarokFlight(releaseConfirm,
+                    plannedLanding: HasCastlePrisonAutoProtect ? (33_792, 46_080, 0) : (49_792, 58_496, 0));
             }
-        }
-        if (previous.NativeFootRuntime is not null && !castlePrisonShipApproached && castlePrisonShipRoute is { } approach)
-        {
-            action = world.PlanAutoPlayChocoboForestWalk(approach, ref castlePrisonShipWaypoint);
         }
         else
         {
-            action = world.PlanAutoPlayRagnarokFlight(releaseConfirm, deepSea: true);
+            if (previous.NativeFootRuntime is not null && !castlePrisonShipApproached)
+            {
+                // NG-083: The desert portal and the original parked object share a walkable shore.
+                if (Math.Abs(previous.X - 41_920) <= 64 && Math.Abs(previous.Z - 49_088) <= 64 ||
+                    ship.BroadContact == ship.Allocation.RagnarokIndex)
+                {
+                    castlePrisonShipApproached = true;
+                }
+                else
+                {
+                    castlePrisonShipRoute ??= world.ReadAutoPlayShoreFootRoute((41_920, 49_088), approach: true);
+                }
+            }
+            action = previous.NativeFootRuntime is not null && !castlePrisonShipApproached && castlePrisonShipRoute is { } approach
+                ? world.PlanAutoPlayChocoboForestWalk(approach, ref castlePrisonShipWaypoint)
+                : world.PlanAutoPlayRagnarokFlight(releaseConfirm, deepSea: true);
         }
         if (action is null)
         {

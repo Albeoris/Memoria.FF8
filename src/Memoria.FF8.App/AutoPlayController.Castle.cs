@@ -103,9 +103,17 @@ internal sealed partial class AutoPlayController
     private string? CastlePreparationPassage(GameWorld world, string visit, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> available)
     {
         int field = world.Events.FieldId;
+        if (WantsCastlePrisonBahamut && HasCastlePrisonBahamut && field == 847 && world.ReadAutoPlayFieldProgramHash(847) == DeepSeaCompletedProgram)
+        {
+            return new[] { "847:line:8", "847:line:9", "847:line-action:8", "847:line-action:9" }.FirstOrDefault(available);
+        }
+        if (WantsCastlePrisonBahamut && HasCastlePrisonAutoProtect && field == 969)
+        {
+            return new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available);
+        }
         if (WantsCastlePrisonBahamut && field == 848 && world.ReadAutoPlayFieldProgramHash(848) == DeepSeaExteriorProgram)
         {
-            int line = world.Events.EventMemory.Read(614, 1).Values is [>= 1] ? 7 : 8;
+            int line = HasCastlePrisonBahamut ? 9 : world.Events.EventMemory.Read(614, 1).Values is [>= 1] ? 7 : 8;
             return new[] { $"848:line:{line}", $"848:line-action:{line}" }.FirstOrDefault(available);
         }
         if (WantsCastlePrisonBahamut && field == 846 && world.ReadAutoPlayFieldProgramHash(846) == DeepSeaCoreProgram)

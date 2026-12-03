@@ -908,7 +908,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return;
         }
-        if (PrepareCastlePrisonSupportWorldCourse(world) || TryDriveCastlePrisonChocoboForest(world) || TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
+        if (TryPrepareCastlePrisonBahamut(world) || PrepareCastlePrisonSupportWorldCourse(world) || TryDriveCastlePrisonChocoboForest(world) || TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
         {
             return;
         }
