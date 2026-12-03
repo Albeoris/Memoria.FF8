@@ -780,6 +780,52 @@ public sealed class AutoPlayCampaignStoreTests
 
     }
 
+    [Fact]
+    public void ClosureMarkReleasesRetiredReadLocksAfterTheWriterReplacesItsAlias()
+    {
+        using CaptureFixture fixture = new();
+        using AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(fixture.Store, fixture.Root, "proof");
+        string previous = Publish(fixture, store, "entry-previous", indexed: true);
+        WriteAlias(store, previous);
+        string previousPath = Path.Combine(fixture.Store, previous);
+        string block = Directory.EnumerateFiles(Path.Combine(fixture.Store, AutoPlayCheckpointStore.BlockDirectoryName), "*.br").First();
+        using AutoPlayCampaignStore.CaptureClosureProof proof = store.MarkProtectedCaptureClosure([], [previous, store.Alias], null, hasPublished: true, TestContext.Current.CancellationToken);
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Throws<IOException>(() => File.Open(block, FileMode.Open, FileAccess.Write, FileShare.Read));
+        }
+
+        string next = Publish(fixture, store, "entry-next");
+        WriteAlias(store, next);
+        store.Collect([], [next], null, hasPublished: true, verifiedMark: proof);
+
+        Assert.False(File.Exists(previousPath));
+        Assert.False(File.Exists(block));
+        Assert.Equal(Path.Combine(fixture.Store, next), AutoPlayCampaignStore.ReadManifest(Path.Combine(fixture.Store, store.Alias)).Path);
+    }
+
+    [Fact]
+    public void ClosureMarkRejectsCorruptNewReachabilityWithoutPruningTheOldFallback()
+    {
+        using CaptureFixture fixture = new();
+        using AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(fixture.Store, fixture.Root, "proof");
+        string previous = Publish(fixture, store, "entry-previous");
+        WriteAlias(store, previous);
+        string previousPath = Path.Combine(fixture.Store, previous);
+        byte[] preserved = File.ReadAllBytes(previousPath);
+        using AutoPlayCampaignStore.CaptureClosureProof proof = store.MarkProtectedCaptureClosure([], [previous], null, hasPublished: true, TestContext.Current.CancellationToken);
+
+        string next = Publish(fixture, store, "entry-next", indexed: true);
+        WriteAlias(store, next);
+        string block = Directory.EnumerateFiles(Path.Combine(fixture.Store, AutoPlayCheckpointStore.BlockDirectoryName), "*.br").First();
+        File.WriteAllBytes(block, [0]);
+        Assert.ThrowsAny<IOException>(() => store.Collect([], [next], null, hasPublished: true, verifiedMark: proof));
+
+        Assert.Equal(preserved, File.ReadAllBytes(previousPath));
+        Assert.True(File.Exists(previousPath.Replace(".run.json", ".json", StringComparison.Ordinal)));
+    }
+
     private static void WriteAlias(AutoPlayCampaignStore store, string manifest)
     {
         byte[] content = File.ReadAllBytes(Path.Combine(store.Directory, manifest));

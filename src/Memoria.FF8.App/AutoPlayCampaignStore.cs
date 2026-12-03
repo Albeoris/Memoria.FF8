@@ -226,13 +226,79 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         file.Flush(true);
     }
 
-    internal void Collect(HashSet<string> retained, HashSet<string> manifests, string? source, bool hasPublished)
+    internal sealed class CaptureClosureProof(AutoPlayCampaignStore store) : IDisposable
+    {
+        internal AutoPlayCampaignStore Store { get; } = store;
+        internal AutoPlayCheckpointStore.CollectionVerification Files { get; } = new();
+
+        public void Dispose() => Files.Dispose();
+    }
+
+    internal CaptureClosureProof MarkProtectedCaptureClosure(HashSet<string> retained, HashSet<string> manifests, string? source, bool hasPublished, CancellationToken cancellationToken)
+    {
+        CaptureClosureProof proof = new(this);
+        try
+        {
+            retained = new(retained, StringComparer.OrdinalIgnoreCase);
+            // The serial writer may replace its alias while the worker is opening files.
+            // Named manifests are immutable and can be verified without opening any alias.
+            manifests = new(manifests.Where(name => !name.EndsWith(AliasSuffix, StringComparison.Ordinal)), StringComparer.OrdinalIgnoreCase);
+            string? immutableSource = source?.EndsWith(AliasSuffix, StringComparison.Ordinal) == true ? null : source;
+            ResolveCollectionRoots(retained, manifests, immutableSource, hasPublished, proof, holdVerifiedFiles: true, cancellationToken);
+            AutoPlayCheckpointStore.VerifyCollectionCheckpoints(Directory, retained, proof.Files, holdVerifiedFiles: true, cancellationToken);
+            return proof;
+        }
+        catch
+        {
+            proof.Dispose();
+            throw;
+        }
+    }
+
+    internal void Collect(HashSet<string> retained, HashSet<string> manifests, string? source, bool hasPublished, CaptureClosureProof? verifiedMark = null)
+    {
+        if (verifiedMark is not null && !ReferenceEquals(verifiedMark.Store, this))
+        {
+            throw new InvalidOperationException("Checkpoint closure proof belongs to another campaign writer.");
+        }
+        string[] names = ResolveCollectionRoots(retained, manifests, source, hasPublished, verifiedMark, holdVerifiedFiles: false);
+        IEnumerable<string> obsolete = names.Where(name => OwnedName.IsMatch(name) && !retained.Contains(name) && !manifests.Contains(name));
+        AutoPlayCheckpointStore.Collect(Directory, retained, () =>
+        {
+            foreach (string name in OrderObsoleteNames(obsolete))
+            {
+                string file = Path.Combine(Directory, name);
+                CheckLocalFile(file);
+                File.Delete(file);
+            }
+            CutInterruptedStaging(names);
+        }, verifiedMark?.Files, retained);
+    }
+
+    private string[] ResolveCollectionRoots(HashSet<string> retained, HashSet<string> manifests, string? source, bool hasPublished, CaptureClosureProof? proof, bool holdVerifiedFiles, CancellationToken cancellationToken = default)
     {
         string[] names = System.IO.Directory.EnumerateFiles(Directory).Select(Path.GetFileName).OfType<string>().ToArray();
         HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> verifiedSnapshots = new(StringComparer.OrdinalIgnoreCase);
+        void VerifyCompact(string path)
+        {
+            if (proof is null)
+            {
+                AutoPlayCheckpointStore.VerifyCompactSnapshot(path);
+            }
+            else
+            {
+                proof.Files.VerifyCompact(path, holdVerifiedFiles);
+            }
+        }
+
         void Keep(string manifest, string? checkedJson = null)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (holdVerifiedFiles && manifest.EndsWith(AliasSuffix, StringComparison.Ordinal))
+            {
+                return;
+            }
             RequireLocalName(manifest);
             if (!visited.Add(manifest))
             {
@@ -259,7 +325,11 @@ internal sealed class AutoPlayCampaignStore : IDisposable
                 throw new InvalidDataException("Invalid campaign run manifest.");
             }
             string snapshotPath = Path.Combine(Directory, RequireLocalName(snapshot));
-            AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshotPath, state.SnapshotIndexSha256, requireCompact: true);
+            AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshotPath, state.SnapshotIndexSha256);
+            if (state.SnapshotIndexSha256 is null)
+            {
+                VerifyCompact(snapshotPath);
+            }
             verifiedSnapshots.Add(snapshot);
             retained.Add(snapshot);
             retained.UnionWith(AutoPlayController.CaptureDependencies(state).Select(RequireLocalName));
@@ -288,7 +358,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
             {
                 Keep(name);
             }
-            if (OwnedName.IsMatch(name) && name.EndsWith("-latest.run.json", StringComparison.Ordinal) && (!hasPublished || name == Alias || name == source))
+            if (!holdVerifiedFiles && OwnedName.IsMatch(name) && name.EndsWith(AliasSuffix, StringComparison.Ordinal) && (!hasPublished || name == Alias || name == source))
             {
                 Keep(name);
             }
@@ -304,23 +374,14 @@ internal sealed class AutoPlayCampaignStore : IDisposable
 
         foreach (string name in retained)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string path = Path.Combine(Directory, RequireLocalName(name));
             if (!verifiedSnapshots.Contains(name) && !AutoPlayCheckpointStore.IsStored(path))
             {
-                AutoPlayCheckpointStore.VerifyCompactSnapshot(path);
+                VerifyCompact(path);
             }
         }
-        IEnumerable<string> obsolete = names.Where(name => OwnedName.IsMatch(name) && !retained.Contains(name) && !manifests.Contains(name));
-        AutoPlayCheckpointStore.Collect(Directory, retained, () =>
-        {
-            foreach (string name in OrderObsoleteNames(obsolete))
-            {
-                string file = Path.Combine(Directory, name);
-                CheckLocalFile(file);
-                File.Delete(file);
-            }
-            CutInterruptedStaging(names);
-        });
+        return names;
     }
 
     // An interrupted collection must never leave an alias whose named manifest was already removed.

@@ -457,6 +457,11 @@ internal static class AutoPlayCheckpointStore
     internal static void VerifyCompactSnapshot(string path)
     {
         using FileStream source = File.OpenRead(path);
+        VerifyCompactSnapshot(source);
+    }
+
+    private static void VerifyCompactSnapshot(Stream source)
+    {
         using Stream payload = OpenPayload(source);
         if (ReferenceEquals(source, payload))
         {
@@ -748,13 +753,91 @@ internal static class AutoPlayCheckpointStore
         return bytes;
     }
 
-    public static void Collect(string directory, IEnumerable<string> retainedCheckpoints, Action? beforeRemovingBlocks = null)
+    // A cold mark may hold a bounded number of verified immutable files until the writer
+    // rewalks current roots. Keep the read handle open so matching timestamps are never
+    // sufficient to reuse proof of the underlying bytes.
+    internal sealed class CollectionVerification : IDisposable
     {
-        directory = Path.GetFullPath(directory);
+        private const int MaximumHeldFiles = 65_536;
+        private readonly Dictionary<string, (FileStream Stream, int? BlockLength)> held = new(StringComparer.OrdinalIgnoreCase);
+        private bool disposed;
+
+        internal void VerifyCompact(string path, bool hold)
+        {
+            Verify(path, null, hold, VerifyCompactSnapshot);
+        }
+
+        internal void VerifyBlock(string path, string hash, int length, bool hold)
+        {
+            Verify(path, length, hold, stream => ReadBlock(stream, new(hash, length)));
+        }
+
+        private void Verify(string path, int? blockLength, bool hold, Action<Stream> verify)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            CheckManagedPath(path);
+            if (held.TryGetValue(path, out var existing))
+            {
+                if (existing.BlockLength != blockLength)
+                {
+                    throw new InvalidDataException("A verified checkpoint file changed its expected format or length.");
+                }
+                return;
+            }
+
+            FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1);
+            bool retain = false;
+            try
+            {
+                verify(stream);
+                if (hold && OperatingSystem.IsWindows() && held.Count < MaximumHeldFiles)
+                {
+                    held.Add(path, (stream, blockLength));
+                    retain = true;
+                }
+            }
+            finally
+            {
+                if (!retain)
+                {
+                    stream.Dispose();
+                }
+            }
+        }
+
+        internal void ReleaseObsolete(HashSet<string> checkpoints, HashSet<string> blocks)
+        {
+            foreach (string path in held.Keys.ToArray())
+            {
+                string name = Path.GetFileName(path);
+                if (!(held[path].BlockLength is null ? checkpoints : blocks).Contains(name))
+                {
+                    held.Remove(path, out var released);
+                    released.Stream.Dispose();
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var retained in held.Values)
+            {
+                retained.Stream.Dispose();
+            }
+            held.Clear();
+            disposed = true;
+        }
+    }
+
+    internal static HashSet<string> VerifyCollectionCheckpoints(string directory, IEnumerable<string> retainedCheckpoints, CollectionVerification? proof, bool holdVerifiedFiles, CancellationToken cancellationToken = default)
+    {
         HashSet<string> retained = new(StringComparer.Ordinal);
         Dictionary<string, int> lengths = new(StringComparer.Ordinal);
+        string blockDirectory = Path.Combine(directory, BlockDirectoryName);
+        bool verifiedBlockDirectory = false;
         foreach (string checkpoint in retainedCheckpoints)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrEmpty(checkpoint) || checkpoint != Path.GetFileName(checkpoint) || checkpoint is "." or "..")
             {
                 throw new InvalidDataException("Retained checkpoint must be a filename within its run directory.");
@@ -773,12 +856,42 @@ internal static class AutoPlayCheckpointStore
                     }
                     else
                     {
-                        ReadBlock(BlockPath(path, block), block);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!verifiedBlockDirectory)
+                        {
+                            CheckManagedPath(blockDirectory);
+                            verifiedBlockDirectory = true;
+                        }
+                        string blockPath = Path.Combine(blockDirectory, block.Hash + ".br");
+                        if (proof is null)
+                        {
+                            ReadBlock(blockPath, block);
+                        }
+                        else
+                        {
+                            proof.VerifyBlock(blockPath, block.Hash, block.Length, holdVerifiedFiles);
+                        }
                         lengths.Add(block.Hash, block.Length);
                     }
                     retained.Add(block.Hash + ".br");
                 }
             }
+        }
+        return retained;
+    }
+
+    public static void Collect(string directory, IEnumerable<string> retainedCheckpoints, Action? beforeRemovingBlocks = null)
+    {
+        Collect(directory, retainedCheckpoints, beforeRemovingBlocks, null, null);
+    }
+
+    internal static void Collect(string directory, IEnumerable<string> retainedCheckpoints, Action? beforeRemovingBlocks, CollectionVerification? proof, HashSet<string>? retainedNames)
+    {
+        directory = Path.GetFullPath(directory);
+        HashSet<string> retained = VerifyCollectionCheckpoints(directory, retainedCheckpoints, proof, holdVerifiedFiles: false);
+        if (proof is not null)
+        {
+            proof.ReleaseObsolete(retainedNames!, retained);
         }
         string blocksDirectory = Path.Combine(directory, BlockDirectoryName);
         if (Directory.Exists(blocksDirectory))
