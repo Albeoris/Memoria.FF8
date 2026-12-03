@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text;
 using Memoria.FF8.Runtime;
@@ -8,7 +9,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CampaignStoreEnvironmentCollection;
 
 [Collection("Campaign store environment")]
-public sealed class AutoPlayCampaignStoreTests
+public sealed class AutoPlayCampaignStoreTests(ITestOutputHelper testLog)
 {
     [Fact]
     public void CampaignManifestEncodingPreservesContentAndRejectsDamagedHeaders()
@@ -350,6 +351,100 @@ public sealed class AutoPlayCampaignStoreTests
         await WaitForCapture(controller);
         Assert.Null(controller.Error);
         Assert.Equal(victory, controller.LatestCheckpoint);
+    }
+
+    [Fact]
+    public async Task IndexedNativeVictoryRemainsRestorableDuringAuditAndAfterCapacityAbort()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The verification proof retains Windows read-only file handles.");
+        string source = TestResources.FixturePath("App.Tests.AutoPlayCampaignStoreTests.1");
+        long cold = Stopwatch.GetTimestamp();
+        double coldVerification = 0;
+        GameState state = ReadNativeBundle(source, elapsed => coldVerification = elapsed);
+        double coldMilliseconds = Stopwatch.GetElapsedTime(cold).TotalMilliseconds;
+        Assert.NotEmpty(state.AppliedBattleResultIds);
+        Assert.Equal(4, Assert.IsType<NativeLastBattle>(state.LastNativeBattle).Result);
+        Assert.Null(state.Battle);
+
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        const long ceiling = 32 * 1024 * 1024;
+        fixture.Grant(ceiling, ceiling);
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.BackgroundCaptureEnabled = true;
+        controller.StartFromCurrentState();
+        await DrainCapture();
+        Assert.Null(controller.Error);
+        string previous = Assert.IsType<string>(controller.LatestCheckpoint);
+        long occupied = StoredBytes();
+        Assert.InRange(ceiling - occupied, 1, 16 * 1024 * 1024 - 1);
+
+        controller.MaintainCapture(deferWhileHeadroom: true);
+        Assert.True(controller.CaptureAuditPending);
+        Assert.False(controller.CapturePending);
+        long victoryStart = Stopwatch.GetTimestamp();
+        string victory = controller.SaveBundle("battle-return-0001", state);
+        double queuedMilliseconds = Stopwatch.GetElapsedTime(victoryStart).TotalMilliseconds;
+        Assert.Equal(previous, controller.LatestCheckpoint);
+        await DrainCapture();
+        double victoryMilliseconds = Stopwatch.GetElapsedTime(victoryStart).TotalMilliseconds;
+        Assert.Null(controller.Error);
+        Assert.Equal(victory, controller.LatestCheckpoint);
+        Assert.False(controller.CaptureCapacityPending);
+        Assert.InRange(StoredBytes(), occupied, ceiling);
+        Assert.Equal(state.AppliedBattleResultIds, ReadNativeBundle(victory).AppliedBattleResultIds);
+
+        controller.MaintainCapture();
+        await DrainCapture();
+        Assert.Null(controller.Error);
+        double auditMilliseconds = controller.CaptureAuditMilliseconds!.Value;
+
+        string stopped = controller.SaveBundle("stopped-0001", state);
+        await DrainCapture();
+        Assert.False(controller.Running);
+        Assert.Equal(stopped, controller.LatestCheckpoint);
+        Assert.Equal(stopped, controller.ReproductionPath);
+        Assert.Equal(state.AppliedBattleResultIds, ReadNativeBundle(stopped).AppliedBattleResultIds);
+
+        string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        byte[] intact = File.ReadAllBytes(alias);
+        controller.Resume();
+        // Exercise the file writer at a strictly exhausted allocation without filling the machine's disk.
+        fixture.Grant(1, 1);
+        string rejected = controller.SaveBundle("battle-return-0002", state);
+        await DrainCapture();
+        Assert.NotNull(controller.Error);
+        Assert.False(controller.Running);
+        Assert.Equal(stopped, controller.ReproductionPath);
+        Assert.Equal(intact, File.ReadAllBytes(alias));
+        Assert.False(File.Exists(rejected));
+        Assert.Equal(state.LastNativeBattle, ReadNativeBundle(stopped).LastNativeBattle);
+        Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
+        testLog.WriteLine($"Initial store bytes={occupied}; cold verification={coldVerification:F3} ms, with decode={coldMilliseconds:F3} ms; victory queued={queuedMilliseconds:F3} ms; victory durable={victoryMilliseconds:F3} ms; protected audit={auditMilliseconds:F3} ms; current verification max={controller.MaximumCurrentCheckpointVerificationMilliseconds:F3} ms; foreground capture max={controller.MaximumSynchronousCaptureMilliseconds:F3} ms");
+
+        long StoredBytes() => Directory.EnumerateFiles(fixture.Root, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+
+        static GameState ReadNativeBundle(string manifest, Action<double>? verificationMeasured = null)
+        {
+            AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+            string index = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+            long started = Stopwatch.GetTimestamp();
+            AutoPlayCheckpointStore.VerifyBundleSnapshot(index, saved.SnapshotIndexSha256);
+            double indexVerification = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            return verificationMeasured is null
+                ? AutoPlayCheckpointStore.Load(index)
+                : AutoPlayCheckpointStore.Load(index, elapsed => verificationMeasured(indexVerification + elapsed));
+        }
+
+        async Task DrainCapture()
+        {
+            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(60));
+            while (controller.CapturePending)
+            {
+                await Task.Delay(10, deadline.Token);
+                controller.PollBackgroundCapture();
+            }
+        }
     }
 
     [Fact]
