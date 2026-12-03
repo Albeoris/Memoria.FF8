@@ -44,7 +44,7 @@ internal sealed partial class GameWorld
             Apply(new(PlayerActionKind.ReassignJunctionMagic, squall, Text: FormattableString.Invariant($"{curaga}"), Quantity: 0)).Accepted;
     }
 
-    internal bool TryPrepareStrategicPrisonGuardian()
+    internal bool TryPrepareStrategicPrisonGuardian(bool prepareEndurance = false)
     {
         if (HasPendingBattle || session.State.CharacterVitals is not { } vitals ||
             !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, 2]))
@@ -54,6 +54,7 @@ internal sealed partial class GameWorld
 
         const int squall = 0;
         const int zell = 1;
+        const int irvine = 2;
         const int carbuncle = 6;
         const int smallVitalityPassive = 45;
         const int vitalitySlot = 2;
@@ -135,7 +136,52 @@ internal sealed partial class GameWorld
                 return true;
             }
         }
-        return trainedZell && TryShare(curaga, zell, 100, includeActive: true) || active.Any(row => TryShare(demi, row, 1, includeActive: true));
+        if (trainedZell && TryShare(curaga, zell, 100, includeActive: true) || active.Any(row => TryShare(demi, row, 1, includeActive: true)))
+        {
+            return true;
+        }
+        if (!prepareEndurance)
+        {
+            return false;
+        }
+        const int highHpPassive = 40;
+        const int speedPassive = 55;
+        const int magicPassive = 49;
+        const int speedSlot = 5;
+        if (TryUpgradePassive(squall, hpPassive, highHpPassive) || TryUpgradePassive(irvine, magicPassive, speedPassive))
+        {
+            return true;
+        }
+        if (vitals.JunctionMagicSlotAvailable(irvine, speedSlot))
+        {
+            var magic = BattleResources.ReadPlayerNativeStatRules(vitals, irvine).MagicRecords;
+            int current = vitals.Records[irvine].Junction.MagicJunctions[speedSlot];
+            int bonus = magic[current][23 + speedSlot] * vitals.GetMagicCount(irvine, current);
+            NativeMagicStock? strongest = vitals.GetMagicInventory(irvine).Where(stock => !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[irvine], stock.SpellId))
+                .OrderByDescending(stock => magic[stock.SpellId][23 + speedSlot] * stock.Count).FirstOrDefault();
+            if (strongest is not null && magic[strongest.SpellId][23 + speedSlot] * strongest.Count > bonus &&
+                Apply(new(PlayerActionKind.ReassignJunctionMagic, irvine, Text: FormattableString.Invariant($"{strongest.SpellId}"), Quantity: speedSlot)).Accepted)
+            {
+                return true;
+            }
+        }
+        return active.Any(row => TryShare(21, row, 1) || TryShare(22, row, 1) || TryShare(curaga, row, 1));
+
+        bool TryUpgradePassive(int row, int previous, int next)
+        {
+            if (!vitals.JunctionLearnedAbilities(row).Contains(next))
+            {
+                return false;
+            }
+            uint current = vitals.Records[row].Junction.Abilities;
+            int slots = vitals.JunctionAbilitySlots(row);
+            if (Enumerable.Range(0, slots).Any(slot => (byte)(current >> (slot * 8)) == next))
+            {
+                return false;
+            }
+            int candidate = Enumerable.Range(0, slots).FirstOrDefault(slot => (byte)(current >> (slot * 8)) == previous, -1);
+            return candidate >= 0 && Apply(new(PlayerActionKind.SetJunctionAbility, row, Text: FormattableString.Invariant($"{next}"), Quantity: candidate)).Accepted;
+        }
 
         int VitalityJunctionBonus(int row, int spell) =>
             BattleResources.ReadPlayerNativeStatRules(vitals, row).MagicRecords[spell][23 + vitalitySlot] * vitals.GetMagicCount(row, spell);

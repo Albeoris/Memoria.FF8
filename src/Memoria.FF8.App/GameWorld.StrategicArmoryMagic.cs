@@ -55,12 +55,14 @@ internal sealed partial class GameWorld
         const int irvine = 2;
         const int hpPassive = 39;
         const int magicPassive = 49;
+        const int speedPassive = 55;
         const int holy = 14;
         int slots = vitals.JunctionAbilitySlots(irvine);
         IReadOnlySet<int> learned = vitals.JunctionLearnedAbilities(irvine);
-        if (slots >= 2 && learned.Contains(hpPassive) && learned.Contains(magicPassive))
+        int supportPassive = preparePrisonDefense && learned.Contains(speedPassive) ? speedPassive : magicPassive;
+        if (slots >= 2 && learned.Contains(hpPassive) && learned.Contains(supportPassive))
         {
-            foreach ((int slot, int passive) in new[] { (0, hpPassive), (1, magicPassive) })
+            foreach ((int slot, int passive) in new[] { (0, hpPassive), (1, supportPassive) })
             {
                 if ((byte)(vitals.Records[irvine].Junction.Abilities >> (slot * 8)) != passive &&
                     Apply(new(PlayerActionKind.SetJunctionAbility, irvine, Text: FormattableString.Invariant($"{passive}"), Quantity: slot)).Accepted)

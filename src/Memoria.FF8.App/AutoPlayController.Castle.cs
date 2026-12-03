@@ -316,6 +316,12 @@ internal sealed partial class AutoPlayController
         }
         if (run.CastleWardTrainingComplete)
         {
+            if (run.CastlePrisonEnduranceTraining && field is 596 or 598 && !world.HasPendingBattle &&
+                session.State.Scene == SceneKind.Field && world.Events.CanOpenFieldMenu && session.InputConfiguration?.CommandSeals == NativeCommandSeal.None &&
+                world.TryPrepareStrategicPrisonGuardian(prepareEndurance: true))
+            {
+                return true;
+            }
             if (run.CastleArmoryTraining)
             {
                 if (run.CastleWardTraining && session.State.Scene == SceneKind.WorldMap && world.WorldScene is { CurrentDialogue: null, State.DrawPoint: null } &&
