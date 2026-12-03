@@ -8,47 +8,35 @@ internal sealed partial class AutoPlayRunState
     public bool CastlePrisonExperienceReachedIsland { get; set; }
     public bool CastlePrisonExperienceReturned { get; set; }
     public bool CastlePrisonMedicinePrepared { get; set; }
-    public bool CastlePrisonCactuarPrepared { get; set; }
+    public bool CastlePrisonIslandReturn { get; set; }
 }
 
 internal sealed partial class AutoPlayController
 {
     private const int PrisonExperienceSquallTarget = 98_000;
     private const int PrisonExperienceRinoaTarget = 55_000;
-    private const int PrisonCactuarGuardian = 13;
-    private const int PrisonAutoPotionAbility = 74;
     private static readonly (int X, int Z, int Yaw) HeavenLanding = (102_059, -53_419, 0);
     private static readonly (int X, int Z, int Yaw) CastleLanding = (33_792, 46_080, 0);
     private static readonly (int X, int Z, int Yaw) MedicineLanding = (75_008, -49_664, 1024);
-    private static readonly (int X, int Z, int Yaw) CactuarLanding = (49_792, 58_496, 0);
+    private static readonly (int X, int Z) CactuarIslandLanding = (49_792, 58_496);
     private WorldTerrainRoute? castlePrisonExperienceBoardingRoute;
     private int castlePrisonExperienceBoardingWaypoint;
     private bool castlePrisonExperienceBoardingApproached;
     private bool castlePrisonExperienceWestOfPortal;
     private int castlePrisonExperienceEndpoint;
     private int castlePrisonMedicineEndpoint;
-    private int castlePrisonCactuarTrainingEndpoint;
-    private (int X, int Z)? castlePrisonJumboTarget;
-    private WorldTerrainRoute? castlePrisonJumboRoute;
-    private int castlePrisonJumboWaypoint;
 
     private bool WantsCastlePrisonExperience =>
         StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonLoadoutPrepared &&
-        !run.CastlePrisonCactuarPrepared && HasCastlePrisonSupportParty && ReadStoryWord(session.State) == 4050;
+        !run.CastlePrisonMedicinePrepared && HasCastlePrisonSupportParty && ReadStoryWord(session.State) == 4050;
 
     private bool CastlePrisonExperienceLevelsReached => session.State.CharacterVitals is { } vitals &&
         vitals.Records[0].Experience >= PrisonExperienceSquallTarget &&
         vitals.Records[PrisonSupportMember].Experience >= PrisonExperienceRinoaTarget;
 
     private bool CastlePrisonHasMedicineIngredients => GameWorld.HasStrategicPrisonMedicineIngredients(session.State.Economy);
-    private bool HasCastlePrisonCactuar => (session.State.CharacterVitals?.GuardianForces[PrisonCactuarGuardian].Flags & 1) == 1;
-    private bool HasCastlePrisonCactuarMedicine => HasCastlePrisonCactuar &&
-        session.State.CharacterVitals?.GuardianForces[PrisonCactuarGuardian].HasLearnedAbility(PrisonAutoPotionAbility) == true;
-    private bool CastlePrisonExperienceGoalReached => run.CastlePrisonMedicinePrepared
-        ? HasCastlePrisonCactuarMedicine && GameWorld.HasStrategicPrisonMedicineIngredients(session.State.Economy, wearers: 2)
-        : CastlePrisonExperienceLevelsReached && CastlePrisonHasMedicineIngredients;
-    private bool CastlePrisonMedicineCourse => !CastlePrisonExperienceGoalReached &&
-        (run.CastlePrisonMedicinePrepared ? HasCastlePrisonCactuarMedicine : CastlePrisonExperienceLevelsReached) &&
+    private bool CastlePrisonExperienceGoalReached => CastlePrisonExperienceLevelsReached && CastlePrisonHasMedicineIngredients;
+    private bool CastlePrisonMedicineCourse => CastlePrisonExperienceLevelsReached && !CastlePrisonHasMedicineIngredients &&
         session.State.CharacterVitals?.GuardianForces[5].HasLearnedAbility(58) == true;
 
     private static bool IsCastlePrisonMedicineTerrain(WorldState state) =>
@@ -56,6 +44,10 @@ internal sealed partial class AutoPlayController
 
     private string? CastlePrisonExperiencePassage(GameWorld world, Func<string, bool> available)
     {
+        if (run.CastlePrisonIslandReturn && world.Events.FieldId == 969)
+        {
+            return new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available);
+        }
         if (!WantsCastlePrisonExperience)
         {
             return null;
@@ -74,21 +66,30 @@ internal sealed partial class AutoPlayController
 
     private bool TryPrepareCastlePrisonExperience(GameWorld world)
     {
-        if (!WantsCastlePrisonExperience || world.HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None)
+        if ((!WantsCastlePrisonExperience && !run.CastlePrisonIslandReturn) || world.HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None)
         {
             return false;
         }
         bool exterior = session.State.Scene == SceneKind.Field && world.Events.FieldId == 596 &&
             world.ReadAutoPlayFieldProgramHash(596) == CastleSupportBridgeProgram && world.Events.CanOpenFieldMenu;
+        if (run.CastlePrisonIslandReturn)
+        {
+            if (!exterior)
+            {
+                return false;
+            }
+            if (world.TryTransferStrategicPrisonBattleMagic(afterTraining: true) || world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
+            {
+                return true;
+            }
+            run.CastlePrisonIslandReturn = false;
+            return false;
+        }
         bool training = session.State.Scene == SceneKind.WorldMap && world.WorldScene is { CurrentDialogue: null, State: { NativeFootRuntime: not null, DrawPoint: null } } &&
             run.CastlePrisonExperienceReachedIsland;
         if (!exterior && !training)
         {
             return false;
-        }
-        if (run.CastlePrisonMedicinePrepared)
-        {
-            return TryPrepareCastlePrisonCactuar(world, exterior);
         }
         if (!CastlePrisonExperienceGoalReached && session.State.CharacterVitals is { } vitals &&
             vitals.GuardianForces[5] is { HitPoints: > 0, Learning: not 58 } &&
@@ -123,25 +124,28 @@ internal sealed partial class AutoPlayController
 
     private bool TryFollowCastlePrisonExperience(WorldMapScene world, WorldState previous, bool releaseConfirm)
     {
-        if (!WantsCastlePrisonExperience || previous.NativeRagnarokRuntime is null)
+        if (previous.NativeRagnarokRuntime is not { } ragnarok)
         {
             return false;
         }
+        bool returningFromIsland = run.CastlePrisonIslandReturn ||
+            StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonMedicinePrepared && HasCastlePrisonSupportParty &&
+            ReadStoryWord(session.State) == 4050 && ragnarok.Allocation.Story == 4050 && previous.NativeFootRuntime is not null &&
+            DistanceSquared(previous.X, previous.Z, CactuarIslandLanding) <= 9_000L * 9_000;
+        if (!WantsCastlePrisonExperience && !returningFromIsland)
+        {
+            return false;
+        }
+        run.CastlePrisonIslandReturn = returningFromIsland;
 
         bool walking = previous.NativeFootRuntime is not null;
         bool nearHeaven = Math.Abs(previous.X - HeavenLanding.X) <= 4_000 && Math.Abs(previous.Z - HeavenLanding.Z) <= 4_000;
         bool nearCastle = Math.Abs(previous.X - CastleLanding.X) <= 2_500 && Math.Abs(previous.Z - CastleLanding.Z) <= 2_500;
-        bool nearCactuar = Math.Abs(previous.X - CactuarLanding.X) <= 9_000 && Math.Abs(previous.Z - CactuarLanding.Z) <= 6_000;
-        bool complete = CastlePrisonExperienceGoalReached;
+        bool complete = returningFromIsland || CastlePrisonExperienceGoalReached;
         bool medicine = CastlePrisonMedicineCourse;
-        bool secondMedicine = run.CastlePrisonMedicinePrepared;
-        (int X, int Z, int Yaw) landing = complete ? CastleLanding : medicine ? MedicineLanding : secondMedicine ? CactuarLanding : HeavenLanding;
+        (int X, int Z, int Yaw) landing = complete ? CastleLanding : medicine ? MedicineLanding : HeavenLanding;
         PlayerAction? action;
-        if (walking && nearCactuar && !complete && secondMedicine && !medicine)
-        {
-            action = PlanCastlePrisonCactuar(world, previous);
-        }
-        else if (walking && nearHeaven && !complete && !medicine && !secondMedicine)
+        if (walking && nearHeaven && !complete && !medicine)
         {
             run.CastlePrisonExperienceReachedIsland = true;
             castlePrisonExperienceBoardingRoute = null;
@@ -206,77 +210,5 @@ internal sealed partial class AutoPlayController
         long dx = (long)x - target.X;
         long dz = (long)z - target.Z;
         return dx * dx + dz * dz;
-    }
-
-    private PlayerAction PlanCastlePrisonCactuar(WorldMapScene world, WorldState previous)
-    {
-        // NG-083: The visible original shape94 admits the special battle through the world contact callback.
-        if (!HasCastlePrisonCactuar && previous.NativeRagnarokRuntime is { Cactuar: not null } ship &&
-            ship.Objects.FirstOrDefault(body => body.ShapeId == 94) is { } body)
-        {
-            (int X, int Z) target = (body.Position.X, -body.Position.Z);
-            if (DistanceSquared(previous.X, previous.Z, target) < 128L * 128)
-            {
-                return new(PlayerActionKind.Wait);
-            }
-            if (castlePrisonJumboTarget != target)
-            {
-                castlePrisonJumboRoute = world.ReadAutoPlayShoreFootRoute(target, approach: true);
-                castlePrisonJumboTarget = target;
-                castlePrisonJumboWaypoint = 0;
-            }
-            return world.PlanAutoPlayChocoboForestWalk(castlePrisonJumboRoute!, ref castlePrisonJumboWaypoint);
-        }
-        return world.PlanAutoPlayCactuarCourse(ref castlePrisonCactuarTrainingEndpoint);
-    }
-
-    private bool TryPrepareCastlePrisonCactuar(GameWorld world, bool exterior)
-    {
-        if (world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
-        {
-            return true;
-        }
-        if (!HasCastlePrisonCactuar)
-        {
-            return exterior && world.TryPrepareStrategicCactuarWaterJunction();
-        }
-        if (session.State.CharacterVitals is not { } vitals)
-        {
-            return false;
-        }
-        int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << PrisonCactuarGuardian) != 0);
-        if (owner != PrisonSupportMember)
-        {
-            return Apply(owner < 0
-                ? new(PlayerActionKind.JunctionGuardianForce, PrisonSupportMember, Text: FormattableString.Invariant($"{PrisonCactuarGuardian}"))
-                : new(PlayerActionKind.ReassignGuardianForce, PrisonSupportMember, Text: FormattableString.Invariant($"{PrisonCactuarGuardian}"), Quantity: owner)).Accepted;
-        }
-        if (!HasCastlePrisonCactuarMedicine && vitals.GuardianForces[PrisonCactuarGuardian].Learning != PrisonAutoPotionAbility &&
-            vitals.GuardianForceAbilities(PrisonCactuarGuardian).Any(ability => ability is { Ability: PrisonAutoPotionAbility, Learned: false }))
-        {
-            return Apply(new(PlayerActionKind.SelectGuardianForceLearning, PrisonCactuarGuardian, Text: FormattableString.Invariant($"{PrisonAutoPotionAbility}"))).Accepted;
-        }
-        if (vitals.GuardianForces[PrisonCactuarGuardian].HitPoints == 0 && world.TryRecoverStrategicTrainingGuardian(PrisonCactuarGuardian))
-        {
-            return true;
-        }
-        if (CastlePrisonMedicineCourse)
-        {
-            return world.TryEquipStrategicPrisonMug(true);
-        }
-        if (!HasCastlePrisonCactuarMedicine || !exterior)
-        {
-            return false;
-        }
-        if (world.TryEquipStrategicPrisonMug(false) || world.TryEquipStrategicPrisonSupportAutoPotion() || world.TryPrepareStrategicPrisonMedicine(wearers: 2))
-        {
-            return true;
-        }
-        if (!world.HasStrategicPrisonSupportAutoPotion() || !world.HasStrategicPrisonMedicine(wearers: 2))
-        {
-            throw new NotSupportedException("The selected exterior medicine and junction menu did not assemble both earned recovery loadouts.");
-        }
-        run.CastlePrisonCactuarPrepared = true;
-        return false;
     }
 }
