@@ -1,0 +1,129 @@
+using System.Numerics;
+using Memoria.FF8.Events;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8;
+
+internal sealed partial class AutoPlayController
+{
+    private const int PrisonSupportMember = 4;
+    private const int RecoverTraining = 1;
+    private const string CastleSupportBridgeProgram = "BF9C46F332AB39157B5819688D87928E411760078252A153E2D0793979F2695F";
+    private static readonly byte[] PrisonSupportParty = [0, 1, PrisonSupportMember];
+    private bool castleSupportSouth = true;
+
+    private bool WantsCastlePrisonSupportCourse =>
+        StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonArmorTraining &&
+        ReadStoryWord(session.State) == 4050 && session.State.CharacterVitals?.GuardianForces[7].HasLearnedAbility(19) == true &&
+        session.State.LimitProgress is { } limits && (limits.AngeloFlags & (1 << RecoverTraining)) == 0;
+
+    private bool HasCastlePrisonSupportParty => session.State.CharacterVitals?.GetBattlePartyRows(3).Order().SequenceEqual(PrisonSupportParty) == true;
+
+    private string? CastlePrisonSupportPassage(GameWorld world, Func<string, bool> available)
+    {
+        int field = world.Events.FieldId;
+        if (HasCastlePrisonSupportParty)
+        {
+            return field switch
+            {
+                569 when world.Events.PlayerActor is { Z: < 400 } || session.State.FieldArrival is { FieldId: 569, Triangle: 116 } =>
+                    CastleRecoveryExit(world, available) ?? Pick("569:gateway:5"),
+                569 => Pick("569:gateway:1", "569:gateway:3", "569:gateway:2"),
+                570 => Pick("570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4"),
+                571 => Pick("571:gateway:0"),
+                _ => CastleRecoveryExit(world, available)
+            };
+        }
+        // NG-083: The second team must reach the same native switch station before rearrangement.
+        return field switch
+        {
+            582 => Pick("582:line:8", "582:line-action:8"),
+            570 => Pick("570:gateway:6"),
+            _ => CastleUpperHallApproach(world, available) ?? CastleGatewayToward(world, 582, available, finalApproach: true)
+        };
+
+        string? Pick(params string[] targets) => targets.FirstOrDefault(available);
+    }
+
+    private int? CastlePrisonSupportChoice(GameWorld world, DialogueState dialogue)
+    {
+        if (!WantsCastlePrisonSupportCourse || world.Events.FieldId != 582 || world.ReadAutoPlayFieldProgramHash(582) != CastleGallerySwitchProgram ||
+            dialogue is not { Channel: 0, FirstChoice: 1, LastChoice: 3, ObjectId: 8, ScriptId: 67, Operation: 452, MessageId: 4 })
+        {
+            return null;
+        }
+        byte[] active = session.State.CharacterVitals!.GetBattlePartyRows(3);
+        int station = world.Events.EventMemory.Read(370, 1).RequireExact();
+        return active.Order().SequenceEqual((byte[])[0, 1, 2]) && station == 6 ? 2 : HasCastlePrisonSupportParty ? 3 : 1;
+    }
+
+    private PlayerAction? PlanCastlePrisonSupportParty(NativePartyMenuState menu)
+    {
+        if (!WantsCastlePrisonSupportCourse ||
+            menu is not { Kind: NativeFieldMenuKind.PartySelection, Phase: NativePartyMenuPhase.Active, FieldId: 582, ProgramHash: CastleGallerySwitchProgram,
+                ObjectId: 8, ScriptId: 67, Operation: 583, TemporaryCombatParty: { Length: 3 } party, TemporaryReserveParty: { Length: 8 } reserve })
+        {
+            return null;
+        }
+        int member = PrisonSupportParty.Select(row => (int)row).FirstOrDefault(row => !party.Contains((byte)row), -1);
+        if (member < 0)
+        {
+            return new(PlayerActionKind.Confirm);
+        }
+        if (!reserve.Contains((byte)member) || (menu.EligibleMask & (1 << member)) == 0 || (menu.LockedMask & (1 << member)) != 0)
+        {
+            throw new NotSupportedException("The selected castle party menu does not offer a required member.");
+        }
+        if (menu.SelectedPartySlot is not null)
+        {
+            return new(PlayerActionKind.SelectPartyMember, member);
+        }
+        int slot = Enumerable.Range(0, party.Length).FirstOrDefault(index => party[index] == byte.MaxValue ||
+            !PrisonSupportParty.Contains(party[index]) && (menu.LockedMask & (1 << party[index])) == 0, -1);
+        return slot >= 0 ? new(PlayerActionKind.SelectPartySlot, slot) : throw new NotSupportedException("The selected castle party menu has no exchangeable slot.");
+    }
+
+    private bool TryDriveCastlePrisonSupportCourse(GameWorld world)
+    {
+        EventEngine events = world.Events;
+        if (!WantsCastlePrisonSupportCourse || !HasCastlePrisonSupportParty || events.FieldId != 596 ||
+            world.ReadAutoPlayFieldProgramHash(596) != CastleSupportBridgeProgram || !events.CanOpenFieldMenu ||
+            session.InputConfiguration?.CommandSeals != NativeCommandSeal.None || events.PlayerActor is not { } player ||
+            events.Scene.NativePlayerPosition is not { } position)
+        {
+            return false;
+        }
+        NativeLimitProgress limits = session.State.LimitProgress!;
+        if ((limits.PetPalsFlags.GetValueOrDefault() & (1 << RecoverTraining)) == 0)
+        {
+            if (!Apply(new(PlayerActionKind.ReadMagazinePage, 190, Quantity: 34)).Accepted)
+            {
+                throw new NotSupportedException("The unsealed bridge menu did not admit the owned Angelo Recover training page.");
+            }
+            return true;
+        }
+        if (limits.TrainingSelection != RecoverTraining)
+        {
+            session.SelectAngeloLearning(RecoverTraining);
+            return true;
+        }
+        if (world.TryPrepareStrategicPrisonSupportJunctions() || world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
+        {
+            return true;
+        }
+        // NG-083: The bridge's middle strip is clear of the two authored field exits.
+        if (player.Y >= -350 || player.Y <= -1250)
+        {
+            castleSupportSouth = player.Y >= -350;
+        }
+        Vector2 direction = Vector2.Normalize(new Vector2(Math.Clamp((32 - player.X) / 80, -1, 1), castleSupportSouth ? -1 : 1));
+        if (!events.ProbeAutoPlayMovement(position, player.WalkmeshTriangle, direction).Accepted)
+        {
+            throw new NotSupportedException("The native bridge did not admit the support training walk.");
+        }
+        Vector2 axes = events.AutoPlayMovementAxes(direction);
+        Apply(new(PlayerActionKind.Move, Horizontal: axes.X, Vertical: axes.Y));
+        ResetIdleDeadline();
+        return true;
+    }
+}

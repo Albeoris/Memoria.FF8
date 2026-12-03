@@ -29,6 +29,66 @@ internal sealed partial class GameWorld
         return Apply(new(PlayerActionKind.UseFieldItem, PrisonRelicItem, Quantity: 16 + PrisonRelicGuardian)).Accepted;
     }
 
+    internal bool TryPrepareStrategicPrisonSupportJunctions()
+    {
+        if (HasPendingBattle || session.State.CharacterVitals is not { } vitals)
+        {
+            return false;
+        }
+        const int support = 4;
+        foreach ((int row, int[] guardians) in new (int, int[])[]
+        {
+            (0, [1, 5, 7]),
+            (1, [2, 3, 6]),
+            (support, [0, 8, 10])
+        })
+        {
+            foreach (int guardian in guardians)
+            {
+                if ((vitals.GuardianForces[guardian].Flags & 1) == 0 || (vitals.Records[row].Junction.GuardianForces & 1 << guardian) != 0)
+                {
+                    continue;
+                }
+                int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << guardian) != 0);
+                if (Apply(owner < 0
+                    ? new(PlayerActionKind.JunctionGuardianForce, row, Text: FormattableString.Invariant($"{guardian}"))
+                    : new(PlayerActionKind.ReassignGuardianForce, row, Text: FormattableString.Invariant($"{guardian}"), Quantity: owner)).Accepted)
+                {
+                    return true;
+                }
+            }
+        }
+        foreach ((int slot, int spell) in new[] { (0, 44), (2, 26), (3, 9), (5, 35) })
+        {
+            if (vitals.JunctionMagicSlotAvailable(support, slot) && vitals.GetMagicCount(support, spell) > 0 &&
+                vitals.Records[support].Junction.MagicJunctions[slot] != spell &&
+                Apply(new(PlayerActionKind.ReassignJunctionMagic, support, Text: FormattableString.Invariant($"{spell}"), Quantity: slot)).Accepted)
+            {
+                return true;
+            }
+        }
+        int magic = 20 + vitals.MenuDefinitions.CommandAbilityCommands.IndexOf(2);
+        uint commands = vitals.Records[support].Junction.Commands;
+        int free = Enumerable.Range(0, 3).FirstOrDefault(slot => (byte)(commands >> (slot * 8)) == 0, -1);
+        if (magic >= 20 && free >= 0 && vitals.JunctionLearnedAbilities(support).Contains(magic) &&
+            !Enumerable.Range(0, 3).Any(slot => (byte)(commands >> (slot * 8)) == magic) &&
+            Apply(new(PlayerActionKind.SetJunctionCommand, support, Text: FormattableString.Invariant($"{magic}"), Quantity: free)).Accepted)
+        {
+            return true;
+        }
+        return Equip(0, 40) || Equip(support, 39) || Equip(support, 49);
+
+        bool Equip(int row, int ability)
+        {
+            uint packed = vitals.Records[row].Junction.Abilities;
+            int[] slots = Enumerable.Range(0, vitals.JunctionAbilitySlots(row)).ToArray();
+            int empty = slots.FirstOrDefault(slot => (byte)(packed >> (slot * 8)) == 0, -1);
+            return empty >= 0 && vitals.JunctionLearnedAbilities(row).Contains(ability) &&
+                !slots.Any(slot => (byte)(packed >> (slot * 8)) == ability) &&
+                Apply(new(PlayerActionKind.SetJunctionAbility, row, Text: FormattableString.Invariant($"{ability}"), Quantity: empty)).Accepted;
+        }
+    }
+
     internal bool CanTrainStrategicPrisonArmor() => session.State.CharacterVitals is { } vitals &&
         vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, PrisonArmorSupport]) &&
         (vitals.Records[PrisonArmorSupport].Junction.GuardianForces & 1 << PrisonArmorGuardian) != 0 && vitals.JunctionAbilitySlots(PrisonArmorSupport) >= 3 &&

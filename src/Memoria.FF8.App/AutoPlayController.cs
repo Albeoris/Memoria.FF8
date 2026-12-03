@@ -908,7 +908,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return;
         }
-        if (TryDriveCastlePrisonOrgan(world))
+        if (TryDriveCastlePrisonSupportCourse(world) || TryDriveCastlePrisonOrgan(world))
         {
             return;
         }
@@ -1165,7 +1165,7 @@ internal sealed partial class AutoPlayController : IDisposable
         if (world.Events.PartyMenu is not null)
         {
             run.SettleFrames = 0;
-            Apply(GameWorld.PlanAutoPlayPartyInput(world.Events.PartyMenu));
+            Apply(PlanCastlePrisonSupportParty(world.Events.PartyMenu) ?? GameWorld.PlanAutoPlayPartyInput(world.Events.PartyMenu));
             return;
         }
         if (session.State.Scene == SceneKind.WorldMap)
@@ -2594,7 +2594,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             authoredSelection = swapSelection;
         }
-        if (session.State.Scene == SceneKind.Field && CastlePrisonRelicChoice(getWorld(), dialogue) is int relicSelection)
+        if (session.State.Scene == SceneKind.Field && (CastlePrisonSupportChoice(getWorld(), dialogue) ?? CastlePrisonRelicChoice(getWorld(), dialogue)) is int relicSelection)
         {
             authoredSelection = relicSelection;
         }
