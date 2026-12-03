@@ -333,6 +333,7 @@ internal sealed partial class EditorWindow : Window
             Func<Task>? action = arguments.Key switch
             {
                 Key.S => SaveCurrentAsync,
+                Key.O when assets is not null => OpenFieldPickerAsync,
                 Key.F when showingCode => ShowCodeSearchAsync,
                 Key.Enter when CanApplySource() => ApplySourceAsync,
                 Key.Z when arguments.Source is not TextBox => shift ? RedoAsync : UndoAsync,

@@ -126,6 +126,17 @@ internal sealed partial class EditorWindow
         RememberSourceView();
         RememberFieldCamera();
         document = opened;
+        if (gameDirectory is { } installation)
+        {
+            try
+            {
+                profileStore.RecentFields.Record(installation, entry.Id);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                SetStatus(T("The recent field list could not be saved.", "Не удалось сохранить список недавних полей."));
+            }
+        }
         ClearDecorationSelection();
         authoredSelection = null;
         waypointOperation = -1;
@@ -150,7 +161,12 @@ internal sealed partial class EditorWindow
     private void FilterFields()
     {
         string query = fieldSearch.Text?.Trim() ?? "";
-        FieldChoice[] matches = fieldCatalog.Where(field => field.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || field.Id.ToString(CultureInfo.InvariantCulture).StartsWith(query, StringComparison.Ordinal)).ToArray();
+        IReadOnlyList<int> recent = query.Length == 0 && gameDirectory is { } installation ? profileStore.RecentFields.Load(installation) : [];
+        FieldChoice[] recentChoices = recent.Select(id => fieldCatalog.FirstOrDefault(field => field.Id == id)).OfType<FieldChoice>().ToArray();
+        FieldChoice[] matches = query.Length == 0
+            ? [.. recentChoices, .. fieldCatalog.Except(recentChoices)]
+            : fieldCatalog.Where(field => field.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || field.Id.ToString(CultureInfo.InvariantCulture).StartsWith(query, StringComparison.Ordinal)).ToArray();
+        recentFieldHeading.IsVisible = recentChoices.Length > 0;
         FieldChoice? current = fields.SelectedItem as FieldChoice;
         refreshing = true;
         fields.ItemsSource = matches;

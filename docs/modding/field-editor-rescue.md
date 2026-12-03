@@ -26,6 +26,8 @@ In the package, declare a **World** variable called `rescueStage` with initial v
    label endChoice
    ```
 
+   The last argument of `if-result` is the **otherwise** destination. Here an answer of 1 continues to `say agree`. The other answer jumps to `decline`. The same convention applies to the battle and inventory checks below.
+
 3. Give each branch its own movement before it rejoins the handler. For refusal, send the student towards the instructor's exit, hide him on arrival and return player control. For acceptance, have the student start running and request the leader's escort handler. **Continue** lets the two move together. **Wait for return** lets a subsequent action depend on the target reaching its destination. Transfer to field 219 from the escort branch.
 4. Open **Field** to place characters and adjust their movements against the walkmesh. To introduce another participant, right-click the ground and choose **Add NPC here**. A new character can have its own Talk handler even if the donor model belongs to an existing student.
 

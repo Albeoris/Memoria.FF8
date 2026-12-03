@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -13,6 +14,7 @@ using Memoria.FF8.Platform.FieldEditing;
 
 namespace Memoria.FieldEditor.Tests;
 
+[Collection(nameof(EditorHeadlessCollection))]
 public sealed class EditorDesktopTests
 {
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure(() => new EditorApp([])).UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
@@ -214,6 +216,106 @@ public sealed class EditorDesktopTests
     }
 
     [Fact]
+    public async Task FieldPickerClearsSearchAndKeepsRecentFieldsAcrossWindows()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(game is not null && Directory.Exists(game), "Set MEMORIA_FF8_GAME_DIR to installed FFVIII resources.");
+        DirectoryInfo configuration = Directory.CreateTempSubdirectory("memoria-field-editor-desktop-tests-");
+        try
+        {
+            using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
+            ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
+            {
+                EditorProfiles profiles = new(configuration.FullName);
+                EditorOptions options = new(game, null, "en", null, null, null, null, "ru");
+                EditorWindow window = new(options, profiles);
+                window.Show();
+                try
+                {
+                    Menu menu = Assert.Single(window.GetLogicalDescendants().OfType<Menu>());
+                    MenuItem open = MenuNamed(MenuNamed(Assert.IsType<MenuItem>(Assert.Single(menu.Items)), "Файл"), "Открыть поле…");
+                    await Until(() => open.IsEnabled);
+                    await SelectAsync("142");
+                    await SelectAsync("226");
+                    await SelectAsync("142");
+                    (Flyout chooser, TextBox filter, ListBox fields) = await OpenAsync(window);
+                    AssertRecent(fields);
+                    filter.Text = "bgroad_3";
+                    await Until(() => fields.ItemCount == 1);
+                    Assert.StartsWith("226 ·", fields.Items[0]?.ToString());
+                    filter.Text = "";
+                    await Until(() => fields.ItemCount > 2);
+                    AssertRecent(fields);
+                    filter.Text = "bgroad_3";
+                    chooser.Hide();
+                    (chooser, filter, fields) = await OpenAsync(window);
+                    Assert.Empty(filter.Text ?? "");
+                    AssertRecent(fields);
+                    chooser.Hide();
+                    Assert.Empty(profiles.RecentFields.Load(Path.Combine(game!, "other-installation")));
+
+                    window.Close();
+                    await Until(() => !window.IsVisible);
+                    window = new(options, new EditorProfiles(configuration.FullName));
+                    window.Show();
+                    menu = Assert.Single(window.GetLogicalDescendants().OfType<Menu>());
+                    open = MenuNamed(MenuNamed(Assert.IsType<MenuItem>(Assert.Single(menu.Items)), "Файл"), "Открыть поле…");
+                    await Until(() => open.IsEnabled);
+                    (chooser, filter, fields) = await OpenAsync(window);
+                    Assert.Empty(filter.Text ?? "");
+                    AssertRecent(fields);
+                    chooser.Hide();
+                }
+                catch (Exception exception)
+                {
+                    return ExceptionDispatchInfo.Capture(exception);
+                }
+                finally
+                {
+                    if (window.IsVisible)
+                    {
+                        window.Close();
+                        await Until(() => !window.IsVisible);
+                    }
+                }
+                return null;
+
+                async Task SelectAsync(string identifier)
+                {
+                    (_, TextBox filter, ListBox fields) = await OpenAsync(window);
+                    filter.Text = identifier;
+                    await Until(() => fields.SelectedItem?.ToString()?.StartsWith(identifier + " ·", StringComparison.Ordinal) == true);
+                    fields.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                    await Until(() => ButtonNamed(window, "Код").IsEnabled);
+                }
+            }, CancellationToken.None);
+            failure?.Throw();
+        }
+        finally
+        {
+            RemoveConfiguration(configuration);
+        }
+
+        static async Task<(Flyout Chooser, TextBox Filter, ListBox Fields)> OpenAsync(EditorWindow window)
+        {
+            Flyout chooser = (Flyout)typeof(EditorWindow).GetField("fieldChooser", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            StackPanel content = Assert.IsType<StackPanel>(chooser.Content);
+            ListBox fields = Assert.Single(content.Children.OfType<ListBox>());
+            Press(window, Key.O, RawInputModifiers.Control);
+            await Until(() => chooser.IsOpen && fields.IsEffectivelyVisible && fields.ItemCount > 0);
+            return (chooser, Assert.Single(content.Children.OfType<TextBox>()), fields);
+        }
+
+        static void AssertRecent(ListBox fields)
+        {
+            Assert.StartsWith("142 ·", fields.Items[0]?.ToString());
+            Assert.StartsWith("226 ·", fields.Items[1]?.ToString());
+            Assert.Single(fields.Items, item => item?.ToString()?.StartsWith("142 ·", StringComparison.Ordinal) == true);
+            Assert.Single(fields.Items, item => item?.ToString()?.StartsWith("226 ·", StringComparison.Ordinal) == true);
+        }
+    }
+
+    [Fact]
     public async Task InstalledComplexFieldShowsOneWindowAcrossAllThreeWorkspaces()
     {
         string? game = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -243,6 +345,27 @@ public sealed class EditorDesktopTests
                     ListBox list = ActorList(selector);
                     await Until(() => list.ItemCount == 1 && list.SelectedItem is not null);
                     list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                    await Until(() => ButtonNamed(window, "Код").IsEnabled && viewport.CanRotateTarget && viewport.Facing == 76);
+                    viewport.Focus();
+                    Press(window, Key.E);
+                    Assert.Equal(EditorViewportTool.Rotate, viewport.Tool);
+                    Point center = viewport.TargetPosition!.Value;
+                    Point start = viewport.TranslatePoint(center + new Vector(33, 0), window)!.Value;
+                    Point finish = viewport.TranslatePoint(center + new Vector(0, -33), window)!.Value;
+                    int expected = viewport.HeadingAt(center + new Vector(0, -33))!.Value;
+                    Assert.NotEqual(76, expected);
+                    window.MouseDown(start, MouseButton.Left);
+                    window.MouseMove(finish, RawInputModifiers.LeftMouseButton);
+                    window.MouseUp(finish, MouseButton.Left);
+                    await Until(() => ButtonNamed(window, "Код").IsEnabled && viewport.Facing == expected);
+                    Press(window, Key.Z, RawInputModifiers.Control);
+                    await Until(() => ButtonNamed(window, "Код").IsEnabled && viewport.Facing == 76);
+                    Press(window, Key.Y, RawInputModifiers.Control);
+                    await Until(() => ButtonNamed(window, "Код").IsEnabled && viewport.Facing == expected);
+                    Press(window, Key.Z, RawInputModifiers.Control);
+                    await Until(() => ButtonNamed(window, "Код").IsEnabled && viewport.Facing == 76);
+                    Press(window, Key.W);
+                    Assert.Equal(EditorViewportTool.Move, viewport.Tool);
                     await Until(() => ButtonNamed(window, "Код").IsEnabled);
                     await CaptureAsync(window, screenshots, "workspaces-142-field.png");
 

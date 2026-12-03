@@ -19,6 +19,7 @@ internal sealed partial class EditorWindow
     private readonly Button viewTool = new();
     private readonly Button zoomReset = new();
     private readonly Flyout fieldChooser = new();
+    private readonly TextBlock recentFieldHeading = new() { Foreground = Secondary, IsVisible = false };
     private readonly Flyout objectChooser = new();
     private readonly MenuFlyout testProfilesMenu = new();
     private readonly TextBox codeSearch = new() { MinWidth = 180 };
@@ -41,7 +42,7 @@ internal sealed partial class EditorWindow
         Menu commands = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) };
         mainMenu = new MenuItem { Header = T("Menu", "Меню") };
         mainMenu.Items.Add(MenuSection(T("File", "Файл"),
-            MenuCommand(T("Open field…", "Открыть поле…"), OpenFieldPickerAsync, () => assets is not null),
+            MenuCommand(T("Open field…", "Открыть поле…"), OpenFieldPickerAsync, () => assets is not null, new(Key.O, KeyModifiers.Control)),
             MenuCommand(T("Field script resource…", "Ресурс скрипта поля…"), ChooseAlternateResourcesAsync, () => document is not null),
             MenuCommand(T("Game folder…", "Папка игры…"), ChooseGameAsync),
             new Separator(),
@@ -82,7 +83,8 @@ internal sealed partial class EditorWindow
         AddToGrid(strip, Row(play, testOptions), 2, 0);
         chrome = new Border { Child = strip, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
 
-        fieldChooser.Content = BuildPicker(fieldSearch, fields, fieldChooser, ChooseFieldAsync);
+        recentFieldHeading.Text = T("Recent fields first", "Сначала недавние поля");
+        fieldChooser.Content = BuildPicker(fieldSearch, fields, fieldChooser, ChooseFieldAsync, heading: recentFieldHeading);
         objectChooser.Content = BuildPicker(navigationSearch, objectPicker, objectChooser, ChooseObjectAsync, BuildDecorationsPicker(navigationSearch));
         changesMenu.Content = BuildChanges();
         BuildCodeWorkspace();
@@ -123,7 +125,7 @@ internal sealed partial class EditorWindow
         return item;
     }
 
-    private Control BuildPicker(TextBox filter, ListBox list, Flyout chooser, Func<Task> choose, Control? decorations = null)
+    private Control BuildPicker(TextBox filter, ListBox list, Flyout chooser, Func<Task> choose, Control? decorations = null, TextBlock? heading = null)
     {
         StackPanel content = new() { MinWidth = 290, Spacing = 6, Children = { filter } };
         if (decorations is not null)
@@ -136,6 +138,10 @@ internal sealed partial class EditorWindow
         }
         else
         {
+            if (heading is not null)
+            {
+                content.Children.Add(heading);
+            }
             content.Children.Add(list);
         }
         chooser.Opened += (_, _) => Dispatcher.UIThread.Post(() => filter.Focus(), DispatcherPriority.Input);
@@ -167,6 +173,7 @@ internal sealed partial class EditorWindow
 
     private Task OpenFieldPickerAsync()
     {
+        fieldSearch.Text = "";
         FilterFields();
         Dispatcher.UIThread.Post(() => fieldChooser.ShowAt(mainMenu), DispatcherPriority.Background);
         return Task.CompletedTask;

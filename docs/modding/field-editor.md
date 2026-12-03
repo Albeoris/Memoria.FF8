@@ -2,6 +2,8 @@
 
 Open **Tools → Field editor** in the launcher with a Classic installation selected. Under **Menu → File**, choose **Open field** and search by map name or number. **New mod** creates a package in a mods directory. **Open mod** takes the folder containing its `mod.json`. Use the same package for all the fields that take part in an event.
 
+**Ctrl+O** opens the same field picker. With an empty search, your eight most recent fields from this installation appear first.
+
 | Workspace | What to do there |
 |---|---|
 | **Field** | Click a character on the field or open **Objects** and filter its list. Drag a destination on the walkmesh with **W**, rotate with **E** and frame the selection with **F**. Hide **Properties** for a larger view. |

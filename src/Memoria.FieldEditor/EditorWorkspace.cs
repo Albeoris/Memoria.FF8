@@ -39,7 +39,13 @@ internal sealed class EditorProfiles
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     private readonly string path;
 
-    public EditorProfiles(string root) => path = Path.Combine(root, "field-editor", "test-profiles.json");
+    public EditorProfiles(string root)
+    {
+        path = Path.Combine(root, "field-editor", "test-profiles.json");
+        RecentFields = new(root);
+    }
+
+    public EditorRecentFields RecentFields { get; }
 
     public IReadOnlyList<EditorTestProfile> Load()
     {

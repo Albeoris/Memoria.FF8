@@ -12,6 +12,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FieldEditor.Tests;
 
+[Collection(nameof(EditorHeadlessCollection))]
 public sealed partial class EditorAuthoredRescueTests
 {
     [Fact]
@@ -26,7 +27,7 @@ public sealed partial class EditorAuthoredRescueTests
         try
         {
             using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
-            await session.Dispatch(async () =>
+            ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
             {
                 EditorWindow window = new(new(classic, null, "en", null, null, null, output, "en"), new EditorProfiles(configuration.FullName));
                 window.Show();
@@ -131,12 +132,12 @@ public sealed partial class EditorAuthoredRescueTests
                     Assert.Equal("hall_monitor", Assert.Single(new EditorDocument(npcDocument.Field, npcMod).Npcs).Name);
                     File.WriteAllText(Path.Combine(mod.Directory, "mod.ini"), "enabled = 1\n");
                     File.WriteAllText(Path.Combine(npcMod.Directory, "mod.ini"), "enabled = 0\n");
-                    return true;
+                    return null;
                 }
                 catch (Exception exception)
                 {
                     Trace(exception.ToString());
-                    throw;
+                    return ExceptionDispatchInfo.Capture(exception);
                 }
                 finally
                 {
@@ -158,6 +159,7 @@ public sealed partial class EditorAuthoredRescueTests
                     }
                 }
             }, deadline.Token);
+            failure?.Throw();
         }
         finally
         {
@@ -177,7 +179,7 @@ public sealed partial class EditorAuthoredRescueTests
         try
         {
             using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
-            await session.Dispatch(async () =>
+            ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
             {
                 EditorWindow window = new(new(null, null, "en", null, null, null, mods, "en"), new EditorProfiles(configuration.FullName));
                 window.Show();
@@ -187,7 +189,12 @@ public sealed partial class EditorAuthoredRescueTests
                     Field("mod").SetValue(window, mod);
                     typeof(EditorWindow).GetMethod("RefreshToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, []);
                     await DescribeRescueFromMenu(window, mod, deadline.Token);
-                    return true;
+                    return null;
+                }
+                catch (Exception exception)
+                {
+                    Trace(exception.ToString());
+                    return ExceptionDispatchInfo.Capture(exception);
                 }
                 finally
                 {
@@ -195,6 +202,7 @@ public sealed partial class EditorAuthoredRescueTests
                     await Until(() => !window.IsVisible, deadline.Token, "close editor");
                 }
             }, deadline.Token);
+            failure?.Throw();
             Assert.All(scripts, item => Assert.Equal(item.Value, File.ReadAllBytes(item.Key)));
         }
         finally
@@ -310,12 +318,13 @@ public sealed partial class EditorAuthoredRescueTests
 
     private static async Task SaveThroughShortcut(EditorWindow window, EditorDocument document, EditorMod mod, CancellationToken token)
     {
+        await Until(() => !Member<bool>(window, "operationRunning"), token, "enable Ctrl+S");
         KeyEventArgs save = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.S, KeyModifiers = KeyModifiers.Control };
         window.RaiseEvent(save);
         Assert.True(save.Handled);
         try
         {
-            await Until(() => !document.IsDirty && File.Exists(mod.DocumentPath(document.Field.Name)), token, $"Ctrl+S {document.Field.Name}/{document.Field.Language}");
+            await Until(() => !Member<bool>(window, "operationRunning") && !document.IsDirty && File.Exists(mod.DocumentPath(document.Field.Name)), token, $"Ctrl+S {document.Field.Name}/{document.Field.Language}");
         }
         catch (TimeoutException exception)
         {
