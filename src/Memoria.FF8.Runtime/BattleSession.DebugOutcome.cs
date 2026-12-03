@@ -26,6 +26,10 @@ public sealed partial class BattleSession
             actor.NativeStatus0 |= 1;
             actor.Atb = 0;
         }
+        if (defeat)
+        {
+            nativeActionScratch = CaptureWeaponSetupMemory();
+        }
         DebugOutcome = requested;
         PublishExpandedHostedTerminal(process, prepared);
         Log(defeat ? "debug-defeat" : "debug-victory", null, null, 0, defeat ? "Debug shortcut: all party members defeated." : "Debug shortcut: all enemies defeated.");

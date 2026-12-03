@@ -23,6 +23,17 @@ public sealed class TrainingCenterRescueInstalledTests
     [InlineData("escape")]
     public void BundledRescuePreservesOriginalEntryAndAwardsAtMostOneCard(string route)
     {
+        PlayBundledRescue(route);
+    }
+
+    [Fact]
+    public void InstantDefeatCommitsTheNativeGameOverWithoutAwardingTheCard()
+    {
+        PlayBundledRescue("instant defeat");
+    }
+
+    private static void PlayBundledRescue(string route)
+    {
         string game = TestResources.GameDirectory;
         string root = TestResources.ArtifactFile(Guid.NewGuid().ToString("N"));
         string mods = Path.Combine(root, "Mods");
@@ -83,6 +94,14 @@ public sealed class TrainingCenterRescueInstalledTests
         StepUntil(() => world.Events.PendingInteractiveBattle is not null, 300, "the clearing encounter");
         Assert.Equal(61, world.Events.PendingInteractiveBattle!.Encounter);
         Assert.Equal(51, Assert.Single(world.BattleResources.LoadEncounter(61).Enemies).ModelId);
+
+        if (route == "instant defeat")
+        {
+            CompleteInstantDefeat(world);
+            Assert.Equal(75, world.Events.FieldId);
+            Assert.Equal(initialCardCount, CardCount());
+            return;
+        }
 
         NativeCardInventory originalCards = session.State.CardInventory!;
         bool full = route == "full";
@@ -159,6 +178,26 @@ public sealed class TrainingCenterRescueInstalledTests
             Assert.Equal(stage, Stage());
             Assert.Equal(cardCount, CardCount());
         }
+    }
+
+    private static void CompleteInstantDefeat(GameWorld world)
+    {
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: 4));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        for (int tick = 0; tick < 1200 && !battle.CanAdmitDebugOutcome; tick++)
+        {
+            world.ApplyBattleInput(new(BattleInputKind.Tick));
+        }
+        Assert.True(battle.CanAdmitDebugOutcome);
+        Assert.True(Assert.Single(battle.Combatants, actor => actor.IsPlayer).IsAlive);
+        world.ApplyBattleInput(new(BattleInputKind.InstantDefeat));
+        for (int tick = 0; tick < 1200 && world.Battle is not null; tick++)
+        {
+            world.ApplyBattleInput(new(BattleInputKind.Tick));
+        }
+        Assert.Equal(BattleOutcome.Defeat, battle.Outcome);
+        Assert.Equal<byte?>(1, battle.NativeResult);
+        Assert.Null(world.Battle);
     }
 
     private static void CompleteBattle(GameWorld world, GameSession session, bool escape)
