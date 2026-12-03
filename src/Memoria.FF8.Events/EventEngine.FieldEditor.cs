@@ -35,6 +35,8 @@ public sealed partial class EventEngine
         Scene.MusicPlaying = source.MusicPlaying;
         Scene.MusicVolume = source.MusicVolume;
         Scene.WorldMusicSelection = source.WorldMusicSelection;
+        // A new allocation builds its own PMD pool from its field. The phase belongs to the field process.
+        Scene.NativeFieldParticleRandomPhase = source.NativeFieldParticles?.RandomPhase ?? source.NativeFieldParticleRandomPhase ?? 0;
         Scene.UnlockedTutorials.UnionWith(source.UnlockedTutorials);
         Scene.PartyPower = source.PartyPower;
         Scene.PlaceId = source.PlaceId;

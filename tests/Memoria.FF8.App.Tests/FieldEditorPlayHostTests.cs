@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Platform.FieldEditing;
@@ -32,6 +34,49 @@ public sealed class FieldEditorPlayHostTests
         }
     }
 
+    [Theory]
+    [InlineData(null, false, 0)]
+    [InlineData(73, false, 73)]
+    [InlineData(null, true, 73)]
+    public void FreshEntryCarriesTheParticleProcessPhaseWithoutThePreviousFieldPresentation(int? savedPhase, bool hasPreviousPool, int phase)
+    {
+        JsonObject scene = JsonSerializer.SerializeToNode(new SceneEventState())!.AsObject();
+        if (savedPhase is int value)
+        {
+            scene[nameof(SceneEventState.NativeFieldParticleRandomPhase)] = value;
+        }
+        if (hasPreviousPool)
+        {
+            NativeFieldParticlesState pool = NativeFieldParticlesState.Create(new byte[NativeFieldParticlesState.DefinitionSize]).WithEmitter(3, 10) with { RandomPhase = 73 };
+            scene[nameof(SceneEventState.NativeFieldParticles)] = JsonSerializer.SerializeToNode(pool);
+            scene[nameof(SceneEventState.NativeFieldParticleSprites)] = new JsonArray();
+        }
+        SceneEventState previous = EventEngine.ReadEditorEntryScene(JsonSerializer.SerializeToElement(new { Scene = scene }));
+        EventEngine destination = new(new GameSession(new()));
+        destination.InitializeEditorEntryScene(previous);
+        Assert.Equal((byte)phase, destination.Scene.NativeFieldParticleRandomPhase);
+        Assert.Null(destination.Scene.NativeFieldParticles);
+        Assert.Null(destination.Scene.NativeFieldParticleSprites);
+    }
+
+    [Fact]
+    public async Task PackagedViewportPresentsAGardenFieldWithNativeParticlesOnFreshEntry()
+    {
+        string? executable = Environment.GetEnvironmentVariable("MEMORIA_FF8_APP_PATH");
+        string? installation = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_EDITOR_GRAPHICS_TEST") == "1" && File.Exists(executable) && Directory.Exists(installation), "An installed FF8 folder and game host are required.");
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(60));
+        CancellationToken token = deadline.Token;
+        FieldEditorTestState test = new(Story: 620, Party: [0], Bytes: new Dictionary<int, int> { [435] = 0, [1024] = 2, [1028] = 0 });
+        string mods = Directory.CreateDirectory(TestResources.ArtifactFile("field-editor-particle-mods")).FullName;
+        await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation!, FieldId: 142, ResourceLanguage: "en", GraphicsBackend: Memoria.FF8.Platform.GraphicsBackend.Direct3D11, ModsDirectory: mods, TestState: test), token);
+        host.SetViewport(800, 600);
+        FieldEditorPlayStatus status = await WaitForField(host, 142, token, visible: true);
+        Assert.Null(status.Error);
+        Assert.Equal("bg2f_22", status.FieldName);
+        AssertVisibleCorridor(await WaitForFrame(host, 800, 600, token));
+    }
+
     [Fact]
     public async Task PackagedViewportPresentsActualFieldAndCanPauseResizePickAndRestart()
     {
@@ -46,15 +91,7 @@ public sealed class FieldEditorPlayHostTests
         FieldEditorPlayStatus status = await WaitForField(host, 226, token, visible: true);
         Assert.True(status.Frame >= 0);
         FieldEditorFrame frame = await WaitForFrame(host, 800, 600, token);
-        int visibleSamples = 0;
-        for (int index = 0; index < frame.Rgba.Length; index += 16)
-        {
-            if (frame.Rgba[index] > 45 || frame.Rgba[index + 1] > 45 || frame.Rgba[index + 2] > 45)
-            {
-                visibleSamples++;
-            }
-        }
-        Assert.True(visibleSamples > frame.Width * frame.Height / 40, $"Only {visibleSamples} sampled pixels show the corridor after entry fade.");
+        AssertVisibleCorridor(frame);
         host.SetPaused(true);
         status = await WaitForPause(host, token);
         long pausedFrame = status.Frame;
@@ -239,6 +276,19 @@ public sealed class FieldEditorPlayHostTests
         {
             temp.Delete(recursive: true);
         }
+    }
+
+    private static void AssertVisibleCorridor(FieldEditorFrame frame)
+    {
+        int visibleSamples = 0;
+        for (int index = 0; index < frame.Rgba.Length; index += 16)
+        {
+            if (frame.Rgba[index] > 45 || frame.Rgba[index + 1] > 45 || frame.Rgba[index + 2] > 45)
+            {
+                visibleSamples++;
+            }
+        }
+        Assert.True(visibleSamples > frame.Width * frame.Height / 40, $"Only {visibleSamples} sampled pixels show the corridor after entry fade.");
     }
 
     private static async Task<FieldEditorPlayStatus> WaitForField(FieldEditorPlayHost host, int field, CancellationToken token, bool visible = false)
