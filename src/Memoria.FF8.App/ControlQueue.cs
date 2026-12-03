@@ -13,6 +13,7 @@ internal sealed class ControlQueue
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNameCaseInsensitive = true, IncludeFields = true, Converters = { new JsonStringEnumConverter() } };
     private readonly string root;
     private readonly Func<ControlRequest, object> dispatch;
+    private readonly Dictionary<string, (string Id, Task<object> Completion)> pendingResponses = new(StringComparer.OrdinalIgnoreCase);
 
     public ControlQueue(string directory, Func<ControlRequest, object> dispatch)
     {
@@ -27,6 +28,8 @@ internal sealed class ControlQueue
 
     public void Poll(Func<ControlRequest, bool>? allowDispatch = null)
     {
+        FlushCompletedResponses();
+
         string? path = Directory.EnumerateFiles(Path.Combine(root, "requests"), "*.json").OrderBy(File.GetLastWriteTimeUtc).ThenBy(path => path, StringComparer.Ordinal).FirstOrDefault();
         if (path is null)
         {
@@ -34,7 +37,7 @@ internal sealed class ControlQueue
         }
         string name = Path.GetFileName(path);
         string output = Path.Combine(root, "responses", name);
-        if (!File.Exists(output))
+        if (!File.Exists(output) && !pendingResponses.ContainsKey(output))
         {
             string payload;
             try
@@ -65,17 +68,64 @@ internal sealed class ControlQueue
                 {
                     throw new InvalidOperationException("A modal operation owns the game. Only observation and recovery controls are available until it finishes.");
                 }
-                response = new { Id = id, Ok = true, Result = dispatch(request) };
+                object result = dispatch(request);
+                if (result is Task<object> deferred)
+                {
+                    pendingResponses.Add(output, (id, deferred));
+                    ArchiveRequest(path, name);
+                    return;
+                }
+                response = new { Id = id, Ok = true, Result = result };
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine(exception);
-                response = new { Id = id, Ok = false, Error = exception.Message, Type = exception.GetType().Name };
+                response = FailureResponse(id, exception);
             }
-            string temporary = output + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(response, Options));
-            File.Move(temporary, output);
+            PublishResponse(output, response);
         }
+        ArchiveRequest(path, name);
+    }
+
+    internal void FlushCompletedResponses()
+    {
+        if (pendingResponses.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var pending in pendingResponses.Where(entry => entry.Value.Completion.IsCompleted).ToArray())
+        {
+            string pendingOutput = pending.Key;
+            var (pendingId, completion) = pending.Value;
+            object completedResponse;
+            try
+            {
+                completedResponse = new { Id = pendingId, Ok = true, Result = completion.GetAwaiter().GetResult() };
+            }
+            catch (Exception exception)
+            {
+                completedResponse = FailureResponse(pendingId, exception);
+            }
+            PublishResponse(pendingOutput, completedResponse);
+            pendingResponses.Remove(pendingOutput);
+        }
+    }
+
+    private static object FailureResponse(string id, Exception exception)
+    {
+        Console.Error.WriteLine(exception);
+        return new { Id = id, Ok = false, Error = exception.Message, Type = exception.GetType().Name };
+    }
+
+    private static void PublishResponse(string output, object response)
+    {
+        string temporary = output + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(response, Options));
+        File.Move(temporary, output);
+    }
+
+    private void ArchiveRequest(string path, string name)
+    {
         string archive = Path.Combine(root, "processed", name);
         if (File.Exists(archive))
         {

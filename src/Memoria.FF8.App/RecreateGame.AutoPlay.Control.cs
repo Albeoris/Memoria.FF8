@@ -4,6 +4,13 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private sealed record RenderedAutoPlaySource(AutoPlayController.PreparedResume? Resume, GameState? Snapshot);
+    private sealed record RenderedAutoPlayLoad(AutoPlayController Controller, Task<RenderedAutoPlaySource> Preparation, TaskCompletionSource<object> Receipt, string? SnapshotPath);
+
+    private RenderedAutoPlayLoad? renderedAutoPlayLoad;
+    private string? renderedAutoPlayLoadSource;
+    private string? renderedAutoPlayLoadRequestId;
+
     private object DispatchRenderedAutoPlay(ControlRequest request)
     {
         if (!options.ControlExclusive || options.ControlStep || options.SoftwareRenderer || options.IsDiagnosticGraphicalHost)
@@ -21,8 +28,7 @@ internal sealed partial class RecreateGame
             case "start-snapshot-before-battle":
             case "load":
             case "load-before-battle":
-                StartRenderedAutoPlay(request);
-                break;
+                return BeginRenderedAutoPlay(request);
             case "stop":
                 if (autoPlay?.Running == true)
                 {
@@ -40,6 +46,11 @@ internal sealed partial class RecreateGame
                 throw new ArgumentException("Unknown rendered autoplay control.");
         }
 
+        return ReadRenderedAutoPlayStatus();
+    }
+
+    private object ReadRenderedAutoPlayStatus()
+    {
         GameState state = session.State;
         BattleSession? battle = ActiveBattle;
         BattleActionPresentation? action = battle?.ActiveAction;
@@ -50,6 +61,9 @@ internal sealed partial class RecreateGame
             StartupSeconds = startup.Elapsed.TotalSeconds,
             Status = autoPlay?.Status,
             Running = autoPlay?.Running == true,
+            LoadPending = renderedAutoPlayLoad is not null,
+            LoadSource = renderedAutoPlayLoadSource,
+            LoadRequestId = renderedAutoPlayLoadRequestId,
             Ending = autoPlay?.State.ReachedEnding == true,
             CreditsSkipped = state.Ff8Completion?.CreditsSkipped,
             Error = autoPlayHostError ?? autoPlay?.Error ?? (startupFaulted || fieldRenderFaulted ? error : null),
@@ -99,9 +113,9 @@ internal sealed partial class RecreateGame
         };
     }
 
-    private void StartRenderedAutoPlay(ControlRequest request)
+    private Task<object> BeginRenderedAutoPlay(ControlRequest request)
     {
-        if (autoPlay is not null)
+        if (autoPlay is not null || renderedAutoPlayLoad is not null)
         {
             throw new InvalidOperationException("This host already owns an autoplay run.");
         }
@@ -119,12 +133,8 @@ internal sealed partial class RecreateGame
         }
         string? manifest = resume ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Load requires a standalone autoplay manifest.")) : null;
         string? snapshotPath = snapshot ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Starting from a snapshot requires a standalone save.")) : null;
-        if (snapshotPath is not null)
-        {
-            RestorePlayerState(AutoPlayCheckpointStore.Load(snapshotPath));
-        }
         string output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay");
-        autoPlay = new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
+        AutoPlayController controller = new(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
         {
             PlayMovies = true,
             StrategicCombat = options.StrategicCombat,
@@ -136,30 +146,101 @@ internal sealed partial class RecreateGame
             StopBeforeBattle = stopBeforeBattle,
             StopBeforeBattleFormation = request.Selection is int formation ? checked((ushort)formation) : null
         };
-        renderedAutoPlay = true;
-        EnterAchievementToolSession();
-        gameMenus!.Close();
+        autoPlayHostError = null;
+        renderedAutoPlayLoadSource = manifest ?? snapshotPath;
+        renderedAutoPlayLoadRequestId = request.Id;
+        Task<RenderedAutoPlaySource> preparation = Task.Run(() =>
+        {
+            if (manifest is not null)
+            {
+                return new RenderedAutoPlaySource(controller.PrepareResume(manifest), null);
+            }
+            GameState? standalone = snapshotPath is null ? null : AutoPlayCheckpointStore.Load(snapshotPath);
+            controller.PrepareStartCapture(snapshotPath);
+            return new RenderedAutoPlaySource(null, standalone);
+        });
+        TaskCompletionSource<object> receipt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        renderedAutoPlayLoad = new(controller, preparation, receipt, snapshotPath);
+        return receipt.Task;
+    }
+
+    private void PollRenderedAutoPlayLoad()
+    {
+        if (renderedAutoPlayLoad is not { } pending || !pending.Preparation.IsCompleted)
+        {
+            return;
+        }
+
         try
         {
-            if (snapshotPath is not null)
+            if (autoPlay is null)
             {
-                autoPlay.StartFromCurrentState(snapshotPath);
+                RenderedAutoPlaySource prepared = pending.Preparation.GetAwaiter().GetResult();
+                autoPlay = pending.Controller;
+                renderedAutoPlay = true;
+                EnterAchievementToolSession();
+                gameMenus!.Close();
+                if (prepared.Resume is { } resume)
+                {
+                    autoPlay.CompleteResume(resume);
+                }
+                else if (prepared.Snapshot is { } snapshot)
+                {
+                    RestorePlayerState(snapshot);
+                    autoPlay.StartFromCurrentState(pending.SnapshotPath, captureSessionPrepared: true);
+                }
+                else
+                {
+                    autoPlay.Start(captureSessionPrepared: true);
+                }
             }
-            else if (manifest is null)
+
+            if (autoPlay.Error is { } error)
             {
-                autoPlay.Start();
+                throw new IOException(error);
             }
-            else
+            if (autoPlay.LatestCheckpoint is null)
             {
-                autoPlay.ResumeFrom(manifest);
+                return;
             }
+            renderedAutoPlayLoad = null;
+            pending.Receipt.SetResult(ReadRenderedAutoPlayStatus());
         }
         catch (Exception exception)
         {
+            renderedAutoPlayLoad = null;
             autoPlayHostError = exception.Message;
-            autoPlay.Stop();
-            ShowAutoPlayFailure();
-            throw;
+            pending.Controller.Stop();
+            if (autoPlay is null)
+            {
+                pending.Controller.Dispose();
+            }
+            else
+            {
+                ShowAutoPlayFailure();
+            }
+            pending.Receipt.SetException(exception);
         }
+    }
+
+    private void AbandonRenderedAutoPlayPreparation()
+    {
+        if (renderedAutoPlayLoad is not { } pending || ReferenceEquals(autoPlay, pending.Controller))
+        {
+            return;
+        }
+
+        renderedAutoPlayLoad = null;
+        _ = pending.Preparation.ContinueWith(completed =>
+        {
+            _ = completed.Exception;
+            pending.Controller.Dispose();
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private static bool AllowsPendingRenderedAutoPlayObservation(ControlRequest request)
+    {
+        return request.Command.Equals("status", StringComparison.OrdinalIgnoreCase) ||
+            request.Command.Equals("autoplay", StringComparison.OrdinalIgnoreCase) && string.Equals(request.Name, "status", StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -93,6 +93,44 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.Equal(forward.AppliedBattleResultIds, AutoPlayCheckpointStore.Load(Path.Combine(fixture.Store, manifest.Snapshot!)).AppliedBattleResultIds);
     }
 
+    [Fact]
+    public async Task PrepareResumeVerifiesTheSelectedPayloadBeforeAnyWorldRestoreOrReceipt()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState source = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130, X = 37, AppliedBattleResultIds = ["already-earned"] };
+        string manifest;
+        using (AutoPlayController previous = fixture.Controller(source))
+        {
+            previous.StartFromCurrentState();
+            previous.State.Steps = 42;
+            manifest = previous.SaveBundle("prepared-source", source);
+        }
+
+        GameSession session = GameSession.CreateColdProcess();
+        int restores = 0;
+        using AutoPlayController next = new(session, () => throw new InvalidOperationException("Preparing a resume must not access the world."), restored =>
+        {
+            restores++;
+            session.Restore(restored);
+        }, fixture.Store);
+
+        AutoPlayController.PreparedResume prepared = await Task.Run(() => next.PrepareResume(manifest));
+        Assert.False(next.Running);
+        Assert.Null(next.LatestCheckpoint);
+        Assert.Equal(0, restores);
+        Assert.Equal(SceneKind.Title, session.State.Scene);
+        Assert.Equal(37, prepared.State.X);
+
+        next.CompleteResume(prepared);
+        Assert.Equal(1, restores);
+        Assert.True(next.Running);
+        Assert.Equal(42, next.State.Steps);
+        Assert.Equal(manifest, next.ReproductionPath);
+        Assert.NotNull(next.LatestCheckpoint);
+        Assert.Equal(source.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

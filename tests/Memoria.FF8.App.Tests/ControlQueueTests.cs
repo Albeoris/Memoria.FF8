@@ -94,6 +94,73 @@ public sealed class ControlQueueTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pending_command_keeps_status_available_and_publishes_one_final_receipt(bool succeeds)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "memoria-queue-deferred-" + Guid.NewGuid().ToString("N"));
+        TaskCompletionSource<object> pending = new();
+        int admissions = 0;
+        ControlQueue queue = new(root, request =>
+        {
+            if (request.Command == "status")
+            {
+                return new { Pending = !pending.Task.IsCompleted };
+            }
+            admissions++;
+            return pending.Task;
+        });
+
+        void Publish(string id, string command)
+        {
+            File.WriteAllText(Path.Combine(root, "requests", id + ".json"), JsonSerializer.Serialize(new ControlRequest(id, command)));
+        }
+
+        string Response(string id) => Path.Combine(root, "responses", id + ".json");
+        try
+        {
+            Publish("load", "load");
+            queue.Poll();
+            Assert.True(File.Exists(Path.Combine(root, "processed", "load.json")));
+            Assert.False(File.Exists(Response("load")));
+
+            Publish("load", "load");
+            queue.Poll();
+            Assert.Equal(1, admissions);
+            Publish("status", "status");
+            queue.Poll();
+            using JsonDocument status = JsonDocument.Parse(File.ReadAllText(Response("status")));
+            Assert.True(status.RootElement.GetProperty("Result").GetProperty("Pending").GetBoolean());
+            Assert.False(File.Exists(Response("load")));
+
+            if (succeeds)
+            {
+                pending.SetResult(new { Loaded = true });
+            }
+            else
+            {
+                pending.SetException(new InvalidDataException("A verified block failed."));
+            }
+            queue.Poll();
+            string response = File.ReadAllText(Response("load"));
+            using JsonDocument document = JsonDocument.Parse(response);
+            Assert.Equal("load", document.RootElement.GetProperty("Id").GetString());
+            Assert.Equal(succeeds, document.RootElement.GetProperty("Ok").GetBoolean());
+            if (!succeeds)
+            {
+                Assert.Equal("InvalidDataException", document.RootElement.GetProperty("Type").GetString());
+            }
+            queue.Poll();
+            Assert.Equal(response, File.ReadAllText(Response("load")));
+            Assert.Equal(1, admissions);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public void Locked_published_request_stays_pending_and_dispatches_once_after_release()
     {

@@ -186,7 +186,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
         physicalInput.BeginFrame();
         WindowShortcut? shortcut = WindowHotkeys.Read(physicalInput, allowModeToggle: lightingEditor is null && lightingRebinding is null);
-        if (shortcut == WindowShortcut.Close && !playerLoadTransition.Active)
+        if (shortcut == WindowShortcut.Close && !playerLoadTransition.Active && renderedAutoPlayLoad is null)
         {
             if (ConfirmWindowClose())
             {
@@ -207,6 +207,16 @@ internal sealed partial class RecreateGame : GamePresentationHost
         presentationTiming.BeginPresentationFrame(ActiveBattle, CanAdvanceBattleRenderPhase);
         SynchronizationContext.SetSynchronizationContext(dialogContext);
         dialogContext.Drain();
+        if (renderedAutoPlayLoad is not null)
+        {
+            PollRenderedAutoPlayLoad();
+            if (renderedAutoPlayLoad is not null)
+            {
+                controls?.Poll(AllowsPendingRenderedAutoPlayObservation);
+                return;
+            }
+            controls?.FlushCompletedResponses();
+        }
         desktopDialogs.PumpPendingEvents();
         localizationWorkbench.Poll();
         if (authoringWorkspaceInitialized)
@@ -467,7 +477,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             controls?.Poll();
         }
-        if (lightingEditor is not null)
+        if (lightingEditor is not null || renderedAutoPlayLoad is not null)
         {
             return;
         }
@@ -2052,6 +2062,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         if (disposing)
         {
+            AbandonRenderedAutoPlayPreparation();
             WriteTerminalRenderedAutoPlayProfile(disposing: true);
             performanceTrace.Stop();
             StopBattleGpuTiming();

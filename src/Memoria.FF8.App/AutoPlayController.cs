@@ -229,26 +229,33 @@ internal sealed partial class AutoPlayController : IDisposable
         }
     }
 
-    public void Start()
+    public void Start() => Start(captureSessionPrepared: false);
+
+    internal void Start(bool captureSessionPrepared)
     {
         GameSession cold = createColdProcess();
         cold.StartNewGame();
         restore(cold.State);
-        StartRun(cold.State, StatusText("starting", "Starting New Game; seed 1."));
+        StartRun(cold.State, StatusText("starting", "Starting New Game; seed 1."), captureSessionPrepared: captureSessionPrepared);
     }
 
     public void StartFromCurrentState() => StartFromCurrentState(null);
 
-    internal void StartFromCurrentState(string? snapshotPath)
+    internal void StartFromCurrentState(string? snapshotPath, bool captureSessionPrepared = false)
     {
         if (session.State.Scene == SceneKind.Title)
         {
             throw new InvalidOperationException("Automatic exploration from a standalone snapshot requires a live game.");
         }
-        StartRun(session.State, StatusText("starting-snapshot", "Starting from the loaded standalone snapshot; fresh exploration coverage."), preserveStrategicStock: true, snapshotPath);
+        StartRun(session.State, StatusText("starting-snapshot", "Starting from the loaded standalone snapshot; fresh exploration coverage."), preserveStrategicStock: true, snapshotPath, captureSessionPrepared);
     }
 
-    private void StartRun(GameState initial, string status, bool preserveStrategicStock = false, string? snapshotPath = null)
+    internal void PrepareStartCapture(string? snapshotPath)
+    {
+        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"), standaloneSnapshot: snapshotPath);
+    }
+
+    private void StartRun(GameState initial, string status, bool preserveStrategicStock = false, string? snapshotPath = null, bool captureSessionPrepared = false)
     {
         RequireDurableAutoPlayState(initial);
         stopAfterCurrentBattle = false;
@@ -267,7 +274,10 @@ internal sealed partial class AutoPlayController : IDisposable
             initial = initial with { RandomEncounters = encounters };
         }
         planner = new(run.Coverage, (visit, item) => AutoPlayTraversalPolicy.PhaseOrder(visit.Region, item.Order), ProgressionEntryOrder);
-        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"), standaloneSnapshot: snapshotPath);
+        if (!captureSessionPrepared)
+        {
+            BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"), standaloneSnapshot: snapshotPath);
+        }
         if (campaignSource is not null && run.ForwardOnlyDialogue)
         {
             campaignSourceResults = initial.AppliedBattleResultIds.ToArray();
@@ -384,7 +394,16 @@ internal sealed partial class AutoPlayController : IDisposable
         Fail(exception);
     }
 
+    internal sealed record PreparedResume(string Manifest, GameState State);
+
     public void ResumeFrom(string manifest)
+    {
+        CompleteResume(PrepareResume(manifest));
+    }
+
+    // Rendered control prepares a new, unattached controller on a worker; no game-world
+    // callbacks or session mutations are allowed before CompleteResume.
+    internal PreparedResume PrepareResume(string manifest)
     {
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("ResumeAndImport");
         manifest = Path.GetFullPath(manifest);
@@ -437,11 +456,17 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             throw new InvalidDataException("A named checkpoint index must be local to its run manifest.");
         }
-        AutoPlayCheckpointStore.VerifyBundleSnapshot(Path.Combine(directory, saved.Snapshot), saved.SnapshotIndexSha256);
+        using (performance.Measure("Resume.VerifySnapshotBinding"))
+        {
+            AutoPlayCheckpointStore.VerifyBundleSnapshot(Path.Combine(directory, saved.Snapshot), saved.SnapshotIndexSha256);
+        }
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();
-        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest, json, resume: saved);
+        using (performance.Measure("Resume.OpenCaptureSession"))
+        {
+            BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest, json, resume: saved);
+        }
         AutoPlayCheckpointStore.Importer? checkpointImporter = null;
         Dictionary<string, string> imported = new(StringComparer.OrdinalIgnoreCase);
         string? ImportCheckpoint(string? checkpoint)
@@ -511,17 +536,29 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         saved.FullBattlePlaythroughOverride = saved.StrategicCombat ? true : requestedBattlePolicy ?? saved.FullBattlePlaythroughOverride;
         run.FullBattlePlaythroughOverride = saved.FullBattlePlaythroughOverride;
-        GameState restoredState = ReadCheckpoint(Path.Combine(directory, saved.Snapshot));
+        GameState restoredState;
+        using (performance.Measure("Resume.LoadSelectedState"))
+        {
+            restoredState = ReadCheckpoint(Path.Combine(directory, saved.Snapshot));
+        }
         run = saved;
         restoredState = RecoverAdvancedContinuation(restoredState);
         RequireDurableAutoPlayState(restoredState, checkCurrentBattle: false);
-        RecoverNativeTravelArrival(run, restoredState);
-        restore(restoredState);
-        stopAfterCurrentBattle = false;
         if (!document.RootElement.TryGetProperty(nameof(AutoPlayRunState.SurveyBaseline), out _) && run.ActiveEvent is not null)
         {
             run.SurveyInvalidationUnknown = true;
         }
+        return new(manifest, restoredState);
+    }
+
+    internal void CompleteResume(PreparedResume prepared)
+    {
+        using (performance.Measure("Resume.GameThreadRestore"))
+        {
+            RecoverNativeTravelArrival(run, prepared.State);
+            restore(prepared.State);
+        }
+        stopAfterCurrentBattle = false;
         run.Error = null;
         run.LastProgressStep = run.Steps;
         foreach (AutoPlayNavigationVisit visit in run.Coverage.NavigationVisits.Where(visit => visit.VisitKey.StartsWith("world:", StringComparison.Ordinal)))
@@ -532,7 +569,7 @@ internal sealed partial class AutoPlayController : IDisposable
         Running = true;
         Paused = false;
         Error = null;
-        ReproductionPath = manifest;
+        ReproductionPath = prepared.Manifest;
         Status = StatusFormat("resumed", "Resumed at step {0}.", run.Steps);
         ResetIdleDeadline();
         if (campaignSource is not null && run.ForwardOnlyDialogue)
