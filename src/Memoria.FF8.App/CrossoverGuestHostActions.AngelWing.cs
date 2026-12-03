@@ -260,11 +260,15 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return;
         }
-        if (!angelWing || turn.Anchor is < 0 or 3 or > 9 || turn.ParticipantSlots.IsDefault || turn.Pending.IsDefault || turn.Pending.Length > 5 ||
-            turn.ParticipantSlots.Distinct().Count() != turn.ParticipantSlots.Length || turn.ParticipantSlots.Any(slot => slot == ActorSlot || !host.Actors.Any(actor => actor.Actor.Slot == slot)) ||
-            turn.Current is { } current && (current.Spell != turn.Spell || current.Anchor != turn.Anchor) ||
-            (turn.Current is not null || !turn.Pending.IsEmpty) && encounter.AngelWingRules?.Tactics is null ||
-            turn.Pending.Any(cast => cast is null || cast.Anchor is < 0 or 3 or > 9 || !Enum.IsDefined(cast.Slot) || !NativeBattleAngelWingRules.SupportsTacticSpell(ReadSupportedAngelWingSpell(cast.Spell))))
+        HashSet<int> hostSlots = host.Actors.Select(actor => actor.Actor.Slot).ToHashSet();
+        if (!angelWing || !hostSlots.Contains(turn.Anchor) || turn.ParticipantSlots.IsDefault || turn.Pending.IsDefault || turn.Pending.Length >= AngelWingPolicy.MaxSlots ||
+            turn.ParticipantSlots.Distinct().Count() != turn.ParticipantSlots.Length || turn.ParticipantSlots.Any(slot => slot == ActorSlot || !hostSlots.Contains(slot)) ||
+            turn.Spell is byte selected && ReadSupportedAngelWingSpell(selected) is null ||
+            turn.Current is { } current && (current.Spell != turn.Spell || current.Anchor != turn.Anchor || !ValidTacticCast(current)) ||
+            turn.Current is null && !turn.Pending.IsEmpty ||
+            turn.Current is not null && encounter.AngelWingRules?.Tactics is null ||
+            turn.Pending.Any(cast => !ValidTacticCast(cast) || cast.Spell == turn.Spell) ||
+            turn.Pending.Select(cast => cast.Spell).Distinct().Count() != turn.Pending.Length)
         {
             throw new InvalidDataException("The saved Angel Wing turn does not belong to the current guest or encounter policy.");
         }
@@ -282,5 +286,12 @@ internal sealed partial class CrossoverGuestHostActions
         angelWingCurrent = turn.Current;
         angelWingPending = turn.Pending;
         restoredAngelWingParticipantSlots = turn.ParticipantSlots;
+
+        bool ValidTacticCast(CrossoverAngelWingCast? cast)
+        {
+            return cast is not null && hostSlots.Contains(cast.Anchor) &&
+                cast.Slot is AngelWingSpellSlot.EnemyUtility or AngelWingSpellSlot.AllyUtility or AngelWingSpellSlot.Attack or AngelWingSpellSlot.ElementalAttack &&
+                NativeBattleAngelWingRules.SupportsTacticSpell(ReadSupportedAngelWingSpell(cast.Spell));
+        }
     }
 }

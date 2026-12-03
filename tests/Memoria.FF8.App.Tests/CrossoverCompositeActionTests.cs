@@ -697,20 +697,22 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             AdvanceToNativeInput();
             Assert.IsType<NativeBattleEffectPresentation>(PresentedProcess()?.Presentation.Effect);
             int beforeAmmo = ProcessItems.Slots.Single(item => item.ItemId == 101).Count;
-            long shotInputTick = host.Tick;
             if (acceptedShot)
             {
                 provider.TriggerProcessShot();
-                // Advance input through acceptance before the host can submit its queued source action.
                 int nativePeriod = checked((int)Math.Ceiling(Ff7BattleSession.LogicUpdatesPerSecond / BattlePresentationTiming.CallbacksPerSecond));
-                shotInputTick += nativePeriod;
-                provider.AdvanceProcess(shotInputTick);
+                for (int tick = 0; tick < nativePeriod && ProcessItems.Slots.Single(item => item.ItemId == 101).Count == beforeAmmo; tick++)
+                {
+                    host.Advance(waitForCommand: true);
+                }
                 Assert.Equal(beforeAmmo - 1, ProcessItems.Slots.Single(item => item.ItemId == 101).Count);
+                Assert.Null(provider.Invocation);
+                Ff7BattleCommandQueueState queue = host.Capture().Queue;
+                Assert.Single(queue.Ready.Concat(queue.Slots.Select(entry => entry?.Command)), command => command is { ActorSlot: 0, GuestAbility: 0xED00 });
             }
             Ff7BattleSnapshot state = host.Capture();
             state = state with
             {
-                Tick = shotInputTick,
                 Actors = state.Actors.Select(actor => actor.Actor.Slot == 0 ? actor with
                 {
                     Actor = actor.Actor with { HitPoints = 0, Statuses = actor.Actor.Statuses | 1 },
@@ -866,6 +868,8 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
             Ff7BattleSnapshot saved = RoundTrip(host.Capture());
             CrossoverGunbladeHostSnapshot caster = RoundTrip(attack.Capture());
+            AssertRejectedTurn(turn with { Current = null });
+            AssertRejectedTurn(turn with { Pending = [turn.Pending[0] with { Spell = second }] });
             host = Create(saved);
             Bind(caster, guest);
             CrossoverGuestHostActionsSnapshot restored = provider.Capture();
@@ -889,6 +893,13 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 }
             }
             Assert.Equal(new ushort[] { second, third }, completed);
+
+            void AssertRejectedTurn(CrossoverAngelWingTurn invalid)
+            {
+                host = Create(saved);
+                InvalidDataException error = Assert.Throws<InvalidDataException>(() => Bind(caster, RoundTrip(guest with { AngelWingTurn = invalid })));
+                Assert.Equal("The saved Angel Wing turn does not belong to the current guest or encounter policy.", error.Message);
+            }
         }
 
         private BattleNativeDuelChoice DuelRoute(byte initial, byte desired)

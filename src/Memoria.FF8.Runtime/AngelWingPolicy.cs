@@ -41,7 +41,7 @@ public sealed record AngelWingPolicy(
     [property: JsonRequired] bool PreferDifferentEnemies,
     [property: JsonRequired] ImmutableArray<NativeStatusId> BlockedIncomingStatuses)
 {
-    private const int MaxSlots = 6;
+    public const int MaxSlots = 6;
 
     public ImmutableArray<NativeStatusId> ExcludedUtilityStatuses { get; init; } = [];
 

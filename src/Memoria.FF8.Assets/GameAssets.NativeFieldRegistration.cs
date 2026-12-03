@@ -55,10 +55,16 @@ public sealed partial class GameAssets
             materialLayouts.Clear();
         }
         FieldModel model = field.Models[modelId].NativeTextureSource ?? field.Models[modelId];
-        foreach (int page in MaterialLayout(model, selected).Pages)
+        RegisteredMaterialLayout layout = MaterialLayout(model, selected);
+        if (ReferenceEquals(layout.BoundPlanes, planes))
+        {
+            return animations;
+        }
+        foreach (int page in layout.Pages)
         {
             planes = planes.Bind(page, materialIdentities[page]);
         }
+        layout.BoundPlanes = planes;
         return ReferenceEquals(planes, animations.Planes) ? animations : animations with { Planes = planes };
     }
 
@@ -66,7 +72,10 @@ public sealed partial class GameAssets
     private Dictionary<int, NativeFieldTexturePageIdentity> materialIdentities = [];
 
     private readonly ConditionalWeakTable<FieldModel, RegisteredMaterialLayout> materialLayouts = new();
-    private sealed record RegisteredMaterialLayout(ImmutableArray<NativeFieldRegisteredTexture> Textures, long Generation, sbyte[] Halves, int[] Pages);
+    private sealed record RegisteredMaterialLayout(ImmutableArray<NativeFieldRegisteredTexture> Textures, long Generation, sbyte[] Halves, int[] Pages)
+    {
+        public NativeFieldTexturePlanes? BoundPlanes { get; set; }
+    }
 
     private RegisteredMaterialLayout MaterialLayout(FieldModel model, NativeFieldRegisteredResource resource)
     {
@@ -80,9 +89,10 @@ public sealed partial class GameAssets
         {
             ModelFace face = model.Faces[index];
             NativeFieldRegisteredTexture texture = resource.Textures[face.Texture];
-            if (AssignMaterialHalf(halves, face, texture))
+            int page = texture.TexturePage & 31;
+            if (AssignMaterialHalf(halves, face, texture) && !pages.Contains(page))
             {
-                pages.Add(texture.TexturePage & 31);
+                pages.Add(page);
             }
         }
         layout = new(resource.Textures, resources.Generation, halves, pages.ToArray());
