@@ -367,11 +367,29 @@ public sealed partial class Ff7BattleSession
         {
             return null;
         }
-        if (state.SelectedReadyPlayer is int slot && state.Actors.FirstOrDefault(actor => actor.Actor.Slot == slot) is { } selected && IsReadyPlayer(selected))
+        if (state.SelectedReadyPlayer is int slot)
         {
-            return selected;
+            foreach (Ff7BattleActorState actor in state.Actors)
+            {
+                if (actor.Actor.Slot != slot)
+                {
+                    continue;
+                }
+                if (IsReadyPlayer(actor))
+                {
+                    return actor;
+                }
+                break;
+            }
         }
-        return state.Actors.FirstOrDefault(IsReadyPlayer);
+        foreach (Ff7BattleActorState actor in state.Actors)
+        {
+            if (IsReadyPlayer(actor))
+            {
+                return actor;
+            }
+        }
+        return null;
     }
 
     private bool IsReadyPlayer(Ff7BattleActorState actor)

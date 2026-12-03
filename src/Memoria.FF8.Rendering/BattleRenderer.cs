@@ -213,25 +213,24 @@ public sealed partial class BattleRenderer
         Vector3[] transformed = positions.Select(position => Vector3.Transform(position, view)).ToArray();
         foreach (BattleFace face in mesh.Faces)
         {
-            NativeBattleFaceMaterial? material = nativeBinding is null ? null : NativeBattleFaceMaterialBinding.Apply507550(face.NativeMaterial ?? throw new NotSupportedException("Native actor VRAM rendering requires the original polygon CLUT/page/UV fields."), nativeBinding);
-            PixelImage texture = material is null ? textures[face.Texture] : BattleActorTexturePages.GetNative(nativeTextures ?? throw new NotSupportedException("Native actor material requires its retained original VRAM owner."), material.TexturePage, material.Clut);
+            NativeBattleFaceMaterialView? material = nativeBinding is null ? null : NativeBattleFaceMaterialBinding.Read507550(face.NativeMaterial ?? throw new NotSupportedException("Native actor VRAM rendering requires the original polygon CLUT/page/UV fields."), nativeBinding);
+            PixelImage texture = material is { } bound ? BattleActorTexturePages.GetNative(nativeTextures ?? throw new NotSupportedException("Native actor material requires its retained original VRAM owner."), bound.TexturePage, bound.Clut) : textures[face.Texture];
             if (stagePages is not null && face.NativeMaterial is { } originalMaterial && stagePages.TryGetValue(((ushort)(originalMaterial.TexturePage & 0x19F), (ushort)(originalMaterial.Clut & 0x7FFF)), out var handle) && handle.Value.IsReplacement)
             {
-                material = originalMaterial;
+                material = new NativeBattleFaceMaterialView(originalMaterial);
                 texture = handle.Value.Animation?.At(animationClock ?? TimeSpan.Zero) ?? handle.Value.Image;
             }
-            if (material is not null && replacements is { Count: > 0 })
+            if (material is { } selectedMaterial && replacements is { Count: > 0 })
             {
-                var key = (material.TexturePage, material.Clut);
+                var key = (selectedMaterial.TexturePage, selectedMaterial.Clut);
                 if (!replacementPages!.TryGetValue(key, out PixelImage? selected))
                 {
-                    selected = NativeBattleEffectTextureReader.ApplyModelReplacements(texture, nativeTextures!, material.TexturePage, material.Clut, 0, 0, null, replacements);
+                    selected = NativeBattleEffectTextureReader.ApplyModelReplacements(texture, nativeTextures!, selectedMaterial.TexturePage, selectedMaterial.Clut, 0, 0, null, replacements);
                     replacementPages.Add(key, selected);
                 }
                 texture = selected;
             }
             Vector2 textureScale = material is null ? ResourceTextureList.PhysicalScale(textures, face.Texture) : new Vector2(texture.Width / 256f, texture.Height / 256f);
-            Vector2[] uv = material?.Uv ?? face.Uv;
             Vertex At(int index)
             {
                 Vector4 color = face.VertexColors?[index] ?? Vector4.One;
@@ -241,7 +240,7 @@ public sealed partial class BattleRenderer
                     uint tinted = stageColorRules.Interpolate(rgb, stageColor.Depth, stageColor.TargetRgb);
                     color = new((byte)tinted / 255f, (byte)(tinted >> 8) / 255f, (byte)(tinted >> 16) / 255f, color.W);
                 }
-                return new(transformed[face.Vertices[index]], uv[index] * textureScale, color);
+                return new(transformed[face.Vertices[index]], (material?.ReadUv(index) ?? face.Uv[index]) * textureScale, color);
             }
             // Native50FDF0/510680 accepts positive projected winding for both triangles and quads.
             // The camera-space plane test is equivalent before near clipping; use the original first three corners.

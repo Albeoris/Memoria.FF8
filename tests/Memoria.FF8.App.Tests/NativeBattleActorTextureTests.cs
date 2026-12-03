@@ -26,6 +26,42 @@ public sealed class NativeBattleActorTextureTests
         Assert.Equal((ushort)(row << 6 | 3), relocated.Clut);
         Assert.Equal(new Vector2[] { new(11, v | 7), new(19, v | 7), new(99, v | 127) }, relocated.Uv);
         Assert.Equal(new Vector2(19, 135), source.Uv[1]);
+
+        NativeBattleFaceMaterialView view = NativeBattleFaceMaterialBinding.Read507550(source, binding);
+        Assert.Equal(relocated.TexturePage, view.TexturePage);
+        Assert.Equal(relocated.Clut, view.Clut);
+        Assert.Equal(relocated.Uv, Enumerable.Range(0, source.Uv.Length).Select(view.ReadUv));
+    }
+
+    [Fact]
+    public void Native507550_view_reads_current_uvs_and_allocation_after_cold_reset_without_allocating()
+    {
+        NativeBattleFaceMaterial source = new(0x1D7, (ushort)(225 << 6 | 3), [new(11, 7), new(19, 135), new(99, 127)]);
+        NativeBattleModelTextureBinding before = new(ImmutableArray.CreateRange(new byte?[16]).SetItem(1, 0));
+        NativeBattleFaceMaterial materialized = NativeBattleFaceMaterialBinding.Apply507550(source, before);
+        NativeBattleModelTextureBinding next = new(ImmutableArray.CreateRange(new byte?[16]).SetItem(1, 11));
+        source.Uv[1] = new(25, 10);
+        NativeBattleFaceMaterialView expected = NativeBattleFaceMaterialBinding.Read507550(source, next);
+        Assert.Equal((ushort)0x1CF, expected.TexturePage);
+        Assert.Equal((ushort)(235 << 6 | 3), expected.Clut);
+        Assert.Equal(new Vector2(25, 138), expected.ReadUv(1));
+        Assert.Equal(new Vector2(19, 7), materialized.Uv[1]);
+
+        Vector2 sum = Vector2.Zero;
+        long baseline = GC.GetAllocatedBytesForCurrentThread();
+        for (int iteration = 0; iteration < 256; iteration++)
+        {
+            sum += NativeBattleFaceMaterialBinding.Read507550(source, next).ReadUv(1);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - baseline;
+        Assert.Equal(0, allocated);
+        Assert.Equal(expected.ReadUv(1) * 256, sum);
+
+        NativeBattleFaceMaterialView reset = NativeBattleFaceMaterialBinding.Read507550(source, before);
+        Assert.Equal(materialized.TexturePage, reset.TexturePage);
+        Assert.Equal(materialized.Clut, reset.Clut);
+        Assert.Equal(new Vector2(25, 10), reset.ReadUv(1));
+        Assert.Throws<NotSupportedException>(() => NativeBattleFaceMaterialBinding.Read507550(source, new(ImmutableArray.CreateRange(new byte?[16]))));
     }
 
     [Fact]

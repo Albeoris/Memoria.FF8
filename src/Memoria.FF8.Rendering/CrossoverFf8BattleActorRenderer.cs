@@ -105,15 +105,15 @@ public static class CrossoverFf8BattleActorRenderer
             for (int faceIndex = 0; faceIndex < mesh.Faces.Count; faceIndex++)
             {
                 BattleFace face = mesh.Faces[faceIndex];
-                NativeBattleFaceMaterial? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: true);
+                NativeBattleFaceMaterialView? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: true);
                 bool overrideColor = (visual.NativeColor is not null || (visual.Model.Flags0 & 0x800) != 0) && face.NativePolygon.Length == (face.Vertices.Length == 4 ? 20 : 16);
                 uint? rawColor = overrideColor ? visual.NativeColor?.Color ?? visual.Model.Color40 : null;
-                int blend = ((nativeMaterial ?? face.NativeMaterial)?.TexturePage ?? 0) >> 5 & 3;
+                int blend = (nativeMaterial?.TexturePage ?? face.NativeMaterial?.TexturePage ?? 0) >> 5 & 3;
                 bool alternate = rawColor is not null && blend == 2;
                 PixelImage texture = textures[face.Texture];
-                if (nativeMaterial is not null && visual.Textures is not null)
+                if (nativeMaterial is { } bound && visual.Textures is not null)
                 {
-                    texture = BattleActorTexturePages.GetPc(visual.Textures, nativeMaterial.TexturePage, nativeMaterial.Clut, alternate ? (byte)0 : null);
+                    texture = BattleActorTexturePages.GetPc(visual.Textures, bound.TexturePage, bound.Clut, alternate ? (byte)0 : null);
                 }
                 Vector2 textureSize = new(texture.Width, texture.Height);
                 Vector4 tint = new(face.Color.R / 128f, face.Color.G / 128f, face.Color.B / 128f, face.Color.A / 255f);
@@ -141,9 +141,9 @@ public static class CrossoverFf8BattleActorRenderer
             }
         }
 
-        static CameraSpaceVertex Vertex(int index, ReadOnlySpan<Vector3> positions, BattleFace face, NativeBattleFaceMaterial? material, Vector2 textureSize, Vector4 tint)
+        static CameraSpaceVertex Vertex(int index, ReadOnlySpan<Vector3> positions, BattleFace face, NativeBattleFaceMaterialView? material, Vector2 textureSize, Vector4 tint)
         {
-            return new(positions[face.Vertices[index]], (material?.Uv ?? face.Uv)[index] / textureSize, tint * (face.VertexColors?[index] ?? Vector4.One));
+            return new(positions[face.Vertices[index]], (material?.ReadUv(index) ?? face.Uv[index]) / textureSize, tint * (face.VertexColors?[index] ?? Vector4.One));
         }
     }
 
@@ -193,16 +193,16 @@ public static class CrossoverFf8BattleActorRenderer
                 Vector3 a = vertices[face.Vertices[0]];
                 Vector3 b = vertices[face.Vertices[1]];
                 Vector3 c = vertices[face.Vertices[2]];
-                NativeBattleFaceMaterial? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: false);
+                NativeBattleFaceMaterialView? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: false);
                 PixelImage texture = textures[face.Texture];
-                if (nativeMaterial is not null)
+                if (nativeMaterial is { } bound)
                 {
-                    texture = BattleActorTexturePages.GetPc(visual.Textures ?? throw new InvalidDataException("Mixed actor geometry requires its texture owner."), nativeMaterial.TexturePage, nativeMaterial.Clut);
+                    texture = BattleActorTexturePages.GetPc(visual.Textures ?? throw new InvalidDataException("Mixed actor geometry requires its texture owner."), bound.TexturePage, bound.Clut);
                 }
                 Vector2 textureSize = new(texture.Width, texture.Height);
                 Vector4 tint = new(face.Color.R / 128f, face.Color.G / 128f, face.Color.B / 128f, face.Color.A / 255f);
                 NativeBattleForeignRenderMaterial material = new(new(texture, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, true, 1f / 255, TriangleSampler.PointClamp) { PreserveTargetAlpha = false, TextureSelectsAlpha = false }, true);
-                Vector2 Uv(int corner) => (nativeMaterial?.Uv ?? face.Uv)[corner] / textureSize;
+                Vector2 Uv(int corner) => (nativeMaterial?.ReadUv(corner) ?? face.Uv[corner]) / textureSize;
                 Vector4 Color(int corner) => tint * (face.VertexColors?[corner] ?? Vector4.One);
                 NativeBattleForeignSurface Surface(int first, int second, int third) => new(material, [Uv(first), Uv(second), Uv(third)], [Color(first), Color(second), Color(third)]);
                 if (face.Vertices.Length == 4)
@@ -223,7 +223,7 @@ public static class CrossoverFf8BattleActorRenderer
         return pose with { GuestFaces = faces.ToImmutable(), GuestSurfaces = surfaces.ToImmutable() };
     }
 
-    private static NativeBattleFaceMaterial? BindTextureMaterial(BattleFace face, CrossoverFf8BattleActorVisual visual, bool bodyOwner, bool drawLinkedWeapon)
+    private static NativeBattleFaceMaterialView? BindTextureMaterial(BattleFace face, CrossoverFf8BattleActorVisual visual, bool bodyOwner, bool drawLinkedWeapon)
     {
         NativeBattleModelTextureBinding? slots = bodyOwner ? visual.BodyTextures : drawLinkedWeapon && visual.Textures is not null ? visual.Model.LinkedTextureSlots : null;
         if (slots is not { } binding)
@@ -231,7 +231,7 @@ public static class CrossoverFf8BattleActorRenderer
             return null;
         }
         NativeBattleFaceMaterial material = face.NativeMaterial ?? throw new InvalidDataException(drawLinkedWeapon ? "Mixed source texture animation requires original polygon materials." : "Mixed actor geometry requires its original material.");
-        return NativeBattleFaceMaterialBinding.Apply507550(material, binding);
+        return NativeBattleFaceMaterialBinding.Read507550(material, binding);
     }
 
     public static Vector3 EffectAnchor(CrossoverFf8BattleActorVisual visual)
