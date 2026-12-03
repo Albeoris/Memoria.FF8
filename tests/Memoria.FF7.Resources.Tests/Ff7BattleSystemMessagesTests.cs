@@ -67,6 +67,9 @@ public sealed class Ff7BattleSystemMessagesTests
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources for the battle system message check.");
         Ff7BattleSystemMessages messages = Ff7BattleSystemMessages.Load(Ff7Installation.Discover(root));
         Assert.Equal("Received Potion.", messages.FormatItemMessage(ItemReceived, 0));
+        Assert.Equal("Stole Potion!", messages.FormatItemMessage(PlayerStealSucceeded, 0));
+        Assert.StartsWith("Couldn't steal anything", messages.ReadPlainMessage(PlayerStealFailed));
+        Assert.Equal("Nothing to steal.", messages.ReadPlainMessage(PlayerNothingToSteal));
         Assert.Equal("Ether was stolen.", messages.FormatItemMessage(ItemStolen, 3));
         Assert.Equal("Received 65535 gil.", messages.FormatNumberMessage(GilReceived, ushort.MaxValue));
         Assert.Equal("0 gil was stolen.", messages.FormatNumberMessage(GilStolen, 0));
@@ -79,6 +82,7 @@ public sealed class Ff7BattleSystemMessagesTests
         {
             byte[] text = index switch
             {
+                PlayerStealSucceeded => [0xEB, 0xFF, 0xFF, 0xFF],
                 ItemReceived => itemReceived ?? [0xEB, 0xFF, 0xFF, 0xFF],
                 ItemStolen => itemStolen ?? [0xEB, 0xFF, 0xFF, 0xFF],
                 GilReceived => numberReturned ?? [0xEC, 0xFF, 0xFF, 0xFF],

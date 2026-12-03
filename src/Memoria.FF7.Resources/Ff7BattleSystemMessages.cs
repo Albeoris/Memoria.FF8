@@ -7,6 +7,9 @@ namespace Memoria.FF7.Resources;
 
 public sealed class Ff7BattleSystemMessages
 {
+    public const int PlayerStealSucceeded = 0x2F;
+    public const int PlayerStealFailed = 0x30;
+    public const int PlayerNothingToSteal = 0x31;
     public const int ItemReceived = 0x52;
     public const int ItemStolen = 0x53;
     public const int GilReceived = 0x54;
@@ -38,7 +41,12 @@ public sealed class Ff7BattleSystemMessages
             throw new InvalidDataException("The battle system text category requires its original 128-entry directory.");
         }
         IReadOnlyList<ReadOnlyMemory<byte>> strings = KernelTextArchive.ReadExpandedStrings(systemMessageSection, 128);
-        Dictionary<int, Template> templates = new();
+        Dictionary<int, Template> templates = new()
+        {
+            [PlayerStealSucceeded] = ReadTemplate(strings[PlayerStealSucceeded].Span, 0xEB),
+            [PlayerStealFailed] = ReadTemplate(strings[PlayerStealFailed].Span, null),
+            [PlayerNothingToSteal] = ReadTemplate(strings[PlayerNothingToSteal].Span, null)
+        };
         for (int index = ItemReceived; index <= GilStolen; index++)
         {
             templates.Add(index, ReadTemplate(strings[index].Span, index < GilReceived ? (byte)0xEB : (byte)0xEC));
@@ -48,7 +56,7 @@ public sealed class Ff7BattleSystemMessages
 
     public string FormatItemMessage(int index, ushort itemId)
     {
-        if (index is not (ItemReceived or ItemStolen))
+        if (index is not (PlayerStealSucceeded or ItemReceived or ItemStolen))
         {
             throw new NotSupportedException($"Battle system message {index} is not a supported item template.");
         }
@@ -57,6 +65,15 @@ public sealed class Ff7BattleSystemMessages
             throw new NotSupportedException($"Battle system item identity {itemId} has no supported kernel name.");
         }
         return Format(index, name);
+    }
+
+    public string ReadPlainMessage(int index)
+    {
+        if (index is not (PlayerStealFailed or PlayerNothingToSteal))
+        {
+            throw new NotSupportedException($"Battle system message {index} is not a supported plain economy message.");
+        }
+        return Format(index, "");
     }
 
     public string FormatNumberMessage(int index, ushort number)
@@ -74,7 +91,7 @@ public sealed class Ff7BattleSystemMessages
         return string.Concat(template.Prefix, argument, template.Suffix);
     }
 
-    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte expectedToken)
+    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte? expectedToken)
     {
         StringBuilder text = new();
         string? prefix = null;
@@ -83,6 +100,10 @@ public sealed class Ff7BattleSystemMessages
             byte code = source[position];
             if (code == 0xFF)
             {
+                if (expectedToken is null)
+                {
+                    return new(text.ToString(), "");
+                }
                 if (prefix is null)
                 {
                     throw new InvalidDataException("A battle economy template must consume exactly one argument.");

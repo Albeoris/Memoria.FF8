@@ -1128,7 +1128,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleRng candidate = new(kernel[2].Data.Span, random.Capture());
         bool completed = progress.CompletedBattles.Any(receipt => receipt.FieldGeneration == fieldGeneration && receipt.RequestId == RequestId);
         Ff7Progress resultProgress = completed ? progress : PublishVitals(progress);
-        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel);
+        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasPlayerTheftConsumedDrop);
     }
 
     public Ff7BattleReward PreviewVictory()
@@ -1142,7 +1142,7 @@ public sealed partial class Ff7BattleSession
             return new(0, 0, 0, []);
         }
         Ff7BattleRng preview = new(kernel[2].Data.Span, random.Capture());
-        return Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward);
+        return Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward, HasPlayerTheftConsumedDrop);
     }
 
     private bool IsBossBattle => animations is not null && state.Actors.Any(actor => actor.Actor.Slot >= 4 && Ff7BattleActorDeath.IsBossKind(animations.DeathType(ActorModel(actor.Actor.Slot))));
@@ -1157,6 +1157,12 @@ public sealed partial class Ff7BattleSession
     {
         SceneBattleEnemy enemy = Data.Enemies.Single(candidate => ReferenceEquals(candidate.Placement, instance));
         return Ff7BattleAi.ReadGilReward(Data, Actor(enemy.FormationSlot + 4).Actor);
+    }
+
+    private bool HasPlayerTheftConsumedDrop(SceneEnemyInstance instance)
+    {
+        SceneBattleEnemy enemy = Data.Enemies.Single(candidate => ReferenceEquals(candidate.Placement, instance));
+        return Actor(enemy.FormationSlot + 4).PlayerTheftConsumed;
     }
 
     private bool IsDefeated(SceneEnemyInstance instance)

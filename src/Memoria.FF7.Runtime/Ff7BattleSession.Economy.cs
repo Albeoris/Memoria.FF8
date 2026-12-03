@@ -56,9 +56,13 @@ public sealed partial class Ff7BattleSession
 
     private static void ValidateEconomySnapshot(Ff7BattleSnapshot snapshot)
     {
+        if (snapshot.Actors.Any(actor => actor.PlayerTheftConsumed && actor.Actor.Slot < 4))
+        {
+            throw new InvalidDataException("A saved player theft result requires its physical enemy actor.");
+        }
         if (snapshot.Economy is not { } economy)
         {
-            if (snapshot.Actors.Any(actor => actor.StolenAssets is not null))
+            if (snapshot.Actors.Any(actor => actor.StolenAssets is not null || actor.PlayerTheftConsumed))
             {
                 throw new InvalidDataException("Saved stolen assets require their battle economy owner.");
             }
@@ -88,6 +92,35 @@ public sealed partial class Ff7BattleSession
                 cursor = (cursor + 1) & 127;
             }
         }
+    }
+
+    internal void ApplyPlayerTheftResult(int sourceSlot, int targetSlot, Ff7PlayerTheftResult result)
+    {
+        if (sourceSlot is < 0 or >= 3 || targetSlot < 4)
+        {
+            throw new InvalidOperationException("FFVII player theft requires an acting party slot and an enemy target.");
+        }
+        _ = Actor(sourceSlot);
+        Ff7BattleActorState target = Actor(targetSlot);
+        Ff7BattleSystemMessages messages = systemMessages ?? throw new NotSupportedException("FFVII player theft requires its native battle system messages.");
+        string text = result.Outcome switch
+        {
+            Ff7PlayerTheftOutcome.NothingToSteal => messages.ReadPlainMessage(Ff7BattleSystemMessages.PlayerNothingToSteal),
+            Ff7PlayerTheftOutcome.Failed => messages.ReadPlainMessage(Ff7BattleSystemMessages.PlayerStealFailed),
+            Ff7PlayerTheftOutcome.Stolen when result.Item is < 320 => messages.FormatItemMessage(Ff7BattleSystemMessages.PlayerStealSucceeded, result.Item.Value),
+            _ => throw new NotSupportedException("The selected FFVII theft reward has no supported inventory owner.")
+        };
+        if (result.Outcome == Ff7PlayerTheftOutcome.Stolen)
+        {
+            if (target.PlayerTheftConsumed)
+            {
+                throw new InvalidDataException("The enemy's previously stolen item cannot be published twice.");
+            }
+            Ff7BattleEconomyState economy = Ff7BattleEconomy.Enqueue(state.Economy!, 0, new(3, checked((byte)sourceSlot), result.Item!.Value));
+            Replace(target with { PlayerTheftConsumed = true });
+            state = state with { Economy = economy };
+        }
+        state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, text) };
     }
 
     private void ValidateTheftContact(Ff7BattleAttack? record, int targetSlot)

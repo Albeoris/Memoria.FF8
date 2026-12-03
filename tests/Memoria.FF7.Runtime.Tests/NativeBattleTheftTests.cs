@@ -9,6 +9,7 @@ internal static class NativeBattleTheftTests
     public static void Run()
     {
         CheckResolver();
+        CheckPlayerTheftSelector();
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(directory))
         {
@@ -22,6 +23,8 @@ internal static class NativeBattleTheftTests
         IReadOnlyList<SceneFormation> formations = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
         Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
         Ff7BattleSystemMessages messages = Ff7BattleSystemMessages.Load(installation);
+        SceneFormation gruntFormation = formations.Single(formation => formation.FormationId == 420);
+        CheckPlayerTheftDelivery(new(gruntFormation, progress, kernel, executable.NativeMateriaStatModifiers, messages));
         Fixture? selected = null;
         foreach (int id in new[] { 516, 517, 518, 519 })
         {
@@ -52,6 +55,27 @@ internal static class NativeBattleTheftTests
         CheckInterruptedEscape(selected!);
     }
 
+    private static void CheckPlayerTheftSelector()
+    {
+        SceneItemSlot[] mightyGrunt = [new(14, 0x08), new(14, 0xA0), new(20, 0x88), new(-1, 0xFF)];
+        Ff7PlayerTheftResult Select(SceneItemSlot[] slots, bool stolen, bool glove, int source, int target, params byte[] rolls)
+        {
+            Queue<byte> draws = new(rolls);
+            Ff7PlayerTheftResult result = Ff7NativePlayerTheft.Resolve(slots, stolen, source, target, glove, draws.Dequeue);
+            Check(draws.Count == 0, "Player Steal failed to consume the exact native draws.");
+            return result;
+        }
+
+        Check(Select(mightyGrunt, false, false, 12, 12, 63, 25) == new Ff7PlayerTheftResult(Ff7PlayerTheftOutcome.Stolen, 14), "The first eligible row must retain inclusive odds and its separate presence draw.");
+        Check(Select(mightyGrunt, false, false, 12, 12, 0, 26, 6) == new Ff7PlayerTheftResult(Ff7PlayerTheftOutcome.Stolen, 20), "A failed first roll must advance to the next steal row and skip drop slots.");
+        Check(Select(mightyGrunt, false, false, 12, 12, 0, 26, 7).Outcome == Ff7PlayerTheftOutcome.Failed, "Failed rolls must not consume the enemy's item.");
+        Check(Select(mightyGrunt, true, false, 12, 12, 0).Outcome == Ff7PlayerTheftOutcome.NothingToSteal, "An already-stolen enemy still consumes the original guaranteed presence draw.");
+        Check(Select([new(14, 0x08), new(-1, 0xFF)], false, false, 12, 12).Outcome == Ff7PlayerTheftOutcome.NothingToSteal, "No steal rows must produce no draws.");
+        Check(Select([new(-1, 0xBF), new(14, 0xBF)], false, false, 12, 12, 63).Outcome == Ff7PlayerTheftOutcome.NothingToSteal, "A selected FFFF row must terminate the original presence scan.");
+        Check(Select(mightyGrunt, false, true, 12, 12, 0, 63) == new Ff7PlayerTheftResult(Ff7PlayerTheftOutcome.Stolen, 14), "Native special thief mode floors the level term before computing chance.");
+        Check(Select(mightyGrunt, false, false, 1, 50, 0, 0, 0).Outcome == Ff7PlayerTheftOutcome.Failed, "Negative signed odds must not be clamped to an inclusive zero threshold.");
+    }
+
     private static void CheckResolver()
     {
         Ff7BattleDamageActor stats = new(30, 30, 30, 30, 0, 0, 0, 0, 0);
@@ -73,9 +97,60 @@ internal static class NativeBattleTheftTests
             Ff7BattleActionReceipt late = Ff7NativeBattleActionResolver.Resolve(stats, vitals, stats with { NativeConditions = 0x100 }, vitals, Ff7BattleDamageAction.FromAttack(physical), physical, Random());
             Check(late.Damage.Missed && late.TheftEffect == effect, "Late native condition immunity erased an already published theft intent.");
         }
+        Ff7BattleDamageAction inaccurateGuest = new(0x22, 16, 0);
+        Ff7BattleActionReceipt missedGuest = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, vitals, stats with { MagicEvade = 100 }, vitals, inaccurateGuest, null, Random(), requestPlayerTheft: true);
+        Check(missedGuest.Damage.Missed && !missedGuest.PlayerTheftAdmitted, "An early guest miss admitted player theft.");
+        Ff7BattleDamageAction immuneGuest = new(0x11, 16, 255, UsePhysicalStats: true) { NativeElements = 8, AlwaysHits = true };
+        Ff7BattleActionReceipt lateGuest = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, vitals, stats with { NativeConditions = 0x100 }, vitals, immuneGuest, null, Random(), requestPlayerTheft: true);
+        Check(lateGuest.Damage.Missed && lateGuest.PlayerTheftAdmitted, "Late native condition immunity discarded the earlier guest theft admission.");
+        Ff7BattleActionReceipt coldGuest = JsonSerializer.Deserialize<Ff7BattleActionReceipt>(JsonSerializer.Serialize(lateGuest));
+        Check(coldGuest.Damage.Missed && coldGuest.PlayerTheftAdmitted, "A private cold contact lost the earlier theft admission.");
+
         Ff7BattleRng Random()
         {
             return new(new byte[3988], new(new byte[8]));
+        }
+    }
+
+    private static void CheckPlayerTheftDelivery(Fixture fixture)
+    {
+        int[] enemies = fixture.Start.Actors.Where(actor => actor.Identity == 0x39).Select(actor => actor.Actor.Slot).ToArray();
+        int target = enemies[0];
+        Ff7BattleSession admitted = fixture.Restore(fixture.Start);
+        admitted.ApplyPlayerTheftResult(0, target, new(Ff7PlayerTheftOutcome.Stolen, 14));
+        Ff7BattleSnapshot queued = admitted.Capture();
+        Check(Pending(queued.Economy!, 0) == 1 && queued.Inventory.All(item => item.ItemId != 14), "A player theft must queue acquisition instead of immediately crediting inventory.");
+        Check(queued.Actors.Single(actor => actor.Actor.Slot == target).PlayerTheftConsumed && !queued.Actors.Single(actor => actor.Actor.Slot == enemies[1]).PlayerTheftConsumed, "Two enemies sharing a scene prototype must remain independently stealable.");
+        Check(HasMessage(queued, fixture.Messages.FormatItemMessage(Ff7BattleSystemMessages.PlayerStealSucceeded, 14)), "Player theft did not publish the original success announcement.");
+
+        foreach (Ff7BattleOutcome outcome in new[] { Ff7BattleOutcome.Victory, Ff7BattleOutcome.Escaped })
+        {
+            Ff7BattleSnapshot terminal = queued with
+            {
+                Outcome = outcome,
+                TerminalFrames = outcome == Ff7BattleOutcome.Victory ? 49 : 8,
+                Actors = queued.Actors.Select(actor => outcome == Ff7BattleOutcome.Victory && actor.Actor.Slot >= 4 ? actor with { Actor = actor.Actor with { HitPoints = 0, Statuses = actor.Actor.Statuses | 1 } } : actor).ToArray()
+            };
+            Ff7BattleSession live = fixture.Restore(terminal);
+            Ff7BattleSession cold = fixture.Restore(terminal);
+            for (int tick = 0; tick < 256 && !live.ResultReady; tick++)
+            {
+                AdvancePair(live, cold);
+            }
+            Check(live.ResultReady && live.Capture().Inventory.Single(item => item.ItemId == 14).Quantity == 1, "The already queued steal must be credited once on native victory and escape.");
+            if (outcome == Ff7BattleOutcome.Victory)
+            {
+                Ff7BattleSnapshot settled = live.Capture();
+                Ff7BattleRngState seed = Ff7BattleRng.BeginBattle(1);
+                Ff7BattleRng normal = fixture.CreateRandom(seed);
+                Ff7BattleRng suppressed = fixture.CreateRandom(seed);
+                Ff7BattleReward ordinary = Ff7DebugVictory.ResolveRewards(fixture.Formation, normal);
+                Ff7BattleReward stolen = Ff7DebugVictory.ResolveRewards(fixture.Formation, suppressed, suppressItemDrop: instance => ReferenceEquals(instance, fixture.Data.Enemies.Single(enemy => enemy.FormationSlot + 4 == target).Placement));
+                Check(stolen.Gil == ordinary.Gil && stolen.Experience == ordinary.Experience && stolen.AbilityPoints == ordinary.AbilityPoints, "Player theft must preserve native EXP, Gil and AP.");
+                Check(normal.Capture().Indices[0] == suppressed.Capture().Indices[0] + 1, "An enemy with its theft flag set must skip the complete item-drop RNG pass.");
+                Check(JsonSerializer.Serialize(live.PreviewVictory()) == JsonSerializer.Serialize(cold.PreviewVictory()), "Cold theft ownership changed the victory preview.");
+                Check(settled.Actors.Single(actor => actor.Actor.Slot == target).PlayerTheftConsumed, "Victory lost its physical enemy theft owner.");
+            }
         }
     }
 

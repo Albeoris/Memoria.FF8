@@ -17,6 +17,8 @@ public sealed record Ff7BattleActorState(int Identity, Ff7BattleAiActor Actor, u
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleStolenAssets? StolenAssets { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PlayerTheftConsumed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<byte, int>? SummonUses { get; init; }
     public int? SuccessorSlot { get; init; }

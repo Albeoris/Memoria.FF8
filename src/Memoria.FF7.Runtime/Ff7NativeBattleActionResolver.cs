@@ -11,6 +11,8 @@ public readonly record struct Ff7BattleActionVitals(uint Hp, uint MaxHp, ushort 
 public readonly record struct Ff7BattleActionReceipt(Ff7BattleActionVitals Source, Ff7BattleActionVitals Target, Ff7BattleDamageResult Damage, uint AddedStatuses, uint RemovedStatuses)
 {
     internal uint NativePendingStatuses { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PlayerTheftAdmitted { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public sbyte? NativeResultMarker { get; init; }
     public uint AddedOriginBattleStatuses { get; init; }
@@ -119,7 +121,7 @@ public static class Ff7NativeBattleActionResolver
     public static Ff7BattleActionReceipt Resolve(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor = false, uint originBattleStatuses = 0)
         => ResolveCore(sourceStats, source, targetStats, target, action, record, random, sameActor, false, null, originBattleStatuses);
 
-    public static Ff7BattleActionReceipt ResolveGuestContact(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor = false, IReadOnlyList<byte>? originStatusResistances = null, uint originBattleStatuses = 0, ushort originSourceStatuses = 0, ushort originTargetStatuses = 0)
+    public static Ff7BattleActionReceipt ResolveGuestContact(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor = false, IReadOnlyList<byte>? originStatusResistances = null, uint originBattleStatuses = 0, ushort originSourceStatuses = 0, ushort originTargetStatuses = 0, bool requestPlayerTheft = false)
     {
         action.ParameterOperation?.Validate();
         if ((action.GuestOriginBattleStatuses & ~Ff7GuestBattleStatuses.SupportedOwnedOriginBattle) != 0 || (action.GuestOriginSavedStatuses & ~Ff7OriginSavedStatusRules.Supported) != 0)
@@ -233,6 +235,7 @@ public static class Ff7NativeBattleActionResolver
         }
         Ff7BattleActionReceipt settled = receipt with
         {
+            PlayerTheftAdmitted = requestPlayerTheft,
             Source = nextSource,
             Target = sameActor ? nextSource : receipt.Target,
             AddedOriginBattleStatuses = action.Healing ? 0 : changed,
@@ -272,7 +275,7 @@ public static class Ff7NativeBattleActionResolver
         }
         bool pendingStatuses = (receipt.NativePendingStatuses | receipt.AddedStatuses | receipt.RemovedStatuses | receipt.AddedOriginBattleStatuses | receipt.RemovedOriginBattleStatuses | receipt.AddedOriginSavedStatuses | receipt.RemovedOriginSavedStatuses | receipt.RemovedParameterStatus) != 0 || receipt.AddedParameterStatus is not null;
         bool missed = receipt.Damage.Missed || pendingStatuses || (action.NativeElements & 8) != 0;
-        return new(source, target, new(missed, false, 0), 0, 0) { WithdrawTarget = receipt.WithdrawTarget, ToggleTargetRow = receipt.ToggleTargetRow, SuppressNumericPopup = receipt.SuppressNumericPopup, TheftEffect = receipt.TheftEffect };
+        return new(source, target, new(missed, false, 0), 0, 0) { WithdrawTarget = receipt.WithdrawTarget, ToggleTargetRow = receipt.ToggleTargetRow, SuppressNumericPopup = receipt.SuppressNumericPopup, TheftEffect = receipt.TheftEffect, PlayerTheftAdmitted = receipt.PlayerTheftAdmitted };
     }
 
     private static Ff7BattleActionReceipt ResolveCoreTransaction(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor, bool guestContact, IReadOnlyList<byte>? originStatusResistances, uint originBattleStatuses)
