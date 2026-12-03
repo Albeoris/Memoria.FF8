@@ -51,6 +51,13 @@ internal static class GuestCompositeActionTests
         CheckLiveGroupAtDispatch(0x20, 0x10, true, false);
         CheckLiveGroupAtDispatch(0, 0x3F0, false, false);
         CheckLiveGroupAtDispatch(0x20, 0x10, false, true);
+        CheckLiveSingletonAtDispatch(selected: 4, hidden: 0x10, expected: 5, confirmed: false);
+        CheckLiveSingletonAtDispatch(selected: 5, hidden: 0x3E0, expected: 4, confirmed: true);
+        CheckLiveSingletonAtDispatch(selected: 4, hidden: 0x3F0, expected: null, confirmed: true);
+        CheckQueuedSourceExpiry();
+        CheckRepeatStatusLoss(0, loseAfterFirst: false, expectedCasts: 1);
+        CheckRepeatStatusLoss(0x20000, loseAfterFirst: false, expectedCasts: 2);
+        CheckRepeatStatusLoss(0x20000, loseAfterFirst: true, expectedCasts: 2);
 
         Ff7BattleSession Create(Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations);
 
@@ -161,6 +168,97 @@ internal static class GuestCompositeActionTests
             Check(battle.TrySubmitConfirmedGuestMagic(0, 1, enemies, false, out refusal) && refusal is null, "Explicit confirmation lost the complete pending group.");
             AdvanceToExactProof(battle, group);
             Check(battle.Capture().PendingGuestDispatch?.Command is { GroupTarget: true, TargetMask: var targets } && targets == enemies, "The exact proof lost the selected group mask or queue class.");
+        }
+
+        void CheckRepeatStatusLoss(uint remainingStatus, bool loseAfterFirst, int expectedCasts)
+        {
+            Ff7BattleSnapshot WithStatus(Ff7BattleSnapshot snapshot, uint status)
+            {
+                return snapshot with { GuestOriginStatuses = [new(0, status)] };
+            }
+
+            Probe source = new(encounter) { Repetitions = 1 };
+            Ff7BattleSession battle = Ready(source, WithStatus(seed, 0x60000));
+            Check(battle.SubmitGuestMagicSequence(0, 1, [0x10, 0x10, 0x10]), "The Triple selection did not queue three casts.");
+            if (loseAfterFirst)
+            {
+                for (int tick = 0; tick < 200 && battle.Action is null; tick++)
+                {
+                    battle.Advance(waitForCommand: true);
+                }
+                Check(battle.Action?.GuestComposite is not null && source.Commits == 1, "The original first Triple cast did not start.");
+                source = source.Restore();
+            }
+            Ff7BattleSnapshot captured = WithStatus(battle.Capture(), remainingStatus);
+            battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(captured)));
+            battle.BindGuestAttack(source);
+            for (int tick = 0; tick < 400 && (battle.Action is not null || !battle.Capture().GuestMagicSequences.IsEmpty) && battle.GuestAbilityFailure is null; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+            }
+            Check(battle.Action is null && battle.Capture().GuestMagicSequences.IsEmpty && battle.GuestAbilityFailure is null, "The reduced guest cast sequence did not complete its accepted turn.");
+            Check(source.Commits == expectedCasts && source.SourcePreparations == expectedCasts && source.SourceStock == 100 - expectedCasts, "The reduced guest sequence lost a valid cast or charged a cancelled repeat.");
+        }
+
+        void CheckQueuedSourceExpiry()
+        {
+            Probe source = new(encounter) { Repetitions = 1 };
+            Ff7BattleSession battle = Ready(source, seed);
+            Check(battle.Submit(0, Ff7BattleCommand.Magic, 1, 0x10), "The available source command could not be queued.");
+            Ff7BattleSnapshot queued = battle.Capture();
+            battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(queued)));
+            source.SourceUnavailableReason = "The origin spell is exhausted.";
+            battle.BindGuestAttack(source);
+            for (int tick = 0; tick < 200 && battle.Actors.Single(actor => actor.Actor.Slot == 0).Gauge != 0; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+            }
+            Check(battle.Action is null && battle.Actors.Single(actor => actor.Actor.Slot == 0).Gauge == 0, "A queued origin action that lost its source did not retire normally.");
+            Check(source.SourcePreparations == 0 && source.SourceStock == 100 && source.Commits == 0, "An exhausted origin source prepared another action.");
+        }
+
+        void CheckLiveSingletonAtDispatch(int selected, ushort hidden, int? expected, bool confirmed)
+        {
+            Probe source = new(encounter) { Repetitions = 1, UsesLiveGroup = true, OfferExact = confirmed, Exact = confirmed ? new() : null };
+            Ff7BattleSession battle = Ready(source, seed);
+            ushort target = (ushort)(1 << selected);
+            if (confirmed)
+            {
+                Check(battle.TrySubmitConfirmedGuestMagic(0, 1, target, false, out string? refusal) && refusal is null, "Confirmation lost the selected singleton.");
+            }
+            else
+            {
+                Check(battle.Submit(0, Ff7BattleCommand.Magic, 1, target), "The ready guest could not queue the selected singleton.");
+            }
+            Ff7BattleSnapshot queued = SetEnemyVisibility(battle.Capture(), hidden);
+            battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(queued)));
+            source.CaptureRandom = () => battle.Capture().Random;
+            battle.BindGuestAttack(source);
+            if (confirmed && expected is not null)
+            {
+                AdvanceToExactProof(battle, source);
+                Ff7BattleSnapshot pending = battle.Capture();
+                Check(pending.PendingGuestDispatch?.Command is { GroupTarget: false, TargetMask: var retained } && retained == target, "A detached singleton proof did not keep the original selected slot.");
+                Check(source.SourceStock == 100 && source.Commits == 0, "A detached singleton proof paid before publication.");
+                source.Exact!.SetResult(null);
+                battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(pending)));
+                source = new(encounter) { Repetitions = 1, UsesLiveGroup = true, OfferExact = true, Exact = new(), CaptureRandom = () => battle.Capture().Random };
+                source.Exact.SetResult(null);
+                battle.BindGuestAttack(source);
+            }
+            for (int tick = 0; tick < 200 && battle.Action is null && battle.GuestAbilityFailure is null && battle.Actors.Single(actor => actor.Actor.Slot == 0).Gauge != 0; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+            }
+            Check(battle.GuestAbilityFailure is null, "An accepted singleton with a lost recipient was refused.");
+            if (expected is not int recipient)
+            {
+                Check(battle.Action is null && source.SourcePreparations == 0 && source.SourceStock == 100 && battle.Actors.Single(actor => actor.Actor.Slot == 0).Gauge == 0, "An empty singleton side did not end its turn without a charge.");
+                return;
+            }
+            Ff7BattleGuestCompositeContact contact = battle.Action?.GuestComposite?.Contacts.Single() ?? throw new InvalidOperationException("The selected singleton lost its contact.");
+            Check(battle.Action!.Command is { GroupTarget: false, TargetMask: var mask } && mask == 1 << recipient && contact.HitDescription.PreparedContact!.Invocation.TargetSlot == recipient, "The lost singleton did not resolve the original neighboring slot.");
+            Check(source.SourceStock == 99 && source.Commits == 1, "The retargeted singleton did not pay exactly once.");
         }
 
         void CheckLiveGroupAtDispatch(ushort hiddenOnSelection, ushort hiddenOnDispatch, bool allSides, bool unsupportedGeometry)
@@ -547,6 +645,7 @@ internal static class GuestCompositeActionTests
         public bool OfferExact { get; set; }
         public bool NominalPending { get; set; }
         public string? KnownRefusal { get; set; }
+        public string? SourceUnavailableReason { get; set; }
         public TaskCompletionSource<string?>? Exact { get; init; }
         public int ExactRequests { get; private set; }
         public bool FailSource { get; set; }
@@ -560,7 +659,7 @@ internal static class GuestCompositeActionTests
         public int MagicStock(ushort ability) => SourceStock;
         public IReadOnlyList<ushort> MagicIds => [1];
         public IReadOnlyList<Ff7BattleGuestAbility> Abilities => [new(Ff7BattleCommand.Magic, 1, "Composite", Group ? (byte)6 : (byte)0, SourceStock) { AllTargets = AllSides }];
-        public bool UsesLiveMagicGroupTargets(ushort ability) => UsesLiveGroup;
+        public bool UsesLiveOrdinaryMagicTargets(ushort ability) => UsesLiveGroup;
         public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => command == Ff7BattleCommand.Magic && ability == 1 && !NominalPending && KnownRefusal is null && SupportsMagic(ability, target);
         public bool IsTargetCapabilityPending(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => NominalPending;
         public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => KnownRefusal ?? (SupportsAbility(command, ability, target) ? null : "The original presentation is being checked.");
@@ -568,7 +667,15 @@ internal static class GuestCompositeActionTests
         public bool SupportsMagic(ushort ability, Ff7BattleGuestAttackTarget target) => target.Slot != 3 && SourceStock > 0;
         public Ff7BattleGuestPhysicalHit DescribeMagic(ushort ability) => new(new(6, 24, 24, 24, 14, 0, 0, 24, 17), Attack, 0);
         public void PrepareMagic(Ff7BattleGuestPhysicalHit prepared) => throw new InvalidOperationException("Composite actions must use their occurrence owner.");
-        public Ff7BattleGuestCompositeAction DescribeCompositeAction(ushort ability) => new([new(DescribeMagic(ability), Repetitions, policy)]);
+        public string? QueuedMagicSourceUnavailableReason(ushort ability, int targetSlot) => SourceUnavailableReason;
+        public Ff7BattleGuestCompositeAction DescribeCompositeAction(ushort ability)
+        {
+            if (SourceUnavailableReason is not null)
+            {
+                throw new InvalidOperationException("The selected source no longer has a command row.");
+            }
+            return new([new(DescribeMagic(ability), Repetitions, policy)]);
+        }
         public IFf7BattleGuestPreparationTransaction BeginCompositePreparation(ushort ability)
         {
             RandomBeforePreparation = CaptureRandom?.Invoke();
@@ -598,6 +705,7 @@ internal static class GuestCompositeActionTests
         {
             Invocation = invocation;
             HostTick = invocation.StartedAt;
+            Published = 0;
         }
         public Ff7BattleGuestAttackUpdate Advance(long hostTick)
         {
