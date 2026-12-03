@@ -29,11 +29,9 @@ internal sealed partial class AutoPlayController
     {
         // NG-083: Use native painting contacts, then let the title script admit its guardian.
         int field = world.Events.FieldId;
-        if (field == 569 && world.Events.PlayerActor is { Z: -3 } &&
-            world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram && available("569:gateway:3"))
+        if (CastleUpperHallApproach(world, available) is string hall)
         {
-            // NG-083: The lower landings reach the upper gallery approach through the adjoining room.
-            return "569:gateway:3";
+            return hall;
         }
         if (CastleGalleryPartyStation(world) is { } station && CastleGalleryPartySelection(world, station.Position) is not null &&
             available($"{field}:line:{station.Object}"))
@@ -63,6 +61,13 @@ internal sealed partial class AutoPlayController
             (557, true) => new[] { "557:line-action:7", "557:line:7", "557:line-action:14", "557:line:14" }.FirstOrDefault(available),
             _ => null
         };
+    }
+
+    private static string? CastleUpperHallApproach(GameWorld world, Func<string, bool> available)
+    {
+        // NG-083: The lower landings reach the upper gallery approach through the adjoining room.
+        return world.Events.FieldId == 569 && world.Events.PlayerActor is { Z: -3 } &&
+            world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram && available("569:gateway:3") ? "569:gateway:3" : null;
     }
 
     private static int[] ReadCastleGalleryTitles(GameWorld world) =>

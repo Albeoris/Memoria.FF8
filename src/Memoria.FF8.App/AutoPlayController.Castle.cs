@@ -127,7 +127,7 @@ internal sealed partial class AutoPlayController
             return (station, field) switch
             {
                 (1, 582) => available("582:line:8") ? "582:line:8" : null,
-                (1, _) => CastleGatewayToward(world, 582, available),
+                (1, _) => CastleUpperHallApproach(world, available) ?? CastleGatewayToward(world, 582, available),
                 (6, 576) => available("576:line:7") ? "576:line:7" : null,
                 (6, _) => CastleGatewayToward(world, 576, available),
                 (8, 586) => available("586:push:6") ? "586:push:6" : null,

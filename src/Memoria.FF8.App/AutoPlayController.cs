@@ -739,8 +739,9 @@ internal sealed partial class AutoPlayController : IDisposable
             RetainClassroomPreparationCheckpoint(world);
             bool keepsFinalLoadout = (world.Events.FieldId is 583 or 573 || world.Events.FieldId is >= 556 and <= 596 && run.CastleRecovery is { ForFinalReserves: true }) &&
                 CanPrepareCastleFinalMagic(world);
-            bool keepsSummoningLoadout = run.CastleRecovery is { ReturnedInside: true } && ReadCastleSummoningGuardianStation(world) == 8;
-            preparesGalleryGuardian = world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
+            int? summoningStation = ReadCastleSummoningGuardianStation(world);
+            bool keepsSummoningLoadout = run.CastleRecovery is { ReturnedInside: true } && summoningStation is not null;
+            preparesGalleryGuardian = summoningStation is null && world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
                 !world.HasStrategicCastlePartyKnockouts(1) && !CastleGalleryShouldSwitchParties();
             if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && !keepsSummoningLoadout && !preparesGalleryGuardian && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
@@ -770,8 +771,9 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
-        bool preparesSummoningGuardian = StopBeforeBattleFormation == 372 && world.Events.FieldId == 596 && run.CastleRecovery is { ReturnedInside: false } &&
-            world.Events.EventMemory.Read(370, 1).Values is [8];
+        bool preparesSummoningGuardian = run.CastleRecovery is { ReturnedInside: true } && ReadCastleSummoningGuardianStation(world) is not null ||
+            run.CastleRecovery is { ReturnedInside: false } && StopBeforeBattleFormation == 372 && world.Events.FieldId == 596 &&
+            world.ReadAutoPlayFieldProgramHash(586) == CastleSummoningGuardianProgram;
         if (preparesSummoningGuardian && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicChandelierGuardianLoadout())
         {
             ResetIdleDeadline();
@@ -789,9 +791,9 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
-        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty || preparesFinalMagic || preparesGalleryGuardian ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
-                restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic || preparesGalleryGuardian,
-                includeFinalReserves: preparesFinalReserves || preparesSummoningGuardian || preparesFinalMagic || preparesGalleryGuardian) || world.TryTransferStrategicRecoveryMagic()))
+        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty || preparesFinalMagic || preparesGalleryGuardian || preparesSummoningGuardian ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
+                restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic || preparesGalleryGuardian || preparesSummoningGuardian,
+                includeFinalReserves: preparesFinalReserves || preparesSummoningGuardian && world.Events.FieldId == 596 || preparesFinalMagic || preparesGalleryGuardian) || world.TryTransferStrategicRecoveryMagic()))
         {
             ResetIdleDeadline();
             return;

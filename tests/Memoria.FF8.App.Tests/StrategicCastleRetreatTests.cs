@@ -115,6 +115,45 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void CastleSummoningGuardianUsesRecoveredJunctionsUnderTheItemSeal()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.17");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(569, original.FieldId);
+        Assert.Null(original.PendingBattleEncounter);
+        Assert.True(original.InputConfiguration!.CommandSeals.HasFlag(NativeCommandSeal.Item));
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-chandelier-loadout");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy);
+        world.EnsureField();
+        Assert.True(world.Events.CanOpenFieldMenu);
+        Assert.Equal(1, world.Events.EventMemory.Read(370, 1).RequireExact());
+        int actions = 0;
+        while (actions < 8 && world.TryPrepareStrategicChandelierGuardianLoadout())
+        {
+            actions++;
+        }
+        Assert.InRange(actions, 1, 7);
+        NativeCharacterVitals prepared = Assert.IsType<NativeCharacterVitals>(session.State.CharacterVitals);
+        Assert.NotEqual(0, prepared.Records[2].Junction.GuardianForces & 1);
+        Assert.Equal(44, prepared.Records[2].Junction.MagicJunctions[0]);
+        Assert.Equal(28, prepared.Records[2].Junction.MagicJunctions[3]);
+        Assert.Equal(26, prepared.Records[2].Junction.MagicJunctions[2]);
+        Assert.False(prepared.GuardianForces[3].HasLearnedAbility(55));
+        Assert.Contains(Enumerable.Range(0, prepared.JunctionAbilitySlots(1)), slot => (byte)(prepared.Records[1].Junction.Abilities >> (slot * 8)) == 42);
+        Assert.Contains(session.State.Economy!.Items, item => item.ItemId == 90 && item.Count == 1);
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+    }
+
+    [Fact]
     public void NativeFinalAntechamberExitRecoversThePartyWithoutChangingSeals()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.2");

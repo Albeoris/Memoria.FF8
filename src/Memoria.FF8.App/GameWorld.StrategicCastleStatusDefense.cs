@@ -7,8 +7,7 @@ internal sealed partial class GameWorld
 {
     internal bool TryPrepareStrategicChandelierGuardianLoadout()
     {
-        if (session.InputConfiguration?.CommandSeals != NativeCommandSeal.None || HasPendingBattle ||
-            session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||
+        if (HasPendingBattle || session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||
             !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, 2]))
         {
             return false;
@@ -20,6 +19,7 @@ internal sealed partial class GameWorld
         const int siren = 3;
         const int speedTeachingItem = 90;
         const int speedPassive = 55;
+        const int strengthPassive = 42;
         int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << quezacotl) != 0);
         if (owner >= 3 && vitals.GuardianForces[quezacotl] is { HitPoints: > 0 } &&
             Apply(new(PlayerActionKind.ReassignGuardianForce, irvine, Text: FormattableString.Invariant($"{quezacotl}"), Quantity: owner)).Accepted)
@@ -28,7 +28,7 @@ internal sealed partial class GameWorld
         }
         if (owner == irvine)
         {
-            foreach ((int slot, int spell) in new[] { (0, 44), (4, 26), (3, 28) })
+            foreach ((int slot, int spell) in new[] { (0, 44), (2, 26), (3, 28) })
             {
                 if (vitals.JunctionMagicSlotAvailable(irvine, slot) && vitals.GetMagicCount(irvine, spell) > 0 &&
                     vitals.Records[irvine].Junction.MagicJunctions[slot] != spell &&
@@ -38,17 +38,22 @@ internal sealed partial class GameWorld
                 }
             }
         }
-        if ((vitals.Records[zell].Junction.GuardianForces & 1 << siren) != 0 && vitals.JunctionAbilitySlots(zell) > 3 &&
-            (byte)(vitals.Records[zell].Junction.Abilities >> 24) == 0)
+        uint equipped = vitals.Records[zell].Junction.Abilities;
+        int slots = vitals.JunctionAbilitySlots(zell);
+        int free = Enumerable.Range(0, slots).FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) == 0, -1);
+        if (free >= 0)
         {
-            if (!vitals.GuardianForces[siren].HasLearnedAbility(speedPassive) && economy.Items.Any(item => item.ItemId == speedTeachingItem && item.Count > 0) &&
+            if ((vitals.Records[zell].Junction.GuardianForces & 1 << siren) != 0 && !vitals.GuardianForces[siren].HasLearnedAbility(speedPassive) &&
+                !NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldItem, session.InputConfiguration) && economy.Items.Any(item => item.ItemId == speedTeachingItem && item.Count > 0) &&
                 FieldItemCatalog.FieldItem(speedTeachingItem) is { SupportsGuardianForceUse: true, Type: 17, Power: speedPassive } &&
                 Apply(new(PlayerActionKind.UseFieldItem, speedTeachingItem, Quantity: 16 + siren)).Accepted)
             {
                 return true;
             }
-            if (vitals.GuardianForces[siren].HasLearnedAbility(speedPassive) &&
-                Apply(new(PlayerActionKind.SetJunctionAbility, zell, Text: FormattableString.Invariant($"{speedPassive}"), Quantity: 3)).Accepted)
+            IReadOnlySet<int> learned = vitals.JunctionLearnedAbilities(zell);
+            int passive = new[] { speedPassive, strengthPassive }.FirstOrDefault(candidate => learned.Contains(candidate) &&
+                !Enumerable.Range(0, slots).Any(slot => (byte)(equipped >> (slot * 8)) == candidate));
+            if (passive != 0 && Apply(new(PlayerActionKind.SetJunctionAbility, zell, Text: FormattableString.Invariant($"{passive}"), Quantity: free)).Accepted)
             {
                 return true;
             }
