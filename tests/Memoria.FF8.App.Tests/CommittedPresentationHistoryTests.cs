@@ -80,8 +80,12 @@ public sealed class CommittedPresentationHistoryTests
     {
         Ff7Actor previous = new() { Slot = 0, Entity = 0, Model = 0, PlayerControlled = true, Visible = true, AnimationFrame16 = 32 };
         Ff7Actor current = previous with { X4096 = 4 * 4096, AnimationFrame16 = 48 };
+        Ff7Actor still = previous with { AutomaticBlinkDisabled = true };
+        Assert.Same(still, Ff7ActorPresentation.Interpolate(previous, still, 0.5f, 8));
         Ff7FieldProcess first = new() { Actors = [previous] };
         Ff7FieldProcess second = first with { Actors = [current], CameraX = 4 };
+        Assert.False(Ff7FieldPresentation.Matches(first, first with { PlayerLocked = !first.PlayerLocked }));
+        Assert.False(Ff7FieldPresentation.Matches(first, first with { CameraFollowPlayer = false }));
         float fraction = fps == 30 ? 1 : 0.5f;
         Assert.Equal(expectedX * 4096, Ff7ActorPresentation.Interpolate(previous, current, fraction, 8).X4096);
         Assert.Equal(expectedX, Ff7FieldPresentation.InterpolateCameraOffset(first, second, fraction).X);

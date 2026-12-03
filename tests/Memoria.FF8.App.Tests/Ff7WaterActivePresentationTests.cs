@@ -12,6 +12,17 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff7WaterActivePresentationTests
 {
     [Fact]
+    public void RenderOrderKeepsEqualSlotsStableAndReusesAlreadyOrderedInputs()
+    {
+        Ff7FieldWaterSplashVisual early = new(0, new(1, 0), 0.1f, 4);
+        Ff7FieldWaterSplashVisual other = early with { Position = new(2, 0) };
+        Ff7FieldWaterSplashVisual late = early with { TextureIndex = 3 };
+        IReadOnlyList<Ff7FieldWaterSplashVisual> ordered = Ff7FieldRenderer.InDrawOrder(new[] { late, early, other }, row => row.TextureIndex);
+        Assert.Equal(new[] { early, other, late }, ordered);
+        Assert.Same(ordered, Ff7FieldRenderer.InDrawOrder(ordered, row => row.TextureIndex));
+    }
+
+    [Fact]
     public void NativeHeightMasksAndProjectedSegmentSplashesRetainTheirSeparateFirstSampleOwners()
     {
         (Ff7FieldModelResources model, PcFieldModelDescriptor descriptor, PcFieldAnimation animation) = AuthoredModel();

@@ -8,8 +8,10 @@ public sealed partial class Ff7FieldRenderer
 {
     private void DrawWaterSplashes(ITriangleRenderer renderer, int width, int height, Ff7FieldRenderFrame frame, Ff7ModelMaterialState precedingState, TriangleMaterial? lastActorMaterial)
     {
-        foreach (Ff7FieldWaterSplashVisual splash in frame.WaterSplashes.OrderBy(splash => splash.TextureIndex))
+        var splashes = InDrawOrder(frame.WaterSplashes, splash => splash.TextureIndex);
+        for (int index = 0; index < splashes.Count; index++)
         {
+            Ff7FieldWaterSplashVisual splash = splashes[index];
             if ((uint)splash.TextureIndex >= field.WaterSplashTextures.Count || !float.IsFinite(splash.Position.X) || !float.IsFinite(splash.Position.Y) || !float.IsFinite(splash.Depth) || !float.IsFinite(splash.HalfSize) || splash.HalfSize <= 0)
             {
                 throw new InvalidDataException("Native field splash geometry requires its original texture queue and finite cached coordinates.");

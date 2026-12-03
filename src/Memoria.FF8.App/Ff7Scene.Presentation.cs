@@ -65,7 +65,7 @@ internal sealed partial class Ff7Scene
         return interpolate ? CommittedPresentationTime.Fraction(tickRemainder, Ff7FieldTiming.CallbacksPerSecond) : 1;
     }
 
-    private (Ff7Actor[] Actors, Vector2 Camera, Vector2 Shake, IReadOnlyDictionary<int, Ff7ModelRenderOverrides> WaterEffects) SampleFieldPresentation(Ff7Session session, Ff7FieldProcess state, PcFieldCamera? movieCamera)
+    private (Ff7Actor[] Actors, Vector2 Camera, Vector2 Shake, Ff7FieldPresentationFrame Frame) SampleFieldPresentation(Ff7Session session, Ff7FieldProcess state, PcFieldCamera? movieCamera)
     {
         float fraction = PresentationFraction(PresentationPreferences.FieldFps);
         var (previous, current) = fieldHistory.Sample((session.Host, state.Tick), fraction, () => PrepareFieldPresentation(session, state), frame => Ff7FieldPresentation.Matches(frame.State, state));
@@ -73,15 +73,28 @@ internal sealed partial class Ff7Scene
         Vector2 shake = Ff7NativeCamera.PresentationShakeOffset(state);
         if (previous is null)
         {
-            return (current.Actors, camera, shake, current.WaterEffects);
+            return (current.Actors, camera, shake, current);
         }
         if (previous.Camera is Vector2 before && Ff7FieldPresentation.CanInterpolateCamera(previous.State, current.State))
         {
             camera = Vector2.Lerp(before, camera, fraction);
             shake = Vector2.Lerp(Ff7NativeCamera.PresentationShakeOffset(previous.State), shake, fraction);
         }
-        Ff7Actor[] actors = current.Actors.Select(actor => actor.Visible && previous.ActorsBySlot.TryGetValue(actor.Slot, out Ff7Actor? old) ? Ff7ActorPresentation.Interpolate(old, actor, fraction, current.AnimationFrames[actor.Slot]) : actor).ToArray();
-        return (actors, camera, shake, current.WaterEffects);
+        Ff7Actor[]? interpolated = null;
+        for (int index = 0; index < current.Actors.Length; index++)
+        {
+            Ff7Actor actor = current.Actors[index];
+            if (actor.Visible && previous.ActorsBySlot.TryGetValue(actor.Slot, out Ff7Actor? old))
+            {
+                Ff7Actor sample = Ff7ActorPresentation.Interpolate(old, actor, fraction, current.AnimationFrames[actor.Slot]);
+                if (!ReferenceEquals(sample, actor))
+                {
+                    interpolated ??= (Ff7Actor[])current.Actors.Clone();
+                    interpolated[index] = sample;
+                }
+            }
+        }
+        return (interpolated ?? current.Actors, camera, shake, current);
     }
 
     private Ff7FieldPresentationFrame PrepareFieldPresentation(Ff7Session session, Ff7FieldProcess state)
@@ -106,7 +119,10 @@ internal sealed partial class Ff7Scene
     }
 }
 
-internal sealed record Ff7FieldPresentationFrame(Ff7FieldProcess State, Ff7Actor[] Actors, IReadOnlyDictionary<int, Ff7Actor> ActorsBySlot, IReadOnlyDictionary<int, int> AnimationFrames, Vector2? Camera, IReadOnlyDictionary<int, Ff7ModelRenderOverrides> WaterEffects);
+internal sealed record Ff7FieldPresentationFrame(Ff7FieldProcess State, Ff7Actor[] Actors, IReadOnlyDictionary<int, Ff7Actor> ActorsBySlot, IReadOnlyDictionary<int, int> AnimationFrames, Vector2? Camera, IReadOnlyDictionary<int, Ff7ModelRenderOverrides> WaterEffects)
+{
+    public IReadOnlyList<Ff7FieldWaterSplashVisual> WaterSplashes { get; } = Ff7FieldRenderer.InDrawOrder(Array.ConvertAll(State.NativeWaterSplashes, splash => new Ff7FieldWaterSplashVisual(splash.TextureIndex, new(splash.X, splash.Y), splash.Depth, splash.HalfSize)), splash => splash.TextureIndex);
+}
 
 internal static class Ff7FieldPresentation
 {
@@ -126,7 +142,10 @@ internal static class Ff7FieldPresentation
 
     internal static bool Matches(Ff7FieldProcess first, Ff7FieldProcess second)
     {
-        return ReferenceEquals(first.Actors, second.Actors) && first.CameraEpoch == second.CameraEpoch && first.CameraX == second.CameraX && first.CameraY == second.CameraY && first.CameraShakeX == second.CameraShakeX && first.CameraShakeY == second.CameraShakeY && first.Movie == second.Movie;
+        return ReferenceEquals(first.Actors, second.Actors) && ReferenceEquals(first.NativeWaterSplashes, second.NativeWaterSplashes)
+            && first.PlayerLocked == second.PlayerLocked && (first.Join is null) == (second.Join is null)
+            && first.CameraFollowPlayer == second.CameraFollowPlayer && first.CameraTracking == second.CameraTracking && first.CameraScroll == second.CameraScroll
+            && first.CameraEpoch == second.CameraEpoch && first.CameraX == second.CameraX && first.CameraY == second.CameraY && first.CameraShakeX == second.CameraShakeX && first.CameraShakeY == second.CameraShakeY && first.Movie == second.Movie;
     }
 
     internal static bool CanInterpolateCamera(Ff7FieldProcess previous, Ff7FieldProcess current)
@@ -189,6 +208,10 @@ internal static class Ff7ActorPresentation
             }
         }
         int direction = (previous.Direction + (int)Math.Round(Math.IEEERemainder(current.Direction - previous.Direction, 256) * fraction)) & 255;
+        if (phase == current.AnimationFrame16 && direction == current.Direction && previous.X4096 == current.X4096 && previous.Y4096 == current.Y4096 && previous.Z4096 == current.Z4096 && previous.OffsetX == current.OffsetX && previous.OffsetY == current.OffsetY && previous.OffsetZ == current.OffsetZ)
+        {
+            return current;
+        }
         return current with
         {
             X4096 = Lerp(previous.X4096, current.X4096),

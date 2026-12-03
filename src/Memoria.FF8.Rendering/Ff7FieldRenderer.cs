@@ -114,6 +114,18 @@ public readonly record struct Ff7ProjectionDepth(float NearPlane, float FarPlane
 /// <summary>Native FF7 field resources submitted to the shared triangle backend. It never advances simulation or animation waits.</summary>
 public sealed partial class Ff7FieldRenderer
 {
+    internal static IReadOnlyList<T> InDrawOrder<T>(IReadOnlyList<T> rows, Func<T, int> key)
+    {
+        for (int index = 1; index < rows.Count; index++)
+        {
+            if (key(rows[index - 1]) > key(rows[index]))
+            {
+                return rows.OrderBy(key).ToArray();
+            }
+        }
+        return rows;
+    }
+
     private readonly Ff7FieldResources field;
     private readonly IReadOnlyDictionary<int, Ff7FieldModelResources> models;
     private readonly Ff7ProjectionDepth projection;
@@ -159,18 +171,27 @@ public sealed partial class Ff7FieldRenderer
             }
             Ff7ModelMaterialState modelState = new();
             TriangleMaterial? lastActorMaterial = null;
-            foreach (Ff7ActorVisual actor in frame.Actors.Where(actor => actor.Visible && actor.NativeTransparencyMode == 0).OrderBy(actor => actor.PhysicalSlot))
+            var actors = InDrawOrder(frame.Actors, actor => actor.PhysicalSlot);
+            for (int index = 0; index < actors.Count; index++)
             {
-                DrawActor(renderer, width, height, frame, actor, modelState, ref lastActorMaterial);
+                Ff7ActorVisual actor = actors[index];
+                if (actor.Visible && actor.NativeTransparencyMode == 0)
+                {
+                    DrawActor(renderer, width, height, frame, actor, modelState, ref lastActorMaterial);
+                }
             }
             DrawWaterSplashes(renderer, width, height, frame, modelState, lastActorMaterial);
             if (drawBackground)
             {
                 DrawBackground(renderer, width, height, frame, true);
             }
-            foreach (Ff7ActorVisual actor in frame.Actors.Where(actor => actor.Visible && actor.NativeTransparencyMode != 0).OrderBy(actor => actor.PhysicalSlot))
+            for (int index = 0; index < actors.Count; index++)
             {
-                DrawActor(renderer, width, height, frame, actor, modelState, ref lastActorMaterial);
+                Ff7ActorVisual actor = actors[index];
+                if (actor.Visible && actor.NativeTransparencyMode != 0)
+                {
+                    DrawActor(renderer, width, height, frame, actor, modelState, ref lastActorMaterial);
+                }
             }
             if (frame.QuadColorArgb is uint quad && (quad >> 24) != 0)
             {

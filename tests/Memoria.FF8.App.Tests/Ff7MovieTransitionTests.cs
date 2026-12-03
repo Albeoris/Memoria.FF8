@@ -137,7 +137,7 @@ public sealed class Ff7MovieTransitionTests
         Set(scene, "movieSkipGesture", new MovieSkipGesture());
         Set(scene, "fieldHistory", new CommittedPresentationHistory<(Ff7FieldHost, long), Ff7FieldPresentationFrame>((first, second) => first == second, (_, _) => false));
         Set(scene, "chocoboHistory", new CommittedPresentationHistory<(Ff7ChocoboRuntime, long), Ff7ChocoboFrame>((first, second) => first == second, (_, _) => false));
-        Set(scene, "waterAppearanceEffects", new Dictionary<int, (Ff7NativeWaterEffectSample, IFf7ActorAppearance, Ff7NativePartVisibilityState?, Ff7ModelRenderOverrides)>());
+        Set(scene, "waterAppearanceEffects", new Dictionary<int, (Ff7NativeWaterEffectSample, IFf7ActorAppearance?, int, long, Ff7NativePartVisibilityState?, Ff7ModelRenderOverrides)>());
         Set(scene, "noticeWindow", new NoticeWindow());
         Set(scene, "locationMovement", new LocationMovementGate());
         Set(scene, "envelope", new CombinedSessionSave { ActiveGame = SessionGame.Ff7 });
