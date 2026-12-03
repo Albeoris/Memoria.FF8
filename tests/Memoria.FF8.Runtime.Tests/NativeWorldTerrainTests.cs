@@ -3,6 +3,17 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeWorldTerrainTests
 {
     [Theory]
+    [InlineData(16, 14, 199, true)]
+    [InlineData(16, 14, 200, false)]
+    [InlineData(16, 14, 912, false)]
+    [InlineData(5, 14, 912, true)]
+    [InlineData(16, 5, 912, true)]
+    public void UncachedGroundUsesTheNativeHeightSeam(int previous, int candidate, int difference, bool accepted)
+    {
+        Assert.Equal(accepted, NativeWorldTerrain.CanSelectUncachedGround((byte)previous, (byte)candidate, difference));
+    }
+
+    [Theory]
     [InlineData(0, 128, 32)]
     [InlineData(9, 128, 32)]
     [InlineData(128, 128, 32)]

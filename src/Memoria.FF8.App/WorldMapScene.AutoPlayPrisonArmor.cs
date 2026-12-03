@@ -4,14 +4,14 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record WorldPrisonArmorRoute((int X, int Z)[] Approach, (int X, int Z) TrainingEnd);
+internal sealed record WorldPrisonArmorRoute((int X, int Z)[] Approach, (int X, int Z) TrainingEnd, bool HasArmorGround);
 
 internal sealed partial class WorldMapScene
 {
     private const byte PrisonArmorPortal = 40;
     private const ushort PrisonArmorFormation = 548;
 
-    internal WorldPrisonArmorRoute ReadAutoPlayPrisonArmorRoute()
+    internal WorldPrisonArmorRoute ReadAutoPlayPrisonArmorRoute(bool returning = false)
     {
         if (State.NativeFootRuntime is not { EntityType: 0 or 1 } foot)
         {
@@ -25,30 +25,38 @@ internal sealed partial class WorldMapScene
         ushort story = WorldEntryVariables.Read(session.State).StoryWord;
         byte permission = NativeWorldTerrain.PermissionMask(foot.EntityType);
         int radius = NativeWorldTerrain.ProbeRadius(foot.EntityType);
-        WorldSpawn spawn = assets.Spawns[PrisonArmorPortal];
-        (int X, int Z) start = (spawn.X, spawn.Z);
+        (int X, int Z) start = (origin.X, origin.Z);
+        (int X, int Z) portal = ReadTrainingPortal(PrisonArmorPortal);
+        WorldPrisonArmorRoute? fallback = null;
         (int X, int Z)[] directions = [(1, 0), (0, 1), (-1, 0), (0, -1)];
         Dictionary<(int X, int Z), (int X, int Z)> previous = new() { [start] = start };
         Dictionary<(int X, int Z), WorldGroundSelection?> terrain = [];
         Queue<(int X, int Z)> frontier = new([start]);
         while (previous.Count < maximumPositions && frontier.TryDequeue(out var point))
         {
-            if (IsArmorGround(point.X, point.Z))
+            if (returning && DistanceSquared(point.X, point.Z, portal) <= 512L * 512)
+            {
+                return BuildRoute(point, portal, false);
+            }
+            if (!returning && TrainingGround(point.X, point.Z) is { } ground && (fallback is null || ground.Formations.Contains(PrisonArmorFormation)))
             {
                 foreach ((int x, int z) in directions)
                 {
                     const int trainingDistance = 768;
-                    if (WalkableSegment(point, x, z, trainingDistance) &&
-                        Enumerable.Range(1, trainingDistance / sampleDistance).All(step => IsArmorGround(point.X + x * sampleDistance * step, point.Z + z * sampleDistance * step)))
+                    if (!WalkableSegment(point, x, z, trainingDistance))
                     {
-                        List<(int X, int Z)> path = [point];
-                        while (point != start)
-                        {
-                            point = previous[point];
-                            path.Add(point);
-                        }
-                        path.Reverse();
-                        return new(path.ToArray(), (path[^1].X + x * trainingDistance, path[^1].Z + z * trainingDistance));
+                        continue;
+                    }
+                    var samples = Enumerable.Range(1, trainingDistance / sampleDistance)
+                        .Select(step => TrainingGround(point.X + x * sampleDistance * step, point.Z + z * sampleDistance * step)).ToArray();
+                    var end = (point.X + x * trainingDistance, point.Z + z * trainingDistance);
+                    if (ground.Formations.Contains(PrisonArmorFormation) && samples.All(sample => sample?.Formations.Contains(PrisonArmorFormation) == true))
+                    {
+                        return BuildRoute(point, end, true);
+                    }
+                    if (fallback is null && samples.All(sample => sample is not null))
+                    {
+                        fallback = BuildRoute(point, end, false);
                     }
                 }
             }
@@ -62,7 +70,19 @@ internal sealed partial class WorldMapScene
                 }
             }
         }
-        throw new NotSupportedException("No walkable native route to the prison armor encounter was found from its castle portal.");
+        return fallback ?? throw new NotSupportedException("No native training or castle return route was found for the current walking world owner.");
+
+        WorldPrisonArmorRoute BuildRoute((int X, int Z) end, (int X, int Z) destination, bool armor)
+        {
+            List<(int X, int Z)> path = [end];
+            while (end != start)
+            {
+                end = previous[end];
+                path.Add(end);
+            }
+            path.Reverse();
+            return new(path.ToArray(), destination, armor);
+        }
 
         WorldGroundSelection? Ground(int x, int z)
         {
@@ -74,18 +94,25 @@ internal sealed partial class WorldMapScene
             return selected;
         }
 
-        bool Walkable(int x, int z) => Ground(x, z) is { Ground.Triangle: var triangle } && (triangle.VertexFlags & permission) != 0;
+        bool Walkable(int x, int z, WorldGround prior) => Ground(x, z) is { Ground: var candidate } &&
+            (candidate.Triangle.VertexFlags & permission) != 0 &&
+            NativeWorldTerrain.CanSelectUncachedGround(prior.Triangle.GroundType, candidate.Triangle.GroundType, Math.Abs((int)candidate.Height - (int)prior.Height));
 
         bool WalkableSegment((int X, int Z) position, int stepX, int stepZ, int distance)
         {
+            if (Ground(position.X, position.Z) is not { Ground: var prior })
+            {
+                return false;
+            }
             for (int step = sampleDistance; step <= distance; step += sampleDistance)
             {
                 int x = position.X + stepX * step;
                 int z = position.Z + stepZ * step;
-                if (!Walkable(x, z) || !Walkable(x + radius, z) || !Walkable(x - radius, z) || !Walkable(x, z + radius) || !Walkable(x, z - radius))
+                if (!Walkable(x, z, prior) || !Walkable(x + radius, z, prior) || !Walkable(x - radius, z, prior) || !Walkable(x, z + radius, prior) || !Walkable(x, z - radius, prior))
                 {
                     return false;
                 }
+                prior = Ground(x, z)!.Ground;
                 if (Ground(x, z) is { Ground.Triangle: { FieldEntrance: true } triangle } &&
                     SelectAutoPlayEntrance(origin with { X = x, Z = z }, triangle.TextureFlags, story, foot.EntityType) is not null)
                 {
@@ -95,27 +122,22 @@ internal sealed partial class WorldMapScene
             return true;
         }
 
-        bool IsArmorGround(int x, int z) => Ground(x, z) is { Ground.Triangle: var triangle } &&
-            assets.ReadRandomEncounterDefinition(x, z, triangle.GroundType, disc) is { Rate: > 0 } encounter && encounter.Formations.Contains(PrisonArmorFormation);
+        NativeWorldEncounterDefinition? TrainingGround(int x, int z) => Ground(x, z) is { Ground.Triangle: var triangle } &&
+            assets.ReadRandomEncounterDefinition(x, z, triangle.GroundType, disc) is { Rate: > 0 } encounter ? encounter : null;
     }
 
     internal PlayerAction PlanAutoPlayPrisonArmorTraining(WorldPrisonArmorRoute route, bool returning, ref int? waypoint)
     {
-        if (returning && waypoint == -1)
-        {
-            (int x, int z) = ReadTrainingPortal(PrisonArmorPortal);
-            return MoveTowardTrainingPoint(x, z);
-        }
         int last = route.Approach.Length - 1;
         (int X, int Z) current = (State.X, State.Z);
-        int target = waypoint ?? Enumerable.Range(0, route.Approach.Length).MinBy(index => DistanceSquared(route.Approach[index].X, route.Approach[index].Z, current));
+        int target = waypoint ?? 0;
         (int X, int Z) point = target > last ? route.TrainingEnd : route.Approach[target];
-        if (DistanceSquared(point.X, point.Z, current) <= 96L * 96)
+        if (DistanceSquared(point.X, point.Z, current) <= 64L * 64)
         {
-            target = returning ? target - 1 : target == last + 1 ? last : target + 1;
+            target = target == last + 1 ? returning ? target : last : target + 1;
         }
         waypoint = target;
-        point = target < 0 ? ReadTrainingPortal(PrisonArmorPortal) : target > last ? route.TrainingEnd : route.Approach[target];
+        point = target > last ? route.TrainingEnd : route.Approach[target];
         return MoveTowardTrainingPoint(point.X, point.Z);
     }
 }

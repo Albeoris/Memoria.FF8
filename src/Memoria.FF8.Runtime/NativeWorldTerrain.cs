@@ -4,6 +4,9 @@ public readonly record struct NativeWorldTerrainHeightResult(int Height, int Fli
 
 public static class NativeWorldTerrain
 {
+    public static bool CanSelectUncachedGround(byte previousType, byte candidateType, int heightDifference) =>
+        previousType <= 5 || candidateType <= 5 || heightDifference < 200;
+
     public static byte PermissionMask(int entityType)
     {
         // Native53E6B0 consumes an unsigned WORD entity and the packed flags' high WORD.

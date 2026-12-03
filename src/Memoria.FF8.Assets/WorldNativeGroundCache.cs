@@ -274,7 +274,7 @@ public sealed partial class WorldAssets
         foreach (WorldGroundSelection candidate in ContainingNativeGround(probe.Cell, probe.X, probe.Z, replacements))
         {
             int delta = Math.Abs((int)candidate.Ground.Height - previousHeight);
-            if ((oldType <= 5 || candidate.Ground.Triangle.GroundType <= 5 || delta < 200) && delta < distance)
+            if (NativeWorldTerrain.CanSelectUncachedGround(oldType, candidate.Ground.Triangle.GroundType, delta) && delta < distance)
             {
                 nearest = candidate;
                 distance = delta;

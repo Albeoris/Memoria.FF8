@@ -387,12 +387,16 @@ internal sealed partial class AutoPlayController
         }
         if (run.CastlePrisonArmorTraining)
         {
-            if (world.HasStrategicPrisonArmor())
+            if (world.TryTeachStrategicPrisonArmor() || world.TryPrepareStrategicPrisonMedicine())
+            {
+                return true;
+            }
+            if (castlePrisonArmorRoute is { } route && (!route.HasArmorGround || world.HasStrategicPrisonArmor()) &&
+                (!world.CanPrepareStrategicPrisonMedicine() || world.HasStrategicPrisonMedicine()))
             {
                 run.CastleWardTrainingComplete = true;
-                return false;
             }
-            return world.TryTeachStrategicPrisonArmor();
+            return false;
         }
         (int Guardian, int Ability)[] skills = run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceSkills : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseSkills : run.CastleArmoryTraining ? CastleArmorySkills : CastleWardSkills;
         bool trained = skills.All(skill => vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability));
@@ -490,12 +494,13 @@ internal sealed partial class AutoPlayController
         PlayerAction action;
         if (run.CastlePrisonArmorTraining)
         {
-            castlePrisonArmorRoute ??= world.ReadAutoPlayPrisonArmorRoute();
             if (castlePrisonArmorReturning != run.CastleWardTrainingComplete)
             {
                 castlePrisonArmorReturning = run.CastleWardTrainingComplete;
+                castlePrisonArmorRoute = null;
                 castlePrisonArmorWaypoint = null;
             }
+            castlePrisonArmorRoute ??= world.ReadAutoPlayPrisonArmorRoute(castlePrisonArmorReturning);
             action = world.PlanAutoPlayPrisonArmorTraining(castlePrisonArmorRoute, castlePrisonArmorReturning, ref castlePrisonArmorWaypoint);
         }
         else
