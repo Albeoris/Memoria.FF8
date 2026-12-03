@@ -59,7 +59,15 @@ public sealed record NativeBattleHeroStackInput(NativeBattleExecutionStack? Exec
         {
             throw new InvalidDataException("The Hero C-88 operand belongs to another host frame.");
         }
-        return word.IsNonzero(-0x88);
+        try
+        {
+            return word.IsNonzero(-0x88);
+        }
+        catch (NotSupportedException ex)
+        {
+            string observations = string.Join(", ", word.Observations.TakeLast(14).Select(item => $"{item.Instruction:X8}/{item.Operation}/{item.Phase}"));
+            throw new NotSupportedException($"Hero scale operand {word.FrameOwner}, initialized {initializedChild}, observations: {observations}", ex);
+        }
     }
 }
 
