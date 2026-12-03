@@ -13,7 +13,7 @@ internal sealed partial class AutoPlayRunState
 internal sealed partial class AutoPlayController
 {
     private const int PrisonExperienceSquallTarget = 98_000;
-    private const int PrisonExperienceRinoaTarget = 60_000;
+    private const int PrisonExperienceRinoaTarget = 55_000;
     private static readonly (int X, int Z, int Yaw) HeavenLanding = (102_059, -53_419, 0);
     private static readonly (int X, int Z, int Yaw) CastleLanding = (33_792, 46_080, 0);
     private static readonly (int X, int Z, int Yaw) MedicineLanding = (75_008, -49_664, 1024);
