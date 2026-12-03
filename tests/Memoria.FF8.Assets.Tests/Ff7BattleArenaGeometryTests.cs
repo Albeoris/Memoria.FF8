@@ -77,6 +77,14 @@ public sealed class Ff7BattleArenaGeometryTests
         renderer.RenderArena(independent, 320, 240, camera);
         Assert.NotEmpty(stage.Draws);
         Assert.Equal(stage.Draws, independent.Draws);
+        SceneCameraPlacement moved = camera with { Position = camera.Position + new Vector3(32, 0, 0) };
+        Capture movedStage = new();
+        renderer.Render(movedStage, 320, 240, new(moved, []));
+        Assert.NotEmpty(movedStage.Draws);
+        Capture movedIndependent = new();
+        renderer.RenderArena(movedIndependent, 320, 240, moved);
+        Assert.Equal(movedIndependent.Draws, movedStage.Draws);
+        Assert.False(stage.Draws.SequenceEqual(movedStage.Draws));
         Capture hidden = new();
         renderer.Render(hidden, 320, 240, new(camera, []) { SuppressArenaPrimitives = geometry.Faces.Select(face => face.Id).ToHashSet() });
         Assert.Empty(hidden.Draws);

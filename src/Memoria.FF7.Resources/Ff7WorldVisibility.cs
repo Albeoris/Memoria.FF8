@@ -10,13 +10,28 @@ public sealed class Ff7WorldVisibility(Ff7WorldPresentationData presentation)
 
     public Vector3? VisiblePosition(Vector3 reference, Vector3 model, int flags, int heading)
     {
-        if ((flags & 8) != 0 || (flags & 2) == 0)
+        return HasVisibleFlags(flags) ? VisiblePosition(reference, model, flags, RequiredChunks((int)reference.X, (int)reference.Z, heading)) : null;
+    }
+
+    public static Vector3? VisiblePosition(Vector3 reference, Vector3 model, int flags, IReadOnlyList<Ff7WorldChunkPlacement> nativeChunks)
+    {
+        if (!HasVisibleFlags(flags))
         {
             return null;
         }
         int chunkX = (int)model.X >> 13;
         int chunkZ = (int)model.Z >> 13;
-        if (!RequiredChunks((int)reference.X, (int)reference.Z, heading).Any(value => value.ChunkX == chunkX && value.ChunkZ == chunkZ))
+        bool inRange = false;
+        for (int index = 0; index < nativeChunks.Count; index++)
+        {
+            Ff7WorldChunkPlacement chunk = nativeChunks[index];
+            if (chunk.ChunkX == chunkX && chunk.ChunkZ == chunkZ)
+            {
+                inRange = true;
+                break;
+            }
+        }
+        if (!inRange)
         {
             return null;
         }
@@ -40,6 +55,8 @@ public sealed class Ff7WorldVisibility(Ff7WorldPresentationData presentation)
         }
         return new Vector3(reference.X + dx, model.Y, reference.Z + dz);
     }
+
+    private static bool HasVisibleFlags(int flags) => (flags & 8) == 0 && (flags & 2) != 0;
 
     public static int ResolveBlockIndex(int block, int worldState)
     {

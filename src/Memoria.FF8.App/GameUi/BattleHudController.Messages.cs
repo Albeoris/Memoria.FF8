@@ -197,9 +197,10 @@ public sealed partial class BattleHudController
 
     private void CollectBattleMessages()
     {
-        for (; messageEventCursor < session.Events.Count; messageEventCursor++)
+        IReadOnlyList<BattleEvent> events = session.Events;
+        for (; messageEventCursor < events.Count; messageEventCursor++)
         {
-            BattleEvent message = session.Events[messageEventCursor];
+            BattleEvent message = events[messageEventCursor];
             if (message.Kind == "NativeText" && CanPresentBattleMessage(message) && (collectedInitialMessages || message.Frame >= session.Frame))
             {
                 battleMessages.Enqueue(message);

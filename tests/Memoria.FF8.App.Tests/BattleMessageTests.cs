@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Reflection;
+using System.Text.Json;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
@@ -6,6 +7,38 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleMessageTests
 {
+    [Fact]
+    public void BattleHudReadsTheLatestScanOrTriggerAcrossRestoreAndCommittedLogChanges()
+    {
+        BattleSession original = Create();
+        BattleEvent scan = new(original.Frame, "Scan", "party-0", "enemy", 0, "Scan report");
+        BattleEvent marker = new(original.Frame, "Damage", "party-0", "enemy", 1, "Unrelated event");
+        BattleEvent trigger = new(original.Frame, "GunbladeTrigger", "party-0", "enemy", 0, "Trigger report");
+        BattleSession battle = BattleSession.Restore(original.Capture() with { Events = [scan, .. Enumerable.Repeat(marker, 128)] });
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        IReadOnlyList<BattleEvent> events = battle.Events;
+        hud.BuildView();
+        Assert.Equal(scan.Message, hud.Message);
+        Assert.Same(events, battle.Events);
+        Assert.Same(scan, battle.LatestScanOrTriggerNotification);
+
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        object log = typeof(BattleSession).GetField("events", privateInstance)!.GetValue(battle)!;
+        log.GetType().GetMethod("PublishCommitted", privateInstance)!.Invoke(log, [new[] { marker, trigger, marker }]);
+        hud.BuildView();
+        Assert.Equal(trigger.Message, hud.Message);
+        Assert.Same(trigger, battle.LatestScanOrTriggerNotification);
+        Assert.Equal(132, events.Count);
+
+        log.GetType().GetMethod("Clear")!.Invoke(log, null);
+        log.GetType().GetMethod("Add")!.Invoke(log, [marker]);
+        Assert.Null(battle.LatestScanOrTriggerNotification);
+        Assert.Equal(marker, Assert.Single(events));
+        log.GetType().GetMethod("Add")!.Invoke(log, [scan]);
+        hud.BuildView();
+        Assert.Equal(scan.Message, hud.Message);
+    }
+
     [Theory]
     [InlineData("actor")]
     [InlineData("enemy")]

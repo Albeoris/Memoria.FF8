@@ -44,6 +44,33 @@ public sealed class Ff7FieldPoseSamplerTests
         Assert.InRange(Vector3.Distance(Vector3.Transform(new(0, 0, -2), skipped.Bones[0]), skipped.Bones[1].Translation), 0, 0.0001f);
     }
 
+    [Fact]
+    public void ReusedNativePoseDestinationMatchesDetachedSamplesAndAllocatesNothingAfterWarmup()
+    {
+        Ff7FieldModelResources model = Model();
+        PcFieldAnimation animation = Animation();
+        Ff7NativeFieldPose first = Ff7NativeFieldPoseMath.SampleFrames(model, animation, 1, 2, 0.5f);
+        Ff7NativeFieldPose second = Ff7NativeFieldPoseMath.Sample(model, animation, 3);
+        Matrix4x4[] destination = new Matrix4x4[model.Hierarchy.Bones.Count];
+        Assert.Equal(first.RootTranslation, Ff7NativeFieldPoseMath.WriteFrames(model, animation, 1, 2, 0.5f, destination));
+        Assert.Equal(first.Bones.ToArray(), destination);
+        Assert.Equal(second.RootTranslation, Ff7NativeFieldPoseMath.WriteFrames(model, animation, 3, 3, 0, destination));
+        Assert.Equal(second.Bones.ToArray(), destination);
+        Assert.NotEqual(first.Bones[1], destination[1]);
+
+        for (int warmup = 0; warmup < 256; warmup++)
+        {
+            Ff7NativeFieldPoseMath.WriteFrames(model, animation, 1, 2, 0.5f, destination);
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int sample = 0; sample < 256; sample++)
+        {
+            Ff7NativeFieldPoseMath.WriteFrames(model, animation, 1, 2, 0.5f, destination);
+        }
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(first.Bones.ToArray(), destination);
+    }
+
     [Theory]
     [InlineData(-1, 0, 0.5f)]
     [InlineData(0, 4, 0.5f)]
@@ -71,7 +98,7 @@ public sealed class Ff7FieldPoseSamplerTests
 
     private static Ff7FieldModelResources Model()
     {
-        HrcHierarchy hierarchy = HrcHierarchy.Read(":HEADER_BLOCK 2\n:SKELETON test\n:BONES 2\nparent\nroot\n2\n0\nchild\nparent\n1\n0\n"u8);
+        HrcHierarchy hierarchy = HrcHierarchy.Read(":HEADER_BLOCK 2\n:SKELETON test\n:BONES 2\nparent\nroot\n2\n0\nchild\nPaReNt\n1\n0\n"u8);
         return new("test", hierarchy, [], new Dictionary<string, PcFieldAnimation>());
     }
 

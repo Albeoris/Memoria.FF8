@@ -7,17 +7,22 @@ public sealed record HrcBone(int Index, string Name, string ParentName, float Le
 
 public sealed class HrcHierarchy
 {
-    private HrcHierarchy(string name, int declaredBoneCount, HrcBone[] bones)
+    private readonly int[] parentIndices;
+
+    private HrcHierarchy(string name, int declaredBoneCount, HrcBone[] bones, int[] parentIndices)
     {
         Name = name;
         DeclaredBoneCount = declaredBoneCount;
         Bones = Array.AsReadOnly(bones);
+        this.parentIndices = parentIndices;
     }
 
     public string Name { get; }
     public int DeclaredBoneCount { get; }
     public bool IsRootOnly => DeclaredBoneCount == 0;
     public IReadOnlyList<HrcBone> Bones { get; }
+
+    public int GetParentIndex(int boneIndex) => parentIndices[boneIndex];
 
     public static HrcHierarchy Read(ReadOnlySpan<byte> source, int maximumBones = 4096, int maximumBytes = 1024 * 1024)
     {
@@ -42,13 +47,14 @@ public sealed class HrcHierarchy
             throw new InvalidDataException("HRC bone count exceeds its limit or does not match its records.");
         }
         HrcBone[] bones = new HrcBone[count];
-        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase) { "root" };
+        int[] parents = new int[count];
+        Dictionary<string, int> names = new(StringComparer.OrdinalIgnoreCase) { ["root"] = -1 };
         for (int i = 0; i < count; i++)
         {
             int offset = 3 + i * 4;
             string name = lines[offset];
             string parent = lines[offset + 1];
-            if (!names.Contains(parent) || !names.Add(name))
+            if (!names.TryGetValue(parent, out parents[i]) || !names.TryAdd(name, i))
             {
                 throw new InvalidDataException($"HRC bone {i} has a duplicate name or a parent not defined earlier.");
             }
@@ -63,6 +69,6 @@ public sealed class HrcHierarchy
             }
             bones[i] = new HrcBone(i, name, parent, length, Array.AsReadOnly(descriptors[1..]));
         }
-        return new HrcHierarchy(lines[1][10..], declaredCount, bones);
+        return new HrcHierarchy(lines[1][10..], declaredCount, bones, parents);
     }
 }

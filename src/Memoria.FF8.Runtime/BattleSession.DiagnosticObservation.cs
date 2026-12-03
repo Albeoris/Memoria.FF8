@@ -301,17 +301,51 @@ public sealed partial class BattleSession
 
     private sealed class DiagnosticBattleEventLog : List<BattleEvent>
     {
+        internal DiagnosticBattleEventLog()
+        {
+            View = AsReadOnly();
+        }
+
+        internal IReadOnlyList<BattleEvent> View { get; }
+        internal BattleEvent? LatestScanOrTriggerNotification { get; private set; }
         internal event Action<BattleEvent>? Published;
 
         public new void Add(BattleEvent value)
         {
             base.Add(value);
+            if (IsScanOrTriggerNotification(value))
+            {
+                LatestScanOrTriggerNotification = value;
+            }
             Published?.Invoke(value);
         }
 
+        public new void AddRange(IEnumerable<BattleEvent> values)
+        {
+            int start = Count;
+            base.AddRange(values);
+            for (int index = Count - 1; index >= start; index--)
+            {
+                BattleEvent value = this[index];
+                if (IsScanOrTriggerNotification(value))
+                {
+                    LatestScanOrTriggerNotification = value;
+                    break;
+                }
+            }
+        }
+
+        public new void Clear()
+        {
+            base.Clear();
+            LatestScanOrTriggerNotification = null;
+        }
+
+        private static bool IsScanOrTriggerNotification(BattleEvent value) => value.Kind is "Scan" or "GunbladeTrigger";
+
         internal void PublishCommitted(BattleEvent[] suffix)
         {
-            base.AddRange(suffix);
+            AddRange(suffix);
             if (Published is { } observer)
             {
                 foreach (BattleEvent value in suffix)

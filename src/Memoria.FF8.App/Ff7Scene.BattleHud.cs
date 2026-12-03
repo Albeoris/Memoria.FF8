@@ -126,22 +126,29 @@ internal sealed partial class Ff7Scene
         }
         double presentationSeconds = battle.Tick / (double)Ff7BattleSession.LogicUpdatesPerSecond;
         int row = 0;
-        foreach (Ff7BattleActorState actor in battle.Actors.Where(actor => actor.Actor.Slot < 3))
+        int? readySlot = battle.ReadyPlayer;
+        IReadOnlyList<Ff7BattleActorState> actors = battle.Actors;
+        for (int index = 0; index < actors.Count; index++)
         {
+            Ff7BattleActorState actor = actors[index];
             int slot = actor.Actor.Slot;
+            if (slot >= 3)
+            {
+                continue;
+            }
             BattleHudPartyRow partyRow = BattleHudLayout.PartyRow(row, 3, textScale, showHpGauges);
             float y = partyRow.Top;
             bool alive = actor.Actor.HitPoints > 0;
             UiColor nameColor = alive ? new(238, 238, 238) : new(148, 148, 164);
             UiColor hpColor = !alive ? new(255, 41, 24) : actor.Actor.HitPoints * 4L <= actor.Actor.MaxHitPoints ? new(255, 255, 123) : new(255, 255, 255);
-            if (battle.ReadyPlayer == slot)
+            if (readySlot == slot)
             {
                 int phase = (int)(battle.Tick % 16);
                 int shade = ((phase < 8 ? phase : 15 - phase) + 2) << 4;
                 nameColor = BattleHudLayout.Modulate(nameColor, shade);
                 hpColor = BattleHudLayout.Modulate(hpColor, shade);
             }
-            int? mp = battle.GuestVitalsBindings.Any(binding => binding.HostSlot == slot) ? null : actor.Actor.MagicPoints;
+            int? mp = battle.IsGuestVitalsSlot(slot) ? null : actor.Actor.MagicPoints;
             BattleHudVitalColumns? columns = showHpGauges ? layout.MeasureHpGaugeColumns(canvas, textScale, partyRow.VitalHeight, actor.Actor.MaxHitPoints) : null;
             layout.DrawVitals(canvas, battle.Name(slot), actor.Actor.HitPoints, actor.Actor.MaxHitPoints, y, textScale, nameColor, hpColor, mp, actor.Actor.MaxMagicPoints, columns: columns, mpOffset: showHpGauges ? partyRow.StatusOffset : 23);
             if (showHpGauges && theme is VectorUiTheme vector)

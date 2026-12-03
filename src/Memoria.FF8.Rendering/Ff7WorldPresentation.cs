@@ -160,7 +160,7 @@ public sealed class Ff7WorldPresentation
             List<(Ff7WorldVisual Entity, Vector3 Position, int Curvature, Ff7WorldModelAdapter Model)> visible = [];
             foreach (Ff7WorldVisual entity in frame.Models)
             {
-                if (visibility.VisiblePosition(focus, entity.Position, entity.Flags, nativeCamera.Heading) is not Vector3 position)
+                if (Ff7WorldVisibility.VisiblePosition(focus, entity.Position, entity.Flags, nativeChunks) is not Vector3 position)
                 {
                     continue;
                 }

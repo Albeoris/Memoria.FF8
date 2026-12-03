@@ -120,6 +120,7 @@ public sealed partial class Ff7FieldRenderer
     private readonly IFf7ActorAppearance? appearance;
     private readonly Dictionary<(PcPolygonModel Model, int Group), int[]> modelNormalBindings = [];
     private Vector3[] posedPartProjection = [];
+    private Matrix4x4[] posedBones = [];
     private readonly Dictionary<PcTexture, PixelImage> modelImages = new(ReferenceEqualityComparer.Instance);
 
     public Ff7FieldRenderer(Ff7FieldResources field, IReadOnlyDictionary<int, Ff7FieldModelResources> models, Ff7ProjectionDepth projection, IFf7ActorAppearance? appearance = null)
@@ -284,8 +285,14 @@ public sealed partial class Ff7FieldRenderer
             return;
         }
         PcFieldAnimation animation = resources.Animations[animationName];
-        IReadOnlyList<Matrix4x4> bones = Ff7FieldPoseSampler.Sample(resources, animation, actor.PosePhase, ModelBasis(descriptor).M11).Bones;
-        Matrix4x4 actorTransform = ModelBasis(descriptor) * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256) * Matrix4x4.CreateTranslation(actor.X4096 / 4096f, actor.Y4096 / 4096f, actor.Z4096 / 4096f);
+        int boneCount = resources.Hierarchy.Bones.Count;
+        if (boneCount > posedBones.Length)
+        {
+            posedBones = new Matrix4x4[boneCount];
+        }
+        Matrix4x4 basis = ModelBasis(descriptor);
+        IReadOnlyList<Matrix4x4> bones = Ff7FieldPoseSampler.ReadBones(resources, animation, actor.PosePhase, posedBones, basis.M11);
+        Matrix4x4 actorTransform = basis * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256) * Matrix4x4.CreateTranslation(actor.X4096 / 4096f, actor.Y4096 / 4096f, actor.Z4096 / 4096f);
         Matrix4x4 actorNormalTransform = Matrix4x4.CreateRotationX(-MathF.PI / 2) * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256);
         PcFieldCamera camera = frame.CameraOverride ?? field.Cameras[frame.CameraIndex];
         for (int partIndex = 0; partIndex < resources.Geometry.Count; partIndex++)

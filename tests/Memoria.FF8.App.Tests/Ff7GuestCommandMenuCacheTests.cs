@@ -9,6 +9,37 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7GuestCommandMenuCacheTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BattleActorViewTracksItsOwnArrayAndGuestSlotReadsDoNotMaterializeBindings(bool bindGuest)
+    {
+        using Fixture fixture = new(bindGuest: bindGuest);
+        Ff7BattleSession battle = fixture.Battle;
+        IReadOnlyList<Ff7BattleActorState> view = battle.Actors;
+        bool correct = true;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 256; pass++)
+        {
+            correct &= ReferenceEquals(view, battle.Actors) && battle.IsGuestVitalsSlot(0) == bindGuest && !battle.IsGuestVitalsSlot(4);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(correct);
+        Assert.Equal(0L, bytes);
+        Assert.True(((IList<Ff7BattleActorState>)view).IsReadOnly);
+
+        Ff7BattleActorState[] source = fixture.State.Actors;
+        int enemyIndex = Array.FindIndex(source, actor => actor.Actor.Slot == 4);
+        Ff7BattleActorState enemy = source[enemyIndex];
+        source[enemyIndex] = enemy with { Actor = enemy.Actor with { HitPoints = 73 } };
+        Assert.Same(view, battle.Actors);
+        Assert.Equal(73u, view.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints);
+        fixture.ChangeActor(4, actor => actor with { Actor = actor.Actor with { HitPoints = 58 } });
+        Assert.NotSame(view, battle.Actors);
+        Assert.Equal(58u, battle.Actors.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints);
+        Assert.Equal(73u, view.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints);
+    }
+
     [Fact]
     public void NativePlayerMenuReusesItsReadOnlyViewAndRefreshesInPlaceChangesBeforeSubmission()
     {

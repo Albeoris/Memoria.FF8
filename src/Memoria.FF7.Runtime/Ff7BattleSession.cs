@@ -343,7 +343,20 @@ public sealed partial class Ff7BattleSession
     public long PresentationTick => (Tick + LogicUpdatesPerPresentation - 1) / LogicUpdatesPerPresentation;
     public Ff7BattleOutcome Outcome => state.Outcome;
     public bool RewardsSuppressed => (state.RequestFlags & 0x80) != 0;
-    public IReadOnlyList<Ff7BattleActorState> Actors => Array.AsReadOnly(state.Actors);
+    private (Ff7BattleActorState[]? Source, IReadOnlyList<Ff7BattleActorState>? View) actorView;
+
+    public IReadOnlyList<Ff7BattleActorState> Actors
+    {
+        get
+        {
+            Ff7BattleActorState[] source = state.Actors;
+            if (!ReferenceEquals(actorView.Source, source))
+            {
+                actorView = (source, Array.AsReadOnly(source));
+            }
+            return actorView.View!;
+        }
+    }
     public Ff7BattleActionState? Action => state.Action;
     public Ff7BattleHit? LastHit => state.LastHit;
     public Ff7BattleHit? DisplayedHit => state.DisplayedHit;

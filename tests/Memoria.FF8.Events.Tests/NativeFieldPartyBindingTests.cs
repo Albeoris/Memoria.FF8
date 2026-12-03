@@ -32,6 +32,27 @@ internal static partial class Program
         scene.NativeActorObjectIds[0] = 12;
         Require(!NativeFieldPartyBinding.TryGetObjectId(scene, 0, out _), "Duplicate compact object IDs were admitted.");
 
+        scene.NativeActorObjectIds.Clear();
+        scene.NativeActorObjectIds.AddRange(Enumerable.Range(0, 255).Select(index => int.MaxValue - index));
+        scene.FieldPartyNativeActorIds[0] = 254;
+        ActorState[] maximumLayout = [new(int.MaxValue - 254, 24), new(int.MaxValue, 8)];
+        for (int warmup = 0; warmup < 256; warmup++)
+        {
+            Require(NativeFieldPartyBinding.ResolveActor(scene, maximumLayout, 0) == maximumLayout[0], "A large sparse object ID was confused with its compact index.");
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ActorState? selected = null;
+        for (int read = 0; read < 256; read++)
+        {
+            selected = NativeFieldPartyBinding.ResolveActor(scene, maximumLayout, 0);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Require(bytes == 0 && selected == maximumLayout[0], $"Repeated compact actor lookup allocated {bytes} bytes or lost its native binding.");
+        scene.NativeActorObjectIds[0] = maximumLayout[0].ObjectId;
+        Require(!NativeFieldPartyBinding.TryGetObjectId(scene, 0, out _), "An in-place rewrite introduced a duplicate object ID without invalidating the binding.");
+        scene.NativeActorObjectIds[0] = -1;
+        Require(!NativeFieldPartyBinding.TryGetObjectId(scene, 0, out _), "An in-place rewrite introduced an invalid negative object ID.");
+
         (Jsm.Opcode, int)[] Actor(int label, int character, int x) => [(Jsm.Opcode.LBL, label), (Jsm.Opcode.PSHN_L, character), (Jsm.Opcode.SETPC, 0), (Jsm.Opcode.PSHN_L, x), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.SET3, 0), (Jsm.Opcode.RET, 8)];
         (Jsm.Opcode, int)[] binding = [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.REFRESHPARTY, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.PSHN_L, 5), (Jsm.Opcode.SETPARTY, 0), (Jsm.Opcode.INITTRACE, 0), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.REFRESHPARTY, 0), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)];
         byte[] content = SyntheticObjects([1, (8 << 7) | 1, (16 << 7) | 1, (24 << 7) | 1], [[(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)], binding, Actor(8, 8, 88), [(Jsm.Opcode.LBL, 9), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)], Actor(16, 9, 99), [(Jsm.Opcode.LBL, 17), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)], Actor(24, 0, 11), [(Jsm.Opcode.LBL, 25), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]]);

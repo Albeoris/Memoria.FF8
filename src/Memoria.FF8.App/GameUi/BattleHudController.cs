@@ -357,7 +357,7 @@ public sealed partial class BattleHudController
         }
         PresentNativeShot();
         CollectBattleMessages();
-        BattleEvent? notification = session.Events.LastOrDefault(item => item.Kind is "Scan" or "GunbladeTrigger");
+        BattleEvent? notification = session.LatestScanOrTriggerNotification;
         if (notification is not null && notification != lastNotification)
         {
             Message = notification.Message;

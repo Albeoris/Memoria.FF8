@@ -15,9 +15,21 @@ public static class Ff7NativeFieldPoseMath
 
     public static Ff7NativeFieldPose SampleFrames(Ff7FieldModelResources resources, PcFieldAnimation animation, int first, int second, float fraction, float nativeTranslationScale = float.NaN)
     {
+        Matrix4x4[] transforms = new Matrix4x4[resources.Hierarchy.Bones.Count];
+        Vector3 translation = WriteFrames(resources, animation, first, second, fraction, transforms, nativeTranslationScale);
+        return new(Array.AsReadOnly(transforms), translation);
+    }
+
+    public static Vector3 WriteFrames(Ff7FieldModelResources resources, PcFieldAnimation animation, int first, int second, float fraction, Span<Matrix4x4> transforms, float nativeTranslationScale = float.NaN)
+    {
         if (animation.RotationOrder != 0x020001 || (uint)first >= animation.Frames.Count || (uint)second >= animation.Frames.Count || !float.IsFinite(fraction) || fraction < 0 || fraction > 1)
         {
             throw new InvalidDataException("Native field poses require bounded original frames, interpolation and the admitted rotation order.");
+        }
+        HrcHierarchy hierarchy = resources.Hierarchy;
+        if (transforms.Length < hierarchy.Bones.Count)
+        {
+            throw new ArgumentException("Native field pose output must include every hierarchy bone.", nameof(transforms));
         }
         Matrix4x4 Interpolate(Matrix4x4 a, Matrix4x4 b)
         {
@@ -30,25 +42,23 @@ public static class Ff7NativeFieldPoseMath
             rootRotation = Interpolate(rootRotation, Rotate(animation.ReadNativeRootRotation(second)));
         }
         Matrix4x4 root = rootRotation * Matrix4x4.CreateTranslation(translation * new Vector3(1, -1, 1));
-        Matrix4x4[] transforms = new Matrix4x4[resources.Hierarchy.Bones.Count];
-        Dictionary<string, int> indices = resources.Hierarchy.Bones.ToDictionary(bone => bone.Name, bone => bone.Index, StringComparer.OrdinalIgnoreCase);
-        foreach (HrcBone bone in resources.Hierarchy.Bones)
+        for (int bone = 0; bone < hierarchy.Bones.Count; bone++)
         {
             Matrix4x4 parent = root;
-            if (!bone.ParentName.Equals("root", StringComparison.OrdinalIgnoreCase))
+            int parentIndex = hierarchy.GetParentIndex(bone);
+            if (parentIndex >= 0)
             {
-                HrcBone parentBone = resources.Hierarchy.Bones[indices[bone.ParentName]];
-                parent = Matrix4x4.CreateTranslation(0, 0, -parentBone.Length) * transforms[parentBone.Index];
+                parent = Matrix4x4.CreateTranslation(0, 0, -hierarchy.Bones[parentIndex].Length) * transforms[parentIndex];
             }
-            Vector3 rotation = resources.Hierarchy.IsRootOnly ? Vector3.Zero : animation.ReadNativeBoneRotation(first, bone.Index, nativeTranslationScale);
+            Vector3 rotation = hierarchy.IsRootOnly ? Vector3.Zero : animation.ReadNativeBoneRotation(first, bone, nativeTranslationScale);
             Matrix4x4 local = Rotate(rotation);
-            if (first != second && !resources.Hierarchy.IsRootOnly)
+            if (first != second && !hierarchy.IsRootOnly)
             {
-                local = Interpolate(local, Rotate(animation.ReadNativeBoneRotation(second, bone.Index, nativeTranslationScale)));
+                local = Interpolate(local, Rotate(animation.ReadNativeBoneRotation(second, bone, nativeTranslationScale)));
             }
-            transforms[bone.Index] = local * parent;
+            transforms[bone] = local * parent;
         }
-        return new(Array.AsReadOnly(transforms), translation);
+        return translation;
     }
 
     public static Matrix4x4 ModelBasis(PcFieldModelDescriptor descriptor)

@@ -160,7 +160,7 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private bool IsGuestVitalsSlot(int slot) => GetGuestBinding(slot) is not null;
+    public bool IsGuestVitalsSlot(int slot) => GetGuestBinding(slot) is not null;
 
     private Ff7BattleGuestVitalsBinding? GetGuestBinding(int slot)
     {

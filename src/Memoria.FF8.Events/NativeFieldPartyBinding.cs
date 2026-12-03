@@ -11,20 +11,44 @@ public static class NativeFieldPartyBinding
         {
             return false;
         }
-        HashSet<int> objects = [];
-        foreach (int id in scene.NativeActorObjectIds)
+        // Object IDs are not compact indices. Sort a copy so all nonnegative
+        // IDs remain valid and the scene retains its original native order.
+        Span<int> objects = stackalloc int[scene.NativeActorObjectIds.Count];
+        for (int index = 0; index < objects.Length; index++)
         {
-            if (id < 0 || !objects.Add(id))
+            int id = scene.NativeActorObjectIds[index];
+            if (id < 0)
+            {
+                return false;
+            }
+            objects[index] = id;
+        }
+        objects.Sort();
+        for (int index = 1; index < objects.Length; index++)
+        {
+            if (objects[index] == objects[index - 1])
             {
                 return false;
             }
         }
-        HashSet<int> bindings = [];
-        foreach (int nativeActor in scene.FieldPartyNativeActorIds)
+
+        for (int index = 0; index < scene.FieldPartyNativeActorIds.Count; index++)
         {
-            if (nativeActor != 255 && ((uint)nativeActor >= scene.NativeActorObjectIds.Count || !bindings.Add(nativeActor)))
+            int nativeActor = scene.FieldPartyNativeActorIds[index];
+            if (nativeActor == 255)
+            {
+                continue;
+            }
+            if ((uint)nativeActor >= (uint)objects.Length)
             {
                 return false;
+            }
+            for (int earlier = 0; earlier < index; earlier++)
+            {
+                if (nativeActor == scene.FieldPartyNativeActorIds[earlier])
+                {
+                    return false;
+                }
             }
         }
         int selected = scene.FieldPartyNativeActorIds[slot];
@@ -44,8 +68,9 @@ public static class NativeFieldPartyBinding
             return null;
         }
         ActorState? result = null;
-        foreach (ActorState actor in actors)
+        for (int index = 0; index < actors.Count; index++)
         {
+            ActorState actor = actors[index];
             if (actor.ObjectId != objectId)
             {
                 continue;

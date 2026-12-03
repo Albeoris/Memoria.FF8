@@ -44,6 +44,9 @@ public sealed partial class Ff7BattleRenderer
     private readonly Dictionary<int, Vector4> actorBounds = [];
     private readonly List<CameraPart> actorParts = [];
     private Vector3[] actorCameraPositions = [];
+    private int[]? arenaPartOffsets;
+    private Vector3[] arenaCameraPositions = [];
+    private CameraView? arenaProjection;
 
     private readonly record struct CameraPart(PcPolygonModel Model, IReadOnlyList<PcTexture> Textures, int Start);
 
@@ -225,9 +228,12 @@ public sealed partial class Ff7BattleRenderer
             Ff7ModelMaterialState material = new() { Cull = true };
             if (!guestEffects.Any(effect => effect.HideArena))
             {
+                int[] offsets = PrepareArenaCameraPositions(view);
                 for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
                 {
-                    DrawModel(renderer, arena.Geometry[partIndex].Polygon, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives);
+                    PcPolygonModel model = arena.Geometry[partIndex].Polygon;
+                    ReadOnlyMemory<Vector3> positions = arenaCameraPositions.AsMemory(offsets[partIndex], model.Vertices.Count);
+                    DrawModel(renderer, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives, cameraPositions: positions);
                 }
             }
             foreach (Ff7BattleActorVisual actor in frame.Actors)
@@ -368,10 +374,7 @@ public sealed partial class Ff7BattleRenderer
             {
                 Array.Resize(ref actorCameraPositions, Math.Max(end, actorCameraPositions.Length * 2));
             }
-            for (int vertex = 0; vertex < model.Vertices.Count; vertex++)
-            {
-                actorCameraPositions[nextPosition + vertex] = view.Transform(Vector3.Transform(model.Vertices[vertex], transform));
-            }
+            WriteCameraPositions(model, transform, view, actorCameraPositions.AsSpan(nextPosition, model.Vertices.Count));
             nextPosition = end;
         });
         // Deferred alpha groups must not update the state inherited by later opaque body or weapon groups.
@@ -393,6 +396,41 @@ public sealed partial class Ff7BattleRenderer
         if (actor.Slot is int slot && bounds.Value is { } modelBounds)
         {
             actorBounds[slot] = modelBounds;
+        }
+    }
+
+    private int[] PrepareArenaCameraPositions(CameraView view)
+    {
+        // Arena parts and vertex rows are read-only and owned by the loaded battle archive.
+        if (arenaPartOffsets is not { } offsets)
+        {
+            offsets = new int[arena.Geometry.Count];
+            int vertexCount = 0;
+            for (int part = 0; part < offsets.Length; part++)
+            {
+                offsets[part] = vertexCount;
+                vertexCount = checked(vertexCount + arena.Geometry[part].Polygon.Vertices.Count);
+            }
+            arenaCameraPositions = new Vector3[vertexCount];
+            arenaPartOffsets = offsets;
+        }
+        if (arenaProjection != view)
+        {
+            for (int part = 0; part < offsets.Length; part++)
+            {
+                PcPolygonModel model = arena.Geometry[part].Polygon;
+                WriteCameraPositions(model, Matrix4x4.Identity, view, arenaCameraPositions.AsSpan(offsets[part], model.Vertices.Count));
+            }
+            arenaProjection = view;
+        }
+        return offsets;
+    }
+
+    private static void WriteCameraPositions(PcPolygonModel model, Matrix4x4 transform, CameraView view, Span<Vector3> destination)
+    {
+        for (int vertex = 0; vertex < destination.Length; vertex++)
+        {
+            destination[vertex] = view.Transform(Vector3.Transform(model.Vertices[vertex], transform));
         }
     }
 

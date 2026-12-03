@@ -209,7 +209,8 @@ public sealed partial class BattleSession
     }
     public bool CanReturnToField => Outcome is BattleOutcome.Victory or BattleOutcome.Escaped || Outcome == BattleOutcome.ScriptedExit && ((definition.NativeFieldBattleMode ?? throw new NotSupportedException("Native scripted exit requires the actual field battle-mode WORD182.")) & 0x200) != 0;
     public IReadOnlyList<BattleCombatant> Combatants { get; }
-    public IReadOnlyList<BattleEvent> Events => events.AsReadOnly();
+    public IReadOnlyList<BattleEvent> Events => events.View;
+    public BattleEvent? LatestScanOrTriggerNotification => events.LatestScanOrTriggerNotification;
     public IReadOnlyList<BattleAttackCommand> QueuedActions => actions.ToArray();
     public BattleActionPresentation? ActiveAction { get; private set; }
     public string Name => definition.Name;

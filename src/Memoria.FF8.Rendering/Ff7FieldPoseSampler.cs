@@ -72,6 +72,17 @@ public static class Ff7FieldPoseSampler
         return SampleFrames(resources, animation, Ff7FieldPoseFrames.Resolve(animation, phase), nativeTranslationScale);
     }
 
+    internal static IReadOnlyList<Matrix4x4> ReadBones(Ff7FieldModelResources resources, PcFieldAnimation animation, Ff7FieldPosePhase phase, Matrix4x4[] destination, float nativeTranslationScale)
+    {
+        Ff7FieldPoseFrames frames = Ff7FieldPoseFrames.Resolve(animation, phase);
+        if (resources.KnownPoseBinding is { } binding && ReferenceEquals(animation, binding.Motion))
+        {
+            return Ff7KnownFieldPoseRetargeter.Pose(resources, binding, frames);
+        }
+        Ff7NativeFieldPoseMath.WriteFrames(resources, animation, frames.First, frames.Second, frames.Fraction, destination, nativeTranslationScale);
+        return destination;
+    }
+
     internal static Ff7FieldPose SampleFrames(Ff7FieldModelResources resources, PcFieldAnimation animation, Ff7FieldPoseFrames frames, float nativeTranslationScale = float.NaN)
     {
         if (resources.KnownPoseBinding is { } binding && ReferenceEquals(animation, binding.Motion))

@@ -75,6 +75,23 @@ public sealed class Ff7WorldEnvironmentTests
         Assert.Null(visibility.VisiblePosition(new(185636, 0, 123325), Vector3.Zero, 2, 0));
         Assert.Null(visibility.VisiblePosition(new(185636, 0, 123325), new(185636, 0, 123325), 10, 0));
         Assert.Equal(new Vector3(0x48000, 0, 8191), visibility.VisiblePosition(new(0x48000 - 1, 0, 8191), new(0, 0, 8191), 2, 0));
+        foreach ((Vector3 focus, int heading, int mapState, bool underwater, bool snow) in new (Vector3, int, int, bool, bool)[]
+        {
+            (new(185636, 0, 123325), 0, 3, false, false),
+            (new(0x48000 - 1, 0, 8191), 1024, 0, false, false),
+            (new(185636, 0, 123325), 1792, 0, true, false),
+            (new(3 * 8192, 0, 3 * 8192), 3072, 0, false, true)
+        })
+        {
+            IReadOnlyList<Ff7WorldChunkPlacement> current = visibility.RequiredChunks((int)focus.X, (int)focus.Z, heading, mapState, underwater, snow);
+            foreach (Vector3 model in current.Select(chunk => new Vector3(chunk.ChunkX * 8192 + 20, 42, chunk.ChunkZ * 8192 + 20)).Append(new(93200, 12, 118000)))
+            {
+                foreach (int flags in new[] { 0, 2, 10 })
+                {
+                    Assert.Equal(visibility.VisiblePosition(focus, model, flags, heading), Ff7WorldVisibility.VisiblePosition(focus, model, flags, current));
+                }
+            }
+        }
         Ff7WorldEnvironmentAdapter adapter = new(resources, presentation);
         Ff7WorldView view = new Ff7WorldCameraProjection(presentation).Create(new(185636, 0, 123325), 0, 1500, 10000, 0, 0, 400, 320, 240, 0);
         Capture first = new();
