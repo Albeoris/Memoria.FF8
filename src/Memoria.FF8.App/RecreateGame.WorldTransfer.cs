@@ -159,6 +159,11 @@ internal sealed partial class RecreateGame
             CapturePresentedFrame(gameTime);
             return;
         }
+        if (DrawChocoboJourney(gameTime))
+        {
+            DrawPerformanceTraceStatus();
+            return;
+        }
         DrawGameFrame(gameTime);
         if (worldTransfer is not null)
         {

@@ -56,6 +56,7 @@ internal sealed partial class RecreateGame
         }
         if (!active)
         {
+            PauseChocoboJourneyInput();
             physicalInput.LoseFocus();
             ResetUnfocusedInput();
         }
@@ -88,7 +89,7 @@ internal sealed partial class RecreateGame
 
     private void SynchronizeFieldAudioPause()
     {
-        fieldAudio?.SetFocusPaused(fieldEditor?.Paused == true || TraceModalOpen || worldTransfer is not null || focusPaused || InFf7 || gameMenus?.IsModMediaPreviewOpen == true);
+        fieldAudio?.SetFocusPaused(fieldEditor?.Paused == true || TraceModalOpen || worldTransfer is not null || focusPaused || InFf7 || chocoboJourneyActive || gameMenus?.IsModMediaPreviewOpen == true);
     }
 
     private bool UpdateFocusPause()

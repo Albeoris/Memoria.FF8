@@ -145,7 +145,8 @@ internal sealed partial class ChocoboWorldSimulation
                 Medal(released);
                 break;
             case 21:
-                if (FinishedPresentation(released))
+                play = play with { IdleTicks = 0 };
+                if (FinishedPresentation(ChocoboWorldButtons.None))
                 {
                     world[0] |= 32;
                     ReturnToTravel();
@@ -419,4 +420,3 @@ internal sealed partial class ChocoboWorldSimulation
         }
     }
 }
-

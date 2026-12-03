@@ -88,7 +88,8 @@ internal sealed partial class RecreateGame
             CrossoverSaveAdapter.EnsureOriginalExportAllowed(playerSaves.GetPath(source));
             GameState candidate = playerSaves.Load(source);
             (NativeCharacterVitals targetSource, short? placeId) = await ReviewOriginalGuardianForceExportAsync(candidate);
-            playerSaves.Transfer(source, destination, ValidatePlayerState, targetSource, allowGuardianForceLoss: true, reviewedSource: candidate, originalPlaceId: placeId, allowBattleLoadoutLoss: true);
+            OriginalChocoboWorldExport chocobo = await ReviewOriginalChocoboWorldExportAsync(candidate, playerSaves.GetPath(destination));
+            playerSaves.Transfer(source, destination, ValidatePlayerState, targetSource, allowGuardianForceLoss: true, reviewedSource: candidate, originalPlaceId: placeId, allowBattleLoadoutLoss: true, reviewedChocobo: chocobo);
         }
         else
         {

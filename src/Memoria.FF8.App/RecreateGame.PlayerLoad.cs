@@ -87,7 +87,6 @@ internal sealed partial class RecreateGame
             preparedWorld = null;
             CommitCrossover(savedCrossover, preparedFf7);
             preparedFf7 = null;
-            promptNewGameChocoboClaim = session.State.GameplayPreferences.ChocoboWorldMode == ChocoboWorldMode.Memoria;
             ResumeGameplayAudio();
         }
         finally

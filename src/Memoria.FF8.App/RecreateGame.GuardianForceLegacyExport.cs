@@ -13,7 +13,32 @@ internal sealed partial class RecreateGame
         }
         GameState snapshot = session.PrepareSnapshot();
         (NativeCharacterVitals targetSource, short? placeId) = await ReviewOriginalGuardianForceExportAsync(snapshot);
-        playerSaves.Save(slot, session, ValidatePlayerState, targetSource, allowGuardianForceLoss: true, originalPlaceId: placeId, combinedSession: crossover is not null, allowBattleLoadoutLoss: true);
+        OriginalChocoboWorldExport chocobo = await ReviewOriginalChocoboWorldExportAsync(snapshot, playerSaves.GetPath(slot));
+        playerSaves.Save(slot, session, ValidatePlayerState, targetSource, allowGuardianForceLoss: true, originalPlaceId: placeId, combinedSession: crossover is not null, allowBattleLoadoutLoss: true, reviewedChocobo: chocobo);
+    }
+
+    private async Task<OriginalChocoboWorldExport> ReviewOriginalChocoboWorldExportAsync(GameState snapshot, string destination)
+    {
+        OriginalChocoboWorldExport plan = OriginalChocoboWorldExport.Prepare(snapshot, destination, options.GameDirectory);
+        if (plan.Losses.Count == 0)
+        {
+            return plan;
+        }
+        string explanation = string.Join("\n\n", plan.Losses.Select(loss => LocalizeUiText(loss.Id, loss.Text)));
+        bool confirmed;
+        try
+        {
+            confirmed = await ModelBrowserDialogs.ShowConfirmationAsync(new GameConfirmationRequest(explanation, LocalizeUiText("save.chocobo-export.title", "Chocobo World export"), LocalizeUiText("save.loadout-export.cancel", "Cancel"), LocalizeUiText("save.loadout-export.export", "Export this copy"), LocalizeUiText("model.dialog.scroll-review", "Up / Down: scroll review")));
+        }
+        finally
+        {
+            DrainGuardianEditorDialogInput();
+        }
+        if (!confirmed)
+        {
+            throw new OperationCanceledException("Original save export cancelled.");
+        }
+        return plan;
     }
 
     private async Task<(NativeCharacterVitals Source, short? PlaceId)> ReviewOriginalGuardianForceExportAsync(GameState snapshot)

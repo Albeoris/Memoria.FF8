@@ -11,6 +11,17 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class GameplaySaveComponentTests
 {
+    internal static IReadOnlyList<Type> SavedTuningValueTypes { get; } =
+    [
+        typeof(NativeSharedExperienceRule),
+        typeof(NativeSlotsPolicy),
+        typeof(NativeSlotsBucketThresholds),
+        typeof(NativeSlotsWeaponBuckets),
+        typeof(NativeSlotsLevelOverride),
+        typeof(NativeCardRateRule),
+        typeof(NativeDevourHpRule)
+    ];
+
     [Fact]
     public void Weapon_instances_restore_legacy_grades_and_keep_inactive_and_exchanged_items()
     {
@@ -222,7 +233,7 @@ public sealed class GameplaySaveComponentTests
         Type[] allowed = [typeof(BattleLoadoutOverrides), typeof(BattleCharacterLoadoutOverride), typeof(BattleWeaponInventory), typeof(BattleWeaponInstance), typeof(BattleLimitFamily), typeof(GameplaySaveAudioPresentation), typeof(GameplaySaveAudioTrack), typeof(GameplaySaveAudioVoice), typeof(GameplaySaveAudioPosition), typeof(GameplaySaveComponentDocument), typeof(GameplaySaveResumeDescriptor), typeof(GameplaySaveResumeKind), typeof(GameplaySaveFieldPosition), typeof(GameplaySaveWorldPosition), typeof(GameplaySaveCharacters), typeof(GameplaySaveGuardianForce), typeof(GameplaySaveGuardianForceRecovery), typeof(GameplaySaveGuardianForceRecoveryRow), typeof(GameplaySaveGuardianForceRecoveryAbility), typeof(GameplaySaveGuardianForceIntent), typeof(GameplaySaveGuardianForceDocument), typeof(GameplaySaveGuardianForceOperation), typeof(GameplaySaveGuardianForceProducer), typeof(GuardianForceAbilityOperationKind), typeof(GameplaySaveMagic), typeof(GameplaySaveEconomy), typeof(GameplaySaveLimitProgress), typeof(NativeCharacterVital), typeof(NativeStatBonusSources), typeof(NativeStatBonusGroup), typeof(NativeHpWord), typeof(NativeCharacterJunction), typeof(NativeMagicStock), typeof(NativeGuardianForceLearnedBank), typeof(NativeGuardianForceOpaqueBytes), typeof(GuardianForceProgression), typeof(GuardianForceAbilityProgress), typeof(MagicAttackMode), typeof(NativeItemStock)];
         // Completion/setup records contain durable values, inventories, policies and definition rows, not live execution or installed resource owners.
         Type[] completedGameAndSetupData = [typeof(CompletedGameData), typeof(Ff8CompletionState), typeof(NewGamePlusDefinition), typeof(GameplayLevelRules), typeof(NewGamePlusRewardRules), typeof(NewGamePlusPreset), typeof(NewGamePlusCharacter), typeof(NewGamePlusMagicBank), typeof(NewGamePlusDreamMagicBank), typeof(MagicStockMove), typeof(GuardianForceAbilityTemplate), typeof(GameplayPreferences), typeof(GameplayTuning), typeof(BattleDifficulty), typeof(BattleAtbMode), typeof(BattleGunbladeMode), typeof(ChocoboWorldMode), typeof(RareItemProbabilities), typeof(TripleTriadSettings), typeof(TripleTriadAssistance), typeof(TripleTriadStatistics), typeof(NativeCardInventory), typeof(NativePlaytimeState)];
-        Assert.All(visited.Where(type => !type.IsArray && type.Namespace == typeof(GameState).Namespace), type => Assert.Contains(type, allowed.Concat(completedGameAndSetupData)));
+        Assert.All(visited.Where(type => !type.IsArray && type.Namespace == typeof(GameState).Namespace), type => Assert.Contains(type, allowed.Concat(completedGameAndSetupData).Concat(SavedTuningValueTypes)));
         string[] characterMembers = ["CharacterId", "HitPoints", "Status", "Junction", "Experience", "HitPointBonus", "Weapon", "StatBonuses", "MagicInventory", "MemberFlags", "KillCount", "NativeByte90", "DeathCount", "GuardianForceCompatibility", "BonusSources", "Growth"];
         Assert.Equal(characterMembers.Order(), typeof(NativeCharacterVital).GetProperties().Select(property => property.Name).Order());
     }

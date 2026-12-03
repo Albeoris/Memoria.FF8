@@ -44,12 +44,7 @@ public sealed partial class GameSession
         pocket.Raw.CopyTo(image);
         uint seed = previous?.Play.RandomSeed ?? FreshJourneySeed();
         bool initialize = image[3] == 0;
-        uint device = BinaryPrimitives.ReadUInt32LittleEndian(pocket.Raw.AsSpan(20, 4));
-        // At home these four bytes are the item counters. The device identifier belongs to the away mirror.
-        if (previous is null || device == 0)
-        {
-            device = seed == 0 ? 1u : seed;
-        }
+        uint device = previous?.DeviceId ?? (seed == 0 ? 1u : seed);
         uint world = pocket.WorldId;
         if (world == 0)
         {
@@ -82,7 +77,7 @@ public sealed partial class GameSession
         BinaryPrimitives.WriteUInt32LittleEndian(away.AsSpan(20), device);
         BinaryPrimitives.WriteUInt32LittleEndian(away.AsSpan(40), world);
         NativePocketStationState mirror = pocket with { Raw = ImmutableArray.CreateRange(away) };
-        ChocoboWorldJourney journey = new(play, pocket with { Raw = ImmutableArray.CreateRange(home) }, true, mirror.Raw);
+        ChocoboWorldJourney journey = new(play, pocket with { Raw = ImmutableArray.CreateRange(home) }, true, mirror.Raw) { DeviceId = device };
         ChocoboRewardLedger ledger = State.ChocoboRewards;
         NativeChocoboWorldImport outbound = DescribeJourney(play);
         if (ledger.NativeImportSources.TryGetValue(outbound.SourceId, out ChocoboImportReceipt? receipt))
@@ -117,7 +112,7 @@ public sealed partial class GameSession
             throw ChocoboText.Create("chocobo.import.association-required").InvalidOperation();
         }
         ChocoboWorldPlayState play = ChocoboWorldSimulation.Attach(image, FreshJourneySeed());
-        State = State with { ChocoboWorldJourney = new(play, null, true, pocket.Raw) };
+        State = State with { ChocoboWorldJourney = new(play, null, true, pocket.Raw) { DeviceId = BinaryPrimitives.ReadUInt32LittleEndian(pocket.Raw.AsSpan(20, 4)) } };
         ClearChocoboWorldInput();
     }
 
@@ -195,7 +190,7 @@ public sealed partial class GameSession
         byte[] image = play.World.ToArray();
         image[14] = 0;
         ChocoboWorldPlayState acknowledged = ChocoboWorldSimulation.Acknowledge(play, image);
-        ChocoboWorldJourney returned = new(acknowledged, home, false, home.Raw);
+        ChocoboWorldJourney returned = new(acknowledged, home, false, home.Raw) { DeviceId = State.ChocoboWorldJourney!.DeviceId };
         return preview with { Candidate = preview.Candidate with { ChocoboWorldJourney = returned } };
     }
 
@@ -215,4 +210,3 @@ public sealed partial class GameSession
         return current.Message;
     }
 }
-

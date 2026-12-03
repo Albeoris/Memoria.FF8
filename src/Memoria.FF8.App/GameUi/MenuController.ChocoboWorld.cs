@@ -85,7 +85,11 @@ public sealed partial class MenuController
         }
         if (mode == "Memoria")
         {
-            yield return new("chocobo-claim", SystemText("ui.chocoboworldactions.entry.label.claim.remaining.exclusive.items", "Claim remaining exclusive items…"), SystemText("ui.chocoboworldactions.entry.help.the.minigame.is.under.development.review.the.remaining", "The minigame is under development. Review the remaining exclusive items."), Action: new("chocobo-claim-open"), Enabled: previewChocoboClaim is not null);
+            if (ChocoboJourneyStatus is { } status)
+            {
+                yield return ChocoboJourneyEntry("chocobo-play", SystemText("chocobo.journey.play", "Play"), status);
+            }
+            yield return new("chocobo-claim", SystemText("ui.chocoboworldactions.entry.label.claim.remaining.exclusive.items", "Claim remaining exclusive items…"), SystemText("chocobo.journey.legacy-claim", "Review the remaining exclusive items."), Action: new("chocobo-claim-open"), Enabled: previewChocoboClaim is not null);
         }
     }
 
@@ -120,11 +124,12 @@ public sealed partial class MenuController
         {
             Id = "chocobo-claim",
             Title = "Memoria Chocobo World",
-            Help = "This minigame is under development.",
+            Help = "Review the remaining exclusive items.",
+            HelpText = menus => menus.SystemText("chocobo.journey.legacy-claim", "Review the remaining exclusive items."),
             Entries = _ => ChocoboClaimComplete
                 ? [new("close", SystemText("ui.registerchocoboworldscreens.entry.label.close", "Close"), SystemText("ui.registerchocoboworldscreens.entry.help.all.exclusive.items.have.already.been.obtained", "All exclusive items have already been obtained."), Action: new("menu-back"))]
                 : [new("no", SystemText("ui.registerchocoboworldscreens.entry.label.no", "No"), SystemText("ui.registerchocoboworldscreens.entry.help.leave.inventory.and.acquisition.history.unchanged", "Leave inventory and acquisition history unchanged."), Action: new("menu-back")), new("yes", SystemText("ui.registerchocoboworldscreens.entry.label.yes", "Yes"), ChocoboClaimReason(chocoboClaim) ?? SystemText("ui.registerchocoboworldscreens.entry.help.receive.all.remaining.exclusive.items.once", "Receive all remaining exclusive items once."), Action: new("chocobo-claim-commit"), Enabled: chocoboClaim?.CanClaim == true)],
-            Details = _ => [SystemText("ui.registerchocoboworldscreens.details.this.minigame.is.under.development", "This minigame is under development."), ChocoboClaimStatus(), .. ChocoboClaimRows().Select(item => item.Obtained ? ChocoboRewardName(item) : ChocoboRewardName(item) + " · " + ChocoboRewardDetails(item)), .. ChocoboClaimReason(chocoboClaim) is { Length: > 0 } reason ? new[] { reason } : Array.Empty<string>()],
+            Details = _ => [ChocoboClaimStatus(), .. ChocoboClaimRows().Select(item => item.Obtained ? ChocoboRewardName(item) : ChocoboRewardName(item) + " · " + ChocoboRewardDetails(item)), .. ChocoboClaimReason(chocoboClaim) is { Length: > 0 } reason ? new[] { reason } : Array.Empty<string>()],
             BuildContent = (menus, root) => menus.BuildChocoboClaim(root)
         });
         Register(new MenuScreenDefinition
@@ -171,7 +176,7 @@ public sealed partial class MenuController
         content.RowDefinitions.Add(UiGridLength.Auto);
         content.RowDefinitions.Add(UiGridLength.Star());
         content.RowDefinitions.Add(UiGridLength.Auto);
-        string message = FormatSystemText("ui.buildchocoboclaim.items.this.minigame.is.under.development.template", "This minigame is under development.\n{0}", ChocoboClaimStatus());
+        string message = ChocoboClaimStatus();
         if (ChocoboClaimReason(chocoboClaim) is { Length: > 0 } reason)
         {
             message += "\n" + reason;
@@ -245,6 +250,15 @@ public sealed partial class MenuController
         {
             switch (action.Kind)
             {
+                case "chocobo-journey-enter":
+                    EnterChocoboJourneyAsync(false);
+                    break;
+                case "chocobo-journey-attach":
+                    EnterChocoboJourneyAsync(true);
+                    break;
+                case "chocobo-journey-home-commit":
+                    CommitChocoboJourneyHome();
+                    break;
                 case "chocobo-import-open":
                     chocoboSources = discoverChocoboSaves?.Invoke() ?? [];
                     Push("chocobo-sources");

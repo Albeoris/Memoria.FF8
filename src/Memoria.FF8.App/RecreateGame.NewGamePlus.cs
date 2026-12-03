@@ -158,7 +158,6 @@ internal sealed partial class RecreateGame
             RestoreCrossover(null);
             newGamePlusDraft = null;
             newGamePlusPreferences = null;
-            promptNewGameChocoboClaim = preferences.ChocoboWorldMode == ChocoboWorldMode.Memoria;
             error = null;
             fieldFaulted = false;
             fieldRenderFaulted = false;

@@ -46,8 +46,8 @@ internal sealed partial class ChocoboWorldSimulation
                     enemy -= EnemyDrain();
                 }
             }
-            SetWord(502, Math.Max(0, boko < 0x400 ? 0 : boko));
-            SetWord(510, Math.Max(0, enemy < 0x400 ? 0 : enemy));
+            SetWord(502, boko < 0x400 ? 0 : boko);
+            SetWord(510, enemy < 0x400 ? 0 : enemy);
             Hit(boko < 0x400);
         }
         world[2] = world[500];
@@ -250,4 +250,3 @@ internal sealed partial class ChocoboWorldSimulation
         }
     }
 }
-

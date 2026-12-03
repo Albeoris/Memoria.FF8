@@ -59,6 +59,15 @@ public sealed class SaveTransferCommandTests : IDisposable
         Assert.Throws<ArgumentException>(() => SaveTransferCommand.Parse(["source.ff8", "--output", "out.json", "--game-dir", "game", "--allow-gf-loss"], true));
     }
 
+    [Fact]
+    public void Export_can_accept_the_reviewed_chocobo_conversion()
+    {
+        SaveTransferCommand.Options options = SaveTransferCommand.Parse(["source.json", "--output", "out.ff8", "--allow-chocobo-conversion"], false);
+        Assert.True(options.AllowChocoboConversion);
+        Assert.Throws<ArgumentException>(() => SaveTransferCommand.Parse(["source.json", "--output", "out.ff8", "--allow-chocobo-conversion", "--allow-chocobo-conversion"], false));
+        Assert.Throws<ArgumentException>(() => SaveTransferCommand.Parse(["source.ff8", "--output", "out.json", "--allow-chocobo-conversion"], true));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

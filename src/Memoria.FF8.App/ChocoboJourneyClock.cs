@@ -1,0 +1,66 @@
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8;
+
+internal sealed class ChocoboJourneyClock
+{
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(40);
+    private static readonly TimeSpan MaximumFrame = TimeSpan.FromMilliseconds(200);
+    private readonly Queue<ChocoboWorldButtons> changes = new();
+    private TimeSpan pending;
+    private ChocoboWorldButtons sampled;
+    private ChocoboWorldButtons applied;
+
+    internal static ChocoboWorldButtons ReadButtons(InputFrame input, ushort buttons)
+    {
+        ChocoboWorldButtons held = ChocoboWorldButtons.None;
+        if ((buttons & 0x40) != 0)
+        {
+            held |= ChocoboWorldButtons.Action;
+        }
+        if ((buttons & 0x1000) != 0 || input.Vertical < -0.5f)
+        {
+            held |= ChocoboWorldButtons.Up;
+        }
+        if ((buttons & 0x2000) != 0 || input.Horizontal > 0.5f)
+        {
+            held |= ChocoboWorldButtons.Right;
+        }
+        if ((buttons & 0x4000) != 0 || input.Vertical > 0.5f)
+        {
+            held |= ChocoboWorldButtons.Down;
+        }
+        if ((buttons & 0x8000) != 0 || input.Horizontal < -0.5f)
+        {
+            held |= ChocoboWorldButtons.Left;
+        }
+        return held;
+    }
+
+    internal void Advance(TimeSpan elapsed, ChocoboWorldButtons held, Action<ChocoboWorldButtons> tick)
+    {
+        if (held != sampled)
+        {
+            sampled = held;
+            changes.Enqueue(held);
+        }
+        pending += elapsed > MaximumFrame ? MaximumFrame : elapsed;
+        while (pending >= Step)
+        {
+            pending -= Step;
+            if (changes.TryDequeue(out ChocoboWorldButtons next))
+            {
+                applied = next;
+            }
+            tick(applied);
+        }
+    }
+
+    internal void Reset()
+    {
+        pending = TimeSpan.Zero;
+        sampled = ChocoboWorldButtons.None;
+        applied = ChocoboWorldButtons.None;
+        changes.Clear();
+    }
+}

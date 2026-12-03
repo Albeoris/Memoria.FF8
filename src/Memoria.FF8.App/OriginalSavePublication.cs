@@ -1,118 +1,273 @@
+﻿using System.Text.Json;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Runtime;
+
 namespace Memoria.FF8;
 
 internal static class OriginalSavePublication
 {
+    internal const string JournalFileName = ".memoria-original-save.pending";
+    private const string StageFileName = ".memoria-original-save.stage";
+    private const string LockFileName = ".memoria-original-save.lock";
     private static readonly object PublicationLock = new();
 
-    public static void Publish(string temporarySavePath, string destinationPath, bool overwrite, bool refreshPreview = false)
+    public static void Publish(string temporarySavePath, string destinationPath, bool overwrite, bool refreshPreview = false, OriginalChocoboWorldExport? reviewed = null)
     {
+        temporarySavePath = Path.GetFullPath(temporarySavePath);
+        destinationPath = Path.GetFullPath(destinationPath);
+        if (string.Equals(temporarySavePath, destinationPath, StringComparison.OrdinalIgnoreCase) || !ValidJournalName(Path.GetFileName(destinationPath)))
+        {
+            throw new ArgumentException("Original save publication requires a separate staged file and an ordinary destination filename.");
+        }
+        string directory = Path.GetDirectoryName(destinationPath)!;
         lock (PublicationLock)
         {
-            PublishCore(Path.GetFullPath(temporarySavePath), Path.GetFullPath(destinationPath), overwrite, refreshPreview);
+            try
+            {
+                using FileStream lease = OpenLease(directory);
+                RecoverCore(directory);
+                PublishCore(directory, temporarySavePath, destinationPath, overwrite, refreshPreview, reviewed);
+            }
+            finally
+            {
+                File.Delete(temporarySavePath);
+            }
         }
     }
 
-    private static void PublishCore(string temporarySavePath, string destinationPath, bool overwrite, bool refreshPreview)
+    public static void Recover(string directory)
     {
-        if (string.Equals(temporarySavePath, destinationPath, StringComparison.OrdinalIgnoreCase))
+        if (!File.Exists(Path.Combine(directory, JournalFileName)))
         {
-            throw new ArgumentException("Original save publication requires a separate staged file.");
+            return;
         }
-        string? metadataTemporary = null;
-        string? rollbackTemporary = null;
-        bool published = false;
-        byte[] content = [];
-        byte[]? previousSave = null;
-        DateTime? previousTimestamp = null;
+        lock (PublicationLock)
+        {
+            using FileStream lease = OpenLease(directory);
+            RecoverCore(directory);
+        }
+    }
+
+    private static FileStream OpenLease(string directory) => new(Path.Combine(directory, LockFileName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+
+    private static void PublishCore(string directory, string temporarySavePath, string destinationPath, bool overwrite, bool refreshPreview, OriginalChocoboWorldExport? reviewed)
+    {
+        byte[] content = File.ReadAllBytes(temporarySavePath);
+        byte[]? previousSave = OriginalChocoboWorldExport.ReadIfPresent(destinationPath);
+        if (!overwrite && previousSave is not null)
+        {
+            throw new IOException("The original save destination already exists.");
+        }
+        string companionPath = Path.Combine(directory, OriginalChocoboWorldExport.CompanionFileName);
+        string metadataPath = Path.Combine(directory, "metadata.xml");
+        if (reviewed is not null)
+        {
+            if (!string.Equals(reviewed.Destination, destinationPath, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException("The original save destination differs from the reviewed destination.");
+            }
+            RequireUnchanged(destinationPath, reviewed.PreviousSlot);
+            if (reviewed.TrackCompanion)
+            {
+                RequireUnchanged(companionPath, reviewed.PreviousCompanion);
+            }
+            if (reviewed.Companion is not null)
+            {
+                RequireUnchanged(metadataPath, reviewed.PreviousMetadata);
+            }
+        }
+        if (refreshPreview)
+        {
+            bool sameCompanion = reviewed?.Companion is not null && SameBytes(reviewed.Companion, reviewed.PreviousCompanion);
+            content = sameCompanion && previousSave is not null && OriginalSavePreviewSequence.MatchesPublished(content, previousSave)
+                ? previousSave
+                : OriginalSavePreviewSequence.Refresh(content, destinationPath);
+        }
+        if (reviewed?.PocketStation is { } reviewedMirror && !NativePcSaveCodec.Decode(content).Block.AsSpan(NativePcSaveData.MainOffset + 4880, 64).SequenceEqual(reviewedMirror.Raw.AsSpan()))
+        {
+            throw new InvalidDataException("The staged original slot's PocketStation mirror does not match the reviewed projection.");
+        }
+        List<OriginalSaveFileChange> changes = [CreateChange(destinationPath, previousSave, content)];
+        if (reviewed?.Companion is { } companion)
+        {
+            NativePcSaveCodec.Decode(content);
+            NativeChocoboWorldReader.Read(companion);
+            NativeChocoboWorldReader.ReadPcCompanion(companion);
+            changes.Add(CreateChange(companionPath, reviewed.PreviousCompanion, companion));
+        }
+        else if (reviewed is { TrackCompanion: true, PreviousCompanion: { } existingCompanion })
+        {
+            changes.Add(CreateChange(companionPath, existingCompanion, existingCompanion));
+        }
+        OriginalSaveMetadataUpdate? metadata = OriginalSaveMetadata.Prepare(destinationPath, content, companion: reviewed?.Companion);
+        if (metadata is not null)
+        {
+            byte[]? originalMetadata = metadata.OriginalBytes?.ToArray();
+            if (reviewed?.Companion is not null && !SameBytes(originalMetadata, reviewed.PreviousMetadata))
+            {
+                throw Conflict(metadata.Path);
+            }
+            changes.Add(CreateChange(metadata.Path, originalMetadata, metadata.UpdatedBytes.ToArray()));
+        }
+        foreach (OriginalSaveFileChange change in changes)
+        {
+            RequireUnchanged(Path.Combine(directory, change.Name), change.Before);
+        }
+        if (changes.All(change => SameBytes(change.Before, change.After)))
+        {
+            return;
+        }
+        string journalPath = Path.Combine(directory, JournalFileName);
+        OriginalSaveJournal journal = new(1, changes.ToArray());
+        byte[] journalBytes = JsonSerializer.SerializeToUtf8Bytes(journal);
+        PublishStage(directory, journalPath, before: null, journalBytes);
+        Complete(directory, journalPath, journal, journalBytes);
+    }
+
+    private static OriginalSaveFileChange CreateChange(string path, byte[]? before, byte[] after)
+    {
+        DateTime? timestamp = before is null ? null : File.GetLastWriteTimeUtc(path);
+        return new(Path.GetFileName(path), before, timestamp, after);
+    }
+
+    private static void RecoverCore(string directory)
+    {
+        string journalPath = Path.Combine(directory, JournalFileName);
+        File.Delete(Path.Combine(directory, StageFileName));
+        if (!File.Exists(journalPath))
+        {
+            return;
+        }
+        byte[] journalBytes = File.ReadAllBytes(journalPath);
+        OriginalSaveJournal journal;
         try
         {
-            using (FileStream staged = new(temporarySavePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            journal = JsonSerializer.Deserialize<OriginalSaveJournal>(journalBytes) ?? throw new InvalidDataException("The original save publication journal has no recoverable transaction.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException("The original save publication journal is unreadable.", exception);
+        }
+        if (journal.Version != 1 || journal.Files is not { Length: >= 1 and <= 3 } || journal.Files.Any(change => change is null || !ValidJournalName(change.Name) || change.After is null || (change.Before is null) != (change.BeforeUtc is null)) || journal.Files.Select(change => change.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != journal.Files.Length)
+        {
+            throw new InvalidDataException("The original save publication journal contains an invalid transaction.");
+        }
+        if (journal.RollbackPending)
+        {
+            RollBack(directory, journal.Files);
+            File.Delete(journalPath);
+            return;
+        }
+        Complete(directory, journalPath, journal, journalBytes);
+    }
+
+    private static bool ValidJournalName(string name) =>
+        !string.IsNullOrEmpty(name) && string.Equals(name, Path.GetFileName(name), StringComparison.Ordinal) && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
+        name.Length == name.TrimEnd('.', ' ').Length && !name.Equals(JournalFileName, StringComparison.OrdinalIgnoreCase) && !name.Equals(StageFileName, StringComparison.OrdinalIgnoreCase) && !name.Equals(LockFileName, StringComparison.OrdinalIgnoreCase);
+
+    private static void Complete(string directory, string journalPath, OriginalSaveJournal journal, byte[] journalBytes)
+    {
+        try
+        {
+            foreach (OriginalSaveFileChange change in journal.Files)
             {
-                staged.Flush(flushToDisk: true);
+                string path = Path.Combine(directory, change.Name);
+                byte[]? current = OriginalChocoboWorldExport.ReadIfPresent(path);
+                if (!SameBytes(current, change.Before) && !SameBytes(current, change.After))
+                {
+                    throw Conflict(path);
+                }
             }
-            content = File.ReadAllBytes(temporarySavePath);
-            previousSave = File.Exists(destinationPath) ? File.ReadAllBytes(destinationPath) : null;
-            previousTimestamp = previousSave is null ? null : File.GetLastWriteTimeUtc(destinationPath);
-            if (!overwrite && (previousSave is not null || Directory.Exists(destinationPath)))
+            foreach (OriginalSaveFileChange change in journal.Files)
             {
-                throw new IOException("The original save destination already exists.");
+                string path = Path.Combine(directory, change.Name);
+                if (!SameBytes(OriginalChocoboWorldExport.ReadIfPresent(path), change.After))
+                {
+                    PublishStage(directory, path, change.Before, change.After);
+                }
             }
-            if (refreshPreview)
+            foreach (OriginalSaveFileChange change in journal.Files)
             {
-                content = OriginalSavePreviewSequence.Refresh(content, destinationPath);
-                using FileStream staged = new(temporarySavePath, FileMode.Truncate, FileAccess.Write, FileShare.None);
-                staged.Write(content);
-                staged.Flush(flushToDisk: true);
+                RequireUnchanged(Path.Combine(directory, change.Name), change.After);
             }
-            OriginalSaveMetadataUpdate? metadata = OriginalSaveMetadata.Prepare(destinationPath, content);
-            if (metadata is not null)
-            {
-                metadataTemporary = NewTemporary(metadata.Path);
-                WriteFlushed(metadataTemporary, metadata.UpdatedBytes.AsSpan());
-                RequireUnchanged(metadata.Path, metadata.OriginalBytes?.ToArray(), "Original save metadata changed during publication.");
-            }
-            RequireUnchanged(destinationPath, previousSave, "The original save destination changed during publication.");
-            File.Move(temporarySavePath, destinationPath, overwrite);
-            published = true;
-            if (metadata is not null)
-            {
-                RequireUnchanged(metadata.Path, metadata.OriginalBytes?.ToArray(), "Original save metadata changed during publication.");
-                File.Move(metadataTemporary!, metadata.Path, overwrite: metadata.OriginalBytes.HasValue);
-            }
+            File.Delete(journalPath);
         }
         catch
         {
-            if (published)
+            PublishStage(directory, journalPath, journalBytes, JsonSerializer.SerializeToUtf8Bytes(journal with { RollbackPending = true }));
+            RollBack(directory, journal.Files);
+            File.Delete(journalPath);
+            throw;
+        }
+    }
+
+    private static void RollBack(string directory, IReadOnlyList<OriginalSaveFileChange> changes)
+    {
+        Exception? retry = null;
+        for (int index = changes.Count - 1; index >= 0; index--)
+        {
+            OriginalSaveFileChange change = changes[index];
+            string path = Path.Combine(directory, change.Name);
+            try
             {
-                RequireUnchanged(destinationPath, content, "The original save changed after publication failed; its newer contents were preserved.");
-                if (previousSave is null)
+                if (SameBytes(change.Before, change.After) || Directory.Exists(path) || !SameBytes(OriginalChocoboWorldExport.ReadIfPresent(path), change.After))
                 {
-                    File.Delete(destinationPath);
+                    continue;
+                }
+                if (change.Before is null)
+                {
+                    RequireUnchanged(path, change.After);
+                    File.Delete(path);
                 }
                 else
                 {
-                    rollbackTemporary = NewTemporary(destinationPath);
-                    WriteFlushed(rollbackTemporary, previousSave);
-                    File.Move(rollbackTemporary, destinationPath, overwrite: true);
-                    File.SetLastWriteTimeUtc(destinationPath, previousTimestamp!.Value);
+                    PublishStage(directory, path, change.After, change.Before);
+                    File.SetLastWriteTimeUtc(path, change.BeforeUtc!.Value);
                 }
             }
-            throw;
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                retry ??= exception;
+            }
+        }
+        if (retry is not null)
+        {
+            throw new IOException("An original save rollback is pending. Release any open profile files and reopen the original save folder to recover it.", retry);
+        }
+    }
+
+    private static void PublishStage(string directory, string path, byte[]? before, byte[] after)
+    {
+        string stage = Path.Combine(directory, StageFileName);
+        try
+        {
+            using (FileStream stream = new(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(after);
+                stream.Flush(flushToDisk: true);
+            }
+            RequireUnchanged(stage, after);
+            RequireUnchanged(path, before);
+            File.Move(stage, path, overwrite: before is not null);
         }
         finally
         {
-            DeleteTemporary(metadataTemporary);
-            DeleteTemporary(rollbackTemporary);
-            DeleteTemporary(temporarySavePath);
+            File.Delete(stage);
         }
     }
 
-    private static void RequireUnchanged(string path, byte[]? expected, string message)
+    private static void RequireUnchanged(string path, byte[]? expected)
     {
-        bool exists = File.Exists(path);
-        if (Directory.Exists(path) || exists != (expected is not null) || exists && !File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
+        if (!SameBytes(OriginalChocoboWorldExport.ReadIfPresent(path), expected))
         {
-            throw new IOException(message);
+            throw Conflict(path);
         }
     }
 
-    private static string NewTemporary(string path)
-    {
-        return Path.Combine(Path.GetDirectoryName(path)!, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
-    }
+    private static IOException Conflict(string path) => new($"Original save file {Path.GetFileName(path)} changed during publication. Review the current destination before trying again.");
 
-    private static void WriteFlushed(string path, ReadOnlySpan<byte> bytes)
-    {
-        using FileStream stream = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        stream.Write(bytes);
-        stream.Flush(flushToDisk: true);
-    }
-
-    private static void DeleteTemporary(string? path)
-    {
-        if (path is not null && File.Exists(path))
-        {
-            File.Delete(path);
-        }
-    }
+    private static bool SameBytes(byte[]? left, byte[]? right) => left is null ? right is null : right is not null && left.AsSpan().SequenceEqual(right);
 }
+
+internal sealed record OriginalSaveJournal(int Version, OriginalSaveFileChange[] Files, bool RollbackPending = false);
+internal sealed record OriginalSaveFileChange(string Name, byte[]? Before, DateTime? BeforeUtc, byte[] After);

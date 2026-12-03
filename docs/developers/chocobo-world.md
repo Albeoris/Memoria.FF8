@@ -1,6 +1,16 @@
 # Chocobo World integration
 
-Choose a provider during New Game setup or through **Config > Gameplay > Chocobo World**. Classic assets default to Native Import; Remastered assets default to Angelo Search. The individual game save owns the choice and reward history. Memoria mode currently offers an explicit claim of the remaining exclusive items; its minigame is under development.
+Choose a provider during New Game setup or through **Config > Gameplay > Chocobo World**. Classic assets default to Native Import and Remastered assets to Angelo Search. Choose **Memoria** to play. The save owns the provider and its reward history.
+
+## Playing the embedded game
+
+After meeting Boko in a Chocobo Forest, open **Chocobo World** from the field or world map menu. **Play** sends Boko out. The same menu resumes a suspended journey. For an older FFVIII save that already marks Boko as away, choose the matching Classic PC companion file. The world and Boko identifiers must match.
+
+Boko walks between event points. Use directions to steer, and use the action button to investigate or open the status pages. During battle the four values show enemy HP, enemy countdown, Boko countdown and Boko HP. Alternately release Left and Right to accelerate Boko. The configured Debug Room action (**F2** by default) opens the auto-battle switch. Auto-battle sends the same alternating commands and yields to physical input. The Memoria save retains this setting.
+
+Returning to FFVIII suspends the journey. Choose **Home** to review and grant Boko's finds. The preview shows the resolved items and checks inventory capacity. Confirmation publishes Boko's home state, inventory, transfer receipt and menu RNG together. The original FFVIII simulation stays paused while the journey is open.
+
+Each companion step represents 40 ms. The host drains held input after focus or modal changes. The renderer composes a 32 × 32 monochrome surface. A supported installed Classic companion supplies graphics and sounds. Both editions can load replacement resources from packages through `direct/chocobo-world/frames/<id>.mono32` and `direct/chocobo-world/sounds/<id>.wav`. A built-in display is available when the installed game has no companion graphics.
 
 ## Reward ownership
 
@@ -58,3 +68,19 @@ Run `NativeChocoboWorldReaderTests`, `ChocoboWorldTransferTests`, and `ChocoboRe
 - `MEMORIA_FF8_CHOCOBO_WORLD_SAVE`: native save selected for decoding validation.
 
 Tests cover decimal fields, LZSS bounds, bank selection/fallback, unknown-byte preservation, all four unique rewards' native table frequencies and RNG parity cycles, duplicate imports, counter deltas, explicit association review, capacity rollback, progression merges and shared unique rewards. These tests do not require unrelated battle-effect tests.
+
+## Export to an original FFVIII save
+
+Saving to an original bank and copying a Memoria slot to that bank open the same review. The selected destination folder determines the edition. Choose the native Remastered profile folder or a copy with the same profile layout for a Remastered export. A Classic destination can receive a journey played in Memoria with either asset edition.
+
+- Classic publishes the ordinary slot and the profile-wide `chocorpg.ff8` together when the save has a journey. An active journey stays away with its unclaimed finds. A completed return writes the acknowledged companion image and the home slot. Steam profile metadata, when applicable, receives the matching slot and companion signatures.
+- Remastered publishes the ordinary slot with the current inventory, name and home mirror. For an active journey the copy uses Boko's last saved home state. Choose **Home** before exporting if you want to collect the pending finds or if an attached journey has no recorded home state.
+- The original slot carries delivered items. Memoria saves retain the provider choice, exact journey timing, controls and receipt history for unique rewards. A separate export leaves the source available for exact continuation.
+
+The Classic writer checks that the current state is visible to both consumers. The main game's transfer reads the first 128 bytes of the PC payload. The companion chooses between two 256-byte halves by their revision. A destination companion that belongs to a different world or has advanced beyond the reviewed state stops publication. The file group can resume after an interruption. If a target changed independently, publication preserves the competing edit and reports a conflict.
+
+The Classic writer initializes animation descriptors for the current phase when the journey has no verified native channels. The original executable supplies the graphics. When the selected Classic installation verifies the imported channel addresses and frame cursors, the writer preserves them. For other installations it reconstructs the active channels and keeps their opaque bytes. The Classic companion's compressed file must fit within 516 bytes including its size prefix. If the image exceeds that limit, retain the journey in Memoria format.
+
+The command-line `--export-save` path uses the same projection. It prints the conversion consequences if confirmation is required. Add `--allow-chocobo-conversion` to accept those consequences for the selected destination. The ordinary output filename must be new.
+
+The focused validation covers native bank selection and opaque-byte preservation in `NativeChocoboWorldReaderTests`, initial native channels in `NativeChocoboWorldExportProjectionTests`, and the ordinary Save/Transfer routes, Steam signatures, interrupted publication and concurrent profile edits in `OriginalChocoboWorldExportTests` and `OriginalSaveBankTests`.

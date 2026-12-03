@@ -13,6 +13,10 @@ internal static class SaveTransferCommand
         {
             throw new FileNotFoundException("Save source not found.", options.SourcePath);
         }
+        if (!import)
+        {
+            OriginalSavePublication.Recover(Path.GetDirectoryName(options.OutputPath)!);
+        }
         if (File.Exists(options.OutputPath) || Directory.Exists(options.OutputPath))
         {
             throw new IOException($"Save output already exists: {options.OutputPath}. Choose a new filename; the original will be preserved.");
@@ -40,6 +44,16 @@ internal static class SaveTransferCommand
             CrossoverSaveAdapter.EnsureOriginalExportAllowed(options.SourcePath);
             GameState state = PlayerStateLoader.Load(options.SourcePath, options.GameDirectory);
             PlayerSaveStore.ValidateOriginalBattleRoster(state);
+            OriginalChocoboWorldExport chocobo = OriginalChocoboWorldExport.Prepare(state, options.OutputPath, options.GameDirectory);
+            if (chocobo.Losses.Count != 0 && !options.AllowChocoboConversion)
+            {
+                throw new NotSupportedException(string.Join(" ", chocobo.Losses.Select(loss => loss.Text)) + " Pass --allow-chocobo-conversion to publish this copy.");
+            }
+            if (chocobo.Companion is not null && string.Equals(options.SourcePath, Path.Combine(Path.GetDirectoryName(options.OutputPath)!, OriginalChocoboWorldExport.CompanionFileName), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException("The Classic companion destination overlaps the source save. Choose a different destination directory.");
+            }
+            state = chocobo.Project(state, options.OutputPath);
             byte[] original;
             if (options.GameDirectory is { } gameDirectory)
             {
@@ -54,7 +68,7 @@ internal static class SaveTransferCommand
             {
                 original = NativePcSaveConverter.Export(state);
             }
-            WriteNewOutput(options.OutputPath, temporary => File.WriteAllBytes(temporary, original), original: true);
+            WriteNewOutput(options.OutputPath, temporary => File.WriteAllBytes(temporary, original), chocobo);
             Console.WriteLine($"Exported original PC save to {options.OutputPath}");
         }
         return 0;
@@ -73,6 +87,7 @@ internal static class SaveTransferCommand
         string? modelSourceDirectory = null;
         bool allowGuardianForceLoss = false;
         bool allowBattleLoadoutLoss = false;
+        bool allowChocoboConversion = false;
         for (int index = 1; index < args.Length; index++)
         {
             string argument = args[index];
@@ -92,6 +107,15 @@ internal static class SaveTransferCommand
                     throw new ArgumentException("Specify --allow-gf-loss only once.");
                 }
                 allowGuardianForceLoss = true;
+                continue;
+            }
+            if (argument == "--allow-chocobo-conversion" && !import)
+            {
+                if (allowChocoboConversion)
+                {
+                    throw new ArgumentException("Specify --allow-chocobo-conversion only once.");
+                }
+                allowChocoboConversion = true;
                 continue;
             }
             if (argument is not ("--output" or "--game-dir") && (!import || argument is not ("--mods-dir" or "--model-source-dir")))
@@ -156,10 +180,10 @@ internal static class SaveTransferCommand
         {
             throw new ArgumentException("Export with --allow-loadout-loss requires --game-dir. This explicitly omits custom weapons and Limit assignments from the exported copy; the Memoria source is preserved.");
         }
-        return new(source, output, gameDirectory, modsDirectory, modelSourceDirectory, allowGuardianForceLoss, allowBattleLoadoutLoss);
+        return new(source, output, gameDirectory, modsDirectory, modelSourceDirectory, allowGuardianForceLoss, allowBattleLoadoutLoss, allowChocoboConversion);
     }
 
-    private static void WriteNewOutput(string output, Action<string> write, bool original = false)
+    private static void WriteNewOutput(string output, Action<string> write, OriginalChocoboWorldExport? reviewedChocobo = null)
     {
         string directory = Path.GetDirectoryName(output)!;
         Directory.CreateDirectory(directory);
@@ -167,9 +191,9 @@ internal static class SaveTransferCommand
         try
         {
             write(temporary);
-            if (original)
+            if (reviewedChocobo is not null)
             {
-                OriginalSavePublication.Publish(temporary, output, overwrite: false, refreshPreview: true);
+                OriginalSavePublication.Publish(temporary, output, overwrite: false, refreshPreview: true, reviewed: reviewedChocobo);
             }
             else
             {
@@ -185,5 +209,5 @@ internal static class SaveTransferCommand
         }
     }
 
-    internal sealed record Options(string SourcePath, string OutputPath, string? GameDirectory, string? ModsDirectory, string? ModelSourceDirectory = null, bool AllowGuardianForceLoss = false, bool AllowBattleLoadoutLoss = false);
+    internal sealed record Options(string SourcePath, string OutputPath, string? GameDirectory, string? ModsDirectory, string? ModelSourceDirectory = null, bool AllowGuardianForceLoss = false, bool AllowBattleLoadoutLoss = false, bool AllowChocoboConversion = false);
 }

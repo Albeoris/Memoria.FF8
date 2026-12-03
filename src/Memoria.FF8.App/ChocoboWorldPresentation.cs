@@ -27,6 +27,27 @@ internal static class ChocoboWorldPresentation
             ChocoboText.Create("chocobo.header.attack", state.PocketStation?.AttackVariant ?? 0, preview.Candidate?.PocketStation?.AttackVariant ?? state.PocketStation?.AttackVariant ?? 0),
             ChocoboText.Create("chocobo.header.transfer-rule")
         ];
+        state.ChocoboRewards.NativeImportSources.TryGetValue(imported.SourceId, out ChocoboImportReceipt? checkpoint);
+        ChocoboPresentationText[] counters = Enumerable.Range(0, 4).Select(index => ChocoboText.Create("chocobo.header.counter", (char)('A' + index), imported.ClassCounts[index], checkpoint?.ConsumedClassCounters[index] ?? 0)).ToArray();
+        header = [.. header, ChocoboText.Create("chocobo.header.counters", counters.Cast<object?>().ToArray())];
+        ChocoboPresentationText reason = boundary ?? preview.MessageText ?? Literal(preview.Message);
+        return new(header.Select(text => text.Fallback).ToArray(), ImportRows(state, preview, itemName, itemIcon), preview.CanImport && boundary is null, reason.Fallback, preview.RequiresAssociationReview && !reviewed) { HeaderText = header, ReasonText = reason };
+    }
+
+    internal static ChocoboImportReview Home(GameState state, ChocoboImportPreview preview, Func<int, string?> itemName, Func<int, UiImageSource?> itemIcon, string? name = null)
+    {
+        name ??= NativePocketStationText.ChocoboName(state.PocketStation);
+        ChocoboPresentationText[] header =
+        [
+            ChocoboText.Create("chocobo.journey.home.status", name is { Length: > 0 } ? Literal(name) : ChocoboText.Create("chocobo.name.default"), preview.Import.Level),
+            ChocoboText.Create("chocobo.journey.home.finds", preview.Import.ClassCounts[0], preview.Import.ClassCounts[1], preview.Import.ClassCounts[2], preview.Import.ClassCounts[3])
+        ];
+        ChocoboPresentationText reason = preview.MessageText ?? Literal(preview.Message);
+        return new(header.Select(text => text.Fallback).ToArray(), ImportRows(state, preview, itemName, itemIcon), preview.CanImport, reason.Fallback) { HeaderText = header, ReasonText = reason };
+    }
+
+    private static IReadOnlyList<ChocoboRewardRow> ImportRows(GameState state, ChocoboImportPreview preview, Func<int, string?> itemName, Func<int, UiImageSource?> itemIcon)
+    {
         Dictionary<byte, int> totals = preview.Items.Where(item => !item.AlreadyAcquired).GroupBy(item => item.ItemId).ToDictionary(group => group.Key, group => group.Sum(item => item.Count));
         List<ChocoboRewardRow> rows = [];
         foreach (ChocoboImportItem item in preview.Items.OrderByDescending(item => ChocoboRewardCatalog.FindItem(item.ItemId) is not null))
@@ -40,11 +61,7 @@ internal static class ChocoboWorldPresentation
             ChocoboPresentationText details = ChocoboText.Create("chocobo.item.capacity", summary, preview.CanImport && !item.AlreadyAcquired ? item.Count : 0, overflow);
             rows.Add(new(name.Fallback, details.Fallback, itemIcon(item.ItemId), item.AlreadyAcquired, exclusive) { NameText = name, DetailsText = details });
         }
-        state.ChocoboRewards.NativeImportSources.TryGetValue(imported.SourceId, out ChocoboImportReceipt? checkpoint);
-        ChocoboPresentationText[] counters = Enumerable.Range(0, 4).Select(index => ChocoboText.Create("chocobo.header.counter", (char)('A' + index), imported.ClassCounts[index], checkpoint?.ConsumedClassCounters[index] ?? 0)).ToArray();
-        header = [.. header, ChocoboText.Create("chocobo.header.counters", counters.Cast<object?>().ToArray())];
-        ChocoboPresentationText reason = boundary ?? preview.MessageText ?? Literal(preview.Message);
-        return new(header.Select(text => text.Fallback).ToArray(), rows, preview.CanImport && boundary is null, reason.Fallback, preview.RequiresAssociationReview && !reviewed) { HeaderText = header, ReasonText = reason };
+        return rows;
     }
 
     internal static ChocoboClaimReview Claim(GameState state, ChocoboRewardGrantResult preview, ChocoboPresentationText? boundary, Func<int, string?> itemName, Func<int, string?> itemDescription, Func<int, UiImageSource?> itemIcon)

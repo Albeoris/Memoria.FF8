@@ -77,6 +77,15 @@ public static class NativePcSaveCodec
         ushort checksum = Checksum(block.AsSpan(NativePcSaveData.MainOffset, 4944));
         BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(384), checksum);
         BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(5408), checksum);
+        return EncodeLzss(block);
+    }
+
+    public static byte[] EncodeLzss(ReadOnlySpan<byte> block)
+    {
+        if (block.IsEmpty)
+        {
+            throw new ArgumentException("The original PC envelope requires a nonempty decoded image.", nameof(block));
+        }
         using MemoryStream compressed = new();
         compressed.Write(new byte[4]);
         int source = 0;
@@ -110,7 +119,7 @@ public static class NativePcSaveCodec
         return file;
     }
 
-    private static (int Offset, int Length) FindMatch(byte[] block, int source)
+    private static (int Offset, int Length) FindMatch(ReadOnlySpan<byte> block, int source)
     {
         int bestLength = 2;
         int bestOffset = 0;

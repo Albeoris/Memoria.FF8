@@ -138,6 +138,75 @@ public sealed class NativeChocoboWorldReaderTests
         Assert.Throws<InvalidDataException>(() => NativeChocoboWorldReader.Read(truncated));
     }
 
+    [Theory]
+    [InlineData(2u, 3u, 1)]
+    [InlineData(2u, 2u, 1)]
+    [InlineData(0u, 0u, 0)]
+    [InlineData(0xFFFFFFFFu, 4u, 1)]
+    [InlineData(7u, 0xFFFFFFFFu, 0)]
+    public void Pc_reader_and_companion_keep_their_distinct_bank_selection(uint first, uint second, int expected)
+    {
+        byte[] image = PcImage();
+        image.AsSpan(2, 64).CopyTo(image.AsSpan(258));
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(10), first);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(266), second);
+        image[3] = 0;
+        image[259] = 0x57;
+        image[201] = 0xBA;
+        image[506] = 0xBD;
+        byte[] encoded = NativeChocoboWorldReader.EncodePc(image.AsSpan(2));
+        Assert.Equal(encoded.Length - 4, (int)BinaryPrimitives.ReadUInt32LittleEndian(encoded));
+        NativeChocoboWorldImport transfer = NativeChocoboWorldReader.Read(encoded);
+        NativeChocoboWorldImport companion = NativeChocoboWorldReader.ReadPcCompanion(encoded);
+        Assert.Equal(0, transfer.SelectedBank);
+        Assert.Equal(100, transfer.Level);
+        Assert.Equal(expected, companion.SelectedBank);
+        Assert.Equal(expected == 0 ? 100 : 57, companion.Level);
+        Assert.Equal(image.AsSpan(2).ToArray(), companion.RawWorld.ToArray());
+        Assert.True(transfer.RawWorld.AsSpan().SequenceEqual(companion.RawWorld.AsSpan()));
+    }
+
+    [Fact]
+    public void Pc_companion_corruption_in_the_selected_bank_is_not_treated_as_an_older_revision()
+    {
+        byte[] image = PcImage();
+        image.AsSpan(2, 64).CopyTo(image.AsSpan(258));
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(266), 3);
+        image[259] = 0xFF;
+        byte[] encoded = NativeChocoboWorldReader.EncodePc(image.AsSpan(2));
+        Assert.Equal(0, NativeChocoboWorldReader.Read(encoded).SelectedBank);
+        Assert.Throws<InvalidDataException>(() => NativeChocoboWorldReader.ReadPcCompanion(encoded));
+    }
+
+    [Fact]
+    public void Pc_writer_refuses_an_image_that_exceeds_the_original_companion_file_size()
+    {
+        byte[] world = new byte[512];
+        new Random(165).NextBytes(world);
+        PcImage().AsSpan(2, 64).CopyTo(world);
+        Assert.Throws<NotSupportedException>(() => NativeChocoboWorldReader.EncodePc(world));
+    }
+
+    [Fact]
+    public void Classic_overwrite_with_a_shorter_envelope_retains_the_files_previous_suffix()
+    {
+        byte[] image = PcImage();
+        image[2 + 0x0E] = 0;
+        byte[] encoded = NativeChocoboWorldReader.EncodePc(image.AsSpan(2));
+        byte[] overwritten = [.. encoded, 0xA7, 0x42];
+        NativeChocoboWorldImport original = NativeChocoboWorldReader.Read(encoded);
+        NativeChocoboWorldImport transfer = NativeChocoboWorldReader.Read(overwritten);
+        NativeChocoboWorldImport companion = NativeChocoboWorldReader.ReadPcCompanion(overwritten);
+        Assert.True(NativeChocoboWorldReader.HasPcCompanionEnvelope(overwritten));
+        Assert.Equal(0, transfer.RawState[0x0E]);
+        Assert.True(original.RawWorld.AsSpan().SequenceEqual(transfer.RawWorld.AsSpan()));
+        Assert.True(transfer.RawWorld.AsSpan().SequenceEqual(companion.RawWorld.AsSpan()));
+        Assert.NotEqual(original.ContentSha256, transfer.ContentSha256);
+        Array.Resize(ref overwritten, NativeChocoboWorldReader.PcCompanionMaximumEncodedSize + 1);
+        Assert.False(NativeChocoboWorldReader.HasPcCompanionEnvelope(overwritten));
+        Assert.Throws<NotSupportedException>(() => NativeChocoboWorldReader.Read(overwritten));
+    }
+
     [Fact]
     public void Mcs_selects_larger_unsigned_counter_and_falls_back_from_structural_corruption()
     {

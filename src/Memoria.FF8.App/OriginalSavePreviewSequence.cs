@@ -5,6 +5,22 @@ namespace Memoria.FF8;
 
 internal static class OriginalSavePreviewSequence
 {
+    public static bool MatchesPublished(byte[] content, byte[] published)
+    {
+        try
+        {
+            byte[] current = NativePcSaveCodec.Decode(content).Block;
+            byte[] previous = NativePcSaveCodec.Decode(published).Block;
+            previous.AsSpan(394, 2).CopyTo(current.AsSpan(394));
+            previous.AsSpan(460, 4).CopyTo(current.AsSpan(460));
+            return current.AsSpan().SequenceEqual(previous);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
     public static byte[] Refresh(byte[] content, string destinationPath)
     {
         byte[] block = NativePcSaveCodec.Decode(content).Block;

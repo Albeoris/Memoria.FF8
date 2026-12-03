@@ -12,7 +12,7 @@ internal sealed record OriginalSaveMetadataUpdate(string Path, ImmutableArray<by
 
 internal static class OriginalSaveMetadata
 {
-    public static OriginalSaveMetadataUpdate? Prepare(string savePath, byte[] content, DateTimeOffset? now = null)
+    public static OriginalSaveMetadataUpdate? Prepare(string savePath, byte[] content, DateTimeOffset? now = null, byte[]? companion = null)
     {
         ArgumentNullException.ThrowIfNull(content);
         string fullPath = Path.GetFullPath(savePath);
@@ -80,14 +80,38 @@ internal static class OriginalSaveMetadata
         {
             entry = matches[0];
         }
-        entry.Element("timestamp")!.Value = (now ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
-        entry.Element("signature")!.Value = Signature(content, userId);
+        string timestamp = (now ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        Update(entry, content, userId, timestamp, keepUnchangedTimestamp: companion is not null);
+        if (companion is not null)
+        {
+            XElement[] companionEntries = root.Elements("savefile").Where(candidate => (string?)candidate.Attribute("type") == "choco").ToArray();
+            if (companionEntries.Length > 1)
+            {
+                throw new InvalidDataException("Original save metadata contains duplicate Chocobo World entries.");
+            }
+            XElement companionEntry = companionEntries.SingleOrDefault() ?? new XElement("savefile", new XAttribute("type", "choco"), new XElement("timestamp"), new XElement("signature"));
+            if (companionEntry.Parent is null)
+            {
+                root.Add(companionEntry);
+            }
+            Update(companionEntry, companion, userId, timestamp, keepUnchangedTimestamp: true);
+        }
         using MemoryStream output = new();
         using (XmlWriter writer = XmlWriter.Create(output, new XmlWriterSettings { Encoding = new UTF8Encoding(false), Indent = false, OmitXmlDeclaration = false }))
         {
             document.Save(writer);
         }
         return new(metadataPath, original?.ToImmutableArray(), output.ToArray().ToImmutableArray());
+    }
+
+    private static void Update(XElement entry, byte[] content, string userId, string timestamp, bool keepUnchangedTimestamp)
+    {
+        string signature = Signature(content, userId);
+        if (!keepUnchangedTimestamp || entry.Element("signature")!.Value != signature || entry.Element("timestamp")!.Value.Length == 0)
+        {
+            entry.Element("timestamp")!.Value = timestamp;
+        }
+        entry.Element("signature")!.Value = signature;
     }
 
     private static void ValidateEntries(XElement root)

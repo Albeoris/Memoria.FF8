@@ -9,12 +9,12 @@ internal sealed partial class RecreateGame
 {
     private ChocoboImportPreview? chocoboTransferPreview;
     private string? chocoboTransferPath;
-    private bool promptNewGameChocoboClaim;
     private ChocoboPresentationText? lastChocoboResultText;
 
     private void InitializeChocoboWorldIntegration()
     {
         gameMenus!.ConnectChocoboWorldAsync(DiscoverChocoboWorldSaves, BrowseChocoboWorldSave, path => PreviewChocoboWorldFile(path, false), CommitChocoboWorldFile, PreviewChocoboWorldClaim, CommitChocoboWorldClaim, () => PreviewChocoboWorldFile(chocoboTransferPath!, true), () => lastChocoboResultText);
+        gameMenus!.ConnectChocoboJourney(ReadChocoboJourneyMenu, EnterChocoboJourney, CommitChocoboJourneyHome);
     }
 
     private IReadOnlyList<ChocoboImportSource> DiscoverChocoboWorldSaves()
@@ -124,15 +124,4 @@ internal sealed partial class RecreateGame
         return result.Message;
     }
 
-    private void ShowPendingNewGameChocoboClaim()
-    {
-        if (promptNewGameChocoboClaim && session.State.Scene is SceneKind.Field or SceneKind.WorldMap && session.State.Economy is not null && ChocoboWorldBoundaryUnavailableReason is null && gameMenus?.IsOpen != true)
-        {
-            promptNewGameChocoboClaim = false;
-            if (ChocoboWorldSettings.ShouldOfferClaim(session.State))
-            {
-                gameMenus?.ShowChocoboClaim();
-            }
-        }
-    }
 }

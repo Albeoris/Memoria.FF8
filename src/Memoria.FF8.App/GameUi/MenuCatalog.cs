@@ -40,7 +40,7 @@ public static class MenuCatalog
             controller.Register(new MenuScreenDefinition { Id = id, Title = title, Help = help, Entries = entries, Details = details ?? (c => Boundary(c)), Layout = id.StartsWith("battle-", StringComparison.Ordinal) ? MenuLayout.BattleHud : layout, MainCommand = main, GalleryEligible = galleryEligible, Columns = columns });
         }
 
-        Add("main", "Menu", "Select a command.", true, c => c.Definitions.Where(s => s.MainCommand).Select(s => MainCommand(c, s)).ToArray(), layout: MenuLayout.Main);
+        Add("main", "Menu", "Select a command.", true, c => [.. c.Definitions.Where(s => s.MainCommand).Select(s => MainCommand(c, s)), .. c.MainChocoboJourneyEntries()], layout: MenuLayout.Main);
         Add("junction", "Junction", "Junction Guardian Forces, magic, commands and abilities.", true, c =>
         [
             Link(c, "junction-options", c.SystemText("ui.register.entry.help.junction", "Junction"), c.SystemText("ui.register.entry.help.junction.a.gf.or.magic", "Junction a GF or magic.")),

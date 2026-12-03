@@ -184,7 +184,7 @@ internal sealed partial class PlayerSaveStore
 
     private static bool RequiresMemoriaBattleRoster(GameState state) => state.CharacterVitals?.AdditionalCombatParty is { Length: > 0 };
 
-    public void Save(int slot, GameSession session, Action<GameState>? validateContinuation = null, NativeCharacterVitals? targetSource = null, bool allowGuardianForceLoss = false, short? originalPlaceId = null, Func<string, Action<GameState>?, DateTime?, GameState>? writeGameplay = null, bool combinedSession = false, bool allowBattleLoadoutLoss = false)
+    public void Save(int slot, GameSession session, Action<GameState>? validateContinuation = null, NativeCharacterVitals? targetSource = null, bool allowGuardianForceLoss = false, short? originalPlaceId = null, Func<string, Action<GameState>?, DateTime?, GameState>? writeGameplay = null, bool combinedSession = false, bool allowBattleLoadoutLoss = false, OriginalChocoboWorldExport? reviewedChocobo = null)
     {
         if (Game != SessionGame.Ff8)
         {
@@ -220,8 +220,14 @@ internal sealed partial class PlayerSaveStore
                 {
                     throw new InvalidOperationException("Original world preview projection requires target game definitions.");
                 }
+                OriginalChocoboWorldExport chocobo = reviewedChocobo ?? OriginalChocoboWorldExport.Prepare(snapshot, target, gameDirectory);
+                if (reviewedChocobo is null && chocobo.Losses.Count != 0)
+                {
+                    throw new NotSupportedException("Review Chocobo World conversion before saving to this original FFVIII slot.");
+                }
+                snapshot = chocobo.Project(snapshot, target);
                 byte[] bytes = targetSource is null ? NativePcSaveConverter.Export(snapshot) : NativePcSaveConverter.Export(snapshot, targetSource, allowGuardianForceLoss, originalPlaceId, allowBattleLoadoutLoss);
-                SaveOriginal(target, bytes, validateContinuation, refreshPreview: true);
+                SaveOriginal(target, bytes, validateContinuation, refreshPreview: true, reviewedChocobo: chocobo);
             }
             else
             {
@@ -347,6 +353,10 @@ internal sealed partial class PlayerSaveStore
         try
         {
             ValidatePath(path);
+            if (original)
+            {
+                OriginalSavePublication.Recover(Path.GetDirectoryName(path)!);
+            }
             var file = new FileInfo(path);
             if (!file.Exists)
             {

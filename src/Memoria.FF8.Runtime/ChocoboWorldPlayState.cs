@@ -95,7 +95,7 @@ public sealed record ChocoboWorldPlayState
         {
             throw new InvalidDataException("Invalid Chocobo World combatant state.");
         }
-        if (World[47] == 17 && (World[53] is < 1 or > 9 || (World[52] >> 4) >= World[53] || (World[52] & 15) is 5 or > 6 || World.AsSpan(55, World[53]).IndexOfAnyInRange((byte)9, byte.MaxValue) >= 0))
+        if (World[47] == 17 && (World[53] is < 1 or > 9 || (World[52] >> 4) >= World[53] || (World[52] & 15) is 5 or > 7 || World.AsSpan(55, World[53]).IndexOfAnyInRange((byte)9, byte.MaxValue) >= 0))
         {
             throw new InvalidDataException("Invalid Chocobo World medal board.");
         }
@@ -108,6 +108,7 @@ public sealed record ChocoboWorldPlayState
 
 public sealed record ChocoboWorldJourney(ChocoboWorldPlayState Play, NativePocketStationState? Home, bool IsAway, ImmutableArray<byte> AssociatedMirror)
 {
+    public uint? DeviceId { get; init; }
     [JsonIgnore] public ImmutableArray<byte> NativeWorld => Play.World;
 
     public void Validate()
@@ -121,4 +122,3 @@ public sealed record ChocoboWorldJourney(ChocoboWorldPlayState Play, NativePocke
         }
     }
 }
-

@@ -203,6 +203,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (windowCloseDecision is null && !playerLoadTransition.Active && UpdatePerformanceTraceUi())
         {
+            PauseChocoboJourneyInput();
             PollModalRecoveryControls();
             return;
         }
@@ -256,10 +257,12 @@ internal sealed partial class RecreateGame : GamePresentationHost
         SynchronizePhysicalInputFocus();
         if (UpdatePlayerLoadTransition(gameTime.ElapsedGameTime))
         {
+            PauseChocoboJourneyInput();
             return;
         }
         if (UpdateWindowCloseConfirmation())
         {
+            PauseChocoboJourneyInput();
             PollModalRecoveryControls();
             controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
             return;
@@ -273,6 +276,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (dialogContext.IsBusy)
         {
+            PauseChocoboJourneyInput();
             PollModalRecoveryControls();
             dialogInputBlocked = true;
             UpdateGameConfirmation();
@@ -293,14 +297,20 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             return;
         }
-        ShowPendingNewGameChocoboClaim();
-        UpdateAchievements();
+        if (!chocoboJourneyActive)
+        {
+            UpdateAchievements();
+        }
         if (UpdateFocusPause())
         {
-            if (languageChange is null && lightingEditor is null && lightingRebinding is null && !updateSave.Paused)
+            if (!chocoboJourneyActive && languageChange is null && lightingEditor is null && lightingRebinding is null && !updateSave.Paused)
             {
                 PumpModPublications();
             }
+            return;
+        }
+        if (UpdateChocoboJourney(gameTime))
+        {
             return;
         }
         if (PollScene3DShortcut() || UpdateLightingAuthoring(gameTime))
@@ -1330,11 +1340,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private void RestorePlayerState(GameState state)
     {
         ReplacePlayerSession(new GameSession(ChocoboWorldSettings.Migrate(state, resourceHost!.Resources.Source.Edition)));
-        promptNewGameChocoboClaim = session.State.GameplayPreferences.ChocoboWorldMode == ChocoboWorldMode.Memoria;
     }
 
     private void ReplacePlayerSession(GameSession replacement, MovieClock? preparedClock = null, GameWorld? preparedWorld = null)
     {
+        ExitChocoboJourney();
         EndStartup();
         ClearBattlePresentation();
         sceneInspector = null;
@@ -1445,7 +1455,6 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 world.ApplyBattleInput(input);
             }
         }
-        promptNewGameChocoboClaim = session.State.GameplayPreferences.ChocoboWorldMode == ChocoboWorldMode.Memoria;
         presentedDialogue = null;
         dialoguePages.Clear();
         fieldSeconds = 0;
@@ -2131,6 +2140,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
             crossoverSetup?.Dispose();
             crossoverAssets?.Dispose();
             confirmationOverlay.Dispose();
+            chocoboJourneyAudio?.Dispose();
+            chocoboJourneyTexture?.Dispose();
             windowCloseConfirmation.Dispose();
             if (ModelBrowserDialogs.Confirmation?.Target == this)
             {

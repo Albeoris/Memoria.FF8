@@ -45,6 +45,7 @@ public sealed partial class MenuController
         RegisterBattleLoadoutScreens();
         RegisterNamingScreens();
         RegisterChocoboWorldScreens();
+        RegisterChocoboJourneyScreen();
         RegisterMagazineScreens();
         RegisterItemImageScreen();
         RegisterJunctionDashboard();

@@ -4,6 +4,7 @@ public static partial class SystemTextCatalog
 {
     private static void InitializeChocoboDefaults(Dictionary<string, string> defaults)
     {
+        InitializeChocoboJourneyDefaults(defaults);
         defaults["chocobo.literal"] = "{0}";
         defaults["chocobo.list.separator"] = ", ";
         defaults["chocobo.header.separator"] = " · ";
@@ -87,5 +88,76 @@ public static partial class SystemTextCatalog
         defaults["chocobo.error.inventory-slots"] = "A reward grant requires the native inventory slots.";
         defaults["chocobo.error.grant-quantity"] = "A reward grant requires a nonempty native item and a quantity from one to one hundred.";
         defaults["chocobo.error.ledger-invalid"] = "The saved Chocobo reward ledger is invalid.";
+    }
+    private static void InitializeChocoboJourneyDefaults(Dictionary<string, string> defaults)
+    {
+        defaults["chocobo.journey.title"] = "Chocobo World";
+        defaults["chocobo.journey.help"] = "Open Boko's journey.";
+        defaults["chocobo.journey.play"] = "Play";
+        defaults["chocobo.journey.attach"] = "Choose companion save…";
+        defaults["chocobo.journey.attach.help"] = "Boko is already away. Choose the companion save for this journey.";
+        defaults["chocobo.journey.resume"] = "Resume journey";
+        defaults["chocobo.journey.depart"] = "Send Boko into the world";
+        defaults["chocobo.journey.home"] = "Bring Boko home";
+        defaults["chocobo.journey.home.review"] = "Review Boko's finds.";
+        defaults["chocobo.journey.home.complete"] = "Boko is home.";
+        defaults["chocobo.journey.home.status"] = "{0} · Level {1}";
+        defaults["chocobo.journey.home.finds"] = "Finds · A {0}   B {1}   C {2}   D {3}";
+        defaults["chocobo.journey.mode"] = "Select Memoria before opening a journey.";
+        defaults["chocobo.journey.locked"] = "Meet Boko in a Chocobo Forest to begin.";
+        defaults["chocobo.journey.association"] = "The stored journey belongs to a different Boko state. Load the matching FFVIII save to resume.";
+        defaults["chocobo.journey.boundary"] = "Open the journey from the regular field or world map menu.";
+        defaults["chocobo.journey.exit"] = "Return to FFVIII";
+        defaults["chocobo.journey.battle-input"] = "Release {0} to speed up Boko's attack.";
+        defaults["chocobo.journey.enemy-hp"] = "Enemy HP";
+        defaults["chocobo.journey.boko-hp"] = "Boko's HP";
+        defaults["chocobo.journey.enemy-timer"] = "Enemy timer";
+        defaults["chocobo.journey.boko-timer"] = "Boko's timer";
+        defaults["chocobo.journey.weapon"] = "{0} Offered {1}   ·   {2} Current {3}";
+        defaults["chocobo.journey.weapon.current"] = "Weapon {0}";
+        defaults["chocobo.journey.status"] = "Level {0}   ·   HP {1}/{2}";
+        defaults["chocobo.journey.travel.help"] = "Choose a direction or let Boko walk on his own.";
+        defaults["chocobo.journey.event-wait"] = "Wait for events · {0}";
+        defaults["chocobo.journey.mog-standby"] = "MiniMog standby · {0}";
+        defaults["chocobo.journey.range"] = "Movement range · {0}";
+        defaults["chocobo.journey.status.help"] = "Use the direction buttons to browse.";
+        defaults["chocobo.journey.rest.help"] = "Boko is recovering.";
+        defaults["chocobo.journey.confirm.help"] = "Confirm to continue.";
+        defaults["chocobo.journey.travel"] = "Travel";
+        defaults["chocobo.journey.battle"] = "Battle";
+        defaults["chocobo.journey.event"] = "Encounter";
+        defaults["chocobo.journey.weapon.choose"] = "Choose a weapon";
+        defaults["chocobo.journey.medal"] = "Medal board";
+        defaults["chocobo.journey.rest"] = "Rest";
+        defaults["chocobo.journey.status.title"] = "Boko's status";
+        defaults["chocobo.journey.victory"] = "Victory";
+        defaults["chocobo.journey.on"] = "On";
+        defaults["chocobo.journey.off"] = "Off";
+        defaults["chocobo.journey.paused"] = "Journey paused";
+        defaults["chocobo.journey.continue"] = "Continue";
+        defaults["chocobo.journey.auto"] = "Auto-battle · {0}";
+        defaults["chocobo.journey.controls"] = "{0} Actions   ·   {1} Confirm";
+        defaults["chocobo.journey.legacy-claim"] = "Review the remaining exclusive items.";
+        defaults["chocobo.journey.move.boko"] = "Boko attacks";
+        defaults["chocobo.journey.move.enemy"] = "The opponent attacks";
+        defaults["chocobo.journey.move.mog"] = "MiniMog helps Boko";
+        defaults["chocobo.journey.move.win"] = "Boko wins";
+        defaults["chocobo.journey.move.loss"] = "Boko needs to recover";
+        defaults["chocobo.journey.move.miss"] = "Miss";
+        defaults["chocobo.journey.move.damage"] = "{0} HP lost";
+        defaults["chocobo.journey.weapon.selected"] = "Selected weapon {0}";
+        defaults["chocobo.journey.medal.help"] = "Confirm to stop on a free cell. A complete line raises Boko's level.";
+        defaults["chocobo.journey.medal.placing"] = "Choosing a medal cell…";
+        defaults["chocobo.journey.medal.placed"] = "Medal placed";
+        defaults["chocobo.journey.event.accept"] = "Confirm to investigate.";
+        defaults["chocobo.journey.event.mog"] = "Boko meets MiniMog.";
+        defaults["chocobo.journey.event.mog-standby"] = "MiniMog offers help.";
+        defaults["chocobo.journey.event.mog-medal"] = "MiniMog has a medal for Boko.";
+        defaults["chocobo.journey.event.upgrade"] = "Boko's special attack grows stronger.";
+        defaults["chocobo.journey.event.weapon"] = "Boko finds a weapon.";
+        defaults["chocobo.journey.event.find"] = "Boko finds a class {0} item.";
+        defaults["chocobo.journey.event.opponent"] = "An opponent approaches.";
+        defaults["chocobo.journey.event.recover"] = "Boko needs to recover after the encounter.";
+        defaults["chocobo.journey.event.milestone"] = "Level {0} milestone";
     }
 }

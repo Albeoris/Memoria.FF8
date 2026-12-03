@@ -257,6 +257,18 @@ internal sealed partial class ChocoboWorldSimulation
         {
             throw new InvalidDataException("Invalid Chocobo World medal selection.");
         }
+        if (stage == 7)
+        {
+            if (timer < 0 || (released & ChocoboWorldButtons.Action) != 0)
+            {
+                LeaveMedal();
+            }
+            else
+            {
+                world[54] = (byte)timer;
+            }
+            return;
+        }
         if (stage == 0)
         {
             stage = 1;
@@ -323,12 +335,25 @@ internal sealed partial class ChocoboWorldSimulation
                 }
                 else
                 {
-                    ReturnToTravel();
+                    world[52] = 7;
+                    world[54] = 30;
                 }
                 return;
             }
         }
-        EnterTravel();
+        LeaveMedal();
+    }
+
+    private void LeaveMedal()
+    {
+        if (world[2] == 0)
+        {
+            BeginRest();
+        }
+        else
+        {
+            EnterTravel();
+        }
     }
 
     private void BeginRest(int variant = 0)
@@ -371,4 +396,3 @@ internal sealed partial class ChocoboWorldSimulation
         }
     }
 }
-

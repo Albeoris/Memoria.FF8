@@ -1,0 +1,129 @@
+using System.Collections.Immutable;
+using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class ChocoboJourneyHostTests
+{
+    [Theory]
+    [InlineData(10, 100)]
+    [InlineData(20, 50)]
+    [InlineData(40, 25)]
+    [InlineData(100, 10)]
+    public void Journey_clock_uses_its_own_twenty_five_ticks_per_second(int milliseconds, int frames)
+    {
+        ChocoboJourneyClock clock = new();
+        List<ChocoboWorldButtons> ticks = [];
+        for (int frame = 0; frame < frames; frame++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(milliseconds), ChocoboWorldButtons.None, ticks.Add);
+        }
+        Assert.Equal(25, ticks.Count);
+    }
+
+    [Fact]
+    public void Short_manual_press_is_sampled_and_boundary_discards_queued_input()
+    {
+        ChocoboJourneyClock clock = new();
+        List<ChocoboWorldButtons> ticks = [];
+        clock.Advance(TimeSpan.FromMilliseconds(10), ChocoboWorldButtons.Left, ticks.Add);
+        clock.Advance(TimeSpan.FromMilliseconds(30), ChocoboWorldButtons.None, ticks.Add);
+        Assert.Equal(ChocoboWorldButtons.Left, Assert.Single(ticks));
+        clock.Advance(TimeSpan.FromMilliseconds(30), ChocoboWorldButtons.Right, ticks.Add);
+        clock.Reset();
+        clock.Advance(TimeSpan.FromMilliseconds(10), ChocoboWorldButtons.None, ticks.Add);
+        Assert.Single(ticks);
+        clock.Advance(TimeSpan.FromMilliseconds(30), ChocoboWorldButtons.None, ticks.Add);
+        Assert.Equal(new[] { ChocoboWorldButtons.Left, ChocoboWorldButtons.None }, ticks);
+    }
+
+    [Fact]
+    public void Both_digital_directions_and_analog_deflection_are_preserved()
+    {
+        InputFrame input = new(0, -0.75f, false, false, false, false);
+        ChocoboWorldButtons buttons = ChocoboJourneyClock.ReadButtons(input, 0xA040);
+        Assert.Equal(ChocoboWorldButtons.Left | ChocoboWorldButtons.Right | ChocoboWorldButtons.Up | ChocoboWorldButtons.Action, buttons);
+    }
+
+    [Fact]
+    public void Debug_room_edges_follow_the_playthrough_control_profile()
+    {
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithoutBinding(ControlAction.DebugRoom, ControlDevice.Keyboard);
+        KeyboardInput keyboard = new() { Profile = profile.WithBinding(ControlAction.DebugRoom, ControlDevice.Keyboard, new InputChord([Keys.F8], []), true) };
+        keyboard.Read(default, true);
+        keyboard.Read(new KeyboardState(Keys.F2), true);
+        Assert.False(keyboard.DebugRoomRequested);
+        keyboard.Read(new KeyboardState(Keys.F8), true);
+        Assert.True(keyboard.DebugRoomRequested);
+        keyboard.SuppressHeldUiInput();
+        keyboard.Read(new KeyboardState(Keys.F8), true);
+        Assert.False(keyboard.DebugRoomRequested);
+    }
+
+    [Theory]
+    [InlineData(320, 240)]
+    [InlineData(640, 480)]
+    [InlineData(1920, 1080)]
+    public void Lcd_uses_whole_pixels_and_leaves_room_for_actions(int width, int height)
+    {
+        Rectangle viewport = new(0, 0, width, height);
+        ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(viewport);
+        Assert.True(viewport.Contains(layout.Body));
+        Assert.Equal(layout.Display.Width, layout.Display.Height);
+        Assert.Equal(0, layout.Display.Width % 32);
+        Assert.True(layout.Display.Bottom < layout.Home.Top);
+        Assert.False(layout.Home.Intersects(layout.Exit));
+        Assert.True(layout.Overlay.Contains(layout.OverlayRow(2)));
+    }
+
+    [Fact]
+    public void Fallback_lcd_composes_pixels_on_both_sides_of_the_battle()
+    {
+        byte[] world = new byte[512];
+        world[47] = 3;
+        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
+        uint[] rows = new ChocoboJourneyLcd().Compose(play, null).ToArray();
+        Assert.Equal(32, rows.Length);
+        Assert.Contains(rows.Take(24), row => (row & 0xFFFF) != 0);
+        Assert.Contains(rows.Take(24), row => (row >> 16) != 0);
+    }
+
+    [Fact]
+    public void Battle_lcd_distinguishes_attack_impact_and_victory()
+    {
+        byte[] world = new byte[512];
+        world[47] = 3;
+        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
+        ChocoboJourneyLcd lcd = new();
+        uint[] neutral = lcd.Compose(play, null).ToArray();
+        ChocoboWorldPlayState attack = play with { World = play.World.SetItem(52, 4), AnimationTicks = 5 };
+        ChocoboWorldPlayState damage = play with { World = play.World.SetItem(52, 5).SetItem(56, 4), AnimationTicks = 3 };
+        ChocoboWorldPlayState victory = play with { World = play.World.SetItem(52, 16), AnimationTicks = 9 };
+        Assert.False(neutral.AsSpan().SequenceEqual(lcd.Compose(attack, null)));
+        Assert.False(neutral.AsSpan().SequenceEqual(lcd.Compose(damage, null)));
+        Assert.False(neutral.AsSpan().SequenceEqual(lcd.Compose(victory, null)));
+        Assert.DoesNotContain(lcd.Compose(victory, null).ToArray().Skip(12).Take(12), row => (row & 0xFFFF) != 0);
+    }
+
+    [Fact]
+    public void Weapon_and_medal_lcds_mark_the_live_selection()
+    {
+        byte[] world = new byte[512];
+        world[47] = 2;
+        world[48] = 5;
+        world[52] = 3;
+        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
+        ChocoboJourneyLcd lcd = new();
+        uint[] current = lcd.Compose(play, null).ToArray();
+        uint[] offer = lcd.Compose(play with { World = play.World.SetItem(60, 1) }, null).ToArray();
+        Assert.NotEqual(current[7], offer[7]);
+        Assert.NotEqual(current[22], offer[22]);
+
+        ImmutableArray<byte> medal = play.World.SetItem(47, 17).SetItem(52, 1).SetItem(53, 2).SetItem(55, 0).SetItem(56, 8);
+        uint[] first = lcd.Compose(play with { World = medal }, null).ToArray();
+        uint[] last = lcd.Compose(play with { World = medal.SetItem(52, 0x11) }, null).ToArray();
+        Assert.False(first.AsSpan().SequenceEqual(last));
+    }
+}

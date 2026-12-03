@@ -8,7 +8,33 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeChocoboWorldReader
 {
-    public static NativeChocoboWorldImport Read(ReadOnlySpan<byte> file)
+    public const int PcCompanionMaximumEncodedSize = 516;
+
+    public static NativeChocoboWorldImport Read(ReadOnlySpan<byte> file) => Read(file, pcCompanion: false);
+
+    public static NativeChocoboWorldImport ReadPcCompanion(ReadOnlySpan<byte> file) => Read(file, pcCompanion: true);
+
+    public static bool HasPcCompanionEnvelope(ReadOnlySpan<byte> file) =>
+        file.Length <= PcCompanionMaximumEncodedSize && PcCompressedLength(file) != 0;
+
+    public static byte[] EncodePc(ReadOnlySpan<byte> nativeWorld)
+    {
+        if (nativeWorld.Length != 512 || !ValidState(nativeWorld[..64]))
+        {
+            throw ChocoboText.Create("chocobo.error.state-incomplete").InvalidData();
+        }
+        byte[] image = new byte[514];
+        BinaryPrimitives.WriteUInt16LittleEndian(image, 0x08FF);
+        nativeWorld.CopyTo(image.AsSpan(2));
+        byte[] file = NativePcSaveCodec.EncodeLzss(image);
+        if (file.Length > PcCompanionMaximumEncodedSize)
+        {
+            throw ChocoboText.Create("chocobo.error.companion-size").NotSupported();
+        }
+        return file;
+    }
+
+    private static NativeChocoboWorldImport Read(ReadOnlySpan<byte> file, bool pcCompanion)
     {
         string hash = Convert.ToHexString(SHA256.HashData(file));
         byte[] world;
@@ -16,6 +42,7 @@ public static class NativeChocoboWorldReader
         string formatId;
         int first;
         bool dual;
+        int pcLength = PcCompressedLength(file);
         if (file.Length == 514 && BinaryPrimitives.ReadUInt16LittleEndian(file) == 0x08FF)
         {
             world = file[2..].ToArray();
@@ -24,9 +51,9 @@ public static class NativeChocoboWorldReader
             first = 0;
             dual = false;
         }
-        else if (file.Length >= 5 && file.Length <= 1024 && BinaryPrimitives.ReadUInt32LittleEndian(file) == file.Length - 4)
+        else if (pcLength != 0)
         {
-            byte[] decoded = Expand(file);
+            byte[] decoded = Expand(file[..(pcLength + 4)]);
             if (BinaryPrimitives.ReadUInt16LittleEndian(decoded) != 0x08FF)
             {
                 throw ChocoboText.Create("chocobo.error.save-header").InvalidData();
@@ -37,7 +64,7 @@ public static class NativeChocoboWorldReader
             first = 0;
             dual = false;
         }
-        else if (file.Length == 0xE080 && IsDirectoryName(file.Slice(10, 20)))
+        else if (!pcCompanion && file.Length == 0xE080 && IsDirectoryName(file.Slice(10, 20)))
         {
             world = file[128..].ToArray();
             format = "PlayStation MCS";
@@ -45,7 +72,7 @@ public static class NativeChocoboWorldReader
             first = 0x200;
             dual = true;
         }
-        else if (file.Length == 0xE000 && IsWorldTitle(file))
+        else if (!pcCompanion && file.Length == 0xE000 && IsWorldTitle(file))
         {
             world = file.ToArray();
             format = "PocketStation raw application";
@@ -62,20 +89,53 @@ public static class NativeChocoboWorldReader
             throw ChocoboText.Create("chocobo.error.application-header").InvalidData();
         }
         bool primaryValid = ValidState(world.AsSpan(first, 64));
-        bool backupValid = dual && ValidState(world.AsSpan(first + 256, 64));
-        if (!primaryValid && !backupValid)
+        bool backupValid = (dual || pcCompanion) && ValidState(world.AsSpan(first + 256, 64));
+        int bank;
+        if (pcCompanion)
         {
-            throw ChocoboText.Create("chocobo.error.no-valid-bank").InvalidData();
+            uint firstRevision = BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(8));
+            uint secondRevision = BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(264));
+            if (firstRevision == 0 && secondRevision == 0)
+            {
+                firstRevision = 1;
+            }
+            firstRevision = firstRevision == uint.MaxValue ? 0 : firstRevision;
+            secondRevision = secondRevision == uint.MaxValue ? 0 : secondRevision;
+            bank = firstRevision > secondRevision ? 0 : 1;
+            if (firstRevision == 0 && secondRevision == 0 || !(bank == 0 ? primaryValid : backupValid))
+            {
+                throw ChocoboText.Create("chocobo.error.no-valid-bank").InvalidData();
+            }
         }
-        int bank = !primaryValid || (backupValid && BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(first + 264)) > BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(first + 8))) ? 1 : 0;
+        else
+        {
+            if (!primaryValid && !backupValid)
+            {
+                throw ChocoboText.Create("chocobo.error.no-valid-bank").InvalidData();
+            }
+            bank = !primaryValid || (backupValid && BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(first + 264)) > BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(first + 8))) ? 1 : 0;
+        }
         ReadOnlySpan<byte> state = world.AsSpan(first + bank * 256, 64);
         int level = Bcd(state[1]);
         return new(format, hash, bank, BinaryPrimitives.ReadUInt32LittleEndian(state[8..]), BinaryPrimitives.ReadUInt32LittleEndian(state[0x28..]), Bcd(state[0x0D]) * 100 + Bcd(state[0x0C]), level == 0 ? 100 : level, Bcd(state[2]), Bcd(state[3]), state[0x2D], state[0], ImmutableArray.Create(Bcd(state[0x14]), Bcd(state[0x15]), Bcd(state[0x16]), Bcd(state[0x17])), ImmutableArray.CreateRange(state.ToArray()), ImmutableArray.CreateRange(world))
         {
             FormatText = ChocoboText.Create(formatId),
-            BackupRevision = dual ? BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(first + (1 - bank) * 256 + 8)) : null,
-            BackupStructurallyValid = dual && (bank == 0 ? backupValid : primaryValid)
+            BackupRevision = dual || pcCompanion ? BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(first + (1 - bank) * 256 + 8)) : null,
+            BackupStructurallyValid = (dual || pcCompanion) && (bank == 0 ? backupValid : primaryValid)
         };
+    }
+
+    private static int PcCompressedLength(ReadOnlySpan<byte> file)
+    {
+        if (file.Length is < 5 or > 1024)
+        {
+            return 0;
+        }
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(file);
+        int available = file.Length - 4;
+        // The Classic exchange overwrites the prefix and payload of an existing companion file.
+        // Its previous suffix can remain when the next valid payload is shorter.
+        return length <= available && (length == available || file.Length <= PcCompanionMaximumEncodedSize) ? (int)length : 0;
     }
 
     private static bool IsDirectoryName(ReadOnlySpan<byte> value)

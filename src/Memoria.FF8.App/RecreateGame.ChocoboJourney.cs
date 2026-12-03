@@ -1,0 +1,352 @@
+using System.Diagnostics;
+using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+
+namespace Memoria.FF8;
+
+internal sealed partial class RecreateGame
+{
+    private enum ChocoboJourneyOverlay
+    {
+        None,
+        Actions,
+        Debug
+    }
+
+    private readonly ChocoboJourneyClock chocoboJourneyClock = new();
+    private ChocoboJourneyOverlay chocoboJourneyOverlay;
+    private ChocoboJourneyAudio? chocoboJourneyAudio;
+    private ChocoboImportPreview? chocoboJourneyHome;
+    private int? chocoboJourneyControllerGeneration;
+    private int chocoboJourneySelection;
+    private bool chocoboJourneyActive;
+    private bool chocoboJourneyMouseHeld;
+
+    private ChocoboJourneyMenuStatus ReadChocoboJourneyMenu()
+    {
+        bool unlocked = session.State.PocketStation is { } pocket && (pocket.Flags & 1) != 0;
+        bool memoria = session.State.GameplayPreferences.ChocoboWorldMode == ChocoboWorldMode.Memoria;
+        bool resume = session.ChocoboWorldPlay is not null;
+        bool unmatchedJourney = !resume && session.State.ChocoboWorldJourney?.IsAway == true;
+        bool attach = !resume && !unmatchedJourney && ((session.State.PocketStation?.Flags ?? 0) & 2) != 0;
+        ChocoboPresentationText? boundary = ChocoboWorldBoundaryUnavailableText;
+        string? reason = boundary?.Format(LocalizeAuthored);
+        if (reason is null && !memoria)
+        {
+            reason = LocalizeAuthored("chocobo.journey.mode", "Select Memoria before opening a journey.");
+        }
+        if (reason is null && !unlocked)
+        {
+            reason = LocalizeAuthored("chocobo.journey.locked", "Meet Boko in a Chocobo Forest to begin.");
+        }
+        if (reason is null && unmatchedJourney)
+        {
+            reason = LocalizeAuthored("chocobo.journey.association", "The stored journey belongs to a different Boko state. Load the matching FFVIII save to resume.");
+        }
+        if (reason is null && !CanOpenChocoboJourney())
+        {
+            reason = LocalizeAuthored("chocobo.journey.boundary", "Open the journey from the regular field or world map menu.");
+        }
+        return new(unlocked && memoria, resume, attach, reason);
+    }
+
+    private bool CanOpenChocoboJourney()
+    {
+        if (world is null || worldTransfer is not null || battleEntryTransition is not null || world.HasPendingBattle || world.ActiveTripleTriad is not null || autoPlay?.Running == true || playerLoadTransition.Active || updateSave.Paused)
+        {
+            return false;
+        }
+        return session.State.Scene switch
+        {
+            SceneKind.Field => events?.CanOpenFieldMenu == true,
+            SceneKind.WorldMap => session.State.World?.DrawPoint is null,
+            _ => false
+        };
+    }
+
+    private void EnterChocoboJourney(string? path)
+    {
+        ChocoboJourneyMenuStatus status = ReadChocoboJourneyMenu();
+        if (status.UnavailableReason is { } reason)
+        {
+            throw new InvalidOperationException(reason);
+        }
+        if (status.Attach && path is not null)
+        {
+            session.AttachChocoboWorld(NativeChocoboWorldReader.ReadPcCompanion(ReadChocoboWorldFile(path)));
+        }
+        else if (!status.Resume && !status.Attach && path is null)
+        {
+            session.StartChocoboWorld();
+        }
+        else if (!status.Resume || path is not null)
+        {
+            throw ChocoboText.Create("chocobo.journey.attach.help").InvalidOperation();
+        }
+        LoadChocoboJourneyResources();
+        if (options.AudioEnabled && chocoboJourneyResources is { } resources)
+        {
+            chocoboJourneyAudio = new(audioOutput, id => resources.TryGetWave(id, out var wave) ? wave : default);
+        }
+        chocoboJourneyActive = true;
+        chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
+        presentationTiming.DiscardPendingTime();
+        gameMenus?.InvalidateLiveData();
+        PauseChocoboJourneyInput();
+        SynchronizeFieldAudioPause();
+    }
+
+    private void ExitChocoboJourney()
+    {
+        if (!chocoboJourneyActive)
+        {
+            return;
+        }
+        PauseChocoboJourneyInput();
+        chocoboJourneyActive = false;
+        chocoboJourneyHome = null;
+        chocoboJourneyControllerGeneration = null;
+        chocoboJourneyResources = null;
+        chocoboJourneyAudio?.Dispose();
+        chocoboJourneyAudio = null;
+        chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
+        drainUiButtons = true;
+        gameMenus?.InvalidateLiveData();
+        SynchronizeFieldAudioPause();
+        presentationTiming.DiscardPendingTime();
+        ResetElapsedTime();
+    }
+
+    private void PauseChocoboJourneyInput()
+    {
+        if (!chocoboJourneyActive)
+        {
+            return;
+        }
+        chocoboJourneyClock.Reset();
+        chocoboJourneyAudio?.Stop();
+        if (session.ChocoboWorldPlay is not null)
+        {
+            session.ClearChocoboWorldInput();
+        }
+        keyboard.SuppressHeldUiInput();
+        chocoboJourneyMouseHeld = true;
+    }
+
+    private void OpenChocoboJourneyHome()
+    {
+        PauseChocoboJourneyInput();
+        chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
+        chocoboJourneyHome = null;
+        try
+        {
+            using GameAssets assets = new(options.GameDirectory, resources: resourceHost?.Resources);
+            EnsureLiveMenuCatalog();
+            ChocoboImportPreview preview = session.PreviewChocoboWorldHome(assets.ReadNativeChocoboWorldTransferTable());
+            chocoboJourneyHome = preview;
+            gameMenus!.ShowChocoboJourneyHome(ChocoboWorldPresentation.Home(session.State, preview, itemId => liveMenuCatalog?.ItemName(itemId), itemId => liveMenuCatalog?.ItemIcon(itemId), world?.Events.Scene.Names.GetValueOrDefault(GameNames.BokoSubject)));
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException)
+        {
+            ChocoboPresentationText reason = ChocoboPresentationText.FromException(exception);
+            gameMenus!.ShowChocoboJourneyHome(new([], [], false, reason.Fallback) { ReasonText = reason });
+        }
+    }
+
+    private string CommitChocoboJourneyHome()
+    {
+        ChocoboImportPreview preview = chocoboJourneyHome ?? throw ChocoboText.Create("chocobo.import.refresh-required").InvalidOperation();
+        string result = session.CommitChocoboWorldHome(preview);
+        ExitChocoboJourney();
+        return preview.MessageText?.Format(LocalizeAuthored) ?? result;
+    }
+
+    private bool UpdateChocoboJourney(GameTime gameTime)
+    {
+        if (!chocoboJourneyActive)
+        {
+            return false;
+        }
+        long started = Stopwatch.GetTimestamp();
+        try
+        {
+            if (!physicalInput.CanRead || TraceModalOpen || updateSave.Paused)
+            {
+                PauseChocoboJourneyInput();
+                return true;
+            }
+            GamePadState pad = physicalInput.ReadController();
+            if (controller is { } device)
+            {
+                if (chocoboJourneyControllerGeneration is int generation && generation != device.Generation)
+                {
+                    PauseChocoboJourneyInput();
+                }
+                chocoboJourneyControllerGeneration = device.Generation;
+                keyboard.ControllerPresentation = device.Presentation;
+                keyboard.ControllerGeneration = device.Generation;
+            }
+            keyboard.NativeButtonsOwnInput = false;
+            keyboard.TextEntryEnabled = false;
+            keyboard.NamingNavigationEnabled = false;
+            keyboard.RecoveryNavigationEnabled = false;
+            keyboard.GuardianEditorEnabled = false;
+            keyboard.ModsManagerEnabled = false;
+            InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, true);
+            MouseState mouse = physicalInput.ReadMouse();
+            bool click = !chocoboJourneyMouseHeld && mouse.LeftButton == ButtonState.Pressed;
+            chocoboJourneyMouseHeld = mouse.LeftButton == ButtonState.Pressed;
+            if (gameMenus?.ScreenId == "chocobo-journey-home")
+            {
+                UpdateChocoboJourneyHome(input, mouse, click);
+                return true;
+            }
+            if (keyboard.DebugRoomRequested)
+            {
+                SetChocoboJourneyOverlay(chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug ? ChocoboJourneyOverlay.None : ChocoboJourneyOverlay.Debug);
+                return true;
+            }
+            if (input.Cancel || keyboard.GameMenuRequested || keyboard.PauseRequested)
+            {
+                SetChocoboJourneyOverlay(chocoboJourneyOverlay == ChocoboJourneyOverlay.None ? ChocoboJourneyOverlay.Actions : ChocoboJourneyOverlay.None);
+                return true;
+            }
+            if (chocoboJourneyOverlay != ChocoboJourneyOverlay.None)
+            {
+                UpdateChocoboJourneyOverlay(input, mouse.Position, click);
+                return true;
+            }
+            ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GraphicsDevice.Viewport.Bounds);
+            if (click && layout.Home.Contains(mouse.Position))
+            {
+                OpenChocoboJourneyHome();
+                return true;
+            }
+            if (click && layout.Exit.Contains(mouse.Position))
+            {
+                ExitChocoboJourney();
+                return true;
+            }
+            ChocoboWorldButtons held = ChocoboJourneyClock.ReadButtons(input, keyboard.HeldControlButtons);
+            chocoboJourneyAudio?.Update(uiPreferences.SoundVolume);
+            chocoboJourneyClock.Advance(gameTime.ElapsedGameTime, held, TickChocoboJourney);
+            return true;
+        }
+        finally
+        {
+            fieldAudio?.Update();
+            base.Update(gameTime);
+            metrics.Update(started);
+        }
+    }
+
+    private void TickChocoboJourney(ChocoboWorldButtons held)
+    {
+        ChocoboWorldPlayState? before = session.ChocoboWorldPlay;
+        session.TickChocoboWorld(held);
+        if (chocoboJourneyAudio is not null && before is not null && session.ChocoboWorldPlay is { } after && ChocoboJourneyAudio.Cue(before, after) is int cue)
+        {
+            chocoboJourneyAudio.Play(cue, uiPreferences.SoundVolume);
+        }
+    }
+
+    private void UpdateChocoboJourneyHome(InputFrame input, MouseState mouse, bool click)
+    {
+        MenuController menus = gameMenus!;
+        if (input.Cancel)
+        {
+            menus.Navigate(MenuInput.Cancel);
+        }
+        else if (input.MenuVertical != 0)
+        {
+            menus.Navigate(input.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
+        }
+        else if (input.MenuPage != 0)
+        {
+            menus.Navigate(input.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
+        }
+        else if (keyboard.UiTabRequested || keyboard.UiReverseTabRequested)
+        {
+            menus.Navigate(keyboard.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
+        }
+        else if (input.Confirm)
+        {
+            menus.Navigate(MenuInput.Confirm);
+        }
+        if (menus.ScreenId == "chocobo-journey-home")
+        {
+            Viewport viewport = GraphicsDevice.Viewport;
+            menus.PrepareViewport(viewport.Width, viewport.Height);
+            var view = menus.BuildView();
+            view.Resize(viewport.Width, viewport.Height);
+            view.Pointer(mouse.X, mouse.Y, click);
+        }
+        if (menus.ScreenId != "chocobo-journey-home")
+        {
+            chocoboJourneyHome = null;
+            PauseChocoboJourneyInput();
+        }
+    }
+
+    private void SetChocoboJourneyOverlay(ChocoboJourneyOverlay overlay)
+    {
+        PauseChocoboJourneyInput();
+        chocoboJourneyOverlay = overlay;
+        chocoboJourneySelection = 0;
+    }
+
+    private void UpdateChocoboJourneyOverlay(InputFrame input, Point mouse, bool click)
+    {
+        ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GraphicsDevice.Viewport.Bounds);
+        int count = chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug ? 2 : 3;
+        if (input.MenuVertical != 0)
+        {
+            chocoboJourneySelection = (chocoboJourneySelection + Math.Sign(input.MenuVertical) + count) % count;
+        }
+        if (click)
+        {
+            for (int item = 0; item < count; item++)
+            {
+                if (layout.OverlayRow(item).Contains(mouse))
+                {
+                    chocoboJourneySelection = item;
+                    input = input with { Confirm = true };
+                    break;
+                }
+            }
+        }
+        if (!input.Confirm && !(input.MenuHorizontal != 0 && chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug && chocoboJourneySelection == 0))
+        {
+            return;
+        }
+        if (chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug)
+        {
+            if (chocoboJourneySelection == 0)
+            {
+                session.ToggleChocoboWorldAutoBattle();
+                PauseChocoboJourneyInput();
+            }
+            else
+            {
+                SetChocoboJourneyOverlay(ChocoboJourneyOverlay.None);
+            }
+            return;
+        }
+        switch (chocoboJourneySelection)
+        {
+            case 0:
+                SetChocoboJourneyOverlay(ChocoboJourneyOverlay.None);
+                break;
+            case 1:
+                OpenChocoboJourneyHome();
+                break;
+            case 2:
+                ExitChocoboJourney();
+                break;
+        }
+    }
+}

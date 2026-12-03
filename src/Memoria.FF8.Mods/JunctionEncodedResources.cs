@@ -81,7 +81,14 @@ public static partial class JunctionEncodedResources
                 {
                     continue;
                 }
+                int presentationLimit = ChocoboWorldPresentationResource.TryFrameId(key, out _) ? ChocoboWorldPresentationResource.FrameBytes
+                    : ChocoboWorldPresentationResource.TryWaveId(key, out _) ? ChocoboWorldPresentationResource.MaximumWaveBytes : 0;
+                if (presentationLimit != 0 && (file.ResolveFileSegment()?.Length ?? file.ContentStamp?.Length) > presentationLimit)
+                {
+                    throw new InvalidDataException("A Chocobo World presentation resource exceeds the supported size.");
+                }
                 byte[] bytes = file.ReadBytes();
+                ChocoboWorldPresentationResource.Validate(key, bytes);
                 if (bytes.Length == 0 || NativeDataResourceFiles.Classify(key) is null && !IsStaticFileResource(key) && bytes.Length < 16)
                 {
                     throw new InvalidDataException("An encoded resource replacement is empty or truncated.");
@@ -105,11 +112,15 @@ public static partial class JunctionEncodedResources
     /// <summary>Identifies portable archive targets that a verified destination-compatible package can preflight.</summary>
     public static bool IsRemasteredJunctionResource(string relativePath)
     {
-        return Address(relativePath) is ResourceKey key && (NativeDataResourceFiles.Classify(key) is not null || FieldGroup(key) is not null);
+        return Address(relativePath) is ResourceKey key && (NativeDataResourceFiles.Classify(key) is not null || FieldGroup(key) is not null || ChocoboWorldPresentationResource.Address(relativePath) is not null);
     }
 
     private static ResourceKey? Address(string relativePath, bool previewBattleWeapons)
     {
+        if (ChocoboWorldPresentationResource.Address(relativePath) is ResourceKey presentation)
+        {
+            return presentation;
+        }
         string[] parts = relativePath.Replace('\\', '/').ToLowerInvariant().Split('/');
         int start = parts[0] == "direct" ? 1 : 0;
         if (StaticFileAddress(parts, start) is ResourceKey staticFile)

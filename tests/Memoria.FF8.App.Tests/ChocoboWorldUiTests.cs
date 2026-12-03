@@ -36,19 +36,77 @@ public sealed class ChocoboWorldUiTests
         Assert.Equal(expected, ChocoboWorldSettings.Migrate(migrated, edition == GameDataEdition.Classic ? GameDataEdition.Remastered : GameDataEdition.Classic).GameplayPreferences.ChocoboWorldMode);
     }
 
-    [Theory]
-    [InlineData(0, true)]
-    [InlineData(3, true)]
-    [InlineData(4, false)]
-    public void Automatic_offer_uses_saved_acquisition_history_even_without_the_items(int acquired, bool expected)
+    [Fact]
+    public void Config_and_live_main_menu_use_one_journey_entry()
     {
-        GameState saved = new()
+        MenuController menus = CreateMenus(() => "");
+        List<string?> entered = [];
+        ChocoboJourneyMenuStatus status = new(false, false, false, "Find Boko");
+        menus.ConnectChocoboJourney(() => status, entered.Add, () => "");
+        menus.Open("main");
+        Assert.DoesNotContain(menus.Entries, entry => entry.Id == "chocobo-journey");
+        menus.Open("config-chocobo");
+        MenuEntry entry = Assert.Single(menus.Entries, entry => entry.Id == "chocobo-play");
+        Assert.False(entry.Enabled);
+        Assert.Equal("Find Boko", entry.DisabledReason);
+
+        status = new(true, false, false, null);
+        menus.Open("main");
+        Assert.Equal("chocobo-journey", Assert.Single(menus.Entries, entry => entry.Id == "chocobo-journey").Destination);
+        menus.Open("config-chocobo");
+        Assert.Equal("chocobo-journey", Assert.Single(menus.Entries, entry => entry.Id == "chocobo-play").Destination);
+        menus.Push("chocobo-journey");
+        menus.Execute(new("chocobo-journey-enter"));
+        Assert.Null(Assert.Single(entered));
+
+        status = new(true, true, false, null);
+        menus.InvalidateLiveData();
+        Assert.Equal("Resume journey", Assert.Single(menus.Entries).Label);
+        status = new(true, false, true, null);
+        menus.InvalidateLiveData();
+        Assert.Equal("chocobo-journey-attach", Assert.Single(menus.Entries).Id);
+        menus.Execute(new("chocobo-journey-enter"));
+        Assert.Single(entered);
+    }
+
+    [Fact]
+    public void Journey_home_requires_a_confirmable_preview()
+    {
+        MenuController menus = CreateMenus(() => "");
+        int commits = 0;
+        menus.ConnectChocoboJourney(() => new(true, true, false, null), _ => { }, () =>
         {
-            GameplayPreferences = new() { ChocoboWorldMode = ChocoboWorldMode.Memoria },
-            ChocoboRewards = new() { AcquiredUniqueRewardIds = ChocoboRewardCatalog.Entries.Take(acquired).Select(item => item.Id).ToImmutableHashSet() }
-        };
-        GameState restored = ChocoboWorldSettings.Migrate(saved, GameDataEdition.Remastered);
-        Assert.Equal(expected, ChocoboWorldSettings.ShouldOfferClaim(restored));
+            commits++;
+            return "Boko is home";
+        });
+        menus.Open("chocobo-journey");
+        menus.ShowChocoboJourneyHome(new(["Boko"], [], false, "Inventory full"));
+        Assert.False(menus.Entries.Single(entry => entry.Id == "home").Enabled);
+        menus.Execute(new("chocobo-journey-home-commit"));
+        Assert.Equal(0, commits);
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("chocobo-journey", menus.ScreenId);
+        menus.ShowChocoboJourneyHome(new(["Boko"], [], true));
+        Assert.Equal("cancel", menus.SelectedEntry!.Id);
+        menus.Navigate(MenuInput.Down);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(1, commits);
+        Assert.Equal("chocobo-journey-home-result", menus.ScreenId);
+        menus.Execute(new("chocobo-journey-home-commit"));
+        Assert.Equal(1, commits);
+    }
+
+    [Fact]
+    public void Rejected_companion_keeps_the_attach_entry_available()
+    {
+        MenuController menus = CreateMenus(() => "");
+        menus.ConnectChocoboWorld(() => [], () => "companion", _ => new([], [], false), () => "", () => new([], false), () => "");
+        menus.ConnectChocoboJourney(() => new(true, false, true, null), _ => throw new InvalidDataException("Invalid companion save."), () => "");
+        menus.Open("chocobo-journey");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("chocobo-journey", menus.ScreenId);
+        Assert.Equal("Invalid companion save.", menus.Message);
+        Assert.True(Assert.Single(menus.Entries).Enabled);
     }
 
     [Fact]

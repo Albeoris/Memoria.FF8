@@ -35,7 +35,7 @@ internal sealed partial class PlayerSaveStore
         return bank == 0 ? MemoriaSlotCount : OriginalSlotsPerBank;
     }
 
-    public void Transfer(int sourceSlot, int destinationSlot, Action<GameState>? validateContinuation = null, NativeCharacterVitals? targetSource = null, bool allowGuardianForceLoss = false, GameState? reviewedSource = null, short? originalPlaceId = null, Func<GameState, string, Action<GameState>?, GameState>? writeGameplay = null, bool allowBattleLoadoutLoss = false)
+    public void Transfer(int sourceSlot, int destinationSlot, Action<GameState>? validateContinuation = null, NativeCharacterVitals? targetSource = null, bool allowGuardianForceLoss = false, GameState? reviewedSource = null, short? originalPlaceId = null, Func<GameState, string, Action<GameState>?, GameState>? writeGameplay = null, bool allowBattleLoadoutLoss = false, OriginalChocoboWorldExport? reviewedChocobo = null)
     {
         if (Game != Memoria.FF7.Runtime.SessionGame.Ff8)
         {
@@ -59,6 +59,7 @@ internal sealed partial class PlayerSaveStore
         }
         if (originalSource && originalDestination)
         {
+            OriginalSavePublication.Recover(Path.GetDirectoryName(source)!);
             SaveOriginal(destination, File.ReadAllBytes(source), validateContinuation);
         }
         else
@@ -80,7 +81,7 @@ internal sealed partial class PlayerSaveStore
                 }
                 else
                 {
-                    Save(destinationSlot, new GameSession(state), validateContinuation, targetSource, allowGuardianForceLoss, originalPlaceId, allowBattleLoadoutLoss: allowBattleLoadoutLoss);
+                    Save(destinationSlot, new GameSession(state), validateContinuation, targetSource, allowGuardianForceLoss, originalPlaceId, allowBattleLoadoutLoss: allowBattleLoadoutLoss, reviewedChocobo: reviewedChocobo);
                 }
             }
         }
@@ -140,6 +141,7 @@ internal sealed partial class PlayerSaveStore
 
     private GameState LoadOriginal(string path)
     {
+        OriginalSavePublication.Recover(Path.GetDirectoryName(path)!);
         GameState state = (loadOriginal ?? throw new InvalidOperationException("Original FF8 saves require initialized game resources."))(path);
         if (state.Scene == SceneKind.Title)
         {
@@ -148,21 +150,21 @@ internal sealed partial class PlayerSaveStore
         return state;
     }
 
-    private void SaveOriginal(string path, byte[] bytes, Action<GameState>? validateContinuation, bool refreshPreview = false)
+    private void SaveOriginal(string path, byte[] bytes, Action<GameState>? validateContinuation, bool refreshPreview = false, OriginalChocoboWorldExport? reviewedChocobo = null)
     {
         ValidatePath(path);
         NativePcSaveCodec.Decode(bytes);
-        string temporary = path + ".tmp";
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (FileStream stream = new(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
             GameState candidate = LoadOriginal(temporary);
             validateContinuation?.Invoke(candidate);
-            OriginalSavePublication.Publish(temporary, path, overwrite: true, refreshPreview);
+            OriginalSavePublication.Publish(temporary, path, overwrite: true, refreshPreview, reviewedChocobo);
             entries.TryRemove(path, out _);
         }
         finally

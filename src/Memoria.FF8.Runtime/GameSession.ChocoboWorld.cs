@@ -104,6 +104,11 @@ public static class ChocoboWorldTransfers
             return Reject(ChocoboText.Create("chocobo.import.revision-stale"));
         }
         NativeMenuRandomState random = source.MenuRandom;
+        byte[] raw = import.RawState.ToArray();
+        if (home)
+        {
+            random = MoveHomeEventPoints(raw, random);
+        }
         List<ChocoboImportItem> rows = [];
         List<NativeItemStock> requested = [];
         HashSet<string> acquired = state.ChocoboRewards.AcquiredUniqueRewardIds.ToHashSet(StringComparer.Ordinal);
@@ -140,7 +145,6 @@ public static class ChocoboWorldTransfers
             ChocoboPresentationText message = ChocoboText.Create("chocobo.import.capacity");
             return new(source, import, table, null, grouped, message.Fallback, foreign) { MessageText = message };
         }
-        byte[] raw = import.RawState.ToArray();
         raw[0] = (byte)((raw[0] | (pocket.Flags & 5)) & ~2);
         raw[1] = (byte)Math.Max(pocket.Level, import.Level);
         raw[2] = Math.Max((byte)1, raw[2]);
@@ -162,9 +166,41 @@ public static class ChocoboWorldTransfers
         }
         ChocoboImportReceipt nextReceipt = new(sourceId, import.Revision, import.BackupRevision ?? import.Revision, receipt?.Cycle ?? 0, import.ClassCounts.Select(count => (byte)count).ToImmutableArray(), import.ContentSha256);
         ledger = ledger with { NativeImportSources = ledger.NativeImportSources.SetItem(sourceId, nextReceipt) };
-        GameState candidate = state with { Economy = economy, PocketStation = merged, MenuRandom = random, ChocoboRewards = ledger };
+        GameState candidate = state with { Economy = economy, PocketStation = merged, MenuRandom = random, ChocoboRewards = ledger, ChocoboWorldJourney = home ? source.ChocoboWorldJourney : null };
         ChocoboPresentationText completed = delivered.Length == 0 ? ChocoboText.Create("chocobo.import.progression") : ChocoboText.Create("chocobo.import.items-added", delivered.Sum(stock => stock.Count));
         return new(source, import, table, candidate, grouped, completed.Fallback, foreign) { MessageText = completed };
 
+    }
+
+    private static NativeMenuRandomState MoveHomeEventPoints(byte[] raw, NativeMenuRandomState random)
+    {
+        int bokoX = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(16)) >> 10;
+        int bokoY = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(18)) >> 10;
+        for (int offset = 24; offset < 40; offset += 2)
+        {
+            if (raw[offset] != bokoX || raw[offset + 1] != bokoY)
+            {
+                continue;
+            }
+            int x;
+            int y;
+            bool occupied;
+            do
+            {
+                random = random.Advance(1);
+                x = (byte)random.Seed * 18 >> 8;
+                random = random.Advance(1);
+                y = (byte)random.Seed * 18 >> 8;
+                occupied = x == bokoX && y == bokoY;
+                for (int earlier = 24; !occupied && earlier < offset; earlier += 2)
+                {
+                    occupied = raw[earlier] == x && raw[earlier + 1] == y;
+                }
+            }
+            while (occupied);
+            raw[offset] = (byte)x;
+            raw[offset + 1] = (byte)y;
+        }
+        return random;
     }
 }
