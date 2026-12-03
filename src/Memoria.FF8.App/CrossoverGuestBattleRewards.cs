@@ -5,6 +5,21 @@ namespace Memoria.FF8;
 
 internal sealed record CrossoverGuestBattleRewards(BattleExperienceAwards Experience, ushort AbilityPoints)
 {
+    internal IEnumerable<string> ExperienceRows(IReadOnlyList<Ff7BattleGuestVitalsBinding> guests, Func<int, string> guardianName)
+    {
+        foreach (Ff7BattleGuestVitalsBinding guest in guests)
+        {
+            if (Experience.Characters.TryGetValue(checked((byte)guest.OriginRow), out ushort experience))
+            {
+                yield return $"{guest.OriginName}   +{experience} EXP";
+            }
+        }
+        foreach ((byte guardian, ushort experience) in Experience.GuardianForces.OrderBy(reward => reward.Key))
+        {
+            yield return $"{guardianName(guardian)}   +{experience} EXP";
+        }
+    }
+
     internal static CrossoverGuestBattleRewards Project(Ff7BattleReward reward, bool rewardsSuppressed, GameplaySaveComponentDocument document, GameplayTuning tuning, NativeCharacterVitals vitals, IReadOnlyList<byte> guestRows)
     {
         Dictionary<byte, ushort> characters = [];

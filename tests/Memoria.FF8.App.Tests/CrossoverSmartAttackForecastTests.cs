@@ -86,6 +86,53 @@ public sealed class CrossoverSmartAttackForecastTests
         Assert.Equal(1, first.Distribution.Values.Sum(), 10);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void RestoredPhaseForecastMatchesIndependentRandomStreams(int casts)
+    {
+        Ff7BattleGuestPhysicalHit hit = Spell(36);
+        Ff7BattleGuestContactContext context = Context(hit);
+        BattleDamageForecast expected = BattleActionForecaster.FromSamples(Enumerable.Range(0, 256).Select(phase =>
+        {
+            Ff7BattleRng independent = new(context.RandomKernel.Span, new(Enumerable.Repeat((byte)phase, 8).ToArray()));
+            Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(context.Source, context.SourceVitals, context.Target, context.TargetVitals, context.Attack, hit.StatusRecord, independent);
+            return (receipt.Damage.Damage, 1d);
+        }), checked((int)context.TargetVitals.Hp), casts);
+        BattleDamageForecast actual = CrossoverGuestHostActions.ForecastSmartContact(hit, context, casts);
+
+        Assert.True(expected.Distribution.Count > 1);
+        Assert.Equal(expected.ExpectedDamage, actual.ExpectedDamage);
+        Assert.Equal(expected.KillProbability, actual.KillProbability);
+        Assert.Equal(expected.Distribution, actual.Distribution);
+    }
+
+    [Fact]
+    public void RestoringRandomPhaseResetsEveryCounterAndDetachesTheStartingIndices()
+    {
+        Ff7BattleGuestContactContext context = Context(Spell(36));
+        Ff7BattleRngState seed = new([22, 38, 250, 1, 200, 80, 14, 255], Stream: 6, WordCounter: 13, CrtSeed: 98);
+        Ff7BattleRng independent = new(context.RandomKernel.Span, seed);
+        Ff7BattleRng reused = new(context.RandomKernel.Span, Ff7BattleRng.BeginBattle());
+        _ = reused.NextWord();
+        _ = reused.NextCrt();
+        reused.Restore(seed);
+        seed.Indices.AsSpan().Clear();
+
+        for (int sample = 0; sample < 16; sample++)
+        {
+            Assert.Equal(independent.NextByte(), reused.NextByte());
+            Assert.Equal(independent.NextWord(), reused.NextWord());
+            Assert.Equal(independent.NextCrt(), reused.NextCrt());
+        }
+        Ff7BattleRngState expected = independent.Capture();
+        Ff7BattleRngState actual = reused.Capture();
+        Assert.Equal(expected.Indices, actual.Indices);
+        Assert.Equal(expected.Stream, actual.Stream);
+        Assert.Equal(expected.WordCounter, actual.WordCounter);
+        Assert.Equal(expected.CrtSeed, actual.CrtSeed);
+    }
+
     private static BattleDamageForecast Forecast(Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context)
     {
         return CrossoverGuestHostActions.ForecastSmartContact(hit, context);

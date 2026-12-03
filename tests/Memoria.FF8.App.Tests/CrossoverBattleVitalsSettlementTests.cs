@@ -1,14 +1,32 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Events;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void Guest_result_pages_show_each_projected_guardian_award_by_name()
+    {
+        Ff7BattleGuestVitalsBinding guest = new(Guid.NewGuid(), new('A', 64), 0, 0, 0, 0, 100, 100, 6, 12, 24, 17) { OriginName = "Guest" };
+        CrossoverGuestBattleRewards rewards = new(new(new Dictionary<byte, ushort> { [0] = 45 }, new Dictionary<byte, ushort> { [4] = 11, [0] = 7, [1] = 8, [2] = 9, [3] = 10 }), 3);
+        string[] rows = rewards.ExperienceRows([guest], id => id == 0 ? "Renamed" : GameNames.DefaultName(GameNames.GuardianForceSubject(id))).ToArray();
+        BattleResultPager pager = new(5);
+        Assert.Equal(new[] { "Guest   +45 EXP", "Renamed   +7 EXP", "Shiva   +8 EXP", "Ifrit   +9 EXP", "Siren   +10 EXP" }, pager.Rows(rows));
+        Assert.True(pager.MoveNext(rows.Length));
+        Assert.Equal("Brothers   +11 EXP", Assert.Single(pager.Rows(rows)));
+        Assert.False(pager.MoveNext(rows.Length));
+        CrossoverGuestBattleRewards suppressed = new(new(new Dictionary<byte, ushort>(), new Dictionary<byte, ushort>()), 0);
+        Assert.Empty(suppressed.ExperienceRows([guest], _ => throw new InvalidOperationException("No name should be read without an award.")));
+    }
+
     [Fact]
     public void GuestRewardsHonorSavedExperienceChoiceAndNewGamePlusRates()
     {
@@ -152,6 +170,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.True(host.Host.HasUnfinishedBattle);
         string originalCloud = JsonSerializer.Serialize(host.Progress.Characters.Single(character => character.Id == 0));
         CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = host.Capture(), Ff8Payload = sourcePayload, Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec };
+        CheckNativeOnlyBattleMemoization(installation, host, battle, source);
         CrossoverBattleRoster roster = CrossoverBattleRoster.Create(Guid.NewGuid(), battle.Capture(), [new(0, 0, 0)], []);
         Ff7BattleGuestVitalsBinding binding = CrossoverBattleVitalsSettlement.ReadBinding(source, roster, installed, assets);
         Assert.Equal((486, 486, 24, 17), ((int)binding.InitialHp, (int)binding.MaximumHp, (int)binding.Defense, (int)binding.MagicDefense));
@@ -313,23 +332,49 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         output.WriteLine($"Squall HP {binding.InitialHp} -> {binding.InitialHp - incoming.Damage.Damage} -> {binding.MaximumHp} -> {expectedHp}; native opening result {staged.Receipt.RequestId}");
     }
 
+    private static void CheckNativeOnlyBattleMemoization(Ff7Installation installation, Ff7Session host, Ff7BattleSession battle, CombinedSessionSave source)
+    {
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        int reserve = Enumerable.Range(0, 9).First(id => !host.Progress.Party.Contains(id));
+        CombinedSessionSave reserveMapping = source with { Mappings = CharacterMappingAssociations.Assign([], reserve, 0) };
+        Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
+        PropertyInfo sessionProperty = typeof(Ff7Scene).GetProperty(nameof(Ff7Scene.Session))!;
+        sessionProperty.SetValue(scene, host);
+        FieldInfo envelope = typeof(Ff7Scene).GetField("envelope", privateInstance)!;
+        envelope.SetValue(scene, reserveMapping);
+        MethodInfo admit = typeof(Ff7Scene).GetMethod("EnsureMixedBattle", privateInstance)!;
+        admit.Invoke(scene, [battle]);
+        CombinedSessionSave resolved = Assert.IsType<CombinedSessionSave>(envelope.GetValue(scene));
+        Assert.Empty(resolved.GetMixedCombatBindings());
+        Assert.Empty(battle.GuestVitalsBindings);
+        admit.Invoke(scene, [battle]);
+        Assert.Same(resolved, envelope.GetValue(scene));
+
+        using Ff7Session replacement = Ff7Session.Restore(installation, host.Capture());
+        sessionProperty.SetValue(scene, replacement);
+        Ff7BattleSession replacementBattle = Assert.IsType<Ff7BattleSession>(replacement.Battle);
+        admit.Invoke(scene, [replacementBattle]);
+        Assert.NotSame(resolved, envelope.GetValue(scene));
+        Assert.Empty(replacementBattle.GuestVitalsBindings);
+    }
+
     private static void CheckTerminalStatusSettlement(CombinedSessionSave terminal, Ff7Installation installation, GameAssets game, Ff7BattleGuestVitalsBinding binding, CrossoverGunbladeHostSnapshot presentation, Ff7BattleReward reward)
     {
         Ff7SessionSave host = terminal.Ff7!;
         Ff7BattleSnapshot battle = host.Battle!;
         Ff7BattleActorState guest = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot);
         uint statuses = Ff7NativeBattleActionResolver.Poison | Ff7NativeBattleStatuses.Sadness | Ff7NativeBattleStatuses.Paralysis;
-        CombinedSessionSave WithActor(Ff7BattleAiActor actor)
+        CombinedSessionSave WithActor(Ff7BattleAiActor actor, ushort? originSavedStatuses = null)
         {
-            return terminal with { Ff7 = host with { Battle = battle with { Actors = battle.Actors.Select(candidate => candidate.Actor.Slot == binding.HostSlot ? candidate with { Actor = actor } : candidate).ToArray() } } };
+            return terminal with { Ff7 = host with { Battle = battle with { Actors = battle.Actors.Select(candidate => candidate.Actor.Slot == binding.HostSlot ? candidate with { Actor = actor, OriginSavedStatuses = originSavedStatuses } : candidate).ToArray() } } };
         }
-        CombinedSessionSave carrying = WithActor(guest.Actor with { Statuses = statuses });
+        CombinedSessionSave carrying = WithActor(guest.Actor with { Statuses = statuses }, Ff7OriginSavedStatusRules.Zombie);
         string before = JsonSerializer.Serialize(carrying);
         CrossoverBattleVitalsSettlementResult settled = CrossoverBattleVitalsSettlement.PrepareVictory(carrying, installation, game, presentation: presentation);
         Assert.Equal(before, JsonSerializer.Serialize(carrying));
         NativeCharacterVital origin = CrossoverSaveAdapter.ReadFf8(terminal).Characters.Records[binding.OriginRow];
         NativeCharacterVital changed = CrossoverSaveAdapter.ReadFf8(settled.Save).Characters.Records[binding.OriginRow];
-        Assert.Equal(origin with { HitPoints = new(checked((ushort)guest.Actor.HitPoints), checked((ushort)guest.Actor.HitPoints)), Status = (ushort)((origin.Status & ~Ff7GuestBattleStatuses.SupportedOrigin) | 2), Experience = origin.Experience + reward.Experience }, changed);
+        Assert.Equal(origin with { HitPoints = new(checked((ushort)guest.Actor.HitPoints), checked((ushort)guest.Actor.HitPoints)), Status = (ushort)((origin.Status & ~Ff7GuestBattleStatuses.SupportedOrigin) | Ff7OriginSavedStatusRules.Zombie | 2), Experience = origin.Experience + reward.Experience }, changed);
         Assert.Equal(Ff7NativeBattleActionResolver.Poison, Ff7GuestBattleStatuses.FromOrigin(changed.Status));
         Ff7CharacterState originalHost = host.Progress.Characters.Single(character => character.Id == binding.StoryCharacter);
         Ff7CharacterState expectedHost = Ff7NativeBattlePartyRecord.ProjectStatusesAndRow(originalHost, guest.Actor with { Statuses = statuses });

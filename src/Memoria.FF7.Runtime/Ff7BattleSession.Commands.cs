@@ -279,7 +279,7 @@ public sealed partial class Ff7BattleSession
                         bool enemies = (ability.TargetFlags & 2) != 0;
                         bool locked = (ability.TargetFlags & 0x10) != 0;
                         bool single = (ability.TargetFlags & 4) == 0 || (ability.TargetFlags & 8) != 0;
-                        ushort candidates = Mask(state.Actors.Where(target => target.Actor.Slot != 3 && (!ability.SelfTargetOnly || target.Actor.Slot == slot) && ((target.Actor.Conditions & 8) != 0 || ability.CanTargetDead && target.Actor.Slot < 3) && (ability.CanTargetDead ? GuestRevivalTarget(target) : IsAlive(target)) && (!locked || (target.Actor.Slot >= 4) == enemies)));
+                        ushort candidates = Mask(state.Actors.Where(target => target.Actor.Slot != 3 && (!ability.SelfTargetOnly || target.Actor.Slot == slot) && ((target.Actor.Conditions & 8) != 0 || ability.CanTargetDead && target.Actor.Slot < 3) && (ability.CanTargetDead ? GuestRevivalTarget(target) : Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, ability.CuresPetrify)) && (!locked || (target.Actor.Slot >= 4) == enemies)));
                         ushort abilityTargets = Mask(state.Actors.Where(target => (candidates & (1 << target.Actor.Slot)) != 0 && abilities.SupportsAbility(ability.Command, ability.Ability, DescribeGuestTarget(target.Actor.Slot))));
                         string? reason = ability.UnsupportedReason;
                         if (reason is null && ability.RequiresMagic && !Ff7GuestBattleStatuses.CanCastMagic(actor.Actor.Statuses))

@@ -115,6 +115,8 @@ internal static class CrossoverBattleAbilityRules
         return new(source, mechanics, healing ? (ushort)0x200 : Ff7GuestBattleElements.ToHost(element)) { StatusRecord = record, ElementPercent = physical ? action.ElementPercent : null };
     }
 
+    internal static bool CuresPetrify(BattleNativeAction action) => IsHealing(action.AttackType) && action.AttackType is not (5 or 6) && (action.Statuses0 & 4) != 0;
+
     private static bool IsHealing(byte type) => type is 3 or 4 or 5 or 6 or 21 or 25 or 32;
 
     private static bool IgnoresStatuses(byte type) => type is 27 or 28 or 29 or 35;

@@ -1,4 +1,6 @@
+using System.Numerics;
 using System.Text.Json;
+using Memoria.FF7.Formats;
 using Memoria.FF8.Runtime;
 using Memoria.FF7.Runtime;
 
@@ -6,6 +8,28 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverGuestAudioQueueTests
 {
+    [Fact]
+    public void Physical_sound_pan_follows_the_host_camera_before_native_audio_dispatch()
+    {
+        SceneCameraPlacement initial = new(Vector3.Zero, Vector3.UnitZ);
+        Vector3 left = new(-500, 0, 1000);
+        Vector3 center = new(0, 0, 1000);
+        Vector3 right = new(500, 0, 1000);
+        Assert.Equal(0u, Pan(initial, left));
+        Assert.Equal(64u, Pan(initial, center));
+        Assert.Equal(127u, Pan(initial, right));
+
+        SceneCameraPlacement opposite = new(new(0, 0, 2000), center);
+        Assert.Equal(127u, Pan(opposite, left));
+        Assert.Equal(64u, Pan(opposite, center));
+        Assert.Equal(0u, Pan(opposite, right));
+
+        static uint Pan(SceneCameraPlacement camera, Vector3 point)
+        {
+            return FieldAudioPresentation.ResolveNativeModuleSoundPan(new(8, 0, null) { Pan = CrossoverMixedBattle.ReadPhysicalSoundPan(camera, point) });
+        }
+    }
+
     [Theory]
     [InlineData(128u, 64u)]
     [InlineData(512u, 256u)]

@@ -1,3 +1,6 @@
+using System.Numerics;
+using Memoria.FF7.Formats;
+
 namespace Memoria.FF7.Runtime;
 
 public sealed record Ff7BattleAuthoredSound(ushort Sound, byte Pan);
@@ -97,6 +100,13 @@ public static class Ff7NativeBattleSound
         }
 
         return weapon[36 + index] | ((weapon[11] & (1 << index)) != 0 ? 0x100 : 0);
+    }
+
+    public static byte ProjectPointPan(SceneCameraPlacement camera, Vector3 point)
+    {
+        Vector3 projected = BattleCameraBasis.Create(camera).Transform(point);
+        short screenX = projected.Z == 0 ? (short)-1 : unchecked((short)(int)(160 + projected.X * 512 / projected.Z));
+        return PointPan(screenX);
     }
 
     public static byte PointPan(short projectedScreenX)

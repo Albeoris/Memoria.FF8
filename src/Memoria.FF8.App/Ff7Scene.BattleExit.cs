@@ -64,7 +64,7 @@ internal sealed partial class Ff7Scene
             }
         }
         tickRemainder = 0;
-        restoredNativeBattle = null;
+        nativeOnlyBattle = null;
         ResetBattlePresentation();
         sharedInput.SuppressHeldUiInput();
         if (continueAutoPlay)

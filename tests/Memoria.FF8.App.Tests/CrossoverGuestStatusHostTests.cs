@@ -12,6 +12,51 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverGuestStatusHostTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_Soft_and_Esuna_admit_living_Petrify_targets_and_persist_removal(bool useMagic)
+    {
+        const uint petrified = 0x4000;
+        using Fixture fixture = new(additionalItems: ["Soft", "Potion"], additionalSpells: ["Esuna"]);
+        Ff7BattleSnapshot snapshot = fixture.Host.Capture();
+        int index = Array.FindIndex(snapshot.Actors, actor => actor.Actor.Slot == 1);
+        Ff7BattleActorState patient = snapshot.Actors[index];
+        snapshot.Actors[index] = patient with { Actor = patient.Actor with { Statuses = patient.Actor.Statuses | petrified } };
+        fixture.RestoreQueuedBoundary(snapshot);
+        fixture.Ready(0);
+        uint hp = fixture.Hp(1);
+        ushort potion = fixture.Item("Potion");
+        Assert.False(fixture.Host.SubmitGuestItem(0, 1, potion));
+        Assert.False(fixture.Host.SubmitGuestMagic(0, 1, fixture.Spell("Cure")));
+
+        if (useMagic)
+        {
+            ushort esuna = fixture.Spell("Esuna");
+            int stock = fixture.Providers[0].MagicStock(esuna);
+            fixture.Cast(0, "Esuna", 2);
+            Assert.Equal(stock - 1, fixture.Providers[0].MagicStock(esuna));
+        }
+        else
+        {
+            ushort soft = fixture.Item("Soft");
+            int stock = fixture.Providers[0].ItemStock(soft);
+            fixture.UseItem(0, "Soft", 1, restoreQueued: true);
+            Assert.Equal(stock - 1, fixture.Providers[0].ItemStock(soft));
+        }
+        Assert.Equal(hp, fixture.Hp(1));
+        fixture.RestoreQueuedBoundary();
+        Assert.Equal(0, fixture.Host.GetGuestOriginSavedStatuses(1) & 4);
+
+        snapshot = fixture.Host.Capture();
+        patient = snapshot.Actors[index];
+        snapshot.Actors[index] = patient with { Actor = patient.Actor with { Statuses = patient.Actor.Statuses | 1, HitPoints = 0 } };
+        fixture.RestoreQueuedBoundary(snapshot);
+        fixture.Ready(0);
+        Assert.False(fixture.Host.SubmitGuestMagic(0, 1, fixture.Spell("Esuna")));
+        Assert.False(fixture.Host.SubmitGuestItem(0, 1, fixture.Item("Soft")));
+    }
+
+    [Theory]
     [InlineData("Double", 0x20000, 2)]
     [InlineData("Triple", 0x40000, 3)]
     public void Original_status_on_a_second_guest_enables_selected_magic_targets_in_one_turn(string name, uint status, int count)

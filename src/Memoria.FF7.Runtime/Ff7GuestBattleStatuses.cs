@@ -49,6 +49,12 @@ public static class Ff7GuestBattleStatuses
         (22, Ff7NativeBattleStatuses.Confusion)
     ];
 
+    public static bool IsLivingTarget(Ff7BattleAiActor actor, bool curesPetrify)
+    {
+        uint excluded = Ff7NativeBattleActionResolver.Death | (curesPetrify ? 0u : Petrify);
+        return actor.HitPoints != 0 && (actor.Statuses & excluded) == 0;
+    }
+
     public static bool CanCastMagic(uint host) => (host & (Ff7NativeBattleActionResolver.Death | Ff7NativeBattleActionResolver.Sleep | Petrify | Silence | Stop | Berserk)) == 0;
 
     public static uint FromOrigin(ushort saved) => ToHostStatuses(saved, 0);

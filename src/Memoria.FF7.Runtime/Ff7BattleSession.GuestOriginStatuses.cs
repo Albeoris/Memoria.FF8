@@ -60,8 +60,11 @@ public sealed partial class Ff7BattleSession
 
     public ushort GetOriginSavedStatuses(int slot)
     {
-        Ff7BattleActorState actor = Actor(slot);
-        ushort original = GetGuestBinding(slot)?.OriginStatuses ?? 0;
+        return ProjectOriginSavedStatuses(Actor(slot), GetGuestBinding(slot)?.OriginStatuses ?? 0);
+    }
+
+    public static ushort ProjectOriginSavedStatuses(Ff7BattleActorState actor, ushort original)
+    {
         ushort owned = actor.OriginSavedStatuses ?? (ushort)(original & Ff7OriginSavedStatusRules.Supported);
         return Ff7GuestBattleStatuses.ToOrigin(actor.Actor.Statuses, (ushort)((original & ~Ff7OriginSavedStatusRules.Supported) | owned));
     }

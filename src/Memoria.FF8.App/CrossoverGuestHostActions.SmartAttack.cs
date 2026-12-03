@@ -74,11 +74,19 @@ internal sealed partial class CrossoverGuestHostActions
 
     internal static BattleDamageForecast ForecastSmartContact(Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context, int casts = 1)
     {
-        return BattleActionForecaster.FromSamples(Enumerable.Range(0, 256).Select(phase =>
+        return BattleActionForecaster.FromSamples(Samples(), checked((int)Math.Max(1, context.TargetVitals.Hp)), casts);
+
+        IEnumerable<(int Damage, double Weight)> Samples()
         {
-            Ff7BattleRng random = new(context.RandomKernel.Span, new(Enumerable.Repeat((byte)phase, 8).ToArray()));
-            Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(context.Source, context.SourceVitals, context.Target, context.TargetVitals, context.Attack, hit.StatusRecord, random);
-            return (receipt.Damage.Damage, 1d);
-        }), checked((int)Math.Max(1, context.TargetVitals.Hp)), casts);
+            Ff7BattleRngState phaseState = new(new byte[8]);
+            Ff7BattleRng random = new(context.RandomKernel.Span, phaseState);
+            for (int phase = 0; phase < 256; phase++)
+            {
+                phaseState.Indices.AsSpan().Fill((byte)phase);
+                random.Restore(phaseState);
+                Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(context.Source, context.SourceVitals, context.Target, context.TargetVitals, context.Attack, hit.StatusRecord, random);
+                yield return (receipt.Damage.Damage, 1d);
+            }
+        }
     }
 }

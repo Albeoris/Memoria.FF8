@@ -479,7 +479,7 @@ internal sealed partial class CrossoverGuestHostActions
             foreach (var actor in host.Actors.OrderByDescending(actor => (actor.Actor.Slot >= 4) == ((flags & 0x40) != 0)))
             {
                 int slot = actor.Actor.Slot;
-                if (!CanSelectTarget(flags, slot) || SourceStatusTargetUnsupportedReason(action, slot) is not null || IsSelectedContinuationTarget(choice.Key, slot))
+                if (!CanSelectTarget(flags, slot, CrossoverBattleAbilityRules.CuresPetrify(action)) || SourceStatusTargetUnsupportedReason(action, slot) is not null || IsSelectedContinuationTarget(choice.Key, slot))
                 {
                     continue;
                 }
@@ -506,7 +506,7 @@ internal sealed partial class CrossoverGuestHostActions
             foreach (var actor in host.Actors)
             {
                 int slot = actor.Actor.Slot;
-                if (CanSelectTarget(action.TargetFlags!.Value, slot) && ItemOriginStatusUnsupportedReason(action, slot) is null && Request(action, key, slot) is { } request)
+                if (CanSelectTarget(action.TargetFlags!.Value, slot, ItemCuresPetrify(action)) && ItemOriginStatusUnsupportedReason(action, slot) is null && Request(action, key, slot) is { } request)
                 {
                     first.Add(request);
                 }

@@ -28,7 +28,20 @@ public sealed class Ff7BattleRng
             throw new InvalidDataException("FFVII battle randomness requires the original battle kernel section.");
         }
         table = kernelSection.Slice(0xE1C, 256).ToArray();
-        indices = (byte[])state.Indices.Clone();
+        indices = new byte[8];
+        ReadState(state);
+    }
+
+    public void Restore(Ff7BattleRngState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        state.Validate();
+        ReadState(state);
+    }
+
+    private void ReadState(Ff7BattleRngState state)
+    {
+        state.Indices.CopyTo(indices, 0);
         stream = state.Stream;
         wordCounter = state.WordCounter;
         crtSeed = state.CrtSeed;

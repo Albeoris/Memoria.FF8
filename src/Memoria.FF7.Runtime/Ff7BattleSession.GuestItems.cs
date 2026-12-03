@@ -61,10 +61,11 @@ public sealed partial class Ff7BattleSession
 
     private bool GuestItemTargetLifeIsLegal(IFf7BattleGuestItems items, ushort item, Ff7BattleActorState target)
     {
-        bool revive = items.DescribeItem(item).ReviveDivisor != 0;
+        Ff7BattleGuestItemEffect effect = items.DescribeItem(item);
+        bool revive = effect.ReviveDivisor != 0;
         bool knockedOut = target.Actor.HitPoints == 0 || (target.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0;
         bool zombie = Ff7OriginSavedStatusRules.IsZombie(GetOriginSavedStatuses(target.Actor.Slot));
-        bool legalLifeState = revive ? knockedOut && target.Actor.Slot < 3 || !knockedOut && zombie : IsAlive(target);
+        bool legalLifeState = revive ? knockedOut && target.Actor.Slot < 3 || !knockedOut && zombie : Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, (effect.RemoveStatuses & 0x4000) != 0);
         return legalLifeState && ((target.Actor.Conditions & 8) != 0 || revive && knockedOut && target.Actor.Slot < 3);
     }
 

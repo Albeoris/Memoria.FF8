@@ -62,6 +62,8 @@ internal static class GuestContinuationTests
             bool childSeen = false;
             bool waitingSeen = false;
             bool blockedWaitSeen = false;
+            bool restoredActiveChild = false;
+            bool restoredWaitingChild = false;
             bool finished = false;
             ushort retainedGauge = 0;
             int waitTicks = 0;
@@ -83,18 +85,31 @@ internal static class GuestContinuationTests
                 {
                     childSeen = true;
                     Check(parentSeen && active.Command.ActorSlot == 0 && continuation.Origin.CommandId == (byte)Ff7BattleCommand.Limit && continuation.CompletedContacts == 1, "The child lost its original parent turn and contact provenance.");
+                    Ff7BattleCommandQueue.ValidateCommand(active.Command);
                     Check(active.Command.TargetMask == targets && composite.Contacts.Length == repetitions * System.Numerics.BitOperations.PopCount((uint)targets), "The child changed its frozen recipients or deduplicated repeated contacts.");
                     Check(composite.Contacts.Any(contact => contact.HitDescription.PreparedContact is { Invocation.TargetSlot: 4, TargetBefore.Hp: 0 }), "The original lethal parent recipient was removed from the child schedule.");
                     Check(current.Actors[0].Gauge == retainedGauge && battle.GetGuestLimitReadyAt(0) is not null && source.ReadyCalls == 1, "The parent-to-child handoff released or rerolled the original turn.");
                     if (!continuation.ResponsesPublished)
                     {
                         Check(target.AiMemory[0] == 0 && !battle.HasActorDeathPresentation(4), "A child contact or foreign hurt request finalized its deferred KO early.");
+                        if (!restoredActiveChild)
+                        {
+                            Ff7BattleQueuedCommand legacy = active.Command with { Priority = continuation.Origin.Priority, GuestPrimaryTarget = System.Numerics.BitOperations.TrailingZeroCount((uint)targets) };
+                            Restore(current with { Action = active with { Command = legacy } });
+                            Check(battle.Action?.Command == active.Command, "A private legacy continuation lost its default target or command class during restore.");
+                            restoredActiveChild = true;
+                        }
                     }
                     else
                     {
                         bool blocked = !battle.NativeActorModelsReady || current.PrimaryEffects?.HasCallbacks == true;
                         waitingSeen = true;
                         blockedWaitSeen |= blocked;
+                        if (!restoredWaitingChild && blocked)
+                        {
+                            Restore(current);
+                            restoredWaitingChild = true;
+                        }
                         waitTicks++;
                         Check(target.AiMemory[0] == 1 && source.ChildCompletions == 1, $"The waiting child duplicated or omitted a final callback: deathCallbacks={target.AiMemory[0]}, childCompletions={source.ChildCompletions}.");
                         if ((targets & 0x20) != 0)
@@ -123,7 +138,14 @@ internal static class GuestContinuationTests
                     break;
                 }
             }
-            Check(finished && source.ForeignHitChecked, "The selected continuation did not reach its foreign-hit and final-release boundaries.");
+            Check(finished && source.ForeignHitChecked && restoredActiveChild && restoredWaitingChild, "The selected continuation did not reach and restore both execution and deferred-response boundaries.");
+
+            void Restore(Ff7BattleSnapshot snapshot)
+            {
+                battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(snapshot)));
+                source = source.RestoreFor(battle);
+                battle.BindGuestAttack(source);
+            }
         }
     }
 
@@ -176,6 +198,26 @@ internal static class GuestContinuationTests
         public int ReadyCalls { get; private set; }
         public bool ForeignHitChecked { get; private set; }
         public IReadOnlyList<ushort> MagicIds => [1];
+
+        public Probe RestoreFor(Ff7BattleSession restored)
+        {
+            return new(encounter, restored, repetitions, targets)
+            {
+                contacts = contacts,
+                child = child,
+                Invocation = Invocation,
+                HostTick = HostTick,
+                PublishedContacts = PublishedContacts,
+                Published = Published,
+                ParentBegins = ParentBegins,
+                ChildBegins = ChildBegins,
+                ChildCompletions = ChildCompletions,
+                Preparations = Preparations,
+                ReadyCalls = ReadyCalls,
+                ForeignHitChecked = ForeignHitChecked
+            };
+        }
+
         public bool Supports(Ff7BattleGuestAttackTarget target) => target.Native is not null;
         public bool SupportsLimit(Ff7BattleGuestAttackTarget target) => Supports(target);
         public Action PrepareLimitReady(long hostTick, Ff7BattleAiActor source, int deadParty) => () => ReadyCalls++;

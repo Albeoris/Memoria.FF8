@@ -11,7 +11,7 @@ internal sealed partial class Ff7Scene
     private CrossoverGuestMenuCapabilityCache guestMenuCapabilityCache = new();
     private CrossoverGuestCapabilityPreparation? guestCapabilityPreparation;
     private CrossoverGuestFieldVitals? mixedFieldVitals;
-    private Ff7BattleSession? restoredNativeBattle;
+    private Ff7BattleSession? nativeOnlyBattle;
     private GameResourceHost? sharedOriginGameplayResources;
     private OriginGameplayProfile? originGameplayProfile;
     internal Func<BattleDifficulty, GameResourceHost>? OpenOriginGameplayResources { get; set; }
@@ -169,7 +169,7 @@ internal sealed partial class Ff7Scene
 
     private void EnsureMixedBattle(Ff7BattleSession battle)
     {
-        if (ReferenceEquals(mixedCombat?.Host, battle) || ReferenceEquals(restoredNativeBattle, battle))
+        if (ReferenceEquals(mixedCombat?.Host, battle) || ReferenceEquals(nativeOnlyBattle, battle))
         {
             return;
         }
@@ -180,10 +180,11 @@ internal sealed partial class Ff7Scene
         }
         if (!MixedCombatEnabled)
         {
+            nativeOnlyBattle = battle;
             return;
         }
         CrossoverMixedBattle? previousFormation = mixedCombat is { } previous && previous.Precedes(battle) ? previous : null;
-        restoredNativeBattle = null;
+        nativeOnlyBattle = null;
         if (previousFormation is null)
         {
             ResetMixedCombat();

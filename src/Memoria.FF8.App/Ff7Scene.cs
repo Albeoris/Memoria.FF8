@@ -563,7 +563,7 @@ internal sealed partial class Ff7Scene : IDisposable
         autoSave.Reset(restoring ? ReadAutoSaveLocation(session) : null);
         AttachEnemyIntegration();
         session.PartyChanged += RefreshMappedFieldCombat;
-        restoredNativeBattle = session.Battle is { GuestVitalsBindings.Count: 0 } nativeBattle ? nativeBattle : null;
+        nativeOnlyBattle = session.Battle is { GuestVitalsBindings.Count: 0 } nativeBattle ? nativeBattle : null;
         AttachCharacterIdentity(session);
         if (!restoring && MixedCombatEnabled)
         {

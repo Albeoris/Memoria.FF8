@@ -451,17 +451,12 @@ internal sealed partial class Ff7Scene
             string level = growth.Level == growth.PreviousLevel ? "" : $"   Lv {growth.PreviousLevel} ? {growth.Level}";
             rows.Add($"{growth.Name}   +{experience} EXP{level}");
         }
-        CrossoverGuestBattleRewards? guestRewards = mixedCombat?.PreviewRewards(envelope, result.Reward);
-        battleResultGuestAbilityPoints = guestRewards?.AbilityPoints;
-        if (guestRewards is not null)
+        battleResultGuestAbilityPoints = null;
+        if (mixedCombat is { } mixed)
         {
-            foreach (Ff7BattleGuestVitalsBinding guest in battle.GuestVitalsBindings)
-            {
-                if (guestRewards.Experience.Characters.TryGetValue(checked((byte)guest.OriginRow), out ushort experience))
-                {
-                    rows.Add($"{guest.OriginName}   +{experience} EXP");
-                }
-            }
+            (ushort abilityPoints, string[] experienceRows) = mixed.PreviewRewards(envelope, result.Reward);
+            battleResultGuestAbilityPoints = abilityPoints;
+            rows.AddRange(experienceRows);
         }
         foreach (Ff7VictoryMateriaGrowth growth in result.Materia)
         {

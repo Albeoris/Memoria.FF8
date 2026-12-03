@@ -24,7 +24,7 @@ internal sealed partial class CrossoverGuestHostActions
     public bool SupportsItem(ushort item, Ff7BattleGuestAttackTarget target)
     {
         BattleNativeAction? original = FindItemAction(item);
-        return kit.Commands.Contains((byte)4) && HasOriginItems && original?.TargetFlags is byte flags && CanSelectTarget(flags, target.Slot) && OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, target.Slot) is null && PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot) is null;
+        return kit.Commands.Contains((byte)4) && HasOriginItems && original?.TargetFlags is byte flags && CanSelectTarget(flags, target.Slot, ItemCuresPetrify(original)) && OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, target.Slot) is null && PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot) is null;
     }
 
     internal string? ItemTargetUnsupportedReason(ushort item, int target)
@@ -45,7 +45,7 @@ internal sealed partial class CrossoverGuestHostActions
     private string? ItemTargetUnsupportedReason(ushort item, Ff7BattleGuestAttackTarget target, bool prioritize)
     {
         BattleNativeAction original = OriginalItem(item);
-        return OriginItemUnsupportedReason(original) ?? TargetSelectionUnsupportedReason(original.TargetFlags!.Value, target.Slot) ?? ItemOriginStatusUnsupportedReason(original, target.Slot) ??
+        return OriginItemUnsupportedReason(original) ?? TargetSelectionUnsupportedReason(original.TargetFlags!.Value, target.Slot, ItemCuresPetrify(original)) ?? ItemOriginStatusUnsupportedReason(original, target.Slot) ??
             PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot, prioritize);
     }
 
@@ -57,7 +57,7 @@ internal sealed partial class CrossoverGuestHostActions
             return unsupported;
         }
         string? reason = null;
-        foreach (var actor in host.Actors.Where(actor => original.TargetFlags is byte flags && CanSelectTarget(flags, actor.Actor.Slot)))
+        foreach (var actor in host.Actors.Where(actor => original.TargetFlags is byte flags && CanSelectTarget(flags, actor.Actor.Slot, ItemCuresPetrify(original))))
         {
             string? current = ItemOriginStatusUnsupportedReason(original, actor.Actor.Slot) ?? PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), actor.Actor.Slot);
             if (current is null)
@@ -139,6 +139,8 @@ internal sealed partial class CrossoverGuestHostActions
         uint unprojectedBattle = original.Statuses1 & ~(Ff7GuestBattleStatuses.ToOriginBattle(common) | ItemRecoveryParameterStatuses(original));
         return (unprojectedSaved & savedStatuses) != 0 || (unprojectedBattle & battleStatuses) != 0 ? "The recipient has an original status that this item cannot remove through the host status profile." : null;
     }
+
+    private static bool ItemCuresPetrify(BattleNativeAction action) => (ItemRecoveryStatuses(action) & 0x4000) != 0;
 
     private static uint ItemRecoveryStatuses(BattleNativeAction original)
     {

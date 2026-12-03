@@ -24,7 +24,8 @@ public sealed partial class Ff7BattleSession
         int originalTarget = parent.Command.GuestPrimaryTarget ?? System.Numerics.BitOperations.TrailingZeroCount((uint)parent.Command.TargetMask);
         ImmutableArray<Ff7BattleGuestDeferredResponse> responses = [new(originalTarget, limit.CounterPending, limit.KnockedOut, true)];
         Ff7BattleGuestContinuationState retained = new(parent.Command, limit.Contacts, responses);
-        Ff7BattleQueuedCommand command = parent.Command with { CommandId = (byte)Ff7BattleCommand.Magic, Argument = continuation.Ability, GuestAbility = continuation.Ability, TargetMask = continuation.Targets, GroupTarget = System.Numerics.BitOperations.PopCount((uint)continuation.Targets) > 1, GuestPrimaryTarget = System.Numerics.BitOperations.TrailingZeroCount((uint)continuation.Targets) };
+        const byte magic = (byte)Ff7BattleCommand.Magic;
+        Ff7BattleQueuedCommand command = new(Ff7BattleCommandQueue.ReadyPriority(magic), parent.Command.ActorSlot, magic, continuation.Ability, continuation.Targets, GroupTarget: System.Numerics.BitOperations.PopCount((uint)continuation.Targets) > 1) { GuestAttack = true, GuestAbility = continuation.Ability };
         DispatchGuestCompositeAction(command, guest, composite, program, GuestInvocation(command, Tick), continuation: retained);
         if (state.Action?.GuestContinuation != retained)
         {

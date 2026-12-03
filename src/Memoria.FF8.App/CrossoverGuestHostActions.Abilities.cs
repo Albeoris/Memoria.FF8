@@ -131,7 +131,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return null;
         }
-        return choice.NativeAction?.TargetFlags is byte flags && TargetSelectionUnsupportedReason(flags, target) is { } reason ? reason : AbilityUnsupportedReason(choice, target);
+        return choice.NativeAction is { TargetFlags: byte flags } action && TargetSelectionUnsupportedReason(flags, target, CrossoverBattleAbilityRules.CuresPetrify(action)) is { } reason ? reason : AbilityUnsupportedReason(choice, target);
     }
 
     public string? PrepareMagicUnsupportedReason(Ff7BattleGuestPhysicalHit prepared) => PreparedAbilityUnsupportedReason(prepared, false);
@@ -247,6 +247,7 @@ internal sealed partial class CrossoverGuestHostActions
             return new(Ff7BattleCommand.Limit, 0, choice.Name, 0x12) { Category = choice.Category, RequiresMagic = false };
         }
         byte flags = choice.NativeAction?.TargetFlags ?? 0;
+        bool curesPetrify = choice.NativeAction is { } source && CrossoverBattleAbilityRules.CuresPetrify(source);
         string? reason = choice.RuleUnsupportedReason ?? (choice.NativeAction is { } original ? CrossoverBattleAbilityRules.UnsupportedReason(original) ?? TargetingUnsupportedReason(original) : "This ability requires its native command selection process.");
         bool pending = false;
         if (reason is null)
@@ -258,7 +259,7 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 Ff7BattleActorState target = targets[index];
                 int slot = target.Actor.Slot;
-                if (!AbilityTargetIsLegal(flags, target.Actor, host.GetOriginSavedStatuses(slot)) || TargetSelectionUnsupportedReason(flags, target) is not null)
+                if (!AbilityTargetIsLegal(flags, target.Actor, host.GetOriginSavedStatuses(slot), curesPetrify) || TargetSelectionUnsupportedReason(flags, target, curesPetrify) is not null)
                 {
                     continue;
                 }
@@ -281,7 +282,7 @@ internal sealed partial class CrossoverGuestHostActions
             reason = supported || pending ? null : lastReason ?? "No valid target is available for this ability.";
         }
         byte hostFlags = CrossoverBattleAbilityRules.HostTargetFlags(flags);
-        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(flags), AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending, MagicStockCapacity = choice.MagicStockCapacity };
+        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, CuresPetrify = curesPetrify, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(flags), AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending, MagicStockCapacity = choice.MagicStockCapacity };
     }
 
     public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
@@ -314,11 +315,11 @@ internal sealed partial class CrossoverGuestHostActions
             return ability == 0 ? LimitTargetUnsupportedReason(target, prioritize) : "The selected native Limit process cannot target this actor.";
         }
         CrossoverGuestAbility? choice = ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability);
-        if (choice?.NativeAction?.TargetFlags is not byte flags)
+        if (choice?.NativeAction is not { TargetFlags: byte flags } action)
         {
             return "The original ability has no target selection contract.";
         }
-        if (TargetSelectionUnsupportedReason(flags, target.Slot) is { } reason)
+        if (TargetSelectionUnsupportedReason(flags, target.Slot, CrossoverBattleAbilityRules.CuresPetrify(action)) is { } reason)
         {
             return reason;
         }
@@ -344,12 +345,12 @@ internal sealed partial class CrossoverGuestHostActions
             return ability == 0 && LimitReady && SupportsLimit(target);
         }
         CrossoverGuestAbility? choice = ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability);
-        return command == Ff7BattleCommand.Magic && choice?.NativeAction is { TargetFlags: byte flags } && (IsSelectedContinuationTarget(ability, target.Slot) || CanSelectTarget(flags, target.Slot) && AbilityUnsupportedReason(choice, target.Slot) is null);
+        return command == Ff7BattleCommand.Magic && choice?.NativeAction is { TargetFlags: byte flags } action && (IsSelectedContinuationTarget(ability, target.Slot) || CanSelectTarget(flags, target.Slot, CrossoverBattleAbilityRules.CuresPetrify(action)) && AbilityUnsupportedReason(choice, target.Slot) is null);
     }
 
-    private bool CanSelectTarget(byte flags, int target) => TargetSelectionUnsupportedReason(flags, target) is null;
+    private bool CanSelectTarget(byte flags, int target, bool curesPetrify) => TargetSelectionUnsupportedReason(flags, target, curesPetrify) is null;
 
-    private string? TargetSelectionUnsupportedReason(byte flags, int target)
+    private string? TargetSelectionUnsupportedReason(byte flags, int target, bool curesPetrify)
     {
         Ff7BattleActorState? selected = null;
         if (target is >= 0 and not 3 and <= 9)
@@ -364,10 +365,10 @@ internal sealed partial class CrossoverGuestHostActions
                 }
             }
         }
-        return selected is null ? "The selected actor is not present." : TargetSelectionUnsupportedReason(flags, selected);
+        return selected is null ? "The selected actor is not present." : TargetSelectionUnsupportedReason(flags, selected, curesPetrify);
     }
 
-    private string? TargetSelectionUnsupportedReason(byte flags, Ff7BattleActorState selected)
+    private string? TargetSelectionUnsupportedReason(byte flags, Ff7BattleActorState selected, bool curesPetrify)
     {
         int target = selected.Actor.Slot;
         bool revive = (flags & 1) != 0;
@@ -381,7 +382,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "The host cannot restore a knocked-out enemy after its removal lifecycle.";
         }
-        if (!revive && (knockedOut || (selected.Actor.Statuses & 0x4000) != 0))
+        if (!revive && !Ff7GuestBattleStatuses.IsLivingTarget(selected.Actor, curesPetrify))
         {
             return "The original ability requires a living, non-petrified target.";
         }
@@ -401,10 +402,10 @@ internal sealed partial class CrossoverGuestHostActions
         return selectedSide ? null : "The original ability cannot select this side.";
     }
 
-    internal static bool AbilityTargetIsLegal(byte flags, Ff7BattleAiActor actor, ushort originSavedStatuses = 0)
+    internal static bool AbilityTargetIsLegal(byte flags, Ff7BattleAiActor actor, ushort originSavedStatuses = 0, bool curesPetrify = false)
     {
         bool revive = (flags & 1) != 0;
-        bool alive = actor.HitPoints != 0 && (actor.Statuses & 0x4001) == 0;
+        bool alive = Ff7GuestBattleStatuses.IsLivingTarget(actor, curesPetrify);
         bool knockedOut = actor.HitPoints == 0 || (actor.Statuses & 1) != 0;
         bool zombie = Ff7OriginSavedStatusRules.IsZombie(originSavedStatuses);
         return actor.Slot is >= 0 and < 10 and not 3 && (!revive || !knockedOut || actor.Slot < 3) && (revive ? knockedOut || zombie : alive) && ((actor.Conditions & 8) != 0 || revive && knockedOut && actor.Slot < 3);

@@ -109,6 +109,14 @@ public sealed partial class Ff7BattleSession
         }
         if (state.Action is { Command.GuestAttack: true } active && active.Command.ActorSlot == guest.ActorSlot)
         {
+            if (active.GuestContinuation is { Origin.CommandId: (byte)Ff7BattleCommand.Limit } continuation &&
+                active.Command is { CommandId: (byte)Ff7BattleCommand.Magic, Reflected: false, GuestPrimaryTarget: int primary } &&
+                active.Command.Priority == continuation.Origin.Priority && primary == BitOperations.TrailingZeroCount(active.Command.TargetMask))
+            {
+                // Older private continuations copied the Limit priority and explicitly stored the default target.
+                active = active with { Command = active.Command with { Priority = Ff7BattleCommandQueue.ReadyPriority(active.Command.CommandId), GuestPrimaryTarget = null } };
+                state = state with { Action = active };
+            }
             Ff7BattleCommandQueue.ValidateCommand(active.Command);
             if (active is { Command.GroupTarget: true, GuestComposite: null } && guest is IFf7BattleGuestGroupMagic { PreparedGroupContacts.Count: > 0 } group)
             {
@@ -121,7 +129,9 @@ public sealed partial class Ff7BattleSession
                 active = active with { GuestComposite = new(contacts, next) { GroupPublication = true } };
                 state = state with { Action = active };
             }
-            bool matches = active.GuestComposite is { } compositeState
+            bool matches = active.GuestContinuation is { ResponsesPublished: true }
+                ? active.GuestComposite is { GroupPublication: false } finished && finished.NextContact == finished.Contacts.Length && active.Applied && guest is IFf7BattleGuestCompositeActions && guest.Invocation is null
+                : active.GuestComposite is { } compositeState
                 ? (compositeState.GroupPublication ? guest is IFf7BattleGuestGroupMagic : guest is IFf7BattleGuestCompositeActions) && guest.Invocation == GuestInvocation(active.Command, active.StartedAt) && guest.ContactPublished == (compositeState.NextContact != 0)
                 : active.GuestLimit is { } limitState
                 ? guest is IFf7BattleGuestLimit limit && (limitState.PresentationCompleted ? guest.Invocation is null : guest.Invocation == GuestInvocation(active.Command, active.StartedAt) && limit.PublishedContacts == limitState.Contacts)

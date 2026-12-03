@@ -212,9 +212,7 @@ public sealed partial class Ff7BattleSession
 
     private byte SoundPointPan(Vector3 point)
     {
-        Vector3 projected = BattleCameraBasis.Create(RenderCameraOutput).Transform(point);
-        short screenX = projected.Z == 0 ? (short)-1 : unchecked((short)(int)(160 + projected.X * 512 / projected.Z));
-        return Ff7NativeBattleSound.PointPan(screenX);
+        return Ff7NativeBattleSound.ProjectPointPan(RenderCameraOutput, point);
     }
 
     private byte SoundMaskPan(ushort mask)

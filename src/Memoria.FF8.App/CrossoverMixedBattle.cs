@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -175,7 +177,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 host.BindGuestVitals(binding);
                 CrossoverFf8BattleKit kit = openingGuests?[index].Kit ?? CrossoverFf8BattleKit.Read(origin, assets, binding.OriginCharacter, binding.OriginRow);
                 savedActors.TryGetValue(binding.HostSlot, out var saved);
-                CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, originRandom, () => host.RenderCameraOutput, _ => 128, saved.Attack, host.GuestEffectTargetAnchor, host.GuestEffectTargetBone) { GunbladeMode = encounter.Preferences.GunbladeMode };
+                CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, originRandom, () => host.RenderCameraOutput, position => ReadPhysicalSoundPan(host.RenderCameraOutput, position), saved.Attack, host.GuestEffectTargetAnchor, host.GuestEffectTargetBone) { GunbladeMode = encounter.Preferences.GunbladeMode };
                 attack.GlobalRandom = encounter.GlobalRandom;
                 attack.PrepareStanding(host.VisualPlacement(binding.HostSlot));
                 if (previousFormation is not null)
@@ -295,20 +297,32 @@ internal sealed class CrossoverMixedBattle : IDisposable
         return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattlePartySnapshot(2, roster, captured, encounter.Capture()) { StatusStatModifiers = statusStatModifiers, RewardTuning = rewardTuning });
     }
 
+    internal static byte ReadPhysicalSoundPan(SceneCameraPlacement camera, Vector3 position)
+    {
+        // FFVIII's audio dispatcher shifts the projected pan byte right before playback.
+        return (byte)(Ff7NativeBattleSound.ProjectPointPan(camera, position) << 1);
+    }
+
     private CrossoverGunbladeHostSnapshot CaptureAttack(CrossoverGuestHostActions guest) => guest.Attack.Capture() with { GlobalRandom = encounter.GlobalRandom };
 
-    internal CrossoverGuestBattleRewards PreviewRewards(CombinedSessionSave source, Ff7BattleReward reward)
+    internal (ushort AbilityPoints, string[] ExperienceRows) PreviewRewards(CombinedSessionSave source, Ff7BattleReward reward)
     {
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
         NativeCharacterVitals origin = document.RestoreCharacterVitals(game.ReadNewGameCharacterVitals());
         NativeCharacterVital[] records = origin.Records.ToArray();
         foreach (Ff7BattleGuestVitalsBinding guest in vitals)
         {
-            uint statuses = Host.Actors.Single(actor => actor.Actor.Slot == guest.HostSlot).Actor.Statuses;
             NativeCharacterVital record = records[guest.OriginRow];
-            records[guest.OriginRow] = record with { Status = Ff7GuestBattleStatuses.ToOrigin(statuses, record.Status) };
+            records[guest.OriginRow] = record with { Status = Host.GetGuestOriginSavedStatuses(guest.HostSlot) };
         }
-        return CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, document, rewardTuning, origin with { Records = records }, vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray());
+        CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, document, rewardTuning, origin with { Records = records }, vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray());
+        return (projected.AbilityPoints, projected.ExperienceRows(vitals, GuardianName).ToArray());
+
+        string GuardianName(int id)
+        {
+            int subject = GameNames.GuardianForceSubject(id);
+            return document.Progression?.SceneFacts?.Names.GetValueOrDefault(subject) ?? document.Progression?.OriginalResidue?.Names.GetValueOrDefault(subject) ?? game.ReadNameDefault(subject);
+        }
     }
 
     public CrossoverBattleVitalsSettlementResult Settle(CombinedSessionSave source, Ff7Installation installation)
