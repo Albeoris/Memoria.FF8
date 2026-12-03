@@ -94,6 +94,12 @@ public sealed partial class Ff7BattleSession
         }
     }
 
+    public bool GuestMugHasItem(int actorSlot, int targetSlot)
+    {
+        return targetSlot >= 4 && GetGuestAttack(actorSlot) is { PlayerAttackTheftLevel: not null } guest && !Actor(targetSlot).PlayerTheftConsumed &&
+            GuestPlayerTheftUnavailableReason(guest, targetSlot) is null && Ff7NativePlayerTheft.HasInventoryItem(Enemy(targetSlot).Rewards.Items);
+    }
+
     private string? GuestPlayerTheftUnavailableReason(IFf7BattleGuestAttack guest, int targetSlot)
     {
         if (!guest.PlayerAttackTheftLevel.HasValue || targetSlot < 4)

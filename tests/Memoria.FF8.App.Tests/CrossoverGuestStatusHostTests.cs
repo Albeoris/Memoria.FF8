@@ -67,6 +67,32 @@ public sealed class CrossoverGuestStatusHostTests
     }
 
     [Fact]
+    public void Smart_Attack_prefers_equipped_Mug_until_the_FFVII_target_item_is_consumed()
+    {
+        using Fixture fixture = new(mug: true, additionalSpells: ["Fire"], formationId: 420, smartMagic: true);
+        fixture.Ready(0);
+        Ff7BattleSnapshot saved = fixture.Host.Capture();
+        int target = Array.FindIndex(saved.Actors, actor => actor.Actor.Slot == 4);
+        Ff7BattleActorState actor = saved.Actors[target];
+        saved.Actors[target] = actor with { Actor = actor.Actor with { HitPoints = 30000, MaxHitPoints = 30000, Defense = 510, MagicDefense = 0 } };
+        fixture.RestoreQueuedBoundary(saved);
+        string before = JsonSerializer.Serialize(fixture.Host.Capture());
+        Assert.True(fixture.Host.GuestMugHasItem(0, 4));
+        Assert.False(fixture.Host.GuestMugHasItem(1, 4));
+        BattleSmartAttackPreview mug = fixture.Providers[0].PreviewSmartAttack(4);
+        Assert.Equal(BattleAbility.Attack, mug.Ability);
+        Assert.Equal(before, JsonSerializer.Serialize(fixture.Host.Capture()));
+
+        saved.Actors[target] = saved.Actors[target] with { PlayerTheftConsumed = true };
+        fixture.RestoreQueuedBoundary(saved);
+        Assert.False(fixture.Host.GuestMugHasItem(0, 4));
+        BattleSmartAttackPreview after = fixture.Providers[0].PreviewSmartAttack(4);
+        Assert.Equal(BattleAbility.Magic, after.Ability);
+        Assert.Equal(fixture.Spell("Fire"), after.ActionId);
+        Assert.False(fixture.Providers[0].SubmitSmartAttack(mug));
+    }
+
+    [Fact]
     public void Failed_Mug_preserves_physical_damage_without_credit_or_drop_exclusion()
     {
         using Fixture fixture = new(mug: true, formationId: 420, mugLevel: 1, mugEnemyLevel: 75);
@@ -388,7 +414,7 @@ public sealed class CrossoverGuestStatusHostTests
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -422,6 +448,10 @@ public sealed class CrossoverGuestStatusHostTests
             foreach (string name in new[] { "Drain", "Double", "Triple", "Cure" }.Concat(additionalSpells ?? []).Distinct())
             {
                 origin = origin.ChangeMagicStock(0, Spell(name), name == "Cure" ? cureStock : 8, MagicOperationReason.ScriptReward, out _);
+            }
+            if (smartMagic)
+            {
+                origin = origin with { MagicSystem = origin.MagicSystem with { AttackModes = origin.MagicSystem.AttackModes.Select((mode, row) => row == origin.FindPhysicalRow(0) ? MagicAttackMode.SmartMagic : mode).ToArray() } };
             }
             if (guardianName is not null || allGuardians)
             {

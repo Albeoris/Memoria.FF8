@@ -199,7 +199,8 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
     [InlineData(0u, false, (ushort)1, true)]
     [InlineData(0u, true, (ushort)1, true)]
     [InlineData(0u, false, (ushort)1, true, true)]
-    public void Original_elemental_spell_charges_origin_stock_once_and_publishes_one_prepared_host_receipt_through_uninterrupted_casting(uint sourceStatus, bool junctioned, ushort ability, bool smart, bool economicalTriple = false)
+    [InlineData(0u, false, (ushort)1, true, false, true)]
+    public void Original_elemental_spell_charges_origin_stock_once_and_publishes_one_prepared_host_receipt_through_uninterrupted_casting(uint sourceStatus, bool junctioned, ushort ability, bool smart, bool economicalTriple = false, bool reflectedTarget = false)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -255,7 +256,7 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
             Ff7InventorySlot[] inventory = [.. statusHost.Inventory.Where(item => item.ItemId != 8), new(8, 1)];
             statusHost = statusHost with
             {
-                Actors = statusHost.Actors.Select(actor => actor.Actor.Slot == 0 ? actor with { Actor = actor.Actor with { Statuses = sourceStatus }, Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, sourceStatus) } : smart && actor.Actor.Slot == 4 ? actor with { Actor = actor.Actor with { HitPoints = 30000, MaxHitPoints = 30000, Defense = 510, MagicDefense = 0 } } : actor).ToArray(),
+                Actors = statusHost.Actors.Select(PrepareActor).ToArray(),
                 Inventory = inventory,
                 Economy = statusHost.Economy! with { Inventory = Ff7NativeBattleInventory.Create(inventory, kernel) },
                 GuestOriginStatuses = economicalTriple ? [new(0, 0x40000)] : statusHost.GuestOriginStatuses
@@ -266,6 +267,20 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
             attack = new(roster, kit, assets, game, game.ReadNewGameGlobalRandom(), () => host.Data.Cameras[0], _ => 128, statusAttack);
             actions = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, statusActions);
             host.BindGuestAttack(actions);
+
+            Ff7BattleActorState PrepareActor(Ff7BattleActorState actor)
+            {
+                if (actor.Actor.Slot == 0)
+                {
+                    return actor with { Actor = actor.Actor with { Statuses = sourceStatus }, Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, sourceStatus) };
+                }
+                if (smart && actor.Actor.Slot == 4)
+                {
+                    uint statuses = actor.Actor.Statuses | (reflectedTarget ? Ff7NativeBattleStatuses.Reflect : 0);
+                    return actor with { Actor = actor.Actor with { HitPoints = 30000, MaxHitPoints = 30000, Defense = 510, MagicDefense = 0, Statuses = statuses }, Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, statuses) };
+                }
+                return actor;
+            }
         }
         if (sourceStatus is 4 or 0x80)
         {
@@ -296,11 +311,33 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
             BattleSmartAttackPreview preview = actions.PreviewSmartAttack(4);
             Assert.Equal(BattleAbility.Attack, physical.Ability);
             Assert.True(physical.ForcePhysical);
+            if (reflectedTarget)
+            {
+                BattleNativeAction fire = Assert.Single(kit.Spells, action => action.ActionId == ability);
+                Assert.True(NativeBattleReflectionRules.CanReflect(fire.Command, fire.AttackFlags, fire.AttackType));
+                Assert.Equal(BattleAbility.Attack, preview.Ability);
+                Assert.Equal(physical.ExpectedDamage, preview.ExpectedDamage);
+                Assert.True(actions.SubmitSmartAttack(preview));
+                Assert.Equal(initialStock, actions.WorkingStock.GetMagicCount(row, ability));
+                Assert.Empty(host.Capture().GuestMagicSequences);
+                return;
+            }
             Assert.Equal(BattleAbility.Magic, preview.Ability);
             Assert.Equal(ability, preview.ActionId);
             Assert.Equal(economicalTriple ? 2 : 1, preview.CastCount);
             Assert.True(preview.ExpectedDamage > physical.ExpectedDamage);
-            Assert.Equal(preview, actions.PreviewSmartAttack(4));
+            Assert.Same(preview, actions.PreviewSmartAttack(4));
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            bool reused = true;
+            const int reads = 128;
+            for (int read = 0; read < reads; read++)
+            {
+                reused &= ReferenceEquals(preview, actions.PreviewSmartAttack(4));
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            Assert.True(reused);
+            Assert.True(bytes <= reads * 4096, $"The unchanged guest Smart Attack allocated {bytes} bytes over {reads} reads.");
+            output.WriteLine($"Unchanged guest Smart Attack allocated {bytes / reads} bytes per read.");
             Assert.Equal(hostBefore, JsonSerializer.Serialize(host.Capture()));
             Assert.Equal(actionsBefore, JsonSerializer.Serialize(actions.Capture()));
             Assert.Equal(attackBefore, JsonSerializer.Serialize(attack.Capture()));

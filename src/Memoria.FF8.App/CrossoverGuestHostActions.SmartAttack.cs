@@ -8,33 +8,55 @@ namespace Memoria.FF8;
 internal sealed partial class CrossoverGuestHostActions
 {
     private readonly Dictionary<(int Target, ushort Ability, int Casts), (Ff7BattleGuestPhysicalHit Hit, Ff7BattleGuestContactContext Context, BattleDamageForecast Forecast)> smartForecasts = [];
+    private readonly Dictionary<(int Target, bool ForcePhysical), (SmartPreviewInput Input, BattleSmartAttackPreview Preview)> smartPreviews = [];
+
+    private readonly record struct SmartPreviewInput(CrossoverFf8BattleKit Kit, NativeCharacterVitals Working, Ff7BattleGuestContactContext Physical, Ff7BattleAiActor Target, bool MugHasItem, uint SourceStatuses, bool HasVisual, bool TargetReady, CapabilityKey Capability, long CapabilityVersion, bool ProcessActive, CrossoverSelectedActionContinuation? Continuation, ushort? Prepaid);
 
     public BattleSmartAttackPreview PreviewSmartAttack(int targetSlot, bool forcePhysical = false)
     {
         Ff7BattleGuestPhysicalHit physicalHit = CrossoverGunbladeHostAttack.ProjectContact(kit, 0);
         Ff7BattleGuestContactContext physicalContext = host.GuestContactContext(ActorSlot, targetSlot, physicalHit, physical: true);
+        bool mugHasItem = host.GuestMugHasItem(ActorSlot, targetSlot);
+        uint statuses = host.GetGuestOriginBattleStatuses(ActorSlot);
+        var key = (targetSlot, forcePhysical);
+        var input = new SmartPreviewInput(kit, encounter.Working, physicalContext, ReadSmartTarget(targetSlot), mugHasItem, statuses, attack.Visual is not null, host.IsActorPresentationReady(targetSlot), AbilityCapabilityKey(0, targetSlot, (ushort)(1 << targetSlot)), capabilityVersion, ProcessActive, selectedContinuation, host.GuestMagicPrepaidAbility(ActorSlot));
+        if (smartPreviews.TryGetValue(key, out var cached) && cached.Input == input)
+        {
+            return cached.Preview;
+        }
+
         BattleDamageForecast physical = ReadSmartForecast(targetSlot, 0, physicalHit, physicalContext);
         List<BattleSmartAttackCandidate> candidates = [];
         StringBuilder revision = new();
-        revision.Append(physicalContext with { RandomKernel = default }).Append('|').Append(encounter.Working.MagicSystem.AttackModes[kit.RecordRow]).Append('|').Append(PlayerAttackTheftLevel);
-        bool canCast = !forcePhysical && encounter.Working.MagicSystem.AttackModes[kit.RecordRow] == MagicAttackMode.SmartMagic &&
+        MagicAttackMode mode = encounter.Working.MagicSystem.AttackModes[kit.RecordRow];
+        revision.Append(physicalContext with { RandomKernel = default }).Append('|').Append(mode).Append('|').Append(PlayerAttackTheftLevel);
+        bool pendingCapability = false;
+        bool canCast = !forcePhysical && mode == MagicAttackMode.SmartMagic &&
             !kit.Commands.IsDefaultOrEmpty && kit.Commands[0] is 1 or 12 && kit.Commands.Contains((byte)2) && targetSlot >= 4 &&
             physicalContext.SourceVitals.Hp > 0 && physicalContext.TargetVitals.Hp > 0 &&
-            Ff7GuestBattleStatuses.CanCastMagic(physicalContext.SourceVitals.Statuses);
+            Ff7GuestBattleStatuses.CanCastMagic(physicalContext.SourceVitals.Statuses) && !mugHasItem;
         if (canCast && physical.KillProbability <= 0.9)
         {
             foreach (BattleActionDefinition definition in assets.ActionDefinitions.Where(BattleSession.IsSmartSpell))
             {
                 BattleNativeAction native = definition.NativeAction!;
-                MagicCastQuote quote = MagicCastingService.Quote(encounter.Working, kit.RecordRow, definition.Id, MagicCastContext.Battle, characterId: kit.CharacterId);
-                if (!quote.Allowed || quote.Available <= 0 || AbilityTargetUnsupportedReason((ushort)definition.Id, targetSlot) is not null)
+                if ((physicalContext.TargetVitals.Statuses & Ff7NativeBattleStatuses.Reflect) != 0 && NativeBattleReflectionRules.CanReflect(native.Command, native.AttackFlags, native.AttackType))
                 {
+                    continue;
+                }
+                MagicCastQuote quote = MagicCastingService.Quote(encounter.Working, kit.RecordRow, definition.Id, MagicCastContext.Battle, characterId: kit.CharacterId);
+                if (!quote.Allowed || quote.Available <= 0)
+                {
+                    continue;
+                }
+                if (AbilityTargetUnsupportedReason((ushort)definition.Id, targetSlot) is { } reason)
+                {
+                    pendingCapability |= reason == CapabilityPreparing;
                     continue;
                 }
                 Ff7BattleGuestPhysicalHit hit = CrossoverBattleAbilityRules.Describe(kit, native);
                 Ff7BattleGuestContactContext context = host.GuestContactContext(ActorSlot, targetSlot, hit, physical: false);
                 int stock = encounter.Working.GetMagicCount(kit.RecordRow, definition.Id);
-                uint statuses = host.GetGuestOriginBattleStatuses(ActorSlot);
                 int casts = NativeBattleMagicRepetition.PlayerCounts(statuses, quote.Available, kit.StatusPassives)[^1];
                 if ((statuses & 0x40000) != 0)
                 {
@@ -47,7 +69,26 @@ internal sealed partial class CrossoverGuestHostActions
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(revision.ToString())));
         string physicalName = PlayerAttackTheftLevel.HasValue ? assets.ReadNativeCommand(12).Name : kit.Attack.Name ?? "Attack";
         BattleSmartAttackPreview preview = new(ActorSlot.ToString(), targetSlot.ToString(), BattleAbility.Attack, 0, physicalName, 1, forcePhysical, hash, targetSlot, physical.ExpectedDamage, physical.KillProbability);
-        return BattleSmartAttackSelector.Select(preview, candidates);
+        BattleSmartAttackPreview selected = candidates.Count != 0 ? BattleSmartAttackSelector.Select(preview, candidates) : preview;
+        if (!pendingCapability)
+        {
+            smartPreviews[key] = (input with { CapabilityVersion = capabilityVersion }, selected);
+        }
+        return selected;
+    }
+
+    private Ff7BattleAiActor ReadSmartTarget(int targetSlot)
+    {
+        IReadOnlyList<Ff7BattleActorState> actors = host.Actors;
+        for (int index = 0; index < actors.Count; index++)
+        {
+            Ff7BattleAiActor actor = actors[index].Actor;
+            if (actor.Slot == targetSlot)
+            {
+                return actor;
+            }
+        }
+        throw new InvalidOperationException("The selected Smart Attack target is not in the host battle.");
     }
 
     public bool SubmitSmartAttack(BattleSmartAttackPreview preview)

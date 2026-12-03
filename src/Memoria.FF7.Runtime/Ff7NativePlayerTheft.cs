@@ -13,6 +13,18 @@ internal readonly record struct Ff7PlayerTheftResult(Ff7PlayerTheftOutcome Outco
 
 internal static class Ff7NativePlayerTheft
 {
+    public static bool HasInventoryItem(IReadOnlyList<SceneItemSlot> items)
+    {
+        foreach (SceneItemSlot slot in items)
+        {
+            if ((slot.Rate & 0xC0) == 0x80)
+            {
+                return slot.ItemId is >= 0 and < 320;
+            }
+        }
+        return false;
+    }
+
     public static Ff7PlayerTheftResult Resolve(IReadOnlyList<SceneItemSlot> items, bool alreadyStolen, int sourceLevel, int targetLevel, bool sneakGlove, Func<byte> nextByte)
     {
         if (Select(items, 0, guaranteed: true, nextByte) == ushort.MaxValue || alreadyStolen)
