@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Albeoris.Games.FF8.Imaging.Tim;
 
@@ -152,7 +153,7 @@ internal static class WorldAssetReader
                 };
             }
         }
-        return new DecodedWorldTerrain(new WorldSegment(mapId, sourceId, group, triangles), blocks);
+        return new DecodedWorldTerrain(new WorldSegment(mapId, sourceId, group, ImmutableCollectionsMarshal.AsImmutableArray(triangles)), blocks);
     }
 
     private static Vector2 TerrainUv(byte u, byte v)

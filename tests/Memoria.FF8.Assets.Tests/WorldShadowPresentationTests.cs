@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Reflection;
 using Albeoris.Games.FF8.Imaging;
@@ -133,19 +134,40 @@ public sealed class WorldShadowPresentationTests
         ]);
         PixelImage texture = new(1, 1, [new Rgba32(20, 30, 40, 128)]);
 
-        CaptureTriangles before = Draw(bounded: false);
+        CaptureTriangles before = Draw(segments, bounded: false);
         Assert.True(disjoint.Reads > 0);
         Assert.Contains(before.Draws, triangle => MathF.Min(triangle.A.Position.X, MathF.Min(triangle.B.Position.X, triangle.C.Position.X)) < 160);
         Assert.Contains(before.Draws, triangle => MathF.Max(triangle.A.Position.X, MathF.Max(triangle.B.Position.X, triangle.C.Position.X)) > 160);
         disjoint.Reads = 0;
-        CaptureTriangles after = Draw(bounded: true);
+        CaptureTriangles bounded = Draw(segments, bounded: true);
         Assert.Equal(0, disjoint.Reads);
-        Assert.Equal(before.Draws, after.Draws);
+        Assert.Equal(before.Draws, bounded.Draws);
 
-        CaptureTriangles Draw(bool bounded)
+        (WorldSegment Segment, Vector3 Offset)[] immutable = segments.Select(entry => (entry.Segment with { Triangles = entry.Segment.Triangles.ToImmutableArray() }, entry.Offset)).ToArray();
+        Assert.Equal(before.Draws, Draw(immutable, bounded: true).Draws);
+        Assert.Equal(before.Draws, Draw(immutable, bounded: true).Draws);
+
+        byte[] reference = DrawSoftware(segments);
+        Assert.Contains(reference, component => component < 100);
+        Assert.Equal(reference, DrawSoftware(immutable));
+        Assert.Equal(reference, DrawSoftware(immutable));
+
+        WorldSegment replaced = immutable[^1].Segment with { SourceId = 32, Triangles = ImmutableArray.Create(right with { TextureFlags = 0x10 }) };
+        immutable[^1] = (replaced, immutable[^1].Offset);
+        CaptureTriangles leftOnly = Draw([segments[0]], bounded: false);
+        Assert.InRange(leftOnly.Draws.Count, 1, before.Draws.Count - 1);
+        Assert.Equal(leftOnly.Draws, Draw(immutable, bounded: true).Draws);
+
+        List<WorldTriangle> mutable = [right with { TextureFlags = 0x10 }];
+        (WorldSegment Segment, Vector3 Offset)[] edited = [(new(0, 0, 0, mutable), new Vector3(seam, 0, 0))];
+        Assert.Empty(Draw(edited, bounded: false).Draws);
+        mutable[0] = right;
+        Assert.NotEmpty(Draw(edited, bounded: false).Draws);
+
+        void Submit((WorldSegment Segment, Vector3 Offset)[] entries, bool bounded)
         {
             IList receivers = (IList)Activator.CreateInstance(receiverList)!;
-            foreach ((WorldSegment segment, Vector3 offset) in segments)
+            foreach ((WorldSegment segment, Vector3 offset) in entries)
             {
                 (Vector2 Minimum, Vector2 Maximum)? bounds = null;
                 if (bounded)
@@ -157,10 +179,29 @@ public sealed class WorldShadowPresentationTests
                 }
                 receivers.Add(Activator.CreateInstance(receiverType, segment, offset, bounds)!);
             }
+            draw.Invoke(renderer, [footprint, texture, receivers]);
+        }
+
+        CaptureTriangles Draw((WorldSegment Segment, Vector3 Offset)[] entries, bool bounded)
+        {
             CaptureTriangles capture = new();
             renderer.TriangleRenderer = capture;
-            draw.Invoke(renderer, [footprint, texture, receivers]);
+            Submit(entries, bounded);
             return capture;
+        }
+
+        byte[] DrawSoftware((WorldSegment Segment, Vector3 Offset)[] entries)
+        {
+            renderer.TriangleRenderer = null;
+            byte[] pixels = (byte[])type.GetField("pixels", privateInstance)!.GetValue(renderer)!;
+            Array.Fill(pixels, (byte)100);
+            float[] depth = (float[])type.GetField("depth", privateInstance)!.GetValue(renderer)!;
+            Array.Fill(depth, 0f);
+            IList queue = (IList)type.GetField("rasterTriangles", privateInstance)!.GetValue(renderer)!;
+            queue.Clear();
+            Submit(entries, bounded: false);
+            type.GetMethod("RasterizeStripes", privateInstance)!.Invoke(renderer, [3]);
+            return (byte[])pixels.Clone();
         }
 
         static WorldTriangle Terrain(float left, float width)
