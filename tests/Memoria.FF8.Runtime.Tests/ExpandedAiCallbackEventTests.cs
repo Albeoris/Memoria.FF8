@@ -212,9 +212,10 @@ public sealed class ExpandedAiCallbackEventTests
         Dispatch(logical);
 
         Assert.Equal(new ushort[] { 100, 102, 101 }, process.ActionPackets.PublishedHeaders().Select(header => header.Slot.Action));
-        Assert.Equal((byte)2, logical.Capture().NativeReactionOrder);
+        Assert.Equal((byte)3, logical.Capture().NativeReactionOrder);
         Assert.Equal((byte)0, Actor(logical, "first").NativePendingReaction.Order);
-        Assert.Equal((byte)1, Actor(logical, "second").NativePendingReaction.Order);
+        Assert.Equal((byte)1, Actor(logical, "ally").NativePendingReaction.Order);
+        Assert.Equal((byte)2, Actor(logical, "second").NativePendingReaction.Order);
         Assert.Equal(9999, Actor(logical, "first").CurrentHp);
         Assert.Equal(9999, Actor(logical, "second").CurrentHp);
         Assert.Equal(allyHp - 1, Actor(logical, "ally").CurrentHp);
@@ -225,7 +226,7 @@ public sealed class ExpandedAiCallbackEventTests
     [Fact]
     public void A_second_command_without_its_original_target_does_not_cancel_the_callback()
     {
-        byte[] init = [4, 38, 7, 100, 6, 7, 101, 6, 0];
+        byte[] init = [4, 38, 7, 100, 6, 4, 39, 7, 101, 6, 0];
         BattleCombatantDefinition target = Combatant("first", 22, Program()) with { MaximumHp = 1, CurrentHp = 1 };
         var (logical, process) = Fixture(Program(init: init), [target], [FixedHit(100), FixedHit(101)]);
         BattleExpandedAiCallbackRequest? request = logical.QueuedActions.First().ExpandedAiCallback;
@@ -259,7 +260,14 @@ public sealed class ExpandedAiCallbackEventTests
         Assert.Equal(Actor(exact.Logical, "ally").CurrentHp, Actor(routed.Logical, "ally").CurrentHp);
         NativeBattleRandomState exactRandom = Assert.IsType<NativeBattleRandomState>(exact.Logical.Capture().Random);
         NativeBattleRandomState routedRandom = Assert.IsType<NativeBattleRandomState>(routed.Logical.Capture().Random);
-        Assert.Equal(exactRandom.Draw(out _).Indexes.ToArray(), routedRandom.Indexes.ToArray());
+        int allySlot = Actor(exact.Logical, "ally").NativeActorIndex!.Value;
+        byte roll;
+        do
+        {
+            exactRandom = exactRandom.Draw(out roll);
+        }
+        while (roll % NativeBattleSlots.AllyCount != allySlot);
+        Assert.Equal(exactRandom.Indexes.ToArray(), routedRandom.Indexes.ToArray());
 
         static (BattleSession Logical, BattlePresentationProcess Process) Run(byte targetSelector)
         {
@@ -502,7 +510,10 @@ public sealed class ExpandedAiCallbackEventTests
         BattleTargetRequest selected = new(new BattleTargetSelection.Explicit([new BattleEnemyActorReference(Enemy)]), BattleTargetEligibility.Living, false, BattleTargetReplacement.UseCurrentBattlePolicy);
         BattleTargetRequest ending = new(new BattleTargetSelection.SideGroup(BattleTargetSide.Enemies), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.UseCurrentBattlePolicy);
         var shots = Assert.IsType<Dictionary<string, BattleNativeShotState>>(Field(logical, "nativeShotProcesses").GetValue(logical));
-        shots.Add(actor.Id, new(0, selected, 20, -1, 1, BattleNativeShotPhase.Ending));
+        shots.Add(actor.Id, new(0, selected, 20, -1, 1, BattleNativeShotPhase.Ending)
+        {
+            Widget = new(-1, 12, 4, 25, false)
+        });
         var stock = Assert.IsType<NativeItemStock[]>(Field(logical, "nativeItems").GetValue(logical));
         stock[0] = new(101, 1);
         BattleAttackCommand close = new(actor.Id, enemy.Id, ending, BattleAbility.LimitBreak, 238 << 16)
@@ -541,7 +552,15 @@ public sealed class ExpandedAiCallbackEventTests
 
         TargetInvocationException failure = Assert.Throws<TargetInvocationException>(() => Dispatch(logical));
 
-        Assert.IsType<NotSupportedException>(failure.InnerException);
+        if (lifecycle)
+        {
+            InvalidDataException rejected = Assert.IsType<InvalidDataException>(failure.InnerException);
+            Assert.Equal("Native enemy allocation has no scene resource 1.", Assert.IsType<InvalidDataException>(rejected.InnerException).Message);
+        }
+        else
+        {
+            Assert.IsType<NotSupportedException>(failure.InnerException);
+        }
         Assert.Same(head, Assert.Single(logical.QueuedActions));
         Assert.Same(graphics, process.Graphics);
         Assert.Same(packets, process.ActionPackets);

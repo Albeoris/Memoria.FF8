@@ -30,6 +30,8 @@ internal static class NativeBattleHostedTestFixture
         SetField(process, "presentationSounds", new List<NativeBattleModuleSound>());
         SetField(process, "presentationSequences", new List<NativeBattleForeignSequenceRequest>());
         SetField(process, "presentationActivations", new List<NativeBattleEffectActivation>());
+        SetField(process, "enemyGeometryViews", new Dictionary<int, NativeBattleEnemyGeometryCache>());
+        SetField(process, "enemyResourceViews", new Dictionary<NativeBattleGraphicsResource, Dictionary<int, NativeBattleGraphicsResource>>(ReferenceEqualityComparer.Instance));
         SetProperty(process, nameof(BattlePresentationProcess.NativeGraphics), graphics.PrimitiveFrame is null ? graphics with { PrimitiveFrame = NativeBattlePrimitiveFrame.Clear() } : graphics);
         return process;
     }
