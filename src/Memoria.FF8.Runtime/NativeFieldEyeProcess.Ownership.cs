@@ -6,7 +6,11 @@ public sealed partial record NativeFieldEyeProcess
     public NativeFieldEyeProcess CaptureSnapshot() => this with { Memory = NativeBattleStorageSnapshots.Capture(Memory) };
 
     /// <summary>Creates field execution ownership from a detached process, or retains its existing working owner.</summary>
-    public NativeFieldEyeProcess RestoreOwned() => this with { Memory = EnsureOwnedMemory(Memory) };
+    public NativeFieldEyeProcess RestoreOwned()
+    {
+        NativeBattleRetainedMemory owned = EnsureOwnedMemory(Memory);
+        return ReferenceEquals(owned, Memory) ? this : this with { Memory = owned };
+    }
 
     internal static NativeBattleRetainedMemory EnsureOwnedMemory(NativeBattleRetainedMemory memory)
     {

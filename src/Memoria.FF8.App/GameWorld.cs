@@ -602,6 +602,7 @@ internal sealed partial class GameWorld : IDisposable
         IDisposable? previousLease = activeFieldLease;
         activeFieldLease = lease;
         previousLease?.Dispose();
+        registeredTextureRegistration = null;
         registeredTextureSource = null;
         registeredTextureModels = null;
         registeredTextureState = null;

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Buffers.Binary;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
@@ -76,6 +77,13 @@ public sealed class RemasteredFieldRegistrationTests
         NativeFieldEyeProcess restored = JsonSerializer.Deserialize<NativeFieldEyeProcess>(snapshot)!.RestoreOwned();
         NativeFieldRegistrationState restoredRegistration = JsonSerializer.Deserialize<NativeFieldRegistrationState>(JsonSerializer.Serialize(registered.State))!;
         restored.Validate(restoredRegistration);
+        if (remastered)
+        {
+            var legacy = restoredRegistration with { Resources = restoredRegistration.Resources.Select(model => model with { Textures = model.Textures.Select(texture => texture with { PlaneIdentity = null }).ToImmutableArray() }).ToImmutableArray() };
+            var recovered = NativeFieldRegistrationMachine.RestoreTexturePresentation(source, legacy, restored.Memory);
+            Assert.Equal(restoredRegistration.Resources.SelectMany(resource => resource.Textures), recovered.State.Resources.SelectMany(resource => resource.Textures));
+            Assert.Same(restored.Memory.FieldTextureAnimations!.Planes, recovered.Memory.FieldTextureAnimations!.Planes);
+        }
         NativeBattleFieldResourceReloadResult first = NativeFieldRegistrationMachine.AdvanceEyes530810(registered.State, captured.RestoreOwned().Memory, captured.CrtRandom);
         NativeBattleFieldResourceReloadResult second = NativeFieldRegistrationMachine.AdvanceEyes530810(restoredRegistration, restored.Memory, restored.CrtRandom);
         NativeFieldEyeProcess firstSnapshot = new NativeFieldEyeProcess(1, first.Memory, first.CrtRandomAfter).CaptureSnapshot();

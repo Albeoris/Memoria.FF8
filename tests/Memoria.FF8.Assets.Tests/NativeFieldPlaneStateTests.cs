@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Buffers.Binary;
 using System.Text.Json;
 using Albeoris.Games.FF8.Imaging;
@@ -48,6 +49,7 @@ public sealed class NativeFieldPlaneStateTests
         Assert.Equal(0, allocated);
 
         NativeFieldTexturePlanes pending = held.Write(0, 0, closed: true);
+        Assert.Same(pending, pending.Write(0, 0, closed: true));
         NativeFieldTexturePlanes changed = pending.Bind(0, source);
         Assert.True(changed.Get(0, 0).Closed);
         Assert.Equal(0, changed.Get(0, 0).Pending);
@@ -131,11 +133,26 @@ public sealed class NativeFieldPlaneStateTests
         ushort group = Enumerable.Range(0, count).Select(index => BinaryPrimitives.ReadUInt16LittleEndian(field.Jsm.AsSpan(8 + 2 * index))).OrderBy(value => value >> 7).ElementAt(3);
         NativeFieldRetainedActor[] actors = [new(3, 3, group >> 7, (group >> 7) + (group & 127) + 1), new(4, 3, group >> 7, (group >> 7) + (group & 127) + 1)];
         NativeBattleRetainedMemory cold = NativeBattleRetainedMemory.FromColdProcess(field.NativeRegistration.ExecutableHash);
-        Assert.Throws<NotSupportedException>(() => NativeFieldRegistrationMachine.Register(NativeFieldRegistrationEntry.BattleReturn, field.NativeRegistration, actors, cold with { FieldTexturePlaneCacheFresh = null }));
-        Assert.Throws<NotSupportedException>(() => NativeFieldRegistrationMachine.Register(NativeFieldRegistrationEntry.BattleReturn, field.NativeRegistration, actors, cold with { FieldTexturePlaneCacheFresh = false }));
-        NativeFieldRegistrationStep registered = NativeFieldRegistrationMachine.Register(NativeFieldRegistrationEntry.BattleReturn, field.NativeRegistration, actors, cold);
+        NativeFieldRegistrationStep registered = NativeFieldRegistrationMachine.Register(NativeFieldRegistrationEntry.BattleReturn, field.NativeRegistration, actors, cold with { FieldTexturePlaneCacheFresh = null });
         Assert.False(registered.Memory.FieldTexturePlaneCacheFresh);
-        Assert.Throws<NotSupportedException>(() => NativeFieldRegistrationMachine.Register(NativeFieldRegistrationEntry.BattleReturn, field.NativeRegistration, actors, registered.Memory with { FieldTextureAnimations = null }));
+        var legacyResources = registered.State.Resources.Select(model => model with { Textures = model.Textures.Select(texture => texture with { PlaneIdentity = null }).ToImmutableArray() }).ToImmutableArray();
+        NativeFieldRegistrationState legacyState = registered.State with { Resources = legacyResources };
+        NativeFieldTextureAnimations currentAnimations = registered.Memory.FieldTextureAnimations!;
+        var legacyAnimations = currentAnimations with { Planes = null, Textures = currentAnimations.Textures.Select(animation => animation with { Texture = animation.Texture with { PlaneIdentity = null } }).ToImmutableArray() };
+        var firstTexture = legacyAnimations.Textures[0].Texture;
+        legacyAnimations = legacyAnimations.Copy(firstTexture.X, firstTexture.Y, 1, 1, firstTexture.X, firstTexture.Y);
+        Assert.Same(legacyAnimations, legacyAnimations.Copy(firstTexture.X, firstTexture.Y, 1, 1, firstTexture.X, firstTexture.Y));
+        var legacyMemory = registered.Memory with { FieldTexturePlaneCacheFresh = null, FieldTextureAnimations = legacyAnimations };
+        var migrated = NativeFieldRegistrationMachine.RestoreTexturePresentation(field.NativeRegistration, legacyState, legacyMemory);
+        Assert.Equal(registered.State.Resources.SelectMany(resource => resource.Textures), migrated.State.Resources.SelectMany(resource => resource.Textures));
+        Assert.Same(legacyMemory.FileStaging, migrated.Memory.FileStaging);
+        Assert.Same(legacyMemory.EffectMemory, migrated.Memory.EffectMemory);
+        Assert.Null(legacyMemory.FieldTextureAnimations!.Planes);
+        Assert.False(migrated.Memory.FieldTexturePlaneCacheFresh);
+        Assert.Equal(legacyAnimations.Textures[0].Frames, migrated.Memory.FieldTextureAnimations!.Textures[0].Frames);
+        Assert.Equal(legacyAnimations.Textures[0].CurrentFrame, migrated.Memory.FieldTextureAnimations.Textures[0].CurrentFrame);
+        Assert.Same(migrated.Memory, NativeFieldRegistrationMachine.RestoreTexturePresentation(field.NativeRegistration, migrated.State, migrated.Memory).Memory);
+        Assert.Throws<InvalidDataException>(() => NativeFieldRegistrationMachine.RestoreTexturePresentation(field.NativeRegistration, legacyState, legacyMemory with { FieldTextureAnimations = legacyAnimations with { OneHash = new string('0', 64) } }));
         uint instance = registered.State.Instances[0].Address;
         NativeFieldRegisteredTexture texture = registered.State.Resources.Single(resource => resource.ModelId == 3).Textures[0];
         NativeEyeCopy eye = field.Models[3].NativeEyes!.Copy(closed: true)!;

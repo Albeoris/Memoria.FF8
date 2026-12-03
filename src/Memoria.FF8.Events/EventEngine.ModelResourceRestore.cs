@@ -14,15 +14,25 @@ public sealed partial class EventEngine
         NativeFieldRegistrationResources source = ReadNativeFieldRegistrationResources?.Invoke() ?? throw new NotSupportedException("Model restoration requires the selected field registration resources.");
         registration.RequireRuntimeProfile(source.ExecutableHash);
         bool changed = registration.OneHash != source.One.Sha256 || registration.Resources.Any(resource => (ReadNativeModelRegistrationParts ?? ReadNativeModelParts)?.Invoke(resource.ModelId) is not { } definition || definition.SourceHash != resource.SourceHash || definition.SourceOffset != resource.SourceOffset);
-        if (!changed)
+        if (!changed && (source.ExecutableHash != NativeFieldRuntimeProfile.RemasteredEnImageHash || Scene.NativeEyeProcess is null))
         {
             return false;
+        }
+        NativeFieldEyeProcess process = ReadCurrentNativeEyeProcess(Scene.NativeEyeProcess ?? throw new NotSupportedException("Model resource restoration requires the retained physical presentation owner."));
+        if (!changed)
+        {
+            var restored = NativeFieldRegistrationMachine.RestoreTexturePresentation(source, registration, process.Memory);
+            if (ReferenceEquals(restored.Memory, process.Memory))
+            {
+                return false;
+            }
+            PublishRestoredModelResources(restored.State, process with { Memory = restored.Memory });
+            return true;
         }
         if (services is not GameSession session || session.HasActiveBattle || Scene.NativeBattleFieldReloadState is not null)
         {
             throw new NotSupportedException("Model resource replacement cannot reconstruct caches during a pending battle resource transaction.");
         }
-        NativeFieldEyeProcess process = ReadCurrentNativeEyeProcess(Scene.NativeEyeProcess ?? throw new NotSupportedException("Model resource restoration requires the retained physical presentation owner."));
         NativeFieldRetainedActor[] retained = registration.Instances.Select(instance =>
         {
             EventObject script = program!.Objects[instance.ObjectId];
@@ -31,9 +41,15 @@ public sealed partial class EventEngine
         NativeFieldRetainedPresentation[] presentation = RetainedModelPresentation(registration);
         NativeFieldRegistrationStep rebuilt = NativeFieldRegistrationMachine.RehydrateInactiveResources(source, registration, process.Memory, retained, presentation);
         NativeFieldEyeProcess next = new(process.Version, rebuilt.Memory, process.CrtRandom);
-        next.Validate(rebuilt.State);
-        Scene.NativeFieldRegistration = rebuilt.State;
-        if (session.OwnsNativeFieldMemory(FieldId))
+        PublishRestoredModelResources(rebuilt.State, next);
+        return true;
+    }
+
+    private void PublishRestoredModelResources(NativeFieldRegistrationState registration, NativeFieldEyeProcess next)
+    {
+        next.Validate(registration);
+        Scene.NativeFieldRegistration = registration;
+        if (services is GameSession session && session.OwnsNativeFieldMemory(FieldId))
         {
             PublishNativeFieldEyeProcess(next);
         }
@@ -41,7 +57,6 @@ public sealed partial class EventEngine
         {
             Scene.NativeEyeProcess = next;
         }
-        return true;
     }
 
     private NativeFieldRetainedPresentation[] RetainedModelPresentation(NativeFieldRegistrationState registration)

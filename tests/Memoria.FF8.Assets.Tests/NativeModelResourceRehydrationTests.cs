@@ -34,8 +34,13 @@ public sealed class NativeModelResourceRehydrationTests
         Assert.Equal(presentation.RendererMode, storage.Read(instance.Address + 97, 1)[0]);
         Assert.Equal(presentation.RootTranslationZ, BinaryPrimitives.ReadInt16LittleEndian(storage.Read(instance.Address + 98, 2)));
         Assert.Equal((byte)0, storage.Read(instance.Address + 114, 1)[0] & 0xF0);
-        uint packet = BinaryPrimitives.ReadUInt32LittleEndian(storage.Read(instance.Address + 88, 4));
-        Assert.Equal(new[] { presentation.Red, presentation.Green, presentation.Blue }, storage.Read(packet + 4, 3));
+        NativeFieldInstanceResourceReference reference = Assert.IsType<NativeFieldInstanceResourceReference>(instance.ResourceReference);
+        NativeFieldResourceOwner bindings = Assert.IsType<NativeFieldResourceOwner>(storage.ReadResourcePointer(0x1DCB340 + (uint)reference.InstanceIndex * 4)?.FieldStorage?.InstanceBindings);
+        foreach (uint buffer in new uint[] { 88, 92 })
+        {
+            uint packet = bindings.Storage.ReadUInt32(buffer);
+            Assert.Equal(new[] { presentation.Red, presentation.Green, presentation.Blue }, bindings.Storage.Read(packet + 4, 3));
+        }
         NativeBattleFieldResourceReloadResult sampled = NativeFieldRegistrationMachine.RestoreRetainedPresentation(rebuilt.State, rebuilt.Memory, input.Presentation, random);
         Assert.Equal(random, sampled.CrtRandomBefore);
         Assert.Equal(random, sampled.CrtRandomAfter);

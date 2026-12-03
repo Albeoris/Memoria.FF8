@@ -50,7 +50,9 @@ public sealed record NativeFieldTexturePlanes(string ExecutableHash, ImmutableAr
     {
         Validate();
         int index = Slot(x, y);
-        return this with { Slots = Slots.SetItem(index, Slots[index] with { Pending = closed ? (byte)2 : (byte)1, Retain = retain }) };
+        byte pending = closed ? (byte)2 : (byte)1;
+        NativeFieldTexturePlane slot = Slots[index];
+        return slot.Pending == pending && slot.Retain == retain ? this : this with { Slots = Slots.SetItem(index, slot with { Pending = pending, Retain = retain }) };
     }
 
     public NativeFieldTexturePlanes Bind(int page, NativeFieldTexturePageIdentity source)
@@ -156,13 +158,13 @@ public sealed record NativeFieldTextureAnimations(string OneHash, ImmutableArray
 
     public NativeFieldTextureAnimations WritePlane(short destinationX, short destinationY, bool closed, bool retain = false)
     {
-        return Planes is null ? this : this with { Planes = Planes.Write(destinationX, destinationY, closed, retain) };
+        NativeFieldTexturePlanes? updated = Planes?.Write(destinationX, destinationY, closed, retain);
+        return ReferenceEquals(updated, Planes) ? this : this with { Planes = updated };
     }
 
     public NativeFieldTextureAnimations Copy(short sourceX, short sourceY, short width, short height, short destinationX, short destinationY)
     {
         Validate();
-        NativeFieldTextureCopyKey key = new(sourceX, sourceY, width, height);
         int source = Find(sourceX, sourceY);
         if (source < 0)
         {
@@ -170,9 +172,21 @@ public sealed record NativeFieldTextureAnimations(string OneHash, ImmutableArray
         }
         int destination = Find(destinationX, destinationY);
         ImmutableArray<NativeFieldTextureAnimation> updated = Textures;
-        foreach (int index in new[] { source, destination }.Where(index => index >= 0).Distinct())
+        NativeFieldTextureCopyKey key = new(sourceX, sourceY, width, height);
+        SelectFrame(source);
+        if (destination >= 0 && destination != source)
+        {
+            SelectFrame(destination);
+        }
+        return updated == Textures ? this : this with { Textures = updated };
+
+        void SelectFrame(int index)
         {
             NativeFieldTextureAnimation animation = updated[index];
+            if (animation.CurrentFrame >= 0 && animation.Frames[animation.CurrentFrame] == key)
+            {
+                return;
+            }
             int frame = animation.Frames.IndexOf(key);
             if (frame < 0)
             {
@@ -181,7 +195,6 @@ public sealed record NativeFieldTextureAnimations(string OneHash, ImmutableArray
             }
             updated = updated.SetItem(index, animation with { CurrentFrame = frame });
         }
-        return this with { Textures = updated };
     }
 
     private int Find(int x, int y)

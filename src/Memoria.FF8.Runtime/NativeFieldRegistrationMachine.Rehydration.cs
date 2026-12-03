@@ -2,6 +2,80 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeFieldRegistrationMachine
 {
+    public static (NativeFieldRegistrationState State, NativeBattleRetainedMemory Memory) RestoreTexturePresentation(NativeFieldRegistrationResources source, NativeFieldRegistrationState state, NativeBattleRetainedMemory memory)
+    {
+        if (source.ExecutableHash != NativeFieldRuntimeProfile.RemasteredEnImageHash)
+        {
+            return (state, memory);
+        }
+        NativeFieldTextureAnimations? history = memory.FieldTextureAnimations;
+        bool missingIdentity = state.Resources.Any(resource => resource.Textures.Any(texture => texture.PlaneIdentity is null));
+        if (!missingIdentity && history?.Planes is not null && history.Textures.All(row => row.Texture.PlaneIdentity.HasValue))
+        {
+            return (state, memory.FieldTexturePlaneCacheFresh is null ? memory with { FieldTexturePlaneCacheFresh = false } : memory);
+        }
+        state.RequireRuntimeProfile(source.ExecutableHash);
+        if (state.FieldId != source.FieldId || state.OneHash != source.One.Sha256 || state.ProgramHash != source.ProgramHash)
+        {
+            throw new InvalidDataException("Field texture restoration requires its selected model and script resources.");
+        }
+        memory.Validate();
+        if (missingIdentity)
+        {
+            var resources = state.Resources.ToBuilder();
+            for (int i = 0; i < resources.Count; i++)
+            {
+                NativeFieldRegisteredResource resource = resources[i];
+                NativeFieldOneModelEntry entry = source.Directory[resource.ModelId];
+                var textures = resource.Textures.ToBuilder();
+                for (int ordinal = 0; ordinal < textures.Count; ordinal++)
+                {
+                    uint identity;
+                    if ((entry.Flag >> 28) == 0xA)
+                    {
+                        int alias = (byte)(entry.Flag >> 20);
+                        NativeFieldRegisteredResource prior = resources.Take(i).Single(model => model.ModelId == alias);
+                        identity = prior.Textures[ordinal].PlaneIdentity!.Value;
+                    }
+                    else
+                    {
+                        identity = NativeFieldTexturePlanes.SourceIdentity(entry.RawName.AsSpan(), ordinal + 1);
+                    }
+                    if (textures[ordinal].PlaneIdentity is uint recorded && recorded != identity)
+                    {
+                        throw new InvalidDataException("Retained texture identity disagrees with the selected model.");
+                    }
+                    textures[ordinal] = textures[ordinal] with { PlaneIdentity = identity };
+                }
+                resources[i] = resource with { Textures = textures.ToImmutable() };
+            }
+            state = state with { Resources = resources.ToImmutable() };
+        }
+        NativeFieldTextureAnimations restored = NativeFieldTextureAnimations.Register(state.OneHash, state.Resources.SelectMany(resource => resource.Textures), source.ExecutableHash);
+        if (history is not null)
+        {
+            if (history.OneHash != state.OneHash || history.Textures.Length != restored.Textures.Length)
+            {
+                throw new InvalidDataException("Field copy history does not belong to the selected model registration.");
+            }
+            var rows = history.Textures.ToBuilder();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                NativeFieldRegisteredTexture original = rows[i].Texture;
+                NativeFieldRegisteredTexture selected = restored.Textures[i].Texture;
+                if ((original with { PlaneIdentity = original.PlaneIdentity ?? selected.PlaneIdentity }) != selected)
+                {
+                    throw new InvalidDataException("Field copy history disagrees with the original texture placement.");
+                }
+                rows[i] = rows[i] with { Texture = selected };
+            }
+            restored = history with { Textures = rows.ToImmutable(), Planes = history.Planes ?? restored.Planes };
+        }
+        memory = memory with { FieldTextureAnimations = restored, FieldTexturePlaneCacheFresh = false };
+        state.Validate(memory);
+        return (state, memory);
+    }
+
     /// <summary>Reconstructs selected static model caches without replaying a callback or initializing a new eye sequence.</summary>
     public static NativeFieldRegistrationStep RehydrateInactiveResources(NativeFieldRegistrationResources source, NativeFieldRegistrationState previous, NativeBattleRetainedMemory retained, IReadOnlyList<NativeFieldRetainedActor> actors, IReadOnlyList<NativeFieldRetainedPresentation> presentation)
     {

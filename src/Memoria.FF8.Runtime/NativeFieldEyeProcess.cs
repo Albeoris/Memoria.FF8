@@ -10,7 +10,6 @@ public sealed partial record NativeFieldEyeProcess([property: JsonRequired] int 
         {
             throw new InvalidDataException("Native eye process has an unsupported state version.");
         }
-        Memory.Validate();
         registration.Validate(Memory);
         NativeBattleFileStaging storage = Memory.FileStaging!;
         foreach (NativeFieldRegisteredInstance instance in registration.Instances.Where(instance => instance.ModelId >= 0))

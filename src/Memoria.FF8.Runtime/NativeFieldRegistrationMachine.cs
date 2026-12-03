@@ -247,13 +247,6 @@ public static partial class NativeFieldRegistrationMachine
         NativeFieldRegistrationLayout layout = NativeFieldRegistrationLayout.ForImage(source.ExecutableHash, registrationEntry);
         retained = NativeFieldEyeProcess.EnsureOwnedMemory(retained);
         retained.Validate();
-        if (source.ExecutableHash == NativeFieldRuntimeProfile.RemasteredEnImageHash)
-        {
-            if (retained.FieldTextureAnimations is { Planes: null } || retained.FieldTextureAnimations is null && retained.FieldTexturePlaneCacheFresh != true)
-            {
-                throw new NotSupportedException("Remastered registration requires retained native plane state or an explicitly fresh cold renderer cache; older state requires migration before registration reload.");
-            }
-        }
         NativeFieldRegistrationLoaderInputs loader = source.Loader ?? throw new NotSupportedException("Native kind3 requires its original JSM, explicit PCB presence, INF selector and initialized placement tables.");
         if (actors.Count > 32 || actors.Select(actor => actor.ObjectId).Distinct().Count() != actors.Count || actors.Any(actor => actor.ModelId < -1 || actor.ModelId >= 64 || actor.ModelId >= source.Directory.Length || actor.FirstScript < 0 || actor.LastScript < actor.FirstScript))
         {
