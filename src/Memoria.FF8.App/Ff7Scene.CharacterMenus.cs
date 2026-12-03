@@ -10,6 +10,7 @@ internal sealed partial class Ff7Scene
 
     private void RegisterNativeCharacterMenus(MenuController menu)
     {
+        RegisterStatusMenu(menu);
         AddCharacterMenu("ff7-magic", "Magic", "View spell costs or choose a recovery spell.", (_, character) => ReadNativeFieldMagic(character));
         AddCharacterMenu("ff7-equip", "Equip", "Choose a slot and equip gear from inventory.", ReadNativeEquipment);
         RegisterNativeEquipmentMenu(menu);
@@ -68,6 +69,50 @@ internal sealed partial class Ff7Scene
                 Entries = controller => Ff7NativeCharacterIdentity.ActiveRecord(Session!.Progress, selectedNativeMenuCharacter) is { } character ? details(controller, character) : []
             });
         }
+    }
+
+    internal static void RegisterStatusMenu(MenuController menu)
+    {
+        menu.Register(new()
+        {
+            Id = "ff7-status",
+            Title = "Status",
+            Help = "Choose a party member to view their status.",
+            Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
+            {
+                string experience = $"EXP {MenuController.Number(character.Experience)}";
+                string help = character.Stats.TryGetValue("MP", out int mp) ? $"MP {mp}   {experience}" : experience;
+                return new MenuEntry(character.Id, $"{character.Name}   Lv {character.Level}", help);
+            }).ToArray(),
+            Details = controller =>
+            {
+                string? selectedId = controller.SelectedEntry?.Id;
+                MenuCharacter? character = controller.Data.Characters.FirstOrDefault(candidate => candidate.Id == selectedId);
+                if (character is null)
+                {
+                    return [];
+                }
+                List<string> details = [$"HP {FormatNativeMenuVital(character.CurrentHp, character.MaximumHp)}"];
+                if (character.MagicPointsReadout is { } mp)
+                {
+                    details.Add(mp);
+                }
+                if (character.Experience is long experience)
+                {
+                    details.Add($"EXP {experience}");
+                }
+                return details;
+            }
+        });
+    }
+
+    private static string FormatNativeMenuVital(int? current, int? maximum)
+    {
+        if (current is not int value)
+        {
+            return "Unavailable";
+        }
+        return maximum is int limit ? $"{value}/{limit}" : value.ToString(CultureInfo.CurrentCulture);
     }
 
     private IReadOnlyList<MenuEntry> ReadNativeOrder(MenuController menu, Ff7CharacterState _)

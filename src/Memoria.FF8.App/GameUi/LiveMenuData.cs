@@ -53,7 +53,7 @@ public static class LiveMenuData
         if (junction is null && state.Economy is { } economy)
         {
             economy.Validate();
-            result.Currency = checked((int)economy.Gil);
+            result.Currency = economy.Gil;
             if (!itemSealed && state.Scene is SceneKind.Field or SceneKind.WorldMap)
             {
                 result.SupportedActions.Add("item-sort");

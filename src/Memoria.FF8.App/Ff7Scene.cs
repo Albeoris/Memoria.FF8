@@ -189,8 +189,10 @@ internal sealed partial class Ff7Scene : IDisposable
         {
             ownedDialogueText?.BeginFrame();
             ownedDialogueCanvas?.BeginFrame(gameTime.TotalGameTime);
-            pointerState = mouse;
+            bool previousAcceptsInput = acceptsInput;
             acceptsInput = inputActive && !focusPaused;
+            menuWheelDelta = previousAcceptsInput && acceptsInput ? mouse.ScrollWheelValue - pointerState.ScrollWheelValue : 0;
+            pointerState = mouse;
             SampleSharedInput(keys, pad);
             if (focusPaused || userPaused)
             {

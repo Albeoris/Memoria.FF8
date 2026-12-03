@@ -7,6 +7,7 @@ using Memoria.FF8.Runtime;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Ui;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -66,9 +67,19 @@ public sealed class Ff7GuestAbilityUiTests
         Assert.Same(option, typeof(Ff7Scene).GetField("unavailableBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
         Assert.Null(typeof(Ff7Scene).GetField("selectedBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
         BattleUiTests.TestCanvas canvas = new();
-        Ff7Scene.DrawBattleUnsupportedAbility(canvas, new UiTheme(), new(new(0, 0, 960, 672)), 1, option);
+        UiRect dismiss = Ff7Scene.DrawBattleUnsupportedAbility(canvas, new UiTheme(), new(new(0, 0, 960, 672)), 1, option);
         Assert.Contains(canvas.TextDraws, draw => draw.Text == option.UnsupportedReason && draw.Color == new UiColor(255, 80, 80));
-        Assert.Contains(canvas.Texts, text => text == "Confirm or Cancel to return");
+        var hint = Assert.Single(canvas.TextDraws, draw => draw.Text == "Confirm or Cancel to return");
+        Assert.True(dismiss.Contains(hint.Bounds.X, hint.Bounds.Y));
+
+        typeof(Ff7Scene).GetField("unavailableBattleDismissBounds", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scene, dismiss);
+        MethodInfo read = typeof(Ff7Scene).GetMethod("ReadUnavailableBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.Equal(true, read.Invoke(scene, [true]));
+        Assert.Equal(option.UnsupportedReason, scene.BattleCommandRejectionReason);
+        MouseState pointer = new((int)dismiss.X + 4, (int)dismiss.Y + 4, 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+        typeof(Ff7Scene).GetField("pointerState", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scene, pointer);
+        Assert.Equal(true, read.Invoke(scene, [true]));
+        Assert.Null(scene.BattleCommandRejectionReason);
     }
 
     [Theory]
@@ -133,11 +144,11 @@ public sealed class Ff7GuestAbilityUiTests
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
         Assert.Equal(4, guest.MagicStock(TargetProbe.Ability));
         Set("semanticInput", new InputFrame(0, 0, false, true, false, false));
-        Assert.Equal(true, Invoke("ReadUnavailableBattleCommand"));
+        Assert.Equal(true, Invoke("ReadUnavailableBattleCommand", false));
         Assert.Null(Get("unavailableBattleCommand"));
         Assert.Equal(option, Assert.IsType<Ff7BattleCommandOption>(Get("selectedBattleCommand")));
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
-        Assert.Equal(false, Invoke("ReadUnavailableBattleCommand"));
+        Assert.Equal(false, Invoke("ReadUnavailableBattleCommand", false));
         if (!group)
         {
             Set("highlightedBattleTarget", TargetIdentity(4));

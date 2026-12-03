@@ -239,9 +239,9 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.True(helpBounds.Y >= scroll.Bounds.Bottom && helpBounds.Bottom <= 768);
         int wheelX = (int)(scroll.Bounds.X + 5);
         int wheelY = (int)(scroll.Bounds.Y + 5);
-        menu.HandleModsWheel(wheelX, wheelY, -12000);
+        menu.HandleMenuWheel(wheelX, wheelY, -12000);
         Assert.Equal(scroll.MaximumOffset, scroll.Offset);
-        menu.HandleModsWheel(wheelX, wheelY, 12000);
+        menu.HandleMenuWheel(wheelX, wheelY, 12000);
         Assert.Equal(0, scroll.Offset);
         menu.Navigate(MenuInput.PageDown);
         Assert.True(scroll.Offset > 0);

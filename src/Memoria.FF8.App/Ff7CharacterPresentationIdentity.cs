@@ -24,20 +24,22 @@ internal sealed class Ff7CharacterPresentationIdentity
 
     internal static Ff7CharacterPresentationIdentity FromSave(CombinedSessionSave save)
     {
-        Dictionary<int, string> names = [];
         GameplaySaveComponentDocument? document = save.Ff8Payload is { Length: > 0 } ? CrossoverSaveAdapter.ReadFf8(save) : null;
-        if (document is { Progression: { } progression })
+        return new(CrossoverGuestRecord.PresentationMappings(save.Mappings, document?.Characters), save.CharacterNameOverrides, ReadFf8Names(document?.Progression));
+    }
+
+    internal static IReadOnlyDictionary<int, string> ReadFf8Names(GameplaySaveProgression? progression)
+    {
+        Dictionary<int, string> names = [];
+        foreach ((int subject, string name) in progression?.OriginalResidue?.Names ?? [])
         {
-            foreach ((int subject, string name) in progression.OriginalResidue?.Names ?? [])
-            {
-                names[subject] = name;
-            }
-            foreach ((int subject, string name) in progression.SceneFacts?.Names ?? [])
-            {
-                names[subject] = name;
-            }
+            names[subject] = name;
         }
-        return new(CrossoverGuestRecord.PresentationMappings(save.Mappings, document?.Characters), save.CharacterNameOverrides, names);
+        foreach ((int subject, string name) in progression?.SceneFacts?.Names ?? [])
+        {
+            names[subject] = name;
+        }
+        return names;
     }
 
     internal Ff7CharacterDisplayIdentity Resolve(int storyCharacter, string nativeName)

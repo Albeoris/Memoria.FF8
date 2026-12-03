@@ -27,7 +27,7 @@ internal sealed partial class Ff7Scene
         }
         DisposeShopMenu();
         shopRequest = state.RequestId;
-        shopMenu = new(() => Ff7ShopMenuProjection.Create(Session!), ApplyShopAction);
+        shopMenu = new(() => Ff7ShopMenuProjection.Create(Session!, PlayerMenuLocation(Session!, shopMenu!)), ApplyShopAction);
         shopMenu.Register(new()
         {
             Id = "shop",
@@ -41,6 +41,8 @@ internal sealed partial class Ff7Scene
             ]
         });
         shopMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
+        shopMenu.ConnectPreferences(() => PresentationPreferences);
+        ConnectMenuLanguage(shopMenu);
         shopMenu.SoundRequested += PlayShopMenuSound;
         shopMenu.Presentation = PresentationPreferences.MenuPresentation;
         shopMenu.Open("shop");

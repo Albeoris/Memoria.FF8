@@ -282,6 +282,7 @@ public sealed partial class MenuController
             "tutorial-seed" => SystemText("ui.buildsecondaryreference.help.practice.seed.questions", "Practice SeeD questions"),
             _ => SystemText("ui.buildsecondaryreference.help.select.a.heading.to.search", "Select a heading to search")
         } : CurrentScreen.Help;
+        help = SelectedEntry?.DisabledReason ?? help;
         Place(page, SecondaryHeader(controls ? SystemText("ui.buildsecondaryreference.header.config", "Config") : SystemText("ui.buildsecondaryreference.header.tutorial", "Tutorial"), controls ? CurrentScreen.Title : practice ? SystemText("ui.buildsecondaryreference.header.practice.test", "Practice test") : SystemText("ui.buildsecondaryreference.header.select.a.heading.to.search", "Select a heading to search"), help), 0, 0, 1, 2);
         UiList commands = SecondaryCommands();
         if (ScreenId == "tutorial-seed")

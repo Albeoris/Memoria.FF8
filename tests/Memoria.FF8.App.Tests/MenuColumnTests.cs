@@ -133,6 +133,43 @@ public sealed class MenuColumnTests
     }
 
     [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void MagicSortDrawsAndActivatesOrderChoices(MenuPresentation presentation)
+    {
+        MenuData data = MagicData(shared: false, finite: false, stock: 6, uses: 1, bound: false);
+        data.MagicSortChoices =
+        [
+            new("0", "Attack first", "Sort by attack first.", Action: new("magic-native-sort", Value: "0")),
+            new("1", "Restore first", "Sort by restoration first.", Action: new("magic-native-sort", Value: "1"))
+        ];
+        data.SupportedActions.Add("magic-native-sort");
+        List<MenuAction> applied = [];
+        MenuController menu = new(() => data, applied.Add) { Presentation = presentation };
+        menu.Open("magic-native-sort");
+
+        UiView view = menu.BuildView();
+        UiList choices = Assert.Single(Descendants(view.Root).OfType<UiList>(), list => list.Id == "commands");
+        Assert.Same(choices, view.FocusedElement);
+        Assert.Equal(new[] { "Attack first", "Restore first" }, choices.Items);
+        RecordingCanvas canvas = new();
+        view.Draw(canvas, new UiTheme());
+        Assert.Contains(canvas.Texts, draw => draw.Text == "Attack first" && draw.Bounds.X >= choices.Bounds.X);
+        Assert.Contains(canvas.Texts, draw => draw.Text == "Restore first" && draw.Bounds.X >= choices.Bounds.X);
+
+        menu.Navigate(MenuInput.Down);
+        Assert.Equal("1", menu.SelectedEntry?.Id);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(new MenuAction("magic-native-sort", TargetId: "character-0", Value: "1"), Assert.Single(applied));
+
+        view = menu.BuildView();
+        choices = Assert.Single(Descendants(view.Root).OfType<UiList>(), list => list.Id == "commands");
+        view.Pointer(choices.Bounds.X + choices.Bounds.Width / 2, choices.Bounds.Y + choices.RowHeight / 2, true);
+        Assert.Equal(new MenuAction("magic-native-sort", TargetId: "character-0", Value: "0"), applied[1]);
+        Assert.Equal("0", menu.SelectedEntry?.Id);
+    }
+
+    [Theory]
     [MemberData(nameof(MagicCases))]
     public void JunctionDockPairsEveryNameWithItsPlainStockInTheSameStyle(bool shared, bool finite, int stock, int uses, bool bound)
     {

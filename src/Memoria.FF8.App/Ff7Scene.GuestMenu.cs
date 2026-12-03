@@ -10,6 +10,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private static readonly string[] GuestMenuCommands = ["junction", "magic", "gf", "ability", "switch", "card", "tutorial"];
+    private const string SwitchPartyMenuAction = "switch-party-menu";
     private MenuController? guestPlayerMenu;
     private GameAssets? guestMenuAssets;
     private LiveMenuCatalog? guestMenuCatalog;
@@ -27,10 +28,30 @@ internal sealed partial class Ff7Scene
         {
             Id = "main",
             Title = "Final Fantasy VIII",
+            TitleText = _ => "Final Fantasy VIII",
             Help = "Select a command.",
             Layout = MenuLayout.Main,
-            Entries = controller => GuestMenuCommands.Select(id => controller.Definitions.Single(screen => screen.Id == id)).Select(screen => new MenuEntry(screen.Id, screen.Title, screen.Help, screen.Id)).ToArray()
+            Entries = controller => [.. GuestMenuCommands.Select(controller.GetScreen).Select(screen => new MenuEntry(screen.Id, screen.Title, screen.Help, screen.Id)), .. PartyMenuSwitchEntry(controller, toGuests: false)]
         });
+    }
+
+    private static MenuEntry[] PartyMenuSwitchEntry(MenuController menu, bool toGuests)
+    {
+        if (!menu.Data.SupportedActions.Contains(SwitchPartyMenuAction))
+        {
+            return [];
+        }
+        string label = toGuests ? menu.SystemText("ff7.menu.guests", "FFVIII party") : menu.SystemText("ff7.menu.residents", "FFVII party");
+        string help = toGuests ? menu.SystemText("ff7.menu.guests.help", "Open the menus for your FFVIII guests.") : menu.SystemText("ff7.menu.residents.help", "Return to the FFVII party menu.");
+        return [new(SwitchPartyMenuAction, label, help, Action: new(SwitchPartyMenuAction))];
+    }
+
+    private void SwitchPartyMenu(MenuController current)
+    {
+        MenuController next = ReferenceEquals(current, playerMenu) ? EnsureGuestPlayerMenu() : playerMenu!;
+        current.Close();
+        next.Presentation = PresentationPreferences.MenuPresentation;
+        next.Open();
     }
 
     private MenuController EnsureGuestPlayerMenu()
@@ -39,31 +60,56 @@ internal sealed partial class Ff7Scene
         {
             return guestPlayerMenu;
         }
-        guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("The guest menu requires the selected FFVIII installation."));
+        guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("The guest menu requires the selected FFVIII installation."), resources: OriginGameplayResources?.Resources, modelOverrides: OriginGameplayResources);
         guestMenuCatalog ??= LiveMenuCatalog.ReadInstalled(guestMenuAssets);
         guestPlayerMenu = new(ReadGuestMenuData, ApplyGuestMenuAction) { ShowMainScreenTitle = true };
         guestPlayerMenu.ConnectPreferences(() => PresentationPreferences, ApplyGuestMenuAction);
+        ConnectMenuLanguage(guestPlayerMenu);
         guestPlayerMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
         RegisterGuestMainMenu(guestPlayerMenu);
-        guestPlayerMenu.Register(new()
-        {
-            Id = "tutorial-seed",
-            Title = "SeeD Test",
-            Help = "SeeD tests are available in the FFVIII world.",
-            Entries = _ => [new("test", "SeeD Test", "Return to the FFVIII world to take a SeeD test.", Enabled: false)]
-        });
+        RegisterGuestTutorial(guestPlayerMenu);
         guestPlayerMenu.ScreenOpened += VisitGuestMenuScreen;
         return guestPlayerMenu;
+    }
+
+    internal static void RegisterGuestTutorial(MenuController menu)
+    {
+        MenuScreenDefinition tutorial = menu.Definitions.Single(screen => screen.Id == "tutorial");
+        menu.Register(new()
+        {
+            Id = tutorial.Id,
+            Title = tutorial.Title,
+            TitleText = tutorial.TitleText,
+            Help = tutorial.Help,
+            HelpText = tutorial.HelpText,
+            Layout = tutorial.Layout,
+            Columns = tutorial.Columns,
+            MainCommand = tutorial.MainCommand,
+            GalleryEligible = tutorial.GalleryEligible,
+            Entries = controller => tutorial.Entries(controller).Select(entry => entry.Id == "tutorial-seed" ? entry with { Enabled = false, DisabledReason = controller.SystemText("ff7.guest.tutorial.seed.unavailable", "Return to the FFVIII world to take a SeeD test.") } : entry).ToArray(),
+            Details = tutorial.Details,
+            BuildContent = tutorial.BuildContent
+        });
     }
 
     private MenuData ReadGuestMenuData()
     {
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(envelope);
         GameState state = ReadGuestMenuState(document);
-        MenuData data = LiveMenuData.Build(state with { InputConfiguration = null }, document.Progression!.SceneFacts?.Names, guestMenuCatalog, placeId: document.Progression.SceneFacts?.PlaceId);
+        GameplaySaveProgression progress = document.Progression!;
+        IReadOnlyDictionary<int, string> names = Ff7CharacterPresentationIdentity.ReadFf8Names(progress);
+        if (ReadGuestShopMenuData(state, names) is { } shop)
+        {
+            string shopName = shop.Location;
+            ApplyPlayerMenuContext(shop, guestPlayerMenu!);
+            shop.Location = shopName;
+            return shop;
+        }
+        MenuData data = LiveMenuData.Build(state with { InputConfiguration = null }, names, guestMenuCatalog, placeId: progress.SceneFacts?.PlaceId);
         NativeRefinementMenuProjection.Augment(data, state, guestMenuAssets!.ReadNativeRefinementDefinitions(), guestMenuCatalog!);
-        data.SeeDRank = document.Progression.Clocks.SeeD is { SalaryUiEnabled: true } seed ? seed.RankPoints / 100 : null;
-        data.ShowSeeDRank = data.SeeDRank.HasValue;
+        NativeShopMenuProjection.AugmentAbilities(data, state, guestMenuCatalog!, GuestMenuRules, ability => GuestShopOwnerUnavailableReason(state, ability));
+        ApplyPlayerMenuContext(data, guestPlayerMenu!);
+        data.SupportedActions.Add(SwitchPartyMenuAction);
         return data;
     }
 
@@ -91,6 +137,7 @@ internal sealed partial class Ff7Scene
             FieldId = document.Resume.FieldId,
             GameplaySceneFacts = progress.SceneFacts,
             CharacterVitals = vitals with { CombatParty = party, DreamEnabled = false, Records = rows },
+            BattleLoadouts = document.BattleLoadouts,
             Economy = document.Economy.Restore(assets.ReadNewGameEconomy()),
             LimitProgress = document.Limits.Restore(assets.ReadNewGameLimitProgress()),
             WorldControls = controls,
@@ -100,14 +147,25 @@ internal sealed partial class Ff7Scene
             ExamTimer = progress.Clocks.ExamTimer,
             Playtime = progress.Clocks.Playtime,
             ShopHistory = progress.Collections.ShopHistory is { } shops ? assets.ReadNewGameShopHistory() with { Bytes = shops } : null,
+            MenuRandom = progress.Clocks.MenuRandom,
+            WeaponRecipes = progress.Collections.Recipes is { } recipes ? assets.ReadNewGameWeaponRecipes() with { Bits = recipes.Discovered, ObtainedWeaponsBits = recipes.ObtainedWeapons, MagazineRecipeBits = recipes.MagazineRecipes } : null,
             InputConfiguration = progress.Rules.Input is { } input ? assets.ReadNewGameInputConfiguration() with { Options = input.Options, ButtonMap = input.ButtonMap, BattleMessageSpeed = input.BattleMessageSpeed, NativeBattleSpeedByte = input.BattleSpeed, FieldMessageSpeedByte = input.FieldMessageSpeed, SoundVolume = input.SoundVolume } : null
         };
     }
 
     private void ApplyGuestMenuAction(MenuAction action)
     {
+        if (action.Kind == SwitchPartyMenuAction)
+        {
+            SwitchPartyMenu(guestPlayerMenu!);
+            return;
+        }
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(envelope);
         GameState state = ReadGuestMenuState(document);
+        if (ApplyGuestShopAction(action, document, state))
+        {
+            return;
+        }
         NativeCharacterVitals vitals = state.CharacterVitals!;
         if (NativeJunctionMenuProjection.IsAction(action))
         {
@@ -119,7 +177,7 @@ internal sealed partial class Ff7Scene
             PlayerAction input = NativeMagicMenuProjection.PlayerAction(action);
             var selection = NativeMagicMenuInput.Validate(input);
             LiveMenuCatalog catalog = guestMenuCatalog!;
-            BattleNativePlayerStatRules Rules(int row) => catalog.ReadStatRules(vitals, row);
+            BattleNativePlayerStatRules Rules(int row) => catalog.ReadStatRules(vitals, row, state.BattleLoadouts?.ResolveWeaponId(vitals.Records[row].CharacterId));
             NativeCharacterVitals next = NativeMagicMenuInput.Apply(vitals, input, action.Kind == "magic-use" ? Rules(selection.Source) : null, state.WorldControls, Rules, isFieldMagic: catalog.IsFieldMagic);
             if (action.Kind == "magic-use")
             {
@@ -135,6 +193,11 @@ internal sealed partial class Ff7Scene
             MagicSystemState magic = vitals.MagicSystem.DeepCopy();
             magic.AttackModes[row] = Enum.Parse<MagicAttackMode>(action.Value);
             document = document with { Characters = CaptureGuestMenuCharacters(document, vitals with { MagicSystem = magic }) };
+        }
+        else if (action.Kind == "magic-native-sort")
+        {
+            NativeCharacterVitals next = NativeMagicMenuProjection.RearrangeStock(action, state, guestMenuCatalog);
+            document = document with { Characters = CaptureGuestMenuCharacters(document, next) };
         }
         else if (action.Kind is "native-refine" or "card-mod")
         {
@@ -201,9 +264,22 @@ internal sealed partial class Ff7Scene
 
     private void PublishGuestMenuDocument(GameplaySaveComponentDocument document)
     {
-        using MemoryStream destination = new();
-        GameplaySaveCodec.Write(destination, document);
-        envelope = envelope with { Ff8Payload = destination.ToArray() };
+        envelope = CrossoverSaveAdapter.WithFf8(CaptureNativeSession(), document);
         MixedCombatSettled?.Invoke(envelope);
+    }
+
+    private bool TryPublishGuestEconomy(GameplaySaveComponentDocument prepared, uint expectedGil, long gilDelta)
+    {
+        Ff7Session session = Session!;
+        CombinedSessionSave staged = CrossoverSaveAdapter.WithFf8(CaptureNativeSession(), prepared);
+        Ff7SessionSave native = staged.Ff7!;
+        if (!session.TryExchangeMenuGil(expectedGil, gilDelta))
+        {
+            return false;
+        }
+        envelope = staged with { Ff7 = native with { Progress = native.Progress with { Gil = session.Progress.Gil } } };
+        playerMenu?.InvalidateLiveData();
+        MixedCombatSettled?.Invoke(envelope);
+        return true;
     }
 }

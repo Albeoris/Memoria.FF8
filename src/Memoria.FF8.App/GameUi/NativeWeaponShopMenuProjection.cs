@@ -13,7 +13,7 @@ public static class NativeWeaponShopMenuProjection
         shop.Validate();
         string Text(string id, string original) => catalog?.SystemText(id, original) ?? original;
         string Format(string id, string original, params object?[] values) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(Text(id, original), original, values);
-        MenuData data = new() { Location = Text("shop.weapon.title", "Junk Shop"), Currency = checked((int)shop.Gil), SourceDescription = Text("shop.weapon.source", "Native weapon shop") };
+        MenuData data = new() { Location = Text("shop.weapon.title", "Junk Shop"), Currency = shop.Gil, SourceDescription = Text("shop.weapon.source", "Native weapon shop") };
         for (int character = 0; character < NativeCharacterVitals.ExtendedRecordCount; character++)
         {
             if ((shop.EligibleMask & 1 << character) != 0)

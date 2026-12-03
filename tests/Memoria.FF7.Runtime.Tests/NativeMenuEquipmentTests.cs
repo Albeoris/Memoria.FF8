@@ -43,6 +43,7 @@ internal static class NativeMenuEquipmentTests
             }
         };
         FieldTransactions(installation, fixture);
+        MateriaPublishesResidentFlags(installation, fixture);
         RejectedTransactions(installation, fixture);
         WorldTransactions(installation, fixture);
         Console.WriteLine("PASS original-resource Equip compatibility, materia and AP transfer, stock, field/world admission and cold continuation");
@@ -75,6 +76,42 @@ internal static class NativeMenuEquipmentTests
         Check(fixture.Progress.Characters[0].NativeRecord[28] == 2 && fixture.Progress.Inventory[0].Quantity == 2 && fixture.Progress.Materia.Length == 1, "Equip mutated the prior saved state.");
         using Ff7Session cold = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(session.Capture()))!);
         Check(JsonSerializer.Serialize(cold.Progress) == JsonSerializer.Serialize(session.Progress), "Equipment, inventory and effective stats did not survive cold restoration.");
+    }
+
+    private static void MateriaPublishesResidentFlags(Ff7Installation installation, Ff7SessionSave fixture)
+    {
+        IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords = Ff7MateriaResources.LoadRecords(installation);
+        int underwater = Enumerable.Range(0, materiaRecords.Count).Single(id => materiaRecords[id].Span[13] == 0 && materiaRecords[id].Span[14] == 12);
+        Ff7MateriaState[] stock = Ff7NativeMateriaInventory.Acquire(fixture.Progress.Materia, underwater, 4800);
+        Ff7CharacterState resident = fixture.Progress.Characters.Single(character => character.Id == 0);
+        byte[] residentRecord = resident.NativeRecord.ToArray();
+        residentRecord.AsSpan(64, 64).Fill(byte.MaxValue);
+        Ff7CharacterState guest = fixture.Progress.Characters.Single(character => character.Id == 1);
+        byte[] dormantRecord = guest.NativeRecord.ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(dormantRecord.AsSpan(64), (uint)underwater);
+        Ff7Progress progress = fixture.Progress with
+        {
+            Characters = fixture.Progress.Characters.Select(character => character.Id switch
+            {
+                0 => resident with { NativeRecord = residentRecord },
+                1 => guest with { NativeRecord = dormantRecord },
+                _ => character
+            }).ToArray(),
+            Materia = stock
+        };
+
+        using Ff7Session session = Ff7Session.Restore(installation, fixture with { Progress = progress });
+        session.GuestFieldVitals = new Guest();
+        Ff7CharacterState dormant = session.Progress.Characters.Single(character => character.Id == 1);
+        int slot = session.EquippedMateria(0).First(choice => choice.MateriaId == byte.MaxValue).Slot;
+        int? stockSlot = stock.Single(materia => materia.MateriaId == underwater).NativeSlot;
+        session.Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 122, 0x40);
+        Check(session.EquipMateria(0, slot, stockSlot), "Equip Materia must admit the resident character.");
+        Check(session.Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122) == 0xC0, "Adding Underwater materia did not publish its flag.");
+        Check(session.EquipMateria(0, slot, null), "The equipped materia should return to stock.");
+        Check(session.Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122) == 0x40, "Removing the resident's Underwater materia must ignore dormant guest materia.");
+        Check(session.Progress.Materia.Any(materia => materia.MateriaId == underwater && materia.AbilityPoints == 4800), "Returning Underwater materia changed its AP.");
+        Check(ReferenceEquals(dormant, session.Progress.Characters.Single(character => character.Id == 1)), "Equip Materia must preserve the dormant guest record.");
     }
 
     private static void RejectedTransactions(Ff7Installation installation, Ff7SessionSave fixture)

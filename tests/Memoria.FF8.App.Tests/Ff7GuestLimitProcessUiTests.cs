@@ -94,7 +94,7 @@ public sealed class Ff7GuestLimitProcessUiTests
         Assert.NotNull(provider.ProcessFailure);
         Assert.True(Read(scene));
         Assert.NotNull(Get<object?>(scene, "unavailableBattleCommand"));
-        Assert.True((bool)typeof(Ff7Scene).GetMethod("ReadUnavailableBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, [])!);
+        Assert.True((bool)typeof(Ff7Scene).GetMethod("ReadUnavailableBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, [false])!);
         Assert.Null(Get<object?>(scene, "unavailableBattleCommand"));
         Set(scene, "semanticInput", new InputFrame(0, 0, false, true, false, false));
         Assert.True(Read(scene));
@@ -273,7 +273,7 @@ public sealed class Ff7GuestLimitProcessUiTests
         return scene;
     }
 
-    private static bool Read(Ff7Scene scene) => (bool)typeof(Ff7Scene).GetMethod("ReadGuestLimitProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, [])!;
+    private static bool Read(Ff7Scene scene) => (bool)typeof(Ff7Scene).GetMethod("ReadGuestLimitProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, [TimeSpan.Zero, false, false])!;
 
     private static BattleUiTests.TestCanvas Draw(Ff7Scene scene)
     {

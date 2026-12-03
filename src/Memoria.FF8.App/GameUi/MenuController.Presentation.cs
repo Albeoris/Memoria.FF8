@@ -7,6 +7,7 @@ public sealed partial class MenuController
     private MenuPresentation presentation;
     private IMenuPresentation presentationProvider = new VectorMenuPresentation();
     private readonly MenuTheme menuTheme = new();
+    internal UiImageSource? MenuCrest { get; init; } = new(UiImageKind.SilverCrest, 0);
 
     public MenuPresentation Presentation
     {
@@ -93,7 +94,7 @@ public sealed partial class MenuController
         MenuCharacter[] active = CharacterChoices.Where(member => member.InParty).ToArray();
         MenuCharacter[] reserve = CharacterChoices.Where(member => !member.InParty).ToArray();
         bool fourMembers = active.Length == 4;
-        bool showReserves = active.Length <= 4 || reserve.Length > 0;
+        bool showReserves = reserve.Length > 0;
         int reserveColumns = reserve.Length > 6 ? 4 : 3;
         int reserveRows = (reserve.Length + reserveColumns - 1) / reserveColumns;
         // Keep room for the active cards when reserves fill three rows.
@@ -105,9 +106,9 @@ public sealed partial class MenuController
         int activeColumns = activeCards > 4 ? 2 : 1;
         var cards = Grid(Enumerable.Repeat(1f, (activeCards + activeColumns - 1) / activeColumns).ToArray(), Enumerable.Repeat(1f, activeColumns).ToArray(), 6);
         Place(party, cards, 1);
-        for (int index = 0; index < activeCards; index++)
+        for (int index = 0; index < active.Length; index++)
         {
-            UiElement card = activeColumns == 2 ? VectorDensePartyCard(active[index]) : VectorPartyCard(active.ElementAtOrDefault(index), false, fourMembers);
+            UiElement card = activeColumns == 2 ? VectorDensePartyCard(active[index]) : VectorPartyCard(active[index], false, fourMembers);
             if (!card.Focusable)
             {
                 card.Id = "party-status-" + index;
@@ -163,7 +164,7 @@ public sealed partial class MenuController
         return VectorSelectablePartyCard(member, VectorPanel(null, content, 4));
     }
 
-    private UiElement VectorPartyCard(MenuCharacter? member, bool compact, bool fourMembers = false)
+    private UiElement VectorPartyCard(MenuCharacter member, bool compact, bool fourMembers = false)
     {
         var content = Grid([1], compact ? [0.8f, 1.4f] : [1.2f, 1, 1.8f], 10);
         Place(content, Portrait(member), 0);
@@ -173,12 +174,21 @@ public sealed partial class MenuController
         const float progressRow = 7;
         const float progressGap = 2;
         var name = Grid([nameSize, levelSize], [1], 0);
-        Place(name, VectorLabel(member?.Name ?? "", nameSize), 0);
-        Place(name, VectorLabel(member is null ? "" : FormatSystemText("ui.vectorpartycard.caption.lv", "Lv  {0}", Number(member.Level)), levelSize, true), 1);
+        Place(name, VectorLabel(member.Name, nameSize), 0);
+        Place(name, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.lv", "Lv  {0}", Number(member.Level)), levelSize, true), 1);
         Place(content, name, 0, 1);
-        var hp = VectorRows([0, progressRow], [1], progressGap);
-        Place(hp, VectorLabel(member is null ? "" : FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", (compact ? "" : SystemText("ui.vectorpartycard.caption.hp", "HP   ")), Hp(member)), hpSize, color: HitPointColor(member)), 0);
-        Place(hp, new UiProgressBar { Min = 0, Max = Math.Max(1, member?.MaximumHp ?? 1), Value = member?.CurrentHp ?? 0, Height = compact ? 4 : 7, VerticalAlignment = UiAlignment.Start }, 1);
+        string? magicPoints = !compact && Ff7Settings ? member.MagicPointsReadout : null;
+        float magicRow = magicPoints is null ? 0 : 20 * TextScale;
+        var hp = VectorRows(magicPoints is null ? [0, progressRow] : [0, progressRow, magicRow], [1], progressGap);
+        Place(hp, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", (compact ? "" : SystemText("ui.vectorpartycard.caption.hp", "HP   ")), Hp(member)), hpSize, color: HitPointColor(member)), 0);
+        if (member.CurrentHp is int currentHp && member.MaximumHp is int maximumHp && maximumHp > 0)
+        {
+            Place(hp, new UiProgressBar { Min = 0, Max = maximumHp, Value = currentHp, Height = compact ? 4 : 7, VerticalAlignment = UiAlignment.Start }, 1);
+        }
+        if (magicPoints is not null)
+        {
+            Place(hp, VectorLabel(magicPoints, 16, true), 2);
+        }
         if (compact)
         {
             var summary = Grid([nameSize + levelSize, hpSize + progressRow + progressGap], [1], 0);
@@ -190,7 +200,7 @@ public sealed partial class MenuController
         else
         {
             hp.VerticalAlignment = UiAlignment.End;
-            hp.Height = fourMembers ? 34 : 42;
+            hp.Height = (fourMembers ? 34 : 42) + magicRow;
             Place(content, hp, 0, 2);
         }
         return VectorSelectablePartyCard(member, VectorPanel(null, content, compact ? 3 : fourMembers ? 4 : 10));
@@ -346,10 +356,14 @@ public sealed partial class MenuController
         Place(header, VectorLabel(SystemText("ui.vectorheader.caption.m.e.n.u", "M E N U"), 10, true), 0);
         Place(header, VectorLabel(title, 40), 1);
         Place(header, VectorLabel(help, 13, true), 2);
+        if (MenuCrest is not { } crest)
+        {
+            return header;
+        }
         var branded = Grid([1], [70, 1], 14);
         branded.ColumnDefinitions[0] = UiGridLength.Pixel(70);
         branded.ColumnDefinitions[1] = UiGridLength.Star();
-        Place(branded, new VectorCrest(), 0);
+        Place(branded, new VectorCrest(crest), 0);
         Place(branded, header, 0, 1);
         return branded;
     }

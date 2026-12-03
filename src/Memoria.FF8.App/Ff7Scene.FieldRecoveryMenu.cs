@@ -1,5 +1,4 @@
-﻿using System.Buffers.Binary;
-using System.Globalization;
+﻿using System.Globalization;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 
@@ -37,13 +36,17 @@ internal sealed partial class Ff7Scene
 
     private IReadOnlyList<MenuEntry> ReadNativeFieldItems(MenuController menu)
     {
+        if (menu.Data.Items.Count == 0)
+        {
+            return [new("empty", "Inventory is empty", "There are no items to use or browse.", Enabled: false)];
+        }
         Ff7Session session = Session!;
         return menu.Data.Items.Select(item =>
         {
             int itemId = int.Parse(item.Id.AsSpan("ff7-item/".Length), CultureInfo.InvariantCulture);
             if (!session.SupportsFieldItem(itemId))
             {
-                return new MenuEntry(item.Id, $"{item.Name}   {item.Quantity}", item.Description);
+                return new MenuEntry(item.Id, $"{item.Name}   {item.Quantity}", item.Description, Enabled: false) { DisabledReason = "This item cannot be used from the field menu." };
             }
 
             bool usable = session.Progress.Party.Any(target => session.CanUseFieldItem(itemId, target));
@@ -55,7 +58,12 @@ internal sealed partial class Ff7Scene
     private IReadOnlyList<MenuEntry> ReadNativeFieldMagic(Ff7CharacterState character)
     {
         Ff7Session session = Session!;
-        return session.ReadFieldMagicOptions(selectedNativeMenuCharacter).Select(option =>
+        IReadOnlyList<Ff7FieldMagicOption> options = session.ReadFieldMagicOptions(selectedNativeMenuCharacter);
+        if (options.Count == 0)
+        {
+            return [new("empty", "No spells available", "Equip materia that grants spells to use Magic.", Enabled: false)];
+        }
+        return options.Select(option =>
         {
             Ff7BattleSpell spell = option.Spell;
             string id = $"spell-{spell.AttackId}";
@@ -63,7 +71,7 @@ internal sealed partial class Ff7Scene
             string help = $"Current MP {character.MagicPoints}";
             if (!Ff7NativeFieldRecovery.SupportsMagic(spell.AttackId))
             {
-                return new MenuEntry(id, label, help);
+                return new MenuEntry(id, label, $"{help}   Cannot be cast from the field menu.", Enabled: false);
             }
 
             bool usable = option.ValidTargets != 0;
@@ -87,15 +95,27 @@ internal sealed partial class Ff7Scene
                 return new MenuEntry(character.Id, character.Name, "Use the Final Fantasy VIII page for this guest.", Enabled: false);
             }
 
-            Ff7CharacterState target = Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, id)!;
-            ushort maxMp = BinaryPrimitives.ReadUInt16LittleEndian(target.NativeRecord.AsSpan(58));
             bool usable = magic ? spell.CanTarget(id) : session.CanUseFieldItem(nativeRecoveryId, id);
             string help = usable
                 ? magic ? BattleSpellName(nativeRecoveryId) : menuText!.ItemNames[nativeRecoveryId]
                 : "Cannot use this on this party member.";
-            string label = $"{character.Name}   HP {character.CurrentHp}/{character.MaximumHp}   MP {target.MagicPoints}/{maxMp}";
+            string hp = FormatNativeMenuVital(character.CurrentHp, character.MaximumHp);
+            string label = $"{character.Name}   HP {hp}";
+            if (character.MagicPointsReadout is { } mp)
+            {
+                label += $"   {mp}";
+            }
             return new MenuEntry(character.Id, label, help, Action: new("ff7-field-recovery-apply", TargetId: character.Id), Enabled: usable);
         }).ToArray();
+    }
+
+    private static void OpenNativeFieldRecoveryTargets(MenuController menu, string destination)
+    {
+        menu.Push(destination);
+        if (menu.Entries.FirstOrDefault(entry => entry.Enabled) is { } firstTarget)
+        {
+            menu.SelectEntry(destination, firstTarget.Id);
+        }
     }
 
     private bool ApplyNativeFieldRecoveryAction(MenuAction action)
@@ -108,14 +128,14 @@ internal sealed partial class Ff7Scene
                 nativeRecoveryId = int.Parse(action.SubjectId.AsSpan("ff7-item/".Length), CultureInfo.InvariantCulture);
                 if (session.Progress.Party.Any(target => session.CanUseFieldItem(nativeRecoveryId, target)))
                 {
-                    menu.Push("ff7-item-target");
+                    OpenNativeFieldRecoveryTargets(menu, "ff7-item-target");
                 }
                 return true;
             case "ff7-field-magic-select":
                 nativeRecoveryId = int.Parse(action.SubjectId.AsSpan("spell-".Length), CultureInfo.InvariantCulture);
                 if (session.ReadFieldMagicOptions(selectedNativeMenuCharacter).Any(option => option.Spell.AttackId == nativeRecoveryId && option.ValidTargets != 0))
                 {
-                    menu.Push("ff7-magic-target");
+                    OpenNativeFieldRecoveryTargets(menu, "ff7-magic-target");
                 }
                 return true;
             case "ff7-field-recovery-apply":

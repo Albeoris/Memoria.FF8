@@ -30,6 +30,7 @@ internal sealed partial class Ff7Scene
         UiPreferences preferences = PresentationPreferences;
         float textScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
         battlePointerRows.Clear();
+        unavailableBattleDismissBounds = default;
         if (DrawEnemyScan(batch, canvas, theme, layout, textScale))
         {
             return;
@@ -41,6 +42,7 @@ internal sealed partial class Ff7Scene
         }
         if (!IsBattleHudVisible)
         {
+            DrawRejectedCommand();
             return;
         }
 
@@ -81,16 +83,21 @@ internal sealed partial class Ff7Scene
             else
             {
                 BattleMenuGroup[] groups = menu.Groups;
-                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Category.Command == Ff7BattleCommand.Limit && group.Options.Length == 1 ? CommandName(group.Options[0], ready) : group.Name, Unsupported: group.Options.Length != 0 && group.Options.All(option => option.UnsupportedReason is not null))).ToArray();
+                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Category.Command == Ff7BattleCommand.Limit && group.Options.Length == 1 ? CommandName(group.Options[0], ready) : group.Name, Unsupported: group.Options.Length == 0 ? !group.OpensSubmenu : group.Options.All(option => option.UnsupportedReason is not null))).ToArray();
                 int index = Array.FindIndex(groups, group => group.Category == highlightedBattleCategory);
                 DrawBattleChoices(canvas, theme, layout, textScale, "COMMAND", categories, Math.Max(0, index), onRow: (row, bounds) => battlePointerRows.Add((bounds, ready, groups[row].Category, null, null)));
             }
         }
         DrawBattleMessage(canvas, theme, layout, textScale, battle);
         DrawBattleDamage(canvas, theme, layout.Scale * textScale, sceneBounds, battle);
-        if (unavailableBattleCommand is { } unavailable)
+        DrawRejectedCommand();
+
+        void DrawRejectedCommand()
         {
-            DrawBattleUnsupportedAbility(canvas, theme, layout, textScale, unavailable);
+            if (unavailableBattleCommand is { } unavailable)
+            {
+                unavailableBattleDismissBounds = DrawBattleUnsupportedAbility(canvas, theme, layout, textScale, unavailable);
+            }
         }
     }
 
@@ -178,15 +185,13 @@ internal sealed partial class Ff7Scene
     {
         if (choices.Count == 0)
         {
-            if (guestPages)
+            if (!guestPages)
             {
-                float emptyCaptionSize = UiTheme.DefaultCaptionFontSize * layout.Scale * textScale;
-                UiRect empty = BattleHudLayout.CommandPanel(194, 0, theme.CaptionContentHeight(emptyCaptionSize) / layout.Scale);
-                UiRect bounds = layout.Rect(empty.X, empty.Y, empty.Width, empty.Height);
-                theme.Panel(canvas, bounds, caption, emptyCaptionSize);
-                return bounds;
+                return default;
             }
-            return default;
+            choices = [new("No choices available")];
+            selected = -1;
+            onRow = null;
         }
         selected = Math.Min(selected, choices.Count - 1);
         float scale = layout.Scale;
@@ -205,6 +210,8 @@ internal sealed partial class Ff7Scene
         valueWidth *= fit;
 
         float contentOffset = Math.Max(14, magic ? captionHeight : Math.Max(captionHeight, captionSize * 0.75f / scale));
+        bool paged = guestPages && choices.Count > BattleHudLayout.VisibleCommandRows && onPage is not null;
+        const float pageFooterHeight = 28;
         UiRect panel;
         if (magic)
         {
@@ -213,15 +220,20 @@ internal sealed partial class Ff7Scene
         }
         else
         {
-            panel = BattleHudLayout.CommandPanel(columnWidth, choices.Count, contentOffset);
+            panel = BattleHudLayout.CommandPanel(columnWidth, choices.Count, contentOffset, paged ? pageFooterHeight : 0);
         }
         theme.Panel(canvas, layout.Rect(panel.X, panel.Y, panel.Width, panel.Height), caption, captionSize);
-        if (guestPages && choices.Count > BattleHudLayout.VisibleCommandRows && onPage is not null)
+        if (paged && onPage is not null)
         {
-            UiRect previous = layout.Rect(panel.Right - 48, panel.Y, 24, contentOffset);
-            UiRect next = layout.Rect(panel.Right - 24, panel.Y, 24, contentOffset);
-            canvas.AlignedText("‹", captionSize, previous, theme.Foreground, UiAlignment.Center);
-            canvas.AlignedText("›", captionSize, next, theme.Foreground, UiAlignment.Center);
+            float footerY = panel.Bottom - pageFooterHeight;
+            UiRect previous = layout.Rect(panel.X + 8, footerY, 36, pageFooterHeight);
+            UiRect next = layout.Rect(panel.Right - 44, footerY, 36, pageFooterHeight);
+            int currentPage = selected / BattleHudLayout.VisibleCommandRows + 1;
+            int pageCount = (choices.Count + BattleHudLayout.VisibleCommandRows - 1) / BattleHudLayout.VisibleCommandRows;
+            float footerFontSize = Math.Min(captionSize, (pageFooterHeight - 4) * scale);
+            canvas.AlignedText("‹", footerFontSize, previous, theme.Foreground, UiAlignment.Center);
+            canvas.AlignedText($"{currentPage}/{pageCount}", footerFontSize, layout.Rect(panel.X + 44, footerY, panel.Width - 88, pageFooterHeight), theme.Muted, UiAlignment.Center);
+            canvas.AlignedText("›", footerFontSize, next, theme.Foreground, UiAlignment.Center);
             onPage(-1, previous);
             onPage(1, next);
         }
@@ -256,7 +268,7 @@ internal sealed partial class Ff7Scene
         return layout.Rect(panel.X, panel.Y, panel.Width, panel.Height);
     }
 
-    internal static void DrawBattleUnsupportedAbility(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleCommandOption option)
+    internal static UiRect DrawBattleUnsupportedAbility(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleCommandOption option)
     {
         float scale = layout.Scale;
         float fontSize = 22 * scale * textScale;
@@ -264,12 +276,15 @@ internal sealed partial class Ff7Scene
         string reason = option.UnsupportedReason ?? throw new ArgumentException("An unavailable ability requires a reason.", nameof(option));
         float reasonHeight = canvas.MeasureText(reason, fontSize, width).Height;
         float hintHeight = canvas.MeasureText("Confirm or Cancel to return", fontSize, width).Height;
-        float height = (reasonHeight + hintHeight) / scale + 80;
+        float height = (reasonHeight + hintHeight) / scale + 88;
         float y = (672 - height) / 2;
         canvas.Fill(layout.Bounds, new(0, 0, 0, 160));
         theme.Panel(canvas, layout.Rect(112, y, 736, height), option.DisplayName ?? "Ability unavailable", UiTheme.DefaultCaptionFontSize * scale * textScale);
         canvas.Text(reason, fontSize, layout.Rect(128, y + 42, 704, reasonHeight / scale), new(255, 80, 80), UiAlignment.Start, UiTextFlow.Wrap);
-        canvas.Text("Confirm or Cancel to return", fontSize, layout.Rect(128, y + height - hintHeight / scale - 14, 704, hintHeight / scale), theme.Foreground);
+        UiRect dismiss = layout.Rect(128, y + height - hintHeight / scale - 22, 704, hintHeight / scale + 8);
+        theme.Panel(canvas, dismiss);
+        canvas.AlignedText("Confirm or Cancel to return", fontSize, dismiss, theme.Foreground, UiAlignment.Center);
+        return dismiss;
     }
 
     private void DrawBattleTargets(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Rectangle sceneBounds, Ff7BattleSession battle, int ready, Ff7BattleCommandOption action, bool selectingDrawSource = false)
@@ -327,24 +342,28 @@ internal sealed partial class Ff7Scene
         titleY -= hintHeight + checkingHeight;
         theme.Panel(canvas, layout.Rect(54, titleY, 440, titleHeight + hintHeight + checkingHeight + 14));
         canvas.Text(title, titleSize, layout.Rect(68, titleY + 7, 412, titleHeight), theme.Foreground);
+        float hintY = titleY + 7 + titleHeight;
         if (displayedGuestSmartPreview is not null)
         {
             string hint = MagicUiText.Format("PhysicalOverride", sharedInput.BindingPrompt(ControlAction.CameraLeft));
-            canvas.Text(hint, titleSize, layout.Rect(68, titleY + 7 + titleHeight, 412, titleHeight), theme.Foreground);
+            canvas.Text(hint, titleSize, layout.Rect(68, hintY, 412, titleHeight), theme.Foreground);
+            hintY += titleHeight;
         }
         else if (multicast)
         {
-            canvas.Text((battle.GetOriginBattleStatuses(ready) & 0x40000) != 0 ? "Triple: 75% damage per cast" : "Select a target for each cast", titleSize, layout.Rect(68, titleY + 7 + titleHeight, 412, titleHeight), theme.Foreground);
+            canvas.Text((battle.GetOriginBattleStatuses(ready) & 0x40000) != 0 ? "Triple: 75% damage per cast" : "Select a target for each cast", titleSize, layout.Rect(68, hintY, 412, titleHeight), theme.Foreground);
+            hintY += titleHeight;
         }
         if (canConfirmCasts)
         {
             string hint = MagicUiText.Format("ConfirmCasts", sharedInput.BindingPrompt(ControlAction.Card), battleMagicTargets.Count);
-            canvas.Text(hint, titleSize, layout.Rect(68, titleY + 7 + hintHeight, 412, titleHeight), theme.Foreground);
+            canvas.Text(hint, titleSize, layout.Rect(68, hintY, 412, titleHeight), theme.Foreground);
+            hintY += titleHeight;
         }
         if (checkingSelection)
         {
             string cancel = sharedInput.BindingPrompt(ControlAction.Cancel);
-            canvas.Text($"Checking selection…  {cancel} to cancel", titleSize, layout.Rect(68, titleY + 7 + hintHeight + titleHeight, 412, titleHeight), theme.Foreground);
+            canvas.Text($"Checking selection…  {cancel} to cancel", titleSize, layout.Rect(68, hintY, 412, titleHeight), theme.Foreground);
         }
 
         BattleTargetRow TargetRow(Ff7BattleActorState target)

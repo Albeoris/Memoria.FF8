@@ -586,16 +586,7 @@ internal sealed partial class RecreateGame
         }
         if (action.Kind == "magic-native-sort" && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
         {
-            if (!action.TargetId.StartsWith("character-", StringComparison.Ordinal) || !int.TryParse(action.TargetId.AsSpan("character-".Length), out int row) || !int.TryParse(action.Value, out int order) || liveMenuCatalog is null)
-            {
-                throw new InvalidDataException("Magic rearrangement requires the selected character and order.");
-            }
-            NativeCharacterVitals characters = session.State.CharacterVitals ?? throw new NotSupportedException("Magic rearrangement requires saved magic stock.");
-            if (!characters.IsMenuCharacterAvailable(row, session.State.WorldControls))
-            {
-                throw new InvalidOperationException("Magic rearrangement selected a character outside the current menu roster.");
-            }
-            session.SetCharacterVitals(characters.RearrangeMagicStock(row, liveMenuCatalog.MagicSortOrder(order)), updateFieldCheckpoints: true);
+            session.SetCharacterVitals(NativeMagicMenuProjection.RearrangeStock(action, session.State, liveMenuCatalog), updateFieldCheckpoints: true);
             return;
         }
         if (action.Kind is "item-use" or "item-battle" && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
@@ -967,7 +958,7 @@ internal sealed partial class RecreateGame
         {
             DispatchMenuInput(MenuInput.SwitchColumn);
         }
-        if (keyboard.UiPaneFocus != 0 && (gameMenus.UsesSettingsWorkspace || gameMenus.IsGuardianAbilityEditor || gameMenus.IsModManager || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor))
+        if (keyboard.UiPaneFocus != 0 && gameMenus.UsesMenuPaneFocus)
         {
             DispatchMenuInput(keyboard.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
         }
@@ -1024,7 +1015,7 @@ internal sealed partial class RecreateGame
             view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
             if ((keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
             {
-                if (gameMenus.UsesSettingsWorkspace || gameMenus.IsGuardianAbilityEditor || gameMenus.IsModManager || gameMenus.IsJunctionDashboard)
+                if (gameMenus.UsesMenuTabNavigation)
                 {
                     DispatchMenuInput(keyboard.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
                 }
@@ -1046,25 +1037,9 @@ internal sealed partial class RecreateGame
                     keyboard.SuppressHeldUiInput();
                 }
             }
-            if (!searchOwnershipChanged && physicalInput.CanRead && gameMenus.ScreenId is "mods" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings" && wheelDelta != 0)
+            if (!searchOwnershipChanged && !SettingsModalChanged() && physicalInput.CanRead && gameMenus.IsOpen)
             {
-                gameMenus.HandleModsWheel(mouse.X, mouse.Y, wheelDelta);
-            }
-            if (!searchOwnershipChanged && physicalInput.CanRead && gameMenus.IsGuardianAbilityEditor && wheelDelta != 0)
-            {
-                gameMenus.HandleGuardianAbilityEditorWheel(mouse.X, mouse.Y, wheelDelta);
-            }
-            if (!searchOwnershipChanged && physicalInput.CanRead && gameMenus.IsJunctionDashboard && wheelDelta != 0)
-            {
-                gameMenus.HandleJunctionWheel(mouse.X, mouse.Y, wheelDelta);
-            }
-            if (!searchOwnershipChanged && physicalInput.CanRead && gameMenus.IsBattleLoadoutEditor && wheelDelta != 0)
-            {
-                gameMenus.HandleBattleLoadoutWheel(mouse.X, mouse.Y, wheelDelta);
-            }
-            if (!searchOwnershipChanged && !SettingsModalChanged() && physicalInput.CanRead && gameMenus.UsesSettingsWorkspace && wheelDelta != 0)
-            {
-                gameMenus.HandleSettingsWheel(mouse.X, mouse.Y, wheelDelta);
+                gameMenus.HandleMenuWheel(mouse.X, mouse.Y, wheelDelta);
             }
         }
         if (wasTypingName != (gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing))

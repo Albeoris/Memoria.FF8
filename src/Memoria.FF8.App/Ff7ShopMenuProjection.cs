@@ -7,11 +7,11 @@ namespace Memoria.FF8;
 
 internal static class Ff7ShopMenuProjection
 {
-    internal static MenuData Create(Ff7Session session)
+    internal static MenuData Create(Ff7Session session, string location)
     {
         Ff7ShopState state = session.Shop ?? throw new InvalidOperationException("The shop view requires an active native shop.");
         Ff7ShopDefinition shop = session.ShopResources.Get(state.ShopId);
-        MenuData data = new() { Location = session.Field.Name, Currency = checked((int)session.Progress.Gil), ShowSeeDRank = false, SourceDescription = "Shop" };
+        MenuData data = new() { Location = location, Currency = session.Progress.Gil, ShowSeeDRank = false, SourceDescription = "Shop" };
         data.SupportedActions.UnionWith(["shop-buy", "shop-sell", "ff7-shop-exit"]);
         int[] itemIds = shop.Stock.Where(entry => entry.Kind == Ff7ShopStockKind.Item).Select(entry => entry.NativeId).Concat(session.Progress.Inventory.Select(entry => entry.ItemId)).Distinct().ToArray();
         foreach (int id in itemIds)

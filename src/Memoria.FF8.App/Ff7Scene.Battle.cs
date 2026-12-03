@@ -4,6 +4,7 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework.Input;
@@ -35,6 +36,7 @@ internal sealed partial class Ff7Scene
     private const int PreviousGuestBattlePagePointer = -1;
     private const int NextGuestBattlePagePointer = -2;
     private Ff7BattleCommandOption? unavailableBattleCommand;
+    private UiRect unavailableBattleDismissBounds;
     private Ff7BattleGuestAbilityFailure? presentedGuestAbilityFailure;
     private bool battleTargetGroup;
     private int? battleInputOwner;
@@ -120,7 +122,7 @@ internal sealed partial class Ff7Scene
             UpdateAudio();
             return;
         }
-        if (ReadUnavailableBattleCommand())
+        if (ReadUnavailableBattleCommand(mouseClicked))
         {
             UpdateAudio();
             return;
@@ -135,12 +137,12 @@ internal sealed partial class Ff7Scene
         {
             battle.AdvanceTurn();
         }
-        else if (sharedInput.GameMenuRequested && battleCommandPage is null && selectedBattleCommand is null)
+        else if (IsBattleHudVisible && sharedInput.GameMenuRequested && battleCommandPage is null && selectedBattleCommand is null)
         {
             battle.CycleReadyPlayer();
         }
         SynchronizeBattleCommandOwner(battle);
-        if (battleInputOwner is int owner)
+        if (battleInputOwner is int owner && IsBattleHudVisible)
         {
             ReadBattleCommand(battle, owner, mouseClicked);
         }
@@ -216,15 +218,16 @@ internal sealed partial class Ff7Scene
         return (sharedButtons & 0x03) == 0x03;
     }
 
-    private bool ReadUnavailableBattleCommand()
+    private bool ReadUnavailableBattleCommand(bool mouseClicked)
     {
         if (unavailableBattleCommand is null)
         {
             return false;
         }
-        if (semanticInput.Confirm || semanticInput.Cancel)
+        if (semanticInput.Confirm || semanticInput.Cancel || mouseClicked && unavailableBattleDismissBounds.Contains(pointerState.X, pointerState.Y))
         {
             unavailableBattleCommand = null;
+            unavailableBattleDismissBounds = default;
         }
         return true;
     }
@@ -535,6 +538,11 @@ internal sealed partial class Ff7Scene
             {
                 SelectBattleAction(battle, owner, action);
             }
+            else
+            {
+                string reason = SystemTextCatalog.Translate(localizeSystemText, "battle.ui.attack.the.selected.action.is.unavailable", "The selected action is unavailable.");
+                unavailableBattleCommand = new(category.Command, 0, 0, true, false) { DisplayName = selectedGroup.Name, UnsupportedReason = reason };
+            }
         }
     }
 
@@ -637,10 +645,11 @@ internal sealed partial class Ff7Scene
 
     internal readonly record struct BattleMenuGroup((Ff7BattleCommand Command, string Name) Category, string Name, bool OpensSubmenu, Ff7BattleCommandOption[] Options);
 
-    private static BattleMenuGroup HostBattleMenuGroup((Ff7BattleCommand Command, string Name) category, Ff7BattleCommandOption[] options)
+    internal static BattleMenuGroup HostBattleMenuGroup((Ff7BattleCommand Command, string Name) category, Ff7BattleCommandOption[] options)
     {
         bool submenu = category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.Item or Ff7BattleCommand.Summon || category.Command == Ff7BattleCommand.Limit && options.Length > 1;
-        return new(category, category.Name, submenu, options);
+        string name = !submenu && options.Length == 1 ? options[0].DisplayName ?? category.Name : category.Name;
+        return new(category, name, submenu, options);
     }
 
     internal static BattleMenuGroup[] ReadGuestBattleMenuGroups(IReadOnlyList<Ff7BattleCommandOption> options, IReadOnlyList<BattleNativeCommandBinding> equipped, bool hasOriginItems)
@@ -978,6 +987,7 @@ internal sealed partial class Ff7Scene
         battleCommandPage = null;
         ResetGuestDrawSelection();
         unavailableBattleCommand = null;
+        unavailableBattleDismissBounds = default;
         presentedGuestAbilityFailure = null;
         selectedBattleCommand = null;
         deferredBattleConfirmation = null;

@@ -4,6 +4,7 @@ using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8;
 
@@ -16,11 +17,15 @@ internal sealed partial class Ff7Scene
     private bool namingDraftEdited;
     private static int nextNamingPortrait;
 
-    public bool EnterText(char character)
+    public bool EnterText(char character, Keys key)
     {
         if (focusPaused || debugMenu)
         {
             return false;
+        }
+        if (ActivePlayerMenu is { IsModSearchEditing: true } mods)
+        {
+            return !userPaused && error is null && !char.IsControl(character) && sharedInput.AllowsNameText(key) && mods.EnterModSearchCharacter(character);
         }
         if (ActivePlayerMenu is { IsEditingName: true } menu)
         {

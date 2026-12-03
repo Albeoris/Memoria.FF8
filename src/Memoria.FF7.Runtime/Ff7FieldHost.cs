@@ -754,7 +754,7 @@ public sealed partial class Ff7FieldHost : IFieldHost
             FieldControlKind.BattleResult => Process,
             FieldControlKind.MovieCameraDisabled => Process with { MovieCameraDisabled = command.Value == 1 },
             FieldControlKind.CursorDisabled => Process with { CursorDisabled = command.Value != 0 },
-            FieldControlKind.CurrentMapName => Process with { MapName = command.Value },
+            FieldControlKind.CurrentMapName => Process with { MapName = command.Value, MapNameAssigned = true },
             FieldControlKind.MapDisplay => Process with { MapDisplay = command.Value },
             _ => throw new NotSupportedException($"Unsupported FFVII host control {command.Property}.")
         };

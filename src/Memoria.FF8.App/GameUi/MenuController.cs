@@ -132,7 +132,8 @@ public sealed partial class MenuController
             return _screens.Keys.ToArray();
         }
     }
-    public MenuScreenDefinition CurrentScreen => LocalizeSystemScreen(_screens[ScreenId]);
+    public MenuScreenDefinition CurrentScreen => GetScreen(ScreenId);
+    internal MenuScreenDefinition GetScreen(string id) => LocalizeSystemScreen(_screens[id]);
     public int SelectedIndex => IsJunctionDashboard ? Math.Max(0, Entries.ToList().FindIndex(entry => entry.Id == junctionFocus)) : IsBattleLoadoutEditor ? SelectedBattleLoadoutIndex() : _selections.GetValueOrDefault(ScreenId);
     public IReadOnlyList<MenuEntry> Entries => LocalizeSystemEntries(CurrentScreen.Entries(this));
     public MenuEntry? SelectedEntry => Entries.Count == 0 ? null : Entries[Math.Clamp(SelectedIndex, 0, Entries.Count - 1)];

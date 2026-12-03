@@ -6,7 +6,7 @@ namespace Memoria.FF8.GameUi;
 /// <summary>Read-only UI rows from the actual native shop cache and its authenticated definitions.</summary>
 public static class NativeShopMenuProjection
 {
-    public static void AugmentAbilities(MenuData data, GameState state, LiveMenuCatalog catalog, NativeMenuRules? rules = null)
+    public static void AugmentAbilities(MenuData data, GameState state, LiveMenuCatalog catalog, NativeMenuRules? rules = null, Func<int, string?>? unavailableReason = null)
     {
         if (state.CharacterVitals is not { } vitals)
         {
@@ -27,10 +27,11 @@ public static class NativeShopMenuProjection
                 NativeShopMenuAbilities.JunkShop => "shop-junk",
                 _ => null
             };
-            bool enabled = id >= NativeShopMenuAbilities.CallShop && NativeShopMenuAbilities.CanUse(vitals, state.ShopHistory, id, rules: rules);
+            string? missingOwner = unavailableReason?.Invoke(id);
+            bool enabled = id >= NativeShopMenuAbilities.CallShop && missingOwner is null && NativeShopMenuAbilities.CanUse(vitals, state.ShopHistory, id, rules: rules);
             data.ShopAbilities.Add(new MenuEntry($"ability-{id}", name, description, destination, id == NativeShopMenuAbilities.JunkShop ? new MenuAction("junk-shop-open") : null, enabled)
             {
-                DisabledReason = id >= NativeShopMenuAbilities.CallShop && !enabled ? catalog.ShopAbilityUnavailableReason(id) : null
+                DisabledReason = id >= NativeShopMenuAbilities.CallShop && !enabled ? missingOwner ?? catalog.ShopAbilityUnavailableReason(id) : null
             });
             if (id == NativeShopMenuAbilities.CallShop && enabled)
             {
@@ -64,7 +65,7 @@ public static class NativeShopMenuProjection
         ArgumentNullException.ThrowIfNull(shop);
         ArgumentNullException.ThrowIfNull(catalog);
         shop.Validate();
-        MenuData data = new() { Location = catalog.ShopName(shop.Catalog), Currency = checked((int)shop.Gil), SourceDescription = catalog.SystemText("shop.title", "Shop"), UnavailableReason = catalog.SystemText("shop.action-unavailable", "This shop action is unavailable.") };
+        MenuData data = new() { Location = catalog.ShopName(shop.Catalog), Currency = shop.Gil, SourceDescription = catalog.SystemText("shop.title", "Shop"), UnavailableReason = catalog.SystemText("shop.action-unavailable", "This shop action is unavailable.") };
         foreach (byte itemId in shop.AvailableItems.Concat(Enumerable.Range(1, shop.Definitions.Prices.Length - 1).Where(id => shop.Counts[id] > 0).Select(id => (byte)id)).Distinct())
         {
             string id = $"item-{itemId}";

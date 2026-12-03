@@ -1,3 +1,4 @@
+using System.Globalization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -45,7 +46,7 @@ public sealed class MenuData
     public Dictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
     public HashSet<string> SupportedActions { get; } = new(StringComparer.Ordinal);
     public string Location { get; set; } = "Unavailable";
-    public int? Currency { get; set; }
+    public long? Currency { get; set; }
     public TimeSpan? PlayTime { get; set; }
     public int? SeeDRank { get; set; }
     public bool ShowSeeDRank { get; set; } = true;
@@ -70,6 +71,17 @@ public sealed class MenuCharacter
     public bool InclusiveLowHitPointThreshold { get; set; }
     public bool HasCriticalHitPoints => CurrentHp is > 0 && MaximumHp is > 0 && (InclusiveLowHitPointThreshold ? CurrentHp <= MaximumHp >> 2 : CurrentHp < MaximumHp >> 2);
     public int? MaximumHp { get; set; }
+    internal string? MagicPointsReadout
+    {
+        get
+        {
+            if (!Stats.TryGetValue("MP", out int current))
+            {
+                return null;
+            }
+            return Stats.TryGetValue("Max MP", out int maximum) ? $"MP {current}/{maximum}" : $"MP {current.ToString(CultureInfo.CurrentCulture)}";
+        }
+    }
     public long? Experience { get; set; }
     public int? NextLevelExperience { get; set; }
     public string Weapon { get; set; } = "Unavailable";

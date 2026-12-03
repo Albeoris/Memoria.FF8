@@ -269,6 +269,8 @@ public sealed record Ff7FieldProcess
     public Ff7CameraShakeAxis? CameraShakeY { get; init; }
     public bool CursorDisabled { get; init; }
     public int MapName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MapNameAssigned { get; init; }
     public int MapDisplay { get; init; }
     public ushort? PreviousMap { get; init; }
     public FieldHostRequest? EncounterRequest { get; init; }

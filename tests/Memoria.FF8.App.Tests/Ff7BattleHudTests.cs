@@ -111,6 +111,31 @@ public sealed class Ff7BattleHudTests
     }
 
     [Fact]
+    public void UnsupportedNativeCommandUsesItsNameInTheRootMenu()
+    {
+        const string category = "Command";
+        Ff7BattleCommandOption option = new(Ff7BattleCommand.Manipulate, 0, 0, true, false) { DisplayName = "Manip.", Category = category, UnsupportedReason = "Manip. is not supported yet." };
+
+        Ff7Scene.BattleMenuGroup group = Ff7Scene.HostBattleMenuGroup((option.Command, category), [option]);
+
+        Assert.Equal("Manip.", group.Name);
+        Assert.False(group.OpensSubmenu);
+        Assert.Same(option, Assert.Single(group.Options));
+    }
+
+    [Fact]
+    public void EmptyGuestActionPageExplainsWhyItHasNoSelectableRows()
+    {
+        BattleUiTests.TestCanvas canvas = new();
+        BattleHudLayout layout = new(new(0, 0, 960, 672));
+
+        Ff7Scene.DrawBattleChoices(canvas, new VectorUiTheme(), layout, 1, "GF", [], 0, onRow: (_, _) => Assert.Fail("An empty page cannot select a row."), guestPages: true);
+
+        Assert.Contains("No choices available", canvas.Texts);
+        Assert.Empty(canvas.Pointers);
+    }
+
+    [Fact]
     public void GuestActionPagesKeepFourRowsAndPointToTheActualChoice()
     {
         Ff7Scene.BattleChoiceRow[] choices = Enumerable.Range(0, 10).Select(index => new Ff7Scene.BattleChoiceRow($"Choice {index}")).ToArray();
@@ -124,13 +149,17 @@ public sealed class Ff7BattleHudTests
         Assert.Equal(9, selected);
         Assert.Equal(1, Ff7Scene.MoveGuestBattlePageChoice(selected, choices.Length, 1, 0));
         BattleUiTests.TestCanvas canvas = new();
-        List<int> visible = [];
+        List<(int Index, UiRect Bounds)> visible = [];
+        List<(int Direction, UiRect Bounds)> pages = [];
 
-        Ff7Scene.DrawBattleChoices(canvas, new UiTheme(), new BattleHudLayout(new(0, 0, 960, 672)), 1, "MAGIC", choices, selected, onRow: (index, _) => visible.Add(index), guestPages: true);
+        Ff7Scene.DrawBattleChoices(canvas, new VectorUiTheme(), new BattleHudLayout(new(0, 0, 960, 672)), 1, "MAGIC", choices, selected, onRow: (index, bounds) => visible.Add((index, bounds)), guestPages: true, onPage: (direction, bounds) => pages.Add((direction, bounds)));
 
-        Assert.Equal(new[] { 8, 9 }, visible);
+        Assert.Equal(new[] { 8, 9 }, visible.Select(row => row.Index));
         Assert.Contains("Choice 9", canvas.Texts);
         Assert.DoesNotContain("Choice 7", canvas.Texts);
+        Assert.Contains("3/3", canvas.Texts);
+        Assert.Equal(new[] { -1, 1 }, pages.Select(page => page.Direction));
+        Assert.All(pages, page => Assert.True(page.Bounds.Y >= visible.Max(row => row.Bounds.Bottom)));
     }
 
     [Theory]

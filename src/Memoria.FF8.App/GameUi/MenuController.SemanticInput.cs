@@ -2,6 +2,37 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
+    internal bool UsesMenuPaneFocus => UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard || IsBattleLoadoutEditor;
+    internal bool UsesMenuTabNavigation => UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard;
+
+    internal void HandleMenuWheel(int x, int y, int delta)
+    {
+        if (delta == 0)
+        {
+            return;
+        }
+        if (ScreenId is "mods" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings")
+        {
+            HandleModsWheel(x, y, delta);
+        }
+        else if (IsGuardianAbilityEditor)
+        {
+            HandleGuardianAbilityEditorWheel(x, y, delta);
+        }
+        else if (IsJunctionDashboard)
+        {
+            HandleJunctionWheel(x, y, delta);
+        }
+        else if (IsBattleLoadoutEditor)
+        {
+            HandleBattleLoadoutWheel(x, y, delta);
+        }
+        else if (UsesSettingsWorkspace)
+        {
+            HandleSettingsWheel(x, y, delta);
+        }
+    }
+
     public void SelectCharacter(string characterId)
     {
         if (!IsOpen || !IsSelectingCharacter)

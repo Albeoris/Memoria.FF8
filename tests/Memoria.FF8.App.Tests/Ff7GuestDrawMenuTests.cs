@@ -62,7 +62,7 @@ public sealed class Ff7GuestDrawMenuTests
         Click(pointerRows.Single(row => row.Target?.Slot == empty.Actor.Slot).Bounds);
         Assert.Equal("Has nothing to draw.", scene.BattleCommandRejectionReason);
         Set("semanticInput", new InputFrame(0, 0, false, true, false, false));
-        Assert.Equal(true, Invoke("ReadUnavailableBattleCommand"));
+        Assert.Equal(true, Invoke("ReadUnavailableBattleCommand", false));
         Render();
         Click(pointerRows.Single(row => row.Target?.Slot == sourceSlot).Bounds);
         BattleUiTests.TestCanvas spells = Render();

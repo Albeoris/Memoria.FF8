@@ -2,7 +2,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
-internal sealed class VectorCrest : UiElement
+internal sealed class VectorCrest(UiImageSource source) : UiElement
 {
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
     {
@@ -11,7 +11,7 @@ internal sealed class VectorCrest : UiElement
         UiColor color = new(174, 202, 230, 150);
         float width = Bounds.Width * 0.76f;
         float height = Bounds.Height * 0.8f;
-        canvas.Image(new UiImageSource(UiImageKind.SilverCrest, 0), new UiRect(x - width / 2, y - height / 2, width, height));
+        canvas.Image(source, new UiRect(x - width / 2, y - height / 2, width, height));
         canvas.Line(Bounds.Right - 1, Bounds.Y, Bounds.Right - 1, Bounds.Bottom, color, 0.7f);
         canvas.Fill(new UiRect(Bounds.Right - 2, y - 1, 2, 2), color);
     }

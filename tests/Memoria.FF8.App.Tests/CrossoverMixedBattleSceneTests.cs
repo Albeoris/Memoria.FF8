@@ -396,6 +396,12 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             MenuController ff7 = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
             Assert.Equal("Final Fantasy VII", ff7.CurrentScreen.Title);
             Assert.Equal(new[] { "items", "magic", "materia", "equip", "status", "order", "limit", "config", "mods", "phs", "save" }, ff7.Entries.Take(11).Select(entry => entry.Id));
+            ff7.SelectEntry("main", "switch-party-menu");
+            ff7.Navigate(MenuInput.Confirm);
+            MenuController guestRoot = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
+            guestRoot.SelectEntry("main", "switch-party-menu");
+            guestRoot.Navigate(MenuInput.Confirm);
+            Assert.Same(ff7, scene.ActivePlayerMenu);
             Press(Keys.N);
             MenuController ff8 = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
             Assert.Equal("Final Fantasy VIII", ff8.CurrentScreen.Title);
@@ -410,6 +416,15 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             Assert.Equal(beforeGuest.Characters.CombatParty, afterGuest.Characters.CombatParty);
             Assert.Equal(JsonSerializer.Serialize(beforeGuest.Progression), JsonSerializer.Serialize(afterGuest.Progression));
             Assert.Equal(JsonSerializer.Serialize(before.Ff7), JsonSerializer.Serialize(after.Ff7));
+            NativeCharacterVitals beforeSort = afterGuest.RestoreCharacterVitals(game.ReadNewGameCharacterVitals());
+            MenuAction sort = Assert.IsType<MenuAction>(ff8.Data.MagicSortChoices.First().Action);
+            ff8.Execute(sort);
+            CombinedSessionSave sorted = scene.Capture();
+            GameplaySaveComponentDocument sortedGuest = CrossoverSaveAdapter.ReadFf8(sorted);
+            NativeCharacterVitals afterSort = sortedGuest.RestoreCharacterVitals(game.ReadNewGameCharacterVitals());
+            Assert.Equal(beforeSort.GetMagicInventory(originRow).OrderBy(stock => stock.SpellId), afterSort.GetMagicInventory(originRow).OrderBy(stock => stock.SpellId));
+            Assert.Equal(afterGuest.Characters.CombatParty, sortedGuest.Characters.CombatParty);
+            Assert.Equal(JsonSerializer.Serialize(after.Ff7), JsonSerializer.Serialize(sorted.Ff7));
             Press(Keys.B);
             Assert.Same(ff7, scene.ActivePlayerMenu);
             Press(Keys.RightShift);

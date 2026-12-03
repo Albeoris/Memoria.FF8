@@ -101,6 +101,18 @@ public sealed class Ff7PlayerMenuTests
     }
 
     [Fact]
+    public void FieldLocationUsesAssignedNativeTextAndKeepsAmbiguousLegacyZeroUnknown()
+    {
+        ReadOnlyMemory<byte>[] texts = [new byte[] { 0x29, 0x4E, 0x4E }, new byte[] { 0x34, 0x4F, 0x57, 0x45, 0x52, 0xE7, 0x27, 0x41, 0x54, 0x45 }, new byte[] { 0xEA }];
+        Ff7FieldProcess legacy = JsonSerializer.Deserialize<Ff7FieldProcess>("{\"MapName\":0}")!;
+        Assert.Null(Ff7PlayerMenuProjection.FieldLocationName(legacy, texts));
+        Assert.Equal("Inn", Ff7PlayerMenuProjection.FieldLocationName(legacy with { MapNameAssigned = true }, texts));
+        Assert.Equal("Tower Gate", Ff7PlayerMenuProjection.FieldLocationName(legacy with { MapName = 1 }, texts));
+        Assert.Null(Ff7PlayerMenuProjection.FieldLocationName(legacy with { MapName = 2 }, texts));
+        Assert.Null(Ff7PlayerMenuProjection.FieldLocationName(legacy with { MapName = 3 }, texts));
+    }
+
+    [Fact]
     public void WorldMenuKeepsNativeModelTerrainControlAndFadeGatesWithoutRequiringTheSaveBit()
     {
         Ff7WorldProcess idle = new(0, 0, 1, null!, [new(0)], 0, true, 0, 0, null, [], -1, new(), 0, 0, MainState: 1, FadeAlpha: 0, FadeDisplayedAlpha: 0);
@@ -169,7 +181,7 @@ public sealed class Ff7PlayerMenuTests
         document = document with { Characters = document.Characters with { Records = characters } };
         using MemoryStream payload = new();
         GameplaySaveCodec.Write(payload, document);
-        CombinedSessionSave envelope = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombatBindings = [new(0, 0)] };
+        CombinedSessionSave envelope = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombat = new(0, 0) };
         using CrossoverGuestFieldVitals guests = new(root!, () => envelope, _ => throw new InvalidOperationException("Reading the status page must not change the save."));
         Ff7Progress progress = new() { InitialKernelData = [1], Characters = [new(0, "Cloud", 6, 100, 314, 54, new byte[132]), new(1, "Barret", 7, 120, 400, 30, new byte[132])], Party = [0, 1, 255], Inventory = [], Materia = [] };
         Ff7CharacterPresentationIdentity identity = new([new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)], new Dictionary<int, string> { [0] = "Leon" });
@@ -224,6 +236,75 @@ public sealed class Ff7PlayerMenuTests
         Assert.Equal("Neo   Front", order[0].Label);
         Assert.Equal("Sephiroth   Back", order[1].Label);
         Assert.Equal(before, JsonSerializer.Serialize(progress));
+    }
+
+    [Fact]
+    public void MappedGuestsUseOriginExperienceAndHaveNoFf7MagicPoints()
+    {
+        byte[] record = new byte[132];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(58), 65);
+        Ff7Progress progress = new() { InitialKernelData = [1], Characters = [new(0, "Cloud", 6, 100, 314, 54, record), new(1, "Barret", 7, 120, 400, 30, record)], Party = [0, 1, 255], Inventory = [], Materia = [] };
+        Ff7CharacterPresentationIdentity identity = new([new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)]);
+        Ff7GuestFieldVitalsView guest = new(0, "Squall", 11, 350, 500) { Experience = 3_000_004_000 };
+        MenuData Project(Ff7GuestFieldVitalsView vitals) => Ff7PlayerMenuProjection.Create(progress, progress.Party, identity, new Dictionary<int, string>(), new Dictionary<int, string>(), "field", TimeSpan.Zero, false, value => new(value.PortraitGame == SessionGame.Ff8 ? UiImageKind.CharacterPortrait : UiImageKind.HostArtwork, value.PortraitCharacter), [vitals]);
+
+        MenuCharacter[] characters = Project(guest).Characters.ToArray();
+        Assert.Equal(3_000_004_000L, characters[0].Experience);
+        Assert.Equal(350, characters[0].CurrentHp);
+        Assert.Equal(500, characters[0].MaximumHp);
+        Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, 0), characters[0].Portrait);
+        Assert.DoesNotContain("MP", characters[0].Stats.Keys);
+        Assert.DoesNotContain("Max MP", characters[0].Stats.Keys);
+        Assert.Equal(120L, characters[1].Experience);
+        Assert.Equal(30, characters[1].Stats["MP"]);
+        Assert.Equal(65, characters[1].Stats["Max MP"]);
+        Assert.Null(Project(guest with { Experience = null }).Characters[0].Experience);
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic, 960, 720)]
+    [InlineData(MenuPresentation.Vector, 1280, 720)]
+    public void Ff7MainPartyCardsShowAvailableMagicPointsOnlyOnActiveResidents(MenuPresentation presentation, int width, int height)
+    {
+        MenuData data = new();
+        MenuCharacter resident = new() { Id = "ff7-character/0", Name = "Cloud", InParty = true, CurrentHp = 314, MaximumHp = 318 };
+        resident.Stats["MP"] = 54;
+        resident.Stats["Max MP"] = 57;
+        MenuCharacter guest = new() { Id = "ff7-character/1", Name = "Squall", InParty = true, CurrentHp = 185, MaximumHp = 200 };
+        MenuCharacter noKnownMaximum = new() { Id = "ff7-character/2", Name = "Barret", InParty = true, CurrentHp = 342, MaximumHp = 394 };
+        noKnownMaximum.Stats["MP"] = 0;
+        MenuCharacter reserve = new() { Id = "ff7-character/3", Name = "Aerith", CurrentHp = 242, MaximumHp = 268 };
+        reserve.Stats["MP"] = 70;
+        data.Characters.AddRange([resident, guest, noKnownMaximum, reserve]);
+        MenuController menu = new(() => data) { Presentation = presentation, Ff7Settings = true };
+        menu.Open();
+        UiView view = menu.BuildView();
+        view.Resize(width, height);
+        BattleUiTests.TestCanvas canvas = new();
+        view.Draw(canvas, menu.CreateTheme());
+
+        var readouts = canvas.TextDraws.Where(draw => draw.Text.StartsWith("MP ", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(new[] { "MP 54/57", "MP 0" }, readouts.Select(draw => draw.Text));
+        foreach (var readout in readouts)
+        {
+            Assert.True(readout.Bounds.Width > 0 && readout.Bounds.Height > 0);
+        }
+    }
+
+    [Fact]
+    public void GuestTutorialExplainsWhySeeDTestsAreUnavailable()
+    {
+        MenuController menu = new(() => new MenuData());
+        Ff7Scene.RegisterGuestTutorial(menu);
+        menu.Open("tutorial");
+        MenuEntry seed = Assert.Single(menu.Entries, entry => entry.Id == "tutorial-seed");
+        Assert.False(seed.Enabled);
+        Assert.Equal("Return to the FFVIII world to take a SeeD test.", seed.DisabledReason);
+        menu.SelectEntry("tutorial", "tutorial-seed", allowDisabled: true);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("tutorial", menu.ScreenId);
+        Assert.Equal(seed.DisabledReason, menu.Message);
+        Assert.Contains(menu.Entries, entry => entry.Id == "tutorial-menu" && entry.Enabled);
     }
 
     [Fact]

@@ -962,7 +962,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (InFf7)
         {
-            ff7Scene?.EnterText(args.Character);
+            ff7Scene?.EnterText(args.Character, args.Key);
             return;
         }
         if (localizationWorkbench.Enabled && localizationWorkbench.OwnsKeyboard)

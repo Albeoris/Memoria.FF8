@@ -67,8 +67,7 @@ public sealed partial class Ff7Session
         characters[index] = characters[index] with { NativeRecord = native };
         Ff7Progress candidate = Progress with { Characters = characters, Materia = Ff7NativeMateriaInventory.Normalize(inventory) };
         candidate.Validate();
-        Ff7PartyRecoveryResult adjusted = Ff7NativePartyRecovery.Publish(candidate, Ff7MateriaResources.LoadRecords(installation), executable.NativeMateriaStatModifiers);
-        Progress = PreserveGuestFieldCharacters(Progress, adjusted.Progress);
+        PublishNativeMenuPartyStatistics(candidate, characterId);
         return true;
     }
 

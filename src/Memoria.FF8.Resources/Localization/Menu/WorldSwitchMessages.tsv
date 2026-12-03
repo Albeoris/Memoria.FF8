@@ -1,4 +1,12 @@
 id	en	fr	de	it	es	ja	ru
+ff7.menu.location.field	Field	Zone	Szene	Scena	Zona	フィールド	Поле
+ff7.menu.location.world	World map	Carte du monde	Weltkarte	Mappa del mondo	Mapamundi	ワールドマップ	Карта мира
+ff7.menu.guests	FFVIII party	Équipe FFVIII	FFVIII-Gruppe	Gruppo FFVIII	Grupo de FFVIII	FFVIIIのパーティ	Отряд FFVIII
+ff7.menu.residents	FFVII party	Équipe FFVII	FFVII-Gruppe	Gruppo FFVII	Grupo de FFVII	FFVIIのパーティ	Отряд FFVII
+ff7.menu.guests.help	Open the menus for your FFVIII guests.	Ouvrir le menu des invités de FFVIII.	Öffnet das Menü der Gäste aus FFVIII.	Apri il menu degli ospiti di FFVIII.	Abre el menú de los invitados de FFVIII.	FFVIIIから来た仲間のメニューを開きます。	Открыть меню персонажей из FFVIII.
+ff7.menu.residents.help	Return to the FFVII party menu.	Revenir au menu de l’équipe de FFVII.	Zurück zum Gruppenmenü von FFVII.	Torna al menu del gruppo di FFVII.	Vuelve al menú del grupo de FFVII.	FFVIIのパーティメニューに戻ります。	Вернуться в меню отряда FFVII.
+ff7.menu.world	FFVIII world	Monde de FFVIII	FFVIII-Welt	Mondo di FFVIII	Mundo de FFVIII	FFVIIIの世界	Мир FFVIII
+ff7.guest.tutorial.seed.unavailable	Return to the FFVIII world to take a SeeD test.	Retournez dans le monde de FFVIII pour passer un test du SeeD.	Kehre für den SEED-Test in die Welt von FFVIII zurück.	Torna nel mondo di FFVIII per sostenere un test SeeD.	Vuelve al mundo de FFVIII para realizar un examen SeeD.	SeeD筆記試験はFFVIIIの世界で受けられます。	Чтобы сдать экзамен SeeD, вернитесь в мир FFVIII.
 world-map-ui.story.0	Cloud	Cloud	Cloud	Cloud	Cloud	クラウド	Клауд
 world-map-ui.story.1	Barret	Barret	Barret	Barret	Barret	バレット	Баррет
 world-map-ui.story.2	Tifa	Tifa	Tifa	Tifa	Tifa	ティファ	Тифа

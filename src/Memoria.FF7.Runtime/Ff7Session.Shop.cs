@@ -7,6 +7,17 @@ public sealed partial class Ff7Session
     private Ff7ShopResources? shopResources;
 
     public Ff7ShopResources ShopResources => shopResources ??= Ff7ShopResources.Load(installation);
+
+    public bool TryExchangeMenuGil(uint expectedGil, long change)
+    {
+        if (!CanUsePlayerMenu || Progress.Gil != expectedGil || change < -(long)expectedGil || change > uint.MaxValue)
+        {
+            return false;
+        }
+        Progress = change > 0 ? Progress.AddGil((uint)change) : Progress with { Gil = (uint)(expectedGil + change) };
+        return true;
+    }
+
     public Ff7ShopState? Shop => Host.Process.Menu is { Mode: 8 } menu ? menu.Shop ?? new(menu.RequestId, menu.Parameter, menu.Completed ? Ff7ShopPhase.Completed : Ff7ShopPhase.Opening) : null;
 
     public void AdvanceShop(bool cancel = false, bool confirmedExit = false)

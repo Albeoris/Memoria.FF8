@@ -64,7 +64,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
         {
             if (physicalInput.CanRead && saveMenu?.IsOpen != true)
             {
-                scene.EnterText(input.Character);
+                scene.EnterText(input.Character, input.Key);
             }
         };
         scene.ConfigureSharedDialogueDefaults(batch, launchOptions?.GameDirectory ?? throw new InvalidOperationException("FFVII shared presentation requires its primary game installation."), launchOptions?.SettingsDirectory);
