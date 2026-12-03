@@ -48,7 +48,7 @@ internal sealed partial class AutoPlayController
         {
             return field == 582 ? Contact(8) : UpperHall() ?? RouteTo(582);
         }
-        if (!hasFloodgateKey && light && station == 6)
+        if (!hasFloodgateKey && light && station is 2 or 3 or 6)
         {
             return field switch
             {
@@ -65,7 +65,10 @@ internal sealed partial class AutoPlayController
             return field switch
             {
                 556 => Pick("556:gateway:1"),
+                575 when world.Events.PlayerActor is { Z: 0 } => Pick("575:gateway:2"),
                 575 => Contact(10),
+                578 => Pick("578:gateway:2"),
+                574 => Pick("574:gateway:1"),
                 _ => UpperHall() ?? RouteTo(556)
             };
         }
@@ -101,12 +104,13 @@ internal sealed partial class AutoPlayController
             return null;
         }
         int station = world.Events.EventMemory.Read(370, 1).RequireExact();
+        bool hasFloodgateKey = (world.Events.EventMemory.Read(373, 1).RequireExact() & 1) != 0;
         return (world.Events.FieldId, station, dialogue) switch
         {
             (582, 1, { ObjectId: 8, ScriptId: 67, Operation: 452, MessageId: 4 }) when world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram => 1,
-            (575, 6, { ObjectId: 7, ScriptId: 110, Operation: 844, MessageId: 3 }) => 1,
+            (575, 2 or 3 or 6, { ObjectId: 7, ScriptId: 110, Operation: 844, MessageId: 3 }) => 1,
             (575, 3, { ObjectId: 10, Operation: 1406, MessageId: 3 }) => 1,
-            (575, 4, { ObjectId: 8, ScriptId: 118, Operation: 1042, MessageId: 3 }) => 1,
+            (575, 4, { ObjectId: 8, ScriptId: 118, Operation: 1042, MessageId: 3 }) => hasFloodgateKey ? 1 : 3,
             _ => null
         };
     }
