@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -45,7 +46,8 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
 
     public void Validate()
     {
-        if (!NativeInitialData.IsFingerprint(InitOutSha256) || (Options & 0x00FF00FF) != 0x00020001 || unchecked((byte)(Options >> 8)) > 1 || ButtonMap.IsDefault || ButtonMap.Length != 12 || !ButtonMap.SequenceEqual(Enumerable.Range(1, 12).Select(value => (byte)value)))
+        ReadOnlySpan<byte> originalMapping = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        if (!NativeInitialData.IsFingerprint(InitOutSha256) || (Options & 0x00FF00FF) != 0x00020001 || unchecked((byte)(Options >> 8)) > 1 || !ButtonMap.AsSpan().SequenceEqual(originalMapping))
         {
             throw new InvalidDataException("Native options require the supported template mapping, a supported Scan or experience setting, and the original command seals.");
         }
@@ -54,13 +56,13 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
     public ushort Map(ushort raw)
     {
         Validate();
-        return Project(raw, Options, ButtonMap);
+        return Project(raw, Options, ImmutableCollectionsMarshal.AsArray(ButtonMap)!);
     }
 
     public ushort RawForMappedPulse(ushort mapped)
     {
         Validate();
-        return InvertPulse(mapped, Options, ButtonMap);
+        return InvertPulse(mapped, Options, ImmutableCollectionsMarshal.AsArray(ButtonMap)!);
     }
 
     public static ushort InvertPulse(ushort mapped, uint options, IReadOnlyList<byte> map)
@@ -74,19 +76,25 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
             return mapped;
         }
         ushort raw = 0;
-        for (int target = 0; target < 16; target++)
+        ushort found = 0;
+        for (int bit = 0; bit < 16; bit++)
         {
-            ushort bit = (ushort)(1 << target);
-            if ((mapped & bit) == 0)
+            ushort source = (ushort)(1 << bit);
+            ushort target = Project(source, options, map);
+            if ((mapped & target) == 0)
             {
                 continue;
             }
-            ushort[] sources = Enumerable.Range(0, 16).Select(source => (ushort)(1 << source)).Where(source => Project(source, options, map) == bit).ToArray();
-            if (sources.Length != 1)
+            if ((found & target) != 0)
             {
                 throw new NotSupportedException("Logical input pulse has no unique native physical source in the current mapping.");
             }
-            raw |= sources[0];
+            raw |= source;
+            found |= target;
+        }
+        if (found != mapped)
+        {
+            throw new NotSupportedException("Logical input pulse has no unique native physical source in the current mapping.");
         }
         return raw;
     }

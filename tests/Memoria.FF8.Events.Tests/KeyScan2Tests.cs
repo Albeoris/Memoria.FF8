@@ -96,6 +96,19 @@ internal static partial class Program
         custom[7] = 3;
         Require(NativeInputConfiguration.Project(4 | 0x40 | 0x80 | 0xF000, 0x20, custom) == (0x80 | 4 | 0xF000), "Native remapping did not drop0, redirectlow12 or preserve highF000.");
         Require(NativeInputConfiguration.InvertPulse(0x80, 0x20, custom) == 4, "Logical pulse failed unique physical inverse.");
+        void SampleInputs()
+        {
+            configuration.Map(0x50);
+            configuration.RawForMappedPulse(0x50);
+            NativeInputConfiguration.InvertPulse(0x80, 0x20, custom);
+        }
+        SampleInputs();
+        long allocatedBeforeSampling = GC.GetAllocatedBytesForCurrentThread();
+        for (int callback = 0; callback < 120; callback++)
+        {
+            SampleInputs();
+        }
+        Require(GC.GetAllocatedBytesForCurrentThread() == allocatedBeforeSampling, "Repeated field input sampling allocated managed storage.");
         custom[1] = 8;
         try
         {

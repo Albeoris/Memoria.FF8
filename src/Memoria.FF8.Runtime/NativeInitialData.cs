@@ -14,5 +14,19 @@ public static class NativeInitialData
         }
     }
 
-    public static bool IsFingerprint(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+    public static bool IsFingerprint(string? value)
+    {
+        if (value is not { Length: 64 })
+        {
+            return false;
+        }
+        foreach (char digit in value)
+        {
+            if (!Uri.IsHexDigit(digit))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 }
