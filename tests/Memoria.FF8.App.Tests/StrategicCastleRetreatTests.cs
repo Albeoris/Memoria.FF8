@@ -501,7 +501,7 @@ public sealed class StrategicCastleRetreatTests
     [Fact]
     public void CastleWorldTrainingLoadoutConvergesBeforeReturningInside()
     {
-        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.18");
         AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
         string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
         AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
@@ -537,6 +537,7 @@ public sealed class StrategicCastleRetreatTests
         NativeCharacterVitals after = session.State.CharacterVitals!;
         Assert.NotEqual(0, after.Records[0].Junction.GuardianForces & 1 << 5);
         Assert.Equal(23, after.Records[0].Junction.MagicJunctions[0]);
+        Assert.NotEqual(0, after.Records[1].Junction.GuardianForces & 1 << 3);
         Assert.True(after.GetMagicMaximumHitPoints(0) > original.CharacterVitals!.GetMagicMaximumHitPoints(0));
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
     }

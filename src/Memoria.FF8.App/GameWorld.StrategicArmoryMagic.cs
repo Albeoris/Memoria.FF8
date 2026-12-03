@@ -35,6 +35,16 @@ internal sealed partial class GameWorld
         {
             return false;
         }
+        const int zell = 1;
+        const int siren = 3;
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
+        int sirenOwner = reserves.FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & 1 << siren) != 0, -1);
+        if (sirenOwner >= 0 && vitals.GuardianForces[siren].HasLearnedAbility(55) &&
+            Apply(new(PlayerActionKind.ReassignGuardianForce, zell, Text: FormattableString.Invariant($"{siren}"), Quantity: sirenOwner)).Accepted)
+        {
+            return true;
+        }
         if (TryPrepareStrategicChandelierGuardianLoadout(preferSpeed: true))
         {
             return true;
@@ -58,8 +68,6 @@ internal sealed partial class GameWorld
             }
         }
 
-        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
-        int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
         var definitions = assets.ReadNativeRefinementDefinitions();
         if (TryRefine(LightMagicRefinement, 150, holy, 0, 4) || TryRefine(LightMagicRefinement, 74, 25, 3, 4) ||
             TryRefine(LightMagicRefinement, 74, 25, 2, 1) || TryRefine(LightMagicRefinement, 111, 23, 2, 7))

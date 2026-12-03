@@ -29,13 +29,18 @@ internal sealed partial class GameWorld
         {
             return false;
         }
-        if (!vitals.JunctionMagicSlotAvailable(squall, 0) &&
-            vitals.Records.All(row => (row.Junction.GuardianForces & 1 << diablos) == 0) &&
-            Apply(new(PlayerActionKind.JunctionGuardianForce, squall, Text: FormattableString.Invariant($"{diablos}"))).Accepted)
+        if (!vitals.JunctionMagicSlotAvailable(squall, 0))
         {
-            return true;
+            byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+            int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << diablos) != 0);
+            if (owner < 0)
+            {
+                return Apply(new(PlayerActionKind.JunctionGuardianForce, squall, Text: FormattableString.Invariant($"{diablos}"))).Accepted;
+            }
+            return IsFinalReserve(vitals, owner, active) &&
+                Apply(new(PlayerActionKind.ReassignGuardianForce, squall, Text: FormattableString.Invariant($"{diablos}"), Quantity: owner)).Accepted;
         }
-        return vitals.JunctionMagicSlotAvailable(squall, 0) && vitals.GetMagicCount(squall, curaga) > 0 &&
+        return vitals.GetMagicCount(squall, curaga) > 0 &&
             Apply(new(PlayerActionKind.ReassignJunctionMagic, squall, Text: FormattableString.Invariant($"{curaga}"), Quantity: 0)).Accepted;
     }
 

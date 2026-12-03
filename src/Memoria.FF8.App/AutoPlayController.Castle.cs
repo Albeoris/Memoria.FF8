@@ -52,9 +52,9 @@ internal sealed partial class AutoPlayController
     private const NativeCommandSeal CastleFinalPreparationSeals = NativeCommandSeal.Magic | NativeCommandSeal.Resurrection;
     private bool KeepsCellarLoadout => run.ArmoryPreparation is CastleArmoryPreparation.SeekingCellarPreparation or CastleArmoryPreparation.CellarPrepared &&
         session.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 8) == 0;
-    private bool KeepsCastleWardLoadout => run.CastleWardTrainingComplete && session.EventMemory.Read(334, 1).Values is [int released] &&
-        ((released & (byte)NativeCommandSeal.Magic) == 0 || run.CastleArmoryTraining &&
-            (!run.CastleWardLoadoutPrepared || StopBeforeBattleFormation == 441 || session.State.PendingBattleEncounter?.Formation == 441));
+    private bool KeepsCastleWardLoadout => run.CastleWardTrainingComplete &&
+        (run.CastleArmoryTraining && (!run.CastleWardLoadoutPrepared || StopBeforeBattleFormation == 441 || session.State.PendingBattleEncounter?.Formation == 441) ||
+            session.EventMemory.Read(334, 1).Values is [int released] && (released & (byte)NativeCommandSeal.Magic) == 0);
 
     private bool CanPrepareCastleFinalMagic(GameWorld world)
     {

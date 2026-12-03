@@ -16,7 +16,7 @@ internal sealed partial class AutoPlayController
     private bool WantsCastleGallery(GameWorld world)
     {
         const int spells = (byte)(NativeCommandSeal.Magic | NativeCommandSeal.Draw);
-        return StrategicCombatEnabled && session.State.Scene == SceneKind.Field && world.Events.FieldId is >= 556 and <= 596 &&
+        return StopBeforeBattleFormation != 441 && StrategicCombatEnabled && session.State.Scene == SceneKind.Field && world.Events.FieldId is >= 556 and <= 596 &&
             ReadStoryWord(session.State) == 4050 && world.Events.EventMemory.Read(334, 1).Values is [int released] &&
             (released & spells) == spells && (released & (byte)NativeCommandSeal.LimitBreak) == 0 &&
             world.ReadAutoPlayFieldProgramHash(557) == CastleGalleryProgram &&
