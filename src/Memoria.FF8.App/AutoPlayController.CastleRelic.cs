@@ -94,7 +94,18 @@ internal sealed partial class AutoPlayController
         }
         if ((flags & 2) != 0 && events.EventMemory.Read(377, 1).Values is not [15])
         {
-            return field == 594 && world.ReadAutoPlayFieldProgramHash(594) == CastleOrganProgram ? Contact(6) : RouteTo(594);
+            return field switch
+            {
+                569 when world.Events.PlayerActor is { Z: < 400 } || session.State.FieldArrival is { FieldId: 569, Triangle: 116 } => Pick("569:gateway:5"),
+                569 => Pick("569:gateway:2", "569:gateway:3", "569:gateway:1"),
+                570 => Pick("570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4"),
+                571 => Pick("571:gateway:1"),
+                576 => Pick("576:gateway:1"),
+                595 => Pick("595:gateway:2"),
+                593 => Pick("593:gateway:2", "593:gateway:3"),
+                594 when world.ReadAutoPlayFieldProgramHash(594) == CastleOrganProgram => Contact(6),
+                _ => RouteTo(594)
+            };
         }
         return (flags & 2) == 0 ? null : field == 591 ? Pick("591:talk:8") : RouteTo(591);
 
@@ -126,6 +137,7 @@ internal sealed partial class AutoPlayController
         {
             (582, { ObjectId: 8, ScriptId: 67, Operation: 452, MessageId: 4 }) when world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram => heavy && station == 1 ? 1 : 3,
             (574, { ObjectId: 7, ScriptId: 47, Operation: 261, MessageId: 3 }) when world.ReadAutoPlayFieldProgramHash(574) == CastleCourtyardProgram => 3,
+            (576, { ObjectId: 7, ScriptId: 83, Operation: 778, MessageId: 3 }) when world.ReadAutoPlayFieldProgramHash(576) == CastleHatchProgram => 3,
             (575, { ObjectId: 7, ScriptId: 110, Operation: 844, MessageId: 3 }) => light && !hasFloodgateKey && station is 2 or 3 or 6 ? 1 : 3,
             (575, { ObjectId: 10, ScriptId: 133, Operation: 1406, MessageId: 3 }) => heavy && !hasFloodgateKey && station == 3 ? 1 : 3,
             (575, { ObjectId: 8, ScriptId: 118, Operation: 1042, MessageId: 3 }) => light && hasFloodgateKey && station == 4 ? 1 : 3,
@@ -158,7 +170,14 @@ internal sealed partial class AutoPlayController
             {
                 AdvanceInputFrame(world);
             }
-            Pulse(input.RawForMappedPulse(0x800), 30, () => events.IsScriptedInterface);
+            if (events.IsScriptedInterface && !events.TryPressScriptedStart())
+            {
+                throw new NotSupportedException("The selected castle organ has no native Start input owner.");
+            }
+            for (int callback = 0; callback < 180 && events.IsScriptedInterface; callback++)
+            {
+                AdvanceInputFrame(world);
+            }
             if (events.IsScriptedInterface)
             {
                 throw new NotSupportedException("The selected castle organ retained control after its native Start input.");
