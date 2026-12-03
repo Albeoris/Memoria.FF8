@@ -102,6 +102,19 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void CastleSummoningGuardianMovesTheAlternatePartyThroughTheActualSwitches()
+    {
+        DialogueState gallery = new(0, 4, "", 0, 0, FirstChoice: 1, LastChoice: 3, ObjectId: 8, ScriptId: 67, Operation: 452);
+        DialogueState lever = new(0, 3, "", 0, 0, FirstChoice: 1, LastChoice: 3, ObjectId: 7, ScriptId: 83, Operation: 778);
+        Assert.Equal(1, AutoPlayController.CastleSummoningGuardianChoice(582, 1, gallery));
+        Assert.Equal(1, AutoPlayController.CastleSummoningGuardianChoice(576, 6, lever));
+        Assert.Null(AutoPlayController.CastleSummoningGuardianChoice(582, 8, gallery));
+        Assert.Null(AutoPlayController.CastleSummoningGuardianChoice(576, 8, lever));
+        Assert.Null(AutoPlayController.CastleSummoningGuardianChoice(576, 6, lever with { Operation = 963 }));
+        Assert.Null(AutoPlayController.CastleSummoningGuardianChoice(582, 1, gallery with { Channel = 4 }));
+    }
+
+    [Fact]
     public void NativeFinalAntechamberExitRecoversThePartyWithoutChangingSeals()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.2");

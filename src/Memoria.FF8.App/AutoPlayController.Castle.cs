@@ -38,6 +38,7 @@ internal sealed partial class AutoPlayController
     private const byte CastleArmoryDoor = 8;
     private const string CastleArmoryProgram = "39392FBA7BB53248E6918B4741846196750C0E8D87AE8E9382BAB2FC3A43BF3E";
     private const string CastleChandelierProgram = "B9BCEC69B451F161C42EDEAB38B89D34FE1ACCC270967D8D675891F72E410B12";
+    private const string CastleSummoningGuardianProgram = "EBA53037A4D36C52B8E8CBDC42079D208850E4C689612042622243C2241B13CE";
     private const string CastleWaterwayProgram = "8C2D75150B17335615938780463B93A7E02FE0694F17D9B5A98C1173DD80D8E5";
     private const string CastleHatchProgram = "08C15AD31A9AF547E9D319D64CB9DA0CCB1A8510B03196B6A495625657304745";
     private const string CastleCellarProgram = "3762F6EAF60F20885AA582BC0B57CE6D45411A754A5F607057D7D6CC1302756D";
@@ -107,6 +108,20 @@ internal sealed partial class AutoPlayController
             {
                 598 => new[] { "598:gateway:0", "598:gateway:1", "598:line:8", "598:line-action:8" }.FirstOrDefault(available),
                 969 => new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available),
+                _ => null
+            };
+        }
+        if (ReadCastleSummoningGuardianStation(world) is int station)
+        {
+            // NG-083: Park the alternate party on the original chandelier lever before approaching the guardian.
+            return (station, field) switch
+            {
+                (1, 582) => available("582:line:8") ? "582:line:8" : null,
+                (1, _) => CastleGatewayToward(world, 582, available),
+                (6, 576) => available("576:line:7") ? "576:line:7" : null,
+                (6, _) => CastleGatewayToward(world, 576, available),
+                (8, 586) => available("586:push:6") ? "586:push:6" : null,
+                (8, _) => CastleGatewayToward(world, 586, available),
                 _ => null
             };
         }
@@ -197,6 +212,28 @@ internal sealed partial class AutoPlayController
         return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsPreparation,
             needsMagic: seals.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
     }
+
+    private int? ReadCastleSummoningGuardianStation(GameWorld world)
+    {
+        if (StopBeforeBattleFormation != 372 || !StrategicCombatEnabled || session.State.Scene != SceneKind.Field ||
+            world.Events.FieldId is < 556 or > 595 || ReadStoryWord(session.State) != 4050 ||
+            world.Events.EventMemory.Read(372, 1).Values is not [int guardians] || (guardians & 2) != 0 ||
+            world.Events.EventMemory.Read(370, 1).Values is not [int station] || station is not (1 or 6 or 8) ||
+            world.ReadAutoPlayFieldProgramHash(576) != CastleHatchProgram ||
+            world.ReadAutoPlayFieldProgramHash(582) != CastleGallerySwitchProgram ||
+            world.ReadAutoPlayFieldProgramHash(586) != CastleSummoningGuardianProgram)
+        {
+            return null;
+        }
+        return station;
+    }
+
+    internal static int? CastleSummoningGuardianChoice(int field, int station, DialogueState dialogue) => (field, station) switch
+    {
+        (582, 1) when dialogue is { Channel: 0, ObjectId: 8, ScriptId: 67, Operation: 452, MessageId: 4, FirstChoice: 1, LastChoice: 3 } => 1,
+        (576, 6) when dialogue is { Channel: 0, ObjectId: 7, ScriptId: 83, Operation: 778, MessageId: 3, FirstChoice: 1, LastChoice: 3 } => 1,
+        _ => null
+    };
 
     private bool PrepareCastleWardTraining(GameWorld world)
     {

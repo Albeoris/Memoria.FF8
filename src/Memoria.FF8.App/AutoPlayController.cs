@@ -2389,6 +2389,10 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             authoredSelection = gallerySelection;
         }
+        if (ReadCastleSummoningGuardianStation(getWorld()) is int krystaStation && CastleSummoningGuardianChoice(session.State.FieldId, krystaStation, dialogue) is int swapSelection)
+        {
+            authoredSelection = swapSelection;
+        }
         if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && (WantsCastleResurrection(getWorld(), VisitKey()) || WantsCastleGallery(getWorld())))
         {
             GameWorld world = getWorld();
