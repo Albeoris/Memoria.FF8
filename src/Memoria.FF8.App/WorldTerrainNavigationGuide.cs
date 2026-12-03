@@ -40,31 +40,21 @@ internal static class WorldTerrainNavigationGuide
                 continue;
             }
             expanded++;
-            if (Distance(current.X, current.RawZ, targetX, targetRawZ) <= 1024 && Traverse(current, targetX, targetRawZ, true) is WorldTerrainWaypoint destination)
+            if (Distance(current.X, current.RawZ, targetX, targetRawZ) <= 1024 && TerminalSegment(current) is { } terminal)
             {
-                List<WorldTerrainWaypoint> path = [destination, current];
+                List<WorldTerrainWaypoint> path = [current];
                 while (parents.TryGetValue(current, out WorldTerrainWaypoint? parent))
                 {
                     path.Add(parent);
                     current = parent;
                 }
                 path.Reverse();
+                path.AddRange(terminal);
                 if (!simplify)
                 {
-                    WorldTerrainWaypoint finalStart = path[^2];
-                    WorldTerrainWaypoint finalDestination = path[^1];
-                    path.RemoveAt(path.Count - 1);
-                    int finalSamples = Math.Max(1, (int)Math.Ceiling(Distance(finalStart.X, finalStart.RawZ, finalDestination.X, finalDestination.RawZ) / 48));
-                    WorldTerrainWaypoint previous = finalStart;
-                    for (int sample = 1; sample <= finalSamples; sample++)
-                    {
-                        int x = finalStart.X + (int)Math.Round((finalDestination.X - (double)finalStart.X) * sample / finalSamples);
-                        int z = finalStart.RawZ + (int)Math.Round((finalDestination.RawZ - (double)finalStart.RawZ) * sample / finalSamples);
-                        previous = Traverse(previous, x, z, true) ?? throw new InvalidOperationException("Certified terminal advisory segment changed during subdivision.");
-                        path.Add(previous);
-                    }
                     return new WorldTerrainRoute(path, expanded, probes, null);
                 }
+
                 List<WorldTerrainWaypoint> simplified = [path[0]];
                 int index = 0;
                 while (index < path.Count - 1)
@@ -105,6 +95,29 @@ internal static class WorldTerrainNavigationGuide
             }
         }
         return new WorldTerrainRoute([], expanded, probes, "No certified advisory path within the bounded search; original movement and scene remain untouched.");
+
+        IReadOnlyList<WorldTerrainWaypoint>? TerminalSegment(WorldTerrainWaypoint from)
+        {
+            if (simplify)
+            {
+                return Traverse(from, targetX, targetRawZ, true) is { } destination ? [destination] : null;
+            }
+            int samples = Math.Max(1, (int)Math.Ceiling(Distance(from.X, from.RawZ, targetX, targetRawZ) / 48));
+            List<WorldTerrainWaypoint> result = new(samples);
+            WorldTerrainWaypoint previous = from;
+            for (int sample = 1; sample <= samples; sample++)
+            {
+                int x = from.X + (int)Math.Round((targetX - (double)from.X) * sample / samples);
+                int z = from.RawZ + (int)Math.Round((targetRawZ - (double)from.RawZ) * sample / samples);
+                if (Traverse(previous, x, z, true) is not { } reached)
+                {
+                    return null;
+                }
+                result.Add(reached);
+                previous = reached;
+            }
+            return result;
+        }
 
         WorldTerrainWaypoint? Traverse(WorldTerrainWaypoint from, int x, int z, bool terminal)
         {
