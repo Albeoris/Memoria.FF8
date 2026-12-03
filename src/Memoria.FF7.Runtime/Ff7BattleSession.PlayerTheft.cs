@@ -4,7 +4,21 @@ public sealed partial class Ff7BattleSession
 {
     private static bool IsPlayerTheftCommand(byte command) => command is (byte)Ff7BattleCommand.Steal or (byte)Ff7BattleCommand.Mug;
 
-    private static bool UsesWeaponDamage(byte command) => command is (byte)Ff7BattleCommand.Attack or (byte)Ff7BattleCommand.Mug or (byte)Ff7BattleCommand.Morph or (byte)Ff7BattleCommand.Deathblow;
+    private static bool RequestsPlayerTheft(Ff7BattleQueuedCommand command, Ff7MateriaCommandEffect effects)
+        => command.ActorSlot is >= 0 and < 3 && !command.GuestAttack && (command.CommandId == (byte)Ff7BattleCommand.Mug || (effects & Ff7MateriaCommandEffect.Steal) != 0);
+
+    private void ValidatePlayerTheftTargets(ushort targets)
+    {
+        foreach (Ff7BattleActorState target in state.Actors)
+        {
+            if ((targets & 1 << target.Actor.Slot) != 0 && PlayerTheftUnavailableReason(target.Actor.Slot) is string reason)
+            {
+                throw new NotSupportedException(reason);
+            }
+        }
+    }
+
+    private static bool UsesWeaponDamage(byte command) => command is (byte)Ff7BattleCommand.Attack or (byte)Ff7BattleCommand.Mug or (byte)Ff7BattleCommand.Morph or (byte)Ff7BattleCommand.Deathblow or (byte)Ff7BattleCommand.SlashAll;
 
     private string? PlayerTheftUnavailableReason(int targetSlot)
     {
@@ -19,6 +33,11 @@ public sealed partial class Ff7BattleSession
 
     private void ApplyStealCommand(Ff7BattleQueuedCommand command)
     {
+        ValidatePlayerTheftTargets(command.TargetMask);
+        if (!SpendCommandAllUse(command))
+        {
+            return;
+        }
         if (command.EquipmentReaction is null)
         {
             Replace(Actor(command.ActorSlot) with { Defending = false });

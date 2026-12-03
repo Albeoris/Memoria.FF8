@@ -229,11 +229,14 @@ public sealed partial class Ff7BattleSession
         bool enemy = command.ActorSlot >= 4 && (command.CommandId is 0x20 or 2 or (byte)Ff7BattleCommand.EnemySkill) || command.CommandId == 0x23;
         bool countdown = command.StatusCountdown && command.ActorSlot == targetSlot;
         bool nativePhysical = command.ActorSlot is >= 0 and < 3 && command.CommandId == (byte)Ff7BattleCommand.Attack && !command.GuestAttack && record is null;
-        if (!(enemy || recovery || countdown || nativePhysical || command.Reflected) || record is { AdditionalEffect: not (byte.MaxValue or 0x06 or 0x07 or 0x19) })
+        if (!(enemy || recovery || countdown || nativePhysical || command.Reflected) || !SupportsGuestIncomingRecord(record))
         {
             throw new NotSupportedException($"Native command 0x{command.CommandId:X2}/0x{command.Argument:X4} from slot {command.ActorSlot} has no admitted effect on guest slot {targetSlot}.");
         }
     }
+
+    private static bool SupportsGuestIncomingRecord(Ff7BattleAttack? record)
+        => record is null or { AdditionalEffect: byte.MaxValue or 0x06 or 0x07 or 0x19 };
 
     internal static void ValidateGuestVitalsSnapshot(Ff7BattleSnapshot snapshot)
     {

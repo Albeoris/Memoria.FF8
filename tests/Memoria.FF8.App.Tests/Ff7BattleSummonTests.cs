@@ -12,7 +12,7 @@ public sealed class Ff7BattleSummonTests
     public void OriginalSummonModelsDrawTheirNativeMeshesAndClips()
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
-        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original resources for FFVII Choco/Mog presentation checks.");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original resources for FFVII summon presentation checks.");
         Ff7Installation installation = Ff7Installation.Discover(root!);
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
@@ -33,6 +33,22 @@ public sealed class Ff7BattleSummonTests
                 Color[] actual = GpuTestDevice.Read(gpu.Target);
                 Assert.True(baseline.Zip(actual).Count(pair => pair.First.PackedValue != pair.Second.PackedValue) > 20, $"No original summon geometry for alternate={fat} and clip {clip}.");
             }
+        }
+
+        Ff7BattleSummonModelResources models = Ff7PcExecutableData.LoadSummonModels(installation);
+        Color[] chocoMog = Render(new(false, 0, 2, new(0, 0, 0), 0));
+        foreach ((byte attack, int clip, int clipFrame) in new (byte, int, int)[] { (0x39, 0, 40), (0x42, 2, 10) })
+        {
+            string bank = models.Banks(attack).Single();
+            Color[] pixels = Render(new(false, clip, clipFrame, new(0, 0, 0), 0) { ModelBank = bank });
+            Assert.True(baseline.Zip(pixels).Count(pair => pair.First != pair.Second) > 20, $"Summon 0x{attack:X2} must draw visible geometry from its installed model bank.");
+            Assert.True(chocoMog.Zip(pixels).Count(pair => pair.First != pair.Second) > 20, $"Summon 0x{attack:X2} must draw a distinct installed model.");
+        }
+
+        Color[] Render(Ff7BattleSummonModelDraw summon)
+        {
+            renderer.Render(gpu, 320, 240, frame with { SummonModel = summon });
+            return GpuTestDevice.Read(gpu.Target);
         }
     }
 }

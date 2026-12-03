@@ -70,7 +70,9 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     public Ff7BattleParameterOperation? ParameterOperation { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     internal byte? GuestElementPercent { get; init; }
+    internal int? ThrowAttackStat { get; init; }
     internal byte MpTurboLevel { get; init; }
+    internal bool QuadraMagic { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     internal int GuestElementAdjustment { get; init; }
 
@@ -153,7 +155,7 @@ public static class Ff7NativeBattleDamage
         return result;
     }
 
-    internal static bool SupportsFormula(byte formula) => formula is 0x00 or 0x04 or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0x6D or 0x83 or 0xB1;
+    internal static bool SupportsFormula(byte formula) => formula is 0x00 or 0x04 or 0x09 or 0x0A or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0x6D or 0x83 or 0xB1;
 
     public static Ff7BattleDamageResult Resolve(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, Ff7BattleRng random)
     {
@@ -187,7 +189,7 @@ public static class Ff7NativeBattleDamage
         }
         uint? fractionBasis = action.Formula switch
         {
-            0x11 or 0xB1 when action.FractionDenominator != 0 => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
+            0x09 or 0x11 or 0xB1 when action.FractionDenominator != 0 => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
             0x23 => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
             0x83 when hasDamage => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
             0x04 or 0x24 => action.TargetsMagicPoints ? target.MaximumMagicPoints : target.MaximumHitPoints,
@@ -204,7 +206,7 @@ public static class Ff7NativeBattleDamage
             accuracy /= 2;
         }
 
-        bool physical = action.Formula is 0x11 or 0xB1;
+        bool physical = action.Formula is 0x09 or 0x11 or 0xB1;
         bool hit = action.Formula switch
         {
             0x11 or 0x6A or 0xB1 => PhysicalHit(attacker, target, action, accuracy, random),
@@ -222,6 +224,10 @@ public static class Ff7NativeBattleDamage
         if (physical)
         {
             damage = PhysicalDamage(attacker, target, action, critical, fractionBasis!.Value);
+        }
+        else if (action.Formula == 0x0A)
+        {
+            damage = action.FixedDamage ?? 0;
         }
         else if (action.Formula == 0x6A)
         {
@@ -245,7 +251,7 @@ public static class Ff7NativeBattleDamage
         {
             damage = Math.Max(action.MinimumDamage, damage);
         }
-        if (action.Formula is not (0x04 or 0x23 or 0x24 or 0x26 or 0x6A or 0x6D or 0x83) && !(physical && action.FractionDenominator != 0))
+        if (action.Formula is not (0x04 or 0x0A or 0x23 or 0x24 or 0x26 or 0x6A or 0x6D or 0x83) && !(physical && action.FractionDenominator != 0))
         {
             damage = Math.Max(1, damage * (3841 + random.NextByte()) >> 12);
         }
@@ -360,7 +366,7 @@ public static class Ff7NativeBattleDamage
 
     private static int PhysicalDamage(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, bool critical, uint fractionBasis)
     {
-        int attack = ApplyModifier(attacker.Attack, attacker.AttackModifier);
+        int attack = action.ThrowAttackStat ?? ApplyModifier(attacker.Attack, attacker.AttackModifier);
         int defense = action.IgnoreDefense ? 0 : Math.Min(512, ApplyModifier(target.Defense, target.DefenseModifier));
         int level = attacker.Level;
         int basis = attack + (attack * level / 32) * ((attack + level) / 32);
@@ -389,7 +395,7 @@ public static class Ff7NativeBattleDamage
         {
             damage >>= 2;
         }
-        damage = ApplyDamageModifiers(damage, target.Statuses, Barrier, action.Split, action.MpTurboLevel);
+        damage = ApplyDamageModifiers(damage, target.Statuses, Barrier, action);
         return (attacker.Statuses & Small) == 0 ? damage : 0;
     }
 
@@ -404,7 +410,7 @@ public static class Ff7NativeBattleDamage
         uint barrier = action.UsePhysicalStats ? Barrier : MagicBarrier;
         if (action.Formula == 0x25)
         {
-            return ApplyDamageModifiers(basis + action.Power * 22, target.Statuses & ~Sadness, barrier, action.Split, action.MpTurboLevel);
+            return ApplyDamageModifiers(basis + action.Power * 22, target.Statuses & ~Sadness, barrier, action);
         }
         int defense = action.UsePhysicalStats ? ApplyModifier(target.Defense, target.DefenseModifier) : ApplyModifier(target.MagicDefense, target.MagicDefenseModifier);
         defense = action.IgnoreDefense ? 0 : Math.Min(512, defense);
@@ -413,16 +419,20 @@ public static class Ff7NativeBattleDamage
             return (512 - defense) * action.Power / 32;
         }
         int damage = action.BaseDamage is int supplied ? checked((int)((long)supplied * (512 - defense) / 512)) : basis * (512 - defense) * action.Power / 8192;
-        return ApplyDamageModifiers(damage, target.Statuses, barrier, action.Split, action.MpTurboLevel);
+        return ApplyDamageModifiers(damage, target.Statuses, barrier, action);
     }
 
-    private static int ApplyDamageModifiers(int damage, uint statuses, uint barrier, bool split, int mpTurboLevel)
+    private static int ApplyDamageModifiers(int damage, uint statuses, uint barrier, Ff7BattleDamageAction action)
     {
         if ((statuses & Sadness) != 0)
         {
             damage -= damage * 3 / 10;
         }
-        if (split)
+        if (action.QuadraMagic)
+        {
+            damage >>= 1;
+        }
+        else if (action.Split)
         {
             damage = damage * 2 / 3;
         }
@@ -430,7 +440,7 @@ public static class Ff7NativeBattleDamage
         {
             damage /= 2;
         }
-        return damage + damage * mpTurboLevel / 10;
+        return damage + damage * action.MpTurboLevel / 10;
     }
 
     private static int ApplyModifier(int value, int modifier) => value + value * modifier / 100;

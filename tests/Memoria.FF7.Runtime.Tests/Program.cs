@@ -3011,6 +3011,36 @@ if (args.Contains("--native-equipment-reaction-battle-only", StringComparer.Ordi
     return 0;
 }
 
+if (args.Contains("--native-linked-equipment-commands-only", StringComparer.Ordinal))
+{
+    NativeLinkedEquipmentCommandTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-player-control-commands-only", StringComparer.Ordinal))
+{
+    NativePlayerControlCommandTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-summon-models-only", StringComparer.Ordinal))
+{
+    NativeBattleSummonModelTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-quadra-magic-only", StringComparer.Ordinal))
+{
+    NativeQuadraMagicTests.Run();
+    return 0;
+}
+
+if (args.Contains("--native-materia-command-battle-only", StringComparer.Ordinal))
+{
+    NativeMateriaCommandBattleTests.Run();
+    return 0;
+}
+
 if (args.Contains("--native-equipment-affinities-only", StringComparer.Ordinal))
 {
     NativeEquipmentAffinityTests.Run();
@@ -3275,6 +3305,10 @@ var tests = new (string Name, Action Run)[]
     ("FFVII native Equip transactions and cold continuation", NativeMenuEquipmentTests.Run),
     ("FFVII native equipment in combat", NativeEquipmentBattleTests.Run),
     ("FFVII native equipment reactions in combat", NativeEquipmentReactionBattleTests.Run),
+    ("FFVII native linked equipment commands", NativeLinkedEquipmentCommandTests.Run),
+    ("FFVII resident theft and control commands", NativePlayerControlCommandTests.Run),
+    ("FFVII installed summon model actions", NativeBattleSummonModelTests.Run),
+    ("FFVII native materia command battle", NativeMateriaCommandBattleTests.Run),
     ("FFVII native equipment affinities", NativeEquipmentAffinityTests.Run),
     ("FFVII native equipment reaction loadouts", NativeEquipmentReactionLoadoutTests.Run),
     ("FFVII stat accessory equipment and cold continuation", NativeAccessoryEquipmentTests.Run),

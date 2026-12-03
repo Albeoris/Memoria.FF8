@@ -19,12 +19,18 @@ public sealed record Ff7BattleActorState(int Identity, Ff7BattleAiActor Actor, u
     public Ff7BattleStolenAssets? StolenAssets { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PlayerTheftConsumed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Morphed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<byte, int>? SummonUses { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<byte, int>? QuadraMagicUses { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<int, byte>? FinalAttackUses { get; init; }
     public int? SuccessorSlot { get; init; }
     public uint StatusProtection { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ManipulationController { get; init; }
     public byte? ReflectionCount { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleParameterOperation? ParameterStatus { get; init; }
@@ -92,8 +98,12 @@ public sealed record Ff7BattleReaction(int Slot, long Tick);
 public sealed record Ff7BattleLimitSelection(int Slot, ushort Targets, Ff7BeatRushReel Reel);
 public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Layout, long Tick, Ff7BattleActorState[] Actors, Ff7BattleRngState Random, Ff7BattleCommandQueueState Queue, Ff7InventorySlot[] Inventory, Ff7BattleActionState? Action = null, Ff7BattleHit? LastHit = null, Ff7BattleOutcome Outcome = Ff7BattleOutcome.Fighting, Ff7BattleReaction? Reaction = null, Ff7BattleLimitSelection? BeatRush = null, short BeatRushPosition = 0, Ff7BattleEscapeState Escape = default, bool EscapeBlocked = false, ushort RequestFlags = 0, byte RequestMode = 0, int? EntryMusicTrack = null, Ff7BattleMessageState? Messages = null, int TerminalFrames = 0, long? EscapePoseStarted = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Ff7BattleGuestVitalsBinding? GuestVitals = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EscapeSpellPending { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? EquipmentOpeningProcessed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleMimeAction[]? MimeHistory { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleEconomyState? Economy { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -280,6 +290,7 @@ public sealed partial class Ff7BattleSession
         if (snapshot is not null)
         {
             ValidateSnapshot(snapshot, requestId, initialActors);
+            ValidateManipulationSnapshot(snapshot);
             byte[] aliases = snapshot.PartyAiAliases ?? progress.PartyAiAliases ?? Ff7KernelBattleAi.RestoreDeclaredAliases(kernel[2].Data, snapshot.Actors.Where(actor => actor.Actor.Slot < 3).Select(actor => actor.Identity));
             state = CopySnapshot(snapshot with { NativeBattleSpeed = nativeBattleSpeed, PartyAiAliases = aliases });
             state = state with { Actors = state.Actors.Select(actor => actor with { Actor = actor.Actor with { ExperienceReward = Ff7BattleAi.ReadExperienceReward(Data, actor.Actor), GilReward = Ff7BattleAi.ReadGilReward(Data, actor.Actor) } }).ToArray() };
@@ -689,6 +700,7 @@ public sealed partial class Ff7BattleSession
 
     private bool AdvanceGauges(List<Action>? guestReadinessPublications = null)
     {
+        ReleaseInvalidManipulations();
         Ff7BattleGlobalStatusClock globalClock = state.GlobalStatusClock ?? default;
         bool globalTick = Ff7NativeBattleStatusClock.AdvanceGlobalClock(ref globalClock, NativeBattleSpeed);
         state = state with { GlobalStatusClock = globalClock };
@@ -725,6 +737,10 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
+            if (actor.ManipulationController is not null)
+            {
+                continue;
+            }
             if (actor.AwaitingTurn)
             {
                 if (TryStageCompelledPlayerTurn(actor))
@@ -756,11 +772,16 @@ public sealed partial class Ff7BattleSession
 
     private void Dispatch(Ff7BattleQueuedCommand command)
     {
-        if (command.EquipmentReaction is null && DeferMagicSequenceCommand(command))
+        if (!command.IsMateriaAction && command.MimeSource is null && DeferMagicSequenceCommand(command))
         {
             return;
         }
         Ff7BattleActorState source = Actor(command.ActorSlot);
+        if (command.ManipulationController is int controller && ControlledEnemySlot(controller) != command.ActorSlot)
+        {
+            FinishTurn(controller);
+            return;
+        }
         if (command.Priority >= 2)
         {
             state = state with { CounterProcessedMask = (ushort)(1 << command.ActorSlot) };
@@ -771,6 +792,10 @@ public sealed partial class Ff7BattleSession
         }
         if (command.CommandId == 0xFF)
         {
+            if (source.ManipulationController is not null)
+            {
+                return;
+            }
             if (IsAlive(source))
             {
                 InvokeAi(command.ActorSlot, 1);
@@ -821,9 +846,9 @@ public sealed partial class Ff7BattleSession
         if (!CanAct(source) && command.Priority != 0 && command.CommandId != 0x23 && !command.StatusCountdown && !IsGuestProcessCleanup(command))
         {
             CancelGuestItem(command);
-            if (command.EquipmentReaction is null)
+            if (!command.IsMateriaAction)
             {
-                ResetGauge(command.ActorSlot);
+                ResetGauge(command.ManipulationController ?? command.ActorSlot);
             }
             return;
         }
@@ -832,11 +857,15 @@ public sealed partial class Ff7BattleSession
             return;
         }
         command = ResolveEnemyCommand(command);
-        if (command.EquipmentReaction is null && !AdmitNativeMagicSequence(ref command))
+        if (!command.IsMateriaAction && command.MimeSource is null && !AdmitNativeMagicSequence(ref command))
         {
             return;
         }
         command = command with { TargetMask = ResolveQueuedTargets(command) };
+        if (command.GroupTarget && Ff7NativeBattleAll.SupportsMegaAllGrouping((Ff7BattleCommand)command.CommandId) && !AdmitsMegaAllGroup(command))
+        {
+            command = command with { GroupTarget = false };
+        }
         int animation = Animation(command);
         Ff7BattleMotion? motion = command.CommandId == (byte)Ff7BattleCommand.Change && animation >= 0 && animations is not null
             ? new(Ff7BattlePosition.FromVector(HomePlacement(command.ActorSlot).Position), default, 0)
@@ -1010,6 +1039,7 @@ public sealed partial class Ff7BattleSession
         }
         snapshot.Queue.Validate();
         ValidateEquipmentReactions(snapshot);
+        ValidateMimeSnapshot(snapshot);
         ValidatePendingGuestDispatch(snapshot);
         ValidateGuestMagicSequences(snapshot);
         ValidateGuestVitalsSnapshot(snapshot);
@@ -1017,6 +1047,7 @@ public sealed partial class Ff7BattleSession
         ValidateSecondaryEffects(snapshot);
         ValidatePrimaryEffects(snapshot);
         ValidateSummonSnapshot(snapshot);
+        ValidateQuadraMagic(snapshot);
         ValidateCamera(snapshot);
         ValidateActorModels(snapshot);
         if (snapshot.ActorSizePresentation is { } size)
@@ -1034,8 +1065,9 @@ public sealed partial class Ff7BattleSession
         Ff7BattleCommandQueueState queue = source.Queue;
         return source with
         {
-            Actors = source.Actors.Select(actor => actor with { AiMemory = (byte[])actor.AiMemory.Clone(), AllUses = actor.AllUses is null ? null : new(actor.AllUses), SummonUses = actor.SummonUses is null ? null : new(actor.SummonUses), FinalAttackUses = actor.FinalAttackUses is null ? null : new(actor.FinalAttackUses) }).ToArray(),
+            Actors = source.Actors.Select(actor => actor with { AiMemory = (byte[])actor.AiMemory.Clone(), AllUses = actor.AllUses is null ? null : new(actor.AllUses), SummonUses = actor.SummonUses is null ? null : new(actor.SummonUses), QuadraMagicUses = actor.QuadraMagicUses is null ? null : new(actor.QuadraMagicUses), FinalAttackUses = actor.FinalAttackUses is null ? null : new(actor.FinalAttackUses) }).ToArray(),
             Inventory = (Ff7InventorySlot[])source.Inventory.Clone(),
+            MimeHistory = source.MimeHistory?.ToArray(),
             Economy = source.Economy is null ? null : Ff7BattleEconomy.Copy(source.Economy),
             AiGlobalMemory = source.AiGlobalMemory?.ToArray(),
             PartyAiAliases = source.PartyAiAliases?.ToArray(),

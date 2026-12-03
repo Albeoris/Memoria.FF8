@@ -13,14 +13,16 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
     private readonly Dictionary<(string Prefix, int Clip, ushort Limit), IReadOnlyList<BattleClipFrame>> limitWeaponClips = [];
     private readonly Dictionary<(string Prefix, int Clip, ushort Limit), IReadOnlyList<BattleClipFrame>> limitBodyClips = [];
 
-    private readonly Dictionary<bool, Ff7BattleSummonModel> summonModels = [];
+    private readonly Dictionary<string, Ff7BattleSummonModel> summonModels = new(StringComparer.OrdinalIgnoreCase);
 
-    public Ff7BattleSummonModel GetSummonModel(bool fatChocobo)
+    public Ff7BattleSummonModel GetSummonModel(bool fatChocobo) => GetSummonModel(Ff7BattleSummonModel.ChocoMogBank(fatChocobo));
+
+    public Ff7BattleSummonModel GetSummonModel(string bank)
     {
-        if (!summonModels.TryGetValue(fatChocobo, out Ff7BattleSummonModel? model))
+        if (!summonModels.TryGetValue(bank, out Ff7BattleSummonModel? model))
         {
-            model = Ff7BattleSummonModel.Load(magicArchive, fatChocobo);
-            summonModels.Add(fatChocobo, model);
+            model = Ff7BattleSummonModel.Load(magicArchive, bank);
+            summonModels.Add(bank, model);
         }
         return model;
     }

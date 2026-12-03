@@ -47,6 +47,7 @@ public sealed partial class Ff7Session
             World.ReadEncounterCloudLevel ??= ReadEncounterCloudLevel;
             World.SetEncounterCountdown = seconds => Progress = Progress with { Clock = Clock with { CountdownSeconds = seconds } };
             World.GetRandomBattleModifiers = GetWorldEncounterModifiers;
+            World.ApplyWalkingAccessories = ApplyWalkingAccessories;
             World.AllocateBattleRequestId = AllocateEncounterRequestId;
             World.NativeMessageSpeed = DialogueMessageSpeed?.Invoke(Progress.NativeMessageSpeed) ?? Progress.NativeMessageSpeed;
             World.ExpandDialogueToken = ExpandDialogueToken;

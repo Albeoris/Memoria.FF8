@@ -46,11 +46,16 @@ public sealed partial class Ff7BattleSession
                     Ff7BattleActionVitals source = vitals[command.ActorSlot];
                     Ff7BattleActionVitals target = vitals[slot];
                     Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(slot, description) with { NativeReflectPending = (exhausted & 1 << slot) == 0 && (target.Statuses & Ff7NativeBattleStatuses.Reflect) != 0 };
+                    bool requestPlayerTheft = !guest && RequestsPlayerTheft(command, attack.LinkedMateriaEffects);
                     Ff7BattleActionReceipt receipt;
                     if (guest || GetGuestProjection(slot) is not null)
                     {
                         Ff7BattleDamageActor sourceStats = guest ? ProjectGuestSourceStatusStats(command.ActorSlot, description.Source) : description.Source;
-                        receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(sourceStats, source, Stats(actor), target, attack, guest ? description.StatusRecord : Ff7GuestBattleStatuses.ProjectIncoming(description.StatusRecord), candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot));
+                        receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(sourceStats, source, Stats(actor), target, attack, guest ? description.StatusRecord : Ff7GuestBattleStatuses.ProjectIncoming(description.StatusRecord), candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot), requestPlayerTheft);
+                    }
+                    else if (requestPlayerTheft)
+                    {
+                        receipt = Ff7NativeBattleActionResolver.ResolvePlayerTheftContact(description.Source, source, Stats(actor), target, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetOriginBattleStatuses(slot));
                     }
                     else
                     {

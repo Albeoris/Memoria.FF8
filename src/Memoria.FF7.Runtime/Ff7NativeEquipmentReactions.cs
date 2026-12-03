@@ -33,6 +33,8 @@ public readonly record struct Ff7EquipmentReaction(int Slot, int MateriaId, Ff7E
 
 internal static class Ff7NativeEquipmentReactions
 {
+    internal static ReadOnlySpan<byte> MasterCommands => [5, 6, 8, 9, 10, 11, 12];
+
     internal static IReadOnlyList<Ff7EquipmentReaction> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {
         const int maximumReactions = 8;
@@ -115,21 +117,44 @@ internal static class Ff7NativeEquipmentReactions
         for (int index = 0; index < reactions.Count; index++)
         {
             Ff7EquipmentReaction entry = reactions[index];
-            Ff7EquipmentReactionAvailability availability = entry.RandomPool != Ff7EquipmentReactionPool.None
-                ? Ff7EquipmentReactionAvailability.PartiallyAvailable
-                : SupportsAction(entry.Command, entry.Argument, kernel)
-                    ? Ff7EquipmentReactionAvailability.Available
-                    : Ff7EquipmentReactionAvailability.Unavailable;
-            reactions[index] = entry with { Availability = availability };
+            int count = PoolSize(entry.RandomPool);
+            int supported = 0;
+            for (int choice = 0; choice < count; choice++)
+            {
+                var (command, argument) = Pick(entry, choice);
+                if (SupportsAction(command, argument, kernel))
+                {
+                    supported++;
+                }
+            }
+            reactions[index] = entry with { Availability = supported == count ? Ff7EquipmentReactionAvailability.Available : supported == 0 ? Ff7EquipmentReactionAvailability.Unavailable : Ff7EquipmentReactionAvailability.PartiallyAvailable };
         }
         return reactions.Count == 0 ? Array.Empty<Ff7EquipmentReaction>() : reactions.AsReadOnly();
     }
+
+    internal static int PoolSize(Ff7EquipmentReactionPool pool) => pool switch
+    {
+        Ff7EquipmentReactionPool.Command => MasterCommands.Length,
+        Ff7EquipmentReactionPool.Magic => 0x36,
+        Ff7EquipmentReactionPool.Summon => 16,
+        _ => 1
+    };
+
+    internal static (byte Command, byte Argument) Pick(Ff7EquipmentReaction entry, int choice) => entry.RandomPool switch
+    {
+        Ff7EquipmentReactionPool.Command => (MasterCommands[choice], 0),
+        Ff7EquipmentReactionPool.Magic => ((byte)Ff7BattleCommand.Magic, (byte)choice),
+        Ff7EquipmentReactionPool.Summon => ((byte)Ff7BattleCommand.Summon, (byte)(0x38 + choice)),
+        _ => (entry.Command, entry.Argument)
+    };
 
     internal static bool SupportsAction(byte command, byte argument, IReadOnlyList<KernelSection> kernel)
     {
         return (Ff7BattleCommand)command switch
         {
-            Ff7BattleCommand.Attack or Ff7BattleCommand.Sense => true,
+            Ff7BattleCommand.Attack or Ff7BattleCommand.Sense or Ff7BattleCommand.Steal or Ff7BattleCommand.Mug
+                or Ff7BattleCommand.Morph or Ff7BattleCommand.Deathblow or Ff7BattleCommand.Manipulate
+                or Ff7BattleCommand.Coin or Ff7BattleCommand.Throw or Ff7BattleCommand.Mime => true,
             Ff7BattleCommand.Magic when argument < 0x36 => Ff7NativeBattleActionResolver.SupportsResidentAttack(Ff7BattleAttack.Read(kernel[1].Data.Span.Slice(argument * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize))),
             Ff7BattleCommand.Summon => argument is >= 0x38 and < 0x48,
             _ => false

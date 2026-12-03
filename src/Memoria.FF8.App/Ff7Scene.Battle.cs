@@ -297,7 +297,7 @@ internal sealed partial class Ff7Scene
                 }
                 return;
             }
-            Ff7BattleCommandOption? current = battle.Commands(owner).SingleOrDefault(option => option.Command == selected.Command && option.Argument == selected.Argument);
+            Ff7BattleCommandOption? current = RefreshBattleTargetOption(battle.Commands(owner), selected);
             if (current?.UnsupportedReason is not null)
             {
                 deferredBattleConfirmation = null;
@@ -450,6 +450,11 @@ internal sealed partial class Ff7Scene
             }
             if (actions.Length == 0)
             {
+                return;
+            }
+            if (page.Command == Ff7BattleCommand.Coin)
+            {
+                UpdateCoinSelection(battle, owner, actions[0], clicked.Category == page && clicked.Target is null ? clicked.Argument : null);
                 return;
             }
             int previousAction = Array.FindIndex(actions, action => action.Argument == highlightedBattleArgument);
@@ -647,7 +652,7 @@ internal sealed partial class Ff7Scene
 
     internal static BattleMenuGroup HostBattleMenuGroup((Ff7BattleCommand Command, string Name) category, Ff7BattleCommandOption[] options)
     {
-        bool submenu = category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.Item or Ff7BattleCommand.Summon || category.Command == Ff7BattleCommand.Limit && options.Length > 1;
+        bool submenu = category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.Item or Ff7BattleCommand.Summon or Ff7BattleCommand.ControlledEnemy or Ff7BattleCommand.Throw or Ff7BattleCommand.Coin || category.Command == Ff7BattleCommand.Limit && options.Length > 1;
         string name = !submenu && options.Length == 1 ? options[0].DisplayName ?? category.Name : category.Name;
         return new(category, name, submenu, options);
     }
@@ -759,7 +764,7 @@ internal sealed partial class Ff7Scene
             unavailableBattleCommand = option;
             return;
         }
-        if (mixedCombat?.GuestAt(owner)?.StartsLimitSelectionWithoutTarget(option.Argument) == true)
+        if (option.Command == Ff7BattleCommand.Mime || mixedCombat?.GuestAt(owner)?.StartsLimitSelectionWithoutTarget(option.Argument) == true)
         {
             if (!option.CapabilityPending && battle.Submit(owner, option.Command, option.Argument, checked((ushort)(1 << owner))))
             {

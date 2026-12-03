@@ -123,6 +123,9 @@ public static class Ff7NativeBattleActionResolver
     public static Ff7BattleActionReceipt Resolve(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor = false, uint originBattleStatuses = 0)
         => ResolveCore(sourceStats, source, targetStats, target, action, record, random, sameActor, false, null, originBattleStatuses);
 
+    internal static Ff7BattleActionReceipt ResolvePlayerTheftContact(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor, uint originBattleStatuses)
+        => ResolveCore(sourceStats, source, targetStats, target, action, record, random, sameActor, false, null, originBattleStatuses, requestPlayerTheft: true);
+
     public static Ff7BattleActionReceipt ResolveGuestContact(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor = false, IReadOnlyList<byte>? originStatusResistances = null, uint originBattleStatuses = 0, ushort originSourceStatuses = 0, ushort originTargetStatuses = 0, bool requestPlayerTheft = false)
     {
         action.ParameterOperation?.Validate();
@@ -251,19 +254,23 @@ public static class Ff7NativeBattleActionResolver
         return ApplyConditionImmunity(source, targetStats, target, action, settled);
     }
 
-    private static Ff7BattleActionReceipt ResolveCore(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor, bool guestContact, IReadOnlyList<byte>? originStatusResistances, uint originBattleStatuses = 0)
+    private static Ff7BattleActionReceipt ResolveCore(Ff7BattleDamageActor sourceStats, Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack? record, Ff7BattleRng random, bool sameActor, bool guestContact, IReadOnlyList<byte>? originStatusResistances, uint originBattleStatuses = 0, bool requestPlayerTheft = false)
     {
         source = source with { OriginSavedStatuses = (ushort)(source.OriginSavedStatuses | sourceStats.OriginSavedStatuses) };
         target = target with { OriginSavedStatuses = (ushort)(target.OriginSavedStatuses | targetStats.OriginSavedStatuses) };
         Ff7BattleActionReceipt receipt = ResolveCoreTransaction(sourceStats, source, targetStats, target, action, record, random, sameActor, guestContact, originStatusResistances, originBattleStatuses);
         receipt = CompletePhase4(receipt, record, action);
+        if (requestPlayerTheft && !receipt.Damage.Missed)
+        {
+            receipt = receipt with { PlayerTheftAdmitted = true };
+        }
         return guestContact ? receipt : ApplyConditionImmunity(source, targetStats, target, action, receipt);
     }
 
     private static Ff7BattleActionReceipt CompletePhase4(Ff7BattleActionReceipt receipt, Ff7BattleAttack? record, Ff7BattleDamageAction action)
         => receipt with
         {
-            WithdrawTarget = !receipt.Damage.Missed && record is { AdditionalEffect: 0x1B },
+            WithdrawTarget = !receipt.Damage.Missed && (record is { AdditionalEffect: 0x1B } || record is { AdditionalEffect: 0x23 } && (receipt.AddedStatuses & Death) != 0),
             ToggleTargetRow = !receipt.Damage.Missed && record is { AdditionalEffect: 0x19 },
             TheftEffect = !receipt.Damage.Missed && record is { AdditionalEffect: 0x06 or 0x07 } ? record.AdditionalEffect : null,
             SuppressNumericPopup = record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { AdditionalEffect: 0x19 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0
@@ -434,13 +441,13 @@ public static class Ff7NativeBattleActionResolver
 
     internal static bool SupportsResidentAttack(Ff7BattleAttack record)
     {
-        return (record.DamageCalculation == 8 || Ff7NativeBattleDamage.SupportsFormula(record.DamageCalculation)) && SupportsRecordEffects(record, SupportedRecordStatuses);
+        return (record.DamageCalculation == 8 || Ff7NativeBattleDamage.SupportsFormula(record.DamageCalculation)) && (record.AdditionalEffect is 0 or 5 || SupportsRecordEffects(record, SupportedRecordStatuses));
     }
 
     private static bool SupportsRecordEffects(Ff7BattleAttack? record, uint supportedStatuses)
     {
         // The original 0x87 entry has no handler in any native damage-resolution phase.
-        return (ReadStatusMask(record) & ~supportedStatuses) == 0 && record is null or { AdditionalEffect: byte.MaxValue } or { DamageCalculation: 0x6D, AdditionalEffect: 0x87 } or { AdditionalEffect: 4, AdditionalEffectModifier: <= 1 } or { AdditionalEffect: 0x06 or 0x07 or 0x19 or 0x1B };
+        return (ReadStatusMask(record) & ~supportedStatuses) == 0 && record is null or { AdditionalEffect: byte.MaxValue } or { DamageCalculation: 0x6D, AdditionalEffect: 0x87 } or { AdditionalEffect: 4, AdditionalEffectModifier: <= 1 } or { AdditionalEffect: 0x06 or 0x07 or 0x19 or 0x1B or 0x23 };
     }
 
     private static uint ReadStatusMask(Ff7BattleAttack? record) => Ff7NativeBattleStatuses.ReadRecordMask(record);

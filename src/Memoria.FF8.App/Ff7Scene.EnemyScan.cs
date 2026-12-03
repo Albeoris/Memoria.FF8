@@ -31,9 +31,9 @@ internal sealed partial class Ff7Scene
     private bool UpdateEnemyScan(Ff7BattleSession battle, double seconds)
     {
         Ff7TargetScan? latest = battle.LastSense;
-        if (latest is not null)
+        foreach (Ff7TargetScan contact in battle.LastSenseContacts)
         {
-            Session?.RecordTargetScan(latest);
+            Session?.RecordTargetScan(contact);
         }
         if (mixedCombat is not null)
         {

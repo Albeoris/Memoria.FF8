@@ -56,13 +56,21 @@ internal sealed partial class Ff7Scene
         }
         else if (battle.ReadyPlayer is int ready)
         {
+            if (selectedBattleCommand is null && battle.ControlledEnemySlot(ready) is int controlled)
+            {
+                DrawBattleActorPointer(canvas, theme, layout, sceneBounds, battle, controlled);
+            }
             BattleMenuView menu = ReadBattleMenu(battle, ready);
-            if (selectedBattleCommand is { } selected && menu.Options.FirstOrDefault(option => option.Command == selected.Command && option.Argument == selected.Argument) is { } current)
+            if (selectedBattleCommand is { } selected && RefreshBattleTargetOption(menu.Options, selected) is { } current)
             {
                 DrawBattleTargets(canvas, theme, layout, textScale, sceneBounds, battle, ready, current);
             }
             else if (DrawGuestDrawMenu(canvas, theme, layout, textScale, sceneBounds, battle, ready, menu))
             {
+            }
+            else if (battleCommandPage is { Command: Ff7BattleCommand.Coin } coinPage && menu.OptionsFor(coinPage).SingleOrDefault() is { } coin)
+            {
+                DrawCoinSelection(canvas, theme, layout, textScale, ready, coinPage, coin);
             }
             else if (battleCommandPage is { } page)
             {
@@ -103,7 +111,7 @@ internal sealed partial class Ff7Scene
 
     internal static string BattleCommandValue(Ff7BattleCommandOption option, bool guest)
     {
-        return option.Command switch
+        string value = option.Command switch
         {
             Ff7BattleCommand.Summon => $"{option.Cost} MP  ×{option.RemainingUses}",
             Ff7BattleCommand.Magic when !guest => option.Cost > 0 ? $"{option.Cost} MP" : "",
@@ -111,9 +119,10 @@ internal sealed partial class Ff7Scene
             Ff7BattleCommand.Magic when option.Category is not (null or "Magic") => "",
             Ff7BattleCommand.Magic when option.Cost == int.MaxValue => "∞",
             Ff7BattleCommand.Magic when option.MagicStockCapacity is int capacity => $"{option.Cost}/{capacity}",
-            Ff7BattleCommand.Magic or Ff7BattleCommand.Item => option.Cost.ToString(),
+            Ff7BattleCommand.Magic or Ff7BattleCommand.Item or Ff7BattleCommand.Throw => option.Cost.ToString(),
             _ => ""
         };
+        return !guest && option.QuadraMagicUses > 0 ? $"{value}  ×{option.QuadraMagicCasts} ({option.QuadraMagicUses})" : value;
     }
 
     private void DrawBattleParty(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleSession battle, UiPreferences preferences)

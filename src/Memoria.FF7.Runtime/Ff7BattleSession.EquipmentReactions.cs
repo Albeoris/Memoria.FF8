@@ -2,8 +2,6 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
-    private static ReadOnlySpan<byte> MasterReactionCommands => [5, 6, 8, 9, 10, 11, 12];
-
     private void QueueOpeningEquipmentReactions()
     {
         foreach (Ff7BattleActorState actor in state.Actors)
@@ -34,7 +32,7 @@ public sealed partial class Ff7BattleSession
 
     private void QueueEquipmentReactions(int slot, Ff7EquipmentReactionTrigger trigger, int? attacker = null)
     {
-        if (slot is < 0 or >= 3 || guestEquipmentSlots.Contains(slot) || IsGuestVitalsSlot(slot) || GetGuestAttack(slot) is not null || party[slot]?.Reactions is not { Count: > 0 } entries)
+        if (ResidentPlayerStats(slot)?.Reactions is not { Count: > 0 } entries)
         {
             return;
         }
@@ -70,13 +68,8 @@ public sealed partial class Ff7BattleSession
                 continue;
             }
 
-            (byte command, byte argument) = entry.RandomPool switch
-            {
-                Ff7EquipmentReactionPool.Command => (MasterReactionCommands[ReactionRoll(MasterReactionCommands.Length)], (byte)0),
-                Ff7EquipmentReactionPool.Magic => ((byte)Ff7BattleCommand.Magic, (byte)ReactionRoll(0x36)),
-                Ff7EquipmentReactionPool.Summon => ((byte)Ff7BattleCommand.Summon, (byte)(0x38 + ReactionRoll(16))),
-                _ => (entry.Command, entry.Argument)
-            };
+            int choice = entry.RandomPool == Ff7EquipmentReactionPool.None ? 0 : ReactionRoll(Ff7NativeEquipmentReactions.PoolSize(entry.RandomPool));
+            (byte command, byte argument) = Ff7NativeEquipmentReactions.Pick(entry, choice);
             byte? flags = ReactionTargetFlags(slot, command, argument);
             if (flags is null)
             {
@@ -90,7 +83,8 @@ public sealed partial class Ff7BattleSession
                 Ff7EquipmentReactionTrigger.OnDeath => (ushort)((1 << target) & 0xF),
                 _ => (ushort)(1 << target)
             };
-            Ff7BattleQueuedCommand queued = new((byte)(final ? 0 : 1), slot, command, argument, mask) { EquipmentReaction = trigger };
+            ushort queuedArgument = command is (byte)Ff7BattleCommand.Throw or (byte)Ff7BattleCommand.Coin ? ushort.MaxValue : argument;
+            Ff7BattleQueuedCommand queued = new((byte)(final ? 0 : 1), slot, command, queuedArgument, mask) { EquipmentReaction = trigger };
             state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, queued) };
         }
         if (charges is not null)
@@ -101,9 +95,10 @@ public sealed partial class Ff7BattleSession
 
     private int ReactionRoll(int choices) => (random.NextByte() * choices) >> 8;
 
-    private byte? ReactionTargetFlags(int slot, byte command, byte argument)
+    private byte? ReactionTargetFlags(int slot, byte command, ushort argument)
     {
-        if (!Ff7NativeEquipmentReactions.SupportsAction(command, argument, kernel))
+        bool resource = command is (byte)Ff7BattleCommand.Throw or (byte)Ff7BattleCommand.Coin;
+        if (!Ff7NativeEquipmentReactions.SupportsAction(command, resource ? (byte)0 : checked((byte)argument), kernel))
         {
             return null;
         }
@@ -111,8 +106,12 @@ public sealed partial class Ff7BattleSession
         {
             Ff7BattleCommand.Attack => 3,
             Ff7BattleCommand.Magic => NativeBattleSpells(slot).SingleOrDefault(spell => spell.AttackId == argument)?.Attack.TargetFlags,
-            Ff7BattleCommand.Summon when HasSummonResources(argument) => NativeBattleSummons(slot).SingleOrDefault(summon => summon.AttackId == argument)?.Attack.TargetFlags,
+            Ff7BattleCommand.Summon when HasSummonResources(checked((byte)argument)) => NativeBattleSummons(slot).SingleOrDefault(summon => summon.AttackId == argument)?.Attack.TargetFlags,
             Ff7BattleCommand.Sense => 0x13,
+            Ff7BattleCommand.Coin or Ff7BattleCommand.Throw => NativeResourceTargetFlags((Ff7BattleCommand)command),
+            Ff7BattleCommand.Manipulate => ManipulateTargetFlags,
+            Ff7BattleCommand.Mime => 0,
+            Ff7BattleCommand.Steal or Ff7BattleCommand.Mug or Ff7BattleCommand.Morph or Ff7BattleCommand.Deathblow => party[slot]!.Value.AttackTargetFlags,
             _ => null
         };
     }
@@ -138,7 +137,7 @@ public sealed partial class Ff7BattleSession
         {
             Ff7BattleCommandQueue.ValidateCommand(command);
             int slot = command.ActorSlot;
-            if (guestEquipmentSlots.Contains(slot) || party[slot]?.Reactions is not { } entries || !entries.Any(entry => MatchesEquipmentReaction(entry, command)) || ReactionTargetFlags(slot, command.CommandId, checked((byte)command.Argument)) is null)
+            if (guestEquipmentSlots.Contains(slot) || party[slot]?.Reactions is not { } entries || !entries.Any(entry => MatchesEquipmentReaction(entry, command)) || ReactionTargetFlags(slot, command.CommandId, command.Argument) is null)
             {
                 throw new InvalidDataException("A FFVII automatic command must belong to a resident equipment reaction.");
             }
@@ -151,12 +150,13 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
+        ushort argument = command.CommandId is (byte)Ff7BattleCommand.Throw or (byte)Ff7BattleCommand.Coin ? (ushort)0 : command.Argument;
         return entry.RandomPool switch
         {
-            Ff7EquipmentReactionPool.Command => MasterReactionCommands.Contains(command.CommandId) && command.Argument == 0,
+            Ff7EquipmentReactionPool.Command => Ff7NativeEquipmentReactions.MasterCommands.Contains(command.CommandId) && argument == 0,
             Ff7EquipmentReactionPool.Magic => command.CommandId == (byte)Ff7BattleCommand.Magic && command.Argument < 0x36,
             Ff7EquipmentReactionPool.Summon => command.CommandId == (byte)Ff7BattleCommand.Summon && command.Argument is >= 0x38 and < 0x48,
-            _ => entry.Command == command.CommandId && entry.Argument == command.Argument
+            _ => entry.Command == command.CommandId && entry.Argument == argument
         };
     }
 }

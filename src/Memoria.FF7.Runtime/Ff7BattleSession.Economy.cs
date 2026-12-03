@@ -56,13 +56,13 @@ public sealed partial class Ff7BattleSession
 
     private static void ValidateEconomySnapshot(Ff7BattleSnapshot snapshot)
     {
-        if (snapshot.Actors.Any(actor => actor.PlayerTheftConsumed && actor.Actor.Slot < 4))
+        if (snapshot.Actors.Any(actor => actor.Actor.Slot < 4 && (actor.PlayerTheftConsumed || actor.Morphed) || actor.Morphed && actor.Actor.HitPoints != 0))
         {
-            throw new InvalidDataException("A saved player theft result requires its physical enemy actor.");
+            throw new InvalidDataException("A saved theft or Morph result requires its physical enemy actor.");
         }
         if (snapshot.Economy is not { } economy)
         {
-            if (snapshot.Actors.Any(actor => actor.StolenAssets is not null || actor.PlayerTheftConsumed))
+            if (snapshot.Actors.Any(actor => actor.StolenAssets is not null || actor.PlayerTheftConsumed || actor.Morphed))
             {
                 throw new InvalidDataException("Saved stolen assets require their battle economy owner.");
             }

@@ -197,11 +197,11 @@ internal sealed partial class Ff7Scene
         {
             return maintenance;
         }
-        Ff7BattleCommandOption? command = commands.FirstOrDefault(option => option.Command == Ff7BattleCommand.Attack && option.UnsupportedReason is null)
+        Ff7BattleCommandOption? command = commands.FirstOrDefault(option => (option.Command is Ff7BattleCommand.Attack or Ff7BattleCommand.SlashAll) && option.UnsupportedReason is null)
             ?? commands.FirstOrDefault(option => option.Command == Ff7BattleCommand.Limit && option.UnsupportedReason is null);
         if (command is null)
         {
-            throw new NotSupportedException("Automatic combat requires an available native Attack or Limit command.");
+            throw new NotSupportedException("Automatic combat requires an available native Attack, Slash-All or Limit command.");
         }
         AutoPlayBattleDecision decision = AutoPlayBattlePolicy.Choose(false, true, "Fighting", true, false,
             [new(true, true, true, false, true)],

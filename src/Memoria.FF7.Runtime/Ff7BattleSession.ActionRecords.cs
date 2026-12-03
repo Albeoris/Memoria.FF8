@@ -21,12 +21,16 @@ public sealed partial class Ff7BattleSession
             Ff7EquipmentEffects equipment = ResidentEquipment(slot);
             return (equipment.AttackElements, equipment.AttackStatuses & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
         }
-        if (option.Command is not (Ff7BattleCommand.Magic or Ff7BattleCommand.Summon))
+        Ff7BattleAttack? record = option.Command switch
+        {
+            Ff7BattleCommand.Magic or Ff7BattleCommand.Summon => ReadKernelAttack(option.Argument),
+            Ff7BattleCommand.ControlledEnemy when ControlledEnemySlot(slot) is int enemy => ReadControlledEnemyAttacks(enemy).FirstOrDefault(attack => attack.Argument == option.Argument).Scene?.Data,
+            _ => null
+        };
+        if (record is null)
         {
             return default;
         }
-
-        Ff7BattleAttack record = ReadKernelAttack(option.Argument);
         Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record);
         if (action.Healing)
         {
@@ -44,9 +48,10 @@ public sealed partial class Ff7BattleSession
             (byte)Ff7BattleCommand.Magic => ReadKernelAttack(SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.Summon when selection != AttackRecordSelection.Damage => ReadKernelAttack(SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
+            (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => ReadNativeResourceAttack(command),
             (byte)Ff7BattleCommand.Item => ReadBattleItem(command.Argument) ?? (selection == AttackRecordSelection.Damage ? throw new InvalidDataException("FFVII action references a non-battle item.") : null),
             (byte)Ff7BattleCommand.Limit => limits[command.Argument - 0x80],
-            (byte)Ff7BattleCommand.Attack or (byte)Ff7BattleCommand.Steal or (byte)Ff7BattleCommand.Mug => null,
+            _ when UsesWeaponDamage(command.CommandId) || IsPlayerTheftCommand(command.CommandId) => null,
             _ when selection != AttackRecordSelection.Damage => null,
             _ => throw new NotSupportedException($"FFVII battle command {command.CommandId:X2} has no action consumer.")
         };

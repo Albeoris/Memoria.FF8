@@ -8,6 +8,7 @@ public readonly record struct Ff7EquipmentEffects(ushort AttackElements, ushort 
     public int CoverChancePercent => Passives.CoverChancePercent;
     public int ExperienceBonusPercent => Passives.ExperienceUnits == 0 ? 0 : (Passives.ExperienceUnits - 16) * 100 / 16;
     public int GilBonusPercent => Math.Min(16, Passives.GilBonusUnits) * 100 / 16;
+    public bool RestoresHitPointsWhileWalking { get; init; }
     internal Ff7EquipmentPassives Passives { get; init; }
 }
 
@@ -89,13 +90,16 @@ public static class Ff7NativeEquipmentEffects
         bool ignoreAffinity = (BinaryPrimitives.ReadUInt16LittleEndian(weapon[40..]) & 0x80) == 0;
         return new(Ff7NativeBattlePlayerStats.EffectiveAttackElements(attack, ignoreAffinity), 0, half, nullify, absorb, attackStatuses, immune, initial, permanent, accessoryEffect)
         {
-            Passives = ReadPassives(record, materia)
+            Passives = ReadPassives(record, materia),
+            RestoresHitPointsWhileWalking = HasWalkingRecovery(record)
         };
     }
 
-    public static bool IsAccessorySpecialSupported(byte? selector) => selector is null or <= 4 or 6;
+    public static bool IsAccessorySpecialSupported(byte? selector) => selector is null or <= 6;
 
-    internal static bool SupportsIndependentPassive(ReadOnlySpan<byte> materia) => (materia[13], materia[14]) is (0x40, 10) or (0x41, 0) or (0x20, 11);
+    internal static bool HasWalkingRecovery(ReadOnlySpan<byte> character) => character[30] == 0x1B;
+
+    internal static bool SupportsIndependentPassive(ReadOnlySpan<byte> materia) => HasNumericPassive(materia) || Ff7NativeBattleAll.IsMegaAll(materia);
 
     internal static Ff7EquipmentPassives ReadPassives(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel) => ReadPassives(character.NativeRecord, ReadMateria(kernel));
 
@@ -121,7 +125,7 @@ public static class Ff7NativeEquipmentEffects
                 throw new InvalidDataException("Equipped FFVII materia references an absent original record.");
             }
             ReadOnlySpan<byte> definition = materia.Slice(entry * 20, 20);
-            if (!SupportsIndependentPassive(definition))
+            if (!HasNumericPassive(definition))
             {
                 continue;
             }
@@ -151,6 +155,8 @@ public static class Ff7NativeEquipmentEffects
         }
         return new(Math.Min(32, experience), Math.Min(32, gil), Math.Min(100, cover & 0xFF));
     }
+
+    private static bool HasNumericPassive(ReadOnlySpan<byte> materia) => (materia[13], materia[14]) is (0x40, 10) or (0x41, 0) or (0x20, 11);
 
     internal static IReadOnlyList<Ff7LinkedMateriaPair> ReadLinkedMateria(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {

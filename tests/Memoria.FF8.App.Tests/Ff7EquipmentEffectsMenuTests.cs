@@ -28,10 +28,10 @@ public sealed class Ff7EquipmentEffectsMenuTests
         int fireRing = Item("Fire Ring");
         int whiteCape = Item("White Cape");
         int reflectRing = Item("Reflect Ring");
+        int catsBell = Item("Cat's Bell");
         const int resident = 1;
 
-        using Ff7Session original = Ff7Session.NewGame(installation);
-        Ff7SessionSave initial = original.Capture();
+        Ff7SessionSave initial = ReadFieldSave(installation);
         Ff7CharacterState native = initial.Progress.Characters.Single(character => character.Id == resident);
         byte[] record = native.NativeRecord.ToArray();
         record.AsSpan(64, 64).Fill(byte.MaxValue);
@@ -39,7 +39,7 @@ public sealed class Ff7EquipmentEffectsMenuTests
         Ff7Progress progress = initial.Progress with
         {
             Party = [0, resident, 255],
-            Inventory = [new(dragonArmlet, 1), new(fireArmlet, 1), new(fireRing, 1), new(whiteCape, 1), new(reflectRing, 1)],
+            Inventory = [new(dragonArmlet, 1), new(fireArmlet, 1), new(fireRing, 1), new(whiteCape, 1), new(reflectRing, 1), new(catsBell, 1)],
             Characters = initial.Progress.Characters.Select(character => character.Id == resident ? native with { NativeRecord = record } : character).ToArray()
         };
         CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial with { Progress = progress } };
@@ -96,6 +96,7 @@ public sealed class Ff7EquipmentEffectsMenuTests
         CheckPreview(Ff7EquipmentSlot.Armor, fireArmlet, "Normal damage", "Absorbs damage");
         CheckPreview(Ff7EquipmentSlot.Accessory, whiteCape, "Protects against", "Frog, Small");
         CheckPreview(Ff7EquipmentSlot.Accessory, reflectRing, "Reflect");
+        CheckPreview(Ff7EquipmentSlot.Accessory, catsBell, "Restores HP while walking");
         Choose("ff7-equip-character", "Accessory");
         Choose("ff7-equip-choice", Id(fireRing));
         string[] review = Labels(menu.BuildView().Root).ToArray();
@@ -154,5 +155,17 @@ public sealed class Ff7EquipmentEffectsMenuTests
                 yield return text;
             }
         }
+    }
+
+    private static Ff7SessionSave ReadFieldSave(Ff7Installation installation)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF7_MENU_TEST_SAVE");
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            using Stream file = File.OpenRead(path);
+            return CombinedSessionCodec.Read(file).Ff7 ?? throw new InvalidDataException("The selected menu fixture has no FFVII field state.");
+        }
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        return original.Capture();
     }
 }

@@ -57,6 +57,19 @@ internal static class NativeEquipmentReactionBattleTests
         AdvanceUntil(savedDeath, battle => battle.Outcome != Ff7BattleOutcome.Fighting);
         Check(savedDeath.Actors[0].Actor.MagicPoints == savedMp - Cost(final.Argument) && savedDeath.Capture().Actors[0].FinalAttackUses?.GetValueOrDefault(0) == final.RateOrUses - 1, "Final Attack must still cast once after cold restore, before defeat.");
 
+        foreach (bool mixed in new[] { false, true })
+        {
+            Ff7Progress phoenix = Equip(0x20, 0x54) with { Party = [0, 1, 255] };
+            byte allowance = Ff7NativeBattlePlayerStats.Create(phoenix.Characters[0], kernel, modifiers).Reactions.Single().RateOrUses;
+            Ff7BattleSession lastStanding = OpenEnemyImpact(phoenix, 1, battle => battle.Capture().Actors[0].FinalAttackUses is not null, phoenixRescue: true, mixed: mixed);
+            Ff7BattleSnapshot allDown = RoundTrip(lastStanding.Capture());
+            Check(allDown.Actors.Where(actor => actor.Actor.Slot < 3).All(actor => actor.Actor.HitPoints == 0) && allDown.Queue.Slots.Any(entry => entry?.Command is { EquipmentReaction: Ff7EquipmentReactionTrigger.OnDeath, Argument: 0x42 }), "The last conscious resident must queue Phoenix before party defeat.");
+            Ff7BattleSession rescued = Session(phoenix, allDown, mixed ? new HashSet<int> { 1 } : null);
+            AdvanceUntil(rescued, battle => battle.Actors[0].Actor.HitPoints > 0);
+            Check(rescued.Outcome != Ff7BattleOutcome.Defeat && rescued.Actors.Where(actor => actor.Actor.Slot < 3).All(actor => actor.Actor.HitPoints == actor.Actor.MaxHitPoints && (actor.Actor.Statuses & Ff7NativeBattleActionResolver.Death) == 0), "Final Attack + Phoenix must restore both party members, including an origin-bound guest.");
+            Check(rescued.Actors[0].Actor.MagicPoints == 300 - Cost(0x42) && rescued.Actors[0].FinalAttackUses?[0] == allowance - 1, "Phoenix must charge MP and a Final Attack use once after resuming the all-KO snapshot.");
+        }
+
         Ff7Progress counter = Equip(0x0D);
         Ff7BattleSession hit = OpenEnemyImpact(counter, 100, battle => battle.Capture().Queue.Slots.Any(slot => slot?.Command.EquipmentReaction == Ff7EquipmentReactionTrigger.OnHit));
         Ff7BattleQueuedCommand counterCommand = hit.Capture().Queue.Slots.OfType<Ff7BattleQueueEntry>().Single(entry => entry.Command.EquipmentReaction == Ff7EquipmentReactionTrigger.OnHit).Command;
@@ -85,18 +98,28 @@ internal static class NativeEquipmentReactionBattleTests
             return original.Progress with { Party = [0, 255, 255], Characters = characters };
         }
 
-        Ff7BattleSession OpenEnemyImpact(Ff7Progress progress, ushort hp, Func<Ff7BattleSession, bool> success)
+        Ff7BattleSession OpenEnemyImpact(Ff7Progress progress, ushort hp, Func<Ff7BattleSession, bool> success, bool phoenixRescue = false, bool mixed = false)
         {
-            Ff7BattleSession initial = Session(progress);
+            IReadOnlySet<int>? guests = mixed ? new HashSet<int> { 1 } : null;
+            Ff7BattleSession initial = Session(progress, guestSlots: guests);
+            if (mixed)
+            {
+                initial.BindGuestVitals(new(Guid.NewGuid(), new('A', 64), 1, 1, 0, 0, 0, 400, 6, 14, 24, 17));
+            }
             Ff7BattleSnapshot start = initial.Capture();
             start.Actors[0] = start.Actors[0] with { Actor = start.Actors[0].Actor with { HitPoints = hp } };
+            if (phoenixRescue)
+            {
+                start.Actors[0] = start.Actors[0] with { Actor = start.Actors[0].Actor with { MagicPoints = 300, MaxMagicPoints = 300 } };
+                start.Actors[1] = start.Actors[1] with { Actor = start.Actors[1].Actor with { HitPoints = 0, Statuses = start.Actors[1].Actor.Statuses | Ff7NativeBattleActionResolver.Death } };
+            }
             SceneBattleAttack machineGun = initial.Data.Attacks.Single(attack => attack.Id == 0x110);
             Ff7BattleQueuedCommand command = new(2, 4, 0x20, (ushort)machineGun.Slot, 1, machineGun.Id);
             start = start with { Queue = Ff7BattleCommandQueue.Enqueue(start.Queue, command) };
             for (int seed = 0; seed < 8; seed++)
             {
                 start.Random.Indices[start.Random.Stream] = (byte)seed;
-                Ff7BattleSession attempt = Session(progress, start);
+                Ff7BattleSession attempt = Session(progress, start, guests);
                 for (int tick = 0; tick < 600 && attempt.Outcome == Ff7BattleOutcome.Fighting; tick++)
                 {
                     attempt.Advance(waitForCommand: true);

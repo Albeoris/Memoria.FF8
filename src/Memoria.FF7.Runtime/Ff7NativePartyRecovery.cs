@@ -6,6 +6,39 @@ public sealed record Ff7PartyRecoveryResult(Ff7Progress Progress, bool Underwate
 
 public static class Ff7NativePartyRecovery
 {
+    internal static Ff7Progress ApplyWalkingAccessories(Ff7Progress progress, IReadOnlyCollection<int>? guestStoryCharacters)
+    {
+        Ff7CharacterState[]? updated = null;
+        foreach (int identity in progress.Party)
+        {
+            if (identity == byte.MaxValue || guestStoryCharacters?.Contains(identity) == true)
+            {
+                continue;
+            }
+            int index = Array.FindIndex(progress.Characters, character => character.Id == Ff7NativeCharacterIdentity.RecordId(identity));
+            if (index < 0 || !Ff7NativeEquipmentEffects.HasWalkingRecovery(progress.Characters[index].NativeRecord))
+            {
+                continue;
+            }
+            Ff7CharacterState member = progress.Characters[index];
+            int maximum = BinaryPrimitives.ReadUInt16LittleEndian(member.NativeRecord.AsSpan(56));
+            int hp = Math.Min(maximum, member.HitPoints + 3);
+            if (hp < maximum)
+            {
+                hp &= ~1;
+            }
+            if (hp == member.HitPoints)
+            {
+                continue;
+            }
+            byte[] record = member.NativeRecord.ToArray();
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), (ushort)hp);
+            updated ??= progress.Characters.ToArray();
+            updated[index] = member with { HitPoints = hp, NativeRecord = record };
+        }
+        return updated is null ? progress : progress with { Characters = updated };
+    }
+
     public static Ff7PartyRecoveryResult Publish(Ff7Progress progress, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers, IReadOnlyCollection<int>? guestStoryCharacters = null)
     {
         return ApplyCore(progress, materiaRecords, statModifiers, clearStatus: false, recovery: 0, guestStoryCharacters);

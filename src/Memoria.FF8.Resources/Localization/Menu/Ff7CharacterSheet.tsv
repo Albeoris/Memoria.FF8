@@ -136,3 +136,11 @@ ff7.sheet.gil-bonus	Party gil bonus	Bonus de gils du groupe	Gil-Bonus der Gruppe
 ff7.sheet.reaction-unavailable	{0} · Unavailable in battle	{0} · Indisponible en combat	{0} · Im Kampf nicht verfügbar	{0} · Non disponibile in battaglia	{0} · No disponible en combate	{0}・バトルでは使用不可	{0} · Недоступно в бою
 ff7.sheet.reaction-partial	{0} · Some outcomes unavailable	{0} · Certains résultats sont indisponibles	{0} · Einige Ergebnisse sind nicht verfügbar	{0} · Alcuni esiti non sono disponibili	{0} · Algunos resultados no están disponibles	{0}・一部の結果は使用不可	{0} · Некоторые исходы недоступны
 ff7.sheet.linked-command-effects	Linked command effects	Effets des commandes associées	Gekoppelte Befehlseffekte	Effetti dei comandi collegati	Efectos de comandos vinculados	コマンドの連結効果	Эффекты связанных команд
+ff7.sheet.quadra-command	{0} ({1} casts, uses {2})	{0} ({1} lancers, utilisations : {2})	{0} ({1} Zauber, Einsätze: {2})	{0} ({1} lanci, usi: {2})	{0} ({1} lanzamientos, usos: {2})	{0}（{1}連続、使用回数{2}）	{0} ({1} заклинаний, применений: {2})
+ff7.battle.coin.insufficient	The party no longer has enough gil for this amount.	Le groupe n’a plus assez de gils pour ce montant.	Die Gruppe hat für diesen Betrag nicht genug Gil.	La squadra non ha più abbastanza guil per questo importo.	El grupo ya no tiene guiles suficientes para esta cantidad.	パーティのギルが足りません。	У отряда больше нет нужного количества гилов.
+ff7.battle.coin.amount	{0:N0} gil	{0:N0} gils	{0:N0} Gil	{0:N0} guil	{0:N0} guiles	{0:N0}ギル	{0:N0} гил
+ff7.battle.coin.decrease	Decrease by 10	Diminuer de 10	Um 10 verringern	Diminuisci di 10	Reducir en 10	10減らす	Уменьшить на 10
+ff7.battle.coin.increase	Increase by 10	Augmenter de 10	Um 10 erhöhen	Aumenta di 10	Aumentar en 10	10増やす	Увеличить на 10
+ff7.battle.coin.spend	Spend gil	Dépenser des gils	Gil ausgeben	Spendi guil	Gastar guiles	ギルを使う	Потратить гилы
+ff7.sheet.walking-hp	Walking recovery	Récupération en marchant	Heilung beim Laufen	Recupero camminando	Recuperación al caminar	歩行回復	Восстановление при ходьбе
+ff7.sheet.walking-hp-value	Restores HP while walking	Restaure des HP en marchant	Regeneriert beim Laufen KP	Recupera HP camminando	Recupera PG al caminar	歩くとHPが回復	Восстанавливает ОЗ при ходьбе

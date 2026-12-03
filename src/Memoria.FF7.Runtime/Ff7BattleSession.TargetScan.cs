@@ -11,6 +11,7 @@ public sealed record Ff7TargetScan(long Tick, int Slot, string Title, string Nam
 public sealed partial class Ff7BattleSession
 {
     public Ff7TargetScan? LastSense { get; private set; }
+    public IReadOnlyList<Ff7TargetScan> LastSenseContacts { get; private set; } = [];
 
     public Ff7TargetScan ReadTargetScan(int slot, string title)
     {
@@ -40,10 +41,16 @@ public sealed partial class Ff7BattleSession
 
     private void ApplySense(Ff7BattleQueuedCommand command)
     {
-        Ff7BattleActorState? target = state.Actors.FirstOrDefault(actor => actor.Actor.Slot >= 4 && (command.TargetMask & 1 << actor.Actor.Slot) != 0 && IsAlive(actor) && (actor.Actor.Conditions & 8) != 0);
-        if (target is not null)
+        if (!SpendCommandAllUse(command))
         {
-            LastSense = ReadTargetScan(target.Actor.Slot, commandResources?.Name((byte)Ff7BattleCommand.Sense) ?? "Sense");
+            return;
+        }
+        string title = commandResources?.Name((byte)Ff7BattleCommand.Sense) ?? "Sense";
+        Ff7TargetScan[] scanned = state.Actors.Where(actor => actor.Actor.Slot >= 4 && (command.TargetMask & 1 << actor.Actor.Slot) != 0 && IsAlive(actor) && (actor.Actor.Conditions & 8) != 0).Select(target => ReadTargetScan(target.Actor.Slot, title)).ToArray();
+        if (scanned.Length != 0)
+        {
+            LastSenseContacts = Array.AsReadOnly(scanned);
+            LastSense = scanned[0];
         }
     }
 }

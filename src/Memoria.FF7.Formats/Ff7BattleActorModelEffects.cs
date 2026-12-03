@@ -22,7 +22,7 @@ public sealed record Ff7BattleActorModelModifiers(bool ScaleOverride = false, by
     public byte Alpha => Transparency >> 4 >= 256 ? (byte)0 : (byte)(255 - (Transparency >> 4));
 }
 
-public sealed record Ff7BattleActorModelWrite(int Target, Ff7BattleActorModelModifiers? Modifiers = null, short? WorldZ = null, bool RestoreHome = false, bool Ready = false, ushort? NativeUvOffset = null, short? WorldY = null);
+public sealed record Ff7BattleActorModelWrite(int Target, Ff7BattleActorModelModifiers? Modifiers = null, short? WorldZ = null, bool RestoreHome = false, bool Ready = false, ushort? NativeUvOffset = null, short? WorldY = null, short YawDelta = 0);
 public sealed record Ff7BattleActorModelSound(int Target, ushort Sound, int Channel = 3);
 public sealed record Ff7BattleBossDeathShakeRequest(int Target, short BaseZ);
 public sealed record Ff7BattleActorDeathResources(float AngleStep, IReadOnlyList<short> LiftSteps);
@@ -35,15 +35,19 @@ public sealed record Ff7BattleActorDeathUpdate(Ff7BattleActorDeathState? State, 
 public sealed record Ff7BattleBossDeathShakeState(int Target, short BaseZ, short Remaining = 64);
 public sealed record Ff7BattleBossDeathShakeUpdate(Ff7BattleBossDeathShakeState? State, Ff7BattleActorModelWrite? Write = null, bool Flash = false);
 
-public static class Ff7BattleActorDeath
+public static partial class Ff7BattleActorDeath
 {
     public static bool IsBossKind(byte kind) => kind is 16 or 17 or 18;
 
     public static Ff7BattleActorDeathUpdate Advance(Ff7BattleActorDeathState state, Ff7BattleActorModelModifiers current, Ff7BattleActorDeathResources? resources = null)
     {
-        if (state.Target is < 0 or > 9 || state.Kind is not (0 or 1 or 3 or 17 or 18) || state.Remaining < -1 || state.Remaining > (state.Kind >= 17 ? 64 : 14))
+        if (state.Target is < 0 or > 9 || state.Kind is not (0 or 1 or 3 or 7 or 17 or 18) || state.Remaining < -1 || state.Remaining > (state.Kind >= 17 ? 64 : state.Kind == 7 ? 16 : 14))
         {
             throw new InvalidDataException("FFVII actor death callback lost its physical actor, native kind or countdown.");
+        }
+        if (state.Kind == 7)
+        {
+            return AdvanceMorph(state, current);
         }
         bool first = state.Remaining == -1;
         int remaining = first ? state.Kind >= 17 ? 64 : 14 : state.Remaining;

@@ -589,7 +589,12 @@ public sealed partial class Ff7BattleSession
         {
             position = Ff7BattlePosition.FromVector(HomePlacement(write.Target).Position);
         }
-        ReplaceActorModel(model with { Modifiers = write.Modifiers ?? model.Modifiers, Position = position, Ready = write.Ready || model.Ready, NativeUvOffset = write.NativeUvOffset ?? model.NativeUvOffset });
+        int? facing = model.FacingYaw;
+        if (write.YawDelta != 0)
+        {
+            facing = ((facing ?? HomePlacement(write.Target).Yaw) + write.YawDelta) & 4095;
+        }
+        ReplaceActorModel(model with { Modifiers = write.Modifiers ?? model.Modifiers, Position = position, FacingYaw = facing, Ready = write.Ready || model.Ready, NativeUvOffset = write.NativeUvOffset ?? model.NativeUvOffset });
     }
 
     private void ValidateActorModels(Ff7BattleSnapshot snapshot)

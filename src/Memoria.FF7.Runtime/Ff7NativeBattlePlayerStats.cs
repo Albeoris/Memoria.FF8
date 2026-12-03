@@ -6,6 +6,7 @@ namespace Memoria.FF7.Runtime;
 public readonly record struct Ff7BattlePlayerStats(Ff7BattleDamageActor Actor, Ff7BattleDamageAction Attack, byte AttackTargetFlags, ushort AttackElements)
 {
     public ushort AttackFlags { get; init; } = ushort.MaxValue;
+    internal byte Strength { get; init; }
     public IReadOnlyList<Ff7LinkedCommandEffect> LinkedCommandEffects { get; init; } = Array.Empty<Ff7LinkedCommandEffect>();
     public Ff7EquipmentEffects Equipment { get; init; }
     public IReadOnlyList<Ff7EquipmentReaction> Reactions { get; init; } = Array.Empty<Ff7EquipmentReaction>();
@@ -28,7 +29,7 @@ public static class Ff7NativeBattlePlayerStats
             || materia[13] == 0 && materia[14] is 12 or 98
             || id == 0x0D && materia[13] == 0x20 && materia[14] == 0x53
             || Ff7NativeEquipmentEffects.SupportsIndependentPassive(materia)
-            || kind == 5 && materia[14] is 0x51 or >= 0x54 and <= 0x5A or 0x5E or 0x5F;
+            || kind == 5 && materia[14] is 0x51 or >= 0x54 and <= 0x5A or >= 0x5C and <= 0x5F or 0x63;
     }
 
     public static Ff7BattlePlayerStats Create(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers)
@@ -53,7 +54,7 @@ public static class Ff7NativeBattlePlayerStats
         Ff7BattleDamageAction weaponAttack = new(weapon[2], 16, stats.Accuracy, LongRange: (stats.AttackTargetFlags & 0x20) == 0, ForceCritical: (flags & 0x2000) == 0, CanBeBlinded: true);
         ushort elements = stats.Equipment.AttackElements;
         weaponAttack = weaponAttack with { NativePhysicalCategory = (flags & 4) == 0, NativeElements = elements == ushort.MaxValue ? (ushort)0 : elements, IgnoreNativeAffinity = (flags & 0x80) == 0 };
-        return new(actor, weaponAttack, stats.AttackTargetFlags, elements) { AttackFlags = flags, Equipment = stats.Equipment, Reactions = stats.Reactions, LinkedCommandEffects = stats.LinkedCommandEffects };
+        return new(actor, weaponAttack, stats.AttackTargetFlags, elements) { AttackFlags = flags, Strength = stats.Strength, Equipment = stats.Equipment, Reactions = stats.Reactions, LinkedCommandEffects = stats.LinkedCommandEffects };
     }
 
     internal static CharacterStats Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers, bool requireBattleEffects)

@@ -77,6 +77,7 @@ public sealed partial class Ff7Session
         Progress = Progress with { Encounters = result.State };
         if (result.CountStep)
         {
+            ApplyWalkingAccessories();
             byte low = unchecked((byte)(Machine.Variables.ReadByte(FieldBank.Persistent3Byte, 6) + 1));
             Machine.Variables.WriteByte(FieldBank.Persistent3Byte, 6, low);
             byte high = Machine.Variables.ReadByte(FieldBank.Persistent3Byte, 7);
@@ -90,6 +91,11 @@ public sealed partial class Ff7Session
             long requestId = AllocateEncounterRequestId();
             Host.StartEncounter(new FieldHostRequest(requestId, actor.Entity, 7, 0, new FieldBattleCommand(formation)), result.Initiative);
         }
+    }
+
+    private void ApplyWalkingAccessories()
+    {
+        Progress = Ff7NativePartyRecovery.ApplyWalkingAccessories(Progress, GuestFieldVitals?.StoryCharacters);
     }
 
     private long AllocateEncounterRequestId()

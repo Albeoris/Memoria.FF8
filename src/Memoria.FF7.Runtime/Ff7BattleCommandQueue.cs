@@ -5,7 +5,17 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? MagicSequenceId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7QuadraMagicCast? QuadraMagic { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7EquipmentReactionTrigger? EquipmentReaction { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ManipulationController { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AddedCut { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool IsMateriaAction => EquipmentReaction is not null || AddedCut || MimeSource is not null && Priority < 2;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleMimeAction? MimeSource { get; init; }
     public int MagicDamageScalePercent { get; init; } = 100;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool MagicSelectionConfirmed { get; init; }
@@ -191,11 +201,19 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("FFVII battle command has invalid native fields.");
         }
-        if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, GroupTarget: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.CommandId is not (1 or 2 or 3 or 6)))
+        if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, GroupTarget: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.CommandId is not (1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 or 0x0A or 0x0B or 0x0C or 0x11)))
         {
             throw new InvalidDataException("A FFVII equipment reaction requires a native actor and its automatic command class.");
         }
+        if (command.AddedCut && command is not { ActorSlot: >= 0 and < 3, Priority: 3, CommandId: 1, Argument: 0, GuestAttack: false, EquipmentReaction: null, MagicSequenceId: null, StatusCountdown: false, GroupTarget: false })
+        {
+            throw new InvalidDataException("A linked follow-up strike requires a resident actor and a native attack.");
+        }
         bool guestShape = command is { GuestAbility: 0, CommandId: 1, Argument: 0 } or { GuestAbility: 0, CommandId: 0x14, Argument: 0 } or { GuestAbility: > 0, CommandId: 2 } or { GuestAbility: > 0 and <= byte.MaxValue, CommandId: 4 };
+        if (command.ManipulationController is int controller && (controller is < 0 or >= 3 || command.ActorSlot < 4 || command.Priority != ReadyPriority((byte)Ff7BattleCommand.ControlledEnemy) || command.CommandId is not (0x20 or 2 or 0x0D) || command.GuestAttack || command.EquipmentReaction is not null))
+        {
+            throw new InvalidDataException("A controlled command requires its resident controller and physical enemy actor.");
+        }
         if (command.CommandId == (byte)Ff7BattleCommand.EnemySkill && (command.ActorSlot < 4 || command.Argument >= 0x18 || command.AttackId != 0x48 + command.Argument))
         {
             throw new InvalidDataException("An enemy skill requires its matching global attack and native bank argument.");

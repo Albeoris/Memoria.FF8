@@ -163,6 +163,10 @@ internal sealed partial class Ff7Scene
         AddPercentage("cover-chance", "Cover chance", effects.CoverChancePercent, bonus: false);
         AddPercentage("experience-bonus", "EXP bonus", effects.ExperienceBonusPercent, bonus: true);
         AddPercentage("gil-bonus", "Party gil bonus", effects.GilBonusPercent, bonus: true);
+        if (effects.RestoresHitPointsWhileWalking)
+        {
+            rows.Add(SheetValue("walking-hp", "Walking recovery", SheetText("walking-hp-value", "Restores HP while walking")) with { AbsentValue = SheetText("none", "None") });
+        }
         return rows;
 
         void AddPercentage(string id, string label, int percent, bool bonus)
@@ -223,6 +227,11 @@ internal sealed partial class Ff7Scene
         Add(Ff7MateriaCommandEffect.AbsorbMp, "mp-absorb", 0x1B);
         Add(Ff7MateriaCommandEffect.Steal, "steal-as-well", 0x22);
         Add(Ff7MateriaCommandEffect.AddedCut, "added-cut", 0x21);
+        string[] quadra = entries.Where(entry => entry.QuadraMagicUses > 0).Select(entry => playerMenu!.FormatSystemText("ff7.sheet.quadra-command", "{0} ({1} casts, uses {2})", EquipmentActionName(commands, entry.Command, entry.Argument), entry.QuadraMagicCasts, entry.QuadraMagicUses)).ToArray();
+        if (quadra.Length != 0)
+        {
+            rows.Add(new Ff7CharacterSheetRow("quadra-magic", MateriaName(0x23), string.Join(", ", quadra)) with { AbsentValue = SheetText("none", "None") });
+        }
         return rows;
 
         void Add(Ff7MateriaCommandEffect effect, string id, int materia)

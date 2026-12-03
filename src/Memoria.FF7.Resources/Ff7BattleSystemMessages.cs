@@ -10,12 +10,18 @@ public sealed class Ff7BattleSystemMessages
     public const int PlayerStealSucceeded = 0x2F;
     public const int PlayerStealFailed = 0x30;
     public const int PlayerNothingToSteal = 0x31;
+    public const int EscapeSpellBlocked = 0x36;
     public const int ItemReceived = 0x52;
     public const int ItemStolen = 0x53;
     public const int GilReceived = 0x54;
     public const int GilStolen = 0x55;
+    public const int MorphSucceeded = 0x56;
+    private const int MimeWrongLimit = 0x57;
+    private const int MimeNothing = 0x58;
+    public const int ManipulateFailed = 0x59;
+    public const int ManipulateSucceeded = 0x5A;
 
-    private sealed record Template(string Prefix, string Suffix);
+    private sealed record Template(string Prefix, string Suffix, string? AfterSecondArgument = null);
 
     private readonly Dictionary<int, Template> templates;
     private readonly Dictionary<int, string> itemNames;
@@ -45,7 +51,13 @@ public sealed class Ff7BattleSystemMessages
         {
             [PlayerStealSucceeded] = ReadTemplate(strings[PlayerStealSucceeded].Span, 0xEB),
             [PlayerStealFailed] = ReadTemplate(strings[PlayerStealFailed].Span, null),
-            [PlayerNothingToSteal] = ReadTemplate(strings[PlayerNothingToSteal].Span, null)
+            [PlayerNothingToSteal] = ReadTemplate(strings[PlayerNothingToSteal].Span, null),
+            [EscapeSpellBlocked] = ReadTemplate(strings[EscapeSpellBlocked].Span, null),
+            [MorphSucceeded] = ReadTemplate(strings[MorphSucceeded].Span, 0xEB),
+            [MimeWrongLimit] = ReadTemplate(strings[MimeWrongLimit].Span, 0xED, secondToken: 0xEE),
+            [MimeNothing] = ReadTemplate(strings[MimeNothing].Span, 0xED),
+            [ManipulateFailed] = ReadTemplate(strings[ManipulateFailed].Span, null),
+            [ManipulateSucceeded] = ReadTemplate(strings[ManipulateSucceeded].Span, 0xED, enemyOccurrence: true)
         };
         for (int index = ItemReceived; index <= GilStolen; index++)
         {
@@ -54,9 +66,11 @@ public sealed class Ff7BattleSystemMessages
         return new(templates, itemNames);
     }
 
+    public string? ItemName(ushort id) => itemNames.GetValueOrDefault(id);
+
     public string FormatItemMessage(int index, ushort itemId)
     {
-        if (index is not (PlayerStealSucceeded or ItemReceived or ItemStolen))
+        if (index is not (PlayerStealSucceeded or ItemReceived or ItemStolen or MorphSucceeded))
         {
             throw new NotSupportedException($"Battle system message {index} is not a supported item template.");
         }
@@ -69,12 +83,24 @@ public sealed class Ff7BattleSystemMessages
 
     public string ReadPlainMessage(int index)
     {
-        if (index is not (PlayerStealFailed or PlayerNothingToSteal))
+        if (index is not (PlayerStealFailed or PlayerNothingToSteal or EscapeSpellBlocked or ManipulateFailed))
         {
-            throw new NotSupportedException($"Battle system message {index} is not a supported plain economy message.");
+            throw new NotSupportedException($"Battle system message {index} is not a supported plain message.");
         }
         return Format(index, "");
     }
+
+    public string FormatMimeFailure(string user, string? source)
+    {
+        if (source is null)
+        {
+            return Format(MimeNothing, user);
+        }
+        Template template = templates[MimeWrongLimit];
+        return string.Concat(template.Prefix, user, template.Suffix, source, template.AfterSecondArgument);
+    }
+
+    public string FormatManipulateMessage(string enemyName) => Format(ManipulateSucceeded, enemyName);
 
     public string FormatNumberMessage(int index, ushort number)
     {
@@ -91,10 +117,11 @@ public sealed class Ff7BattleSystemMessages
         return string.Concat(template.Prefix, argument, template.Suffix);
     }
 
-    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte? expectedToken)
+    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte? expectedToken, bool enemyOccurrence = false, byte? secondToken = null)
     {
         StringBuilder text = new();
         string? prefix = null;
+        string? middle = null;
         for (int position = 0; position < source.Length; position++)
         {
             byte code = source[position];
@@ -104,11 +131,11 @@ public sealed class Ff7BattleSystemMessages
                 {
                     return new(text.ToString(), "");
                 }
-                if (prefix is null)
+                if (prefix is null || secondToken.HasValue && middle is null)
                 {
                     throw new InvalidDataException("A battle economy template must consume exactly one argument.");
                 }
-                return new(prefix, text.ToString());
+                return middle is null ? new(prefix, text.ToString()) : new(prefix, middle, text.ToString());
             }
             if (code < 0xE0)
             {
@@ -128,6 +155,24 @@ public sealed class Ff7BattleSystemMessages
                     throw new InvalidDataException("A battle economy template requires one unbound native WORD argument.");
                 }
                 prefix = text.ToString();
+                text.Clear();
+                position += 2;
+                if (enemyOccurrence)
+                {
+                    if (position + 3 >= source.Length || source[position + 1] != 0xEF || source[position + 2] != 0xFF || source[position + 3] != 0xFF)
+                    {
+                        throw new InvalidDataException("A battle enemy template requires its native occurrence suffix after the name.");
+                    }
+                    position += 3;
+                }
+            }
+            else if (code == secondToken && prefix is not null && middle is null)
+            {
+                if (position + 2 >= source.Length || source[position + 1] != 0xFF || source[position + 2] != 0xFF)
+                {
+                    throw new InvalidDataException("A battle template requires an unbound second actor argument.");
+                }
+                middle = text.ToString();
                 text.Clear();
                 position += 2;
             }

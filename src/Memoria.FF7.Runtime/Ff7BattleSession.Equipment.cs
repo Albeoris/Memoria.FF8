@@ -6,9 +6,25 @@ public sealed partial class Ff7BattleSession
 {
     private readonly HashSet<int> guestEquipmentSlots = [];
 
-    private Ff7EquipmentEffects ResidentEquipment(int slot)
+    private Ff7BattlePlayerStats? ResidentPlayerStats(int slot)
     {
-        return slot is >= 0 and < 3 && !guestEquipmentSlots.Contains(slot) && !IsGuestVitalsSlot(slot) && GetGuestAttack(slot) is null && party[slot] is { } stats ? stats.Equipment : default;
+        return slot is >= 0 and < 3 && !guestEquipmentSlots.Contains(slot) && !IsGuestVitalsSlot(slot) && GetGuestAttack(slot) is null ? party[slot] : null;
+    }
+
+    private Ff7EquipmentEffects ResidentEquipment(int slot) => ResidentPlayerStats(slot)?.Equipment ?? default;
+
+    private Ff7MateriaCommandEffect CommandEquipmentEffects(Ff7BattleQueuedCommand command)
+    {
+        return command.Priority >= 5 && !command.GuestAttack && ResidentPlayerStats(command.ActorSlot) is { } stats ? Ff7NativeLinkedCommandEffects.ForAction(stats.LinkedCommandEffects, command.CommandId, command.Argument) : Ff7MateriaCommandEffect.None;
+    }
+
+    private void QueueAddedCut(Ff7BattleQueuedCommand command, Ff7MateriaCommandEffect effects)
+    {
+        if ((effects & Ff7MateriaCommandEffect.AddedCut) != 0 && command.TargetMask != 0)
+        {
+            Ff7BattleQueuedCommand strike = new(3, command.ActorSlot, (byte)Ff7BattleCommand.Attack, 0, command.TargetMask) { AddedCut = true };
+            state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, strike) };
+        }
     }
 
     private uint BattleStatusImmunities(Ff7BattleActorState actor)

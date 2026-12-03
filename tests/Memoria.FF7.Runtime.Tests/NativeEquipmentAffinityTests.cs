@@ -67,8 +67,9 @@ internal static class NativeEquipmentAffinityTests
         CheckAccessory(equipped, kernel, 26, 6, 0x30000, 0);
         CheckAccessory(equipped, kernel, 30, 4, 0, 0);
         CheckAccessory(equipped, kernel, 31, 5, 0, 0);
-        Check(Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(4) && !Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(5), "Sneak Glove must be admitted independently of the unsupported Manipulate accessory effect.");
+        Check(Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(4) && Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(5) && !Ff7NativeEquipmentEffects.IsAccessorySpecialSupported(7), "The original Steal and Manipulate accessories must be admitted without accepting unknown selectors.");
         CheckIndependentPassives(original.Progress, kernel);
+        CheckWalkingAccessories(installation, original.Progress, kernel);
         CheckCoverSelection();
         Console.WriteLine("PASS original-resource equipment affinities, linked materia, and accessory status projection");
     }
@@ -128,6 +129,51 @@ internal static class NativeEquipmentAffinityTests
         random = new(randomTable, new(new byte[8]));
         selected = Ff7NativeCover.SelectTarget(1, 0, [new(0, 100, 0), new(1, 100, 0), new(2, 100, 4)], random);
         Check(selected == 0 && random.Capture().Indices[0] == 0, "Cover must skip its source, its original target, and an incapacitated candidate without draining battle randomness.");
+    }
+
+    private static void CheckWalkingAccessories(Ff7Installation installation, Ff7Progress source, IReadOnlyList<KernelSection> kernel)
+    {
+        Ff7CharacterState[] members = source.Characters.Select(character =>
+        {
+            byte[] record = character.NativeRecord.ToArray();
+            record[30] = 0x1B;
+            ushort hp = (ushort)(character.Id == 1 ? 0 : 11);
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), hp);
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(56), 15);
+            return character with { HitPoints = hp, NativeRecord = record };
+        }).ToArray();
+        Ff7Progress party = source with { Party = [0, 1, 255], Characters = members };
+        Check(Ff7NativeEquipmentEffects.Read(members[0], kernel).RestoresHitPointsWhileWalking, "Cat's Bell must appear in the shared equipment profile.");
+        Ff7Progress ordinary = Ff7NativePartyRecovery.ApplyWalkingAccessories(party, null);
+        Check(ordinary.Characters[0].HitPoints == 14 && ordinary.Characters[1].HitPoints == 2 && ordinary.Characters[2].HitPoints == 11, "Walking must add three HP, clear the low bit below the cap and skip reserve members.");
+        Ff7Progress mixed = Ff7NativePartyRecovery.ApplyWalkingAccessories(ordinary, [1]);
+        Check(mixed.Characters[0].HitPoints == 15 && mixed.Characters[1].HitPoints == 2 && BinaryPrimitives.ReadUInt16LittleEndian(mixed.Characters[0].NativeRecord.AsSpan(44)) == 15, "Walking recovery must reach an odd HP cap and preserve a guest's dormant equipment and HP.");
+
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF7_MENU_TEST_SAVE");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+        using Stream file = File.OpenRead(path);
+        Ff7SessionSave saved = CombinedSessionCodec.Read(file).Ff7 ?? throw new InvalidDataException("The selected fixture has no FFVII field state.");
+        Ff7SessionSave field = saved with { Progress = saved.Progress with { Party = [0, 1, 255], Characters = members, RandomEncountersEnabled = false } };
+        foreach (var (x, y) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+        {
+            using Ff7Session run = Ff7Session.Restore(installation, field);
+            for (int tick = 0; tick < 30 && run.FieldGeneration == saved.FieldGeneration; tick++)
+            {
+                byte phase = run.Progress.Encounters.MovementCounter;
+                run.MovePlayer(x, y, true);
+                run.AdvanceTick();
+                if (run.Progress.Encounters.MovementCounter < phase)
+                {
+                    Check(run.Progress.Characters[0].HitPoints == 14 && run.Progress.Characters[1].HitPoints == 2, "A completed field step must apply the accessory even with random encounters disabled.");
+                    return;
+                }
+                Check(run.Progress.Characters[0].HitPoints == 11, "A partial step applied a walking accessory prematurely.");
+            }
+        }
+        throw new InvalidOperationException("The selected field fixture did not permit a complete walking step.");
     }
 
     private static void PutMateria(byte[] character, int slot, byte id, uint abilityPoints = 0)

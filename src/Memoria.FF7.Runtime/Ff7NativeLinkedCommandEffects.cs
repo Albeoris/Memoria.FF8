@@ -9,26 +9,34 @@ public enum Ff7MateriaCommandEffect : byte
     AbsorbMp = 1,
     AbsorbHp = 2,
     Steal = 8,
-    AddedCut = 16
+    AddedCut = 16,
+    QuadraMagic = 32
 }
 
-public readonly record struct Ff7LinkedCommandEffect(byte Command, byte Argument, Ff7MateriaCommandEffect Effects);
+public readonly record struct Ff7LinkedCommandEffect(byte Command, byte Argument, Ff7MateriaCommandEffect Effects)
+{
+    public int QuadraMagicCopies { get; init; }
+    public int QuadraMagicUses { get; init; }
+    public int QuadraMagicCasts => QuadraMagicCopies == 0 ? 0 : Math.Min(8, 3 + QuadraMagicCopies);
+}
 
 internal static class Ff7NativeLinkedCommandEffects
 {
     internal static IReadOnlyList<Ff7LinkedCommandEffect> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {
         ReadOnlySpan<byte> directory = kernel[8].Data.Span;
-        Dictionary<(byte Command, byte Argument), Ff7MateriaCommandEffect> effects = [];
+        Dictionary<(byte Command, byte Argument), Ff7LinkedCommandEffect> effects = [];
         HashSet<byte>? commands = null;
         foreach (Ff7LinkedMateriaPair pair in Ff7NativeEquipmentEffects.ReadLinkedMateria(character, kernel))
         {
-            Ff7MateriaCommandEffect effect = directory[(byte)pair.Support * 20 + 14] switch
+            ReadOnlySpan<byte> support = directory.Slice((byte)pair.Support * 20, 20);
+            Ff7MateriaCommandEffect effect = support[14] switch
             {
                 0x59 => Ff7MateriaCommandEffect.AbsorbMp,
                 0x5A => Ff7MateriaCommandEffect.AbsorbHp,
                 0x5C => Ff7MateriaCommandEffect.AddedCut,
                 0x5D => Ff7MateriaCommandEffect.Steal,
+                0x63 => Ff7MateriaCommandEffect.QuadraMagic,
                 _ => Ff7MateriaCommandEffect.None
             };
             if (effect == Ff7MateriaCommandEffect.None)
@@ -38,6 +46,11 @@ internal static class Ff7NativeLinkedCommandEffects
 
             ReadOnlySpan<byte> partner = directory.Slice((byte)pair.Partner * 20, 20);
             int kind = partner[13] & 15;
+            int quadraRank = effect == Ff7MateriaCommandEffect.QuadraMagic ? Ff7NativeMateriaInventory.ReadLevel(support, pair.Support >> 8) : 0;
+            if (quadraRank != 0 && kind is not (9 or 10 or 11 or 12))
+            {
+                continue;
+            }
             switch (kind)
             {
                 case 6:
@@ -70,46 +83,54 @@ internal static class Ff7NativeLinkedCommandEffects
                     {
                         if (spell < 0x36)
                         {
-                            Add((byte)Ff7BattleCommand.Magic, spell, effect);
+                            Add((byte)Ff7BattleCommand.Magic, spell, effect, quadraRank);
                         }
                     }
                     break;
                 case 10:
                     for (byte spell = 0; spell < 0x36; spell++)
                     {
-                        Add((byte)Ff7BattleCommand.Magic, spell, effect);
+                        Add((byte)Ff7BattleCommand.Magic, spell, effect, quadraRank);
                     }
                     break;
                 case 11:
-                    Add((byte)Ff7BattleCommand.Summon, partner[14], effect);
+                    Add((byte)Ff7BattleCommand.Summon, partner[14], effect, quadraRank);
                     break;
                 case 12:
                     for (byte summon = 0x38; summon < 0x48; summon++)
                     {
-                        Add((byte)Ff7BattleCommand.Summon, summon, effect);
+                        Add((byte)Ff7BattleCommand.Summon, summon, effect, quadraRank);
                     }
                     break;
             }
         }
-        return effects.Count == 0 ? Array.Empty<Ff7LinkedCommandEffect>() : Array.AsReadOnly(effects.OrderBy(row => row.Key).Select(row => new Ff7LinkedCommandEffect(row.Key.Command, row.Key.Argument, row.Value)).ToArray());
+        return effects.Count == 0 ? Array.Empty<Ff7LinkedCommandEffect>() : Array.AsReadOnly(effects.OrderBy(row => row.Key).Select(row => row.Value).ToArray());
 
-        void Add(byte command, byte argument, Ff7MateriaCommandEffect effect)
+        void Add(byte command, byte argument, Ff7MateriaCommandEffect effect, int quadraRank = 0)
         {
             var key = (command, argument);
-            effects[key] = effects.GetValueOrDefault(key) | effect;
+            Ff7LinkedCommandEffect existing = effects.GetValueOrDefault(key, new(command, argument, Ff7MateriaCommandEffect.None));
+            effects[key] = existing with
+            {
+                Effects = existing.Effects | effect,
+                QuadraMagicCopies = existing.QuadraMagicCopies + (quadraRank == 0 ? 0 : 1),
+                QuadraMagicUses = existing.QuadraMagicUses + quadraRank
+            };
         }
     }
 
-    internal static Ff7MateriaCommandEffect ForAction(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument)
+    internal static Ff7MateriaCommandEffect ForAction(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument) => ActionEntry(effects, command, argument).Effects;
+
+    internal static Ff7LinkedCommandEffect ActionEntry(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument)
     {
         int ability = command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon ? argument : 0;
         foreach (Ff7LinkedCommandEffect effect in effects)
         {
             if (effect.Command == command && effect.Argument == ability)
             {
-                return effect.Effects;
+                return effect;
             }
         }
-        return Ff7MateriaCommandEffect.None;
+        return default;
     }
 }

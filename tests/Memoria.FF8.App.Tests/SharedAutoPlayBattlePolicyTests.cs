@@ -105,6 +105,22 @@ public sealed class SharedAutoPlayBattlePolicyTests
     }
 
     [Fact]
+    public void Ff7UsesSlashAllAsTheNativeAttackAndTargetsTheWholeEnemyGroup()
+    {
+        Ff7BattleCommandOption slash = new(Ff7BattleCommand.SlashAll, 0, 0x30, false, true) { AllTargets = true, DisplayName = "Slash-All" };
+        Ff7BattleCommandOption limit = new(Ff7BattleCommand.Limit, 0x87, 0x10, true, true);
+        Ff7BattleActorState[] actors = [Actor(0), Actor(6, 0), Actor(5), Actor(4)];
+        Ff7Scene.BattleMenuGroup group = Ff7Scene.HostBattleMenuGroup((slash.Command, nameof(Ff7BattleCommand.SlashAll)), [slash]);
+
+        Assert.False(group.OpensSubmenu);
+        Assert.Equal("Slash-All", group.Name);
+        var selected = Ff7Scene.PlanAutoPlayBattleCommand([limit, slash], actors)!.Value;
+        Assert.Same(slash, selected.Command);
+        Assert.Equal(5, selected.TargetSlot);
+        Assert.Equal((ushort)0x30, Ff7Scene.AutoPlayBattleTargetMask(selected.Command, selected.TargetSlot));
+    }
+
+    [Fact]
     public void Ff7WaitsWhenNoLivingSupportedNativeTargetExists()
     {
         Ff7BattleCommandOption attack = new(Ff7BattleCommand.Attack, 0, 0x10, true, true);

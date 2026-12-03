@@ -6,14 +6,15 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private readonly Dictionary<bool, Ff7BattleSummonModel> summonModels = [];
+    private readonly Dictionary<string, Ff7BattleSummonModel> summonModels = new(StringComparer.OrdinalIgnoreCase);
 
     private void DrawSummonModel(ITriangleRenderer renderer, Ff7BattleSummonModelDraw draw, CameraView view)
     {
-        if (!summonModels.TryGetValue(draw.FatChocobo, out Ff7BattleSummonModel? resource))
+        string bank = draw.ArchivePrefix;
+        if (!summonModels.TryGetValue(bank, out Ff7BattleSummonModel? resource))
         {
-            resource = Ff7BattleSummonModel.Load(MagicArchive(), draw.FatChocobo);
-            summonModels.Add(draw.FatChocobo, resource);
+            resource = Ff7BattleSummonModel.Load(MagicArchive(), bank);
+            summonModels.Add(bank, resource);
         }
         BattleClipFrame frame = resource.Frame(draw.Clip, draw.Frame);
         Matrix4x4 world = Matrix4x4.CreateRotationY(draw.Yaw * (MathF.Tau / 4096)) * Matrix4x4.CreateTranslation(draw.Position.ToVector());

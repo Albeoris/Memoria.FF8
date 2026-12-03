@@ -13,11 +13,15 @@ public sealed partial class Ff7BattleSession
     private void ScheduleActorDeath(int slot)
     {
         byte kind = animations!.DeathType(ActorModel(slot));
+        if (kind < 17 && Actor(slot).Morphed)
+        {
+            kind = 7;
+        }
         if (kind == 1)
         {
             state = state with { ActorMotion = Ff7BattleActorMotionEffects.ScheduleDeath(state.ActorMotion ?? new(), slot) };
         }
-        else if (kind is 0 or 3 or 17 or 18)
+        else if (kind is 0 or 3 or 7 or 17 or 18)
         {
             state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleActorDeath(EnsurePrimaryEffects(), slot, kind) };
         }
@@ -36,7 +40,7 @@ public sealed partial class Ff7BattleSession
     private void StartExplicitActorDeath(int slot, ReadOnlySpan<byte> operands)
     {
         byte kind = operands[0];
-        if (kind is not (0 or 1 or 3 or 17 or 18) || operands[1] > 1)
+        if (kind is not (0 or 1 or 3 or 7 or 17 or 18) || operands[1] > 1)
         {
             throw new NotSupportedException($"FFVII explicit actor death kind {kind}, sound selector {operands[1]}, model {ActorModel(slot)} requires its native callback owner.");
         }

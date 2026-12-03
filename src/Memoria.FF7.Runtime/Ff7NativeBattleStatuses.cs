@@ -18,6 +18,7 @@ public static class Ff7NativeBattleStatuses
     public const uint Reflect = 0x40000;
     public const uint Shield = 0x100000;
     public const uint DeathSentence = 0x200000;
+    public const uint Manipulate = 0x400000;
     public const uint Berserk = 0x800000;
     public const uint Peerless = 0x1000000;
     public const uint Paralysis = 0x2000000;

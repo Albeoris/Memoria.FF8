@@ -1,9 +1,10 @@
+using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
-/// <summary>Reads the initial per-spell battle uses granted by linked All materia.</summary>
+/// <summary>Reads the initial per-action battle uses granted by All and Mega All materia.</summary>
 public static class Ff7NativeBattleAll
 {
     public static IReadOnlyDictionary<byte, int> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
@@ -24,23 +25,85 @@ public static class Ff7NativeBattleAll
             ReadOnlySpan<byte> magic = materia.Slice((byte)pair.Partner * 20, 20);
             AddPair(support, pair.Support >> 8, magic, pair.Partner >> 8, attacks, uses);
         }
+        int megaAllRank = 0;
+        for (int slot = 0; slot < 16; slot++)
+        {
+            uint encoded = BinaryPrimitives.ReadUInt32LittleEndian(record[(64 + slot * 4)..]);
+            if ((byte)encoded == byte.MaxValue)
+            {
+                continue;
+            }
+            if ((byte)encoded >= 96)
+            {
+                throw new InvalidDataException("FFVII All materia admission references an absent original materia.");
+            }
+            ReadOnlySpan<byte> equipped = materia.Slice((byte)encoded * 20, 20);
+            if (IsMegaAll(equipped))
+            {
+                megaAllRank += Ff7NativeMateriaInventory.ReadLevel(equipped, encoded >> 8);
+            }
+        }
+        if (megaAllRank > 0)
+        {
+            uses[GroupUseKey(Ff7BattleCommand.SlashAll, 0)] = megaAllRank;
+            foreach (Ff7BattleSpell spell in Ff7NativeBattleSpells.Read(character, kernel))
+            {
+                if ((spell.Attack.TargetFlags & 8) != 0)
+                {
+                    uses[spell.AttackId] = uses.GetValueOrDefault(spell.AttackId) + megaAllRank;
+                }
+            }
+            foreach (Ff7NativeBattleCommandGrant grant in Ff7NativeBattleCommandGrants.Read(character, kernel))
+            {
+                Ff7BattleCommand command = (Ff7BattleCommand)grant.Command;
+                if (SupportsMegaAllGrouping(command))
+                {
+                    uses[GroupUseKey(command, 0)] = megaAllRank;
+                }
+            }
+        }
         return new ReadOnlyDictionary<byte, int>(uses);
     }
 
+    internal static bool IsMegaAll(ReadOnlySpan<byte> materia) => (materia[13] & 15) == 4 && materia[14] == 0x51;
+
+    internal static bool SupportsMegaAllGrouping(Ff7BattleCommand command)
+        => command is Ff7BattleCommand.Steal or Ff7BattleCommand.Sense or Ff7BattleCommand.Morph or Ff7BattleCommand.Deathblow or Ff7BattleCommand.Manipulate or Ff7BattleCommand.Mug;
+
+    internal static byte GroupUseKey(Ff7BattleCommand command, ushort argument)
+        => command == Ff7BattleCommand.Magic ? checked((byte)argument) : (byte)(0x80 | (byte)command);
+
     private static void AddPair(ReadOnlySpan<byte> support, uint supportAp, ReadOnlySpan<byte> magic, uint magicAp, ReadOnlySpan<byte> attacks, Dictionary<byte, int> uses)
     {
-        if ((support[13] & 0x0F) != 5 || support[14] != 0x51 || (magic[13] & 0x0F) != 9)
+        if ((support[13] & 0x0F) != 5 || support[14] != 0x51)
         {
             return;
         }
         int supportLevel = Ff7NativeMateriaInventory.ReadLevel(support, supportAp);
+        if ((magic[13] & 0x0F) == 10)
+        {
+            for (byte spell = 0; spell < 56; spell++)
+            {
+                AddEligibleSpell(spell, supportLevel, attacks, uses);
+            }
+            return;
+        }
+        if ((magic[13] & 0x0F) != 9)
+        {
+            return;
+        }
         int magicLevel = Ff7NativeMateriaInventory.ReadLevel(magic, magicAp);
         foreach (byte spell in magic.Slice(14, magicLevel))
         {
-            if (spell < 56 && (attacks[spell * Ff7BattleAttack.RecordSize + 0x0C] & 8) != 0)
-            {
-                uses[spell] = uses.GetValueOrDefault(spell) + supportLevel;
-            }
+            AddEligibleSpell(spell, supportLevel, attacks, uses);
+        }
+    }
+
+    private static void AddEligibleSpell(byte spell, int level, ReadOnlySpan<byte> attacks, Dictionary<byte, int> uses)
+    {
+        if (spell < 56 && (attacks[spell * Ff7BattleAttack.RecordSize + 0x0C] & 8) != 0)
+        {
+            uses[spell] = uses.GetValueOrDefault(spell) + level;
         }
     }
 }
