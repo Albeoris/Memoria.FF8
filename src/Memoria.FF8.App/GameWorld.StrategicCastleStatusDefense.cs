@@ -5,6 +5,57 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    internal bool TryPrepareStrategicChandelierGuardianLoadout()
+    {
+        if (session.InputConfiguration?.CommandSeals != NativeCommandSeal.None || HasPendingBattle ||
+            session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||
+            !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, 2]))
+        {
+            return false;
+        }
+
+        const int zell = 1;
+        const int irvine = 2;
+        const int quezacotl = 0;
+        const int siren = 3;
+        const int speedTeachingItem = 90;
+        const int speedPassive = 55;
+        int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << quezacotl) != 0);
+        if (owner >= 3 && vitals.GuardianForces[quezacotl] is { HitPoints: > 0 } &&
+            Apply(new(PlayerActionKind.ReassignGuardianForce, irvine, Text: FormattableString.Invariant($"{quezacotl}"), Quantity: owner)).Accepted)
+        {
+            return true;
+        }
+        if (owner == irvine)
+        {
+            foreach ((int slot, int spell) in new[] { (0, 44), (4, 26), (3, 28) })
+            {
+                if (vitals.JunctionMagicSlotAvailable(irvine, slot) && vitals.GetMagicCount(irvine, spell) > 0 &&
+                    vitals.Records[irvine].Junction.MagicJunctions[slot] != spell &&
+                    Apply(new(PlayerActionKind.ReassignJunctionMagic, irvine, Text: FormattableString.Invariant($"{spell}"), Quantity: slot)).Accepted)
+                {
+                    return true;
+                }
+            }
+        }
+        if ((vitals.Records[zell].Junction.GuardianForces & 1 << siren) != 0 && vitals.JunctionAbilitySlots(zell) > 3 &&
+            (byte)(vitals.Records[zell].Junction.Abilities >> 24) == 0)
+        {
+            if (!vitals.GuardianForces[siren].HasLearnedAbility(speedPassive) && economy.Items.Any(item => item.ItemId == speedTeachingItem && item.Count > 0) &&
+                FieldItemCatalog.FieldItem(speedTeachingItem) is { SupportsGuardianForceUse: true, Type: 17, Power: speedPassive } &&
+                Apply(new(PlayerActionKind.UseFieldItem, speedTeachingItem, Quantity: 16 + siren)).Accepted)
+            {
+                return true;
+            }
+            if (vitals.GuardianForces[siren].HasLearnedAbility(speedPassive) &&
+                Apply(new(PlayerActionKind.SetJunctionAbility, zell, Text: FormattableString.Invariant($"{speedPassive}"), Quantity: 3)).Accepted)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     internal bool TryPrepareStrategicFinalMagic(bool includeReserves)
     {
         if (session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals || HasPendingBattle)

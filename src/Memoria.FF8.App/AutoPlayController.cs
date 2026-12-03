@@ -739,9 +739,10 @@ internal sealed partial class AutoPlayController : IDisposable
             RetainClassroomPreparationCheckpoint(world);
             bool keepsFinalLoadout = (world.Events.FieldId is 583 or 573 || world.Events.FieldId is >= 556 and <= 596 && run.CastleRecovery is { ForFinalReserves: true }) &&
                 CanPrepareCastleFinalMagic(world);
+            bool keepsSummoningLoadout = run.CastleRecovery is { ReturnedInside: true } && ReadCastleSummoningGuardianStation(world) == 8;
             preparesGalleryGuardian = world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world) &&
                 !world.HasStrategicCastlePartyKnockouts(1) && !CastleGalleryShouldSwitchParties();
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && !preparesGalleryGuardian && run.CastleRecovery is not { ReturnedInside: false } &&
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && !keepsSummoningLoadout && !preparesGalleryGuardian && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;
@@ -769,12 +770,19 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
+        bool preparesSummoningGuardian = StopBeforeBattleFormation == 372 && world.Events.FieldId == 596 && run.CastleRecovery is { ReturnedInside: false } &&
+            world.Events.EventMemory.Read(370, 1).Values is [8];
+        if (preparesSummoningGuardian && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicChandelierGuardianLoadout())
+        {
+            ResetIdleDeadline();
+            return;
+        }
         bool restoringCastleParty = world.Events.FieldId == 596 && (run.CastleRecovery is { ReturnedInside: false, FromFinalAntechamber: true } ||
             run.CastleWardLoadoutPrepared && KeepsCastleWardLoadout || run.CastleRecovery is { ReturnedInside: false } && WantsCastleGallery(world));
         bool maintainsCastleParty = restoringCastleParty || world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { FromFinalAntechamber: true } &&
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
         bool preparesFinalMagic = world.Events.FieldId == 583 && CanPrepareCastleFinalMagic(world);
-        bool preparesFinalReserves = restoringCastleParty && (run.CastleRecovery is { ForFinalReserves: true } || WantsCastleGallery(world));
+        bool preparesFinalReserves = restoringCastleParty && !preparesSummoningGuardian && (run.CastleRecovery is { ForFinalReserves: true } || WantsCastleGallery(world));
         if ((preparesFinalMagic || preparesFinalReserves || preparesGalleryGuardian) && world.Events.CanOpenFieldMenu &&
             world.TryPrepareStrategicFinalMagic(includeReserves: preparesFinalMagic || preparesFinalReserves))
         {
@@ -783,7 +791,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty || preparesFinalMagic || preparesGalleryGuardian ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
                 restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic || preparesGalleryGuardian,
-                includeFinalReserves: preparesFinalReserves || preparesFinalMagic || preparesGalleryGuardian) || world.TryTransferStrategicRecoveryMagic()))
+                includeFinalReserves: preparesFinalReserves || preparesSummoningGuardian || preparesFinalMagic || preparesGalleryGuardian) || world.TryTransferStrategicRecoveryMagic()))
         {
             ResetIdleDeadline();
             return;

@@ -113,6 +113,16 @@ internal sealed partial class AutoPlayController
         }
         if (ReadCastleSummoningGuardianStation(world) is int station)
         {
+            if (world.Events.EventMemory.Read(334, 1).Values is [int summoningSeals])
+            {
+                run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)summoningSeals), field, world.Events.Scene.PreviousFieldWord84,
+                    needsRecovery: station == 8 && world.HasStrategicCastlePartyKnockouts(1));
+                if (run.CastleRecovery is { ReturnedInside: false })
+                {
+                    world.PrepareStrategicCastleRetreat();
+                    return CastleRecoveryExit(world, available);
+                }
+            }
             // NG-083: Park the alternate party on the original chandelier lever before approaching the guardian.
             return (station, field) switch
             {
