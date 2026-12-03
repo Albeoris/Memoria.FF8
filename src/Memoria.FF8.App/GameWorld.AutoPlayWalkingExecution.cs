@@ -55,18 +55,23 @@ internal sealed partial class GameWorld
 
     public AutoPlayWalkResult WalkAutoPlayApproach(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline = null, IReadOnlySet<int>? avoidedLines = null, int? requiredGateway = null)
     {
+        return WalkAutoPlayApproach(target, onProgress, idleDeadline, avoidedLines, requiredGateway, yieldFieldWork: null).GetAwaiter().GetResult();
+    }
+
+    internal async ValueTask<AutoPlayWalkResult> WalkAutoPlayApproach(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline, IReadOnlySet<int>? avoidedLines, int? requiredGateway, Func<ValueTask>? yieldFieldWork)
+    {
         bool restoreFast = AutoPlayFastMovement && Events.FieldId == 561 &&
             Events.EventMemory.Read(376, 1).Values is [0] && Events.EventMemory.Read(373, 1).Values is [int keys] && (keys & 4) == 0 &&
             ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram;
         if (!restoreFast)
         {
-            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines, requiredGateway);
+            return await WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines, requiredGateway, yieldFieldWork);
         }
         try
         {
             // NG-083: Walk on the bridge until the original key is picked up.
             AutoPlayFastMovement = false;
-            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines, requiredGateway);
+            return await WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines, requiredGateway, yieldFieldWork);
         }
         finally
         {
@@ -74,7 +79,7 @@ internal sealed partial class GameWorld
         }
     }
 
-    private AutoPlayWalkResult WalkAutoPlayApproachCore(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline, IReadOnlySet<int>? avoidedLines, int? requiredGateway)
+    private async ValueTask<AutoPlayWalkResult> WalkAutoPlayApproachCore(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline, IReadOnlySet<int>? avoidedLines, int? requiredGateway, Func<ValueTask>? yieldFieldWork)
     {
         int field = Events.FieldId;
         if (field == 777 && target is { ObjectId: 11, Kind: AutoPlayTargetKind.Contact, RequiresConfirm: false } && Events.Variables.GetValueOrDefault(256) == 467 &&
@@ -117,6 +122,10 @@ internal sealed partial class GameWorld
         int plannedTriangle = -1;
         for (int frame = 0; frame < 20_000; frame++)
         {
+            if (yieldFieldWork is not null)
+            {
+                await yieldFieldWork();
+            }
             if (Events.FieldId != field || NextTrigger.Kind != PlayerTriggerKind.Playable || !Events.CanAcceptMovementInput)
             {
                 return new(false, true);
@@ -129,13 +138,13 @@ internal sealed partial class GameWorld
             int currentTriangle = Events.PlayerActor!.WalkmeshTriangle;
             bool searchRoute = plannedTriangle != currentTriangle;
             plannedTriangle = currentTriangle;
-            AutoPlayWalkResult WalkRoute(AutoPlayWalkingRoute route)
+            ValueTask<AutoPlayWalkResult> WalkRoute(AutoPlayWalkingRoute route)
             {
-                return WalkAutoPlayRoute(route, onProgress, approachObjectId, approachTarget: contactTarget, stepProbe: avoidedLines is { Count: > 0 } || requiredGateway is not null ? ProbeLiveStep : null);
+                return WalkAutoPlayRouteCooperatively(route, onProgress, approachObjectId, contact: null, contactTarget, avoidedLines is { Count: > 0 } || requiredGateway is not null ? ProbeLiveStep : null, allowFast: true, yieldFieldWork);
             }
             if (searchRoute && TryFindAutoPlayWalkingRoute(target, out AutoPlayWalkingRoute route, idleDeadline, ProbeRoute))
             {
-                return WalkRoute(route);
+                return await WalkRoute(route);
             }
             // A frozen peer layout cannot prove that future party-following steps
             // are unavailable. Reprobe each local step against live peers. Rebuild
@@ -156,9 +165,13 @@ internal sealed partial class GameWorld
             {
                 if (!searchRoute && TryFindAutoPlayWalkingRoute(target, out AutoPlayWalkingRoute refreshed, idleDeadline, ProbeRoute))
                 {
-                    return WalkRoute(refreshed);
+                    return await WalkRoute(refreshed);
                 }
                 return new(false, false);
+            }
+            if (yieldFieldWork is not null)
+            {
+                await yieldFieldWork();
             }
             AutoPlayWalkResult step = StepAutoPlayWalking(advance.Value, field, pending, approachObjectId, contactTarget, out bool moved);
             if (step.Interrupted)
@@ -251,6 +264,11 @@ internal sealed partial class GameWorld
 
     public AutoPlayWalkResult WalkAutoPlayRoute(AutoPlayWalkingRoute route, Action onProgress, int approachObjectId = -1, AutoPlayTarget? contact = null, AutoPlayTarget? approachTarget = null, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementResult>? stepProbe = null, bool allowFast = true)
     {
+        return WalkAutoPlayRouteCooperatively(route, onProgress, approachObjectId, contact, approachTarget, stepProbe, allowFast, yieldFieldWork: null).GetAwaiter().GetResult();
+    }
+
+    private async ValueTask<AutoPlayWalkResult> WalkAutoPlayRouteCooperatively(AutoPlayWalkingRoute route, Action onProgress, int approachObjectId, AutoPlayTarget? contact, AutoPlayTarget? approachTarget, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementResult>? stepProbe, bool allowFast, Func<ValueTask>? yieldFieldWork)
+    {
         int field = Events.FieldId;
         HashSet<int> pending = Events.Actors.Where(actor => Events.HasPendingAutoPlayInteraction(actor.ObjectId)).Select(actor => actor.ObjectId).ToHashSet();
         int frames = 0;
@@ -260,6 +278,10 @@ internal sealed partial class GameWorld
             float bestDistance = float.PositiveInfinity;
             while (true)
             {
+                if (yieldFieldWork is not null)
+                {
+                    await yieldFieldWork();
+                }
                 if (Events.FieldId != field || NextTrigger.Kind != PlayerTriggerKind.Playable || !Events.CanAcceptMovementInput)
                 {
                     return new(false, true);

@@ -581,8 +581,8 @@ internal sealed partial class AutoPlayController : IDisposable
         MaintainCapture(deferWhileHeadroom: campaignCollectionDeferred);
     }
 
-    /// <summary>Runs immediately, bounded by wall time only for keeping the graphical host responsive.</summary>
-    public void Advance(int stepBudget = 256, Action<BattleSession>? advanceBattlePresentation = null, Action<float, float>? advanceMoviePresentation = null, Func<GameWorld, BattleAtbMode, byte, ValueTask>? prepareBattleEntry = null)
+    /// <summary>Advances the native run within the interactive host work budget.</summary>
+    public void Advance(int stepBudget = 256, Action<BattleSession>? advanceBattlePresentation = null, Action<float, float>? advanceMoviePresentation = null, Func<GameWorld, BattleAtbMode, byte, ValueTask>? prepareBattleEntry = null, Func<ValueTask>? yieldFieldWork = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(stepBudget, 1);
         PollBackgroundCapture();
@@ -641,7 +641,7 @@ internal sealed partial class AutoPlayController : IDisposable
                         RetainPreparationCheckpoint("after-opening", () => CaptureState());
                     }
                     waitingForDisplay = true;
-                }, prepareBattleEntry);
+                }, prepareBattleEntry, yieldFieldWork);
                 if (TryStopAtNativeCombatDefeat())
                 {
                     run.Steps++;
@@ -822,7 +822,7 @@ internal sealed partial class AutoPlayController : IDisposable
         return session.PrepareSnapshot();
     }
 
-    private async ValueTask Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation, Func<GameWorld, BattleAtbMode, byte, ValueTask>? prepareBattleEntry)
+    private async ValueTask Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation, Func<GameWorld, BattleAtbMode, byte, ValueTask>? prepareBattleEntry, Func<ValueTask>? yieldFieldWork = null)
     {
         GameWorld world;
         bool preparesGalleryGuardian;
@@ -1215,6 +1215,7 @@ internal sealed partial class AutoPlayController : IDisposable
             run.SettleFrames++;
             return;
         }
+        await YieldFieldWork(yieldFieldWork);
         run.SceneFrames = 0;
         run.ScriptedInputSteps = 0;
         FinishWalkInterruption(world);
@@ -1382,6 +1383,7 @@ internal sealed partial class AutoPlayController : IDisposable
             WaitForNativeFrontier();
             return;
         }
+        await YieldFieldWork(yieldFieldWork);
         RecordRecentAction($"Plan {next.Event.Id}: destination={next.Route?.DestinationVisitKey}; refresh={next.RefreshVisitKey}");
         AutoPlayEventCoverage currentEvent = run.Coverage.Visits.Single(item => item.Visit.Key == visit).Events.Single(item => item.Event.Id == next.Event.Id);
         IReadOnlyList<AutoPlayTarget> plannedTargets = targets;
@@ -1401,6 +1403,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         AutoPlayTarget[] variants = OrderAutoPlayWalkingVariants(plannedTargets.Where(item => item.CoverageId == next.Event.Id && item.Id != skippedWalkVariant && !currentEvent.UnavailableVariants.Contains(item.Id) && !currentEvent.PolicyDeferredVariants.Contains(item.Id)), resumedWalk?.Source.Target.Id ?? next.Route?.TargetId);
         AutoPlayTarget target = variants.FirstOrDefault() ?? throw new InvalidDataException("Planned event is no longer available in the current field.");
+        Func<ValueTask>? yieldApproach = yieldFieldWork is null ? null : () => YieldFieldWork(yieldFieldWork);
         int variantAttempt = 0;
         string BeforeVariant()
         {
@@ -1472,6 +1475,7 @@ internal sealed partial class AutoPlayController : IDisposable
                     skippedInterruptedVariant = true;
                     continue;
                 }
+                await YieldFieldWork(yieldFieldWork);
                 string checkpoint = BeforeVariant();
                 AutoPlayWalkAttempt attempt = CaptureWalkAttempt(world, source, targets);
                 if (world.PrepareAutoPlayBridgeLift(variant, ResetIdleDeadline) is { } preparation)
@@ -1517,7 +1521,8 @@ internal sealed partial class AutoPlayController : IDisposable
                     break;
                 }
                 RecordRecentAction("Walk " + variant.Id);
-                AutoPlayWalkResult walk = world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines);
+                await YieldFieldWork(yieldFieldWork);
+                AutoPlayWalkResult walk = await world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines, requiredGateway: null, yieldApproach);
                 RecordRecentAction($"Approach {variant.Id}: {walk}; position={world.Events.Scene.NativePlayerPosition}");
                 if (walk.Interrupted)
                 {
@@ -1580,6 +1585,7 @@ internal sealed partial class AutoPlayController : IDisposable
                     skippedInterruptedVariant = true;
                     continue;
                 }
+                await YieldFieldWork(yieldFieldWork);
                 string checkpoint = BeforeVariant();
                 RecordRecentAction("Walk " + variant.Id);
                 AutoPlayWalkAttempt attempt = CaptureWalkAttempt(world, source, targets);
@@ -1591,7 +1597,8 @@ internal sealed partial class AutoPlayController : IDisposable
                         _ => null
                     }
                     : null;
-                AutoPlayWalkResult walk = world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines, requiredGateway);
+                await YieldFieldWork(yieldFieldWork);
+                AutoPlayWalkResult walk = await world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines, requiredGateway, yieldApproach);
                 RecordRecentAction($"Approach {variant.Id}: {walk}; position={world.Events.Scene.NativePlayerPosition}");
                 bool canFaceDoor = !walk.Interrupted && variant.RequiresConfirm && world.Events.IsAutoPlayDoorActionNearby(variant.ObjectId);
                 // A native proposal can activate held contact before the mesh
@@ -1610,9 +1617,11 @@ internal sealed partial class AutoPlayController : IDisposable
                     source = approachedSource;
                     attempt = CaptureWalkAttempt(world, source, targets);
                     ActivateTarget(variant, checkpoint, source);
+                    await YieldFieldWork(yieldFieldWork);
                     walk = canFaceDoor ? world.FaceAutoPlayTarget(variant) : world.WalkAutoPlayContact(variant, ResetIdleDeadline);
                     RecordRecentAction($"Contact {variant.Id}: {walk}; position={world.Events.Scene.NativePlayerPosition}");
                 }
+                await YieldFieldWork(yieldFieldWork);
                 bool contacted = walk.ContactTriggered || walk.GatewayIndex is int actualGateway && IsPlannedGateway(variant, actualGateway);
                 if (contacted && run.ActiveTargetId != variant.Id)
                 {
@@ -1695,8 +1704,25 @@ internal sealed partial class AutoPlayController : IDisposable
                 run.ActiveTargetId = null;
                 run.ActiveObjectId = -1;
             }
+            await YieldFieldWork(yieldFieldWork);
             Apply(new(PlayerActionKind.Wait));
         }
+    }
+
+    private async ValueTask YieldFieldWork(Func<ValueTask>? yieldFieldWork)
+    {
+        if (yieldFieldWork is null)
+        {
+            return;
+        }
+        ValueTask frame = yieldFieldWork();
+        if (frame.IsCompletedSuccessfully)
+        {
+            frame.GetAwaiter().GetResult();
+            return;
+        }
+        using IDisposable suspended = idleDeadline.Suspend();
+        await frame;
     }
 
     internal static AutoPlayTarget[] OrderAutoPlayWalkingVariants(IEnumerable<AutoPlayTarget> targets, string? preferredTarget)

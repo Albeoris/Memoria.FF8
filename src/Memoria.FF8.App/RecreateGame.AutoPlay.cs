@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
@@ -11,10 +12,31 @@ internal sealed partial class RecreateGame
     private bool autoPlayFailureHeld;
     private bool renderedAutoPlay;
     private string? autoPlayHostError;
+    private TaskCompletionSource? autoPlayFieldFrame;
+    private long autoPlayFieldFrameStarted;
+
+    private ValueTask YieldAutoPlayFieldWork()
+    {
+        if (Stopwatch.GetElapsedTime(autoPlayFieldFrameStarted) < TimeSpan.FromMilliseconds(250))
+        {
+            return ValueTask.CompletedTask;
+        }
+        // The next host update releases this boundary without advancing the native clock.
+        autoPlayFieldFrame = new();
+        return new(autoPlayFieldFrame.Task);
+    }
+
+    private void CancelAutoPlayFieldFrame()
+    {
+        TaskCompletionSource? fieldFrame = autoPlayFieldFrame;
+        autoPlayFieldFrame = null;
+        fieldFrame?.TrySetCanceled();
+    }
 
     private void StopAutoPlayForPlayerSession()
     {
         autoPlay?.Stop();
+        CancelAutoPlayFieldFrame();
         WriteTerminalRenderedAutoPlayProfile();
         autoPlay?.Dispose();
         autoPlay = null;
@@ -90,6 +112,10 @@ internal sealed partial class RecreateGame
 
     private bool UpdateAutoPlay(GameTime gameTime, InputFrame input)
     {
+        if (autoPlay?.Running != true)
+        {
+            CancelAutoPlayFieldFrame();
+        }
         if (autoPlay?.Running != true && !autoPlayFailureHeld)
         {
             return false;
@@ -143,7 +169,16 @@ internal sealed partial class RecreateGame
         autoPlayAdvancedThisFrame = true;
         using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.AutoPlayAdvance))
         {
-            autoPlay.Advance(256, active => AdvanceAutoPlayBattlePresentation(active, gameTime.ElapsedGameTime), renderedAutoPlay ? (horizontal, vertical) => UpdateMovie(gameTime, new InputFrame(-horizontal, vertical, false, false, false, false), automatic: true) : null, renderedAutoPlay ? PrepareRenderedAutoPlayBattleEntry : null);
+            autoPlayFieldFrameStarted = Stopwatch.GetTimestamp();
+            if (autoPlayFieldFrame is { } fieldFrame)
+            {
+                autoPlayFieldFrame = null;
+                fieldFrame.SetResult();
+            }
+            else
+            {
+                autoPlay.Advance(256, active => AdvanceAutoPlayBattlePresentation(active, gameTime.ElapsedGameTime), renderedAutoPlay ? (horizontal, vertical) => UpdateMovie(gameTime, new InputFrame(-horizontal, vertical, false, false, false, false), automatic: true) : null, renderedAutoPlay ? PrepareRenderedAutoPlayBattleEntry : null, renderedAutoPlay ? YieldAutoPlayFieldWork : null);
+            }
         }
         if (autoPlayBattleEntryPreparation is not null)
         {

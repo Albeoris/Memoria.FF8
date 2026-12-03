@@ -2090,6 +2090,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             AbandonRenderedAutoPlayPreparation();
             WriteTerminalRenderedAutoPlayProfile(disposing: true);
+            autoPlay?.Stop();
+            CancelAutoPlayFieldFrame();
             autoPlay?.Dispose();
             performanceTrace.Stop();
             StopBattleGpuTiming();
