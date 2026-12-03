@@ -69,9 +69,17 @@ internal sealed partial class AutoPlayController
     {
         // NG-083: The matching partial-seal door accepts any original release mask with usable Magic and Draw.
         const NativeCommandSeal spells = NativeCommandSeal.Magic | NativeCommandSeal.Draw;
-        return StrategicCombatEnabled && run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared &&
+        return StrategicCombatEnabled && (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared || CastlePrisonReleasedResurrection(world)) &&
             world.Events.EventMemory.Read(334, 1).Values is [int released] && (released & (byte)spells) == (byte)spells &&
             world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram;
+    }
+
+    private static bool CastlePrisonReleasedResurrection(GameWorld world)
+    {
+        const int resurrection = (byte)NativeCommandSeal.Resurrection;
+        return world.Events.EventMemory.Read(334, 1).Values is [int released] && (released & resurrection) != 0 &&
+            world.Events.EventMemory.Read(243, 1).Values is [int sealedCommands] && (sealedCommands & resurrection) == 0 &&
+            world.ReadAutoPlayFieldProgramHash(572) == AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram;
     }
 
     private bool TryPrepareCastleCellar(GameWorld world)
@@ -238,7 +246,7 @@ internal sealed partial class AutoPlayController
             return CastleGalleryPassage(world, available);
         }
         if (StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) && field is >= 556 and <= 595 &&
-            run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
+            (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared || CastlePrisonReleasedResurrection(world)) && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
             world.Events.EventMemory.Read(334, 1).Values is [int mask] && (mask & (byte)NativeCommandSeal.Draw) != 0)
         {
             run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)mask), field, world.Events.Scene.PreviousFieldWord84,
@@ -676,6 +684,11 @@ internal sealed partial class AutoPlayController
     {
         bool waterwayClosed = world.Events.EventMemory.Read(377, 1).Values is not [15] &&
             world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
+        // NG-083: The earned prison key, drainage and organ leave an alternate approach past the gallery.
+        bool openedPrisonPassage = finalApproach && CastlePrisonReleasedResurrection(world) &&
+            world.Events.EventMemory.Read(373, 1).Values is [int keys] && (keys & 8) != 0 &&
+            world.Events.EventMemory.Read(375, 1).Values is [int puzzles] && (puzzles & 2) != 0 &&
+            world.Events.EventMemory.Read(377, 1).Values is [15] && world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
         return world.FindAutoPlayGatewayToward(destination, 556, 595, available,
             (arrival, exit) => run.ContactInterruptions.Where(item => item.Source.FieldId == arrival.DestinationField &&
                 item.Source.Story == 4050 && item.Source.Target.CoverageId == exit &&
@@ -683,7 +696,8 @@ internal sealed partial class AutoPlayController
                 item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
                 .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2,
             !finalApproach && CastleChandelierCanFall(world) ? [(577, 576)] : [], (source, gateway) =>
-                (!waterwayClosed || source != 589 || gateway.DestinationField != 590) && (!finalApproach || gateway.DestinationField != 572));
+                (!waterwayClosed || source != 589 || gateway.DestinationField != 590) &&
+                (!finalApproach || gateway.DestinationField != (openedPrisonPassage ? 557 : 572)));
     }
 
     private static bool CastleChandelierCanFall(GameWorld world) =>
