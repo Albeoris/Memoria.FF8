@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
 using Albeoris.Games.FF8.TextEncoding;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using static Memoria.FF8.Runtime.NativeBattleEffect344Profile;
 
@@ -9,6 +11,36 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleEffect344ResourceTests
 {
+    [Fact]
+    public void SelectedGrieverActionBindsItsOriginalMusicAndCamera()
+    {
+        string directory = TestResources.GameDirectory;
+        string loose = Path.Combine(directory, "DEMASTER_EXP");
+        string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs", "data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs"];
+        Assert.SkipUnless(paths.All(path => File.Exists(Path.Combine(loose, path))), "Installed loose Remastered resources are required.");
+        using RemasteredGameDataSource source = new(directory);
+        source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(loose, path)))));
+        source.SealLooseData();
+        ResourceService selected = new(source, "en");
+        using BattleAssets battle = new(directory, selected);
+        NativeBattleAiDefinition griever = battle.ReadEnemyAi(122, 91);
+        foreach (int slot in new[] { 15, 31, 47 })
+        {
+            NativeBattleAiAbility action = griever.Abilities[slot];
+            Assert.Equal((8, 16, 368), ((int)action.Command, (int)action.Sequence, (int)action.Id));
+        }
+        Assert.Equal(344, Assert.Single(battle.NativeActions, item => item.Command == 8 && item.ActionId == 368).MagicId);
+
+        using GameAssets game = new(directory, resources: selected);
+        NativeBattleEffectBinding binding = Assert.Single(game.ReadNativeEffectCatalogForEffects([344]), entry => entry.Effect == 344);
+        NativeBattleEffect344Resources effect = Assert.IsType<NativeBattleEffect344Resources>(binding.Effect344Resources);
+        Assert.Same(game.ReadNativeEffect344Resources(), effect);
+        Assert.True(binding.InitializerIsRet);
+        Assert.Null(binding.InitializerAsset);
+        Assert.Equal(new NativeMusicBufferIdentity(91, NativeMusicBufferProducer.Battle501A70), NativeBattleMusicLoadSource.Read501A20(effect.Music.Data).ReadIdentity());
+        Assert.Equal(CameraLength, effect.Camera.Data.Length);
+    }
+
     [Fact]
     public void Original_embedded_directory_retains_same_address_music_and_exact_section_lengths()
     {
