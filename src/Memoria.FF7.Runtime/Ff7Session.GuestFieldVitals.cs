@@ -45,13 +45,19 @@ public interface IFf7GuestFieldVitals
     }
 }
 
+public interface IFf7GuestFieldEntry
+{
+    IFf7GuestFieldVitals? ForParty(IReadOnlyList<int> party);
+    void Commit();
+}
+
 public sealed partial class Ff7Session
 {
     private IFf7GuestFieldVitals? guestFieldVitals;
-    public Func<IReadOnlyList<int>, IFf7GuestFieldVitals?>? CandidateGuestFieldVitals { get; set; }
+    public Func<IFf7GuestFieldEntry>? BeginGuestFieldEntry { get; set; }
     public IFf7GuestFieldVitals? GuestFieldVitals
     {
-        get => fieldEntryEffects is not null && CandidateGuestFieldVitals is { } resolve ? resolve(Progress.Party) : guestFieldVitals;
+        get => fieldEntryGuests is { } candidate ? candidate.ForParty(Progress.Party) : guestFieldVitals;
         set => guestFieldVitals = value;
     }
 

@@ -78,10 +78,11 @@ public sealed class CrossoverBattleBridgeTests
         using MemoryStream payload = new();
         GameplaySaveCodec.Write(payload, document);
         CombinedSessionSave envelope = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombatBindings = [new(0, 0), new(1, 8)] };
-        using CrossoverGuestFieldVitals field = new(root!, () => envelope, updated => envelope = updated);
+        CrossoverSuspendedGuestState owner = new(envelope);
+        CrossoverGuestFieldVitals field = new(owner, envelope.GetMixedCombatBindings(), game.ReadNewGameCharacterVitals);
         field.AddHitPoints(1, -1);
         field.AddHitPoints(0, -2);
-        NativeCharacterVital[] updatedRows = CrossoverSaveAdapter.ReadFf8(envelope).Characters.Records;
+        NativeCharacterVital[] updatedRows = CrossoverSaveAdapter.ReadFf8(owner.Capture(envelope)).Characters.Records;
         Assert.Equal(8, updatedRows[0].CharacterId);
         Assert.Equal(8, updatedRows[8].CharacterId);
         Assert.Equal(extended.Records[0].HitPoints.Minimum - 2, updatedRows[0].HitPoints.Minimum);

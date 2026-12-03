@@ -26,7 +26,7 @@ internal sealed partial class Ff7Scene
 
     internal CrossoverMappingMenu CreateMappingMenu(string ff8Directory, KeyboardState keys, MouseState mouse)
     {
-        GameplaySaveCharacters? characters = envelope.Ff8Payload is { Length: > 0 } ? CrossoverSaveAdapter.ReadFf8(envelope).Characters : null;
+        GameplaySaveCharacters? characters = suspendedGuests.HasPayload ? suspendedGuests.Read().Characters : null;
         return new CrossoverMappingMenu(device, installation, ff8Directory, envelope.Mappings, keys, mouse, dialogueText!, dialogueCanvas!, SharedTheme, SessionGame.Ff8, characters?.Records, characters?.ExtendedRosterEnabled ?? false,
             () => PresentationPreferences.TextScale / 100f * PresentationPreferences.UiFontSize / 24f, DebugText);
     }

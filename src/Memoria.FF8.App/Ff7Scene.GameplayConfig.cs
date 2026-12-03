@@ -15,7 +15,7 @@ internal sealed partial class Ff7Scene
 
     private GameplaySaveComponentDocument? ReadGuestGameplayDocument()
     {
-        return HasActiveGuestMenu ? CrossoverSaveAdapter.ReadFf8(envelope) : null;
+        return HasActiveGuestMenu ? suspendedGuests.Read() : null;
     }
 
     private void PopulateGuestGameplaySettings(MenuData data)
@@ -97,8 +97,15 @@ internal sealed partial class Ff7Scene
         };
         guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation to change guest gameplay rules."));
         NativeCharacterVitals installed = guestMenuAssets.ReadNewGameCharacterVitals();
+        CrossoverSuspendedGuestState expectedOwner = suspendedGuests;
+        long expectedRevision = expectedOwner.Revision;
         void Apply()
         {
+            if (!ReferenceEquals(suspendedGuests, expectedOwner) || expectedOwner.Revision != expectedRevision)
+            {
+                ShowNotice("The suspended FFVIII state changed. Open the gameplay setting again.");
+                return;
+            }
             try
             {
                 PublishGuestGameplayDocument(CrossoverGuestGameplayPreferences.Apply(document, installed, requested));
@@ -123,11 +130,10 @@ internal sealed partial class Ff7Scene
 
     private void PublishGuestGameplayDocument(GameplaySaveComponentDocument document)
     {
-        CombinedSessionSave staged = CrossoverSaveAdapter.WithFf8(envelope, document);
-        OriginGameplayProfile? profile = PrepareOriginGameplayProfile(staged);
-        envelope = staged;
+        CrossoverSuspendedGuestState.PreparedEdit edit = suspendedGuests.Prepare(suspendedGuests.Revision, document);
+        OriginGameplayProfile? profile = PrepareOriginGameplayProfile(envelope, document);
+        edit.Commit();
         ReplaceOriginGameplayProfile(profile);
-        MixedCombatSettled?.Invoke(staged);
     }
 
     private static bool ReadToggle(MenuAction action) => action.Value switch

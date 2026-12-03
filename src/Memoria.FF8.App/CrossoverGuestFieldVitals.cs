@@ -3,82 +3,57 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using System.Collections.Immutable;
-using System.Security.Cryptography;
 
 namespace Memoria.FF8;
 
 internal sealed record CrossoverGuestStatus(string Weapon, IReadOnlyDictionary<string, int> Statistics, IReadOnlyList<string> Commands, IReadOnlyList<string> Conditions, int? RemainingExperience);
 
-internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposable
+internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals
 {
-    private const int MaximumCachedPayloadBytes = 1024 * 1024;
-    private readonly GameAssets assets;
-    private readonly Func<CombinedSessionSave> read;
-    private readonly Action<CombinedSessionSave> publish;
-    private ReadProjection? projection;
+    private readonly CrossoverSuspendedGuestState owner;
+    private readonly ImmutableArray<Ff7MixedCombatBinding> bindings;
+    private readonly Func<NativeCharacterVitals> readInstalled;
+    private IReadOnlyList<Ff7GuestFieldVitalsView>? views;
+    private long viewsRevision = -1;
     private StatusProjection? statusProjection;
 
-    public CrossoverGuestFieldVitals(string directory, Func<CombinedSessionSave> read, Action<CombinedSessionSave> publish)
+    public CrossoverGuestFieldVitals(CrossoverSuspendedGuestState owner, IReadOnlyList<Ff7MixedCombatBinding> bindings, Func<NativeCharacterVitals> readInstalled)
     {
-        assets = new(directory);
-        this.read = read;
-        this.publish = publish;
+        this.owner = owner;
+        this.bindings = bindings.ToImmutableArray();
+        this.readInstalled = readInstalled;
+        StoryCharacters = bindings.Select(binding => binding.StoryCharacter).ToImmutableArray();
     }
 
-    public IReadOnlyList<int> StoryCharacters => read().GetMixedCombatBindings().Select(binding => binding.StoryCharacter).ToArray();
+    public IReadOnlyList<int> StoryCharacters { get; }
 
     public Ff7GuestFieldVitalsView Read() => ReadAll().Single();
 
     public IReadOnlyList<Ff7GuestFieldVitalsView> ReadAll()
     {
-        CombinedSessionSave source = read();
-        IReadOnlyList<Ff7MixedCombatBinding> bindings = source.GetMixedCombatBindings();
-        if (projection is { } current && source.Ff8PayloadFormat == CrossoverSaveAdapter.Ff8Codec && source.Ff8Payload.AsSpan().SequenceEqual(current.Payload) && bindings.SequenceEqual(current.Bindings))
+        if (views is null || viewsRevision != owner.Revision)
         {
-            return current.Views;
-        }
-        projection = null;
-        // The envelope can expose mutable arrays. Keep an exact, bounded snapshot of the inputs used for a reusable projection.
-        bool cache = source.Ff8Payload is { Length: > 0 and <= MaximumCachedPayloadBytes };
-        byte[]? payload = cache ? source.Ff8Payload!.ToArray() : source.Ff8Payload;
-        if (cache)
-        {
-            bindings = bindings.ToArray();
-            source = source with { Ff8Payload = payload };
-        }
-        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
-        NativeCharacterVitals vitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
-        IReadOnlyList<Ff7GuestFieldVitalsView> views = bindings.Select(binding => ReadGuest(document, vitals, binding)).ToImmutableArray();
-        if (cache)
-        {
-            projection = new(payload!, bindings, views);
+            GameplaySaveComponentDocument document = owner.Read();
+            NativeCharacterVitals vitals = owner.ReadFieldVitals(readInstalled);
+            views = bindings.Select(binding => ReadGuest(document, vitals, binding)).ToImmutableArray();
+            viewsRevision = owner.Revision;
         }
         return views;
     }
 
     internal CrossoverGuestStatus? ReadStatus(int storyCharacter, GameAssets originAssets, LiveMenuCatalog catalog, Func<string, string, string> localize, string? language = null)
     {
-        CombinedSessionSave source = read();
-        IReadOnlyList<Ff7MixedCombatBinding> bindings = source.GetMixedCombatBindings();
         if (!bindings.Any(binding => binding.StoryCharacter == storyCharacter))
         {
             return null;
         }
         long resourceGeneration = originAssets.Resources.Generation;
-        if (source.Ff8PayloadFormat != CrossoverSaveAdapter.Ff8Codec || source.Ff8Payload is not { Length: > 0 } payload)
+        if (statusProjection is not { } current || !ReferenceEquals(current.Assets, originAssets) || !ReferenceEquals(current.Catalog, catalog) || current.ResourceGeneration != resourceGeneration || current.Language != language || current.Revision != owner.Revision)
         {
-            throw new NotSupportedException("Guest status requires the suspended FFVIII continuation.");
-        }
-        // Combined saves may expose mutable arrays, so cache by content rather than array identity.
-        Span<byte> payloadHash = stackalloc byte[SHA256.HashSizeInBytes];
-        SHA256.HashData(payload, payloadHash);
-        if (statusProjection is not { } current || !ReferenceEquals(current.Assets, originAssets) || !ReferenceEquals(current.Catalog, catalog) || current.ResourceGeneration != resourceGeneration || current.Language != language || !payloadHash.SequenceEqual(current.PayloadHash) || !bindings.SequenceEqual(current.Bindings))
-        {
-            GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
+            GameplaySaveComponentDocument document = owner.Read();
             NativeCharacterVitals vitals = document.RestoreCharacterVitals(originAssets.ReadNewGameCharacterVitals());
-            Ff7MixedCombatBinding[] currentBindings = bindings.ToArray();
-            IReadOnlyDictionary<int, CrossoverGuestStatus> guests = currentBindings.ToImmutableDictionary(binding => binding.StoryCharacter, binding => ProjectStatus(document, vitals, binding, catalog, localize));
-            current = new(originAssets, catalog, resourceGeneration, language, payloadHash.ToArray(), currentBindings, guests);
+            IReadOnlyDictionary<int, CrossoverGuestStatus> guests = bindings.ToImmutableDictionary(binding => binding.StoryCharacter, binding => ProjectStatus(document, vitals, binding, catalog, localize));
+            current = new(originAssets, catalog, resourceGeneration, language, owner.Revision, guests);
             statusProjection = current;
         }
         return current.Guests[storyCharacter];
@@ -131,19 +106,20 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposa
 
     private void Update(IReadOnlyCollection<int> storyCharacters, short? amount, bool clearStatuses, bool subtract = false)
     {
-        CombinedSessionSave source = read();
-        Ff7MixedCombatBinding[] affected = source.GetMixedCombatBindings().Where(binding => storyCharacters.Contains(binding.StoryCharacter)).ToArray();
-        if (affected.Length == 0)
+        GameplaySaveComponentDocument? document = null;
+        NativeCharacterVitals? vitals = null;
+        NativeCharacterVital[]? savedRows = null;
+        NativeCharacterVital[]? projectedRows = null;
+        foreach (Ff7MixedCombatBinding binding in bindings)
         {
-            return;
-        }
-        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
-        NativeCharacterVitals vitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
-        NativeCharacterVital[] rows = (NativeCharacterVital[])document.Characters.Records.Clone();
-        foreach (Ff7MixedCombatBinding binding in affected)
-        {
+            if (!storyCharacters.Contains(binding.StoryCharacter))
+            {
+                continue;
+            }
+            document ??= owner.Read();
+            vitals ??= owner.ReadFieldVitals(readInstalled);
             int row = ReadGuestRow(vitals, binding.OriginCharacter);
-            NativeCharacterVital saved = rows[row];
+            NativeCharacterVital saved = document.Characters.Records[row];
             ushort maximum = CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter);
             ushort hp = maximum;
             if (amount is short delta)
@@ -155,11 +131,18 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposa
             {
                 statuses |= 1;
             }
-            rows[row] = saved with { HitPoints = new(hp, hp), Status = statuses };
+            if (saved.HitPoints.Minimum != hp || saved.HitPoints.Maximum != hp || saved.Status != statuses)
+            {
+                savedRows ??= document.Characters.Records.ToArray();
+                projectedRows ??= vitals.Records.ToArray();
+                savedRows[row] = saved with { HitPoints = new(hp, hp), Status = statuses };
+                projectedRows[row] = vitals.Records[row] with { HitPoints = new(hp, hp), Status = statuses };
+            }
         }
-        using MemoryStream destination = new();
-        GameplaySaveCodec.Write(destination, document with { Characters = document.Characters with { Records = rows } });
-        publish(source with { Ff8Payload = destination.ToArray() });
+        if (savedRows is not null)
+        {
+            owner.CommitFieldVitals(savedRows, projectedRows!);
+        }
     }
 
     private static Ff7GuestFieldVitalsView ReadGuest(GameplaySaveComponentDocument document, NativeCharacterVitals vitals, Ff7MixedCombatBinding binding)
@@ -186,13 +169,5 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposa
         return row;
     }
 
-    public void Dispose()
-    {
-        projection = null;
-        statusProjection = null;
-        assets.Dispose();
-    }
-
-    private sealed record ReadProjection(byte[] Payload, IReadOnlyList<Ff7MixedCombatBinding> Bindings, IReadOnlyList<Ff7GuestFieldVitalsView> Views);
-    private sealed record StatusProjection(GameAssets Assets, LiveMenuCatalog Catalog, long ResourceGeneration, string? Language, byte[] PayloadHash, IReadOnlyList<Ff7MixedCombatBinding> Bindings, IReadOnlyDictionary<int, CrossoverGuestStatus> Guests);
+    private sealed record StatusProjection(GameAssets Assets, LiveMenuCatalog Catalog, long ResourceGeneration, string? Language, long Revision, IReadOnlyDictionary<int, CrossoverGuestStatus> Guests);
 }

@@ -181,25 +181,21 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Equal(new Ff7MixedCombatBinding[] { new(0, 0), new(1, 1) }, envelope.GetMixedCombatBindings());
         Assert.Throws<InvalidDataException>(() => (envelope with { MixedCombatBindings = [new(0, 0), new(1, 0)] }).Validate());
         Assert.Throws<InvalidDataException>(() => (envelope with { MixedCombat = new(0, 0) }).Validate());
-        int publications = 0;
-        using CrossoverGuestFieldVitals field = new(ff8Root!, () => envelope, updated =>
-        {
-            envelope = updated;
-            publications++;
-        });
+        CrossoverSuspendedGuestState owner = new(envelope);
+        CrossoverGuestFieldVitals field = new(owner, envelope.GetMixedCombatBindings(), () => installed);
         Assert.Equal(new[] { (0, 35), (1, 70) }, field.ReadAll().Select(guest => (guest.StoryCharacter, (int)guest.Hp)));
         field.AddHitPoints(1, -10);
         field.AddHitPoints(2, -10);
-        Assert.Equal(1, publications);
+        Assert.Equal(1, owner.Revision);
         Assert.Equal(new[] { (0, 35), (1, 60) }, field.ReadAll().Select(guest => (guest.StoryCharacter, (int)guest.Hp)));
         field.RecoverCharacters([1], false);
-        Assert.Equal(2, publications);
+        Assert.Equal(2, owner.Revision);
         Assert.Equal(new[] { (0, 35), (1, (int)injured.GetMagicMaximumHitPoints(zell)) }, field.ReadAll().Select(guest => (guest.StoryCharacter, (int)guest.Hp)));
         field.AddHitPoints(1, -10);
         field.RecoverCharacters([0, 1], true);
-        Assert.Equal(4, publications);
+        Assert.Equal(4, owner.Revision);
         Assert.All(field.ReadAll(), guest => Assert.Equal(guest.MaximumHp, guest.Hp));
-        GameplaySaveComponentDocument settled = CrossoverSaveAdapter.ReadFf8(envelope);
+        GameplaySaveComponentDocument settled = CrossoverSaveAdapter.ReadFf8(owner.Capture(envelope));
         NativeCharacterVital[] originalRows = (NativeCharacterVital[])settled.Characters.Records.Clone();
         originalRows[squall] = document.Characters.Records[squall];
         originalRows[zell] = document.Characters.Records[zell];
@@ -293,6 +289,18 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
             Assert.Equal((ushort)1, CrossoverSaveAdapter.ReadFf8(loss.Save).Characters.Records[binding.OriginRow].Status);
             Assert.Equal(JsonSerializer.Serialize(document.Characters.GuardianForces), JsonSerializer.Serialize(CrossoverSaveAdapter.ReadFf8(loss.Save).Characters.GuardianForces));
             Assert.Same(loss.Save, CrossoverBattleVitalsSettlement.PrepareResult(loss.Save, installation, game).Save);
+            Ff7SessionSave terminalLoss = defeated.Capture();
+            using Ff7Session returning = Ff7Session.Restore(installation, terminalLoss with { Battle = terminalLoss.Battle! with { RequestMode = 1 } });
+            CombinedSessionSave returningSource = source with { Ff7 = returning.Capture() };
+            CrossoverSuspendedGuestState returningGuest = new(returningSource);
+            long revision = returningGuest.Revision;
+            CrossoverBattleSettlementHost owners = new(returning, returningGuest.Read(), (candidate, metadata) => returningGuest.Prepare(revision, candidate, metadata.Ff8Payload).Commit, () => returningGuest.RequireRevision(revision));
+            CrossoverBattleVitalsSettlementResult returned = CrossoverBattleVitalsSettlement.PrepareResult(returningSource, installation, game, presentations: [], live: owners);
+            Assert.Null(returning.Battle);
+            Assert.Null(returned.Save.Ff7!.Battle);
+            Assert.Equal(Ff7BattleOutcome.Defeat, Assert.Single(returned.Save.Ff7.Progress.FieldBattleResults!).Outcome);
+            Assert.Equal(returned.Save.Ff8Payload, returningGuest.Capture(returningSource).Ff8Payload);
+            Assert.Equal(0, CrossoverSaveAdapter.ReadFf8(returned.Save).Characters.Records[binding.OriginRow].HitPoints.Minimum);
         }
         for (int tick = 0; tick < 2000 && battle.ReadyPlayer != 0; tick++)
         {
@@ -387,6 +395,39 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Throws<InvalidDataException>(() => (settled with { GuestBattleSettlements = [staged.Receipt with { RequestId = staged.Receipt.RequestId + 1 }] }).Validate());
         CrossoverBattleVitalsSettlementResult independent = CrossoverBattleVitalsSettlement.PrepareVictory(terminal, installation, game, presentation: gunblade.Capture());
         Assert.Equal(JsonSerializer.Serialize(staged), JsonSerializer.Serialize(independent));
+        CrossoverGunbladeHostSnapshot[] presentations = [gunblade.Capture()];
+        int published = 0;
+        bool reject = true;
+        Action PrepareGuest(GameplaySaveComponentDocument result, CombinedSessionSave metadata)
+        {
+            Assert.NotNull(cold.Battle);
+            Assert.Equal(staged.Receipt.EncounterId, Assert.Single(metadata.GuestBattleSettlements!).EncounterId);
+            Assert.Equal(checked((ushort)GuestHp(battle)), result.Characters.Records[binding.OriginRow].HitPoints.Minimum);
+            return () =>
+            {
+                Assert.Null(cold.Battle);
+                published++;
+            };
+        }
+        void CheckOwner()
+        {
+            if (reject)
+            {
+                throw new InvalidOperationException("The selected guest revision has changed.");
+            }
+        }
+        CrossoverBattleSettlementHost live = new(cold, document, PrepareGuest, CheckOwner);
+        Assert.Throws<InvalidOperationException>(() => CrossoverBattleVitalsSettlement.PrepareResult(terminal, installation, game, presentations, live: live));
+        Assert.Equal(0, published);
+        Assert.Same(battle, cold.Battle);
+        Assert.Equal(JsonSerializer.Serialize(terminal.Ff7), JsonSerializer.Serialize(cold.Capture()));
+        reject = false;
+        Ff7Session.PreparedBattleResult stale = cold.PrepareBattleResult(battle);
+        CrossoverBattleVitalsSettlementResult accepted = CrossoverBattleVitalsSettlement.PrepareResult(terminal, installation, game, presentations, live: live);
+        Assert.Equal(1, published);
+        Assert.Equal(JsonSerializer.Serialize(staged), JsonSerializer.Serialize(accepted));
+        Assert.Throws<InvalidOperationException>(() => stale.Commit());
+        Assert.Same(accepted.Save, CrossoverBattleVitalsSettlement.PrepareResult(accepted.Save, installation, game).Save);
         using (Ff7Session escapeSession = Ff7Session.Restore(installation, settled.Ff7!))
         {
             escapeSession.AdvanceTick();
@@ -426,6 +467,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         sessionProperty.SetValue(scene, host);
         FieldInfo envelope = typeof(Ff7Scene).GetField("envelope", privateInstance)!;
         envelope.SetValue(scene, reserveMapping);
+        typeof(Ff7Scene).GetField("suspendedGuests", privateInstance)!.SetValue(scene, new CrossoverSuspendedGuestState(reserveMapping));
         MethodInfo admit = typeof(Ff7Scene).GetMethod("EnsureMixedBattle", privateInstance)!;
         admit.Invoke(scene, [battle]);
         CombinedSessionSave resolved = Assert.IsType<CombinedSessionSave>(envelope.GetValue(scene));

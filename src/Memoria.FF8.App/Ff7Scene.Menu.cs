@@ -544,6 +544,8 @@ internal sealed partial class Ff7Scene
         guestMenuAssets?.Dispose();
         guestMenuAssets = null;
         guestMenuCatalog = null;
+        guestMenuVitalsSource = null;
+        guestMenuVitals = null;
         pendingPlayerMenuRequest = false;
         playerMenuClockChanged = false;
         ReleaseNativeMenuPortraits();

@@ -144,7 +144,7 @@ internal static class WorldDepartureTests
         TestGuest previous = new(0);
         TestGuest added = new(1);
         session.GuestFieldVitals = previous;
-        session.CandidateGuestFieldVitals = party => party.Contains(1) ? added : previous;
+        session.BeginGuestFieldEntry = () => new TestEntry(added);
         bool reject = true;
         int departures = 0;
         int observedHp = -1;
@@ -156,6 +156,7 @@ internal static class WorldDepartureTests
             int hp = session.Progress.Characters.Single(character => character.Id == 1).HitPoints;
             execute(new FieldPartyCommand(FieldPartyOperation.Replace, 1));
             execute(new FieldHitPointCommand(1, 7, Subtract: true));
+            Check(session.GuestFieldVitals?.Read().Hp == 43 && added.Hp == 50, "Later script commands must read the staged HP before publication.");
             execute(new FieldPartyRecovery());
             execute(new FieldHitPointCommand(1, 4, Subtract: true));
             Check(session.Progress.Characters.Single(character => character.Id == 1).HitPoints == hp, "Candidate scripts must preserve the replaced native row.");
@@ -200,6 +201,20 @@ internal static class WorldDepartureTests
         }
 
         public void SubtractHitPoints(short amount) => AddHitPoints((short)-amount);
+
+        public void Adopt(TestGuest candidate)
+        {
+            Hp = candidate.Hp;
+            Edits = candidate.Edits;
+        }
+    }
+
+    private sealed class TestEntry(TestGuest owner) : IFf7GuestFieldEntry
+    {
+        private readonly TestGuest candidate = new(1);
+
+        public IFf7GuestFieldVitals? ForParty(IReadOnlyList<int> party) => party.Contains(1) ? candidate : null;
+        public void Commit() => owner.Adopt(candidate);
     }
 
     private static Ff7SessionSave Cold(Ff7SessionSave save) => JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(save))!;

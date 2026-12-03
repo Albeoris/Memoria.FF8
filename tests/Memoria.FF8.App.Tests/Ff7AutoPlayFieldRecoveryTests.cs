@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -18,7 +19,9 @@ public sealed class Ff7AutoPlayFieldRecoveryTests
         CombinedSessionSave source = CombinedSessionCodec.Read(input);
         Ff7Installation installation = Ff7Installation.Discover(ff7!);
         using Ff7Session session = Ff7Session.Restore(installation, source.Ff7!);
-        using CrossoverGuestFieldVitals guests = new(ff8!, () => source, _ => throw new InvalidOperationException("Native PHS changed the guest owner."));
+        using GameAssets assets = new(ff8!);
+        CrossoverSuspendedGuestState owner = new(source);
+        CrossoverGuestFieldVitals guests = new(owner, source.GetMixedCombatBindings(), assets.ReadNewGameCharacterVitals);
         session.GuestFieldVitals = guests;
         Ff7SessionSave before = session.Capture();
         int[] knockedOut = before.Progress.Party.Where(id => !guests.StoryCharacters.Contains(id) && before.Progress.Characters.Single(character => character.Id == id).HitPoints == 0).ToArray();
@@ -49,6 +52,7 @@ public sealed class Ff7AutoPlayFieldRecoveryTests
         cold.GuestFieldVitals = guests;
         Assert.Equal(session.Progress.Party, cold.Progress.Party);
         Assert.False(Ff7Scene.TryApplyAutoPlayFieldRecovery(cold));
+        Assert.Equal(0, owner.Revision);
         Assert.Equal(bytes, File.ReadAllBytes(path!));
     }
 
@@ -64,7 +68,9 @@ public sealed class Ff7AutoPlayFieldRecoveryTests
         CombinedSessionSave source = CombinedSessionCodec.Read(input);
         Ff7Installation installation = Ff7Installation.Discover(ff7!);
         using Ff7Session session = Ff7Session.Restore(installation, source.Ff7!);
-        using CrossoverGuestFieldVitals guests = new(ff8!, () => source, _ => throw new InvalidOperationException("Native field recovery changed the guest owner."));
+        using GameAssets assets = new(ff8!);
+        CrossoverSuspendedGuestState owner = new(source);
+        CrossoverGuestFieldVitals guests = new(owner, source.GetMixedCombatBindings(), assets.ReadNewGameCharacterVitals);
         session.GuestFieldVitals = guests;
         Ff7SessionSave before = session.Capture();
         int[] knockedOut = before.Progress.Party.Where(id => id is >= 0 and <= 8 && !guests.StoryCharacters.Contains(id) && before.Progress.Characters.Single(character => character.Id == id).HitPoints == 0).ToArray();
@@ -89,6 +95,7 @@ public sealed class Ff7AutoPlayFieldRecoveryTests
         cold.GuestFieldVitals = guests;
         Assert.Equal(JsonSerializer.Serialize(session.Progress), JsonSerializer.Serialize(cold.Progress));
         Assert.False(Ff7Scene.TryApplyAutoPlayFieldRecovery(cold));
+        Assert.Equal(0, owner.Revision);
         Assert.Equal(bytes, File.ReadAllBytes(path!));
     }
 }

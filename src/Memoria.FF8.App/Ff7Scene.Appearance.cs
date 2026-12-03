@@ -9,7 +9,7 @@ internal sealed partial class Ff7Scene
     {
         CombinedSessionSave prepared = CrossoverSaveAdapter.WithMappings(Capture(), CharacterMappingAssociations.Normalize(mappings));
         prepared.Validate();
-        OriginGameplayProfile? profile = PrepareOriginGameplayProfile(prepared);
+        OriginGameplayProfile? profile = PrepareOriginGameplayProfile(prepared, suspendedGuests.TryRead());
         envelope = prepared;
         ReplaceOriginGameplayProfile(profile);
         RefreshCharacterIdentity();

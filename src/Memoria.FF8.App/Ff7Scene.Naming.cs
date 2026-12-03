@@ -110,7 +110,7 @@ internal sealed partial class Ff7Scene
         CombinedSessionSave prepared = Ff7CharacterPresentationIdentity.AcceptPresentationName(envelope, character, name, namingDraftEdited);
         Session.Host.CompleteMenu(request);
         envelope = prepared;
-        characterIdentity = Ff7CharacterPresentationIdentity.FromSave(envelope);
+        characterIdentity = ReadCharacterIdentity();
         commonDialoguePages.Clear();
     }
 

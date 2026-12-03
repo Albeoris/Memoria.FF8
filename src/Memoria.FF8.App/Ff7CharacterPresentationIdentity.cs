@@ -25,6 +25,11 @@ internal sealed class Ff7CharacterPresentationIdentity
     internal static Ff7CharacterPresentationIdentity FromSave(CombinedSessionSave save)
     {
         GameplaySaveComponentDocument? document = save.Ff8Payload is { Length: > 0 } ? CrossoverSaveAdapter.ReadFf8(save) : null;
+        return FromSave(save, document);
+    }
+
+    internal static Ff7CharacterPresentationIdentity FromSave(CombinedSessionSave save, GameplaySaveComponentDocument? document)
+    {
         return new(CrossoverGuestRecord.PresentationMappings(save.Mappings, document?.Characters), save.CharacterNameOverrides, ReadFf8Names(document?.Progression));
     }
 

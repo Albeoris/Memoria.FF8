@@ -21,7 +21,7 @@ internal sealed partial class Ff7Scene
 
     private void RefreshCharacterIdentity()
     {
-        characterIdentity = Ff7CharacterPresentationIdentity.FromSave(envelope);
+        characterIdentity = ReadCharacterIdentity();
         DisposeNamingPresentation();
         commonDialoguePages.Clear();
         if (Session is not null)
@@ -32,8 +32,13 @@ internal sealed partial class Ff7Scene
 
     private void AttachCharacterIdentity(Ff7Session session)
     {
-        characterIdentity = Ff7CharacterPresentationIdentity.FromSave(envelope);
+        characterIdentity = ReadCharacterIdentity();
         session.PresentationNameResolver = (character, nativeName) => characterIdentity.Resolve(character, nativeName).Name;
         ApplyMappedCombat(session);
+    }
+
+    private Ff7CharacterPresentationIdentity ReadCharacterIdentity()
+    {
+        return Ff7CharacterPresentationIdentity.FromSave(envelope, suspendedGuests.HasPayload ? suspendedGuests.Read() : null);
     }
 }

@@ -5,14 +5,14 @@ namespace Memoria.FF7.Runtime;
 public sealed partial class Ff7Session
 {
     private List<Action>? fieldEntryEffects;
-    private List<Action>? fieldEntryGuestEdits;
+    private IFf7GuestFieldEntry? fieldEntryGuests;
     internal Action<ushort>? ValidateWorldFieldDestination { get; set; }
 
     private void ApplyFieldGuestEdit(Action edit)
     {
-        if (fieldEntryGuestEdits is { } edits)
+        if (fieldEntryGuests is null && fieldEntryEffects is { } effects)
         {
-            edits.Add(edit);
+            effects.Add(edit);
         }
         else
         {
@@ -54,11 +54,10 @@ public sealed partial class Ff7Session
         long generation = checked(FieldGeneration + 1);
         var original = (Field, MapId, models, encounterTables, Host, Machine, Progress, GatewayDeparture, worldPartyMenuPending);
         List<Action> effects = [];
-        List<Action> guestEdits = [];
         fieldEntryEffects = effects;
-        fieldEntryGuestEdits = guestEdits;
         try
         {
+            fieldEntryGuests = BeginGuestFieldEntry?.Invoke();
             Progress = progress;
             LoadField(entry.Map, variables, prepareHost: PrepareHost);
             World = null;
@@ -77,6 +76,7 @@ public sealed partial class Ff7Session
             Progress.Validate();
             _ = Machine.Capture();
             validateOwners?.Invoke();
+            fieldEntryGuests?.Commit();
         }
         catch
         {
@@ -87,7 +87,7 @@ public sealed partial class Ff7Session
         finally
         {
             fieldEntryEffects = null;
-            fieldEntryGuestEdits = null;
+            fieldEntryGuests = null;
             fieldLoadIncomplete = false;
         }
 
@@ -103,10 +103,6 @@ public sealed partial class Ff7Session
         Host.BeginBattleRequest = BeginFieldBattle;
         publishOwners?.Invoke();
         source.Dispose();
-        foreach (Action edit in guestEdits)
-        {
-            edit();
-        }
         foreach (Action effect in effects)
         {
             effect();

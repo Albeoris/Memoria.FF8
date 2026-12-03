@@ -43,13 +43,6 @@ internal sealed partial class Ff7Scene
         envelope = envelope with { TurnBasedBattle = mode == BattleAtbMode.TurnBased };
     }
 
-    private static BattleAtbMode? ReadRetainedBattleAtbMode(CombinedSessionSave saved)
-    {
-        return saved.Ff8PayloadFormat == CrossoverSaveAdapter.Ff8Codec && saved.Ff8Payload is { Length: > 0 }
-            ? CrossoverSaveAdapter.ReadFf8(saved).Progression?.Rules.Preferences.AtbMode
-            : null;
-    }
-
     internal static BattleAtbMode? ReadBattleAtbMode(bool? turnBased)
     {
         return turnBased switch

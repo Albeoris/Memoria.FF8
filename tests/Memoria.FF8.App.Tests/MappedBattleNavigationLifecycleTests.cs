@@ -74,7 +74,7 @@ public sealed class MappedBattleNavigationLifecycleTests(ITestOutputHelper outpu
                 Assert.Equal(settledGuest.SettledHp, native.GuestFieldVitals!.Read().Hp);
                 Assert.Equal(JsonSerializer.Serialize(saved.Ff7! with { AudioPresentation = null }), JsonSerializer.Serialize(native.Capture()));
                 string committed = JsonSerializer.Serialize(native.Capture());
-                Assert.Throws<InvalidOperationException>(() => CrossoverBattleVitalsSettlement.CommitNativeResult(native, encounteredBattle!, saved.Ff7!, saved.Ff7!));
+                Assert.Throws<InvalidOperationException>(() => native.PrepareBattleResult(encounteredBattle!));
                 Assert.Equal(committed, JsonSerializer.Serialize(native.Capture()));
                 fieldTickAtSettlement = native.Host.Process.Tick;
                 settlements++;

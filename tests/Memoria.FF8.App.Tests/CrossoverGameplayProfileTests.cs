@@ -81,6 +81,14 @@ public sealed class CrossoverGameplayProfileTests
             hardcore.Mods.RequestRefresh();
             session.Host.StartEncounter(new(session.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(364)), 0);
             Draw();
+            TimeSpan step = TimeSpan.FromMilliseconds(250);
+            for (int frame = 1; frame <= 16 && scene.IsBattleEntryTransitionActive; frame++)
+            {
+                scene.Update(new GameTime(step * frame, step), default);
+            }
+            Assert.False(scene.IsBattleEntryTransitionActive);
+            Draw();
+            Assert.NotNull(session.BeginGuestFieldEntry);
             CombinedSessionSave entered = scene.Capture();
             CrossoverMixedBattleSnapshot snapshot = Assert.IsType<CrossoverMixedBattleSnapshot>(JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(entered.MixedBattlePayload!));
             Assert.Equal(50, Assert.Single(snapshot.StatusStatModifiers!.Value, rule => rule.Stat == BattleStatId.Vitality).Value);

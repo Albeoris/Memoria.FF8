@@ -56,7 +56,7 @@ internal sealed partial class Ff7Scene
 
     private Ff7EnemyLevelRules? ReadEnemyIntegrationLevelRules(bool extensionsEnabled)
     {
-        GameplaySaveComponentDocument? campaign = CrossoverSaveAdapter.TryReadFf8(envelope);
+        GameplaySaveComponentDocument? campaign = suspendedGuests.TryRead();
         if (campaign is null && !extensionsEnabled)
         {
             return null;

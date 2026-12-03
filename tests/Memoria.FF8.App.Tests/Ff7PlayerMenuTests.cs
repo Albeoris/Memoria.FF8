@@ -224,7 +224,8 @@ public sealed class Ff7PlayerMenuTests
         using MemoryStream payload = new();
         GameplaySaveCodec.Write(payload, document);
         CombinedSessionSave envelope = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombat = new(0, 0) };
-        using CrossoverGuestFieldVitals guests = new(root!, () => envelope, _ => throw new InvalidOperationException("Reading the status page must not change the save."));
+        CrossoverSuspendedGuestState owner = new(envelope);
+        CrossoverGuestFieldVitals guests = new(owner, envelope.GetMixedCombatBindings(), () => vitals);
         Ff7Progress progress = new() { InitialKernelData = [1], Characters = [new(0, "Cloud", 6, 100, 314, 54, new byte[132]), new(1, "Barret", 7, 120, 400, 30, new byte[132])], Party = [0, 1, 255], Inventory = [], Materia = [] };
         Ff7CharacterPresentationIdentity identity = new([new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)], new Dictionary<int, string> { [0] = "Leon" });
         MenuData data = Ff7PlayerMenuProjection.Create(progress, progress.Party, identity, new Dictionary<int, string>(), new Dictionary<int, string>(), "field", TimeSpan.Zero, false,
@@ -241,6 +242,7 @@ public sealed class Ff7PlayerMenuTests
         Assert.StartsWith("Leon   Lv", menu.Entries[0].Label);
         Assert.Equal("EXP 123456", menu.Entries[0].Help);
         Assert.Equal("MP 30   EXP 120", menu.Entries[1].Help);
+        Assert.Equal(0, owner.Revision);
     }
 
     [Fact]

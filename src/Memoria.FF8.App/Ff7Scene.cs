@@ -39,6 +39,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private double titleSeconds;
     private readonly GpuTriangleRenderer triangles;
     private CombinedSessionSave envelope;
+    private CrossoverSuspendedGuestState suspendedGuests;
     private Ff7FieldRenderer? renderer;
     private long renderedGeneration = -1;
     private double tickRemainder;
@@ -63,6 +64,7 @@ internal sealed partial class Ff7Scene : IDisposable
         this.resolveMovie = resolveMovie;
         this.appearance = appearance;
         this.envelope = envelope ?? new CombinedSessionSave { ActiveGame = SessionGame.Ff7 };
+        suspendedGuests = new(this.envelope);
         var fontResources = Ff7FontResources.Load(installation);
         font = GraphicsHostReadiness.Initialize(() => new Ff7FontRenderer(device, fontResources));
         pixel = GraphicsHostReadiness.Initialize(() => new Texture2D(device, 1, 1));
@@ -126,7 +128,8 @@ internal sealed partial class Ff7Scene : IDisposable
         RunGuarded(() =>
         {
             Ff7Session fresh = Ff7Session.NewGame(installation);
-            Attach(fresh, new CombinedSessionSave { ActiveGame = SessionGame.Ff7 }, retainedMode: null, profile: null);
+            CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
+            Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
         });
     }
 
@@ -134,14 +137,16 @@ internal sealed partial class Ff7Scene : IDisposable
     {
         ArgumentNullException.ThrowIfNull(saved);
         saved = saved.RestoreLegacyFieldBattleResults();
+        CrossoverSuspendedGuestState guestState = ReferenceEquals(saved, envelope) ? suspendedGuests : new(saved);
         Ff7SessionSave ff7 = saved.Ff7 ?? throw new InvalidDataException("This save contains no FFVII continuation.");
-        BattleAtbMode? retainedMode = ReadRetainedBattleAtbMode(saved);
+        GameplaySaveComponentDocument? origin = guestState.TryRead();
+        BattleAtbMode? retainedMode = origin?.Progression?.Rules.Preferences.AtbMode;
         Ff7Session restored = Ff7Session.Restore(installation, ff7);
         OriginGameplayProfile? profile = null;
         try
         {
-            profile = PrepareOriginGameplayProfile(saved);
-            Attach(restored, saved, retainedMode, profile, restoring: true);
+            profile = PrepareOriginGameplayProfile(saved, origin);
+            Attach(restored, saved, guestState, retainedMode, profile, restoring: true);
         }
         catch
         {
@@ -177,7 +182,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private CombinedSessionSave CaptureNativeSession()
     {
         Ff7Session session = Session ?? throw new InvalidOperationException("The FFVII title has no gameplay continuation to save.");
-        return envelope with { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() with { AudioPresentation = CaptureAudioPresentation() } };
+        return suspendedGuests.Capture(envelope with { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() with { AudioPresentation = CaptureAudioPresentation() } });
     }
 
     private long sliderInputFrame;
@@ -533,7 +538,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
     }
 
-    private void Attach(Ff7Session session, CombinedSessionSave saved, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
+    private void Attach(Ff7Session session, CombinedSessionSave saved, CrossoverSuspendedGuestState guestState, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
     {
         highwayOwner = null;
         ReleaseHighwayVisuals();
@@ -550,6 +555,7 @@ internal sealed partial class Ff7Scene : IDisposable
         if (Session is { } previous)
         {
             previous.PartyChanged -= RefreshMappedFieldCombat;
+            previous.BeginGuestFieldEntry = null;
             previous.Dispose();
         }
         StopMovie();
@@ -560,6 +566,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ResetBattleEntry();
         battleEntryObserved = session.Battle is not null;
         envelope = saved;
+        suspendedGuests = guestState;
         retainedBattleAtbMode = retainedMode;
         ReplaceOriginGameplayProfile(profile);
         autoSave.Reset(restoring ? ReadAutoSaveLocation(session) : null);
@@ -984,13 +991,18 @@ internal sealed partial class Ff7Scene : IDisposable
         ResetAutoPlay();
         ResetMixedCombat();
         DisposeGuestCapabilityPreparation();
+        guestFieldAssets?.Dispose();
         StopMovie();
         ResetEndingPresentation();
         DisposeNamingPresentation();
         DisposePlayerMenu();
         DisposeShopMenu();
         StopAudio();
-        Session?.Dispose();
+        if (Session is { } session)
+        {
+            session.BeginGuestFieldEntry = null;
+            session.Dispose();
+        }
         ReplaceOriginGameplayProfile(null);
         enemyIntegrationMods?.Dispose();
         DisposeDialoguePresentation();

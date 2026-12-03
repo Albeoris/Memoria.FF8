@@ -32,7 +32,8 @@ public sealed class CrossoverGuestStatusTests
         };
         CombinedSessionSave envelope = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff8, MixedCombat = new(storyCharacter, 0) }, document);
         byte[] unchanged = envelope.Ff8Payload!.ToArray();
-        using CrossoverGuestFieldVitals guest = new(root!, () => envelope, _ => throw new InvalidOperationException("Reading guest status must never publish the save."));
+        CrossoverSuspendedGuestState owner = new(envelope);
+        CrossoverGuestFieldVitals guest = new(owner, envelope.GetMixedCombatBindings(), assets.ReadNewGameCharacterVitals);
 
         CrossoverGuestStatus status = Assert.IsType<CrossoverGuestStatus>(guest.ReadStatus(storyCharacter, assets, catalog, (_, text) => text, "en"));
         Assert.Equal(catalog.WeaponName(equippedWeapon), status.Weapon);
@@ -45,18 +46,21 @@ public sealed class CrossoverGuestStatusTests
         Assert.Equal(expected.Strength, status.Statistics["Str"]);
         Assert.Equal(expected.Hit, status.Statistics["Hit"]);
         Assert.DoesNotContain("MP", status.Statistics.Keys);
-        Assert.Equal(unchanged, envelope.Ff8Payload);
+        Assert.Equal(unchanged, owner.Capture(envelope).Ff8Payload);
+        Assert.Equal(0, owner.Revision);
         Assert.Null(guest.ReadStatus(0, assets, catalog, (_, text) => text, "en"));
-        envelope = envelope with { Ff8Payload = unchanged.ToArray() };
         Assert.Same(status, guest.ReadStatus(storyCharacter, assets, catalog, (_, text) => text, "en"));
 
         CrossoverGuestStatus localized = Assert.IsType<CrossoverGuestStatus>(guest.ReadStatus(storyCharacter, assets, catalog, (key, text) => key == "battle.status.poison" ? "Gift" : text, "de"));
         Assert.Equal("Gift", Assert.Single(localized.Conditions));
         vitals.Records[0] = vitals.Records[0] with { Experience = NativeStatDefinitions.ExperienceForLevel(vitals.MaximumCharacterLevel, vitals.Definitions.Characters[0]) };
-        envelope = CrossoverSaveAdapter.WithFf8(envelope with { MixedCombat = new(6, 0) }, document with { Characters = GameplaySaveCharacters.Capture(vitals), BattleLoadouts = null });
-        Assert.Null(guest.ReadStatus(storyCharacter, assets, catalog, (_, text) => text, "en"));
-        CrossoverGuestStatus capped = Assert.IsType<CrossoverGuestStatus>(guest.ReadStatus(6, assets, catalog, (_, text) => text, "en"));
+        owner.Commit(owner.Revision, owner.Read() with { Characters = GameplaySaveCharacters.Capture(vitals), BattleLoadouts = null });
+        CrossoverGuestStatus capped = Assert.IsType<CrossoverGuestStatus>(guest.ReadStatus(storyCharacter, assets, catalog, (key, text) => key == "battle.status.poison" ? "Gift" : text, "de"));
+        Assert.NotSame(localized, capped);
         Assert.Equal(catalog.WeaponName(0), capped.Weapon);
         Assert.Null(capped.RemainingExperience);
+        CrossoverGuestFieldVitals rebound = new(owner, [new(6, 0)], assets.ReadNewGameCharacterVitals);
+        Assert.Null(rebound.ReadStatus(storyCharacter, assets, catalog, (_, text) => text, "en"));
+        Assert.NotNull(rebound.ReadStatus(6, assets, catalog, (_, text) => text, "en"));
     }
 }

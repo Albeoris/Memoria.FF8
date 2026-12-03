@@ -8,53 +8,15 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8;
 
+internal sealed record CrossoverBattleSettlementHost(Ff7Session Session, GameplaySaveComponentDocument Origin, Func<GameplaySaveComponentDocument, CombinedSessionSave, Action> PrepareGuest, Action ValidateGuest);
 internal sealed record CrossoverBattleVitalsSettlementResult(CombinedSessionSave Save, Ff7GuestBattleSettlementReceipt Receipt);
 internal sealed record CrossoverGuestItemSettlement(Guid EncounterId, CrossoverGuestItemInventory Inventory, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom);
 internal sealed record CrossoverGuestMagicSettlement(CrossoverBattleRoster Roster, CrossoverBattleStockSnapshot Stock, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom, ImmutableArray<CrossoverGuestCommittedSpell> Costs, bool LegacyBattleMaskContinuation = false);
 internal sealed record CrossoverGuestCrtSettlement(NativeCrtRandomState? Origin, NativeCrtRandomState Current);
 
-/// <summary>Stages an FFVII field continuation and FFVIII character update together from immutable source snapshots.</summary>
+/// <summary>Prepares source progression and commits it with one native encounter result.</summary>
 internal static class CrossoverBattleVitalsSettlement
 {
-    internal static void CommitNativeResult(Ff7Session live, Ff7BattleSession battle, Ff7SessionSave before, Ff7SessionSave expected)
-    {
-        ArgumentNullException.ThrowIfNull(live);
-        ArgumentNullException.ThrowIfNull(battle);
-        if (!ReferenceEquals(live.Battle, battle) || !battle.ResultReady || battle.Outcome == Ff7BattleOutcome.Fighting || expected.Battle is not null || before.Battle is null || before.Battle.RequestId != battle.RequestId || before.Battle.FormationId != battle.Formation.FormationId)
-        {
-            throw new InvalidOperationException("The staged guest result does not own the live terminal native encounter.");
-        }
-        RequireSameNativeState(before, live.Capture(), "The live native encounter changed while its guest result was prepared.");
-        Ff7BattleGuestVitalsBinding[] bindings = before.Battle.GetGuestSlotStates().Select(slot => slot.Binding).ToArray();
-        if (!battle.GuestVitalsBindings.SequenceEqual(bindings))
-        {
-            throw new InvalidOperationException("The staged guest result has different live native guest owners.");
-        }
-        bool confirmed = battle.Outcome switch
-        {
-            Ff7BattleOutcome.Victory => live.ConfirmGuestBattleVictory(bindings),
-            Ff7BattleOutcome.Escaped => live.ConfirmGuestBattleEscape(bindings),
-            Ff7BattleOutcome.Defeat when battle.ReturnsAfterDefeat => live.ConfirmGuestBattleDefeat(bindings),
-            _ => false
-        };
-        if (!confirmed)
-        {
-            throw new InvalidOperationException("The live guest result has not reached its native settlement boundary.");
-        }
-        RequireSameNativeState(expected, live.Capture(), "The live native settlement differs from its validated staged result.");
-    }
-
-    private static void RequireSameNativeState(Ff7SessionSave expected, Ff7SessionSave actual, string message)
-    {
-        // The App owns playback resume positions; they are not part of native settlement.
-        byte[] expectedBytes = JsonSerializer.SerializeToUtf8Bytes(expected with { AudioPresentation = null });
-        byte[] actualBytes = JsonSerializer.SerializeToUtf8Bytes(actual with { AudioPresentation = null });
-        if (!expectedBytes.AsSpan().SequenceEqual(actualBytes))
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
-
     internal static GameplaySaveComponentDocument ApplyLimitLearning(GameplaySaveComponentDocument original, GameplaySaveComponentDocument updated, CrossoverGuestLimitLearningSettlement limits, Guid encounter, IReadOnlyCollection<int> characters)
     {
         if (!limits.HasChanges)
@@ -132,7 +94,7 @@ internal static class CrossoverBattleVitalsSettlement
     public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
         => PrepareResult(source, installation, game, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null, CrossoverBattleSettlementHost? live = null)
     {
         source.Validate();
         if (source is not { ActiveGame: SessionGame.Ff7, Ff7: { } host, Ff8Payload: { Length: > 0 } payload })
@@ -148,7 +110,7 @@ internal static class CrossoverBattleVitalsSettlement
         {
             if (host.Battle is not null && (completed.Outcome != Ff7BattleOutcome.Defeat || completed.EncounterId != first?.EncounterId)
                 || source.GuestBattleSettlements?.Any(receipt => SameReceipt(receipt, completed)) != true || sourceHash != completed.SettledFf8Hash
-                || completed.GetGuests().Any(guest => CharacterHash(host, guest.StoryCharacter) != guest.DormantCharacterHash))
+                || completed.GetGuests().Any(guest => CharacterHash(host.Progress, guest.StoryCharacter) != guest.DormantCharacterHash))
             {
                 throw new InvalidDataException("The completed guest settlement receipt does not belong to this combined continuation.");
             }
@@ -159,7 +121,7 @@ internal static class CrossoverBattleVitalsSettlement
         {
             throw new InvalidOperationException("Guest settlement requires the unsettled terminal host and its exact suspended source payload.");
         }
-        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
+        GameplaySaveComponentDocument document = live?.Origin ?? CrossoverSaveAdapter.ReadFf8(source);
         if ((battle.GuestAttackUsed || battle.GuestPresentationAttached) != (presentations.Count > 0) || presentations.Count > 0 && presentations.Count != bindings.Length)
         {
             throw new InvalidDataException("Guest settlement requires the native presentation result exactly when the host executed a guest attack.");
@@ -238,25 +200,18 @@ internal static class CrossoverBattleVitalsSettlement
         {
             updated = ApplyLimitLearning(document, updated, limits, first.EncounterId, bindings.Select(binding => binding.OriginCharacter).ToArray());
         }
-        using Ff7Session staged = Ff7Session.Restore(installation, host);
-        bool returnsAfterDefeat = staged.Battle!.ReturnsAfterDefeat;
-        bool rewardsSuppressed = staged.Battle.RewardsSuppressed;
-        bool confirmed = battle.Outcome switch
+        using Ff7Session? restored = live is null ? Ff7Session.Restore(installation, host) : null;
+        Ff7Session owner = live?.Session ?? restored!;
+        if (owner.Battle is not { } native || native.RequestId != battle.RequestId || native.Outcome != battle.Outcome || native.Tick != battle.Tick || !native.GuestVitalsBindings.SequenceEqual(bindings) || live is not null && !ReferenceEquals(live.Session.Progress, host.Progress))
         {
-            Ff7BattleOutcome.Victory => staged.ConfirmGuestBattleVictory(bindings),
-            Ff7BattleOutcome.Escaped => staged.ConfirmGuestBattleEscape(bindings),
-            Ff7BattleOutcome.Defeat when returnsAfterDefeat => staged.ConfirmGuestBattleDefeat(bindings),
-            Ff7BattleOutcome.Defeat => staged.Battle!.ResultReady,
-            _ => false
-        };
-        if (!confirmed)
-        {
-            throw new InvalidOperationException("The guest result has not reached the native field-result boundary.");
+            throw new InvalidOperationException("The terminal encounter or its source progress changed before guest settlement.");
         }
-        Ff7SessionSave settledHost = staged.Capture() with { AudioPresentation = host.AudioPresentation };
+        Ff7Session.PreparedBattleResult nativeResult = owner.PrepareBattleResult(native);
+        bool returnsAfterDefeat = native.ReturnsAfterDefeat;
+        bool rewardsSuppressed = native.RewardsSuppressed;
         if (battle.Outcome == Ff7BattleOutcome.Victory && !rewardsSuppressed)
         {
-            Ff7BattleReward reward = settledHost.Progress.CompletedBattles.Single(receipt => receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId).Reward;
+            Ff7BattleReward reward = nativeResult.Progress.CompletedBattles.Single(receipt => receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId).Reward;
             NativeCharacterVitals rewarded = updated.RestoreCharacterVitals(installed);
             byte[] guestParty = bindings.Select(binding => checked((byte)binding.OriginRow)).ToArray();
             GameplayTuning tuning = rewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
@@ -277,7 +232,7 @@ internal static class CrossoverBattleVitalsSettlement
         using MemoryStream ff8 = new();
         GameplaySaveCodec.Write(ff8, updated);
         byte[] settledPayload = ff8.ToArray();
-        if (guests.Any(guest => CharacterHash(settledHost, guest.StoryCharacter) != guest.DormantCharacterHash))
+        if (guests.Any(guest => CharacterHash(nativeResult.Progress, guest.StoryCharacter) != guest.DormantCharacterHash))
         {
             throw new InvalidDataException("Guest settlement changed the dormant FFVII story character record.");
         }
@@ -287,13 +242,16 @@ internal static class CrossoverBattleVitalsSettlement
             Outcome = battle.Outcome,
             AdditionalGuests = guests.Count > 1 ? guests.Skip(1).ToArray() : null
         };
-        CombinedSessionSave settled = source with { Ff7 = settledHost, Ff8Payload = settledPayload, MixedBattlePayload = battle.Outcome == Ff7BattleOutcome.Defeat && !returnsAfterDefeat ? source.MixedBattlePayload : null, GuestBattleSettlements = [.. source.GuestBattleSettlements ?? [], receipt] };
+        CombinedSessionSave prepared = source with { Ff8Payload = settledPayload, MixedBattlePayload = battle.Outcome == Ff7BattleOutcome.Defeat && !returnsAfterDefeat ? source.MixedBattlePayload : null, GuestBattleSettlements = [.. source.GuestBattleSettlements ?? [], receipt] };
+        Action? publish = live?.PrepareGuest(updated, prepared);
+        nativeResult.Commit(publish, live?.ValidateGuest);
+        CombinedSessionSave settled = prepared with { Ff7 = owner.Capture() with { AudioPresentation = host.AudioPresentation } };
         settled.Validate();
         return new(settled, receipt);
     }
 
-    private static string CharacterHash(Ff7SessionSave host, int storyCharacter)
-        => Hash(JsonSerializer.SerializeToUtf8Bytes(host.Progress.Characters.Single(character => character.Id == storyCharacter)));
+    private static string CharacterHash(Ff7Progress progress, int storyCharacter)
+        => Hash(JsonSerializer.SerializeToUtf8Bytes(progress.Characters.Single(character => character.Id == storyCharacter)));
 
     internal static string ExpectedCharacterHash(Ff7CharacterState original, Ff7BattleAiActor actor)
         => Hash(JsonSerializer.SerializeToUtf8Bytes(Ff7NativeBattlePartyRecord.ProjectStatusesAndRow(original, actor)));

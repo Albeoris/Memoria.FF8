@@ -14,6 +14,9 @@ internal sealed partial class Ff7Scene
     private MenuController? guestPlayerMenu;
     private GameAssets? guestMenuAssets;
     private LiveMenuCatalog? guestMenuCatalog;
+    private GameplaySaveComponentDocument? guestMenuVitalsSource;
+    private NativeCharacterVitals? guestMenuVitals;
+    private long guestMenuVitalsResourceGeneration;
 
     private bool HasActiveGuestMenu => Session is { } session && ActiveGuestCharacters(envelope.GetMixedCombatBindings(), session.Progress.Party).Length != 0;
 
@@ -78,7 +81,7 @@ internal sealed partial class Ff7Scene
 
     private MenuData ReadGuestMenuData()
     {
-        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(envelope);
+        GameplaySaveComponentDocument document = suspendedGuests.Read();
         GameState state = ReadGuestMenuState(document);
         GameplaySaveProgression progress = document.Progression!;
         IReadOnlyDictionary<int, string> names = Ff7CharacterPresentationIdentity.ReadFf8Names(progress);
@@ -101,7 +104,14 @@ internal sealed partial class Ff7Scene
         GameAssets assets = guestMenuAssets!;
         GameplaySaveProgression progress = document.Progression ?? throw new InvalidDataException("The suspended FFVIII save has no durable menu owners.");
         NativeWorldControlState? controls = progress.Story.Controls is { } savedControls ? NativeWorldControlState.CreateNewGame() with { EventFlags103 = savedControls.Flags, EventFlags104 = savedControls.EventFlags, Menu209 = (byte)(savedControls.Menu & ~2), MusicKeep207 = savedControls.MusicKeep } : null;
-        NativeCharacterVitals vitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
+        long resourceGeneration = assets.Resources.Generation;
+        if (!ReferenceEquals(guestMenuVitalsSource, document) || guestMenuVitalsResourceGeneration != resourceGeneration)
+        {
+            guestMenuVitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
+            guestMenuVitalsSource = document;
+            guestMenuVitalsResourceGeneration = resourceGeneration;
+        }
+        NativeCharacterVitals vitals = guestMenuVitals!.DeepCopy();
         byte[] party = [255, 255, 255];
         int[] active = ActiveGuestCharacters(envelope.GetMixedCombatBindings(), Session!.Progress.Party);
         for (int index = 0; index < active.Length; index++)
@@ -143,7 +153,7 @@ internal sealed partial class Ff7Scene
             SwitchPartyMenu(guestPlayerMenu!);
             return;
         }
-        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(envelope);
+        GameplaySaveComponentDocument document = suspendedGuests.Read();
         GameState state = ReadGuestMenuState(document);
         if (ApplyGuestShopAction(action, document, state))
         {
@@ -236,7 +246,7 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
-        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(envelope);
+        GameplaySaveComponentDocument document = suspendedGuests.Read();
         GameplaySaveProgression progress = document.Progression!;
         if (progress.Collections.Cards is { } cards && cards.NativeVisitNormalMenu() is { } updated && cards.CollectionFlags != updated.CollectionFlags)
         {
@@ -247,22 +257,19 @@ internal sealed partial class Ff7Scene
 
     private void PublishGuestMenuDocument(GameplaySaveComponentDocument document)
     {
-        envelope = CrossoverSaveAdapter.WithFf8(CaptureNativeSession(), document);
-        MixedCombatSettled?.Invoke(envelope);
+        suspendedGuests.Commit(suspendedGuests.Revision, document);
     }
 
     private bool TryPublishGuestEconomy(GameplaySaveComponentDocument prepared, uint expectedGil, long gilDelta)
     {
         Ff7Session session = Session!;
-        CombinedSessionSave staged = CrossoverSaveAdapter.WithFf8(CaptureNativeSession(), prepared);
-        Ff7SessionSave native = staged.Ff7!;
+        CrossoverSuspendedGuestState.PreparedEdit edit = suspendedGuests.Prepare(suspendedGuests.Revision, prepared);
         if (!session.TryExchangeMenuGil(expectedGil, gilDelta))
         {
             return false;
         }
-        envelope = staged with { Ff7 = native with { Progress = native.Progress with { Gil = session.Progress.Gil } } };
+        edit.Commit();
         playerMenu?.InvalidateLiveData();
-        MixedCombatSettled?.Invoke(envelope);
         return true;
     }
 }
