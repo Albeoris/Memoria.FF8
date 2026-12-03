@@ -60,6 +60,12 @@ internal sealed partial class WorldMapScene
             story, target.X, target.Z, grid: 128, padding: 1536, maximumNodes: 10_000, simplify: false, entityType: ChocoboEntity);
         if (route.Waypoints.Count < 2)
         {
+            route = WorldTerrainNavigationGuide.Plan(assets, State.X, State.Z, height, State.ReplacementMask,
+                story, target.X, target.Z, grid: 64, padding: 3584, maximumNodes: 24_000, simplify: false, entityType: ChocoboEntity);
+        }
+
+        if (route.Waypoints.Count < 2)
+        {
             throw new NotSupportedException($"Mounted advisory point ({target.X}, {target.Z}): {route.Refusal}");
         }
         return route;
