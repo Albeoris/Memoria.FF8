@@ -24,7 +24,7 @@ internal sealed partial class GameWorld
         {
             return false;
         }
-        return Apply(new(PlayerActionKind.UseFieldItem, 35)).Accepted;
+        return Apply(new(PlayerActionKind.UseFieldItem, 35, Quantity: 0)).Accepted;
     }
 
     internal bool TryPrepareStrategicArmoryMagic()

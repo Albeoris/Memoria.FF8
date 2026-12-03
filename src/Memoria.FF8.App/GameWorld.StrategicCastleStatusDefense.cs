@@ -5,6 +5,40 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    internal bool TryPrepareStrategicPrisonHealth()
+    {
+        const int squall = 0;
+        const int diablos = 5;
+        const int magicalLamp = 168;
+        const int curaga = 23;
+        if (HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None ||
+            session.State.CharacterVitals is not { } vitals || !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Contains((byte)squall) ||
+            vitals.JunctionMagicSlotAvailable(squall, 0) && vitals.Records[squall].Junction.MagicJunctions[0] != 0)
+        {
+            return false;
+        }
+        bool acquired = (vitals.GuardianForces[diablos].Flags & 1) != 0;
+        if (!acquired && session.State.Scene == SceneKind.WorldMap && session.ExamTimer?.DisplayEnabled == false &&
+            WorldScene is { CurrentDialogue: null, State.Frame: > 0, State.DrawPoint: null, State.NativeFootRuntime.EntityType: 0 or 1 or 2, State.NativeScriptedRuntime: null, State.NativeTrainRuntime: null } &&
+            session.State.Economy?.Items.Any(stock => stock.ItemId == magicalLamp && stock.Count > 0) == true &&
+            FieldItemCatalog.FieldItem(magicalLamp) is { SupportsBattleUse: true, Power: 43, StatusMask: 3 })
+        {
+            return Apply(new(PlayerActionKind.UseFieldItem, magicalLamp, Quantity: 0)).Accepted;
+        }
+        if (!acquired || !vitals.GuardianForces[diablos].HasLearnedAbility(1))
+        {
+            return false;
+        }
+        if (!vitals.JunctionMagicSlotAvailable(squall, 0) &&
+            vitals.Records.All(row => (row.Junction.GuardianForces & 1 << diablos) == 0) &&
+            Apply(new(PlayerActionKind.JunctionGuardianForce, squall, Text: FormattableString.Invariant($"{diablos}"))).Accepted)
+        {
+            return true;
+        }
+        return vitals.JunctionMagicSlotAvailable(squall, 0) && vitals.GetMagicCount(squall, curaga) > 0 &&
+            Apply(new(PlayerActionKind.ReassignJunctionMagic, squall, Text: FormattableString.Invariant($"{curaga}"), Quantity: 0)).Accepted;
+    }
+
     internal bool TryPrepareStrategicPrisonGuardian()
     {
         if (HasPendingBattle || session.State.CharacterVitals is not { } vitals ||

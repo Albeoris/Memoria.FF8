@@ -296,9 +296,14 @@ internal sealed partial class AutoPlayController
                 {
                     return true;
                 }
+                if (StopBeforeBattleFormation == 441 && run.CastleWardTraining && session.State.Scene == SceneKind.WorldMap &&
+                    world.TryPrepareStrategicPrisonHealth())
+                {
+                    return true;
+                }
                 if (!run.CastleWardTraining && !run.CastleWardLoadoutPrepared && field == 596 && world.Events.CanOpenFieldMenu)
                 {
-                    if (world.TryPrepareStrategicArmoryMagic())
+                    if (StopBeforeBattleFormation == 441 && world.TryPrepareStrategicPrisonHealth() || world.TryPrepareStrategicArmoryMagic())
                     {
                         return true;
                     }

@@ -447,6 +447,57 @@ public sealed class StrategicCastleRetreatTests
         Assert.False(world.TryRecoverStrategicTrainingGuardian(Siren));
     }
 
+    [Fact]
+    public void CastleTrainingRestsThePartyAfterTheFinalWorldBattle()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.7");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-castle-party-rest");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        world.EnsureField();
+
+        const int cottage = 35;
+        Assert.Equal(SceneKind.WorldMap, session.State.Scene);
+        NativeCharacterVitals before = original.CharacterVitals!;
+        int[] knockedOut = Enumerable.Range(0, 16).Where(id => (before.GuardianForces[id].Flags & 1) != 0 && before.GuardianForces[id].HitPoints == 0).ToArray();
+        Assert.True(knockedOut.Length >= 2);
+        int stock = original.Economy!.Items.Where(item => item.ItemId == cottage).Sum(item => item.Count);
+        Assert.True(world.TryRestoreStrategicArmoryParty());
+        NativeCharacterVitals after = session.State.CharacterVitals!;
+        foreach (int id in knockedOut)
+        {
+            Assert.Equal(after.Definitions.GuardianForceMaximum(id, after.GuardianForces[id]), after.GuardianForces[id].HitPoints);
+        }
+        Assert.Equal(stock - 1, session.State.Economy!.Items.Where(item => item.ItemId == cottage).Sum(item => item.Count));
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+        Assert.False(world.TryRestoreStrategicArmoryParty());
+
+        const int magicalLamp = 168;
+        const int diablos = 5;
+        Assert.False(after.JunctionMagicSlotAvailable(0, 0));
+        Assert.Equal(0, after.GuardianForces[diablos].Flags & 1);
+        int lamps = session.State.Economy.Items.Where(item => item.ItemId == magicalLamp).Sum(item => item.Count);
+        Assert.False(world.TryPrepareStrategicPrisonHealth());
+        Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
+        Assert.True(world.TryPrepareStrategicPrisonHealth());
+        Assert.Equal(lamps - 1, session.State.Economy!.Items.Where(item => item.ItemId == magicalLamp).Sum(item => item.Count));
+        Assert.Equal((ushort)811, world.Events.PendingMenuBattle!.Formation);
+        Assert.Null(session.State.PendingBattleEncounter!.ScriptedOwner);
+        Assert.Equal(1, session.State.CharacterVitals!.GuardianForces[diablos].Flags & 1);
+        Assert.True(session.State.CharacterVitals.GuardianForces[diablos].HasLearnedAbility(1));
+        Assert.False(world.TryPrepareStrategicPrisonHealth());
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+    }
+
     private static void PlayCastleRoute(string fixture, int source, bool? trainingComplete, int destination)
     {
         string manifest = TestResources.FixturePath(fixture);
