@@ -11,9 +11,28 @@ internal sealed partial class WorldMapScene
         NativeSavedWorldState saved = session.State.SavedWorld!;
         NativeWorldEntryMemory entry = session.State.WorldEntryMemory ?? throw new NotSupportedException("Parked Ragnarok reload requires its actual field/world entry bytes.");
         NativeCharacterVitals vitals = session.State.CharacterVitals ?? throw new NotSupportedException("Parked Ragnarok reload requires actual GF13 allocation flags.");
-        NativeWorldAuxiliaryRelocationReceipt? retainedAuxiliary = session.State.World?.NativeRagnarokRuntime?.Allocation.AuxiliaryEntry;
-        NativeRagnarokWorldAllocation allocation = assets.ReadParkedRagnarokAllocation(arrival, entry, session.State.EventMemory, saved, vitals, battleReload, retainedAuxiliary);
-        if (session.State.World is null)
+        WorldState? world = session.State.World;
+        NativeRagnarokWorldAllocation? retained = world?.NativeRagnarokRuntime?.Allocation;
+        if (battleReload is not null && retained?.BattleReload is { } residentReload && residentReload != battleReload)
+        {
+            // A pending random encounter owns the new mode3 save slot. It has not
+            // reloaded the live world's parked object allocation.
+            if (world?.NativeFootRuntime is not { Rule: NativeFootWorldRuntimeState.BattleReloadRule } foot ||
+                residentReload.WorldMode != 3 || residentReload.SourceWorldFrame != foot.ReloadSourceWorldFrame ||
+                residentReload.EntityType105 != foot.EntityType || residentReload.AnimationVariant108 != foot.AnimationVariant ||
+                session.State.RandomEncounters?.Pending is not { Scene: SceneKind.WorldMap } request ||
+                request.FieldId != session.State.FieldId || request.Frame != world.Frame || !NativeWorldAllocationCompatibility.CanReloadFootBattle(request.SourceHash, assets.AllocationProgramSha256) ||
+                battleReload != NativeSavedWorldFootReturn.RecordBattleDeparture(world, checked((ushort)request.FieldId), inputs.StoryWord, assets.GetNativeMapLocationId(world.X, world.Z)))
+            {
+                throw new InvalidDataException("Parked Ragnarok has no matching retained reload and pending native battle departure.");
+            }
+
+            saved = saved.WithFootReturn(residentReload);
+            battleReload = residentReload;
+        }
+
+        NativeRagnarokWorldAllocation allocation = assets.ReadParkedRagnarokAllocation(arrival, entry, session.State.EventMemory, saved, vitals, battleReload, retained?.AuxiliaryEntry);
+        if (world is null)
         {
             NativeWorldProcess process = session.State.WorldProcess ?? throw new NotSupportedException("Parked Ragnarok reload lost its native process owner.");
             NativeSavedWorldPose pose = allocation.LoadPose;
