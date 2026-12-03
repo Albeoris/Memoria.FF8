@@ -11,10 +11,10 @@ public static class Ff7NativePartyRecovery
         return ApplyCore(progress, materiaRecords, statModifiers, clearStatus: false, recovery: 0, guestStoryCharacters);
     }
 
-    public static Ff7PartyRecoveryResult AddHitPoints(Ff7Progress progress, int characterId, short amount, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers)
+    public static Ff7PartyRecoveryResult AddHitPoints(Ff7Progress progress, int characterId, short amount, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers, IReadOnlyCollection<int>? guestStoryCharacters = null)
     {
-        Ff7PartyRecoveryResult prepared = Publish(progress, materiaRecords, statModifiers);
-        if (characterId == 255 || !progress.Party.Take(3).Contains(characterId))
+        Ff7PartyRecoveryResult prepared = Publish(progress, materiaRecords, statModifiers, guestStoryCharacters);
+        if (characterId == 255 || !progress.Party.Take(3).Contains(characterId) || guestStoryCharacters?.Contains(characterId) == true)
         {
             return prepared;
         }
@@ -39,10 +39,10 @@ public static class Ff7NativePartyRecovery
         return unchecked((ushort)Math.Max(0, unchecked((short)current) - (int)amount));
     }
 
-    public static Ff7PartyRecoveryResult SubtractHitPoints(Ff7Progress progress, int characterId, short amount, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers)
+    public static Ff7PartyRecoveryResult SubtractHitPoints(Ff7Progress progress, int characterId, short amount, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers, IReadOnlyCollection<int>? guestStoryCharacters = null)
     {
-        Ff7PartyRecoveryResult prepared = Publish(progress, materiaRecords, statModifiers);
-        if (characterId == 255 || !progress.Party.Take(3).Contains(characterId))
+        Ff7PartyRecoveryResult prepared = Publish(progress, materiaRecords, statModifiers, guestStoryCharacters);
+        if (characterId == 255 || !progress.Party.Take(3).Contains(characterId) || guestStoryCharacters?.Contains(characterId) == true)
         {
             return prepared;
         }
@@ -61,20 +61,20 @@ public static class Ff7NativePartyRecovery
         return prepared with { Progress = prepared.Progress with { Characters = characters } };
     }
 
-    public static Ff7PartyRecoveryResult Apply(Ff7Progress progress, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers)
+    public static Ff7PartyRecoveryResult Apply(Ff7Progress progress, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers, IReadOnlyCollection<int>? guestStoryCharacters = null)
     {
-        return ApplyCore(progress, materiaRecords, statModifiers, clearStatus: false);
+        return ApplyCore(progress, materiaRecords, statModifiers, clearStatus: false, guestStoryCharacters: guestStoryCharacters);
     }
 
-    public static Ff7PartyRecoveryResult ApplyAll(Ff7Progress progress, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers)
+    public static Ff7PartyRecoveryResult ApplyAll(Ff7Progress progress, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers, IReadOnlyCollection<int>? guestStoryCharacters = null)
     {
         ArgumentNullException.ThrowIfNull(progress);
         Ff7Progress recovered = progress;
         for (int group = 0; group < 3; group++)
         {
-            recovered = ApplyCore(recovered with { Party = [group * 3, group * 3 + 1, group * 3 + 2] }, materiaRecords, statModifiers, clearStatus: true).Progress;
+            recovered = ApplyCore(recovered with { Party = [group * 3, group * 3 + 1, group * 3 + 2] }, materiaRecords, statModifiers, clearStatus: true, guestStoryCharacters: guestStoryCharacters).Progress;
         }
-        return ApplyCore(recovered with { Party = progress.Party }, materiaRecords, statModifiers, clearStatus: true);
+        return ApplyCore(recovered with { Party = progress.Party }, materiaRecords, statModifiers, clearStatus: true, guestStoryCharacters: guestStoryCharacters);
     }
 
     private static Ff7PartyRecoveryResult ApplyCore(Ff7Progress progress, IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords, IReadOnlyList<short> statModifiers, bool clearStatus, short recovery = 10000, IReadOnlyCollection<int>? guestStoryCharacters = null)

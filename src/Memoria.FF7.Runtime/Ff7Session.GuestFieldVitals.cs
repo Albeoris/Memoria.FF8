@@ -63,9 +63,11 @@ public sealed partial class Ff7Session
 
     internal static Ff7PartyRecoveryResult ApplyFieldHitPointAdjustment(Ff7Progress progress, FieldHitPointCommand command, IReadOnlyList<ReadOnlyMemory<byte>> materia, IReadOnlyList<short> modifiers, IFf7GuestFieldVitals? guest, Action<Action> publish)
     {
-        Ff7PartyRecoveryResult adjusted = command.Subtract ? Ff7NativePartyRecovery.SubtractHitPoints(progress, command.Character, command.Amount, materia, modifiers) : Ff7NativePartyRecovery.AddHitPoints(progress, command.Character, command.Amount, materia, modifiers);
-        Ff7Progress preserved = PreserveGuestFieldCharacters(progress, adjusted.Progress, guest);
-        if (guest is not null && command.Character != 255 && progress.Party.Take(3).Contains(command.Character))
+        IReadOnlyList<int>? guestStoryCharacters = guest?.StoryCharacters;
+        Ff7PartyRecoveryResult adjusted = command.Subtract
+            ? Ff7NativePartyRecovery.SubtractHitPoints(progress, command.Character, command.Amount, materia, modifiers, guestStoryCharacters)
+            : Ff7NativePartyRecovery.AddHitPoints(progress, command.Character, command.Amount, materia, modifiers, guestStoryCharacters);
+        if (guest is not null && guestStoryCharacters?.Contains(command.Character) == true && progress.Party.Take(3).Contains(command.Character))
         {
             publish(() =>
             {
@@ -79,6 +81,6 @@ public sealed partial class Ff7Session
                 }
             });
         }
-        return adjusted with { Progress = preserved };
+        return adjusted;
     }
 }

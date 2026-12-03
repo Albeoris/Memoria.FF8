@@ -17,6 +17,21 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
 
     public IReadOnlyList<Ff7WorldModelTriangle> Create(Vector3 nativePosition, int direction, int animationIndex, int animationFrame, IFf7ActorAppearance? appearance = null, int storyCharacter = -1, Ff7FieldPoseBlend? animationBlend = null, Vector3? nativeTilt = null, int pitchUnits = 256)
     {
+        List<Ff7WorldModelTriangle> triangles = [];
+        SubmitWorld(nativePosition, direction, animationIndex, animationFrame, appearance, storyCharacter, animationBlend, nativeTilt, pitchUnits, (a, b, c, material, cull) => triangles.Add(new(a, b, c, material, cull)));
+        return triangles.AsReadOnly();
+    }
+
+    internal int DrawWorld(ITriangleRenderer renderer, Ff7WorldView view, Vector3 nativePosition, int direction, int animationIndex, int animationFrame, IFf7ActorAppearance? appearance = null, int storyCharacter = -1, Ff7FieldPoseBlend? animationBlend = null, Vector3? nativeTilt = null, int pitchUnits = 256, bool underwater = false, int nativeColorWeight = 255)
+    {
+        int submitted = 0;
+        SubmitWorld(nativePosition, direction, animationIndex, animationFrame, appearance, storyCharacter, animationBlend, nativeTilt, pitchUnits,
+            (a, b, c, material, cull) => submitted += DrawTriangle(renderer, a, b, c, material, cull, view, underwater, nativeColorWeight));
+        return submitted;
+    }
+
+    private void SubmitWorld(Vector3 nativePosition, int direction, int animationIndex, int animationFrame, IFf7ActorAppearance? appearance, int storyCharacter, Ff7FieldPoseBlend? animationBlend, Vector3? nativeTilt, int pitchUnits, Ff7SceneTriangleWriter submit)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(animationIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(animationIndex, descriptor.Animations.Count);
         string animationName = descriptor.Animations[animationIndex];
@@ -30,12 +45,16 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
                 float fieldScale = descriptor.ScaleWord / 4096f * 30.43090057373047f;
                 Matrix4x4 transform = Matrix4x4.CreateRotationX(-MathF.PI / 2) * Matrix4x4.CreateScale(descriptor.Scale / fieldScale) * Rotation(direction, nativeTilt ?? Vector3.Zero, pitchUnits) * Matrix4x4.CreateTranslation(nativePosition);
                 Ff7WorldVertex Convert(Ff7WorldVertex vertex) => vertex with { Position = Vector3.Transform(vertex.Position, transform), Normal = vertex.Normal is Vector3 normal ? Vector3.TransformNormal(normal, transform) : null };
-                return mapped.Select(triangle => new Ff7WorldModelTriangle(Convert(triangle.A), Convert(triangle.B), Convert(triangle.C), WorldModelMaterial(triangle.Material), false)).ToArray();
+                foreach (Ff7AppearanceTriangle triangle in mapped)
+                {
+                    submit(Convert(triangle.A), Convert(triangle.B), Convert(triangle.C), WorldModelMaterial(triangle.Material), false);
+                }
+                return;
             }
         }
         Matrix4x4 normalBasis = Matrix4x4.CreateRotationX(MathF.PI) * Rotation(direction, nativeTilt ?? Vector3.Zero, pitchUnits);
         Matrix4x4 basis = Matrix4x4.CreateScale(descriptor.Scale) * normalBasis * Matrix4x4.CreateTranslation(nativePosition);
-        return CreateOriginal(animation, animationFrame, descriptor.Scale, basis, normalBasis, animationBlend);
+        SubmitOriginal(animation, animationFrame, descriptor.Scale, basis, normalBasis, submit, animationBlend, null);
     }
 
     public static Matrix4x4 Rotation(int direction, Vector3 nativeTilt, int pitchUnits = 256)
@@ -168,17 +187,22 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
         int submitted = 0;
         foreach (Ff7WorldModelTriangle triangle in triangles)
         {
-            CameraSpaceVertex Vertex(Ff7WorldVertex vertex)
-            {
-                Vector4 color = vertex.Normal is Vector3 normal ? Ff7WorldLighting.Character(Vector3.TransformNormal(normal, view.NativeRotation), vertex.Color, underwater) : vertex.Color;
-                if (nativeColorWeight != 255)
-                {
-                    color = Ff7WorldLighting.BlendModelColor(color, nativeColorWeight);
-                }
-                return new(view.ToCamera(vertex.Position), vertex.Uv, color);
-            }
-            submitted += CameraSpaceTriangleSubmission.Draw(renderer, Vertex(triangle.A), Vertex(triangle.B), Vertex(triangle.C), view.Width, view.Height, view.Focal, triangle.Material, triangle.Cull);
+            submitted += DrawTriangle(renderer, triangle.A, triangle.B, triangle.C, triangle.Material, triangle.Cull, view, underwater, nativeColorWeight);
         }
         return submitted;
+    }
+
+    private static int DrawTriangle(ITriangleRenderer renderer, Ff7WorldVertex a, Ff7WorldVertex b, Ff7WorldVertex c, TriangleMaterial material, bool cull, Ff7WorldView view, bool underwater, int nativeColorWeight)
+    {
+        CameraSpaceVertex Vertex(Ff7WorldVertex vertex)
+        {
+            Vector4 color = vertex.Normal is Vector3 normal ? Ff7WorldLighting.Character(Vector3.TransformNormal(normal, view.NativeRotation), vertex.Color, underwater) : vertex.Color;
+            if (nativeColorWeight != 255)
+            {
+                color = Ff7WorldLighting.BlendModelColor(color, nativeColorWeight);
+            }
+            return new(view.ToCamera(vertex.Position), vertex.Uv, color);
+        }
+        return CameraSpaceTriangleSubmission.Draw(renderer, Vertex(a), Vertex(b), Vertex(c), view.Width, view.Height, view.Focal, material, cull);
     }
 }

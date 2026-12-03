@@ -512,16 +512,17 @@ public sealed partial class Ff7Session : IDisposable
         if (command is FieldPartyRecovery recovery)
         {
             IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords = Ff7MateriaResources.LoadRecords(installation);
+            IFf7GuestFieldVitals? guest = GuestFieldVitals;
+            IReadOnlyList<int>? guestStoryCharacters = guest?.StoryCharacters;
             Ff7PartyRecoveryResult recovered = recovery.AllCharacters
-                ? Ff7NativePartyRecovery.ApplyAll(Progress, materiaRecords, executable.NativeMateriaStatModifiers)
-                : Ff7NativePartyRecovery.Apply(Progress, materiaRecords, executable.NativeMateriaStatModifiers);
-            Ff7Progress recoveredProgress = PreserveGuestFieldCharacters(Progress, recovered.Progress);
-            if (GuestFieldVitals is { } guest)
+                ? Ff7NativePartyRecovery.ApplyAll(Progress, materiaRecords, executable.NativeMateriaStatModifiers, guestStoryCharacters)
+                : Ff7NativePartyRecovery.Apply(Progress, materiaRecords, executable.NativeMateriaStatModifiers, guestStoryCharacters);
+            if (guest is not null)
             {
-                IReadOnlyList<int> characters = recovery.AllCharacters ? guest.StoryCharacters : Progress.Party;
+                IReadOnlyList<int> characters = recovery.AllCharacters ? guestStoryCharacters! : Progress.Party;
                 PublishFieldEntryEffect(() => guest.RecoverCharacters(characters, recovery.AllCharacters));
             }
-            Progress = recoveredProgress;
+            Progress = recovered.Progress;
             byte flags = Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122);
             Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 122, (byte)((flags & 127) | (recovered.Underwater ? 128 : 0)));
             return new(true);

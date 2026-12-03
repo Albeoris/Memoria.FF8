@@ -7,15 +7,21 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class WorldTerrainRenderer
 {
     private PixelImage? gpuSkyTexture;
-    private WorldSky gpuSky;
+    private TextureRegionUpdates? gpuSkyUpdates;
+    private (Rgba32 Top, Rgba32 Center, Rgba32 Bottom) gpuSkyColors;
     private WorldSkyGradient? gpuSkyGradient;
 
     private void DrawGpuSky(WorldSky sky, WorldSkyGradient? nativeGradient)
     {
         ITriangleRenderer renderer = TriangleRenderer!;
-        if (gpuSkyTexture is null || gpuSky != sky || gpuSkyGradient != nativeGradient)
+        var fallbackColors = nativeGradient.HasValue ? default : (sky.Top, sky.Center, sky.Bottom);
+        if (gpuSkyTexture is null || gpuSkyColors != fallbackColors || gpuSkyGradient != nativeGradient)
         {
-            gpuSkyTexture ??= new PixelImage(1, Height);
+            if (gpuSkyTexture is null)
+            {
+                gpuSkyTexture = new PixelImage(1, Height);
+                gpuSkyUpdates = TextureRegionUpdates.Create(gpuSkyTexture);
+            }
             Rgba32[] colors = gpuSkyTexture.Pixels;
             for (int y = 0; y < Height; y++)
             {
@@ -25,12 +31,12 @@ public sealed partial class WorldTerrainRenderer
                 float blend = fraction < 0.5f ? fraction * 2 : fraction * 2 - 1;
                 colors[y] = nativeGradient is WorldSkyGradient gradient ? gradient.Sample((y + 0.5) * WorldSkyProjection.LogicalHeight / Height) : new Rgba32((byte)MathF.Round(first.R + (second.R - first.R) * blend), (byte)MathF.Round(first.G + (second.G - first.G) * blend), (byte)MathF.Round(first.B + (second.B - first.B) * blend), 255);
             }
-            gpuSky = sky;
+            gpuSkyUpdates!.PublishFull(gpuSkyTexture);
+            gpuSkyColors = fallbackColors;
             gpuSkyGradient = nativeGradient;
         }
         TriangleMaterial material = new(gpuSkyTexture, TriangleBlend.Replace, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.PointClamp)
         {
-            DynamicTexture = true,
             ColorGrade = ColorGrade
         };
         TriangleVertex a = new(Vector2.Zero, 0, 1, Vector2.Zero, Vector4.One);

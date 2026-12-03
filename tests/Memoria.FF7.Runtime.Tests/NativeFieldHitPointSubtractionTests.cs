@@ -59,6 +59,15 @@ internal static class NativeFieldHitPointSubtractionTests
         Guest reorderedGuest = new(0, 500, 1000);
         Ff7PartyRecoveryResult reordered = Ff7Session.ApplyFieldHitPointAdjustment(source with { Party = [1, 0, 255] }, new(0, 501, Subtract: true), materia, modifiers, reorderedGuest, action => action());
         Check(reorderedGuest.Hp == 0 && reordered.Progress.Characters[1].HitPoints == 1000, "Runtime HP commands must use their resolved script-party character, not reinterpret it as a main-party slot.");
+        Ff7Progress mapped = source with { Party = [1, 255, 255] };
+        Guest underwaterGuest = new(1, 1, 1000);
+        Ff7PartyRecoveryResult adjustedGuest = Ff7Session.ApplyFieldHitPointAdjustment(mapped, new(1, 5), materia, modifiers, underwaterGuest, action => action());
+        Check(underwaterGuest.Hp == 6 && ReferenceEquals(adjustedGuest.Progress.Characters[1], other) && !adjustedGuest.Underwater, "Guest field HP commands must skip the dormant native row, including its Underwater equipment.");
+        Ff7PartyRecoveryResult restoredParty = Ff7NativePartyRecovery.Apply(mapped, materia, modifiers, [1]);
+        Ff7PartyRecoveryResult restoredRoster = Ff7NativePartyRecovery.ApplyAll(mapped, materia, modifiers, [1]);
+        Check(ReferenceEquals(restoredParty.Progress.Characters[1], other) && ReferenceEquals(restoredRoster.Progress.Characters[1], other) && !restoredParty.Underwater && !restoredRoster.Underwater, "Both native field recovery commands must skip the dormant guest equipment and preserve the original physical record.");
+        Ff7PartyRecoveryResult withoutDormantMateria = Ff7Session.ApplyFieldHitPointAdjustment(mapped, new(1, 1), [], modifiers, underwaterGuest, action => action());
+        Check(underwaterGuest.Hp == 7 && !withoutDormantMateria.Underwater, "A dormant materia record must not be resolved before dispatching guest field HP adjustment.");
         Ff7Progress flashback = source with { Characters = [Character(6, 800, 1000)], Party = [9, 255, 255] };
         Check(Ff7NativePartyRecovery.SubtractHitPoints(flashback, 9, 501, materia, modifiers).Progress.Characters.Single().HitPoints == 299 && Ff7NativePartyRecovery.SubtractHitPoints(flashback, 6, 501, materia, modifiers).Progress.Characters.Single().HitPoints == 800, "Native main-party aliases must retain exact story identity matching and reuse the proved physical character record mapping.");
         bool unsupported = false;

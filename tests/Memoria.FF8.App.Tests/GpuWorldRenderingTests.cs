@@ -59,7 +59,7 @@ public sealed class GpuWorldRenderingTests
         TriangleMaterial material = sink.Materials[0];
         Assert.Equal(TriangleDepthComparison.Always, material.DepthComparison);
         Assert.False(material.DepthWrite);
-        Assert.True(material.DynamicTexture);
+        Assert.False(material.DynamicTexture);
         PixelImage texture = Assert.IsType<PixelImage>(material.Texture);
         Assert.Equal(1, texture.Width);
         Assert.Equal(renderer.Height, texture.Height);
@@ -68,6 +68,23 @@ public sealed class GpuWorldRenderingTests
             Assert.Equal(gradient.Sample((y + 0.5) * WorldSkyProjection.LogicalHeight / renderer.Height), texture.Pixels[y]);
         }
         Assert.All(software, value => Assert.Equal((byte)73, value));
+
+        TextureRegionUpdates updates = Assert.IsType<TextureRegionUpdates>(TextureRegionUpdates.Find(texture));
+        long revision = updates.Revision;
+        MethodInfo drawSky = typeof(WorldTerrainRenderer).GetMethod("DrawSky", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        drawSky.Invoke(renderer, [sky with { Position = Vector3.One, Radius = 48 }, gradient]);
+        Assert.Same(texture, sink.Materials[^1].Texture);
+        Assert.Equal(revision, updates.Revision);
+
+        WorldSkyGradient moved = gradient with { HorizonEighthY = 820 };
+        drawSky.Invoke(renderer, [sky, moved]);
+        Assert.Same(texture, sink.Materials[^1].Texture);
+        Assert.Equal(revision + 1, updates.Revision);
+        Assert.Equal(new TexturePixelRegion(0, 0, 1, renderer.Height), Assert.Single(updates.Regions.ToArray()));
+        for (int y = 0; y < renderer.Height; y++)
+        {
+            Assert.Equal(moved.Sample((y + 0.5) * WorldSkyProjection.LogicalHeight / renderer.Height), texture.Pixels[y]);
+        }
     }
 
     [Fact]

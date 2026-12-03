@@ -184,7 +184,7 @@ public sealed class Ff7WorldPresentation
                 int storyCharacter = entity.Model switch { 0 => 0, 1 => 2, 2 => 8, _ => -1 };
                 Vector3 bodyPosition = position + new Vector3(0, entity.Elevation - curvature, 0);
                 int colorWeight = underwater && entity.Model is 17 or 18 or 26 or 27 or 28 or 30 ? Ff7WorldLighting.UnderwaterModelWeight((int)MathF.Round(Vector3.Transform(bodyPosition, view.NativeView).Z, MidpointRounding.ToEven)) : 255;
-                Ff7WorldModelAdapter.Draw(renderer, model.Create(bodyPosition, entity.Direction, entity.Animation, entity.Frame, appearance, storyCharacter, entity.AnimationBlend, new(entity.TiltX, entity.TiltY, entity.TiltZ), entity.Model == 6 ? 4096 : 256), view, underwater, colorWeight);
+                model.DrawWorld(renderer, view, bodyPosition, entity.Direction, entity.Animation, entity.Frame, appearance, storyCharacter, entity.AnimationBlend, new(entity.TiltX, entity.TiltY, entity.TiltZ), entity.Model == 6 ? 4096 : 256, underwater, colorWeight);
                 if (entity.CreateRider() is Ff7WorldVisual rider)
                 {
                     var riderKey = (rider.Model, (int?)null, frame.ResourceArea);
@@ -195,7 +195,7 @@ public sealed class Ff7WorldPresentation
                         models.Add(riderKey, riderModel);
                     }
                     int riderStoryCharacter = rider.Model switch { 0 => 0, 1 => 2, _ => 8 };
-                    Ff7WorldModelAdapter.Draw(renderer, riderModel!.Create(bodyPosition, rider.Direction, rider.Animation, rider.Frame, appearance, riderStoryCharacter, rider.AnimationBlend, new(rider.TiltX, rider.TiltY, rider.TiltZ)), view, underwater, colorWeight);
+                    riderModel!.DrawWorld(renderer, view, bodyPosition, rider.Direction, rider.Animation, rider.Frame, appearance, riderStoryCharacter, rider.AnimationBlend, new(rider.TiltX, rider.TiltY, rider.TiltZ), underwater: underwater, nativeColorWeight: colorWeight);
                 }
                 if (entity.Model == 3 && frame.ResourceArea is 1 or 2 or 5 or 7)
                 {
@@ -206,7 +206,7 @@ public sealed class Ff7WorldPresentation
                         propeller = new(descriptor, descriptor.Load(resources));
                         models.Add(propellerKey, propeller);
                     }
-                    Ff7WorldModelAdapter.Draw(renderer, propeller!.Create(bodyPosition, entity.Direction, 0, frame.HighwindPropellerFrame, animationBlend: frame.HighwindPropellerBlend, nativeTilt: new(entity.TiltX, entity.TiltY, entity.TiltZ)), view);
+                    propeller!.DrawWorld(renderer, view, bodyPosition, entity.Direction, 0, frame.HighwindPropellerFrame, animationBlend: frame.HighwindPropellerBlend, nativeTilt: new(entity.TiltX, entity.TiltY, entity.TiltZ));
                 }
             }
             if (frame.ApproachBubble is { } bubble)

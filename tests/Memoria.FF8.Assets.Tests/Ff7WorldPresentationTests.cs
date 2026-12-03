@@ -307,7 +307,12 @@ public sealed class Ff7WorldPresentationTests
                 if (clip == 0)
                 {
                     Capture modelCapture = new();
-                    Assert.True(Ff7WorldModelAdapter.Draw(modelCapture, triangles, view) > 0);
+                    int submitted = Ff7WorldModelAdapter.Draw(modelCapture, triangles, view, underwater: true, nativeColorWeight: 128);
+                    Assert.True(submitted > 0);
+                    Capture streamed = new();
+                    Assert.Equal(submitted, adapter.DrawWorld(streamed, view, Vector3.Zero, 0, clip, 0, underwater: true, nativeColorWeight: 128));
+                    Assert.Equal(modelCapture.Vertices, streamed.Vertices);
+                    Assert.Equal(modelCapture.Materials, streamed.Materials);
                     Assert.All(modelCapture.Vertices, vertex => Assert.True(float.IsFinite(vertex.Position.X) && float.IsFinite(vertex.Position.Y) && vertex.ReciprocalW > 0));
                 }
                 Assert.NotEmpty(adapter.Create(Vector3.Zero, 0, clip, model.Animations[descriptor.Animations[clip]].Frames.Count - 1));
@@ -318,6 +323,7 @@ public sealed class Ff7WorldPresentationTests
     private sealed class Capture : ITriangleRenderer
     {
         public List<TriangleVertex> Vertices { get; } = new();
+        public List<TriangleMaterial> Materials { get; } = new();
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
@@ -326,6 +332,7 @@ public sealed class Ff7WorldPresentationTests
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
             Vertices.AddRange([a, b, c]);
+            Materials.Add(material);
         }
 
         public void End()
