@@ -114,30 +114,9 @@ internal sealed partial class GameWorld
                 return true;
             }
         }
-        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
-        int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
-        foreach ((int row, int spell) in new[] { (4, 13), (4, 21), (0, 23) })
+        if (TryTransferStrategicPrisonBattleMagic())
         {
-            if (vitals.GetMagicCount(row, spell) != 0)
-            {
-                continue;
-            }
-            int donor = reserves.Where(candidate => vitals.GetMagicCount(candidate, spell) > 0)
-                .OrderByDescending(candidate => vitals.GetMagicCount(candidate, spell)).FirstOrDefault(-1);
-            if (donor < 0)
-            {
-                continue;
-            }
-            int capacity = vitals.GetMagicCapacity(row, spell);
-            if (capacity == 2 && TryMakeRoomForStrategicMagic(vitals, row, active, reserves, allowSplit: true))
-            {
-                return true;
-            }
-            if (capacity == 0 && Apply(new(PlayerActionKind.TransferMagic, 1, Text: FormattableString.Invariant($"{donor}:{spell}:{row}"))).Accepted &&
-                session.State.CharacterVitals?.GetMagicCount(row, spell) > 0)
-            {
-                return true;
-            }
+            return true;
         }
 
         return Equip(0, 60, 42) || Equip(0, 60, 0) || Equip(0, 46, 0) || Equip(0, 74, 0) || Equip(0, 40, 0) ||

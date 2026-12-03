@@ -949,6 +949,11 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         bool preparingPrisonEntry = preparesPrisonGuardian && world.Events.FieldId == 572;
+        if (run.CastlePrisonMedicinePrepared && preparesPrisonGuardian && world.Events.FieldId is 568 or 572 && world.TryTransferStrategicPrisonBattleMagic(afterTraining: true))
+        {
+            ResetIdleDeadline();
+            return;
+        }
         if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(preparingPrisonEntry ? 100 : restoringCastleParty || preparesFinalMagic || preparesGalleryGuardian || preparesSummoningGuardian || preparesItemGuardian ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
                 restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic || preparesGalleryGuardian || preparesSummoningGuardian || preparesItemGuardian || preparingPrisonEntry,
                 includeFinalReserves: preparesFinalReserves || preparesSummoningGuardian && world.Events.FieldId == 596 || preparesFinalMagic || preparesGalleryGuardian) || world.TryTransferStrategicRecoveryMagic()))

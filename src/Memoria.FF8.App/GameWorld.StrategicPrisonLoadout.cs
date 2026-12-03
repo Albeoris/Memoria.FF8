@@ -108,6 +108,53 @@ internal sealed partial class GameWorld
             : TryEquipStrategicPrisonPassive(vitals, zell, 55, 58));
     }
 
+    internal bool TryTransferStrategicPrisonBattleMagic(bool afterTraining = false)
+    {
+        const int squall = 0;
+        const int rinoa = 4;
+        const int demi = 13;
+        const int cure = 21;
+        const int curaga = 23;
+        if (HasPendingBattle || !Events.CanOpenFieldMenu || session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == true ||
+            session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals)
+        {
+            return false;
+        }
+
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        if (!active.Order().SequenceEqual((byte[])[squall, 1, rinoa]))
+        {
+            return false;
+        }
+        int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
+        (int Row, int Spell)[] preparations = afterTraining ? [(rinoa, curaga), (rinoa, demi), (squall, curaga), (rinoa, cure)] : [(rinoa, demi), (rinoa, cure), (squall, curaga)];
+        foreach ((int row, int spell) in preparations)
+        {
+            if (vitals.GetMagicCount(row, spell) != 0)
+            {
+                continue;
+            }
+            int donor = reserves.Where(candidate => vitals.GetMagicCount(candidate, spell) > 0 &&
+                !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[candidate], spell)).OrderBy(candidate => afterTraining ? vitals.GetMagicCount(candidate, spell) : -vitals.GetMagicCount(candidate, spell))
+                .FirstOrDefault(-1);
+            if (donor < 0)
+            {
+                continue;
+            }
+            int capacity = vitals.GetMagicCapacity(row, spell);
+            if (capacity == 2 && TryMakeRoomForStrategicMagic(vitals, row, active, reserves, afterTraining ? PrisonLoadoutSpells : null, allowSplit: true))
+            {
+                return true;
+            }
+            if (capacity == 0 && Apply(new(PlayerActionKind.TransferMagic, 1, Text: FormattableString.Invariant($"{donor}:{spell}:{row}"))).Accepted &&
+                session.State.CharacterVitals?.GetMagicCount(row, spell) > 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     internal bool TryPrepareStrategicPrisonRecoveryLoadout()
     {
         const int squall = 0;
