@@ -2455,4 +2455,16 @@ Memoria создаст отдельное автосохранение, уста
   <data name="Updates.Validating" xml:space="preserve">
     <value>Проверка пакета и подготовка установки…</value>
   </data>
+  <data name="Core.FieldEditor" xml:space="preserve">
+    <value>Редактор полей</value>
+  </data>
+  <data name="Core.FieldEditorHelp" xml:space="preserve">
+    <value>Откройте отдельный редактор и проверьте изменения поля в выбранной версии игры.</value>
+  </data>
+  <data name="Core.FieldEditorMissing" xml:space="preserve">
+    <value>В этой сборке нет редактора полей.</value>
+  </data>
+  <data name="Core.FieldEditorStartFailed" xml:space="preserve">
+    <value>Не удалось запустить редактор полей.</value>
+  </data>
 </root>

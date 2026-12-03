@@ -15,6 +15,7 @@ internal abstract class GamePresentationHost : Game
     private WindowTransferState? incomingWindow;
     private bool maximizeOnStartup;
     private bool paceFrames;
+    private bool offscreen;
     private int appliedMsaaSamples;
     private int? appliedSoftwareFrameLimit;
 #if MEMORIA_NATIVE
@@ -30,12 +31,13 @@ internal abstract class GamePresentationHost : Game
     protected int? appliedFrameLimit;
     protected (string Device, int VendorId, int DeviceId) RenderAdapter => readiness?.RenderAdapter ?? (GraphicsDevice.Adapter.Description, GraphicsDevice.Adapter.VendorId, GraphicsDevice.Adapter.DeviceId);
 
-    protected void ConfigurePresentation(UiPreferences preferences, LaunchOptions? options, Func<UiPreferences> currentPreferences, string title, bool maximize, WindowTransferState? transfer = null, bool pace = true)
+    protected void ConfigurePresentation(UiPreferences preferences, LaunchOptions? options, Func<UiPreferences> currentPreferences, string title, bool maximize, WindowTransferState? transfer = null, bool pace = true, bool offscreen = false)
     {
         readPreferences = currentPreferences;
         maximizeOnStartup = maximize;
         incomingWindow = transfer;
         paceFrames = pace;
+        this.offscreen = offscreen;
         appliedMsaaSamples = preferences.Graphics.MsaaSamples;
         graphics = GraphicsDeviceSettings.Create(this, preferences, options, currentPreferences);
         Window.Title = title;
@@ -46,7 +48,7 @@ internal abstract class GamePresentationHost : Game
         TargetElapsedTime = TimeSpan.FromSeconds(1d / 60);
         MaxElapsedTime = PresentationTiming.MaximumElapsed;
         InactiveSleepTime = TimeSpan.Zero;
-        if (transfer is not null)
+        if (transfer is not null || offscreen)
         {
             windowMode = WindowModeController.PrepareTransferChild(Window, graphics);
         }
@@ -55,6 +57,10 @@ internal abstract class GamePresentationHost : Game
     protected override void Initialize()
     {
         base.Initialize();
+        if (offscreen)
+        {
+            return;
+        }
 #if MEMORIA_NATIVE
         nativeInputWindow = OperatingSystem.IsWindows() ? NativeWindowsGameWindow.ResolveHandle(Window.Title) : 0;
         if (windowMode?.SupportsHiddenPresentation != false)
@@ -111,6 +117,10 @@ internal abstract class GamePresentationHost : Game
 
     protected void ApplyWindowMode(bool borderless)
     {
+        if (offscreen)
+        {
+            return;
+        }
         windowMode?.Apply(borderless);
         SynchronizeWindowBackBuffer();
     }
@@ -124,6 +134,11 @@ internal abstract class GamePresentationHost : Game
 
     protected void ApplyPresentationSettings(UiPreferences preferences, int frameLimit, Action invalidateSceneTargets)
     {
+        if (offscreen)
+        {
+            preferences = preferences with { VSync = false };
+            frameLimit = frameLimit == 0 ? 60 : Math.Min(frameLimit, 60);
+        }
         ApplyWindowMode(preferences.BorderlessWindow);
         if (appliedFrameLimit != frameLimit)
         {
@@ -196,7 +211,10 @@ internal abstract class GamePresentationHost : Game
         long presentBegin = observeTiming ? Stopwatch.GetTimestamp() : 0;
         try
         {
-            base.EndDraw();
+            if (!offscreen)
+            {
+                base.EndDraw();
+            }
         }
         catch (Exception failure) when (readiness is { FirstFramePresented: false } && !GraphicsHostReadiness.IsInitializationFailure(failure))
         {

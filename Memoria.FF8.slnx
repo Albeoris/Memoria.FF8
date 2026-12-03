@@ -12,6 +12,7 @@
     <Project Path="src/Memoria.FF8.Audio/Memoria.FF8.Audio.csproj" />
     <Project Path="src/Memoria.FF8.Diagnostics/Memoria.FF8.Diagnostics.csproj" />
     <Project Path="src/Memoria.Launcher/Memoria.Launcher.csproj" />
+    <Project Path="src/Memoria.FieldEditor/Memoria.FieldEditor.csproj" />
     <Project Path="src/Memoria.FF8.Resources/Memoria.FF8.Resources.csproj" />
     <Project Path="src/Memoria.FF8.Mods/Memoria.FF8.Mods.csproj" />
     <Project Path="src/Memoria.FF8.Ui/Memoria.FF8.Ui.csproj" />
@@ -51,6 +52,7 @@
     <Project Path="tests/Memoria.FF8.Acceptance/Memoria.FF8.Acceptance.csproj" />
     <Project Path="tests/Memoria.FF8.Runtime.Tests/Memoria.FF8.Runtime.Tests.csproj" />
     <Project Path="tests/Memoria.FF8.App.Tests/Memoria.FF8.App.Tests.csproj" />
+    <Project Path="tests/Memoria.FieldEditor.Tests/Memoria.FieldEditor.Tests.csproj" />
     <Project Path="tests/Memoria.FF8.Assets.Tests/Memoria.FF8.Assets.Tests.csproj" />
     <Project Path="tests/Memoria.FF8.Remastered.Tests/Memoria.FF8.Remastered.Tests.csproj" />
     <Project Path="tests/Memoria.FF8.Events.Tests/Memoria.FF8.Events.Tests.csproj" />

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "fieldId": 219,
+  "fieldName": "bgmon_6",
+  "actors": [
+    {
+      "objectId": 5,
+      "model": { "fieldId": 219, "modelId": 4 },
+      "battleEnemyId": 51,
+      "scale": 1,
+      "animationId": 0,
+      "whenVariable": { "name": "rescueStage", "equals": 2 }
+    },
+    {
+      "objectId": 9,
+      "model": { "fieldId": 226, "modelId": 10 },
+      "animationId": 0,
+      "whenVariable": { "name": "rescueStage", "equals": 2 }
+    },
+    {
+      "objectId": 10,
+      "model": { "fieldId": 226, "modelId": 11 },
+      "animationId": 0,
+      "whenVariable": { "name": "rescueStage", "equals": 2 }
+    }
+  ]
+}

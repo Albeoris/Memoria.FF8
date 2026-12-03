@@ -49,6 +49,7 @@ internal sealed partial class RecreateGame
 
     internal void SetWindowActive(bool active)
     {
+        active |= fieldEditor is not null;
         if (focusDisposed)
         {
             return;
@@ -87,7 +88,7 @@ internal sealed partial class RecreateGame
 
     private void SynchronizeFieldAudioPause()
     {
-        fieldAudio?.SetFocusPaused(TraceModalOpen || worldTransfer is not null || focusPaused || InFf7 || gameMenus?.IsModMediaPreviewOpen == true);
+        fieldAudio?.SetFocusPaused(fieldEditor?.Paused == true || TraceModalOpen || worldTransfer is not null || focusPaused || InFf7 || gameMenus?.IsModMediaPreviewOpen == true);
     }
 
     private bool UpdateFocusPause()

@@ -71,7 +71,7 @@ public sealed partial class EventEngine
             backgroundFps, nameEntity,
             actors.ToArray(), fibers.Select(fiber => new FiberCheckpoint(fiber.ObjectId, fiber.Script.Id, fiber.Priority, fiber.Sequence, fiber.Initialization, fiber.Position, fiber.Complete, fiber.Started, fiber.NativeResultFrameEntered, fiber.Stack.Capture(), fiber.StackExpressions.ToArray(), new Dictionary<int, NativeScalarValue>(fiber.Results), fiber.WaitReason, fiber.WaitUntil, fiber.Request?.Sequence, fiber.DialogueChannel, fiber.BackgroundId, fiber.SoundResourceId, fiber.NativeDoorSlot, fiber.NativeActorSlot, fiber.NativeMoveOperation, fiber.NativeMoveTarget, fiber.NativeDoorRequestWait, fiber.NativeDoorDefaultFrame, fiber.NativeDoorSavedResults, fiber.NativeShadeOperation, fiber.NativePartyRequestPointer, fiber.NativeGlobalJumps.ToArray(), fiber.NativeDialogueConsumer, fiber.NativeDefaultReturnAliasDepth)).ToArray(),
             dialogues.Values.ToArray(), CurrentDialogue?.Channel, new Dictionary<int, int>(backgroundStates), backgroundAnimations.Select(pair => new BackgroundCheckpoint(pair.Key, pair.Value.First, pair.Value.Last, pair.Value.Speed, pair.Value.Complete, pair.Value.NativeVersion, pair.Value.Counter, pair.Value.Position, pair.Value.Active, pair.Value.Loop, pair.Value.NativeFlag404)).ToArray(), EventMemory, sceneSnapshot, axisStart, axisTarget, axisDuration, axisElapsed, InputAxisDirection, movieProgressExpected, CurrentMoviePlayback, pendingArrival, LastFault, partyJoin, partySplit, services.WorldControls, services.ExamTimer, services.CharacterVitals, services.CharacterAppearance, services.CardInventory, services.SeeD, services.MessageVariables, services.Economy, services.GlobalSoundProcess, services.SalaryPresentation, services.FieldShake, services.InputConfiguration, services.FieldButtonInput, services.ShotAvailability, partyMenu, services.EventRandom, services.NativeFieldLocation, services.VibrationProcess, services.FieldFade, services.ShopHistory, services.MenuRandom, services.WeaponRecipes, services.WorldEntryMemory, services.DiscProcess, services.MovieSource, userControlSequenceDisabled, services.FieldBars, services.FieldRequestPacket, services.NativeGameOver, (services as GameSession)?.State.SavedBattleFlags, services.NativeFieldDebugRequested, services.LimitProgress);
-        return JsonSerializer.SerializeToElement(snapshot with { FieldCallbackInterrupted = FieldCallbackInterrupted, InputAxisCameraIndex = inputAxisCameraIndex, NativeDialogueMaskVersion = NativeRuntimeProfile is { IsVerified: true } ? 1 : null }, CheckpointOptions);
+        return JsonSerializer.SerializeToElement(snapshot with { FieldCallbackInterrupted = FieldCallbackInterrupted, InputAxisCameraIndex = inputAxisCameraIndex, NativeDialogueMaskVersion = NativeRuntimeProfile is { IsVerified: true } ? 1 : null, FieldScriptBindingsSha256 = fieldScriptBindingsSha256, FieldScriptLocals = fieldScriptLocals }, CheckpointOptions);
     }
 
     /// <summary>Decodes a detached field checkpoint before it is assigned to a live event engine.</summary>
@@ -181,6 +181,7 @@ public sealed partial class EventEngine
         {
             throw new InvalidDataException("Event checkpoint does not match the loaded field/program or has invalid timing.");
         }
+        ValidateSavedFieldScriptVariables(saved.FieldScriptBindingsSha256, saved.FieldScriptLocals);
         if (!snapshot.TryGetProperty("WorldControls", out _) || saved.WorldControls is null && services.WorldControls is not null)
         {
             throw new InvalidDataException("Saved VM must preserve its canonical world-control state; missing or unknown snapshot state cannot retain a different known service state.");
@@ -866,6 +867,7 @@ public sealed partial class EventEngine
         }
         saved.Scene.MusicProcess = RestoreColdMusicPending(saved.Scene.MusicProcess, saved.Scene.MusicLoadRequest);
         Scene = saved.Scene;
+        fieldScriptLocals = saved.FieldScriptLocals;
         // A suspended field retains its cached eye process while battle owns shared memory and CRT.
         if (restoreSharedState && !IsDormantWorldReturnCheckpoint(snapshot) && services is GameSession eyeSession && eyeSession.OwnsNativeFieldMemory(FieldId) && Scene.NativeEyeProcess is not null)
         {
@@ -914,5 +916,11 @@ public sealed partial class EventEngine
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? NativeDialogueMaskVersion { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? FieldScriptBindingsSha256 { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public FieldScriptSavedVariable[]? FieldScriptLocals { get; init; }
     }
 }

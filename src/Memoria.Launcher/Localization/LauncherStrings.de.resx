@@ -2455,4 +2455,16 @@ Wähle „{0}“, um das Update später zu installieren.</value>
   <data name="Updates.Validating" xml:space="preserve">
     <value>Paket wird geprüft und Installation vorbereitet…</value>
   </data>
+  <data name="Core.FieldEditor" xml:space="preserve">
+    <value>Feldeditor</value>
+  </data>
+  <data name="Core.FieldEditorHelp" xml:space="preserve">
+    <value>Öffne einen separaten Editor und teste Feldänderungen mit der ausgewählten Installation.</value>
+  </data>
+  <data name="Core.FieldEditorMissing" xml:space="preserve">
+    <value>Dieses Paket enthält keinen Feldeditor.</value>
+  </data>
+  <data name="Core.FieldEditorStartFailed" xml:space="preserve">
+    <value>Der Feldeditor konnte nicht gestartet werden.</value>
+  </data>
 </root>

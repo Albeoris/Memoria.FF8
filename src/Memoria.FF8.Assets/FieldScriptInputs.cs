@@ -1,0 +1,77 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.Assets;
+
+public sealed record FieldScriptInputs(int Id, string Name, string Language, byte[] Program, byte[] Messages);
+
+/// <summary>Compiled field extensions. A prepared generation contains these together with its JSM and MSD.</summary>
+public sealed record FieldScriptResources(int Version, string ProgramSha256, string MessagesSha256, FieldScriptBindingTable? Bindings, Dictionary<int, string> TextOverlays)
+{
+    public static ResourceKey Key(string fieldName) => new($"field/{fieldName}/memoria-script.json");
+
+    public static FieldScriptResources Create(byte[] program, byte[] messages, FieldScriptBindingTable? bindings, IReadOnlyDictionary<int, string> overlays)
+    {
+        return new(1, Hash(program), Hash(messages), bindings, overlays.ToDictionary());
+    }
+
+    public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(this);
+
+    public static FieldScriptResources Read(byte[] data, byte[] program, byte[] messages)
+    {
+        FieldScriptResources result = JsonSerializer.Deserialize<FieldScriptResources>(data) ?? throw new InvalidDataException("A compiled field extension must contain its resource identities.");
+        if (result.Version != 1 || result.ProgramSha256 != Hash(program) || result.MessagesSha256 != Hash(messages) || result.TextOverlays is null
+            || result.TextOverlays.Count > 65536 || result.TextOverlays.Any(pair => pair.Key < 0 || pair.Value is not { Length: > 0 and <= 20000 }))
+        {
+            throw new InvalidDataException("Compiled field extensions do not match the selected JSM and MSD.");
+        }
+        if (result.Bindings is FieldScriptBindingTable bindings)
+        {
+            bindings.Validate();
+            if (bindings.ProgramSha256 != result.ProgramSha256)
+            {
+                throw new InvalidDataException("Compiled field variables belong to a different JSM.");
+            }
+        }
+        return result;
+    }
+
+    public void Apply(string[] messages)
+    {
+        foreach ((int id, string text) in TextOverlays)
+        {
+            if ((uint)id >= messages.Length)
+            {
+                throw new InvalidDataException($"Authored text overlay {id} is outside the compiled MSD.");
+            }
+            messages[id] = text;
+        }
+    }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+}
+
+public sealed partial class GameAssets
+{
+    public FieldScriptInputs ReadFieldScriptInputs(int fieldId)
+    {
+        string name = RequireFieldResourceName(fieldId);
+        return new(fieldId, name, resources.ResourceLanguage, ReadFieldProgram(fieldId), Read($"field/{name}", name + ".msd"));
+    }
+
+    private FieldScriptResources? ReadFieldScriptResources(string field, byte[] program, byte[] messages)
+    {
+        byte[] content;
+        try
+        {
+            content = resources.Read(FieldScriptResources.Key(field));
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        return FieldScriptResources.Read(content, program, messages);
+    }
+}

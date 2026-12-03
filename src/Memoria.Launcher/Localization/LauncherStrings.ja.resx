@@ -2455,4 +2455,16 @@ Memoria がアップデート用の自動セーブを作成し、インストー
   <data name="Updates.Validating" xml:space="preserve">
     <value>配布パッケージを検証してインストールを準備中…</value>
   </data>
+  <data name="Core.FieldEditor" xml:space="preserve">
+    <value>フィールドエディター</value>
+  </data>
+  <data name="Core.FieldEditorHelp" xml:space="preserve">
+    <value>独立したエディターを開き、選択したインストール環境でフィールドの変更をテストします。</value>
+  </data>
+  <data name="Core.FieldEditorMissing" xml:space="preserve">
+    <value>このパッケージにフィールドエディターは含まれていません。</value>
+  </data>
+  <data name="Core.FieldEditorStartFailed" xml:space="preserve">
+    <value>フィールドエディターを起動できませんでした。</value>
+  </data>
 </root>

@@ -1,0 +1,354 @@
+{
+  "schemaVersion": 1,
+  "fieldId": 219,
+  "fieldName": "bgmon_6",
+  "variables": [
+    {
+      "scope": "global",
+      "name": "rescueStage",
+      "initial": 0
+    }
+  ],
+  "dialogue": {
+    "trapped": {
+      "en": "Over here! Don't let it see you!{End}",
+      "de": "Hier drüben! Lass dich nicht erwischen!{End}",
+      "es": "¡Aquí! ¡Que no te vea!{End}",
+      "fr": "Par ici ! Ne te fais pas repérer !{End}",
+      "it": "Sono qui! Non farti vedere!{End}",
+      "ja": "こっちだ！　見つかるなよ！{End}",
+      "ru": "Я здесь! Осторожно, а то заметит!{End}"
+    },
+    "reward": {
+      "en": "Here. Take this card.{Line}I can't bear to look at it.{End}",
+      "de": "Hier, nimm die Karte.{Line}Ich kann sie nicht mehr sehen.{End}",
+      "es": "Toma, quédate con esta carta.{Line}No soporto ni verla.{End}",
+      "fr": "Tiens, prends cette carte.{Line}Je ne peux plus la voir.{End}",
+      "it": "Tieni, questa carta è tua.{Line}Non la posso più vedere.{End}",
+      "ja": "このカード、もらってくれ。{Line}もう見るのも嫌なんだ。{End}",
+      "ru": "Вот, забирай карту.{Line}Видеть её не могу.{End}"
+    },
+    "collectionFull": {
+      "en": "Already got too many?{Line}I'll keep it for you.{End}",
+      "de": "Hast du schon zu viele?{Line}Ich heb sie für dich auf.{End}",
+      "es": "¿Ya tienes demasiadas?{Line}Te la guardo.{End}",
+      "fr": "Tu en as déjà trop ?{Line}Je te la garde.{End}",
+      "it": "Ne hai già troppe?{Line}Te la tengo da parte.{End}",
+      "ja": "もう持ちきれないのか？{Line}じゃあ、取っておくよ。{End}",
+      "ru": "Больше не унести?{Line}Ладно, пока придержу её для тебя.{End}"
+    },
+    "retreat": {
+      "en": "Come on! We can still get out!{End}",
+      "de": "Komm! Wir schaffen es noch raus!{End}",
+      "es": "¡Vamos! ¡Aún podemos salir!{End}",
+      "fr": "Viens ! On peut encore sortir !{End}",
+      "it": "Andiamo! Siamo ancora in tempo!{End}",
+      "ja": "行こう！　今ならまだ逃げられる！{End}",
+      "ru": "Бежим! Мы ещё можем выбраться!{End}"
+    }
+  },
+  "variants": [
+    {
+      "programSha256s": [
+        "58c42a711bccf126b2a1fe184a2c6db4834c1db837b6198be5b4e945d1edc28d",
+        "36d0224ff6152fe701120aba9aa3e1a237e3cae3b5015e6f35b4ff3bdba31dee",
+        "dffe97aeeee02d291db589f4a46254926bc0deb22ac8c725d84886d784b6d7ec",
+        "cbe55dc6c54366a542475eb62092bd263a2c1e064c4af94a9fdc7245eeebfd35",
+        "d2dd10bfe1502a46a51d068d3c08f8c019143c3e8e83ed971a255d9242a2d6ad",
+        "edd718a88168407de8e429f1a83b550f351d1515f168b9d10453c7495e884d89"
+      ],
+      "languages": [
+        "en",
+        "fr",
+        "de",
+        "es",
+        "it",
+        "ja"
+      ],
+      "edits": [
+        {
+          "scriptPointer": 9,
+          "operation": 97,
+          "anchor": 117440515,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockActor9" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockActor9" }
+          ]
+        },
+        {
+          "scriptPointer": 15,
+          "operation": 148,
+          "anchor": 134217644,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockActor15" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockActor15" }
+          ]
+        },
+        {
+          "scriptPointer": 25,
+          "operation": 239,
+          "anchor": 201326848,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockActor25" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockActor25" }
+          ]
+        },
+        {
+          "scriptPointer": 33,
+          "operation": 312,
+          "anchor": 201326848,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockActor33" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockActor33" }
+          ]
+        },
+        {
+          "scriptPointer": 40,
+          "operation": 414,
+          "anchor": 201326848,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockActor40" },
+            { "opcode": "PSHN_L", "parameter": -76 },
+            { "opcode": "PSHN_L", "parameter": -1050 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "SET3", "parameter": 99 },
+            { "opcode": "PSHN_L", "parameter": 128 },
+            { "opcode": "DIR" },
+            { "opcode": "TALKOFF" },
+            { "opcode": "THROUGHON" },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockActor40" }
+          ]
+        },
+        {
+          "scriptPointer": 41,
+          "operation": 435,
+          "anchor": 117440639,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockMonsterDefault" },
+            { "opcode": "HALT", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockMonsterDefault" }
+          ]
+        },
+        {
+          "scriptPointer": 42,
+          "operation": 444,
+          "anchor": 100663304,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "keepOriginalMonsterTalk" },
+            { "opcode": "HIDE" },
+            { "label": "keepOriginalMonsterTalk" }
+          ]
+        },
+        {
+          "scriptPointer": 48,
+          "operation": 481,
+          "anchor": 201326848,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "originalClearing" },
+            { "opcode": "UCOFF" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "trapped" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 5 },
+            { "opcode": "SETBATTLEMUSIC" },
+            { "opcode": "PSHN_L", "parameter": 61 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "BATTLE" },
+            { "opcode": "BATTLERESULT" },
+            { "opcode": "PSHI_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 4 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "retreat" },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "PSHN_L", "parameter": 42 },
+            { "opcode": "REQEW", "parameter": 5 },
+            { "opcode": "PSHN_L", "parameter": 35 },
+            { "opcode": "GETCARD" },
+            { "opcode": "PSHI_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "collectionFull" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "reward" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 4 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "JMP", "target": "returnToHall" },
+            { "label": "collectionFull" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "collectionFull" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "JMP", "target": "returnToHall" },
+            { "label": "retreat" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "retreat" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 5 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "label": "returnToHall" },
+            { "opcode": "PSHN_L", "parameter": 226 },
+            { "opcode": "PSHN_L", "parameter": -2272 },
+            { "opcode": "PSHN_L", "parameter": 20 },
+            { "opcode": "PSHN_L", "parameter": -242 },
+            { "opcode": "PSHN_L", "parameter": 64 },
+            { "opcode": "MAPJUMP3", "parameter": 69 },
+            { "opcode": "HALT", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "originalClearing" }
+          ]
+        },
+        {
+          "scriptPointer": 62,
+          "operation": 797,
+          "anchor": 201326848,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockActor62" },
+            { "opcode": "PSHN_L", "parameter": -290 },
+            { "opcode": "PSHN_L", "parameter": -1372 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "SET3", "parameter": 98 },
+            { "opcode": "PSHN_L", "parameter": 32 },
+            { "opcode": "DIR" },
+            { "opcode": "TALKOFF" },
+            { "opcode": "THROUGHON" },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockActor62" }
+          ]
+        },
+        {
+          "scriptPointer": 72,
+          "operation": 902,
+          "anchor": 201326848,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "stockActor72" },
+            { "opcode": "PSHN_L", "parameter": 11 },
+            { "opcode": "PSHN_L", "parameter": -1370 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "SET3", "parameter": 101 },
+            { "opcode": "PSHN_L", "parameter": 224 },
+            { "opcode": "DIR" },
+            { "opcode": "TALKOFF" },
+            { "opcode": "THROUGHON" },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "stockActor72" }
+          ]
+        }
+      ]
+    }
+  ]
+}

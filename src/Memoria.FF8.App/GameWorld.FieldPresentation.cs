@@ -84,9 +84,9 @@ internal sealed partial class GameWorld
     internal FieldActorSample CaptureFieldActor(ActorState actor)
     {
         ActorVisual visual = CreateVisual(actor);
-        bool patched = modActors.TryGetValue(actor.ObjectId, out var mod) && IsActorPatchActive(mod.Patch);
+        bool patched = IsPatchedPresentation(actor);
         DebugActorView? view = session.State.DebugView?.Actors.GetValueOrDefault(actor.ObjectId);
-        bool customAnimation = patched || view?.AnimationId is not null || view?.Frame is not null;
+        bool customAnimation = patched || view?.ModelId is not null || view?.AnimationId is not null || view?.Frame is not null;
         int? frameCount = null;
         if ((uint)visual.ModelId < presentationField!.Models.Count && (uint)visual.AnimationId < presentationField.Models[visual.ModelId].Animations.Count)
         {

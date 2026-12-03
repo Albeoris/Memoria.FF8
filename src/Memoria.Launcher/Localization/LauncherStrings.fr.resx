@@ -2455,4 +2455,16 @@ Choisissez « {0} » pour le faire plus tard.</value>
   <data name="Updates.Validating" xml:space="preserve">
     <value>Vérification du paquet et préparation de l’installation…</value>
   </data>
+  <data name="Core.FieldEditor" xml:space="preserve">
+    <value>Éditeur de terrains</value>
+  </data>
+  <data name="Core.FieldEditorHelp" xml:space="preserve">
+    <value>Ouvrez un éditeur indépendant et testez les modifications avec l’installation sélectionnée.</value>
+  </data>
+  <data name="Core.FieldEditorMissing" xml:space="preserve">
+    <value>Ce paquet ne contient pas l’éditeur de terrains.</value>
+  </data>
+  <data name="Core.FieldEditorStartFailed" xml:space="preserve">
+    <value>Impossible de lancer l’éditeur de terrains.</value>
+  </data>
 </root>

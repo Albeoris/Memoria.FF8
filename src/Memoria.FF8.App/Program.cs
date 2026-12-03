@@ -1,4 +1,5 @@
 using Memoria.FF8.Platform;
+using Memoria.FF8.Platform.FieldEditing;
 using Memoria.FF8.Runtime;
 using System.Text;
 
@@ -98,7 +99,17 @@ internal static partial class Program
             {
                 return HeadlessControlHost.Run(args[1..]);
             }
+            FieldEditorStartup? editor = FieldEditorStartup.Parse(ref args);
             LaunchOptions options = PlayerStateLoader.Parse(args);
+            if (editor is not null)
+            {
+                options = options with { FieldEditorSessionDirectory = editor.Directory, FieldEditorFreshEntry = editor.FreshEntry, FieldEditorTargetField = editor.FieldId, Ff7GameDirectory = null };
+                if (options.ModLocations is { } installed)
+                {
+                    string temporaryMods = Path.Combine(editor.Directory, "mods");
+                    options = options with { ModLocations = installed with { Primary = temporaryMods, Preferences = temporaryMods, LegacyDefault = temporaryMods } };
+                }
+            }
             if (options.RequestedGraphicsBackend is Memoria.FF8.Platform.GraphicsBackend requested && requested != Memoria.FF8.Platform.GraphicsBackend.Auto && requested.ToString() != GraphicsHostReadiness.Backend)
             {
                 throw new ArgumentException($"This executable is the {GraphicsHostReadiness.Backend} host, but {requested} was requested. Start Data/Memoria.FF8.exe to select a backend, or try Auto.");
@@ -108,6 +119,16 @@ internal static partial class Program
                 throw new DirectoryNotFoundException($"Installed game directory not found: {options.GameDirectory}. Pass --game-dir or set MEMORIA_FF8_GAME_DIR or FF8_GAME_DIRECTORY.");
             }
             Directory.SetCurrentDirectory(options.GameDirectory);
+            if (editor is not null)
+            {
+                using FieldEditorBridge bridge = new(editor.Directory, editor.PipeName, editor.TestState);
+                options = options with { MediaToolsDirectory = MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory) };
+                GameSession preview = FieldEditorStartup.CreateSession(options, editor.TestState, out var startupScene);
+                bridge.StartupScene = startupScene;
+                using var viewport = new RecreateGame(options, preview, fieldEditor: bridge);
+                viewport.RunWithErrorCapture();
+                return 0;
+            }
             if (options.Ff7Debug)
             {
                 return RunFf7(options);

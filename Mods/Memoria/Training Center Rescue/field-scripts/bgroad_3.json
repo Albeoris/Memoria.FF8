@@ -1,0 +1,729 @@
+{
+  "schemaVersion": 1,
+  "fieldId": 226,
+  "fieldName": "bgroad_3",
+  "variables": [
+    {
+      "scope": "global",
+      "name": "rescueStage",
+      "initial": 0
+    },
+    {
+      "scope": "field",
+      "name": "escortArrived",
+      "initial": 0
+    }
+  ],
+  "dialogue": {
+    "plea": {
+      "en": "Help! My friend is still in there!{Line}That thing has him cornered!{End}",
+      "de": "Hilfe! Mein Freund ist noch da drin!{Line}Das Vieh hat ihn in die Enge getrieben!{End}",
+      "es": "¡Socorro! ¡Mi amigo sigue ahí dentro!{Line}¡Ese bicho lo tiene acorralado!{End}",
+      "fr": "Au secours ! Mon ami est encore là-bas !{Line}La bête l'a coincé !{End}",
+      "it": "Aiuto! Il mio amico è ancora là dentro!{Line}Quella bestia lo ha messo alle strette!{End}",
+      "ja": "助けて！　友達がまだ中にいるんだ！{Line}あいつに追いつめられてる！{End}",
+      "ru": "Помогите! Мой друг ещё там!{Line}Эта тварь загнала его в угол!{End}"
+    },
+    "choice": {
+      "en": "Will you come with me?{Line}I'll help.{Line}Go get help.{End}",
+      "de": "Kommst du mit?{Line}Ich helfe dir.{Line}Hol Hilfe.{End}",
+      "es": "¿Vienes conmigo?{Line}Te ayudo.{Line}Ve a pedir ayuda.{End}",
+      "fr": "Tu viens avec moi ?{Line}Je vais t'aider.{Line}Va chercher du secours.{End}",
+      "it": "Vieni con me?{Line}Ti aiuto.{Line}Corri a chiedere aiuto.{End}",
+      "ja": "一緒に来てくれる？{Line}助けに行く{Line}誰か呼んでこい{End}",
+      "ru": "Пойдёшь со мной?{Line}Я помогу.{Line}Беги за подмогой.{End}"
+    },
+    "decline": {
+      "en": "I'll get an instructor!{End}",
+      "de": "Ich hole einen Ausbilder!{End}",
+      "es": "¡Voy a buscar a un instructor!{End}",
+      "fr": "Je vais chercher un instructeur !{End}",
+      "it": "Vado a chiamare un istruttore!{End}",
+      "ja": "先生を呼んでくる！{End}",
+      "ru": "Я за инструктором!{End}"
+    },
+    "follow": {
+      "en": "This way! Hurry!{End}",
+      "de": "Hier entlang! Schnell!{End}",
+      "es": "¡Por aquí! ¡Deprisa!{End}",
+      "fr": "Par ici ! Vite !{End}",
+      "it": "Da questa parte! Presto!{End}",
+      "ja": "こっちだ！　急いで！{End}",
+      "ru": "Сюда! Скорее!{End}"
+    },
+    "reward": {
+      "en": "Here. Take this card.{Line}I can't bear to look at it.{End}",
+      "de": "Hier, nimm die Karte.{Line}Ich kann sie nicht mehr sehen.{End}",
+      "es": "Toma, quédate con esta carta.{Line}No soporto ni verla.{End}",
+      "fr": "Tiens, prends cette carte.{Line}Je ne peux plus la voir.{End}",
+      "it": "Tieni, questa carta è tua.{Line}Non la posso più vedere.{End}",
+      "ja": "このカード、もらってくれ。{Line}もう見るのも嫌なんだ。{End}",
+      "ru": "Вот, забирай карту.{Line}Видеть её не могу.{End}"
+    },
+    "collectionFull": {
+      "en": "Already got too many?{Line}I'll keep it for you.{End}",
+      "de": "Hast du schon zu viele?{Line}Ich heb sie für dich auf.{End}",
+      "es": "¿Ya tienes demasiadas?{Line}Te la guardo.{End}",
+      "fr": "Tu en as déjà trop ?{Line}Je te la garde.{End}",
+      "it": "Ne hai già troppe?{Line}Te la tengo da parte.{End}",
+      "ja": "もう持ちきれないのか？{Line}じゃあ、取っておくよ。{End}",
+      "ru": "Больше не унести?{Line}Ладно, пока придержу её для тебя.{End}"
+    }
+  },
+  "variants": [
+    {
+      "programSha256s": [
+        "e2aeb84ee2b51ed7872e29d4b70c902e92e22e6f83d2f06fa3fa83c523abb554",
+        "76de7e475eb5a1a51af2aa708f04bfdc47bfdd06e9770ff98460e911e26ee14b",
+        "95c8ebbb3ef1a2efb7fd0b6e834032356994e11ad6905faccd3302c10a6984cc",
+        "133176a0f961d3c359021e2b723b9970bc2c518b61cd3eacf8ab7a4b7fa9e07a",
+        "dd255ceb3a02e475514d4294e850f17b5da91cc8958e60022c8dfc2d6af16895"
+      ],
+      "languages": [
+        "en",
+        "fr",
+        "de",
+        "es",
+        "it"
+      ],
+      "edits": [
+        {
+          "scriptPointer": 3,
+          "operation": 22,
+          "anchor": 100663304,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "escortPlayerDone" },
+            { "opcode": "PSHN_L", "parameter": 6800 },
+            { "opcode": "MSPEED" },
+            { "opcode": "PSHN_L", "parameter": -3450 },
+            { "opcode": "PSHN_L", "parameter": 100 },
+            { "opcode": "PSHN_L", "parameter": -242 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "MOVE" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            {
+              "write": {
+                "scope": "field",
+                "name": "escortArrived"
+              }
+            },
+            { "label": "escortPlayerDone" }
+          ]
+        },
+        {
+          "scriptPointer": 59,
+          "operation": 502,
+          "anchor": 201326848,
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "normalS1Init" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "normalS1Init" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "normalS1Init" }
+          ]
+        },
+        {
+          "scriptPointer": 60,
+          "operation": 542,
+          "expect": [
+            117440743
+          ],
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "originalApproach" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "originalApproach" },
+            { "opcode": "PSHN_L", "parameter": 200 },
+            { "opcode": "JMP", "target": "approachChosen" },
+            { "label": "originalApproach" },
+            { "opcode": "PSHN_L", "parameter": 231 },
+            { "label": "approachChosen" }
+          ]
+        },
+        {
+          "scriptPointer": 60,
+          "operation": 555,
+          "expect": [
+            117440692,
+            117440524,
+            132
+          ],
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "originalTurn" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "originalTurn" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 12 },
+            { "opcode": "PCTURN" },
+            { "opcode": "JMP", "target": "turnChosen" },
+            { "label": "originalTurn" },
+            { "opcode": "PSHN_L", "parameter": 180 },
+            { "opcode": "PSHN_L", "parameter": 12 },
+            { "opcode": "CTURNR" },
+            { "label": "turnChosen" }
+          ]
+        },
+        {
+          "scriptPointer": 60,
+          "operation": 558,
+          "anchor": 87,
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "ordinaryTalkOn" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "ordinaryTalkOn" },
+            { "opcode": "UCOFF" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "plea" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "choice" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AASK" },
+            { "opcode": "PSHI_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "decline" },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "follow" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            {
+              "write": {
+                "scope": "field",
+                "name": "escortArrived"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "REQ", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 6600 },
+            { "opcode": "MSPEED" },
+            { "opcode": "PSHN_L", "parameter": -3500 },
+            { "opcode": "PSHN_L", "parameter": -27 },
+            { "opcode": "PSHN_L", "parameter": -242 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "MOVE" },
+            { "label": "escortAwaitPlayer" },
+            {
+              "read": {
+                "scope": "field",
+                "name": "escortArrived"
+              }
+            },
+            { "opcode": "JPF", "target": "escortWaiting" },
+            { "opcode": "PSHN_L", "parameter": 219 },
+            { "opcode": "PSHN_L", "parameter": -197 },
+            { "opcode": "PSHN_L", "parameter": -1445 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 64 },
+            { "opcode": "MAPJUMP3", "parameter": 98 },
+            { "opcode": "HALT", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "escortWaiting" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "WAIT" },
+            { "opcode": "JMP", "target": "escortAwaitPlayer" },
+            { "label": "decline" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "decline" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "UCON" },
+            { "opcode": "THROUGHON" },
+            { "opcode": "PSHN_L", "parameter": 6600 },
+            { "opcode": "MSPEED" },
+            { "opcode": "PSHN_L", "parameter": 1420 },
+            { "opcode": "PSHN_L", "parameter": -30 },
+            { "opcode": "PSHN_L", "parameter": -242 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "MOVE" },
+            { "opcode": "HIDE" },
+            { "opcode": "HALT", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "ordinaryTalkOn" }
+          ]
+        },
+        {
+          "scriptPointer": 61,
+          "operation": 562,
+          "anchor": 78,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "ordinaryS1Talk" },
+            { "opcode": "UCOFF" },
+            { "opcode": "PSHN_L", "parameter": 35 },
+            { "opcode": "GETCARD" },
+            { "opcode": "PSHI_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "pendingCard" },
+            { "opcode": "PSHN_L", "parameter": 4 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "reward" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "JMP", "target": "returnControlAfterReward" },
+            { "label": "pendingCard" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "collectionFull" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "label": "returnControlAfterReward" },
+            { "opcode": "UCON" },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "ordinaryS1Talk" }
+          ]
+        },
+        {
+          "scriptPointer": 63,
+          "operation": 607,
+          "anchor": 201326848,
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "ordinaryS2Init" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "CAL", "parameter": 9 },
+            { "opcode": "JPF", "target": "ordinaryS2Init" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "hideSecondStudent" },
+            { "opcode": "PSHM_B", "parameter": 434 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "CAL", "parameter": 12 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "ordinaryS2Init" },
+            { "label": "hideSecondStudent" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "ordinaryS2Init" }
+          ]
+        }
+      ]
+    },
+    {
+      "programSha256s": [
+        "06931e7828ed790dc58ff6e85db11b6240ce088506017056c3d6882b71c05b72"
+      ],
+      "languages": [
+        "ja"
+      ],
+      "edits": [
+        {
+          "scriptPointer": 3,
+          "operation": 22,
+          "anchor": 100663304,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "escortPlayerDone" },
+            { "opcode": "PSHN_L", "parameter": 6800 },
+            { "opcode": "MSPEED" },
+            { "opcode": "PSHN_L", "parameter": -3450 },
+            { "opcode": "PSHN_L", "parameter": 100 },
+            { "opcode": "PSHN_L", "parameter": -242 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "MOVE" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            {
+              "write": {
+                "scope": "field",
+                "name": "escortArrived"
+              }
+            },
+            { "label": "escortPlayerDone" }
+          ]
+        },
+        {
+          "scriptPointer": 54,
+          "operation": 414,
+          "anchor": 201326848,
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "normalS1Init" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "normalS1Init" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "normalS1Init" }
+          ]
+        },
+        {
+          "scriptPointer": 55,
+          "operation": 454,
+          "expect": [
+            117440743
+          ],
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "originalApproach" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "originalApproach" },
+            { "opcode": "PSHN_L", "parameter": 200 },
+            { "opcode": "JMP", "target": "approachChosen" },
+            { "label": "originalApproach" },
+            { "opcode": "PSHN_L", "parameter": 231 },
+            { "label": "approachChosen" }
+          ]
+        },
+        {
+          "scriptPointer": 55,
+          "operation": 467,
+          "expect": [
+            117440692,
+            117440524,
+            132
+          ],
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "originalTurn" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "originalTurn" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 12 },
+            { "opcode": "PCTURN" },
+            { "opcode": "JMP", "target": "turnChosen" },
+            { "label": "originalTurn" },
+            { "opcode": "PSHN_L", "parameter": 180 },
+            { "opcode": "PSHN_L", "parameter": 12 },
+            { "opcode": "CTURNR" },
+            { "label": "turnChosen" }
+          ]
+        },
+        {
+          "scriptPointer": 55,
+          "operation": 470,
+          "anchor": 87,
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "ordinaryTalkOn" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "ordinaryTalkOn" },
+            { "opcode": "UCOFF" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "plea" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "choice" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AASK" },
+            { "opcode": "PSHI_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "decline" },
+            { "opcode": "PSHN_L", "parameter": 2 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "follow" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            {
+              "write": {
+                "scope": "field",
+                "name": "escortArrived"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "REQ", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 6600 },
+            { "opcode": "MSPEED" },
+            { "opcode": "PSHN_L", "parameter": -3500 },
+            { "opcode": "PSHN_L", "parameter": -27 },
+            { "opcode": "PSHN_L", "parameter": -242 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "MOVE" },
+            { "label": "escortAwaitPlayer" },
+            {
+              "read": {
+                "scope": "field",
+                "name": "escortArrived"
+              }
+            },
+            { "opcode": "JPF", "target": "escortWaiting" },
+            { "opcode": "PSHN_L", "parameter": 219 },
+            { "opcode": "PSHN_L", "parameter": -197 },
+            { "opcode": "PSHN_L", "parameter": -1445 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 64 },
+            { "opcode": "MAPJUMP3", "parameter": 98 },
+            { "opcode": "HALT", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "escortWaiting" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            { "opcode": "WAIT" },
+            { "opcode": "JMP", "target": "escortAwaitPlayer" },
+            { "label": "decline" },
+            { "opcode": "PSHN_L", "parameter": 1 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "decline" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "UCON" },
+            { "opcode": "THROUGHON" },
+            { "opcode": "PSHN_L", "parameter": 6600 },
+            { "opcode": "MSPEED" },
+            { "opcode": "PSHN_L", "parameter": 1420 },
+            { "opcode": "PSHN_L", "parameter": -30 },
+            { "opcode": "PSHN_L", "parameter": -242 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "MOVE" },
+            { "opcode": "HIDE" },
+            { "opcode": "HALT", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "ordinaryTalkOn" }
+          ]
+        },
+        {
+          "scriptPointer": 56,
+          "operation": 474,
+          "anchor": 78,
+          "actions": [
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "ordinaryS1Talk" },
+            { "opcode": "UCOFF" },
+            { "opcode": "PSHN_L", "parameter": 35 },
+            { "opcode": "GETCARD" },
+            { "opcode": "PSHI_L", "parameter": 0 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "pendingCard" },
+            { "opcode": "PSHN_L", "parameter": 4 },
+            {
+              "write": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "reward" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "opcode": "JMP", "target": "returnControlAfterReward" },
+            { "label": "pendingCard" },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "text": "collectionFull" },
+            { "opcode": "PSHN_L", "parameter": 36 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "AMESW" },
+            { "label": "returnControlAfterReward" },
+            { "opcode": "UCON" },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "ordinaryS1Talk" }
+          ]
+        },
+        {
+          "scriptPointer": 58,
+          "operation": 519,
+          "anchor": 201326848,
+          "actions": [
+            { "opcode": "PSHM_W", "parameter": 256 },
+            { "opcode": "PSHN_L", "parameter": 145 },
+            { "opcode": "CAL", "parameter": 10 },
+            { "opcode": "JPF", "target": "ordinaryS2Init" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 3 },
+            { "opcode": "CAL", "parameter": 9 },
+            { "opcode": "JPF", "target": "ordinaryS2Init" },
+            {
+              "read": {
+                "scope": "global",
+                "name": "rescueStage"
+              }
+            },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "hideSecondStudent" },
+            { "opcode": "PSHM_B", "parameter": 434 },
+            { "opcode": "PSHN_L", "parameter": 8 },
+            { "opcode": "CAL", "parameter": 12 },
+            { "opcode": "PSHN_L", "parameter": 0 },
+            { "opcode": "CAL", "parameter": 6 },
+            { "opcode": "JPF", "target": "ordinaryS2Init" },
+            { "label": "hideSecondStudent" },
+            { "opcode": "UNUSE", "parameter": 0 },
+            { "opcode": "RET", "parameter": 8 },
+            { "label": "ordinaryS2Init" }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -67,7 +67,7 @@ internal sealed partial class GameWorld
                 Text("render-model", "Rendered model: {0} · {1}", visual.ModelId, modelName),
                 Text("position", "Position: {0:0.##}, {1:0.##}, {2:0.##} · triangle: {3}", actor.X, actor.Y, actor.Z, actor.WalkmeshTriangle),
                 Text("direction", "Direction: {0:0.##} · animation: {1} · frame: {2:0.##}", visual.Direction, visual.AnimationId, visual.AnimationFrame),
-                patched ? Text("mod-condition", "Mod: {0} · condition active: {1}", mod.Package, State(IsActorPatchActive(mod.Patch))) : Text("no-mod", "Mod: none"),
+                patched ? Text("mod-condition", "Mod: {0} · condition active: {1}", mod.Package, State(IsActorPatchActive(mod.Patch, mod.Package))) : Text("no-mod", "Mod: none"),
                 Visibility(inspectionObjects.TryGetValue(actor.ObjectId, out bool visible), visible),
                 Text("object-effect", "Visibility changes rendering. Events and collision keep running.")
             ]));

@@ -117,17 +117,27 @@ internal sealed partial class RecreateGame
             }
         };
         resourceHost!.RequestGameplayDifficulty(startupDifficulty ?? (session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty));
-        gameMenus.ConnectMods(resourceHost.Mods);
-        gameMenus.ConnectModLibrary(resourceHost.ModLibrary);
-        ConnectLanguagePicker();
-        gameMenus.ConnectCatalogClipboard(authoringClipboard.Paste, authoringClipboard.Copy);
-        ModPreviewResourcesProfile previewProfile = CatalogPreviewPresentation.CreateProfile(options.GameDirectory, options.ModelSourceDirectory, resourceHost.Resources.ResourceLanguage) with
+        if (fieldEditor is null)
         {
-            Ff7GameDirectory = options.Ff7GameDirectory,
-            ResolveFieldActorModel = CatalogFieldActorModel,
-            CompareFieldScene = CatalogPreviewPresentation.CompareFieldScene
-        };
-        gameMenus.ConnectModPreview(previewProfile, movieClock.ToolsDirectory, options.AudioEnabled, audioOutput);
+            gameMenus.ConnectMods(resourceHost.Mods);
+            gameMenus.ConnectModLibrary(resourceHost.ModLibrary);
+            ConnectLanguagePicker();
+            gameMenus.ConnectCatalogClipboard(authoringClipboard.Paste, authoringClipboard.Copy);
+            ModPreviewResourcesProfile previewProfile = CatalogPreviewPresentation.CreateProfile(options.GameDirectory, options.ModelSourceDirectory, resourceHost.Resources.ResourceLanguage) with
+            {
+                Ff7GameDirectory = options.Ff7GameDirectory,
+                ResolveFieldActorModel = CatalogFieldActorModel,
+                CompareFieldScene = CatalogPreviewPresentation.CompareFieldScene
+            };
+            gameMenus.ConnectModPreview(previewProfile, movieClock.ToolsDirectory, options.AudioEnabled, audioOutput);
+            ConnectGuardianAbilityEditor();
+            ConnectBattleLoadoutEditor();
+            ConnectLocalizationTools();
+            ConnectLocalizationWorkbench();
+            ConnectLightingAuthoring();
+            ConnectScene3DAuthoring();
+            ConnectScene3DEditorDetails();
+        }
         gameMenus.ConnectGameplayTuning(() =>
         {
             world ??= CreateWorld();
@@ -137,13 +147,6 @@ internal sealed partial class RecreateGame
             world ??= CreateWorld();
             world.EditGameplayTuning(tuning);
         }, field => world?.GameplayTuningUnavailableReason(field) ?? resourceHost.GameplayPolicy.UnavailableReason(field), () => world?.GameplayTuningStatus ?? "Changes apply to this playthrough.");
-        ConnectGuardianAbilityEditor();
-        ConnectBattleLoadoutEditor();
-        ConnectLocalizationTools();
-        ConnectLocalizationWorkbench();
-        ConnectLightingAuthoring();
-        ConnectScene3DAuthoring();
-        ConnectScene3DEditorDetails();
         gameMenus.ConnectPreferences(ReadCurrentUiPreferences, ApplyLiveMenuAction);
         gameMenus.HasNewGamePlusLevelRules = () => session.State.NewGamePlus is not null;
         gameMenus.ConnectQuickSaveRetention(count => playerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
@@ -1131,7 +1134,7 @@ internal sealed partial class RecreateGame
 
     private void SynchronizeUiMoviePause()
     {
-        bool pause = TraceModalOpen || worldTransfer is not null || focusPaused || userPaused || updateSave.Paused || gameMenus?.IsOpen == true || drainUiButtons || battleDebug is not null || debugBattle is not null || sceneInspector is not null || modelBrowser is not null || textureBrowser is not null || lightingEditor is not null || localizationWorkbench.CapturesSimulation || authoringCandidates is not null;
+        bool pause = fieldEditor?.Paused == true || TraceModalOpen || worldTransfer is not null || focusPaused || userPaused || updateSave.Paused || gameMenus?.IsOpen == true || drainUiButtons || battleDebug is not null || debugBattle is not null || sceneInspector is not null || modelBrowser is not null || textureBrowser is not null || lightingEditor is not null || localizationWorkbench.CapturesSimulation || authoringCandidates is not null;
         fieldAudio?.SetVoicePresentationPaused(pause);
         if (pause && !uiMovieSuspended)
         {

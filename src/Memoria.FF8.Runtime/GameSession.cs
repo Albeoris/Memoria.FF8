@@ -500,6 +500,16 @@ public sealed partial class GameSession : IEventServices
         State = State with { CharacterAppearance = appearance with { Records = appearance.Records.ToArray() } };
     }
 
+    public FieldScriptSavedVariable[]? FieldScriptGlobals => State.FieldScriptGlobals;
+    public bool CanStoreFieldScriptGlobals => true;
+
+    public void SetFieldScriptGlobals(FieldScriptSavedVariable[] values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        FieldScriptVariableState.Validate(values);
+        State = State with { FieldScriptGlobals = values.ToArray() };
+    }
+
     public void SetEventMemory(NativeEventMemory memory)
     {
         ArgumentNullException.ThrowIfNull(memory);
@@ -826,6 +836,7 @@ public sealed partial class GameSession : IEventServices
 
     private static void Validate(GameState state, CapturedEventSceneProjectionCache? savedSceneProjections = null)
     {
+        FieldScriptVariableState.Validate(state.FieldScriptGlobals);
         state.OriginalSave?.Validate();
         state.FieldLoadContext?.Validate();
         state.FieldRequestPacket?.Validate();

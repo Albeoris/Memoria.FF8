@@ -90,7 +90,7 @@ internal sealed partial class GameWorld
                 continue;
             }
             ActorState actor = Events.Actors.Single(actor => actor.ObjectId == id);
-            int count = presentationField!.GetAnimationFrameCount(PresentationModelId(actor), actorView.AnimationId ?? PresentationAnimationId(actor));
+            int count = presentationField!.GetAnimationFrameCount(actorView.ModelId ?? PresentationModelId(actor), actorView.AnimationId ?? PresentationAnimationId(actor));
             float frame = (float)(((actorView.Frame ?? actor.AnimationFrame) + elapsed.TotalSeconds * actorView.FramesPerSecond) % count);
             actors[id] = actorView with { Frame = frame };
         }
@@ -105,17 +105,18 @@ internal sealed partial class GameWorld
     private ActorVisual CreateVisual(ActorState actor, bool resolveNativeDrawing, bool? inspectionVisible = null)
     {
         DebugActorView? view = session.State.DebugView?.Actors.GetValueOrDefault(actor.ObjectId);
-        bool patched = modActors.TryGetValue(actor.ObjectId, out var mod) && IsActorPatchActive(mod.Patch);
-        int modelId = patched ? mod.ModelId : actor.RenderModelId;
+        bool patched = modActors.TryGetValue(actor.ObjectId, out var mod) && IsActorPatchActive(mod.Patch, mod.Package);
+        int modelId = view?.ModelId ?? (patched ? mod.ModelId : actor.RenderModelId);
+        bool editorModel = view?.ModelId is not null;
         bool inheritedVisible = view?.Visible ?? IsFieldActorAllocated(Events.Scene, actor) && (patched || actor.Visible);
         bool visible = (inspectionVisible ?? (inspectionObjects.TryGetValue(actor.ObjectId, out bool inspectedVisible) ? inspectedVisible : inheritedVisible)) && !Events.IsNativeModelDrawPending;
         bool validateNativeDrawing = resolveNativeDrawing && (visible || inspectionVisible is true);
-        IReadOnlyDictionary<int, Vector3>? translations = validateNativeDrawing && modelId >= 0 && !patched ? Events.GetNativeModelPartTranslations(actor.ObjectId) : null;
+        IReadOnlyDictionary<int, Vector3>? translations = validateNativeDrawing && modelId >= 0 && !patched && !editorModel ? Events.GetNativeModelPartTranslations(actor.ObjectId) : null;
         int animationId = view?.AnimationId ?? (patched ? mod.Patch.AnimationId : actor.AnimationId);
         float frame = view?.Frame ?? (patched ? Events.Frame % presentationField!.GetAnimationFrameCount(modelId, animationId) : actor.AnimationFrame);
         // Executed radius writes replace the allocation's eight default bytes.
         byte? shadowRadius = actor.NativeShadowSet?.Radius601To608 ?? (actor.NativeShadowForm is null && actor.NativeShadowAllocation is not null ? NativeActorShadowAllocation.DefaultRadius601To608 : (byte?)null);
-        return new ActorVisual(actor.ObjectId, modelId, view?.X ?? actor.X + actor.DisplayOffset.X, view?.Y ?? actor.Y + actor.DisplayOffset.Y, view?.Z ?? actor.Z + actor.DisplayOffset.Z, patched ? mod.Patch.Direction ?? actor.Direction : actor.Direction, animationId, frame, visible, RootTranslationZ: actor.RootTranslationZ, FirstControlRotation: patched ? null : actor.FirstControlRotation, AdditionalControlDisabled: !patched && actor.ResolvedModelAdditionalControlDisabled, PolygonColor: actor.PolygonColor, GroundShadowRadius601To608: shadowRadius, GroundShadowLevel609: actor.ResolvedShadowLevel, GroundShadowCentre: new Vector3(actor.X, actor.Y, actor.Z), GroundShadowRadii601To608: actor.ResolvedShadowRadii, SkinTranslations: translations, PrimitiveTransparencyEnabled: actor.PrimitiveTransparencyEnabled, RegisteredTextures: validateNativeDrawing && !patched ? RegisteredNativeTextures(actor, modelId) : null, GroundShadowEnabled: actor.NativeMovementGroundContact600 == 1);
+        return new ActorVisual(actor.ObjectId, modelId, view?.X ?? actor.X + actor.DisplayOffset.X, view?.Y ?? actor.Y + actor.DisplayOffset.Y, view?.Z ?? actor.Z + actor.DisplayOffset.Z, view?.Direction ?? (patched ? mod.Patch.Direction ?? actor.Direction : actor.Direction), animationId, frame, visible, RootTranslationZ: actor.RootTranslationZ, FirstControlRotation: patched || editorModel ? null : actor.FirstControlRotation, AdditionalControlDisabled: !patched && !editorModel && actor.ResolvedModelAdditionalControlDisabled, PolygonColor: actor.PolygonColor, GroundShadowRadius601To608: shadowRadius, GroundShadowLevel609: actor.ResolvedShadowLevel, GroundShadowCentre: new Vector3(view?.X ?? actor.X, view?.Y ?? actor.Y, view?.Z ?? actor.Z), GroundShadowRadii601To608: actor.ResolvedShadowRadii, SkinTranslations: translations, PrimitiveTransparencyEnabled: actor.PrimitiveTransparencyEnabled, RegisteredTextures: validateNativeDrawing && !patched && !editorModel ? RegisteredNativeTextures(actor, modelId) : null, GroundShadowEnabled: actor.NativeMovementGroundContact600 == 1) { PresentationScale = patched ? mod.Patch.Scale : 1 };
     }
 
     internal static bool IsFieldActorAllocated(SceneEventState scene, ActorState actor)

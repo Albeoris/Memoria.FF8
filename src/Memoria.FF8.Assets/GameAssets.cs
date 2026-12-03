@@ -324,7 +324,10 @@ public sealed partial class GameAssets : IDisposable
         byte[] encounterRates = Read(archivePath, name + ".rat");
         byte[] encounterTable = Read(archivePath, name + ".mrt");
         byte[]? movieMask = information.Length == 676 && information[14] == 1 ? Read(archivePath, name + ".msk") : null;
-        FieldAssets result = new(fieldId, name, program, MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray(), tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash };
+        string[] fieldMessages = MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray();
+        FieldScriptResources? scriptResources = ReadFieldScriptResources(name, program, messages);
+        scriptResources?.Apply(fieldMessages);
+        FieldAssets result = new(fieldId, name, program, fieldMessages, tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash, ScriptBindings = scriptResources?.Bindings };
         if (NativeRuntimeProfile is { IsVerified: true } registrationProfile && nativeDirectory.Count == models.Count)
         {
             byte[] ReadLayoutMember(string member) => member[name.Length..] switch

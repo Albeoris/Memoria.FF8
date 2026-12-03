@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/Memoria.FF8.App/Memoria.FF8.App.csproj" />
+  <Project Path="src/Memoria.FieldEditor/Memoria.FieldEditor.csproj" />
   <Project Path="src/Memoria.FF8.Bootstrap/Memoria.FF8.Bootstrap.csproj" />
   <Project Path="src/Memoria.FF8.Music/Memoria.FF8.Music.csproj" />
   <Project Path="tools/Memoria.FF8.Distribution.Check/Memoria.FF8.Distribution.Check.csproj" />

@@ -1,0 +1,221 @@
+using System.Text.Json;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
+using Memoria.FF8.Platform.FieldEditing;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8;
+
+internal sealed record FieldEditorStartup(string Directory, string PipeName, FieldEditorTestState? TestState, bool FreshEntry, int? FieldId)
+{
+    internal static FieldEditorStartup? Parse(ref string[] arguments)
+    {
+        if (arguments.FirstOrDefault() != FieldEditorWire.LaunchSwitch)
+        {
+            return null;
+        }
+        if (arguments.Length < 4 || arguments[2] != "--field-editor-pipe" || !arguments[3].StartsWith("memoria-field-editor-", StringComparison.Ordinal) || !Guid.TryParseExact(arguments[3]["memoria-field-editor-".Length..], "N", out _))
+        {
+            throw new ArgumentException("The field editor did not supply a valid viewport connection.");
+        }
+        string directory = Path.GetFullPath(arguments[1]);
+        if (!File.Exists(Path.Combine(directory, "frames.bin")))
+        {
+            throw new FileNotFoundException("The field editor viewport mapping is missing.");
+        }
+        string pipe = arguments[3];
+        arguments = arguments[4..];
+        bool freshEntry = arguments.FirstOrDefault() == "--field-editor-fresh-entry";
+        if (freshEntry)
+        {
+            arguments = arguments[1..];
+        }
+        int fieldOption = Array.IndexOf(arguments, "--field");
+        int? field = fieldOption >= 0 && fieldOption < arguments.Length - 1 && int.TryParse(arguments[fieldOption + 1], out int id) ? id : null;
+        RequireOwnedOption(arguments, "--settings-dir", Path.Combine(directory, "settings"));
+        RequireOwnedOption(arguments, "--save-state", Path.Combine(directory, "checkpoint.ff8save"));
+        if (arguments.Contains("--state", StringComparer.Ordinal))
+        {
+            RequireOwnedOption(arguments, "--state", Path.Combine(directory, FieldEditorWire.BaselineName));
+        }
+        if (arguments.Any(argument => argument is "--control-dir" or "--control-exclusive" or "--control-step" or "--battle-test" or "--effect-preview" or "--ff7-debug" or "--ff7-new-game" or "--crossover-state" or "--update-control-dir"))
+        {
+            throw new ArgumentException("This launch requires an ordinary FF8 gameplay viewport with isolated editor state.");
+        }
+        string configuration = Path.Combine(directory, FieldEditorWire.StartStateName);
+        FieldEditorTestState? state = File.Exists(configuration) ? JsonSerializer.Deserialize<FieldEditorTestState>(File.ReadAllText(configuration), FieldEditorWire.Json) : null;
+        return new(directory, pipe, state, freshEntry, field);
+    }
+
+    private static void RequireOwnedOption(string[] args, string name, string expected)
+    {
+        int index = Array.IndexOf(args, name);
+        if (index < 0 || index == args.Length - 1 || Array.LastIndexOf(args, name) != index || !string.Equals(Path.GetFullPath(args[index + 1]), expected, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"{name} must point inside the editor's session directory.");
+        }
+    }
+
+    internal static GameSession CreateSession(LaunchOptions options, FieldEditorTestState? test, out SceneEventState? startupScene, GameResourceHost? resources = null)
+    {
+        startupScene = null;
+        GameSession session;
+        if (options.StatePath is { } path)
+        {
+            GameState baseline = PlayerStateLoader.LoadConfigured(path, options);
+            if (!options.FieldEditorFreshEntry)
+            {
+                if (baseline.Scene is not SceneKind.Field)
+                {
+                    throw new InvalidDataException("Choose a standalone FF8 save in a field, or enter a selected field from this save.");
+                }
+                if (test is { Party: not null } or { Spawn: not null } or { Story: not null } || test?.Bytes?.Count > 0 || test?.Words?.Count > 0 || test?.Dwords?.Count > 0 || test?.NamedVariables?.Length > 0 || options.FieldEditorTargetField is int savedTarget && baseline.FieldId != savedTarget)
+                {
+                    throw new ArgumentException("Use a fresh field entry from the selected save to change the field, party, entrance or variables.");
+                }
+                return new GameSession(baseline);
+            }
+            if (baseline.Scene is not (SceneKind.Field or SceneKind.WorldMap) || baseline.Battle is not null)
+            {
+                throw new InvalidDataException("Choose a standalone field or world save as the seed for this new entry.");
+            }
+            session = new GameSession(baseline);
+            if ((baseline.WorldEventState ?? baseline.EventState ?? baseline.DepartingFieldState) is { } savedField)
+            {
+                startupScene = EventEngine.ReadEditorEntryScene(savedField);
+            }
+            else if (baseline.GameplaySceneFacts is not null)
+            {
+                using var boot = new GameWorld(session, options.GameDirectory, resources: resources?.Resources, modelOverrides: resources, gameplaySaveFacts: baseline.GameplaySceneFacts);
+                startupScene = boot.Events.Scene;
+            }
+        }
+        else
+        {
+            session = resources?.CreateColdSession() ?? GameWorld.CreateColdProcess(options);
+            session.StartNewGame();
+            // Allocate the ordinary native New Game process before requesting the chosen field. No field callbacks run here.
+            using var boot = new GameWorld(session, options.GameDirectory, resources: resources?.Resources, modelOverrides: resources);
+            boot.EnsureField();
+            if ((options.FieldEditorTargetField ?? options.InitialState.FieldId) != session.State.FieldId)
+            {
+                startupScene = boot.Events.Scene;
+            }
+        }
+        GameState configured = ApplyMemory(session.State, test);
+        if (test?.Party is { } party)
+        {
+            if (party.Length is < 1 or > 3 || party.Distinct().Count() != party.Length || party.Any(id => id is < 0 or > 7))
+            {
+                throw new ArgumentException("Choose one to three distinct original party characters (0 to 7).");
+            }
+            NativeCharacterVitals vitals = configured.CharacterVitals ?? throw new InvalidDataException("The installation did not initialize native character records.");
+            foreach (int id in party)
+            {
+                vitals = vitals.WithPartyMemberFlags(id);
+            }
+            byte[] slots = [255, 255, 255];
+            for (int index = 0; index < party.Length; index++)
+            {
+                slots[index] = vitals.FindPhysicalRow((byte)party[index]);
+                if (slots[index] == byte.MaxValue)
+                {
+                    throw new ArgumentException($"Character {party[index]} is unavailable in this saved roster.");
+                }
+            }
+            // Field leader order and native battle status slots use different orders.
+            configured = configured with { CharacterVitals = (vitals with { CombatParty = [slots[1], slots[0], slots[2]], AdditionalCombatParty = null, AdditionalCombatPartyMinimumCapacities = null }).RebuildParty() };
+        }
+        session.Restore(configured);
+        int field = options.FieldEditorTargetField ?? options.InitialState.FieldId;
+        if (test?.Spawn is { } spawn)
+        {
+            using GameAssets assets = new(options.GameDirectory, resources: resources?.Resources, modelOverrides: resources);
+            FieldAssets selected = assets.LoadField(field);
+            var point = spawn.Position;
+            if ((uint)spawn.Triangle >= selected.Walkmesh.Triangles.Count || spawn.Direction is < 0 or > 255 || !float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Z) || point.X != MathF.Truncate(point.X) || point.Y != MathF.Truncate(point.Y) || point.Z != MathF.Truncate(point.Z) || point.X is < short.MinValue or > short.MaxValue || point.Y is < short.MinValue or > short.MaxValue || point.Z is < short.MinValue or > short.MaxValue || FieldPartyTraceGeometry.ResolveTriangleHeight(selected.Walkmesh, spawn.Triangle, (int)point.X, (int)point.Y) != (int)point.Z)
+            {
+                throw new ArgumentException("Starting placement must use the matching native walkmesh triangle, signed-WORD coordinates and a direction from 0 to 255.");
+            }
+            session.RequestField(new FieldTransition(field, point.X, point.Y, spawn.Triangle, spawn.Direction, (short)point.Z));
+        }
+        else if (options.FieldEditorFreshEntry || options.StatePath is not null || field != session.State.FieldId)
+        {
+            session.RequestField(field, 0);
+        }
+        return session;
+    }
+
+    internal static IReadOnlyList<int>? FieldParty(LaunchOptions options, FieldEditorTestState? test)
+    {
+        if (test?.Party is { } party)
+        {
+            return party;
+        }
+        return options.StatePath is null ? [0] : null;
+    }
+
+    private static GameState ApplyMemory(GameState state, FieldEditorTestState? test)
+    {
+        if (test is null)
+        {
+            return state;
+        }
+        NativeEventMemory memory = state.EventMemory;
+        NativeWorldEntryMemory? worldEntry = state.WorldEntryMemory;
+        IReadOnlyList<NativeEventMemoryRegion> regions = NativeEventMemoryOwnership.RootRegions(state);
+        foreach (var (address, width, value) in EnumerateMemory(test))
+        {
+            if (address < 1024)
+            {
+                Write(address, width, value);
+            }
+        }
+        if (test.Story is int story)
+        {
+            Write(256, 2, story);
+        }
+        return state with { EventMemory = memory, WorldEntryMemory = worldEntry };
+
+        void Write(int address, int width, int value)
+        {
+            if (address + width > 1024)
+            {
+                throw new ArgumentException($"The variable at {address} crosses the global and field-local boundary.");
+            }
+            if (worldEntry is not null && NativeWorldEntryMemory.Overlaps(address, width))
+            {
+                worldEntry = worldEntry.WriteBytes(address, width, value);
+                return;
+            }
+            if (NativeEventMemoryOwnership.Resolve(address, width, regions) != NativeEventMemoryOwner.Generic)
+            {
+                throw new ArgumentException($"Global event address {address} is owned by a different native process.");
+            }
+            memory = memory.Write(address, width, NativeScalarValue.Exact(value));
+        }
+    }
+
+    internal static IEnumerable<(int Address, int Width, int Value)> EnumerateMemory(FieldEditorTestState? state)
+    {
+        if (state?.Story is < 0 or > ushort.MaxValue)
+        {
+            throw new ArgumentException("The story value must fit an unsigned word.");
+        }
+        foreach (var (values, width) in new[] { (state?.Bytes, 1), (state?.Words, 2), (state?.Dwords, 4) })
+        {
+            if (values is null)
+            {
+                continue;
+            }
+            foreach (var (address, value) in values)
+            {
+                if (address is < 0 or > NativeEventMemory.MaximumAddress || width == 1 && value is < 0 or > byte.MaxValue || width == 2 && value is < 0 or > ushort.MaxValue)
+                {
+                    throw new ArgumentException($"The test variable at {address} is outside its {width}-byte range.");
+                }
+                yield return (address, width, value);
+            }
+        }
+    }
+}

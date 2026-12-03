@@ -81,13 +81,16 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private bool userPaused;
     private readonly UpdateSaveHandoff updateSave;
 
-    public RecreateGame(LaunchOptions options, GameSession session, bool playerSession = false, Memoria.FF7.Runtime.CombinedSessionSave? initialCrossover = null, EffectComponentPreviewSource? effectComponentSource = null, HostPhysicalInput? inputSource = null)
+    public RecreateGame(LaunchOptions options, GameSession session, bool playerSession = false, Memoria.FF7.Runtime.CombinedSessionSave? initialCrossover = null, EffectComponentPreviewSource? effectComponentSource = null, HostPhysicalInput? inputSource = null, FieldEditorBridge? fieldEditor = null)
     {
         this.options = options;
         this.initialCrossover = initialCrossover;
         this.effectComponentSource = effectComponentSource;
+        this.fieldEditor = fieldEditor;
         ff7InstallationIssue = new(() => GetFf7InstallationIssue(options.Ff7GameDirectory));
-        physicalInput = inputSource ?? new(options.AcceptsPhysicalInput, HasPhysicalInputFocus, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState);
+        physicalInput = inputSource ?? (fieldEditor is null
+            ? new(options.AcceptsPhysicalInput, HasPhysicalInputFocus, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState)
+            : new(true, () => fieldEditor.Focused, fieldEditor.ReadKeyboard, () => controller?.Read() ?? default, fieldEditor.ReadMouse));
         globalSettings = new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory);
         this.session = session;
         autoSave.Reset(ReadAutoSaveLocation(session.State));
@@ -99,7 +102,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             EnsureLiveMenuCatalog();
             return liveMenuCatalog!.LocationName(state);
-        }, originalDirectory: options.ControlExclusive ? null : ReadOriginalSaveDirectory(), loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: !options.ControlExclusive, loadMemoria: path => PlayerStateLoader.Load(path, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, resourceHost, () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, initialized => resourceHost is null ? initialized : GameplaySaveGuardianForceDefinitions.Select(initialized, resourceHost)), gameDirectory: options.GameDirectory);
+        }, originalDirectory: options.ControlExclusive || fieldEditor is not null ? null : ReadOriginalSaveDirectory(), loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: !options.ControlExclusive && fieldEditor is null, loadMemoria: path => PlayerStateLoader.Load(path, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, resourceHost, () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, initialized => resourceHost is null ? initialized : GameplaySaveGuardianForceDefinitions.Select(initialized, resourceHost)), gameDirectory: options.GameDirectory);
         ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: options.ControlExclusive ? null : ReadOriginalSaveDirectory(ff7: true), discoverOriginalSaves: false, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7);
         saveMenu = new PlayerSaveMenu(playerSaves);
         saveMenu.BeforeBankChange = EnsurePlayerSaveBank;
@@ -113,7 +116,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         ff7PlayerSaves.SetQuickSaveCount(uiPreferences.QuickSaveCount);
         WorldProcessHandoff? transfer = WorldProcessHandoff.Current;
         bool maximize = !options.IsDiagnosticGraphicalHost && !options.ResolutionSpecified && !options.ControlExclusive;
-        ConfigurePresentation(uiPreferences, options, () => uiPreferences, "Memoria - Final Fantasy VIII", maximize, transfer?.Specification.Window);
+        ConfigurePresentation(uiPreferences, options, () => uiPreferences, fieldEditor is null ? "Memoria - Final Fantasy VIII" : "Memoria - Field Preview", maximize, transfer?.Specification.Window, offscreen: fieldEditor is not null);
         Window.TextInput += OnTextInput;
         session.StateChanged += LogSessionState;
         achievementsSuspended = transfer is not null;
@@ -184,8 +187,12 @@ internal sealed partial class RecreateGame : GamePresentationHost
         diagnosticHostPhaseTiming.CaptureEnabled = performanceTrace.IsRecording || frameCosts is not null;
         BeginPresentationUpdate();
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
+        if (fieldEditor is not null && UpdateFieldEditor(gameTime.ElapsedGameTime))
+        {
+            return;
+        }
         physicalInput.BeginFrame();
-        WindowShortcut? shortcut = WindowHotkeys.Read(physicalInput, allowModeToggle: lightingEditor is null && lightingRebinding is null);
+        WindowShortcut? shortcut = fieldEditor is null ? WindowHotkeys.Read(physicalInput, allowModeToggle: lightingEditor is null && lightingRebinding is null) : null;
         if (shortcut == WindowShortcut.Close && !playerLoadTransition.Active && renderedAutoPlayLoad is null)
         {
             if (ConfirmWindowClose())
@@ -706,7 +713,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private GameWorld AllocatePlayerWorld(GameSession owner, MovieClock clock)
     {
         resourceHost?.PrepareStartupGameplayDifficulty(owner.State.GameplayPreferences.Difficulty);
-        return new GameWorld(owner, options.GameDirectory, clock, resourceHost?.Resources, options.AudioEnabled, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods, audioOutput: audioOutput);
+        return new GameWorld(owner, options.GameDirectory, clock, resourceHost?.Resources, options.AudioEnabled, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods, audioOutput: audioOutput)
+        {
+            CaptureEditorPicking = fieldEditor is not null,
+            EditorInitialScene = fieldEditor?.StartupScene,
+            EditorInitialParty = fieldEditor is null ? null : FieldEditorStartup.FieldParty(options, fieldEditor.TestState),
+            EditorInitialLocalMemory = fieldEditor is null ? null : EditorLocals(fieldEditor.TestState),
+            EditorInitialNamedMemory = fieldEditor?.TestState?.NamedVariables
+        };
     }
 
     private void ConfigureWorldPresentation(GameWorld next)
@@ -2103,6 +2117,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         if (disposing)
         {
+            editorSurface?.Dispose();
             AbandonRenderedAutoPlayPreparation();
             WriteTerminalRenderedAutoPlayProfile(disposing: true);
             autoPlay?.Stop();

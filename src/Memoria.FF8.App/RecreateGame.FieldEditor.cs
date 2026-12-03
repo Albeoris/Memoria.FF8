@@ -1,0 +1,210 @@
+using System.Runtime.InteropServices;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Platform.FieldEditing;
+using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+
+namespace Memoria.FF8;
+
+internal sealed partial class RecreateGame
+{
+    private readonly FieldEditorBridge? fieldEditor;
+    private RenderTarget2D? editorSurface;
+    private Color[] editorColors = [];
+    private byte[] editorPixels = [];
+    private bool editorWasPaused;
+    private bool editorFrameDirty = true;
+    private GameWorld? editorReadyFieldWorld;
+    private int? editorReadyFieldId;
+
+    private bool EditorCanInspect => session.State.Scene == SceneKind.Field && ActiveBattle is null && world?.Field is not null && world.ActiveTripleTriad is null && world.HasCurrentFieldAllocation && world.CanPresentCurrentField && !fieldFaulted && !fieldRenderFaulted && !playerLoadSurfacePending && texturePresentedField == session.State.FieldId && ReferenceEquals(texturePresentedWorldOwner, world) && !FieldPresentationReadiness.HasPendingInitialization(world.Events.Scene.NativeFieldInitialization);
+    private bool EditorReadyForInitialPreview => EditorCanInspect && ReferenceEquals(editorReadyFieldWorld, world) && editorReadyFieldId == session.State.FieldId;
+
+    private bool UpdateFieldEditor(TimeSpan elapsed)
+    {
+        FieldEditorBridge bridge = fieldEditor!;
+        string? text = bridge.BeginInputFrame(DispatchFieldEditor);
+        if (bridge.ShouldExit)
+        {
+            Exit();
+            SuppressDraw();
+            return true;
+        }
+        if (editorWasPaused != bridge.Paused)
+        {
+            editorWasPaused = bridge.Paused;
+            editorFrameDirty = true;
+            presentationTiming.DiscardPendingTime();
+            keyboard.SuppressHeldUiInput();
+            SynchronizeUiMoviePause();
+            SynchronizeFieldAudioPause();
+        }
+        if (text is not null)
+        {
+            foreach (char character in text)
+            {
+                OnTextInput(null, new TextInputEventArgs(character, Keys.None));
+            }
+        }
+        if (!bridge.Paused || !EditorCanInspect && !fieldFaulted && !fieldRenderFaulted && session.State.Scene == SceneKind.Field)
+        {
+            return false;
+        }
+        if (EditorCanInspect && world is { } preview && session.State.DebugView?.Actors.Values.Any(actor => actor.Playing) == true)
+        {
+            preview.AdvanceDebug(elapsed);
+            editorFrameDirty = true;
+        }
+        presentationTiming.DiscardPendingTime();
+        return true;
+    }
+
+    private void DrawFieldEditorFrame(GameTime gameTime)
+    {
+        FieldEditorViewport size = fieldEditor!.Viewport;
+        if (editorSurface is null || editorSurface.Width != size.Width || editorSurface.Height != size.Height)
+        {
+            editorSurface?.Dispose();
+            editorSurface = new(GraphicsDevice, size.Width, size.Height, false, SurfaceFormat.Color, DepthFormat.Depth24, 0, RenderTargetUsage.PreserveContents);
+            editorColors = new Color[size.Width * size.Height];
+            editorPixels = new byte[editorColors.Length * 4];
+        }
+        else if (fieldEditor.Paused && EditorCanInspect && !editorFrameDirty)
+        {
+            return;
+        }
+        RenderTargetBinding[] previous = GraphicsDevice.GetRenderTargets();
+        Viewport previousViewport = GraphicsDevice.Viewport;
+        try
+        {
+            GraphicsDevice.SetRenderTarget(editorSurface);
+            DrawCompleteFrame(gameTime);
+        }
+        finally
+        {
+            GraphicsDevice.SetRenderTargets(previous);
+            GraphicsDevice.Viewport = previousViewport;
+        }
+        editorSurface.GetData(editorColors);
+        MemoryMarshal.AsBytes(editorColors.AsSpan()).CopyTo(editorPixels);
+        fieldEditor.Publish(size.Width, size.Height, editorPixels);
+        if (EditorCanInspect && world!.Events.FieldFade?.Physical.Mode != 2 && world.Events.FieldFade?.Draw.Mode is not NativeFadeDrawMode.Black)
+        {
+            editorReadyFieldWorld = world;
+            editorReadyFieldId = session.State.FieldId;
+        }
+        editorFrameDirty = false;
+    }
+
+    private object? DispatchFieldEditor(FieldEditorRequest request)
+    {
+        switch (request.Command)
+        {
+            case "status":
+                return new FieldEditorPlayStatus(session.State.Scene.ToString(), world?.Field?.Id, world?.Field?.Name, events?.Frame ?? 0, fieldEditor!.Paused, EditorCanInspect, error, GraphicsHostReadiness.Backend) { ReadyForInitialPreview = EditorReadyForInitialPreview };
+            case "inspect":
+                return EditorCanInspect ? world!.InspectEditorField() : null;
+            case "pick":
+                return PickEditorField(FieldEditorWire.Decode<FieldEditorPixel>(request.Argument));
+            case "project":
+                return ProjectEditorField(FieldEditorWire.Decode<FieldEditorPoint>(request.Argument));
+            case "restart":
+                RestartEditorField(FieldEditorWire.Decode<FieldEditorTestState>(request.Argument));
+                break;
+            case "preview":
+                EnsureEditorCanPreview();
+                world!.ApplyEditorPreview(FieldEditorWire.Decode<FieldEditorActorPreview>(request.Argument) ?? throw new ArgumentException("A preview actor is required."));
+                editorFrameDirty = true;
+                break;
+            case "clear-preview":
+                EnsureEditorCanPreview();
+                world!.ClearEditorPreview();
+                editorFrameDirty = true;
+                break;
+            default:
+                throw new ArgumentException("Unsupported viewport command.");
+        }
+        return true;
+    }
+
+    private void EnsureEditorCanPreview()
+    {
+        if (fieldEditor?.Paused != true || !EditorCanInspect)
+        {
+            throw new InvalidOperationException("Pause a loaded field before editing its presentation.");
+        }
+    }
+
+    private void RestartEditorField(FieldEditorTestState? replacement)
+    {
+        if (resourceHost is null)
+        {
+            throw new InvalidOperationException("The resource host is still initializing.");
+        }
+        FieldEditorTestState? state = replacement ?? fieldEditor!.TestState;
+        GameSession session = FieldEditorStartup.CreateSession(options, state, out var startupScene, resourceHost);
+        MovieClock clock = new(session, options.GameDirectory, options.MediaToolsDirectory, resourceHost.ResolveGameFile);
+        GameWorld? candidate = null;
+        try
+        {
+            candidate = AllocatePlayerWorld(session, clock);
+            candidate.EditorInitialScene = startupScene;
+            candidate.EditorInitialParty = FieldEditorStartup.FieldParty(options, state);
+            candidate.EditorInitialLocalMemory = EditorLocals(state);
+            candidate.EditorInitialNamedMemory = state?.NamedVariables;
+            candidate.PrepareSavedBattleLoadouts();
+            candidate.EnsureField();
+            ReplacePlayerSession(session, clock, candidate);
+        }
+        catch
+        {
+            candidate?.Dispose();
+            clock.Dispose();
+            throw;
+        }
+        fieldEditor!.TestState = state;
+        fieldEditor.StartupScene = startupScene;
+        editorReadyFieldWorld = null;
+        editorReadyFieldId = null;
+        editorFrameDirty = true;
+        ResumeGameplayAudio();
+    }
+
+    private static IReadOnlyList<(int Address, int Width, int Value)>? EditorLocals(FieldEditorTestState? state)
+    {
+        var locals = FieldEditorStartup.EnumerateMemory(state).Where(value => value.Address >= 1024).ToArray();
+        return locals.Length == 0 ? null : locals;
+    }
+
+    private FieldEditorPick? PickEditorField(FieldEditorPixel pointer)
+    {
+        if (ReadEditorProjection() is not { } projection || pointer.X < projection.Fit.X || pointer.X >= projection.Fit.X + projection.Fit.Width || pointer.Y < projection.Fit.Y || pointer.Y >= projection.Fit.Y + projection.Fit.Height)
+        {
+            return null;
+        }
+        var pixel = new System.Numerics.Vector2((pointer.X - projection.Fit.X) * projection.Renderer.OutputWidth / (float)projection.Fit.Width, (pointer.Y - projection.Fit.Y) * projection.Renderer.OutputHeight / (float)projection.Fit.Height);
+        int? actor = projection.Renderer.PickEditorActor(pixel);
+        return projection.Renderer.TryPickGround(pixel, out System.Numerics.Vector3 hit, out int triangle) ? new(actor, triangle, new(hit.X, hit.Y, hit.Z)) : actor is null ? null : new(actor, null, null);
+    }
+
+    private FieldEditorScreenPoint? ProjectEditorField(FieldEditorPoint position)
+    {
+        if (ReadEditorProjection() is not { } projection || projection.Renderer.ProjectWorldPoint(new(position.X, position.Y, position.Z)) is not { } point)
+        {
+            return null;
+        }
+        return new(projection.Fit.X + point.X * projection.Fit.Width / projection.Renderer.OutputWidth, projection.Fit.Y + point.Y * projection.Fit.Height / projection.Renderer.OutputHeight);
+    }
+
+    private (FieldRenderer Renderer, PixelBounds Fit)? ReadEditorProjection()
+    {
+        if (!EditorCanInspect || editorSurface is null || !CanDrawFieldSurface() || !ReferenceEquals(texturePresentedWorldOwner, world) || world?.EditorFieldRenderer is not { } renderer)
+        {
+            return null;
+        }
+        return (renderer, ViewportLayout.Fit(renderer.OutputWidth, renderer.OutputHeight, editorSurface.Width, editorSurface.Height));
+    }
+}

@@ -26,6 +26,9 @@ public sealed record LaunchOptions
     public bool IsolatedMods { get; init; }
     public ModDirectories? ModLocations { get; init; }
     public string? StatePath { get; init; }
+    public string? FieldEditorSessionDirectory { get; init; }
+    public bool FieldEditorFreshEntry { get; init; }
+    public int? FieldEditorTargetField { get; init; }
     public string SavePath { get; init; } = ApplicationPaths.Current.DefaultCheckpoint;
     public string? MediaToolsDirectory { get; init; }
     public GameState InitialState { get; init; } = new();
@@ -45,6 +48,10 @@ public sealed record LaunchOptions
     {
         get
         {
+            if (FieldEditorSessionDirectory is { } editor)
+            {
+                return Path.Combine(editor, "player-saves");
+            }
             if (ControlExclusive)
             {
                 return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(SavePath))!, "player-saves");
@@ -74,7 +81,7 @@ public sealed record LaunchOptions
     public bool IsDiagnosticGraphicalHost => BattleTestPath is not null || EffectPreviewPath is not null;
     public string? SettingsDirectory { get; init; } = Environment.GetEnvironmentVariable("MEMORIA_FF8_SETTINGS_DIRECTORY");
     public bool AchievementsLocalOnly { get; init; }
-    public bool IsAchievementToolSession => ValidateOnly || ControlDirectory is not null || CaptureFramePath is not null || ExitAfterSeconds is not null || ExitAfterFrames is not null || DebugUiScreen is not null || IsDiagnosticGraphicalHost;
+    public bool IsAchievementToolSession => FieldEditorSessionDirectory is not null || ValidateOnly || ControlDirectory is not null || CaptureFramePath is not null || ExitAfterSeconds is not null || ExitAfterFrames is not null || DebugUiScreen is not null || IsDiagnosticGraphicalHost;
 
     public static LaunchOptions Parse(string[] args, Func<string, string, GameState>? loadState = null, Func<string, LaunchOptions, GameState>? loadConfiguredState = null)
     {

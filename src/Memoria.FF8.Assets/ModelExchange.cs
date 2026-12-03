@@ -183,6 +183,27 @@ public static partial class ModelExchange
         return original with { Meshes = NativeBattleMeshes(edited), Textures = edited.Textures, EditableOverride = edited };
     }
 
+    /// <summary>Adapts decoded battle geometry and clips to the existing field presentation pipeline.</summary>
+    public static FieldModel ToFieldBattlePresentation(BattleModel enemy, FieldModel donor)
+    {
+        ArgumentNullException.ThrowIfNull(enemy);
+        ArgumentNullException.ThrowIfNull(donor);
+        EditableModel edited = FromBattle(enemy);
+        ModelAnimation[] clips = edited.Animations.Select(animation =>
+        {
+            int count = checked(1 + (int)MathF.Round(animation.Duration * edited.NativeFramesPerSecond));
+            // Field animation ownership uses frame counts. The editable rig supplies the transforms.
+            return new ModelAnimation(Enumerable.Repeat(new AnimationFrame(Vector3.Zero, []), count).ToArray());
+        }).ToArray();
+        return ToField(edited, donor) with
+        {
+            Name = enemy.Name,
+            Animations = clips,
+            NativeTextureSource = null,
+            SpringBones = []
+        };
+    }
+
     public static BattleStage ToStage(EditableModel edited, BattleStage original)
     {
         edited = WithFallbackTexture(edited);

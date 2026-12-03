@@ -52,14 +52,21 @@ public sealed partial class FieldRenderer
 
     public bool TryPickGround(Vector2 screen, out Vector3 position)
     {
+        return TryPickGround(screen, out position, out _);
+    }
+
+    public bool TryPickGround(Vector2 screen, out Vector3 position, out int triangleIndex)
+    {
         position = default;
+        triangleIndex = -1;
         if (!TryScreenRay(screen, out Vector3 origin, out Vector3 direction))
         {
             return false;
         }
         float nearest = float.PositiveInfinity;
-        foreach (WalkmeshTriangle triangle in field.Walkmesh.Triangles)
+        for (int index = 0; index < field.Walkmesh.Triangles.Count; index++)
         {
+            WalkmeshTriangle triangle = field.Walkmesh.Triangles[index];
             Vector3 edge1 = triangle.B - triangle.A;
             Vector3 edge2 = triangle.C - triangle.A;
             Vector3 cross = Vector3.Cross(direction, edge2);
@@ -78,6 +85,7 @@ public sealed partial class FieldRenderer
             {
                 nearest = distance;
                 position = hit;
+                triangleIndex = index;
             }
         }
         return float.IsFinite(nearest);

@@ -2455,4 +2455,16 @@ Choose “{0}” to do this later.</value>
   <data name="Updates.Validating" xml:space="preserve">
     <value>Validating the distribution and preparing installation…</value>
   </data>
+  <data name="Core.FieldEditor" xml:space="preserve">
+    <value>Field Editor</value>
+  </data>
+  <data name="Core.FieldEditorHelp" xml:space="preserve">
+    <value>Open a separate editor and test field changes with the selected installation.</value>
+  </data>
+  <data name="Core.FieldEditorMissing" xml:space="preserve">
+    <value>This package does not contain the field editor.</value>
+  </data>
+  <data name="Core.FieldEditorStartFailed" xml:space="preserve">
+    <value>Could not start the field editor.</value>
+  </data>
 </root>

@@ -1,0 +1,116 @@
+using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
+using Memoria.FF8.Mods;
+using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8;
+
+internal sealed partial class GameResourceHost
+{
+    private bool TryPrepareFieldScripts(ModCatalogSnapshot catalog, string? contentLanguage, IReadOnlyList<EncodedResource> selected, out IReadOnlyList<EncodedResource> effective, out IReadOnlyList<string> packageIds, out IReadOnlyList<ModDiagnostic> diagnostics)
+    {
+        effective = selected;
+        packageIds = [];
+        if (!FieldScriptMods.TryPrepare(catalog, out IReadOnlyList<OwnedFieldScriptPatch> patches, out diagnostics))
+        {
+            return false;
+        }
+        if (patches.Count == 0)
+        {
+            return true;
+        }
+        List<ModDiagnostic> errors = [];
+        if (source.Descriptor.Edition != GameDataEdition.Classic)
+        {
+            diagnostics = patches.Select(patch => new ModDiagnostic("Memoria.UnsupportedFieldScriptProfile", "This field-script document requires the Classic PC JSM profile.", patch.PackageId, patch.RelativePath)).ToArray();
+            return false;
+        }
+        foreach (var group in patches.SelectMany(owner => owner.Patch.Variables.Where(variable => variable.Scope == FieldScriptVariableScope.Global).Select(variable => (Owner: owner, Variable: variable)))
+            .GroupBy(item => (item.Owner.PackageId, item.Variable.Name)))
+        {
+            if (group.Select(item => item.Variable.Initial).Distinct().Count() > 1)
+            {
+                errors.AddRange(group.Select(item => new ModDiagnostic("Memoria.ConflictingFieldScriptVariable", $"Global variable '{item.Variable.Name}' has inconsistent defaults across this package.", item.Owner.PackageId, item.Owner.RelativePath)));
+            }
+        }
+        if (errors.Count != 0)
+        {
+            diagnostics = errors.AsReadOnly();
+            return false;
+        }
+
+        ResourceService baseline = new(source, resourceLanguage);
+        baseline.Prepare(null, encodedResources: selected).Commit();
+        using GameAssets baselineAssets = new(gameDirectory, resources: baseline);
+        Dictionary<ResourceKey, EncodedResource> combined = selected.ToDictionary(resource => resource.Key);
+        List<string> acceptedPackages = [];
+        List<(string Name, OwnedFieldScriptPatch[] Owners)> fields = [];
+        foreach (IGrouping<int, OwnedFieldScriptPatch> group in patches.GroupBy(patch => patch.Patch.FieldId).OrderBy(group => group.Key))
+        {
+            OwnedFieldScriptPatch[] owners = group.ToArray();
+            try
+            {
+                FieldScriptInputs inputs = baselineAssets.ReadFieldScriptInputs(group.Key);
+                FieldScriptCompilation result = FieldScriptCompiler.Compile(inputs.Program, inputs.Messages, inputs.Id, inputs.Name, inputs.Language, owners, contentLanguage);
+                string origin = $"{owners[0].PackageId}:{owners[0].RelativePath}";
+                if (!ReferenceEquals(inputs.Program, result.Program))
+                {
+                    Add(new ResourceKey($"field/{inputs.Name}/{inputs.Name}.jsm"), "jsm", result.Program);
+                }
+                if (!ReferenceEquals(inputs.Messages, result.Messages))
+                {
+                    Add(new ResourceKey($"field/{inputs.Name}/{inputs.Name}.msd"), "msd", result.Messages);
+                }
+                if (result.Bindings is not null || result.TextOverlays.Count > 0)
+                {
+                    FieldScriptResources resources = FieldScriptResources.Create(result.Program, result.Messages, result.Bindings, result.TextOverlays);
+                    Add(FieldScriptResources.Key(inputs.Name), "memoria-field-script-v1", resources.Encode());
+                }
+                fields.Add((inputs.Name, owners));
+                acceptedPackages.AddRange(owners.Select(owner => owner.PackageId));
+
+                void Add(ResourceKey key, string format, byte[] bytes)
+                {
+                    ResourceKey? exclusiveScope = combined.GetValueOrDefault(key)?.ExclusiveScope;
+                    combined[key] = new EncodedResource(key, format, catalog.Generation, origin, bytes, exclusiveScope);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or NotSupportedException or OverflowException or FormatException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                errors.AddRange(owners.Select(owner => new ModDiagnostic("Memoria.InvalidFieldScript", exception.Message, owner.PackageId, owner.RelativePath)));
+            }
+        }
+        if (errors.Count == 0)
+        {
+            ResourceService candidate = new(source, resourceLanguage);
+            candidate.Prepare(null, encodedResources: combined.Values).Commit();
+            using GameAssets candidateAssets = new(gameDirectory, resources: candidate);
+            foreach ((string name, OwnedFieldScriptPatch[] owners) in fields)
+            {
+                try
+                {
+                    FieldLogicResources resources = candidateAssets.ReadFieldLogicResources(name);
+                    JsmResourceValidationResult result = JsmResourceValidation.Validate(resources.Program, resources.Messages.Count);
+                    if (!result.IsValid)
+                    {
+                        string detail = string.Join(" ", result.Errors.Take(8).Select(issue => $"Script {issue.ScriptId}, operation {issue.Operation}: {issue.Message}"));
+                        throw new InvalidDataException(detail);
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or NotSupportedException or OverflowException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    errors.AddRange(owners.Select(owner => new ModDiagnostic("Memoria.InvalidFieldScriptResource", exception.Message, owner.PackageId, owner.RelativePath)));
+                }
+            }
+        }
+        diagnostics = errors.AsReadOnly();
+        if (errors.Count > 0)
+        {
+            return false;
+        }
+        effective = combined.Values.ToArray();
+        packageIds = acceptedPackages.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return true;
+    }
+}

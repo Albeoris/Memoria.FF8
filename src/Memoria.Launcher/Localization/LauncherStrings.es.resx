@@ -2455,4 +2455,16 @@ Elige «{0}» para hacerlo más tarde.</value>
   <data name="Updates.Validating" xml:space="preserve">
     <value>Validando el paquete y preparando la instalación…</value>
   </data>
+  <data name="Core.FieldEditor" xml:space="preserve">
+    <value>Editor de campos</value>
+  </data>
+  <data name="Core.FieldEditorHelp" xml:space="preserve">
+    <value>Abre un editor independiente y prueba los cambios de campo con la instalación seleccionada.</value>
+  </data>
+  <data name="Core.FieldEditorMissing" xml:space="preserve">
+    <value>Este paquete no incluye el editor de campos.</value>
+  </data>
+  <data name="Core.FieldEditorStartFailed" xml:space="preserve">
+    <value>No se pudo iniciar el editor de campos.</value>
+  </data>
 </root>

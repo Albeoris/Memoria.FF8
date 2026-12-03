@@ -67,7 +67,7 @@ internal sealed partial class GameWorld
         Dictionary<BackgroundTile, (bool Visible, string Package)> backgrounds = [];
         Dictionary<int, (FieldActorPatch Patch, int ModelId, string Package)> actors = [];
         List<FieldModel> models = field.Models.ToList();
-        Dictionary<(int Field, int Model), int> importedModels = [];
+        Dictionary<(int Field, int Model, int? Enemy), int> importedModels = [];
         foreach (OwnedFieldScenePatch owned in current.Patches.Where(item => item.Patch.FieldId == field.Id || item.Patch.FieldName.Equals(field.Name, StringComparison.OrdinalIgnoreCase)))
         {
             FieldScenePatch patch = owned.Patch;
@@ -99,17 +99,18 @@ internal sealed partial class GameWorld
                     throw new InvalidDataException($"{owned.PackageId}: {field.Name} has no background state {condition.ModuleId}:{condition.State}.");
                 }
                 int modelId = actor.Model.ModelId;
-                if (actor.Model.FieldId == field.Id)
+                if (actor.Model.FieldId == field.Id && actor.BattleEnemyId is null)
                 {
                     field.GetAnimationFrameCount(modelId, actor.AnimationId);
                 }
                 else
                 {
-                    var source = (actor.Model.FieldId, actor.Model.ModelId);
+                    var source = (actor.Model.FieldId, actor.Model.ModelId, Enemy: actor.BattleEnemyId);
                     if (!importedModels.TryGetValue(source, out modelId))
                     {
                         modelId = models.Count;
-                        models.Add(imports.Load(source.FieldId, source.ModelId));
+                        FieldModel donor = imports.Load(source.FieldId, source.ModelId);
+                        models.Add(source.Enemy is int enemy ? ModelExchange.ToFieldBattlePresentation(BattleResources.LoadEnemy(enemy), donor) : donor);
                         importedModels.Add(source, modelId);
                     }
                     if ((uint)actor.AnimationId >= models[modelId].Animations.Count)
@@ -211,12 +212,25 @@ internal sealed partial class GameWorld
 
     private static FieldBackgroundKey Key(BackgroundTile tile) => new(tile.Layer, tile.AnimationId, tile.AnimationState);
 
-    private bool IsActorPatchActive(FieldActorPatch patch)
+    private bool IsActorPatchActive(FieldActorPatch patch, string package)
     {
-        return patch.When is null || Events.BackgroundStates.GetValueOrDefault(patch.When.ModuleId, -1) == patch.When.State;
+        if (patch.When is { } background && Events.BackgroundStates.GetValueOrDefault(background.ModuleId, -1) != background.State)
+        {
+            return false;
+        }
+        if (patch.WhenVariable is not { } expected)
+        {
+            return true;
+        }
+        if (!FieldScriptVariableState.TryGetPackage(package, out string slug))
+        {
+            return false;
+        }
+        FieldScriptBinding? binding = Field?.ScriptBindings?.Bindings.FirstOrDefault(value => value.Scope == FieldScriptVariableScope.Global && value.Package == slug && value.Name == expected.Name);
+        return binding is not null && FieldScriptVariableState.Read(session.State.FieldScriptGlobals, binding) == expected.EqualsValue;
     }
 
-    private bool IsPatchedPresentation(ActorState actor) => modActors.TryGetValue(actor.ObjectId, out var mod) && IsActorPatchActive(mod.Patch);
+    private bool IsPatchedPresentation(ActorState actor) => modActors.TryGetValue(actor.ObjectId, out var mod) && IsActorPatchActive(mod.Patch, mod.Package);
 
     private int PresentationModelId(ActorState actor) => IsPatchedPresentation(actor) ? modActors[actor.ObjectId].ModelId : actor.RenderModelId;
 
@@ -237,7 +251,7 @@ internal sealed partial class GameWorld
                 continue;
             }
             var actor = Events.Actors.SingleOrDefault(actor => actor.ObjectId == pair.Key);
-            int modelId = actor is null ? -1 : PresentationModelId(actor);
+            int modelId = debug.ModelId ?? (actor is null ? -1 : PresentationModelId(actor));
             int animationId = debug.AnimationId ?? (actor is null ? -1 : PresentationAnimationId(actor));
             bool valid = (uint)modelId < presentationField.Models.Count && (uint)animationId < presentationField.Models[modelId].Animations.Count;
             int count = valid ? presentationField.GetAnimationFrameCount(modelId, animationId) : 0;

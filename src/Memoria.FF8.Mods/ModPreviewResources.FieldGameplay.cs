@@ -122,15 +122,30 @@ public static partial class ModPreviewResources
             throw new InvalidDataException($"{field.Name} has no background state {requirement.ModuleId}:{requirement.State}.");
         }
         FieldAssets modelField = actor.Model.FieldId == field.Id ? field : assets.LoadField(actor.Model.FieldId);
-        int frames = modelField.GetAnimationFrameCount(actor.Model.ModelId, actor.AnimationId);
         FieldModel model = modelField.Models[actor.Model.ModelId];
+        string modelOrigin = modelField.Name;
+        if (actor.BattleEnemyId is int battleEnemy)
+        {
+            using BattleAssets battle = new(profile.GameDirectory, assets.Resources);
+            model = ModelExchange.ToFieldBattlePresentation(battle.LoadEnemy(battleEnemy), model);
+            modelOrigin = $"battle enemy {battleEnemy}";
+        }
+        if ((uint)actor.AnimationId >= model.Animations.Count)
+        {
+            throw new InvalidDataException($"{model.Name} has no animation {actor.AnimationId}.");
+        }
+        int frames = model.Animations[actor.AnimationId].Frames.Count;
         int? original = profile.ResolveFieldActorModel?.Invoke(field, id);
         FieldModel? originalModel = original is int originalId && (uint)originalId < field.Models.Count ? field.Models[originalId] : null;
         string condition = actor.When is { } required ? $"\nBackground module {required.ModuleId}, state {required.State}" : string.Empty;
+        if (actor.WhenVariable is { } variable)
+        {
+            condition += $"\n{variable.Name} = {variable.EqualsValue}";
+        }
         string direction = actor.Direction is float facing ? $"\nDirection {facing * 360 / 256:g}°" : string.Empty;
         string originalText = originalModel is null ? "Model and animation selected by the field script" : $"{originalModel.Name}\nAnimations selected by the field script";
         return new(new($"Object {id}\n{originalText}") { FieldModel = originalModel },
-            new($"Object {id}\n{model.Name} from {modelField.Name}\nAnimation {actor.AnimationId} · {frames} frames{direction}{condition}") { FieldModel = model, FieldAnimation = actor.AnimationId });
+            new($"Object {id}\n{model.Name} from {modelOrigin}\nAnimation {actor.AnimationId} · {frames} frames{direction}{condition}") { FieldModel = model, FieldAnimation = actor.AnimationId });
     }
 
     private static IEnumerable<(int Module, int State)> AuthoredFieldStates(FieldScenePatch patch) =>

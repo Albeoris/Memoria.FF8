@@ -173,6 +173,9 @@ public sealed record GameState
     public NativeSeeDState? SeeD { get; init; }
     [JsonRequired]
     public NativeEventMemory EventMemory { get; init; } = NativeEventMemory.Empty;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FieldScriptSavedVariable[]? FieldScriptGlobals { get; init; }
     [JsonIgnore]
     public IReadOnlyDictionary<int, int> Variables => WorldEntryMemory is null ? EventMemory.KnownValues : WorldEntryMemory.ProjectVariables(EventMemory.KnownValues);
     [JsonIgnore]
@@ -285,6 +288,13 @@ public interface IEventServices
     void SetInputConfiguration(NativeInputConfiguration configuration)
     {
         throw new NotSupportedException("Native saved input configuration is not implemented by this event service.");
+    }
+
+    FieldScriptSavedVariable[]? FieldScriptGlobals => null;
+    bool CanStoreFieldScriptGlobals => false;
+    void SetFieldScriptGlobals(FieldScriptSavedVariable[] values)
+    {
+        throw new NotSupportedException("This session cannot store field-script globals.");
     }
 
     NativeEventMemory EventMemory => NativeEventMemory.Empty;

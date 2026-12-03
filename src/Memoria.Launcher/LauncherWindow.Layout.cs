@@ -288,7 +288,13 @@ internal sealed partial class LauncherWindow
 
         Button encodingEditor = new() { Content = Ui.Get("Core.OpenEncoding"), HorizontalAlignment = HorizontalAlignment.Left };
         encodingEditor.Click += (_, _) => new EncodingProfiles.EncodingEditorWindow().Show(this);
-        page.Children.Add(LauncherCard(Ui.Get("Core.ModAuthoring"), Ui.Get("Core.ModAuthoringHelp"), encodingEditor));
+        Button fieldEditor = new() { Content = Ui.Get("Core.FieldEditor"), HorizontalAlignment = HorizontalAlignment.Left };
+        fieldEditor.Click += async (_, _) => await OpenFieldEditorAsync();
+        StackPanel authoring = new() { Spacing = 8 };
+        authoring.Children.Add(fieldEditor);
+        authoring.Children.Add(LauncherDescription(Ui.Get("Core.FieldEditorHelp")));
+        authoring.Children.Add(encodingEditor);
+        page.Children.Add(LauncherCard(Ui.Get("Core.ModAuthoring"), Ui.Get("Core.ModAuthoringHelp"), authoring));
         return page;
     }
 

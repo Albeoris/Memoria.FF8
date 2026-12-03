@@ -101,7 +101,7 @@ public sealed partial class EventEngine
     public NativeFieldRuntimeProfile? NativeRuntimeProfile { get; private set; }
     public event Action<ScriptCommand>? CommandExecuted;
 
-    private void LoadFieldCore(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, System.Text.Json.JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null, PreparedFieldRestore? preparedRestore = null)
+    private void LoadFieldCore(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, System.Text.Json.JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null, PreparedFieldRestore? preparedRestore = null, FieldScriptBindingTable? scriptBindings = null)
     {
         if (program is not null && !restoringCheckpoint)
         {
@@ -126,6 +126,7 @@ public sealed partial class EventEngine
         NativeEventMemory? battleCounterMirrors = PrepareNativeBattleCounterMirrors(nativeRuntimeProfile, restoringCheckpoint);
         JsmProgram next = JsmProgram.Read(jsm);
         string nextHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(jsm));
+        string? nextBindingHash = ValidateFieldScriptBindings(next, nextHash, scriptBindings);
         if (!restoringCheckpoint && program is not null)
         {
             StopDepartingFieldSounds();
@@ -163,6 +164,9 @@ public sealed partial class EventEngine
         inputAxisCameraIndex = 0;
         partyMenu = null;
         programHash = nextHash;
+        fieldScriptBindings = scriptBindings;
+        fieldScriptBindingsSha256 = nextBindingHash;
+        fieldScriptLocals = null;
         NativeRuntimeProfile = nativeRuntimeProfile;
         messages = fieldMessages ?? throw new ArgumentNullException(nameof(fieldMessages));
         actors.Clear();

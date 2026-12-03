@@ -80,6 +80,12 @@ public sealed record GameplaySaveFieldScripts([property: JsonRequired] int Versi
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GameplaySaveFieldDialogues? Dialogues { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FieldScriptBindingsSha256 { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FieldScriptSavedVariable[]? FieldScriptLocals { get; init; }
+
     public void Validate()
     {
         if (Version != 1 || FieldId is < 0 or > ushort.MaxValue || ProgramSha256 is not { Length: 64 } || !ProgramSha256.All(Uri.IsHexDigit) || Frame < 1 || !double.IsFinite(FractionalSeconds) || FractionalSeconds is < 0 or > 10 || Sequence < 0 || BackgroundFps is < 1 or > 60 || PreparedMovie is < 0 or > byte.MaxValue || Clock is null || Fibers is null || Operands is null || Doors is null || Locals is null)
@@ -95,6 +101,7 @@ public sealed record GameplaySaveFieldScripts([property: JsonRequired] int Versi
             throw new InvalidDataException("Gameplay field input-axis interpolation has an invalid logical phase.");
         }
         Dialogues?.Validate();
+        FieldScriptVariableState.Validate(FieldScriptLocals);
         HashSet<long> sequences = [];
         foreach (GameplaySaveScriptFiber fiber in Fibers)
         {

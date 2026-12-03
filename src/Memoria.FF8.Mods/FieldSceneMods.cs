@@ -1,4 +1,5 @@
 using Memoria.FF8.Assets;
+using Memoria.FF8.Runtime;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -41,13 +42,23 @@ public sealed record FieldBackgroundCondition
     public required int State { get; init; }
 }
 
+public sealed record FieldActorVariableCondition
+{
+    public required string Name { get; init; }
+    [JsonPropertyName("equals")]
+    public required int EqualsValue { get; init; }
+}
+
 public sealed record FieldActorPatch
 {
     public required int ObjectId { get; init; }
     public required FieldModelReference Model { get; init; }
+    public int? BattleEnemyId { get; init; }
+    public float Scale { get; init; } = 1;
     public int AnimationId { get; init; }
     public float? Direction { get; init; }
     public FieldBackgroundCondition? When { get; init; }
+    public FieldActorVariableCondition? WhenVariable { get; init; }
 }
 
 /// <summary>Player input rotation kept separate from the original INF/AXIS angle.</summary>
@@ -146,6 +157,10 @@ public sealed class FieldSceneMods
             if (actor is null || actor.ObjectId is < 0 or > ushort.MaxValue || !actors.Add(actor.ObjectId) || actor.Model is null || actor.Model.FieldId is < 0 or > ushort.MaxValue || actor.Model.ModelId is < 0 or > ushort.MaxValue || actor.AnimationId is < 0 or > ushort.MaxValue || actor.Direction is float direction && (!float.IsFinite(direction) || direction is < 0 or >= 256) || actor.When is { } condition && (condition.ModuleId is < 0 or >= 255 || condition.State is < 0 or > 255))
             {
                 throw new InvalidDataException("Actor changes require unique object IDs, valid model/animation IDs, direction in 0..<256, and an optional animated module/state condition.");
+            }
+            if (actor.BattleEnemyId is < 0 or > 999 || !float.IsFinite(actor.Scale) || actor.Scale is <= 0 or > 256 || actor.WhenVariable is { } variable && !FieldScriptVariableState.ValidName(variable.Name))
+            {
+                throw new InvalidDataException("An actor requires a battle enemy ID in 0..999 when specified, a finite positive scale up to 256, and a valid package-local variable name for a named condition.");
             }
         }
     }

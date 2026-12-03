@@ -19,6 +19,7 @@
   <Project Path="src/Memoria.FF8.TitleScene/Memoria.FF8.TitleScene.csproj" />
   <Project Path="src/Memoria.FF8.Ui/Memoria.FF8.Ui.csproj" />
   <Project Path="src/Memoria.Launcher/Memoria.Launcher.csproj" />
+  <Project Path="src/Memoria.FieldEditor/Memoria.FieldEditor.csproj" />
   <Project Path="tools/Memoria.ApplicationIcons/Memoria.ApplicationIcons.csproj" />
   <Project Path="tools/Memoria.FF8.BattleEffects/Memoria.FF8.BattleEffects.csproj" />
   <Project Path="tools/Memoria.FF8.Distribution.Check/Memoria.FF8.Distribution.Check.csproj" />
@@ -36,6 +37,7 @@
   <Project Path="tests/Memoria.FF8.Runtime.Tests/Memoria.FF8.Runtime.Tests.csproj" />
   <Project Path="tests/Memoria.FF8.Ui.Tests/Memoria.FF8.Ui.Tests.csproj" />
   <Project Path="tests/Memoria.Launcher.Tests/Memoria.Launcher.Tests.csproj" />
+  <Project Path="tests/Memoria.FieldEditor.Tests/Memoria.FieldEditor.Tests.csproj" />
   <Project Path="src/Memoria.FF8.App/Memoria.FF8.App.csproj" />
   <Project Path="tests/Memoria.FF8.App.Tests/Memoria.FF8.App.Tests.csproj" />
   <Project Path="tests/Memoria.FF8.Acceptance/Memoria.FF8.Acceptance.csproj" />

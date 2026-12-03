@@ -32,7 +32,7 @@ public sealed partial class EventEngine
         {
             throw new NotSupportedException("Gameplay script capture cannot split a cross-owner local event cell.");
         }
-        GameplaySaveFieldScripts result = new(1, FieldId, programHash, Frame, accumulatedSeconds, sequence, userControlEnabled, userControlSequenceDisabled, backgroundFps, nameEntity, new(clock.OrdinaryCallbacks, clock.MovieCallbacks, clock.MenuCallbacks, clock.FieldLoaderCallbacks, clock.BattleCallbacks, clock.InitializationTransactions ?? throw new NotSupportedException("Gameplay scripts require known completed initialization."), clock.RandomBattleCallbacks, clock.MenuBattleCallbacks), saved, operands, doors, locals) { PreparedMovie = preparedMovie >= 0 ? preparedMovie : null, InputAxis = new(axisStart, axisTarget, axisDuration, axisElapsed, InputAxisDirection) { CameraIndex = inputAxisCameraIndex }, Dialogues = CaptureGameplayDialogues() };
+        GameplaySaveFieldScripts result = new(1, FieldId, programHash, Frame, accumulatedSeconds, sequence, userControlEnabled, userControlSequenceDisabled, backgroundFps, nameEntity, new(clock.OrdinaryCallbacks, clock.MovieCallbacks, clock.MenuCallbacks, clock.FieldLoaderCallbacks, clock.BattleCallbacks, clock.InitializationTransactions ?? throw new NotSupportedException("Gameplay scripts require known completed initialization."), clock.RandomBattleCallbacks, clock.MenuBattleCallbacks), saved, operands, doors, locals) { PreparedMovie = preparedMovie >= 0 ? preparedMovie : null, InputAxis = new(axisStart, axisTarget, axisDuration, axisElapsed, InputAxisDirection) { CameraIndex = inputAxisCameraIndex }, Dialogues = CaptureGameplayDialogues(), FieldScriptBindingsSha256 = fieldScriptBindingsSha256, FieldScriptLocals = fieldScriptLocals?.ToArray() };
         result.Validate();
         return result;
     }
@@ -108,6 +108,7 @@ public sealed partial class EventEngine
         {
             throw new InvalidOperationException("Gameplay script continuation requires the same installed program and a nonmodal destination.");
         }
+        ValidateSavedFieldScriptVariables(saved.FieldScriptBindingsSha256, saved.FieldScriptLocals);
         List<Fiber> restored = [];
         foreach (GameplaySaveScriptFiber source in saved.Fibers)
         {
@@ -189,6 +190,7 @@ public sealed partial class EventEngine
             ValidateStickyDefaultReturn(fiber, actors[fiber.ObjectId], restored, operands.GetValueOrDefault(fiber.ObjectId));
         }
         PublishEventMemory(memory);
+        fieldScriptLocals = saved.FieldScriptLocals?.ToArray();
         foreach ((int id, NativeActorOperandMemory values) in operands)
         {
             actors[id].NativeOperandMemory = values;

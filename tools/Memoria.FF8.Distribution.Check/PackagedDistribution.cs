@@ -174,7 +174,11 @@ static class PackagedDistribution
             throw new InvalidDataException("The macOS bundle has no native entry point.");
         }
         HashSet<string> installed = new(manifest.GetInstalledFiles().Select(file => file.Path), StringComparer.Ordinal);
-        foreach (string path in new[] { "Memoria.Launcher" + extension, "Data/Memoria.FF8" + extension, "Data/Game/vulkan/Memoria.FF8" + extension, "Data/Game/vulkan/Memoria.PsfDecoder" + extension })
+        if (!installed.Contains(prefix + "Data/EvilForest.LICENSE"))
+        {
+            throw new InvalidDataException("Package is missing the field compiler's EvilForest.LICENSE notice.");
+        }
+        foreach (string path in new[] { "Memoria.Launcher" + extension, "Data/Memoria.FF8" + extension, "Data/FieldEditor/Memoria.FieldEditor" + extension, "Data/Game/vulkan/Memoria.FF8" + extension, "Data/Game/vulkan/Memoria.PsfDecoder" + extension })
         {
             if (!installed.Contains(prefix + path))
             {

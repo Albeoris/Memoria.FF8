@@ -9,7 +9,7 @@ internal sealed partial class RecreateGame
     private bool battlePresentationUpdated;
     private BattleSession? acceleratedBattleTimingOwner;
     private TimeSpan acceleratedBattleOverflow;
-    private bool CanAdvanceBattleRenderPhase => !focusPaused && !discardFocusElapsed && !updateSave.Paused && !userPaused && !dialogContext.IsBusy && !dialogInputBlocked && pendingCapture is null && battleEntryTransition is null && !capturingControls && !fieldFaulted && !KnownScanReviewOwnsInput && autoPlay?.Paused != true;
+    private bool CanAdvanceBattleRenderPhase => fieldEditor?.Paused != true && !focusPaused && !discardFocusElapsed && !updateSave.Paused && !userPaused && !dialogContext.IsBusy && !dialogInputBlocked && pendingCapture is null && battleEntryTransition is null && !capturingControls && !fieldFaulted && !KnownScanReviewOwnsInput && autoPlay?.Paused != true;
 
     private bool HostMenuOpen => saveMenu.IsOpen || crossoverSetup is not null;
     private bool UsesFf8MenuFrameLimit => HostMenuOpen || startup.Active || session.State.Scene == SceneKind.Title || gameMenus?.IsOpen == true || battleDebug is not null || world?.ActiveTripleTriad is not null;

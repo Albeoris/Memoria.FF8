@@ -520,7 +520,27 @@ internal sealed partial class GameWorld : IDisposable
             NativeBattleAbandonment abandoned = session.State.AbandonedNativeBattles is { Length: > 0 } history ? history[^1] : throw new InvalidDataException("Fresh defeat allocation lost its actual result1 writer.");
             Events.BindNativeFreshDefeatOutcome(abandoned);
         }
-        Events.LoadField(next.Id, next.Jsm, next.Messages, arrival, previousFieldId: snapshot is null ? session.State.PreviousFieldId : null, nativeRuntimeProfile: SelectFieldRuntimeProfile(snapshot), worldEntityAllocationContext: snapshot, inheritedPlaceId: inheritedPlaceId, restoringCheckpoint: snapshot is not null, fieldLoadReason: loadContext?.Reason, preparedRestore: preparedRestore);
+        if (snapshot is null && EditorInitialScene is { } editorScene)
+        {
+            Events.InitializeEditorEntryScene(editorScene);
+            EditorInitialScene = null;
+        }
+        Events.LoadField(next.Id, next.Jsm, next.Messages, arrival, previousFieldId: snapshot is null ? session.State.PreviousFieldId : null, nativeRuntimeProfile: SelectFieldRuntimeProfile(snapshot), worldEntityAllocationContext: snapshot, inheritedPlaceId: inheritedPlaceId, restoringCheckpoint: snapshot is not null, fieldLoadReason: loadContext?.Reason, preparedRestore: preparedRestore, scriptBindings: next.ScriptBindings);
+        if (snapshot is null && EditorInitialParty is { } editorParty)
+        {
+            Events.InitializeEditorParty(editorParty);
+            EditorInitialParty = null;
+        }
+        if (snapshot is null && EditorInitialLocalMemory is { } editorLocals)
+        {
+            Events.InitializeEditorLocalMemory(editorLocals);
+            EditorInitialLocalMemory = null;
+        }
+        if (snapshot is null && EditorInitialNamedMemory is { Length: > 0 } editorNames)
+        {
+            Events.InitializeEditorNamedMemory(editorNames.Select(entry => (entry.Package, entry.Name, entry.Value, entry.FieldLocal)).ToArray());
+            EditorInitialNamedMemory = null;
+        }
         if (next.Information is FieldInformation information)
         {
             Events.InfGateways = information.Gateways.Select((gateway, index) => (Gateway: gateway, Index: index)).Where(item => item.Gateway.Defined || item.Gateway.DestinationField < 72).Select(item => CreateInfGateway(item.Gateway, item.Index)).ToArray();
@@ -615,6 +635,7 @@ internal sealed partial class GameWorld : IDisposable
         NativeFieldFadeState fade = Events.FieldFade ?? throw new NotSupportedException("Native field rendering requires its actual fade process owner.");
         fade.Validate();
         renderer!.TriangleRenderer = triangleRenderer;
+        renderer.CaptureEditorPicking = CaptureEditorPicking;
         renderer.UsePinnedBackgroundRevision(assets.Resources.CatalogGeneration);
         renderer.ActiveLighting = ActiveLighting;
         renderer.ColorGrade = grades.Resolve("field/" + ReadFieldResourceName(session.State), lighting);

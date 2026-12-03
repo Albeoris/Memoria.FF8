@@ -66,7 +66,7 @@ function Invoke-DistributionPhase {
 }
 
 function Invoke-PortableTests {
-    $testProjects = @('Memoria.FF8.Platform.Tests', 'Memoria.FF8.Bootstrap.Tests', 'Memoria.FF8.Audio.Tests', 'Memoria.FF8.Presentation.Tests', 'Memoria.Launcher.Tests', 'Memoria.FF8.LinuxTesting.Tests')
+    $testProjects = @('Memoria.FF8.Platform.Tests', 'Memoria.FF8.Bootstrap.Tests', 'Memoria.FF8.Audio.Tests', 'Memoria.FF8.Presentation.Tests', 'Memoria.Launcher.Tests', 'Memoria.FF8.LinuxTesting.Tests', 'Memoria.FieldEditor.Tests')
     & (Join-Path $root 'tests/Shared/Report-TestResources.ps1') -Projects $testProjects
     $previousFixtureNotice = $env:MEMORIA_TEST_FIXTURE_NOTICE_REPORTED
     try {
@@ -355,6 +355,7 @@ $data = Join-Path $payload 'Data'
 $extension = if ($RuntimeIdentifier -eq 'win-x64') { '.exe' } else { '' }
 $executable = 'Memoria.FF8' + $extension
 $launcherName = 'Memoria.Launcher' + $extension
+$editorName = 'Memoria.FieldEditor' + $extension
 $backends = if ($RuntimeIdentifier -eq 'win-x64') { @(@{ Name = 'Direct3D11'; Directory = 'dx11' }, @{ Name = 'Vulkan'; Directory = 'vulkan' }, @{ Name = 'Direct3D12'; Directory = 'dx12' }) } else { @(@{ Name = 'Vulkan'; Directory = 'vulkan' }) }
 $hostAssets = @()
 $launcher = Join-Path $staging 'launcher'
@@ -474,6 +475,7 @@ try {
     }
     Invoke-DistributionPhase 'Managed publish / ReadyToRun' {
         Invoke-DotNet (@('publish', 'src/Memoria.FF8.Bootstrap/Memoria.FF8.Bootstrap.csproj', '-c', $Configuration, '--no-build', '-o', $data, '-p:PublishSingleFile=false') + $graphArguments)
+        Invoke-DotNet (@('publish', 'src/Memoria.FieldEditor/Memoria.FieldEditor.csproj', '-c', $Configuration, '--no-build', '-o', (Join-Path $data 'FieldEditor'), '-p:PublishSingleFile=false') + $graphArguments)
         # Released updaters still verify this executable and its inventory before starting the new launcher.
         Invoke-DotNet (@('publish', 'src/Memoria.FF8.Music/Memoria.FF8.Music.csproj', '-c', $Configuration, '--no-build', '-o', (Join-Path $data 'audio-host'), '-p:PublishSingleFile=false') + $graphArguments)
         $launcherSingleFile = if ($RuntimeIdentifier -eq 'win-x64') { 'true' } else { 'false' }
@@ -481,6 +483,7 @@ try {
     }
     Invoke-DistributionPhase 'Payload validation' {
         Invoke-DotNet (@('run', '--project', 'tools/Memoria.FF8.Distribution.Check', '-c', $Configuration, '--no-build') + $graphArguments + @('--', '--native-image', $RuntimeIdentifier, (Join-Path $data $executable)))
+        Invoke-DotNet (@('run', '--project', 'tools/Memoria.FF8.Distribution.Check', '-c', $Configuration, '--no-build') + $graphArguments + @('--', '--native-image', $RuntimeIdentifier, (Join-Path $data ('FieldEditor/' + $editorName))))
     }
 
     if ($Test) {
@@ -500,7 +503,7 @@ try {
         Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Platform.Tests', '-c', $Configuration, '--', '--filter-class', '*SteamAchievementBackendTests')
     }
 
-    foreach ($relative in @($executable, ('audio-host/Memoria.FF8.Music' + $extension)) + @($backends | ForEach-Object { 'Game/' + $_.Directory + '/' + $executable; 'Game/' + $_.Directory + '/Memoria.PsfDecoder' + $extension })) {
+    foreach ($relative in @($executable, ('audio-host/Memoria.FF8.Music' + $extension), ('FieldEditor/' + $editorName)) + @($backends | ForEach-Object { 'Game/' + $_.Directory + '/' + $executable; 'Game/' + $_.Directory + '/Memoria.PsfDecoder' + $extension })) {
         if (!(Test-Path -LiteralPath (Join-Path $data $relative) -PathType Leaf)) {
             throw "Incomplete distribution: Data/$relative is missing."
         }
@@ -546,6 +549,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD-PARTY.md') -Destination $data
     Copy-Item -LiteralPath (Join-Path $root 'tools/shader-manifest.json') -Destination (Join-Path $data 'shader-manifest.json')
     Copy-Item -LiteralPath (Join-Path $root 'vendor/Albeoris.Frameworks/LICENSE') -Destination (Join-Path $data 'Albeoris.Frameworks.LICENSE')
+    Copy-Item -LiteralPath (Join-Path $root 'vendor/EvilForest/LICENSE') -Destination (Join-Path $data 'EvilForest.LICENSE')
     Copy-Item -LiteralPath (Join-Path $root 'vendor/Topten.RichTextKit.Bidi/LICENSE.txt') -Destination (Join-Path $data 'Text.Unicode.LICENSE')
     Copy-Item -LiteralPath (Join-Path $root 'vendor/Topten.RichTextKit.Bidi/UNICODE-LICENSE.txt') -Destination (Join-Path $data 'Text.Unicode.Data.LICENSE')
     Copy-Item -LiteralPath (Join-Path $root 'vendor/Topten.RichTextKit.Bidi/UNICODE-TRIE-LICENSE.txt') -Destination (Join-Path $data 'Text.Unicode.Trie.LICENSE')
@@ -553,7 +557,7 @@ try {
     $licenses = Join-Path $data 'licenses'
     New-Item -ItemType Directory -Force -Path $licenses | Out-Null
     $copiedPackages = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $assetFiles = $hostAssets + @((Join-Path $graphBuild 'obj/Memoria.FF8.Bootstrap/project.assets.json'), (Join-Path $graphBuild 'obj/Memoria.FF8.Music/project.assets.json'), (Join-Path $graphBuild 'obj/Memoria.Launcher/project.assets.json'))
+    $assetFiles = $hostAssets + @((Join-Path $graphBuild 'obj/Memoria.FF8.Bootstrap/project.assets.json'), (Join-Path $graphBuild 'obj/Memoria.FF8.Music/project.assets.json'), (Join-Path $graphBuild 'obj/Memoria.Launcher/project.assets.json'), (Join-Path $graphBuild 'obj/Memoria.FieldEditor/project.assets.json'))
     foreach ($assetsPath in $assetFiles) {
         $assets = Get-Content -LiteralPath $assetsPath -Raw | ConvertFrom-Json -AsHashtable
         foreach ($entry in $assets.libraries.GetEnumerator()) {

@@ -68,6 +68,7 @@ Use `./Build.ps1 -BuildNativeFromSource` to reproduce the bundled [Vulkan](../..
 | `artifacts/package/win-x64/Data/` | Engine, runtimes, audio host and distribution notices. |
 | `Data/LauncherThirdParty/` | Notices published by launcher dependencies. The Windows launcher runtime stays inside the executable. |
 | `artifacts/package/win-x64/Data/Memoria.FF8.exe` | Dispatcher; selects a backend and waits for the actual game. |
+| `Data/FieldEditor/Memoria.FieldEditor.exe` | Independent desktop field editor. The launcher opens it from Tools with the selected installation and dispatcher. |
 | `Data/Game/dx11/`, `Data/Game/vulkan/`, `Data/Game/dx12/` | Isolated Windows graphics hosts sharing gameplay/rendering source. |
 | `Data/BundledMods/` | Bundled native `Memoria/Depixelation` defaults, discovered after user packages. |
 | `Mods/` | Slots for user mod packages beside the launcher. |
@@ -100,6 +101,8 @@ The required Albeoris.Frameworks source closure is included in [vendor/Albeoris.
 Ordinary builds copy bundled native mod files into `BundledMods/Memoria` beside the app and launcher, updating changed source defaults. Edit source packages under `Mods/Memoria` to change future distributions. User preferences and behavior overrides stay in the writable `Mods/Memoria` overlay; builds do not overwrite them.
 
 Ordinary builds use the checked-in compiled title shader. Shader regeneration and artwork preparation are component authoring tasks; see [Rendering](rendering.md) and the linked component READMEs.
+
+A source build can open the field editor from the launcher's Tools tab. Build the launcher, `Memoria.FieldEditor` and the selected `Memoria.FF8.App` backend into the same artifacts directory, or set `MEMORIA_FF8_FIELD_EDITOR_PATH` and `MEMORIA_FF8_APP_PATH` to their executables. The optional `FieldEditorPlayHostTests` viewport checks use `MEMORIA_FF8_APP_PATH`, an installed `MEMORIA_FF8_GAME_DIR` and `MEMORIA_FF8_FIELD_EDITOR_GRAPHICS_TEST=1`.
 
 Application icons are checked in as ICO, ICNS, alpha BMP and PNG sizes from 16 to 1024 pixels. Their [generator](../../Artwork/Application/README.md) uses the same silver lion vector contours as the title screen. Native game windows load the embedded alpha BMP; Windows additionally selects small and large ICO images for its window metrics. Linux game and launcher window classes default to `org.memoria.ff8`, matching the desktop entry; explicit SDL window-class environment overrides are preserved.
 
@@ -141,6 +144,7 @@ Most test projects use xUnit with Microsoft Testing Platform, selected in `globa
 dotnet run --project tests/Memoria.FF8.Ui.Tests -c Release
 dotnet run --project tests/Memoria.FF8.Runtime.Tests -c Release -- --filter-class '*NativePcSaveCompressionTests'
 dotnet run --project tests/Memoria.FF8.App.Tests -c Release -- --filter-class '*MediaToolsInstallationTests'
+dotnet run --project tests/Memoria.FieldEditor.Tests -c Release
 ```
 
 | Project | Main responsibility |
@@ -153,6 +157,7 @@ dotnet run --project tests/Memoria.FF8.App.Tests -c Release -- --filter-class '*
 | `Memoria.FF8.Assets.Tests` | Asset readers and catalog construction. |
 | `Memoria.FF8.Mods.Tests` | Mod parsing, routing and replacement behavior. |
 | `Memoria.FF8.App.Tests` | Host integration, game UI, media and automated exploration. |
+| `Memoria.FieldEditor.Tests` | Desktop editor, draft and package authoring, and test profiles. |
 | `Memoria.FF8.Remastered.Tests` | Optional synthetic and installed Remastered resource checks. |
 
 `BattleResultsRenderTests` renders the result pages at 640×448 and 1280×896 using installed text and artwork. Set `MEMORIA_FF8_RESULT_UI_OUTPUT` to a local directory to retain the page PNGs for inspection. These component previews do not modify a save.

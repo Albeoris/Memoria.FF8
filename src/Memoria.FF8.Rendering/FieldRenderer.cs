@@ -13,11 +13,17 @@ namespace Memoria.FF8.Rendering;
 public readonly record struct ActorVisual(int ObjectId, int ModelId, float X, float Y, float Z, float Direction, int AnimationId, float AnimationFrame, bool Visible, Vector3? FirstControlRotation = null, float RootTranslationZ = 0, bool AdditionalControlDisabled = false, Vector3? PolygonColor = null, byte? GroundShadowRadius601To608 = null, byte? GroundShadowLevel609 = null, Vector3? GroundShadowCentre = null, IReadOnlyList<byte>? GroundShadowRadii601To608 = null, IReadOnlyDictionary<int, Vector3>? SkinTranslations = null, bool PrimitiveTransparencyEnabled = false, IReadOnlyList<PixelImage>? RegisteredTextures = null, FieldAnimationBlend? AnimationBlend = null, bool GroundShadowEnabled = true, Vector3? PresentationPolygonColor = null)
 {
     public FieldSpringBoneVisual? SpringBones { get; init; }
+    public float PresentationScale { get; init; } = 1;
 
     public Matrix4x4 ModelToField()
     {
         // The native field-to-model bridge adds a quarter turn before converting DIR.
-        return Matrix4x4.CreateRotationZ((Direction + 64) * MathF.Tau / 256) * Matrix4x4.CreateTranslation(X, Y, Z);
+        Matrix4x4 rotation = Matrix4x4.CreateRotationZ((Direction + 64) * MathF.Tau / 256);
+        if (PresentationScale != 1)
+        {
+            rotation = Matrix4x4.CreateScale(PresentationScale) * rotation;
+        }
+        return rotation * Matrix4x4.CreateTranslation(X, Y, Z);
     }
 }
 
@@ -133,6 +139,7 @@ public sealed partial class FieldRenderer
     /// <summary>The returned reusable software framebuffer is valid until the next render and is empty when omitted at construction.</summary>
     public byte[] Render(IReadOnlyDictionary<int, int> backgroundStates, IEnumerable<ActorVisual> actors, TimeSpan elapsed, Vector3? backgroundShade = null, int cameraIndex = 0, IReadOnlyDictionary<int, Vector3>? backgroundModuleShades = null, bool backgroundVisible = true, IReadOnlySet<int>? hiddenBackgroundModules = null, IReadOnlyDictionary<int, Vector2>? backgroundScrollOffsets = null, Vector2 actorScrollOffset = default, FieldNativeBackgroundWrapFrame? nativeWrapFrame = null, sbyte drawingJitterX = 0, sbyte drawingJitterY = 0, IReadOnlyList<CardMarkerVisual>? cardMarkers = null, NativeDrawPointParticles? drawPointParticles = null, NativeDrawPointParticleTables? drawPointParticleTables = null, ushort? drawPointDisplayMask = null, NativeFadeDraw? fade = null, IReadOnlyDictionary<FieldBackgroundKey, bool>? backgroundVisibility = null, FieldBackgroundBlend? backgroundBlend = null, IReadOnlyDictionary<int, short>? backgroundLayerScales = null, IReadOnlyDictionary<BackgroundTile, bool>? backgroundTileVisibility = null, bool revealHiddenDrawPoint = false, IReadOnlyList<NativeFieldParticleSprite>? fieldParticles = null, PixelImage? fieldParticleTexture = null, DrawPointParticleBlend? drawPointBlend = null, FieldParticleBlend? fieldParticleBlend = null, FieldFadeSample? presentationFade = null)
     {
+        editorActorFaces.Clear();
         RequireRenderTarget();
         presentationFade?.Validate();
         ActorVisual[] preparedActors = actors.ToArray();
@@ -658,6 +665,14 @@ public sealed partial class FieldRenderer
                 continue;
             }
             (PixelImage texture, Vector2 textureScale) = model.ResolveFaceTexture(face, actor.RegisteredTextures);
+            if (CaptureEditorPicking)
+            {
+                RecordEditorActorFace(actor.ObjectId, face, 0, 1, 2, texture, textureScale);
+                if (face.Quad)
+                {
+                    RecordEditorActorFace(actor.ObjectId, face, 1, 3, 2, texture, textureScale);
+                }
+            }
             bool transparent = face.SemiTransparent || actor.PrimitiveTransparencyEnabled;
             if (!transparent && effectiveLighting is not null && litActorPoses.TryGetValue(actor.ObjectId, out LitActorPose? lit))
             {

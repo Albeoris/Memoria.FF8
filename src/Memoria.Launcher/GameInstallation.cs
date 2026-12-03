@@ -14,6 +14,29 @@ internal sealed record GameInstallation(string Directory, string Release)
 
 internal static class GameInstallationSelection
 {
+    internal static ProcessStartInfo CreateFieldEditorStartInfo(string packageDirectory, string gameDirectory, GraphicsBackend? graphicsBackend, string? resourceLanguage, string? modelSourceDirectory, string? mediaToolsDirectory, string? uiLanguage, HostPlatform? hostPlatform = null)
+    {
+        HostPlatform platform = hostPlatform ?? HostPlatforms.Current;
+        ProcessStartInfo game = CreateStartInfo(packageDirectory, gameDirectory, mediaToolsDirectory: mediaToolsDirectory, graphicsBackend: graphicsBackend, hostPlatform: platform, resourceLanguage: resourceLanguage, modelSourceDirectory: modelSourceDirectory, redirectOutput: false);
+        string packagedEditor = Path.Combine(packageDirectory, "Data", "FieldEditor", platform.ExecutableName("Memoria.FieldEditor"));
+        string editor = File.Exists(packagedEditor) ? packagedEditor : FieldEditorDevelopmentInstall.FindEditor(packageDirectory, platform) ?? packagedEditor;
+        string engine = File.Exists(game.FileName) ? game.FileName : FieldEditorDevelopmentInstall.FindEngine(packageDirectory, platform, graphicsBackend) ?? game.FileName;
+        ProcessStartInfo result = new(editor) { WorkingDirectory = Path.GetDirectoryName(editor)!, UseShellExecute = false, CreateNoWindow = true };
+        result.Environment[ApplicationInstallation.ModPackageDirectoryVariable] = game.Environment[ApplicationInstallation.ModPackageDirectoryVariable];
+        result.ArgumentList.Add("--engine");
+        result.ArgumentList.Add(engine);
+        foreach (string value in game.ArgumentList)
+        {
+            result.ArgumentList.Add(value);
+        }
+        if (!string.IsNullOrWhiteSpace(uiLanguage))
+        {
+            result.ArgumentList.Add("--ui-language");
+            result.ArgumentList.Add(uiLanguage);
+        }
+        return result;
+    }
+
     public static IReadOnlyList<GameInstallation> Order(string? lastGameDirectory, IEnumerable<GameInstallation> discovered)
     {
         List<GameInstallation> result = [];

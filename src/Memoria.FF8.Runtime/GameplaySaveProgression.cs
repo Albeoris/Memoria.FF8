@@ -206,6 +206,9 @@ public sealed record GameplaySaveBattleFlags([property: JsonRequired] byte Value
 
 public sealed record GameplaySaveStory([property: JsonRequired] GameplaySaveEventCell[] Cells, [property: JsonRequired] ImmutableArray<byte>? WorldEntry, [property: JsonRequired] GameplaySaveWorldControls? Controls, [property: JsonRequired] byte? Disc, [property: JsonRequired] GameplaySaveBattleFlags? BattleFlags, [property: JsonRequired] NativeFadeWords? SavedFade, [property: JsonRequired] byte? MapFadeDisabled, [property: JsonRequired] NativeMessageVariables? MessageVariables)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FieldScriptSavedVariable[]? FieldScriptGlobals { get; init; }
+
     internal static GameplaySaveStory Capture(GameState state)
     {
         state.EventMemory.Validate();
@@ -224,7 +227,7 @@ public sealed record GameplaySaveStory([property: JsonRequired] GameplaySaveEven
             }
             cells.Add(new(address, cell.Width, cell.Value.Values[0]));
         }
-        return new(cells.ToArray(), state.WorldEntryMemory?.Bytes, state.WorldControls is { } controls ? new(controls.EventFlags103, controls.EventFlags104, controls.Menu209, controls.MusicKeep207) : null, state.DiscProcess?.SavedDisc204, state.SavedBattleFlags is { } flags ? new(flags.Value, flags.KnownMask, flags.FieldWrite, flags.WitchFieldWrite) : null, state.FieldFade?.Saved, state.FieldFade?.MapFadeDisabled, state.MessageVariables);
+        return new(cells.ToArray(), state.WorldEntryMemory?.Bytes, state.WorldControls is { } controls ? new(controls.EventFlags103, controls.EventFlags104, controls.Menu209, controls.MusicKeep207) : null, state.DiscProcess?.SavedDisc204, state.SavedBattleFlags is { } flags ? new(flags.Value, flags.KnownMask, flags.FieldWrite, flags.WitchFieldWrite) : null, state.FieldFade?.Saved, state.FieldFade?.MapFadeDisabled, state.MessageVariables) { FieldScriptGlobals = state.FieldScriptGlobals?.ToArray() };
     }
 
     public NativeEventMemory RestoreEventMemory()
@@ -239,6 +242,7 @@ public sealed record GameplaySaveStory([property: JsonRequired] GameplaySaveEven
     public void Validate()
     {
         RestoreEventMemory().Validate();
+        FieldScriptVariableState.Validate(FieldScriptGlobals);
         if (WorldEntry is { } bytes && (bytes.IsDefault || bytes.Length != NativeWorldEntryMemory.ByteCount))
         {
             throw new InvalidDataException("Gameplay story has malformed world-entry or fade flags.");

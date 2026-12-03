@@ -180,11 +180,24 @@ public sealed partial class EventEngine
             case Jsm.Opcode.PSHSM_L:
                 NativeScalarValue memoryRead = ReadEventMemory(operation);
                 fiber.Stack.Push(memoryRead);
-                fiber.StackExpressions.Push($"native[{parameter}/{NativeMemoryWidth(opcode)}]");
+                if (IsFieldScriptVariableOperation(operation))
+                {
+                    FieldScriptBinding binding = ReadFieldScriptBinding(operation);
+                    fiber.StackExpressions.Push($"{binding.Package}:{binding.Scope}/{binding.Name}");
+                }
+                else
+                {
+                    fiber.StackExpressions.Push($"native[{parameter}/{NativeMemoryWidth(opcode)}]");
+                }
                 return;
             case Jsm.Opcode.POPM_B:
             case Jsm.Opcode.POPM_W:
             case Jsm.Opcode.POPM_L:
+                if (IsFieldScriptVariableOperation(operation))
+                {
+                    args = [WriteFieldScriptVariable(fiber, operation)];
+                    break;
+                }
                 if (TryWriteWorldEntryMemory(fiber, operation, out args) || TryWriteWorldMusicSelection(fiber, operation, out args) || TryWriteNativeFadeMemory(fiber, operation, out args) || TryWriteNativeDrawPointMemory(fiber, operation, out args) || TryWriteJunctionBackupMemory(fiber, operation, out args) || TryWriteNativeEconomyMemory(fiber, operation, out args) || TryWriteNativeOwnedEventMemory(fiber, operation, out args))
                 {
                     break;

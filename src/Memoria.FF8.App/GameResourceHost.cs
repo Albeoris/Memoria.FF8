@@ -277,7 +277,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: statusDiagnostics);
         }
-        if (IsLocalizationOnlyChange(catalog) && GameplayPolicy.StatusStatModifiers.SequenceEqual(statusMods.Modifiers))
+        if (IsLocalizationOnlyChange(catalog) && GameplayPolicy.StatusStatModifiers.SequenceEqual(statusMods.Modifiers) && !catalog.Files.Any(file => file.Format == ModFormat.Memoria && FieldScriptMods.IsDocumentPath(file.RelativePath)))
         {
             return PrepareLocalizationPublication(localization!);
         }
@@ -387,7 +387,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: encodedDiagnostics.Concat(staticFileDiagnostics).Concat(invalidDataDiagnostics).Concat(fieldResourceDiagnostics).ToArray());
         }
-        encodedResources = acceptedFieldResources;
+        if (!TryPrepareFieldScripts(catalog, SelectedLocalizationLanguage(localization!, Mods.LocalizationPrimaryTarget), acceptedFieldResources, out encodedResources, out IReadOnlyList<string> fieldScriptPackages, out IReadOnlyList<ModDiagnostic> scriptDiagnostics))
+        {
+            return new ModPreparationResult(false, Diagnostics: scriptDiagnostics);
+        }
         if (!JunctionTextResources.TryPrepare(catalog, out IReadOnlyList<StaticTextResource> textResources, out IReadOnlyList<ModDiagnostic> textDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: textDiagnostics);
@@ -512,6 +515,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         usable.AddRange(modelMods.Variants.Select(variant => variant.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
         usable.AddRange(springMods.PackageIds);
         usable.AddRange(sceneMods.Patches.Select(patch => patch.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
+        usable.AddRange(fieldScriptPackages);
         usable.AddRange(catalog.Files.Where(file => file.Format == ModFormat.Junction && !file.RelativePath.StartsWith("voice/", StringComparison.OrdinalIgnoreCase) && !(JunctionEncodedResources.Address(file.RelativePath) is ResourceKey key && JunctionEncodedResources.FieldGroup(key) is not null) && !JunctionEncodedResources.IsFieldMetadata(file.RelativePath) && !JunctionEncodedResources.IsUnusedFieldMember(file.RelativePath) && !JunctionEncodedResources.IsAncillaryFile(file.RelativePath)).Select(file => file.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
         usable.AddRange(encodedResources.Select(resource => catalog.Files.First(file => $"{file.PackageId}:{file.RelativePath}" == resource.Content.Provenance).PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
         usable.AddRange(statusMods.PackageIds);

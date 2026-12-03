@@ -15,6 +15,8 @@ The launcher follows your system language by default and uses English if that la
 
 To change the game's language or install a translation, use the language selector on **Play**.
 
+To edit a field, select a Classic installation and open **Tools → Field editor**. See the [editor walkthrough](../modding/field-editor.md) to edit the training-center corridor and test it with a chosen party.
+
 ## Manage storage
 
 Open **Maintenance** in the launcher to see how much space Memoria uses. Expand a section to inspect locations, and use **Open folder** to browse them in the file manager. Close the game before clearing files through Maintenance. To uninstall an individual mod during play, open **Mods > Installed**.

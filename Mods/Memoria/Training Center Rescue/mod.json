@@ -1,0 +1,14 @@
+{
+  "id": "memoria-training-center-rescue",
+  "name": "Training Center Rescue",
+  "package": "Memoria",
+  "description": {
+    "en": "A cadet rushes out of the training center asking for help. Will you go back inside with him?",
+    "de": "Ein Kadett stürmt aus der Übungshalle und ruft um Hilfe. Gehst du mit ihm zurück?",
+    "es": "Un cadete sale corriendo de la zona de entrenamiento y pide ayuda. ¿Volverás dentro con él?",
+    "fr": "Un cadet surgit du centre d’entraînement en appelant à l’aide. L’accompagnerez-vous à l’intérieur ?",
+    "it": "Un cadetto esce di corsa dal centro di addestramento e chiede aiuto. Rientrerai con lui?",
+    "ja": "訓練施設から飛び出してきた生徒が助けを求めている。彼と一緒に施設へ戻ろうか？",
+    "ru": "Из тренировочного центра выбегает курсант и просит о помощи. Пойдёшь с ним?"
+  }
+}

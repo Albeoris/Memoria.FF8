@@ -67,6 +67,7 @@ public static class GameplaySaveStateRestoration
             WorldConfiguration = progress.WorldConfiguration is { } configuration ? NativeWorldConfiguration.FromGameplaySave(configuration.EntityType, configuration.SourceField) : null,
             NativeFieldLocation = null,
             EventMemory = story.RestoreEventMemory(),
+            FieldScriptGlobals = story.FieldScriptGlobals?.ToArray(),
             WorldEntryMemory = worldEntry,
             WorldControls = controls,
             DiscProcess = story.Disc is byte disc ? Require(initialized.DiscProcess, "disc initialization").Assign(disc) : null,

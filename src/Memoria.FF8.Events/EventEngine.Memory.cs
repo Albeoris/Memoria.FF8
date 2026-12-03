@@ -117,6 +117,10 @@ public sealed partial class EventEngine
 
     private NativeScalarValue ReadEventMemory(JsmOperation operation)
     {
+        if (IsFieldScriptVariableOperation(operation))
+        {
+            return ReadFieldScriptVariable(operation);
+        }
         int address = operation.Parameter;
         int width = NativeMemoryWidth(operation.Opcode);
         bool signed = operation.Opcode is Jsm.Opcode.PSHSM_B or Jsm.Opcode.PSHSM_W;

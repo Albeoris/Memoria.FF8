@@ -137,6 +137,16 @@ internal sealed partial class RecreateGame
 
     protected override void Draw(GameTime gameTime)
     {
+        if (fieldEditor is not null)
+        {
+            DrawFieldEditorFrame(gameTime);
+            return;
+        }
+        DrawCompleteFrame(gameTime);
+    }
+
+    private void DrawCompleteFrame(GameTime gameTime)
+    {
         using DiagnosticHostPhaseTiming.Scope drawTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Draw);
         if (playerLoadTransition.ShowProgress)
         {

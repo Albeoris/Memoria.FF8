@@ -1,0 +1,162 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.Mods;
+
+public sealed record FieldScriptAction
+{
+    public string? Opcode { get; init; }
+    public int? Parameter { get; init; }
+    public string? Label { get; init; }
+    public string? Target { get; init; }
+    public int? BranchHighByte { get; init; }
+    public FieldScriptVariableRef? Read { get; init; }
+    public FieldScriptVariableRef? Write { get; init; }
+    public string? Text { get; init; }
+}
+
+public sealed record FieldScriptEdit
+{
+    public required int ScriptPointer { get; init; }
+    public required int Operation { get; init; }
+    public IReadOnlyList<uint> Expect { get; init; } = [];
+    public uint? Anchor { get; init; }
+    public required IReadOnlyList<FieldScriptAction> Actions { get; init; }
+}
+
+public sealed record FieldScriptVariant
+{
+    public string? ProgramSha256 { get; init; }
+    public IReadOnlyList<string> ProgramSha256s { get; init; } = [];
+    public IReadOnlyList<string> Languages { get; init; } = [];
+    public required IReadOnlyList<FieldScriptEdit> Edits { get; init; }
+}
+
+public sealed record FieldScriptPatch
+{
+    public required int SchemaVersion { get; init; }
+    public required int FieldId { get; init; }
+    public required string FieldName { get; init; }
+    public string? BaseProgramSha256 { get; init; }
+    public IReadOnlyList<string> Languages { get; init; } = [];
+    public IReadOnlyList<FieldScriptEdit> Edits { get; init; } = [];
+    public IReadOnlyList<FieldScriptVariant> Variants { get; init; } = [];
+    public IReadOnlyList<FieldScriptVariableDeclaration> Variables { get; init; } = [];
+    public Dictionary<string, Dictionary<string, string>> Dialogue { get; init; } = new(StringComparer.Ordinal);
+}
+
+public sealed record OwnedFieldScriptPatch(string PackageId, string RelativePath, FieldScriptPatch Patch);
+
+public static class FieldScriptMods
+{
+    private const int MaximumDocumentBytes = 2 * 1024 * 1024;
+
+    public static JsonSerializerOptions JsonOptions { get; } = CreateJsonOptions();
+
+    public static bool IsDocumentPath(string path) => path.StartsWith("field-scripts/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
+    public static bool TryPrepare(ModCatalogSnapshot catalog, out IReadOnlyList<OwnedFieldScriptPatch> patches, out IReadOnlyList<ModDiagnostic> diagnostics)
+    {
+        List<OwnedFieldScriptPatch> documents = [];
+        List<ModDiagnostic> errors = [];
+        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && IsDocumentPath(file.RelativePath)))
+        {
+            try
+            {
+                if (catalog.Packages.FirstOrDefault(package => package.Id == file.PackageId)?.Descriptor is not NativeModDescriptor descriptor || descriptor.RuntimePackageId != file.PackageId)
+                {
+                    throw new InvalidDataException("Field scripts require the stable native package identity in mod.json.");
+                }
+                byte[] bytes = file.ReadBytes();
+                if (bytes.Length > MaximumDocumentBytes)
+                {
+                    throw new InvalidDataException("Field-script document exceeds the size limit.");
+                }
+                FieldScriptPatch patch = JsonSerializer.Deserialize<FieldScriptPatch>(bytes, JsonOptions) ?? throw new InvalidDataException("Expected a field-script document.");
+                var owner = new OwnedFieldScriptPatch(file.PackageId, file.RelativePath, patch);
+                Validate(owner);
+                documents.Add(owner);
+            }
+            catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                errors.Add(new("Memoria.InvalidFieldScript", exception.Message, file.PackageId, file.RelativePath));
+            }
+        }
+        patches = documents.AsReadOnly();
+        diagnostics = errors.AsReadOnly();
+        return errors.Count == 0;
+    }
+
+    internal static void Validate(OwnedFieldScriptPatch owner)
+    {
+        FieldScriptPatch patch = owner.Patch;
+        if (!FieldScriptVariableState.TryGetPackage(owner.PackageId, out _))
+        {
+            throw new InvalidDataException("Expected a stable native Memoria package ID.");
+        }
+        if (patch.SchemaVersion != 1 || patch.FieldId is < 0 or > ushort.MaxValue || patch.FieldName is not { Length: > 0 and <= 64 }
+            || patch.FieldName.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '_')
+            || !owner.RelativePath.Equals($"field-scripts/{patch.FieldName}.json", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("A field-script document needs schemaVersion 1 and matching field ID/name at field-scripts/<fieldName>.json.");
+        }
+        if (!ValidLanguages(patch.Languages) || !ValidHash(patch.BaseProgramSha256) || patch.Edits is null || patch.Variants is null || patch.Variants.Count > 64 || patch.Variants.Any(variant => variant is null || !ValidVariantHashes(variant) || !ValidLanguages(variant.Languages) || variant.Edits is null)
+            || patch.Variants.Count > 0 && (patch.Edits.Count > 0 || patch.BaseProgramSha256 is not null))
+        {
+            throw new InvalidDataException("Provide edits with optional baseProgramSha256 or one or more fingerprinted variants.");
+        }
+        if (patch.Variables is null || patch.Variables.Count > 4096 || patch.Variables.Any(variable => variable is null || !FieldScriptVariableState.ValidName(variable.Name) || !Enum.IsDefined(variable.Scope))
+            || patch.Variables.Select(variable => (variable.Scope, variable.Name)).Distinct().Count() != patch.Variables.Count)
+        {
+            throw new InvalidDataException("Variable declarations require distinct names within each scope.");
+        }
+        if (patch.Dialogue is null || patch.Dialogue.Count > 4096 || patch.Dialogue.Any(pair => !ValidKey(pair.Key) || pair.Value is not { Count: > 0 and <= 64 } || pair.Value.Any(translation => !ValidLanguage(translation.Key) || translation.Value is not { Length: > 0 and <= 16384 })))
+        {
+            throw new InvalidDataException("Dialogue uses named nonempty records with language-specific text.");
+        }
+        if (patch.Variables.Count == 0 && patch.Dialogue.Count == 0 && patch.Edits.Count == 0 && patch.Variants.All(variant => variant.Edits.Count == 0))
+        {
+            throw new InvalidDataException("A field script must contain an edit, variable declaration or authored message.");
+        }
+        foreach (IReadOnlyList<FieldScriptEdit> edits in patch.Variants.Select(variant => variant.Edits).Append(patch.Edits))
+        {
+            if (edits.Count > 4096 || edits.Any(edit => edit is null || edit.Expect is null || edit.Actions is null || edit.Expect.Count > 4096 || edit.Actions.Count > 4096 || edit.Actions.Any(action => action is null) || edit.Expect.Count == 0 && (edit.Anchor is null || edit.Actions.Count == 0)))
+            {
+                throw new InvalidDataException("Each field-script edit requires an expected span or a verified insertion anchor.");
+            }
+        }
+    }
+
+    public static bool MatchesVariant(FieldScriptVariant variant, string hash, string language) =>
+        (string.Equals(variant.ProgramSha256, hash, StringComparison.OrdinalIgnoreCase) || variant.ProgramSha256s.Contains(hash, StringComparer.OrdinalIgnoreCase)) && MatchesLanguage(variant.Languages, language);
+
+    internal static bool MatchesLanguage(IReadOnlyCollection<string> languages, string language) => languages.Count == 0 || languages.Any(candidate => string.Equals(CanonicalLanguage(candidate), CanonicalLanguage(language), StringComparison.OrdinalIgnoreCase));
+
+    private static string CanonicalLanguage(string language) => language.Equals("jp", StringComparison.OrdinalIgnoreCase) ? "ja" : language;
+
+    private static bool ValidKey(string? value) => value is { Length: > 0 and <= 80 } && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
+
+    private static bool ValidVariantHashes(FieldScriptVariant variant) =>
+        variant.ProgramSha256s is { Count: <= 64 } && (variant.ProgramSha256 is not null ? ValidHash(variant.ProgramSha256) && variant.ProgramSha256s.Count == 0
+            : variant.ProgramSha256s.Count > 0 && variant.ProgramSha256s.All(hash => hash is not null && ValidHash(hash)) && variant.ProgramSha256s.Distinct(StringComparer.OrdinalIgnoreCase).Count() == variant.ProgramSha256s.Count);
+
+    private static bool ValidHash(string? value) => value is null || value.Length == 64 && value.All(Uri.IsHexDigit);
+
+    private static bool ValidLanguages(IReadOnlyCollection<string>? languages) => languages is { Count: <= 64 } && languages.All(ValidLanguage) && languages.Distinct(StringComparer.OrdinalIgnoreCase).Count() == languages.Count;
+
+    private static bool ValidLanguage(string? language) => language is { Length: >= 2 and <= 15 } && language.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        JsonSerializerOptions options = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            WriteIndented = true
+        };
+        options.Converters.Add(new JsonStringEnumConverter<FieldScriptVariableScope>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+        return options;
+    }
+}
