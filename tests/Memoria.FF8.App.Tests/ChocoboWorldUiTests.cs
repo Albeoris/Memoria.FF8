@@ -42,7 +42,11 @@ public sealed class ChocoboWorldUiTests
         MenuController menus = CreateMenus(() => "");
         List<string?> entered = [];
         ChocoboJourneyMenuStatus status = new(false, false, false, "Find Boko");
-        menus.ConnectChocoboJourney(() => status, entered.Add, () => "");
+        menus.ConnectChocoboJourney(() => status, path =>
+        {
+            entered.Add(path);
+            return null;
+        }, () => ChocoboText.Create("chocobo.literal", ""));
         menus.Open("main");
         Assert.DoesNotContain(menus.Entries, entry => entry.Id == "chocobo-journey");
         menus.Open("config-chocobo");
@@ -73,11 +77,12 @@ public sealed class ChocoboWorldUiTests
     public void Journey_home_requires_a_confirmable_preview()
     {
         MenuController menus = CreateMenus(() => "");
+        menus.ConnectChocoboWorld(() => [], () => null, _ => new([], [], false), () => "", () => new([], false), () => "", lastResultText: () => ChocoboText.Create("chocobo.literal", "Previous reward claim"));
         int commits = 0;
-        menus.ConnectChocoboJourney(() => new(true, true, false, null), _ => { }, () =>
+        menus.ConnectChocoboJourney(() => new(true, true, false, null), _ => null, () =>
         {
             commits++;
-            return "Boko is home";
+            return ChocoboText.Create("chocobo.literal", "Boko is home");
         });
         menus.Open("chocobo-journey");
         menus.ShowChocoboJourneyHome(new(["Boko"], [], false, "Inventory full"));
@@ -92,6 +97,7 @@ public sealed class ChocoboWorldUiTests
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal(1, commits);
         Assert.Equal("chocobo-journey-home-result", menus.ScreenId);
+        Assert.Equal("Boko is home", menus.Message);
         menus.Execute(new("chocobo-journey-home-commit"));
         Assert.Equal(1, commits);
     }
@@ -101,12 +107,98 @@ public sealed class ChocoboWorldUiTests
     {
         MenuController menus = CreateMenus(() => "");
         menus.ConnectChocoboWorld(() => [], () => "companion", _ => new([], [], false), () => "", () => new([], false), () => "");
-        menus.ConnectChocoboJourney(() => new(true, false, true, null), _ => throw new InvalidDataException("Invalid companion save."), () => "");
+        menus.ConnectChocoboJourney(() => new(true, false, true, null), _ => throw new InvalidDataException("Invalid companion save."), () => ChocoboText.Create("chocobo.literal", ""));
         menus.Open("chocobo-journey");
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("chocobo-journey", menus.ScreenId);
         Assert.Equal("Invalid companion save.", menus.Message);
         Assert.True(Assert.Single(menus.Entries).Enabled);
+    }
+
+    [Fact]
+    public void Companion_id_review_shows_both_ids_and_requires_explicit_confirmation()
+    {
+        MenuController menus = CreateMenus(() => "");
+        menus.ConnectChocoboWorld(() => [], () => "companion", _ => new([], [], false), () => "", () => new([], false), () => "");
+        int confirmed = 0;
+        menus.ConnectChocoboJourney(() => new(true, false, true, null), _ => new(12, 34, () => confirmed++), () => ChocoboText.Create("chocobo.literal", ""));
+        menus.Open("chocobo-journey");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(MenuController.ChocoboAttachmentReviewScreen, menus.ScreenId);
+        Assert.Contains("Source Boko 0034 / current Boko 0012", menus.CurrentScreen.Details(menus));
+        Assert.Equal("cancel", menus.SelectedEntry?.Id);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("chocobo-journey", menus.ScreenId);
+        Assert.Equal(0, confirmed);
+
+        menus.Push(MenuController.ChocoboAttachmentReviewScreen);
+        menus.Execute(new("chocobo-journey-attach-confirm"));
+        Assert.Equal(0, confirmed);
+        menus.Back();
+        menus.Navigate(MenuInput.Confirm);
+        menus.SelectEntry(MenuController.ChocoboAttachmentReviewScreen, "attach");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(1, confirmed);
+        Assert.Equal("chocobo-journey", menus.ScreenId);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Completed_picker_cannot_reopen_a_departed_screen_or_supersede_a_newer_request(bool attachment, bool leaveScreen)
+    {
+        MenuController menus = CreateMenus(() => "");
+        TaskCompletionSource<string?> older = new();
+        TaskCompletionSource<string?> newer = new();
+        Queue<TaskCompletionSource<string?>> selections = new([older, newer]);
+        List<string?> accepted = [];
+        menus.ConnectChocoboWorldAsync(() => [], () => selections.Dequeue().Task, path =>
+        {
+            accepted.Add(path);
+            return new([], [], false);
+        }, () => "", () => new([], false), () => "");
+        menus.ConnectChocoboJourney(() => new(true, false, true, null), path =>
+        {
+            accepted.Add(path);
+            return null;
+        }, () => ChocoboText.Create("chocobo.literal", ""));
+        menus.Open("config-chocobo");
+        string source = attachment ? "chocobo-journey" : "chocobo-sources";
+        string action = attachment ? "chocobo-journey-attach" : "chocobo-import-browse";
+        menus.Push(source);
+        using GameDialogContext context = new();
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            menus.Execute(new(action));
+            if (leaveScreen)
+            {
+                menus.Back();
+                menus.Push(source);
+            }
+            else
+            {
+                menus.Execute(new(action));
+            }
+            older.SetResult("older");
+            context.Drain();
+            Assert.Empty(accepted);
+            Assert.Equal(source, menus.ScreenId);
+            if (leaveScreen)
+            {
+                menus.Execute(new(action));
+            }
+            newer.SetResult("newer");
+            context.Drain();
+            Assert.Equal("newer", Assert.Single(accepted));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
     }
 
     [Fact]
@@ -133,20 +225,20 @@ public sealed class ChocoboWorldUiTests
             claims++;
             return "Added";
         });
-        menus.Open("config-chocobo");
-        menus.Execute(new("chocobo-claim-open"));
+        menus.Open("chocobo-journey");
+        menus.ShowChocoboClaim();
         Assert.Equal("no", menus.SelectedEntry!.Id);
         menus.Navigate(MenuInput.Confirm);
-        Assert.Equal("config-chocobo", menus.ScreenId);
+        Assert.Equal("chocobo-journey", menus.ScreenId);
         Assert.Equal(0, claims);
-        menus.Execute(new("chocobo-claim-open"));
+        menus.ShowChocoboClaim();
         menus.Navigate(MenuInput.Cancel);
         Assert.Equal(0, claims);
-        menus.Execute(new("chocobo-claim-open"));
+        menus.ShowChocoboClaim();
         menus.Navigate(MenuInput.Down);
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal(1, claims);
-        Assert.Equal("chocobo-result", menus.ScreenId);
+        Assert.Equal("chocobo-claim-result", menus.ScreenId);
         menus.Execute(new("chocobo-claim-commit"));
         Assert.Equal(1, claims);
     }
@@ -155,7 +247,7 @@ public sealed class ChocoboWorldUiTests
     public void Completed_claim_has_close_instead_of_yes()
     {
         MenuController menus = CreateMenus(() => throw new InvalidOperationException(), obtained: true);
-        menus.Open("config-chocobo");
+        menus.Open("chocobo-journey");
         menus.ShowChocoboClaim();
         Assert.Equal("close", Assert.Single(menus.Entries).Id);
         Assert.Contains("All exclusive items have already been obtained.", menus.CurrentScreen.Details(menus));
@@ -250,15 +342,17 @@ public sealed class ChocoboWorldUiTests
     }
 
     [Fact]
-    public void New_game_claim_opens_a_closed_menu_and_cancel_returns_to_play()
+    public void Ordinary_config_and_closed_menu_cannot_open_the_reward_cheat()
     {
         MenuController menus = CreateMenus(() => throw new InvalidOperationException());
         Assert.False(menus.IsOpen);
         menus.ShowChocoboClaim();
-        Assert.True(menus.IsOpen);
-        Assert.Equal("no", menus.SelectedEntry!.Id);
-        menus.Navigate(MenuInput.Cancel);
         Assert.False(menus.IsOpen);
+        menus.Open("config-chocobo");
+        Assert.DoesNotContain(menus.Entries, entry => entry.Id == "chocobo-claim");
+        menus.ShowChocoboClaim();
+        menus.Execute(new("chocobo-claim-open"));
+        Assert.Equal("config-chocobo", menus.ScreenId);
     }
 
     [Theory]
@@ -272,7 +366,7 @@ public sealed class ChocoboWorldUiTests
         UiImageSource icon = new(UiImageKind.Icon, 223);
         ChocoboRewardRow[] rows = ChocoboRewardCatalog.Entries.Select((entry, index) => new ChocoboRewardRow(entry.DisplayName, entry.Description, icon, Obtained: completed || index == 0)).ToArray();
         menus.ConnectChocoboWorld(() => [], () => null, _ => new([], [], false), () => "", () => new(rows, !completed), () => "");
-        menus.Open("config-chocobo");
+        menus.Open("chocobo-journey");
         menus.Presentation = presentation;
         menus.Data.Settings["Text scale"] = "150%";
         menus.ShowChocoboClaim();

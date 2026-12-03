@@ -40,6 +40,21 @@ public sealed class ChocoboJourneyHostTests
     }
 
     [Fact]
+    public void Input_faster_than_simulation_can_catch_up_after_one_transition_tick()
+    {
+        ChocoboJourneyClock clock = new();
+        List<ChocoboWorldButtons> ticks = [];
+        for (int frame = 0; frame < 100; frame++)
+        {
+            ChocoboWorldButtons buttons = frame % 2 == 0 ? ChocoboWorldButtons.Left : ChocoboWorldButtons.Right;
+            clock.Advance(TimeSpan.FromMilliseconds(10), buttons, ticks.Add);
+        }
+        Assert.Equal(25, ticks.Count);
+        clock.Advance(TimeSpan.FromMilliseconds(80), ChocoboWorldButtons.Up, ticks.Add);
+        Assert.Equal(ChocoboWorldButtons.Up, ticks[^1]);
+    }
+
+    [Fact]
     public void Both_digital_directions_and_analog_deflection_are_preserved()
     {
         InputFrame input = new(0, -0.75f, false, false, false, false);
@@ -65,6 +80,7 @@ public sealed class ChocoboJourneyHostTests
     [Theory]
     [InlineData(320, 240)]
     [InlineData(640, 480)]
+    [InlineData(1280, 720)]
     [InlineData(1920, 1080)]
     public void Lcd_uses_whole_pixels_and_leaves_room_for_actions(int width, int height)
     {
@@ -73,7 +89,9 @@ public sealed class ChocoboJourneyHostTests
         Assert.True(viewport.Contains(layout.Body));
         Assert.Equal(layout.Display.Width, layout.Display.Height);
         Assert.Equal(0, layout.Display.Width % 32);
-        Assert.True(layout.Display.Bottom < layout.Home.Top);
+        Assert.True(layout.Display.Bottom < layout.Details.Top);
+        Assert.True(layout.Details.Bottom <= layout.Controls.Top);
+        Assert.Equal(layout.Controls.Bottom, layout.Home.Top);
         Assert.False(layout.Home.Intersects(layout.Exit));
         Assert.True(layout.Overlay.Contains(layout.OverlayRow(2)));
     }
@@ -125,5 +143,22 @@ public sealed class ChocoboJourneyHostTests
         uint[] first = lcd.Compose(play with { World = medal }, null).ToArray();
         uint[] last = lcd.Compose(play with { World = medal.SetItem(52, 0x11) }, null).ToArray();
         Assert.False(first.AsSpan().SequenceEqual(last));
+    }
+
+    [Fact]
+    public void Opponent_id_choice_lcd_marks_the_pending_and_selected_options()
+    {
+        byte[] world = new byte[512];
+        world[47] = 20;
+        world[53] = byte.MaxValue;
+        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
+        ChocoboJourneyLcd lcd = new();
+        uint waiting = lcd.Compose(play, null)[5];
+        uint take = lcd.Compose(play with { World = play.World.SetItem(53, (byte)ChocoboWorldOpponentChoice.Accept) }, null)[5];
+        uint keep = lcd.Compose(play with { World = play.World.SetItem(53, (byte)ChocoboWorldOpponentChoice.Decline) }, null)[5];
+        Assert.NotEqual(0u, take);
+        Assert.NotEqual(0u, keep);
+        Assert.Equal(0u, take & keep);
+        Assert.Equal(waiting, take | keep);
     }
 }

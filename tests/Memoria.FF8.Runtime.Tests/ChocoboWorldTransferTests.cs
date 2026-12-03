@@ -8,6 +8,66 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class ChocoboWorldTransferTests
 {
     [Fact]
+    public void Classic_home_acknowledgement_cannot_regrant_counters_after_native_slot_reload()
+    {
+        NativeChocoboWorldImport outbound = Import(4, 3);
+        byte[] image = new byte[512];
+        outbound.RawState.CopyTo(image);
+        NativeChocoboWorldImport acknowledged = outbound with { RawWorld = image.ToImmutableArray() };
+        GameState freshSlot = State();
+        NativePocketStationState pocket = freshSlot.PocketStation!;
+        pocket = pocket with { Raw = pocket.Raw.SetItem(12, 0x11).SetItem(13, 0x82) };
+        GameSession session = new(freshSlot with { PocketStation = pocket });
+        GameState before = session.State;
+        ChocoboImportPreview blocked = session.PreviewChocoboWorldImport(acknowledged, Table());
+        Assert.False(blocked.CanImport);
+        Assert.False(blocked.RequiresAssociationReview);
+        Assert.Throws<InvalidOperationException>(() => session.CommitChocoboWorldImport(blocked, acknowledged.ContentSha256));
+        Assert.Same(before, session.State);
+        image[14] = 2;
+        NativeChocoboWorldImport active = outbound with { RawState = outbound.RawState.SetItem(14, 2), RawWorld = image.ToImmutableArray() };
+        Assert.True(session.PreviewChocoboWorldImport(active, Table()).CanImport);
+    }
+
+    [Fact]
+    public void Different_boko_in_the_same_world_requires_review_before_replacing_the_association()
+    {
+        GameState slot = State();
+        NativePocketStationState pocket = slot.PocketStation!;
+        GameSession session = new(slot with { PocketStation = pocket with { Raw = pocket.Raw.SetItem(12, 0x12).SetItem(13, 0x82) } });
+        NativeChocoboWorldImport import = Import(1, 1);
+        ChocoboImportPreview blocked = session.PreviewChocoboWorldImport(import, Table());
+        Assert.True(blocked.RequiresAssociationReview);
+        Assert.False(blocked.CanImport);
+        Assert.Equal(212, session.State.PocketStation!.AssociatedBokoId);
+        ChocoboImportPreview reviewed = session.PreviewChocoboWorldImport(import, Table(), reviewedAssociation: true);
+        session.CommitChocoboWorldImport(reviewed, import.ContentSha256);
+        Assert.Equal(211, session.State.PocketStation!.AssociatedBokoId);
+        Assert.Single(session.State.ChocoboRewards.NativeImportSources);
+    }
+
+    [Fact]
+    public void Achievements_follow_accepted_native_loot_and_the_incoming_bokos_level()
+    {
+        GameSession session = new(State());
+        NativeChocoboWorldImport import = Import(1, 0);
+        import = import with { RawState = import.RawState.SetItem(0, 7).SetItem(1, 0), EventFlags = 7, Level = 100 };
+        ChocoboImportPreview first = session.PreviewChocoboWorldImport(import, Table());
+        Assert.Empty(session.State.PendingOriginalAchievementActions);
+        session.CommitChocoboWorldImport(first, import.ContentSha256);
+        Assert.Equal(OriginalAchievementActionKind.TopLevelBoko, Assert.Single(session.State.PendingOriginalAchievementActions).Kind);
+        Assert.Contains("mogs_amulet", session.State.ChocoboRewards.AcquiredUniqueRewardIds);
+        session.AcknowledgeOriginalAchievementActions(session.State.PendingOriginalAchievementActions);
+
+        NativeChocoboWorldImport newer = Import(2, 1);
+        ChocoboImportPreview second = session.PreviewChocoboWorldImport(newer, Table(65));
+        Assert.True(Assert.Single(second.Items).AlreadyAcquired);
+        session.CommitChocoboWorldImport(second, newer.ContentSha256);
+        Assert.Equal(100, session.State.PocketStation!.Level);
+        Assert.Equal(OriginalAchievementActionKind.ChocoLoot, Assert.Single(session.State.PendingOriginalAchievementActions).Kind);
+    }
+
+    [Fact]
     public void Commit_rejects_changed_source_and_changed_game_owners_without_mutating_either()
     {
         GameSession session = new(State());
@@ -38,6 +98,8 @@ public sealed class ChocoboWorldTransferTests
             Assert.Null(restored.PreviewChocoboWorldImport(import, Table()).Candidate);
             Assert.Equal(2, restored.State.Economy!.Items.Single(item => item.ItemId == 33).Count);
             Assert.Equal(session.State.MenuRandom, restored.State.MenuRandom);
+            Assert.Equal(session.State.PendingOriginalAchievementActions.ToArray(), restored.State.PendingOriginalAchievementActions.ToArray());
+            Assert.Equal(OriginalAchievementActionKind.ChocoLoot, Assert.Single(restored.State.PendingOriginalAchievementActions).Kind);
             Assert.Equal(JsonSerializer.Serialize(session.State.ChocoboRewards), JsonSerializer.Serialize(restored.State.ChocoboRewards));
         }
         finally

@@ -267,6 +267,23 @@ public sealed partial class NativePcSaveConverterTests
     }
 
     [Fact]
+    public void Original_round_trip_preserves_duplicate_physical_magic_entries()
+    {
+        GameState defaults = Defaults();
+        int bank = NativePcSaveData.MainOffset + 1088 + 4 * 152 + 16;
+        NativePcSaveData native = NativePcSaveCodec.Decode(NativePcSaveConverter.Export(defaults));
+        native.Block[bank] = 21;
+        native.Block[bank + 1] = 4;
+        native.Block[bank + 14] = 21;
+        native.Block[bank + 15] = 100;
+        GameState imported = NativePcSaveConverter.Import(NativePcSaveCodec.Encode(native), defaults, _ => "fixture", "en");
+
+        NativePcSaveData roundTrip = NativePcSaveCodec.Decode(NativePcSaveConverter.Export(imported));
+
+        Assert.Equal(native.Block.AsSpan(bank, 64).ToArray(), roundTrip.Block.AsSpan(bank, 64).ToArray());
+    }
+
+    [Fact]
     public void Installed_original_fixture_imports_and_exports_current_initialized_owners()
     {
         string? fixture = Environment.GetEnvironmentVariable("MEMORIA_FF8_PC_SAVE_FIXTURE");
@@ -279,6 +296,10 @@ public sealed partial class NativePcSaveConverterTests
         Assert.Equal(imported.FieldArrival, transferred.FieldArrival);
         Assert.Equal(imported.Economy!.Gil, transferred.Economy!.Gil);
         Assert.Equal(imported.CharacterVitals!.Records.Select(row => row.Experience), transferred.CharacterVitals!.Records.Select(row => row.Experience));
+        for (int row = 0; row < imported.CharacterVitals.Records.Length; row++)
+        {
+            Assert.Equal(imported.CharacterVitals.Records[row].MagicInventory, transferred.CharacterVitals.Records[row].MagicInventory);
+        }
         Assert.Equal(imported.CardInventory!.Cards, transferred.CardInventory!.Cards);
         Assert.Equal(imported.OriginalSave!.Names.OrderBy(pair => pair.Key), transferred.OriginalSave!.Names.OrderBy(pair => pair.Key));
     }

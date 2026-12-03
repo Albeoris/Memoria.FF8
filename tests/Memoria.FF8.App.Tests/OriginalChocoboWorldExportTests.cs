@@ -107,6 +107,17 @@ public sealed class OriginalChocoboWorldExportTests : IDisposable
     }
 
     [Fact]
+    public void The_export_rejects_a_new_unreviewed_provider_choice()
+    {
+        string destination = Path.Combine(Profile(remastered: false), "slot1_save01.ff8");
+        GameState inferred = State(away: false) with { ChocoboWorldJourney = null, GameplayPreferences = new() };
+        OriginalChocoboWorldExport plan = OriginalChocoboWorldExport.Prepare(inferred, destination);
+        GameState pendingProvider = inferred with { PendingGameplayPreferences = new() { ChocoboWorldMode = ChocoboWorldMode.Memoria } };
+
+        Assert.Throws<IOException>(() => plan.Project(pendingProvider, destination));
+    }
+
+    [Fact]
     public void Classic_preview_refuses_foreign_and_newer_worlds_and_rejects_changes_after_review()
     {
         string directory = Profile(remastered: false);
@@ -127,6 +138,106 @@ public sealed class OriginalChocoboWorldExportTests : IDisposable
         Assert.False(File.Exists(Path.Combine(directory, "metadata.xml")));
     }
 
+    [Theory]
+    [InlineData(true, 7u)]
+    [InlineData(false, 0x12345678u)]
+    public void Classic_export_of_an_older_away_slot_requires_both_consumers_to_match(bool backupAway, uint backupWorld)
+    {
+        string directory = Profile(remastered: false);
+        string destination = Path.Combine(directory, "slot1_save01.ff8");
+        string companion = Path.Combine(directory, "chocorpg.ff8");
+        GameState source = State(away: true);
+        byte[] world = source.ChocoboWorldJourney!.NativeWorld.ToArray();
+        State(backupAway, backupWorld, revision: 10).ChocoboWorldJourney!.NativeWorld.AsSpan(0, 256).CopyTo(world.AsSpan(256));
+        File.WriteAllBytes(companion, NativeChocoboWorldReader.EncodePc(world));
+
+        Assert.Throws<NotSupportedException>(() => OriginalChocoboWorldExport.Prepare(source with { ChocoboWorldJourney = null }, destination));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public void Classic_export_preserves_a_foreign_primary_bank_even_when_the_companion_selects_the_second_bank()
+    {
+        string directory = Profile(remastered: false);
+        string destination = Path.Combine(directory, "slot1_save01.ff8");
+        string companion = Path.Combine(directory, "chocorpg.ff8");
+        GameState source = State(away: true);
+        byte[] world = State(away: true, worldId: 7, revision: 7).ChocoboWorldJourney!.NativeWorld.ToArray();
+        State(away: true, revision: 8).ChocoboWorldJourney!.NativeWorld.AsSpan(0, 256).CopyTo(world.AsSpan(256));
+        byte[] original = NativeChocoboWorldReader.EncodePc(world);
+        File.WriteAllBytes(companion, original);
+
+        Assert.Contains("different Chocobo World journey", Assert.Throws<IOException>(() => OriginalChocoboWorldExport.Prepare(source, destination)).Message);
+        Assert.Equal(original, File.ReadAllBytes(companion));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Theory]
+    [InlineData(0x12345678u, 8u, true)]
+    [InlineData(0x12345678u, 9u, false)]
+    [InlineData(7u, 8u, false)]
+    public void Classic_export_accepts_only_the_recorded_predecessor_after_boko_changes_identity(uint worldId, uint revision, bool canReplace)
+    {
+        string directory = Profile(remastered: false);
+        string destination = Path.Combine(directory, "slot1_save01.ff8");
+        string companion = Path.Combine(directory, "chocorpg.ff8");
+        GameState source = State(away: true);
+        ChocoboWorldJourney journey = source.ChocoboWorldJourney!;
+        byte[] world = journey.NativeWorld.ToArray();
+        world[12] = 0x56;
+        source = source with { ChocoboWorldJourney = journey with { Play = journey.Play with { World = [.. world] } } };
+        WriteWorld(companion, State(away: true, worldId, revision));
+        byte[] original = File.ReadAllBytes(companion);
+
+        Assert.Throws<InvalidDataException>(() => OriginalChocoboWorldExport.Prepare(source, destination));
+        source = source with { ChocoboWorldJourney = source.ChocoboWorldJourney! with { IdentityChange = new(755, 8) } };
+        if (canReplace)
+        {
+            Publish(OriginalChocoboWorldExport.Prepare(source, destination));
+            Assert.Equal(756, NativeChocoboWorldReader.Read(File.ReadAllBytes(companion)).BokoId);
+            Assert.Equal(source.PocketStation!.Raw.ToArray(), ReadMirror(File.ReadAllBytes(destination)));
+        }
+        else
+        {
+            Assert.Throws<IOException>(() => OriginalChocoboWorldExport.Prepare(source, destination));
+            Assert.Equal(original, File.ReadAllBytes(companion));
+            Assert.False(File.Exists(destination));
+        }
+    }
+
+    [Fact]
+    public void Classic_export_of_an_older_away_slot_preserves_the_companion_and_updates_its_steam_signature()
+    {
+        string directory = Profile(remastered: false);
+        string destination = Path.Combine(directory, "slot1_save01.ff8");
+        string companion = Path.Combine(directory, "chocorpg.ff8");
+        string metadata = Path.Combine(directory, "metadata.xml");
+        GameState source = State(away: true);
+        byte[] world = source.ChocoboWorldJourney!.NativeWorld.ToArray();
+        State(away: true, revision: 10).ChocoboWorldJourney!.NativeWorld.AsSpan(0, 256).CopyTo(world.AsSpan(256));
+        byte[] original = NativeChocoboWorldReader.EncodePc(world);
+        File.WriteAllBytes(metadata, OriginalSaveMetadata.Prepare(destination, MakeSlot(source.PocketStation!))!.UpdatedBytes.ToArray());
+        File.WriteAllBytes(companion, original);
+
+        Publish(OriginalChocoboWorldExport.Prepare(source with { ChocoboWorldJourney = null }, destination));
+
+        Assert.Equal(original, File.ReadAllBytes(companion));
+        XElement entry = XDocument.Load(metadata).Root!.Elements("savefile").Single(element => (string?)element.Attribute("type") == "choco");
+        Assert.Equal(Signature(original), entry.Element("signature")!.Value);
+    }
+
+    [Theory]
+    [InlineData("chocorpg.ff8")]
+    [InlineData("metadata.xml")]
+    [InlineData(".memoria-original-save.pending")]
+    public void Original_export_refuses_profile_bookkeeping_filenames(string fileName)
+    {
+        string directory = Profile(remastered: true);
+        string destination = Path.Combine(directory, fileName);
+        Assert.Throws<ArgumentException>(() => OriginalChocoboWorldExport.Prepare(State(away: false), destination));
+        Assert.Empty(Directory.GetFiles(directory));
+    }
+
     [Fact]
     public void Failed_metadata_replace_rolls_back_both_native_game_files()
     {
@@ -138,6 +249,10 @@ public sealed class OriginalChocoboWorldExportTests : IDisposable
         byte[] oldSlot = File.ReadAllBytes(slot);
         byte[] oldCompanion = File.ReadAllBytes(companion);
         byte[] oldMetadata = File.ReadAllBytes(metadata);
+        File.SetLastWriteTimeUtc(slot, new DateTime(2021, 2, 3, 4, 5, 6, DateTimeKind.Utc));
+        File.SetLastWriteTimeUtc(companion, new DateTime(2022, 3, 4, 5, 6, 8, DateTimeKind.Utc));
+        DateTime oldSlotTime = File.GetLastWriteTimeUtc(slot);
+        DateTime oldCompanionTime = File.GetLastWriteTimeUtc(companion);
         OriginalChocoboWorldExport plan = OriginalChocoboWorldExport.Prepare(State(away: true), slot);
         using (FileStream held = new(metadata, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -147,6 +262,8 @@ public sealed class OriginalChocoboWorldExportTests : IDisposable
         Assert.Equal(oldSlot, File.ReadAllBytes(slot));
         Assert.Equal(oldCompanion, File.ReadAllBytes(companion));
         Assert.Equal(oldMetadata, File.ReadAllBytes(metadata));
+        Assert.Equal(oldSlotTime, File.GetLastWriteTimeUtc(slot));
+        Assert.Equal(oldCompanionTime, File.GetLastWriteTimeUtc(companion));
         Assert.Equal(3, Directory.GetFiles(directory).Length);
     }
 

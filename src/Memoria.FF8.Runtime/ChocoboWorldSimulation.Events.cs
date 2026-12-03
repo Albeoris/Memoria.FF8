@@ -99,33 +99,30 @@ internal sealed partial class ChocoboWorldSimulation
         switch (world[52])
         {
             case 0:
-                if (released != ChocoboWorldButtons.Action && (world[54] != 0 || --world[53] != 0))
+                if (world[54] == 0)
                 {
-                    return;
+                    world[53]--;
                 }
-                ReplacePoint(world[49], 8);
-                world[15] = (byte)FollowPoint(world[15]);
-                if (kind is 7 or 9)
+                if ((released & ChocoboWorldButtons.Action) != 0 || world[54] == 0 && world[53] == 0)
                 {
-                    BeginBattle(kind == 9);
-                    return;
+                    LeaveEncounterApproach();
                 }
-                StartScene(kind);
                 break;
             case 1:
-                if (!FinishedPresentation(ChocoboWorldButtons.None))
+                play = play with { IdleTicks = 1 };
+                if (!FinishedPresentation())
                 {
                     return;
                 }
                 ReadOnlySpan<int> durations = SceneDurations(kind);
                 if (world[55] < durations.Length)
                 {
-                    play = play with { AnimationTicks = durations[world[55]++] - 1 };
+                    play = play with { AnimationTicks = durations[world[55]++] - 2 };
                 }
                 else if (kind == 5)
                 {
-                    world[52] = 3;
-                    world[61] = 15;
+                    BeginWeaponChoice();
+                    ChooseWeapon(released);
                 }
                 else
                 {
@@ -133,24 +130,14 @@ internal sealed partial class ChocoboWorldSimulation
                 }
                 break;
             case 2:
-                world[52] = 3;
-                world[61] = 15;
+                BeginWeaponChoice();
+                ChooseWeapon(released);
                 break;
             case 3:
-                bool timedChoice = (world[0] & 128) != 0 && --world[61] == 0;
-                if (released is ChocoboWorldButtons.Up or ChocoboWorldButtons.Down)
-                {
-                    world[60] = (byte)(released == ChocoboWorldButtons.Up ? 1 : 0);
-                }
-                else if (!timedChoice && released != ChocoboWorldButtons.Action)
-                {
-                    return;
-                }
-                world[52] = 5;
-                world[61] = 15;
+                ChooseWeapon(released);
                 break;
             case 5:
-                if (--world[61] == 0 || released == ChocoboWorldButtons.Action)
+                if (--world[61] == 0 || (released & ChocoboWorldButtons.Action) != 0)
                 {
                     StartScene(8);
                 }
@@ -166,12 +153,50 @@ internal sealed partial class ChocoboWorldSimulation
         }
     }
 
+    private bool LeaveEncounterApproach()
+    {
+        ReplacePoint(world[49], 8);
+        world[15] = (byte)FollowPoint(world[15]);
+        if (world[48] is 7 or 9)
+        {
+            BeginBattle(world[48] == 9);
+            return true;
+        }
+        StartScene(world[48]);
+        return false;
+    }
+
+    private void BeginWeaponChoice()
+    {
+        world[52] = 3;
+        world[61] = 15;
+    }
+
+    private void ChooseWeapon(ChocoboWorldButtons released)
+    {
+        bool timed = (world[0] & 128) != 0 && --world[61] == 0;
+        if ((released & ChocoboWorldButtons.Up) != 0)
+        {
+            world[60] = 1;
+        }
+        else if ((released & ChocoboWorldButtons.Down) != 0)
+        {
+            world[60] = 0;
+        }
+        else if (!timed)
+        {
+            return;
+        }
+        world[52] = 5;
+        world[61] = 15;
+    }
+
     private void StartScene(int kind)
     {
         world[48] = (byte)kind;
         world[52] = 1;
         world[55] = 1;
-        play = play with { AnimationTicks = SceneDurations(kind)[0] - 1 };
+        play = play with { AnimationTicks = SceneDurations(kind)[0] - 2 };
     }
 
     private void CompleteEvent(int kind)
@@ -188,7 +213,9 @@ internal sealed partial class ChocoboWorldSimulation
                 world[0] |= 12;
                 world[47] = 5;
                 world[52] = 3;
+                world[53] = 8;
                 world[54] = 5;
+                world[56] = 0;
                 break;
             case 2:
                 world[0] |= 8;
@@ -271,13 +298,13 @@ internal sealed partial class ChocoboWorldSimulation
         }
         if (stage == 0)
         {
-            stage = 1;
-            cursor = 0;
-            timer = 60;
+            world[52] = 1;
+            world[54] = 60;
+            return;
         }
         if (stage == 1)
         {
-            if (timer < 0 || released == ChocoboWorldButtons.Action)
+            if (timer < 0 || (released & ChocoboWorldButtons.Action) != 0)
             {
                 stage = 2;
                 timer = 15;
@@ -328,20 +355,27 @@ internal sealed partial class ChocoboWorldSimulation
             {
                 world[1] = Packed(Level >= 99 ? 0 : Level + 1);
                 NewMap();
-                world[15] = (byte)FollowPoint(world[15]);
                 if (idle)
                 {
                     EnterTravel();
                 }
                 else
                 {
+                    world[15] = (byte)FollowPoint(world[15]);
                     world[52] = 7;
                     world[54] = 30;
                 }
                 return;
             }
         }
-        LeaveMedal();
+        if (idle)
+        {
+            EnterTravel();
+        }
+        else
+        {
+            LeaveMedal();
+        }
     }
 
     private void LeaveMedal()
@@ -362,37 +396,54 @@ internal sealed partial class ChocoboWorldSimulation
         world[52] = 0;
         world[53] = 0;
         SetWord(54, 0);
-        world[56] = 0;
+        world[56] = 31;
+        world[57] = (byte)(variant + 5);
+        SetWord(58, Draw() + 128);
+        play = play with { AnimationTicks = 0 };
     }
 
     private void Rest(ChocoboWorldButtons released)
     {
-        int pace = play.IdleTicks >= 900 ? 15 : 1;
+        int pace = idle ? 15 : 1;
+        bool waking = world[52] == 1;
+        bool wake = false;
         if (world[2] == world[3])
         {
-            int elapsed = Word(54) + pace;
-            SetWord(54, elapsed);
-            if (elapsed > 900)
-            {
-                SetWord(54, 0);
-                world[56] += 32;
-                if (Draw() <= world[56])
-                {
-                    EnterTravel();
-                    return;
-                }
-            }
+            SetWord(54, Word(54) + pace);
         }
-        if (world[2] != 0 && released == ChocoboWorldButtons.Action)
+        if (Word(54) > 900)
+        {
+            SetWord(54, 0);
+            world[56] += 32;
+            wake = Draw() <= world[56];
+        }
+        if (waking && FinishedPresentation())
         {
             EnterTravel();
             return;
         }
-        world[53] += (byte)pace;
-        if (world[53] > 96)
+        if (!idle && !waking && world[2] != 0 && (wake || (released & ChocoboWorldButtons.Action) != 0))
         {
-            world[2] = Packed(Math.Min(Decimal(world[3]), Decimal(world[2]) + (world[3] >> 4) + 1));
-            world[53] = 0;
+            world[52] = 1;
+            play = play with { AnimationTicks = 6 };
+        }
+        if (!waking || idle)
+        {
+            world[53] += (byte)pace;
+            if (world[53] > 96)
+            {
+                world[2] = Packed(Math.Min(Decimal(world[3]), Decimal(world[2]) + (world[3] >> 4) + 1));
+                world[53] = 0;
+            }
+        }
+        if (idle && wake)
+        {
+            EnterTravel();
+        }
+        else if (!idle && world[52] == 0 && world[57] == 10)
+        {
+            int timer = (short)Word(58) - 1;
+            SetWord(58, timer <= 0 ? Draw() + 128 : timer);
         }
     }
 }

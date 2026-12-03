@@ -17,7 +17,7 @@ internal static class ChocoboWorldPresentation
     internal static ChocoboImportReview Import(string path, GameState state, NativeChocoboWorldImport imported, ChocoboImportPreview preview, bool reviewed, ChocoboPresentationText? boundary, Func<int, string?> itemName, Func<int, UiImageSource?> itemIcon, string? chocoboName = null)
     {
         ChocoboPresentationText association = ChocoboText.Create(preview.RequiresAssociationReview ? reviewed ? "chocobo.association.reviewed" : "chocobo.association.required" : "chocobo.association.compatible");
-        ChocoboPresentationText[] header =
+        List<ChocoboPresentationText> header =
         [
             ChocoboText.Create("chocobo.header.container", Path.GetFileName(path), imported.FormatText ?? Literal(imported.Format)),
             ChocoboText.Create("chocobo.header.name", (chocoboName ?? NativePocketStationText.ChocoboName(state.PocketStation)) is { Length: > 0 } savedName ? Literal(savedName) : ChocoboText.Create("chocobo.name.default"), imported.BokoId, imported.Level, ChocoboText.Create("chocobo.attack." + imported.AttackTier)),
@@ -27,9 +27,13 @@ internal static class ChocoboWorldPresentation
             ChocoboText.Create("chocobo.header.attack", state.PocketStation?.AttackVariant ?? 0, preview.Candidate?.PocketStation?.AttackVariant ?? state.PocketStation?.AttackVariant ?? 0),
             ChocoboText.Create("chocobo.header.transfer-rule")
         ];
+        if (state.PocketStation?.AssociatedBokoId is int currentBokoId)
+        {
+            header.Insert(4, ChocoboText.Create("chocobo.header.boko-ids", imported.BokoId, currentBokoId));
+        }
         state.ChocoboRewards.NativeImportSources.TryGetValue(imported.SourceId, out ChocoboImportReceipt? checkpoint);
         ChocoboPresentationText[] counters = Enumerable.Range(0, 4).Select(index => ChocoboText.Create("chocobo.header.counter", (char)('A' + index), imported.ClassCounts[index], checkpoint?.ConsumedClassCounters[index] ?? 0)).ToArray();
-        header = [.. header, ChocoboText.Create("chocobo.header.counters", counters.Cast<object?>().ToArray())];
+        header.Add(ChocoboText.Create("chocobo.header.counters", counters.Cast<object?>().ToArray()));
         ChocoboPresentationText reason = boundary ?? preview.MessageText ?? Literal(preview.Message);
         return new(header.Select(text => text.Fallback).ToArray(), ImportRows(state, preview, itemName, itemIcon), preview.CanImport && boundary is null, reason.Fallback, preview.RequiresAssociationReview && !reviewed) { HeaderText = header, ReasonText = reason };
     }

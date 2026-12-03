@@ -6,6 +6,7 @@ internal sealed class ChocoboJourneyClock
 {
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(40);
     private static readonly TimeSpan MaximumFrame = TimeSpan.FromMilliseconds(200);
+    private const int MaximumPendingChanges = 2;
     private readonly Queue<ChocoboWorldButtons> changes = new();
     private TimeSpan pending;
     private ChocoboWorldButtons sampled;
@@ -42,6 +43,11 @@ internal sealed class ChocoboJourneyClock
         if (held != sampled)
         {
             sampled = held;
+            // Keep a complete short press and release without replaying an input backlog.
+            if (changes.Count == MaximumPendingChanges)
+            {
+                changes.Dequeue();
+            }
             changes.Enqueue(held);
         }
         pending += elapsed > MaximumFrame ? MaximumFrame : elapsed;

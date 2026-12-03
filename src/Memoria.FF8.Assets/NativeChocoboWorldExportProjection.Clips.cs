@@ -17,6 +17,7 @@ public static partial class NativeChocoboWorldExportProjection
         new(11, 238, 71, 4, 3),
         new(12, 242, 76, 4, 3),
         new(13, 246, 81, 4, 3),
+        new(14, 71, 86, 4, 1),
         new(15, 69, 93, 2, 3),
         new(16, 75, 96, 1, 3),
         new(17, 74, 98, 1, 3),
@@ -42,6 +43,7 @@ public static partial class NativeChocoboWorldExportProjection
         new(27, 32, 95, 1, 3),
         new(28, 36, 97, 4, 3),
         new(29, 0, 105, 1, 7),
+        new(30, 37, 107, 1, 3),
     ];
 
     private static readonly InitialClip[] Medal =

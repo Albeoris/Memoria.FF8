@@ -61,6 +61,176 @@ public sealed class ChocoboWorldJourneyTests
     }
 
     [Fact]
+    public void F2_at_an_idle_battle_stage_changes_only_accepted_player_input()
+    {
+        ChocoboWorldPlayState play = Edit(Battle(), raw => raw[52] = 0) with { IdleTicks = 900 };
+        GameSession manual = WithPlay(Start(), play);
+        GameSession automatic = new(manual.State);
+        automatic.ToggleChocoboWorldAutoBattle();
+        Assert.False(play.AcceptsBattleInput);
+        manual.TickChocoboWorld(0);
+        automatic.TickChocoboWorld(0);
+        Assert.Equal(manual.ChocoboWorldPlay!.World.ToArray(), automatic.ChocoboWorldPlay!.World.ToArray());
+        Assert.Equal(manual.ChocoboWorldPlay.RandomSeed, automatic.ChocoboWorldPlay.RandomSeed);
+        Assert.Equal(manual.ChocoboWorldPlay.IdleTicks, automatic.ChocoboWorldPlay.IdleTicks);
+    }
+
+    [Fact]
+    public void Reopened_classic_slot_after_a_duel_requires_review_to_attach_the_new_boko()
+    {
+        GameSession origin = Start();
+        NativeChocoboWorldTransferTable table = new(Enumerable.Repeat((byte)33, 512).ToImmutableArray());
+        NativeChocoboWorldImport original = origin.PreviewChocoboWorldHome(table).Import;
+        int other = original.BokoId == 411 ? 512 : 411;
+        byte[] raw = original.RawWorld.ToArray();
+        raw[12] = ChocoboWorldPlayState.Packed(other % 100);
+        raw[13] = (byte)(other / 100);
+        NativeChocoboWorldImport changed = original with { BokoId = other, RawWorld = raw.ToImmutableArray(), RawState = raw[..64].ToImmutableArray() };
+        GameSession loadedSlot = new(origin.State with { ChocoboWorldJourney = null });
+        GameState before = loadedSlot.State;
+        var review = Assert.Throws<ChocoboWorldAttachmentReviewRequiredException>(() => loadedSlot.AttachChocoboWorld(changed));
+        Assert.Equal(original.BokoId, review.SlotBokoId);
+        Assert.Equal(other, review.CompanionBokoId);
+        Assert.Same(before, loadedSlot.State);
+        raw[40] ^= 1;
+        Assert.Throws<InvalidOperationException>(() => loadedSlot.AttachChocoboWorld(changed with { RawWorld = raw.ToImmutableArray() }, reviewedIdentity: true));
+        Assert.Same(before, loadedSlot.State);
+        loadedSlot.AttachChocoboWorld(changed, reviewedIdentity: true);
+        Assert.Equal(other, loadedSlot.State.PocketStation!.AssociatedBokoId);
+        Assert.Equal(other, loadedSlot.ChocoboWorldPlay!.BokoId);
+        Assert.Null(loadedSlot.State.ChocoboWorldJourney!.IdentityChange);
+        Assert.Empty(loadedSlot.State.ChocoboRewards.NativeImportSources);
+        Assert.True(loadedSlot.PreviewChocoboWorldHome(table).CanImport);
+    }
+
+    [Fact]
+    public void Taking_a_duelists_id_keeps_the_away_mirror_and_returns_only_unclaimed_finds()
+    {
+        GameSession session = Start();
+        NativeChocoboWorldTransferTable table = new(Enumerable.Repeat((byte)33, 512).ToImmutableArray());
+        NativeChocoboWorldImport outbound = session.PreviewChocoboWorldHome(table).Import;
+        int other = outbound.BokoId == 411 ? 512 : 411;
+        ChocoboWorldPlayState offered = Edit(session.ChocoboWorldPlay!, raw =>
+        {
+            raw[47] = 20;
+            raw[52] = 1;
+            raw[53] = (byte)ChocoboWorldOpponentChoice.Accept;
+            raw[54] = 8;
+            raw[504] = ChocoboWorldPlayState.Packed(other % 100);
+            raw[505] = (byte)(other / 100);
+            raw[20] = 3;
+        });
+        ChocoboImportReceipt earlier = new(outbound.SourceId, outbound.Revision, 0, 0, [1, 0, 0, 0], outbound.ContentSha256);
+        session = new(WithPlay(session, offered).State with
+        {
+            ChocoboRewards = session.State.ChocoboRewards with { NativeImportSources = session.State.ChocoboRewards.NativeImportSources.Add(earlier.SourceId, earlier) }
+        });
+        NativePocketStationState away = session.State.PocketStation!;
+        session.TickChocoboWorld(0);
+        Assert.Same(away, session.State.PocketStation);
+        Assert.Equal(new ChocoboWorldIdentityChange(outbound.BokoId, outbound.Revision), session.State.ChocoboWorldJourney!.IdentityChange);
+        Assert.Equal(3, session.State.ChocoboRewards.NativeImportSources[outbound.SourceId].ConsumedClassCounters[0]);
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            session.Save(path, compact: true);
+            session = new(GameSession.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+        ChocoboImportPreview home = session.PreviewChocoboWorldHome(table);
+        Assert.False(home.RequiresAssociationReview);
+        Assert.Equal(2, Assert.Single(home.Items).Count);
+        session.CommitChocoboWorldHome(home);
+        Assert.Equal(other, session.State.PocketStation!.AssociatedBokoId);
+        Assert.Equal(2, session.State.Economy!.Items.Single(stock => stock.ItemId == 33).Count);
+        Assert.Equal(outbound.BokoId, session.State.ChocoboWorldJourney!.IdentityChange!.PreviousBokoId);
+        session.StartChocoboWorld();
+        Assert.Equal(other, session.State.PocketStation.AssociatedBokoId);
+        Assert.Empty(session.PreviewChocoboWorldHome(table).Items);
+    }
+
+    [Fact]
+    public void Cheat_grants_only_missing_uniques_and_keeps_journey_finds_rng_and_achievements_intact()
+    {
+        GameSession session = Start();
+        session = WithPlay(session, Edit(session.ChocoboWorldPlay!, raw => raw[23] = 1));
+        ChocoboWorldJourney journey = session.State.ChocoboWorldJourney!;
+        NativeMenuRandomState random = session.State.MenuRandom!;
+        Assert.Equal(ChocoboRewardGrantStatus.Granted, session.ClaimRemainingChocoboRewards().Status);
+        Assert.Same(journey, session.State.ChocoboWorldJourney);
+        Assert.Equal(random, session.State.MenuRandom);
+        Assert.Empty(session.State.ChocoboRewards.NativeImportSources);
+        Assert.Empty(session.State.PendingOriginalAchievementActions);
+        Assert.Equal(ChocoboRewardGrantStatus.AlreadyAcquired, session.ClaimRemainingChocoboRewards().Status);
+        NativeChocoboWorldTransferTable table = new(Enumerable.Repeat((byte)100, 512).ToImmutableArray());
+        ChocoboImportPreview home = session.PreviewChocoboWorldHome(table);
+        Assert.True(Assert.Single(home.Items).AlreadyAcquired);
+        session.CommitChocoboWorldHome(home);
+        Assert.Equal(1, session.State.Economy!.Items.Single(stock => stock.ItemId == 100).Count);
+        Assert.Equal(OriginalAchievementActionKind.ChocoLoot, Assert.Single(session.State.PendingOriginalAchievementActions).Kind);
+    }
+
+    [Fact]
+    public void Home_stages_both_classic_achievements_only_when_the_return_completes()
+    {
+        GameSession session = Start();
+        session = WithPlay(session, Edit(session.ChocoboWorldPlay!, raw =>
+        {
+            raw[1] = 0;
+            raw[23] = 1;
+        }));
+        NativeChocoboWorldTransferTable table = new(Enumerable.Repeat((byte)33, 512).ToImmutableArray());
+        ChocoboImportPreview home = session.PreviewChocoboWorldHome(table);
+        Assert.Empty(session.State.PendingOriginalAchievementActions);
+        session.CommitChocoboWorldHome(home);
+        Assert.Equal(new[] { OriginalAchievementActionKind.ChocoLoot, OriginalAchievementActionKind.TopLevelBoko }, session.State.PendingOriginalAchievementActions.Select(action => action.Kind));
+        Assert.Throws<InvalidOperationException>(() => session.CommitChocoboWorldHome(home));
+        Assert.Equal(2, session.State.PendingOriginalAchievementActions.Length);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 0)]
+    [InlineData(1, 2)]
+    public void Attachment_checks_the_original_revision_and_counts_before_advancing_the_world(int revision, int count)
+    {
+        GameSession started = Start();
+        NativeChocoboWorldTransferTable table = new(Enumerable.Repeat((byte)33, 512).ToImmutableArray());
+        NativeChocoboWorldImport outbound = started.PreviewChocoboWorldHome(table).Import;
+        ChocoboImportReceipt receipt = new(outbound.SourceId, 1, 0, 0, [1, 0, 0, 0], outbound.ContentSha256);
+        GameSession session = new(started.State with
+        {
+            ChocoboWorldJourney = null,
+            ChocoboRewards = started.State.ChocoboRewards with { NativeImportSources = started.State.ChocoboRewards.NativeImportSources.Add(receipt.SourceId, receipt) }
+        });
+        GameState before = session.State;
+        byte[] raw = outbound.RawWorld.ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(8), (uint)revision);
+        raw[20] = (byte)count;
+        NativeChocoboWorldImport updated = outbound with { Revision = (uint)revision, ClassCounts = [count, 0, 0, 0], RawState = raw[..64].ToImmutableArray(), RawWorld = raw.ToImmutableArray() };
+        Assert.Throws<InvalidOperationException>(() => session.AttachChocoboWorld(updated));
+        Assert.Same(before, session.State);
+    }
+
+    [Fact]
+    public void A_different_away_mirror_cannot_replace_the_owned_journey_by_attaching_a_companion()
+    {
+        GameSession started = Start();
+        NativeChocoboWorldTransferTable table = new(Enumerable.Repeat((byte)33, 512).ToImmutableArray());
+        NativeChocoboWorldImport outbound = started.PreviewChocoboWorldHome(table).Import;
+        NativePocketStationState pocket = started.State.PocketStation!;
+        GameSession session = new(started.State with { PocketStation = pocket with { Raw = pocket.Raw.SetItem(63, 1) } });
+        Assert.Null(session.ChocoboWorldPlay);
+        GameState before = session.State;
+        Assert.Throws<InvalidOperationException>(() => session.AttachChocoboWorld(outbound));
+        Assert.Same(before, session.State);
+    }
+
+    [Fact]
     public void Readiness_matches_native_release_trace_including_wrong_side_and_rng()
     {
         ChocoboWorldPlayState play = Battle();
@@ -190,6 +360,9 @@ public sealed class ChocoboWorldJourneyTests
         Assert.Equal(12, play.Word(16));
         play = ChocoboWorldSimulation.Advance(play, 0, ChocoboWorldButtons.Up);
         Assert.Equal(16, play.Word(16));
+        Assert.Equal(0, play.Facing);
+        play = ChocoboWorldSimulation.Advance(play, 0, ChocoboWorldButtons.Up);
+        Assert.Equal(20, play.Word(16));
         Assert.Equal(1, play.Facing);
     }
 
@@ -289,6 +462,11 @@ public sealed class ChocoboWorldJourneyTests
         Assert.Equal(ChocoboWorldPhase.Rest, recovering.Phase);
         Assert.True(recovering.Hp > 0);
         recovering = ChocoboWorldSimulation.Advance(recovering, 0, ChocoboWorldButtons.Action);
+        Assert.Equal(ChocoboWorldPhase.Rest, recovering.Phase);
+        for (int tick = 0; tick < 8; tick++)
+        {
+            recovering = ChocoboWorldSimulation.Advance(recovering, 0, 0);
+        }
         Assert.Equal(ChocoboWorldPhase.Travel, recovering.Phase);
 
         var assisted = Edit(defeated, raw =>

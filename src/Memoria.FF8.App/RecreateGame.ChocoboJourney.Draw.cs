@@ -45,7 +45,7 @@ internal sealed partial class RecreateGame
         GraphicsDevice.Clear(ChocoboJourneyBackground);
         uiCanvas?.BeginFrame(gameTime.TotalGameTime);
         text.BeginFrame();
-        if (gameMenus?.ScreenId == "chocobo-journey-home")
+        if (IsChocoboJourneyMenu)
         {
             batch.Begin(samplerState: SamplerState.LinearClamp);
             DrawGameUi(bounds);
@@ -105,7 +105,7 @@ internal sealed partial class RecreateGame
             DrawChocoboJourneyStatus(play, layout);
         }
         string controls = FormatAuthored("chocobo.journey.controls", "{0} Actions   ·   {1} Confirm", keyboard.BindingHint(ControlAction.Menu), keyboard.BindingHint(ControlAction.Confirm));
-        DrawChocoboJourneyText(controls, new(body.X, layout.Home.Top - unit, body.Width, unit), 0.41f * unit);
+        DrawChocoboJourneyText(controls, layout.Controls, 0.41f * unit);
         DrawChocoboJourneyButton(LocalizeAuthored("chocobo.journey.home", "Bring Boko home"), layout.Home);
         DrawChocoboJourneyButton(LocalizeAuthored("chocobo.journey.exit", "Return to FFVIII"), layout.Exit);
     }
@@ -119,7 +119,7 @@ internal sealed partial class RecreateGame
         string bokoHp = LocalizeAuthored("chocobo.journey.boko-hp", "Boko's HP");
         (string Label, int Value)[] readouts = [(enemyHp, play.EnemyHp), (enemyTimer, play.EnemyTimer), (bokoTimer, play.BokoTimer), (bokoHp, play.Hp)];
         int cellWidth = layout.Body.Width / readouts.Length;
-        int top = layout.Display.Bottom + unit / 4;
+        int top = layout.Details.Top;
         for (int index = 0; index < readouts.Length; index++)
         {
             int x = layout.Body.X + index * cellWidth;
@@ -129,7 +129,7 @@ internal sealed partial class RecreateGame
         string? instruction = ChocoboJourneyBattleText(play);
         if (instruction is not null)
         {
-            DrawChocoboJourneyText(instruction, new(layout.Body.X, top + 3 * unit / 2, layout.Body.Width, unit), 0.52f * unit);
+            DrawChocoboJourneyText(instruction, new(layout.Details.X, layout.Details.Bottom - unit, layout.Details.Width, unit), 0.52f * unit);
         }
     }
 
@@ -156,7 +156,7 @@ internal sealed partial class RecreateGame
     private void DrawChocoboJourneyStatus(ChocoboWorldPlayState play, ChocoboJourneyLayout layout)
     {
         int unit = layout.Unit;
-        int y = layout.Display.Bottom + unit / 4;
+        int y = layout.Details.Top;
         string status = play.Phase == ChocoboWorldPhase.WeaponChoice
             ? FormatAuthored("chocobo.journey.weapon", "{0} Offered {1}   ·   {2} Current {3}", keyboard.BindingHint(ControlAction.MoveUp), play.OfferedWeapon.ToString("X4", CultureInfo.InvariantCulture), keyboard.BindingHint(ControlAction.MoveDown), play.Weapon.ToString("X4", CultureInfo.InvariantCulture))
             : FormatAuthored("chocobo.journey.status", "Level {0}   ·   HP {1}/{2}", play.Level, play.Hp, play.MaxHp);
@@ -170,6 +170,12 @@ internal sealed partial class RecreateGame
         {
             ChocoboWorldPhase.Travel => LocalizeAuthored("chocobo.journey.travel.help", "Choose a direction or let Boko walk on his own."),
             ChocoboWorldPhase.WeaponChoice => FormatAuthored("chocobo.journey.weapon.selected", "Selected weapon {0}", (play.OfferedWeaponSelected ? play.OfferedWeapon : play.Weapon).ToString("X4", CultureInfo.InvariantCulture)),
+            ChocoboWorldPhase.OpponentChoice => play.OpponentChoice switch
+            {
+                ChocoboWorldOpponentChoice.Accept => FormatAuthored("chocobo.journey.opponent-id.accept", "Taking ID {0:D4}", play.OpponentBokoId),
+                ChocoboWorldOpponentChoice.Decline => LocalizeAuthored("chocobo.journey.opponent-id.decline", "Keeping Boko's ID"),
+                _ => FormatAuthored("chocobo.journey.opponent-id.help", "{0} Take ID {1:D4}   ·   {2} Keep Boko's ID", keyboard.BindingHint(ControlAction.MoveUp), play.OpponentBokoId, keyboard.BindingHint(ControlAction.MoveDown))
+            },
             ChocoboWorldPhase.Medal => ChocoboJourneyCues.MedalStage(play) switch
             {
                 <= 1 => LocalizeAuthored("chocobo.journey.medal.help", "Confirm to stop on a free cell. A complete line raises Boko's level."),
@@ -216,6 +222,7 @@ internal sealed partial class RecreateGame
             ChocoboWorldPhase.Battle => LocalizeAuthored("chocobo.journey.battle", "Battle"),
             ChocoboWorldPhase.Event => LocalizeAuthored("chocobo.journey.event", "Encounter"),
             ChocoboWorldPhase.WeaponChoice => LocalizeAuthored("chocobo.journey.weapon.choose", "Choose a weapon"),
+            ChocoboWorldPhase.OpponentChoice => LocalizeAuthored("chocobo.journey.opponent-id.title", "Take the opponent's ID?"),
             ChocoboWorldPhase.Medal => LocalizeAuthored("chocobo.journey.medal", "Medal board"),
             ChocoboWorldPhase.Rest => LocalizeAuthored("chocobo.journey.rest", "Rest"),
             ChocoboWorldPhase.Status => LocalizeAuthored("chocobo.journey.status.title", "Boko's status"),
@@ -239,7 +246,7 @@ internal sealed partial class RecreateGame
         DrawChocoboJourneyText(title, new(layout.Overlay.X, layout.Overlay.Y + unit / 2, layout.Overlay.Width, unit), 0.78f * unit);
         string resume = LocalizeAuthored("chocobo.journey.continue", "Continue");
         string[] labels = debug
-            ? [FormatAuthored("chocobo.journey.auto", "Auto-battle · {0}", ChocoboJourneyOnOff(session.State.ChocoboWorldAutoBattle)), resume]
+            ? [FormatAuthored("chocobo.journey.auto", "Auto-battle · {0}", ChocoboJourneyOnOff(session.State.ChocoboWorldAutoBattle)), LocalizeAuthored("chocobo.journey.cheat.label", "Cheat · Claim exclusive items…"), resume]
             : [resume, LocalizeAuthored("chocobo.journey.home", "Bring Boko home"), LocalizeAuthored("chocobo.journey.exit", "Return to FFVIII")];
         for (int index = 0; index < labels.Length; index++)
         {
@@ -255,8 +262,11 @@ internal sealed partial class RecreateGame
 
     private void DrawChocoboJourneyText(string label, Rectangle bounds, float size)
     {
-        float width = text.MeasureWrapped(label, Math.Max(8, size), float.PositiveInfinity).X;
-        float fitted = Math.Max(7, width > bounds.Width - 8 ? size * (bounds.Width - 8) / width : size);
+        float desired = Math.Max(7, size * WindowTextScale);
+        Vector2 measured = text.MeasureWrapped(label, desired, float.PositiveInfinity);
+        float widthScale = Math.Max(1, bounds.Width - 8) / Math.Max(1, measured.X);
+        float heightScale = bounds.Height / Math.Max(1, measured.Y);
+        float fitted = Math.Max(7, desired * Math.Min(1, Math.Min(widthScale, heightScale)));
         text.DrawCentered(batch, label, fitted, new Vector2(bounds.Center.X, bounds.Center.Y - fitted * 0.64f), ChocoboJourneyText);
     }
 }

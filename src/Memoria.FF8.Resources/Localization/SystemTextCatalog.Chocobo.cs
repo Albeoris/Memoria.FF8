@@ -42,6 +42,9 @@ public static partial class SystemTextCatalog
         defaults["chocobo.import.battle-active"] = "Import is unavailable until the active or pending battle ends.";
         defaults["chocobo.import.boko-locked"] = "Unlock Boko in a Chocobo Forest before transferring rewards.";
         defaults["chocobo.import.state-required"] = "The saved inventory and menu random state are required for a transfer.";
+        defaults["chocobo.header.boko-ids"] = "Source Boko {0:D4} / current Boko {1:D4}";
+        defaults["chocobo.import.boko-association-required"] = "This file belongs to a different Boko. Review the association before importing.";
+        defaults["chocobo.import.acknowledged"] = "Boko is already home. This companion file has already been returned to FFVIII.";
         defaults["chocobo.import.association-required"] = "This source belongs to another Chocobo World. Review the association before importing it.";
         defaults["chocobo.import.counters-stale"] = "These counters precede an imported transfer or were reset. A new transfer cycle cannot be established safely; no repeatable loot was imported.";
         defaults["chocobo.import.revision-stale"] = "The source counters changed without a new native save revision. Refresh with a newer save.";
@@ -96,6 +99,9 @@ public static partial class SystemTextCatalog
         defaults["chocobo.journey.play"] = "Play";
         defaults["chocobo.journey.attach"] = "Choose companion save…";
         defaults["chocobo.journey.attach.help"] = "Boko is already away. Choose the companion save for this journey.";
+        defaults["chocobo.journey.attach.review.title"] = "Review Boko's ID";
+        defaults["chocobo.journey.attach.review.help"] = "Confirm which Boko ID to use for this journey.";
+        defaults["chocobo.journey.attach.review.confirm"] = "Use companion's ID";
         defaults["chocobo.journey.resume"] = "Resume journey";
         defaults["chocobo.journey.depart"] = "Send Boko into the world";
         defaults["chocobo.journey.home"] = "Bring Boko home";
@@ -127,6 +133,10 @@ public static partial class SystemTextCatalog
         defaults["chocobo.journey.battle"] = "Battle";
         defaults["chocobo.journey.event"] = "Encounter";
         defaults["chocobo.journey.weapon.choose"] = "Choose a weapon";
+        defaults["chocobo.journey.opponent-id.title"] = "Take the opponent's ID?";
+        defaults["chocobo.journey.opponent-id.help"] = "{0} Take ID {1:D4}   ·   {2} Keep Boko's ID";
+        defaults["chocobo.journey.opponent-id.accept"] = "Taking ID {0:D4}";
+        defaults["chocobo.journey.opponent-id.decline"] = "Keeping Boko's ID";
         defaults["chocobo.journey.medal"] = "Medal board";
         defaults["chocobo.journey.rest"] = "Rest";
         defaults["chocobo.journey.status.title"] = "Boko's status";
@@ -137,7 +147,9 @@ public static partial class SystemTextCatalog
         defaults["chocobo.journey.continue"] = "Continue";
         defaults["chocobo.journey.auto"] = "Auto-battle · {0}";
         defaults["chocobo.journey.controls"] = "{0} Actions   ·   {1} Confirm";
-        defaults["chocobo.journey.legacy-claim"] = "Review the remaining exclusive items.";
+        defaults["chocobo.journey.cheat.label"] = "Cheat · Claim exclusive items…";
+        defaults["chocobo.journey.cheat.title"] = "Cheat · Chocobo World rewards";
+        defaults["chocobo.journey.cheat.help"] = "Review the remaining exclusive items.";
         defaults["chocobo.journey.move.boko"] = "Boko attacks";
         defaults["chocobo.journey.move.enemy"] = "The opponent attacks";
         defaults["chocobo.journey.move.mog"] = "MiniMog helps Boko";

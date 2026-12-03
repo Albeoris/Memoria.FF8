@@ -112,6 +112,21 @@ public sealed class LocalizationChocoboPresentationTests
         Assert.Equal(before, JsonSerializer.Serialize(state));
     }
 
+    [Fact]
+    public void Source_review_shows_both_boko_ids_even_when_the_world_matches()
+    {
+        GameState state = State();
+        NativePocketStationState pocket = state.PocketStation!;
+        state = state with { PocketStation = pocket with { Raw = pocket.Raw.SetItem(12, 0x22).SetItem(13, 0x81) } };
+        NativeChocoboWorldImport imported = Import(1);
+        NativeChocoboWorldTransferTable table = new(Enumerable.Repeat((byte)33, 512).ToImmutableArray());
+        ChocoboImportPreview preview = ChocoboWorldTransfers.Preview(state, imported, table);
+        Assert.True(preview.RequiresAssociationReview);
+
+        ChocoboImportReview review = ChocoboWorldPresentation.Import("fixture.bin", state, imported, preview, false, null, _ => null, _ => null);
+        Assert.Contains("Source Boko 0211 / current Boko 0122", review.Header);
+    }
+
     private static NativeChocoboWorldImport Import(int count)
     {
         byte[] raw = new byte[64];

@@ -33,21 +33,7 @@ public static class NativeChocoboWorldAnimationState
             {
                 continue;
             }
-            int resourceLength = resourceAddress switch
-            {
-                0x4167FC => 20,
-                0x416810 => 1204,
-                0x416CC4 => 1410,
-                0x417248 => 218,
-                0x417324 => 224,
-                _ => 0
-            };
-            if (resourceLength == 0)
-            {
-                return false;
-            }
-            ReadOnlySpan<byte> clips = NativeChocoboWorldPresentationReader.ReadSectionData(pe, (int)resourceAddress - ClassicImageBase, resourceLength).AsSpan();
-            if (!IsValidActiveChannel(channel, clips))
+            if (!IsValidActiveChannel(channel, ReadClips(pe, resourceAddress)))
             {
                 return false;
             }
@@ -55,35 +41,83 @@ public static class NativeChocoboWorldAnimationState
         return true;
     }
 
-    internal static bool IsValidActiveChannel(ReadOnlySpan<byte> channel, ReadOnlySpan<byte> clips)
+    /// <summary>Returns the updates remaining before the selected native animation channel is ready.</summary>
+    public static int? TryReadReadinessTicks(string executablePath, ReadOnlySpan<byte> nativeWorld, int selectedBank, int channelIndex)
+    {
+        if (nativeWorld.Length != BankSize * 2 || (uint)selectedBank > 1 || (uint)channelIndex >= (BankSize - AnimationOffset) / ChannelSize)
+        {
+            return null;
+        }
+        byte[]? executable;
+        try
+        {
+            executable = NativeChocoboWorldPresentationReader.TryReadRecognizedExecutable(executablePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        if (executable is null)
+        {
+            return null;
+        }
+        ReadOnlySpan<byte> channel = nativeWorld.Slice(selectedBank * BankSize + AnimationOffset + channelIndex * ChannelSize, ChannelSize);
+        uint resourceAddress = BinaryPrimitives.ReadUInt32LittleEndian(channel);
+        if (resourceAddress == 0)
+        {
+            return 0;
+        }
+        using PEReader pe = new(new MemoryStream(executable, writable: false));
+        return ReadActiveChannelReadiness(channel, ReadClips(pe, resourceAddress));
+    }
+
+    private static ReadOnlySpan<byte> ReadClips(PEReader pe, uint resourceAddress)
+    {
+        int resourceLength = resourceAddress switch
+        {
+            0x4167FC => 20,
+            0x416810 => 1204,
+            0x416CC4 => 1410,
+            0x417248 => 218,
+            0x417324 => 224,
+            _ => 0
+        };
+        return resourceLength == 0 ? [] : NativeChocoboWorldPresentationReader.ReadSectionData(pe, (int)resourceAddress - ClassicImageBase, resourceLength).AsSpan();
+    }
+
+    internal static bool IsValidActiveChannel(ReadOnlySpan<byte> channel, ReadOnlySpan<byte> clips) => ReadActiveChannelReadiness(channel, clips) is not null;
+
+    internal static int? ReadActiveChannelReadiness(ReadOnlySpan<byte> channel, ReadOnlySpan<byte> clips)
     {
         if (channel.Length != ChannelSize || clips.Length < 4)
         {
-            return false;
+            return null;
         }
         int clip = channel[11];
         int clipCount = BinaryPrimitives.ReadUInt16LittleEndian(clips);
         if (clip >= clipCount || clipCount > clips.Length / 2 - 1)
         {
-            return false;
+            return null;
         }
         int offset = 2 * BinaryPrimitives.ReadUInt16LittleEndian(clips[(2 + clip * 2)..]);
         if (offset < 2 * (clipCount + 1) || offset > clips.Length - 2)
         {
-            return false;
+            return null;
         }
         int framesRemaining = channel[9];
-        int framesPassed = clips[offset] - framesRemaining;
+        int frameCount = clips[offset];
+        int framesPassed = frameCount - framesRemaining;
         if (framesRemaining == 0 || framesPassed < 0)
         {
-            return false;
+            return null;
         }
+        int remaining = channel[10];
         offset += 2;
-        for (int frameIndex = 0; frameIndex <= framesPassed; frameIndex++)
+        for (int frameIndex = 0; frameIndex < frameCount; frameIndex++)
         {
             if (offset > clips.Length - 2)
             {
-                return false;
+                return null;
             }
             ushort frame = BinaryPrimitives.ReadUInt16LittleEndian(clips[offset..]);
             int frameId = frame & 0x0FFF;
@@ -95,7 +129,7 @@ public static class NativeChocoboWorldAnimationState
             {
                 if (offset > clips.Length - 2)
                 {
-                    return false;
+                    return null;
                 }
                 x = ExtendOffset(frame);
                 y = ExtendOffset(frame >> 6);
@@ -104,12 +138,19 @@ public static class NativeChocoboWorldAnimationState
             }
             if (frameIndex == framesPassed)
             {
-                return BinaryPrimitives.ReadUInt16LittleEndian(channel[4..]) == frameId
-                    && BinaryPrimitives.ReadUInt16LittleEndian(channel[6..]) == offset / 2
-                    && channel[10] <= hold && channel[12] == x && channel[13] == y;
+                if (BinaryPrimitives.ReadUInt16LittleEndian(channel[4..]) != frameId ||
+                    BinaryPrimitives.ReadUInt16LittleEndian(channel[6..]) != offset / 2 ||
+                    channel[10] > hold || channel[12] != x || channel[13] != y)
+                {
+                    return null;
+                }
+            }
+            else if (frameIndex > framesPassed)
+            {
+                remaining += 1 + hold;
             }
         }
-        return false;
+        return remaining;
     }
 
     private static byte ExtendOffset(int value) => (byte)(((value & 0x3F) ^ 0x20) - 0x20);

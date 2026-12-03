@@ -15,13 +15,17 @@ public static partial class NativePcSaveConverter
         NativeCharacterVitals projected = source.DeepCopy();
         List<NativeMagicStock>[] banks = projected.Records.Select(record => record.MagicInventory.Where(stock => stock.SpellId != 0 && stock.Count != 0).ToList()).ToArray();
         banks[0].AddRange(source.MagicSystem.RecordZeroExtension);
-        if (banks.Any(bank => bank.Any(stock => stock.SpellId > 56 || stock.Count > 100) || bank.Select(stock => stock.SpellId).Distinct().Count() != bank.Count))
+        if (banks.Any(bank => bank.Any(stock => stock.SpellId > 56 || stock.Count > 100)))
         {
-            throw new InvalidDataException("Original FF8 export requires valid, distinct magic stock within each saved physical bank.");
+            throw new InvalidDataException("Original FF8 export requires valid magic stock within each saved physical bank.");
         }
         if (!source.MagicSystem.RequiresMemoriaFormat)
         {
             return state;
+        }
+        if (banks.Any(bank => bank.Select(stock => stock.SpellId).Distinct().Count() != bank.Count))
+        {
+            throw new InvalidDataException("Original FF8 export requires distinct spells when projecting Memoria magic stock.");
         }
         if (source.MagicSystem.SharedMagicStock)
         {

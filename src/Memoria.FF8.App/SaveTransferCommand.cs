@@ -15,6 +15,7 @@ internal static class SaveTransferCommand
         }
         if (!import)
         {
+            OriginalSavePublication.ValidateDestination(options.OutputPath);
             OriginalSavePublication.Recover(Path.GetDirectoryName(options.OutputPath)!);
         }
         if (File.Exists(options.OutputPath) || Directory.Exists(options.OutputPath))

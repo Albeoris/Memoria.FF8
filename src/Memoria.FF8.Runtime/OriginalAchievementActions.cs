@@ -12,7 +12,8 @@ public enum OriginalAchievementActionKind
     FinishGame,
     Ragnarok,
     ChocoLoot,
-    MaximumHitPoints
+    MaximumHitPoints,
+    TopLevelBoko
 }
 
 /// <summary>A fact captured at an accepted live operation, never reconstructed from inventory or presentation history.</summary>

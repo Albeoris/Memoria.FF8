@@ -7,15 +7,13 @@ namespace Memoria.FF8;
 internal sealed record OriginalChocoboWorldExport(GameState Source, string Destination, NativePocketStationState? PocketStation, byte[]? Companion, byte[]? PreviousCompanion, byte[]? PreviousMetadata, byte[]? PreviousSlot, bool TrackCompanion, IReadOnlyList<(string Id, string Text)> Losses)
 {
     public const string CompanionFileName = "chocorpg.ff8";
+    public byte[]? PublishedCompanion => Companion ?? (TrackCompanion ? PreviousCompanion : null);
 
     public static OriginalChocoboWorldExport Prepare(GameState state, string destination, string? gameDirectory = null)
     {
         destination = Path.GetFullPath(destination);
+        OriginalSavePublication.ValidateDestination(destination);
         string directory = Path.GetDirectoryName(destination)!;
-        if (string.Equals(Path.GetFileName(destination), CompanionFileName, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException("Choose a numbered FFVIII slot or a separate ordinary-save filename.", nameof(destination));
-        }
         OriginalSavePublication.Recover(directory);
         bool remastered = OriginalSaveLocation.IsRemasteredDirectory(directory);
         NativePocketStationState? pocket = state.PocketStation;
@@ -25,7 +23,7 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
         byte[]? previousMetadata = null;
         bool trackCompanion = false;
         List<(string, string)> losses = [];
-        if (state.GameplayPreferences.ChocoboWorldMode is not null || state.PendingGameplayPreferences?.ChocoboWorldMode is not null || HasMemoriaOnlyRewardHistory(state))
+        if (HasUnstoredChocoboHistory(state))
         {
             losses.Add(("save.chocobo-export.history", "The original slot keeps delivered items. It drops Memoria's provider choice, transfer receipts and history of acquired unique rewards."));
         }
@@ -61,10 +59,10 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
             {
                 trackCompanion = true;
                 previousCompanion = ReadCompanion(directory);
-                previousMetadata = ReadIfPresent(Path.Combine(directory, "metadata.xml"));
+                previousMetadata = ReadIfPresent(Path.Combine(directory, OriginalSaveMetadata.FileName));
                 string? classicExecutable = string.IsNullOrWhiteSpace(gameDirectory) ? null : Path.Combine(gameDirectory, "Chocobo_EN.exe");
                 byte[] nativeWorld = NativeChocoboWorldExportProjection.WithClassicAnimation(journey.NativeWorld.AsSpan(), classicExecutable);
-                companion = PrepareCompanion(nativeWorld, pocket, away, previousCompanion);
+                companion = PrepareCompanion(nativeWorld, pocket, away, previousCompanion, journey.IdentityChange);
                 losses.Add(("save.chocobo-export.classic", "This writes the FFVIII slot and the profile-wide Chocobo World file together. The original companion resumes from its native save data. Memoria retains exact timing, random state and control settings."));
             }
         }
@@ -76,23 +74,29 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
             }
             trackCompanion = true;
             previousCompanion = ReadCompanion(directory);
-            NativeChocoboWorldImport? world = previousCompanion is not null && NativeChocoboWorldReader.HasPcCompanionEnvelope(previousCompanion) ? NativeChocoboWorldReader.Read(previousCompanion) : null;
-            if (world is null || world.WorldId != pocket!.WorldId || world.BokoId != ReadBokoId(pocket) || world.RawState[0x0E] is not (1 or 2))
+            if (previousCompanion is null || !NativeChocoboWorldReader.HasPcCompanionEnvelope(previousCompanion) ||
+                !MatchesMirror(NativeChocoboWorldReader.Read(previousCompanion), pocket!, away: true) ||
+                !MatchesMirror(NativeChocoboWorldReader.ReadPcCompanion(previousCompanion), pocket!, away: true))
             {
                 throw new NotSupportedException("An older save marks Boko as away. Select the matching Classic profile or return Boko home before exporting.");
             }
+            previousMetadata = ReadIfPresent(Path.Combine(directory, OriginalSaveMetadata.FileName));
         }
         return new(state, destination, pocket, companion, previousCompanion, previousMetadata, ReadIfPresent(destination), trackCompanion, losses);
     }
 
     public GameState Project(GameState state, string destination)
     {
-        if (!string.Equals(Destination, Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase) || !ChocoboWorldTransfers.SameOwners(Source, state))
+        if (!string.Equals(Destination, Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase) || !ChocoboWorldTransfers.SameOwners(Source, state) ||
+            Losses.Any(loss => loss.Id == "save.chocobo-export.history") != HasUnstoredChocoboHistory(state))
         {
             throw new IOException("Chocobo World or the original save destination changed after review. Review the current save and try again.");
         }
         return state with { PocketStation = PocketStation, ChocoboWorldJourney = null };
     }
+
+    private static bool HasUnstoredChocoboHistory(GameState state) =>
+        state.GameplayPreferences.ChocoboWorldMode is not null || state.PendingGameplayPreferences?.ChocoboWorldMode is not null || HasMemoriaOnlyRewardHistory(state);
 
     private static bool HasMemoriaOnlyRewardHistory(GameState state)
     {
@@ -118,7 +122,7 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
         return false;
     }
 
-    private static byte[] PrepareCompanion(ReadOnlySpan<byte> nativeWorld, NativePocketStationState pocket, bool away, byte[]? previous)
+    private static byte[] PrepareCompanion(ReadOnlySpan<byte> nativeWorld, NativePocketStationState pocket, bool away, byte[]? previous, ChocoboWorldIdentityChange? identityChange)
     {
         byte[] encoded = NativeChocoboWorldReader.EncodePc(nativeWorld);
         NativeChocoboWorldImport candidate = NativeChocoboWorldReader.Read(encoded);
@@ -127,7 +131,7 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
         {
             throw new InvalidDataException("The native FFVIII and Chocobo World readers select different journey states.");
         }
-        if (candidate.WorldId != pocket.WorldId || candidate.BokoId != ReadBokoId(pocket) || (away ? candidate.RawState[0x0E] is not (1 or 2) : candidate.RawState[0x0E] != 0))
+        if (!MatchesMirror(candidate, pocket, away, identityChange))
         {
             throw new InvalidDataException("The original slot and companion disagree about Boko's association or transfer status.");
         }
@@ -136,20 +140,43 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
             return encoded;
         }
         NativeChocoboWorldImport existing = NativeChocoboWorldReader.ReadPcCompanion(previous);
-        if (existing.WorldId != candidate.WorldId || existing.BokoId != candidate.BokoId)
+        EnsureCanReplace(existing, candidate, identityChange);
+        if (existing.SelectedBank == 1 && existing.BackupStructurallyValid)
         {
-            throw new IOException($"The Classic profile already has a different Chocobo World journey. It contains Boko {existing.BokoId:D4} in world {existing.WorldId:X8}, revision {existing.Revision}. The source contains Boko {candidate.BokoId:D4} in world {candidate.WorldId:X8}, revision {candidate.Revision}. Select another destination to preserve the existing journey.");
+            EnsureCanReplace(NativeChocoboWorldReader.Read(previous), candidate, identityChange);
         }
         if (existing.RawWorld.AsSpan().SequenceEqual(nativeWorld))
         {
             return NativeChocoboWorldReader.HasPcCompanionEnvelope(previous) ? previous : encoded;
         }
+        return encoded;
+    }
+
+    private static void EnsureCanReplace(NativeChocoboWorldImport existing, NativeChocoboWorldImport candidate, ChocoboWorldIdentityChange? identityChange)
+    {
+        bool predecessor = IsPredecessor(candidate, existing.BokoId, identityChange, existing.Revision);
+        if (existing.WorldId != candidate.WorldId || existing.BokoId != candidate.BokoId && !predecessor)
+        {
+            throw new IOException($"The Classic profile already has a different Chocobo World journey. It contains Boko {existing.BokoId:D4} in world {existing.WorldId:X8}, revision {existing.Revision}. The source contains Boko {candidate.BokoId:D4} in world {candidate.WorldId:X8}, revision {candidate.Revision}. Select another destination to preserve the existing journey.");
+        }
         uint existingRevision = existing.Revision;
-        if (existingRevision != uint.MaxValue && existingRevision >= candidate.Revision)
+        if (existingRevision != uint.MaxValue && existingRevision >= candidate.Revision && !existing.RawWorld.AsSpan().SequenceEqual(candidate.RawWorld.AsSpan()))
         {
             throw new IOException($"The Classic profile has a different Chocobo World state at this revision or a newer one. World {candidate.WorldId:X8} is at revision {existingRevision} in the profile and {candidate.Revision} in the source. Continue from the profile's world or select another destination.");
         }
-        return encoded;
+    }
+
+    private static bool MatchesMirror(NativeChocoboWorldImport world, NativePocketStationState pocket, bool away, ChocoboWorldIdentityChange? identityChange = null)
+    {
+        int mirrorBokoId = ReadBokoId(pocket);
+        return world.WorldId == pocket.WorldId && (world.BokoId == mirrorBokoId || away && IsPredecessor(world, mirrorBokoId, identityChange)) &&
+            (away ? world.RawState[0x0E] is 1 or 2 && world.IsAway : world.RawState[0x0E] == 0);
+    }
+
+    private static bool IsPredecessor(NativeChocoboWorldImport current, int bokoId, ChocoboWorldIdentityChange? identityChange, uint? observedRevision = null)
+    {
+        return identityChange is { } change && change.PreviousBokoId == bokoId && change.LastPreviousRevision < current.Revision &&
+            (observedRevision is not uint revision || revision <= change.LastPreviousRevision);
     }
 
     private static int ReadBokoId(NativePocketStationState pocket)

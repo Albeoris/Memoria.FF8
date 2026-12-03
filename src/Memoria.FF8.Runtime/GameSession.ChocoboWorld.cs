@@ -36,8 +36,24 @@ public sealed partial class GameSession
         {
             throw (verified.MessageText ?? ChocoboText.Create("chocobo.literal", verified.Message)).InvalidOperation();
         }
-        State = verified.Candidate;
+        State = StageChocoboTransferAchievements(verified);
         return verified.Message;
+    }
+
+    private GameState StageChocoboTransferAchievements(ChocoboImportPreview committed)
+    {
+        GameState candidate = committed.Candidate!;
+        ChocoboImportReceipt receipt = candidate.ChocoboRewards.NativeImportSources[committed.Import.SourceId];
+        string context = FormattableString.Invariant($"chocobo-transfer/{receipt.SourceId}/{receipt.Cycle}/{receipt.Revision}");
+        if (committed.Items.Any(item => item.Class >= 0))
+        {
+            candidate = StageOriginalAchievementAction(candidate, OriginalAchievementActionKind.ChocoLoot, "loot", context);
+        }
+        if (committed.Import.Level == 100)
+        {
+            candidate = StageOriginalAchievementAction(candidate, OriginalAchievementActionKind.TopLevelBoko, "level-100", context);
+        }
+        return candidate;
     }
 }
 
@@ -86,23 +102,27 @@ public static class ChocoboWorldTransfers
             return Reject(ChocoboText.Create("chocobo.import.state-required"));
         }
         uint world = pocket.WorldId;
-        bool foreign = world != 0 && import.WorldId != 0 && world != import.WorldId;
+        bool differentWorld = world != 0 && import.WorldId != 0 && world != import.WorldId;
+        bool differentBoko = pocket.AssociatedBokoId is int boko && boko != import.BokoId && !(home && source.ChocoboWorldJourney?.IdentityChange?.PreviousBokoId == boko);
+        bool foreign = differentWorld || differentBoko;
+        // A Classic Home acknowledgement keeps the old loot counters in the companion.
+        // The matching ordinary slot has already received those finds, even without a Memoria receipt.
+        if (!home && !import.RawWorld.IsDefault && import.RawWorld.Length == 512 && import.RawState[14] == 0 && (pocket.Flags & 2) == 0 && pocket.AssociatedBokoId == import.BokoId && world == import.WorldId)
+        {
+            return Reject(ChocoboText.Create("chocobo.import.acknowledged"));
+        }
         if (foreign && !reviewedAssociation)
         {
-            return Reject(ChocoboText.Create("chocobo.import.association-required"), true);
+            return Reject(ChocoboText.Create(differentWorld ? "chocobo.import.association-required" : "chocobo.import.boko-association-required"), true);
         }
         GameState state = ChocoboRewardTransactions.Reconcile(source);
         string sourceId = import.SourceId;
         state.ChocoboRewards.NativeImportSources.TryGetValue(sourceId, out ChocoboImportReceipt? receipt);
-        int[] prior = receipt?.ConsumedClassCounters.Select(count => (int)count).ToArray() ?? [0, 0, 0, 0];
-        if (receipt is not null && (import.Revision < receipt.Revision || Enumerable.Range(0, 4).Any(index => import.ClassCounts[index] < prior[index])))
+        if (StaleSource(import, receipt) is { } stale)
         {
-            return Reject(ChocoboText.Create("chocobo.import.counters-stale"));
+            return Reject(stale);
         }
-        if (receipt is not null && import.Revision == receipt.Revision && !import.ClassCounts.SequenceEqual(prior))
-        {
-            return Reject(ChocoboText.Create("chocobo.import.revision-stale"));
-        }
+        ImmutableArray<byte> prior = receipt?.ConsumedClassCounters ?? [0, 0, 0, 0];
         NativeMenuRandomState random = source.MenuRandom;
         byte[] raw = import.RawState.ToArray();
         if (home)
@@ -169,7 +189,28 @@ public static class ChocoboWorldTransfers
         GameState candidate = state with { Economy = economy, PocketStation = merged, MenuRandom = random, ChocoboRewards = ledger, ChocoboWorldJourney = home ? source.ChocoboWorldJourney : null };
         ChocoboPresentationText completed = delivered.Length == 0 ? ChocoboText.Create("chocobo.import.progression") : ChocoboText.Create("chocobo.import.items-added", delivered.Sum(stock => stock.Count));
         return new(source, import, table, candidate, grouped, completed.Fallback, foreign) { MessageText = completed };
+    }
 
+    internal static ChocoboPresentationText? StaleSource(NativeChocoboWorldImport import, ChocoboImportReceipt? receipt)
+    {
+        if (receipt is null)
+        {
+            return null;
+        }
+        if (import.Revision < receipt.Revision)
+        {
+            return ChocoboText.Create("chocobo.import.counters-stale");
+        }
+        bool countersChanged = false;
+        for (int index = 0; index < receipt.ConsumedClassCounters.Length; index++)
+        {
+            if (import.ClassCounts[index] < receipt.ConsumedClassCounters[index])
+            {
+                return ChocoboText.Create("chocobo.import.counters-stale");
+            }
+            countersChanged |= import.ClassCounts[index] != receipt.ConsumedClassCounters[index];
+        }
+        return import.Revision == receipt.Revision && countersChanged ? ChocoboText.Create("chocobo.import.revision-stale") : null;
     }
 
     private static NativeMenuRandomState MoveHomeEventPoints(byte[] raw, NativeMenuRandomState random)

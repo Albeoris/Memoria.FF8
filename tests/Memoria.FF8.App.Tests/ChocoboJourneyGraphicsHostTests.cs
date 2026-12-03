@@ -3,6 +3,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
@@ -11,9 +12,11 @@ namespace Memoria.FF8.App.Tests;
 public sealed class ChocoboJourneyGraphicsHostTests
 {
     [Theory]
-    [InlineData(GameDataEdition.Classic)]
-    [InlineData(GameDataEdition.Remastered)]
-    public void Live_world_menu_opens_the_journey_and_freezes_the_ffviii_clock(GameDataEdition edition)
+    [InlineData(GameDataEdition.Classic, true)]
+    [InlineData(GameDataEdition.Remastered, true)]
+    [InlineData(GameDataEdition.Classic, false)]
+    [InlineData(GameDataEdition.Remastered, false)]
+    public void Live_menu_opens_the_journey_and_freezes_the_ffviii_clock(GameDataEdition edition, bool world)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "An installed-game graphics host is required.");
         string gameDirectory = PlayerLoadPresentationTests.InstalledDirectory(edition);
@@ -22,7 +25,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
         {
             string save = Path.Combine(root, "fixture.json");
             using GameAssets assets = new(gameDirectory);
-            GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: true);
+            GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world);
             using (FileStream destination = File.Create(save))
             {
                 GameplaySaveCodec.Write(destination, document);
@@ -54,8 +57,9 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 ControlExclusive = true
             };
             KeyboardState keys = default;
+            MouseState mouse = default;
             bool focused = true;
-            HostPhysicalInput input = new(true, () => focused, () => keys, () => default, () => default);
+            HostPhysicalInput input = new(true, () => focused, () => keys, () => default, () => mouse);
             using RecreateGame game = new(options, session, inputSource: input);
             game.IsFixedTimeStep = true;
             void Frame(params Keys[] pressed)
@@ -72,6 +76,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
 
             Frame();
             MenuController menu = Read<MenuController>(game, "gameMenus");
+            var events = Read<GameWorld>(game, "world").Events;
             Tap(Keys.V);
             Assert.Equal("main", menu.ScreenId);
             Assert.True(menu.IsOpen);
@@ -82,6 +87,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
             Assert.NotNull(session.ChocoboWorldPlay);
+            long fieldFrame = events.Frame;
             long? worldFrame = session.State.World?.Frame;
             TimeSpan time = Read<PresentationTiming>(game, "presentationTiming").SimulationTotal;
             BattleAtbMode atb = session.State.GameplayPreferences.AtbMode;
@@ -96,6 +102,34 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Tap(Keys.F2);
             Assert.Equal("None", OwnerField("chocoboJourneyOverlay").GetValue(game)?.ToString());
 
+            void ShowCheat()
+            {
+                Tap(Keys.F2);
+                Tap(Keys.Down);
+                Tap(Keys.X);
+                Assert.Equal("chocobo-claim", menu.ScreenId);
+            }
+
+            ShowCheat();
+            Assert.Equal("no", menu.SelectedEntry?.Id);
+            ChocoboWorldPlayState beforeCheat = session.ChocoboWorldPlay!;
+            Frame();
+            Assert.Equal(beforeCheat, session.ChocoboWorldPlay);
+            Tap(Keys.C);
+            Assert.True(Read<bool>(game, "chocoboJourneyActive"));
+            Assert.Empty(session.State.ChocoboRewards.AcquiredUniqueRewardIds);
+            ShowCheat();
+            menu.SelectEntry("chocobo-claim", "yes");
+            Tap(Keys.X);
+            Assert.Equal("chocobo-claim-result", menu.ScreenId);
+            Assert.Equal(4, session.State.ChocoboRewards.AcquiredUniqueRewardIds.Count);
+            Tap(Keys.C);
+            Assert.Equal("chocobo-journey", menu.ScreenId);
+            Assert.True(Read<bool>(game, "chocoboJourneyActive"));
+            ShowCheat();
+            Assert.Equal("close", Assert.Single(menu.Entries).Id);
+            Tap(Keys.C);
+
             focused = false;
             game.SetWindowActive(false);
             ChocoboWorldPlayState beforeBlur = session.ChocoboWorldPlay!;
@@ -107,16 +141,27 @@ public sealed class ChocoboJourneyGraphicsHostTests
             focused = true;
             game.SetWindowActive(true);
             Tap(Keys.C);
-            Tap(Keys.Down);
-            Tap(Keys.Down);
+            Tap(Keys.Tab);
+            Tap(Keys.Tab);
             Frame();
             Frame(Keys.X);
             Assert.False(Read<bool>(game, "chocoboJourneyActive"));
             Assert.Equal("chocobo-journey", menu.ScreenId);
+            Assert.Equal(fieldFrame, events.Frame);
             Assert.Equal(worldFrame, session.State.World?.Frame);
             Assert.Equal(time, Read<PresentationTiming>(game, "presentationTiming").SimulationTotal);
             Assert.Equal(atb, session.State.GameplayPreferences.AtbMode);
 
+            Tap(Keys.X);
+            Assert.True(Read<bool>(game, "chocoboJourneyActive"));
+            Point exit = ChocoboJourneyLayout.Measure(game.GraphicsDevice.Viewport.Bounds).Exit.Center;
+            mouse = new(exit.X, exit.Y, 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+            Frame();
+            Assert.False(Read<bool>(game, "chocoboJourneyActive"));
+            Assert.True(Read<bool>(game, "previousUiMousePressed"));
+            Frame();
+            Assert.Equal("chocobo-journey", menu.ScreenId);
+            mouse = default;
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
             Tap(Keys.C);
@@ -125,6 +170,13 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Assert.Equal("chocobo-journey-home", menu.ScreenId);
             Assert.Equal("cancel", menu.SelectedEntry?.Id);
             Assert.True(Assert.Single(menu.Entries, entry => entry.Id == "home").Enabled);
+            Tap(Keys.V);
+            Assert.Equal("chocobo-journey", menu.ScreenId);
+            Assert.True(Read<bool>(game, "chocoboJourneyActive"));
+            Tap(Keys.C);
+            Tap(Keys.Down);
+            Tap(Keys.X);
+            Assert.Equal("chocobo-journey-home", menu.ScreenId);
             menu.SelectEntry("chocobo-journey-home", "home");
             Tap(Keys.X);
             Assert.False(Read<bool>(game, "chocoboJourneyActive"));

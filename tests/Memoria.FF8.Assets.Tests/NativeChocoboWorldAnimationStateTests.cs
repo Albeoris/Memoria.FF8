@@ -14,6 +14,8 @@ public sealed class NativeChocoboWorldAnimationStateTests
         channel[9] = 2;
         channel[10] = 2;
         Assert.True(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
+        Assert.Equal(6, NativeChocoboWorldAnimationState.ReadActiveChannelReadiness(channel, clips));
+        Assert.Null(NativeChocoboWorldAnimationState.ReadActiveChannelReadiness(channel, clips[..^1]));
         channel[10] = 3;
         Assert.False(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
         BinaryPrimitives.WriteUInt16LittleEndian(channel.AsSpan(4), 13);
@@ -22,6 +24,7 @@ public sealed class NativeChocoboWorldAnimationStateTests
         channel[12] = 255;
         channel[13] = 2;
         Assert.True(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
+        Assert.Equal(3, NativeChocoboWorldAnimationState.ReadActiveChannelReadiness(channel, clips));
         channel[13] = 1;
         Assert.False(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
         Assert.False(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips[..^1]));
@@ -33,6 +36,7 @@ public sealed class NativeChocoboWorldAnimationStateTests
         string unknown = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "unknown.exe");
         Assert.False(NativeChocoboWorldAnimationState.TryValidateImported(unknown, new byte[512], 0));
         Assert.False(NativeChocoboWorldAnimationState.TryValidateImported(unknown, new byte[512], 2));
+        Assert.Null(NativeChocoboWorldAnimationState.TryReadReadinessTicks(unknown, new byte[512], 0, 0));
     }
 
     [Fact]

@@ -31,6 +31,7 @@ public sealed partial class MenuController
     private Func<ChocoboClaimReview>? previewChocoboClaim;
     private Func<string>? commitChocoboClaim;
     private Func<ChocoboImportReview>? reviewChocoboAssociation;
+    private long chocoboPickerRequest;
     private IReadOnlyList<ChocoboImportSource> chocoboSources = [];
     private ChocoboImportReview? chocoboImport;
     private ChocoboClaimReview? chocoboClaim;
@@ -83,13 +84,9 @@ public sealed partial class MenuController
         {
             yield return new("chocobo-import", SystemText("ui.chocoboworldactions.entry.label.import.chocobo.world", "Import Chocobo World…"), SystemText("ui.chocoboworldactions.entry.help.preview.a.native.save.without.changing.the.source", "Preview a native save without changing the source file."), Action: new("chocobo-import-open"), Enabled: previewChocoboImport is not null);
         }
-        if (mode == "Memoria")
+        if (mode == "Memoria" && ChocoboJourneyStatus is { } status)
         {
-            if (ChocoboJourneyStatus is { } status)
-            {
-                yield return ChocoboJourneyEntry("chocobo-play", SystemText("chocobo.journey.play", "Play"), status);
-            }
-            yield return new("chocobo-claim", SystemText("ui.chocoboworldactions.entry.label.claim.remaining.exclusive.items", "Claim remaining exclusive items…"), SystemText("chocobo.journey.legacy-claim", "Review the remaining exclusive items."), Action: new("chocobo-claim-open"), Enabled: previewChocoboClaim is not null);
+            yield return ChocoboJourneyEntry("chocobo-play", SystemText("chocobo.journey.play", "Play"), status);
         }
     }
 
@@ -108,7 +105,7 @@ public sealed partial class MenuController
             Id = "chocobo-import-preview",
             Title = "Chocobo World · Preview",
             Help = "Review the incoming items and progression, then confirm Import.",
-            Entries = _ => [new("cancel", SystemText("ui.registerchocoboworldscreens.entry.label.cancel", "Cancel"), SystemText("ui.registerchocoboworldscreens.entry.help.leave.the.source.and.game.unchanged", "Leave the source and game unchanged."), Action: new("menu-back")), .. chocoboImport?.RequiresAssociationReview == true ? new[] { new MenuEntry("review-association", SystemText("ui.registerchocoboworldscreens.entry.label.review.world.association", "Review world association…"), SystemText("ui.registerchocoboworldscreens.entry.help.this.source.belongs.to.a.different.world.explicit", "This source belongs to a different world. Explicit review is required."), Action: new("chocobo-association-open")) } : Array.Empty<MenuEntry>(), new("import", SystemText("ui.registerchocoboworldscreens.entry.label.import", "Import"), ChocoboImportReason(chocoboImport) ?? SystemText("ui.registerchocoboworldscreens.entry.help.commit.this.unchanged.preview", "Commit this unchanged preview."), Action: new("chocobo-import-commit"), Enabled: chocoboImport?.CanImport == true)],
+            Entries = _ => [new("cancel", SystemText("ui.registerchocoboworldscreens.entry.label.cancel", "Cancel"), SystemText("ui.registerchocoboworldscreens.entry.help.leave.the.source.and.game.unchanged", "Leave the source and game unchanged."), Action: new("menu-back")), .. chocoboImport?.RequiresAssociationReview == true ? new[] { new MenuEntry("review-association", SystemText("ui.registerchocoboworldscreens.entry.label.review.world.association", "Review world association…"), SystemText("ui.registerchocoboworldscreens.entry.help.this.source.belongs.to.a.different.world.explicit", "Compare the world and Boko identifiers before using this source."), Action: new("chocobo-association-open")) } : Array.Empty<MenuEntry>(), new("import", SystemText("ui.registerchocoboworldscreens.entry.label.import", "Import"), ChocoboImportReason(chocoboImport) ?? SystemText("ui.registerchocoboworldscreens.entry.help.commit.this.unchanged.preview", "Commit this unchanged preview."), Action: new("chocobo-import-commit"), Enabled: chocoboImport?.CanImport == true)],
             Details = _ => [.. ChocoboHeader(chocoboImport), .. chocoboImport?.Items.Select(item => ChocoboRewardName(item) + " · " + ChocoboRewardDetails(item)) ?? [], ChocoboImportReason(chocoboImport) ?? ""],
             BuildContent = (menus, root) => menus.BuildChocoboImportPreview(root)
         });
@@ -116,21 +113,32 @@ public sealed partial class MenuController
         {
             Id = "chocobo-association-review",
             Title = "Review Chocobo World association",
-            Help = "This source belongs to a different world. Review the identities before allowing this source.",
+            Help = "Review the world and Boko identifiers before allowing this source.",
             Entries = _ => [new("no", SystemText("ui.registerchocoboworldscreens.entry.label.no", "No"), SystemText("ui.registerchocoboworldscreens.entry.help.keep.the.current.association.and.return.to.preview", "Keep the current association and return to preview."), Action: new("menu-back")), new("use-source", SystemText("ui.registerchocoboworldscreens.entry.label.use.this.source", "Use this source"), SystemText("ui.registerchocoboworldscreens.entry.help.authorize.this.foreign.source.for.the.preview.import", "Authorize this foreign source for the preview. Import still requires confirmation."), Action: new("chocobo-association-confirm"), Enabled: reviewChocoboAssociation is not null)],
-            Details = _ => [.. ChocoboHeader(chocoboImport), ChocoboImportReason(chocoboImport) ?? SystemText("ui.registerchocoboworldscreens.details.the.selected.source.has.a.different.world.identity", "The selected source has a different world identity."), SystemText("ui.registerchocoboworldscreens.details.the.external.source.file.will.remain.unchanged", "The external source file will remain unchanged.")]
+            Details = _ => [.. ChocoboHeader(chocoboImport), ChocoboImportReason(chocoboImport) ?? SystemText("ui.registerchocoboworldscreens.details.the.selected.source.has.a.different.world.identity", "The world or Boko identifier differs from this save."), SystemText("ui.registerchocoboworldscreens.details.the.external.source.file.will.remain.unchanged", "The external source file will remain unchanged.")]
         });
         Register(new MenuScreenDefinition
         {
             Id = "chocobo-claim",
-            Title = "Memoria Chocobo World",
+            Title = "Cheat · Chocobo World rewards",
+            TitleText = menus => menus.SystemText("chocobo.journey.cheat.title", "Cheat · Chocobo World rewards"),
             Help = "Review the remaining exclusive items.",
-            HelpText = menus => menus.SystemText("chocobo.journey.legacy-claim", "Review the remaining exclusive items."),
+            HelpText = menus => menus.SystemText("chocobo.journey.cheat.help", "Review the remaining exclusive items."),
             Entries = _ => ChocoboClaimComplete
                 ? [new("close", SystemText("ui.registerchocoboworldscreens.entry.label.close", "Close"), SystemText("ui.registerchocoboworldscreens.entry.help.all.exclusive.items.have.already.been.obtained", "All exclusive items have already been obtained."), Action: new("menu-back"))]
                 : [new("no", SystemText("ui.registerchocoboworldscreens.entry.label.no", "No"), SystemText("ui.registerchocoboworldscreens.entry.help.leave.inventory.and.acquisition.history.unchanged", "Leave inventory and acquisition history unchanged."), Action: new("menu-back")), new("yes", SystemText("ui.registerchocoboworldscreens.entry.label.yes", "Yes"), ChocoboClaimReason(chocoboClaim) ?? SystemText("ui.registerchocoboworldscreens.entry.help.receive.all.remaining.exclusive.items.once", "Receive all remaining exclusive items once."), Action: new("chocobo-claim-commit"), Enabled: chocoboClaim?.CanClaim == true)],
             Details = _ => [ChocoboClaimStatus(), .. ChocoboClaimRows().Select(item => item.Obtained ? ChocoboRewardName(item) : ChocoboRewardName(item) + " · " + ChocoboRewardDetails(item)), .. ChocoboClaimReason(chocoboClaim) is { Length: > 0 } reason ? new[] { reason } : Array.Empty<string>()],
             BuildContent = (menus, root) => menus.BuildChocoboClaim(root)
+        });
+        Register(new MenuScreenDefinition
+        {
+            Id = "chocobo-claim-result",
+            Title = "Cheat · Chocobo World rewards",
+            TitleText = menus => menus.SystemText("chocobo.journey.cheat.title", "Cheat · Chocobo World rewards"),
+            Help = "Resume journey",
+            HelpText = menus => menus.SystemText("chocobo.journey.resume", "Resume journey"),
+            Entries = _ => [new("close", SystemText("ui.registerchocoboworldscreens.entry.label.close", "Close"), SystemText("chocobo.journey.resume", "Resume journey"), Action: new("menu-back"))],
+            Details = _ => [Message]
         });
         Register(new MenuScreenDefinition
         {
@@ -195,44 +203,62 @@ public sealed partial class MenuController
         }
         Place(content, items, 1);
         Place(content, Commands(28, 22), 2);
-        UiPanel panel = Panel(SystemText("ui.buildchocoboclaim.panel.memoria.chocobo.world", "Memoria Chocobo World"), content);
+        UiPanel panel = Panel(SystemText("chocobo.journey.cheat.title", "Cheat · Chocobo World rewards"), content);
         panel.Anchors = new UiAnchors(0.08f, 0.06f, 0.92f, 0.94f);
         anchor.Children.Add(panel);
         root.Children.Add(anchor);
     }
 
-    public void ShowChocoboClaim()
+    internal void ShowChocoboClaim()
     {
-        if (previewChocoboClaim is null || IsOpen && IsFixtureContext || IsSettingsTitle?.Invoke() == true)
+        if (previewChocoboClaim is null || !IsOpen || ScreenId != "chocobo-journey" || IsFixtureContext || IsSettingsTitle?.Invoke() == true)
         {
             return;
         }
-        chocoboClaim = previewChocoboClaim();
-        if (IsOpen)
-        {
-            Push("chocobo-claim");
-        }
-        else
-        {
-            Open("chocobo-claim");
-        }
-        Select(0, Entries.Count);
-    }
-
-    private async void BrowseChocoboSaveAsync()
-    {
         try
         {
-            if (browseChocoboSave is not null && await browseChocoboSave() is { } path)
+            chocoboClaim = previewChocoboClaim();
+            Push("chocobo-claim");
+            Select(0, Entries.Count);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
+        {
+            Push("chocobo-claim-result");
+            SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
+        }
+    }
+
+    private async void BrowseChocoboSaveAsync(Action<string> accept)
+    {
+        if (browseChocoboSave is null || !IsOpen)
+        {
+            return;
+        }
+        long request = ++chocoboPickerRequest;
+        string source = ScreenId;
+        bool leftSource = false;
+        void ScreenChanged(string _) => leftSource = true;
+        bool IsCurrent() => request == chocoboPickerRequest && !leftSource && IsOpen && ScreenId == source && !IsFixtureContext && IsSettingsTitle?.Invoke() != true;
+        ScreenOpened += ScreenChanged;
+        try
+        {
+            if (await browseChocoboSave() is { } path && IsCurrent())
             {
-                Execute(new("chocobo-import-preview", path));
+                accept(path);
             }
         }
-        catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            Message = error.Message;
+            if (IsCurrent())
+            {
+                SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
+                _view = null;
+            }
         }
-        _view = null;
+        finally
+        {
+            ScreenOpened -= ScreenChanged;
+        }
     }
 
     private bool ExecuteChocoboWorldAction(MenuAction action)
@@ -251,10 +277,13 @@ public sealed partial class MenuController
             switch (action.Kind)
             {
                 case "chocobo-journey-enter":
-                    EnterChocoboJourneyAsync(false);
+                    EnterChocoboJourney(false);
                     break;
                 case "chocobo-journey-attach":
-                    EnterChocoboJourneyAsync(true);
+                    EnterChocoboJourney(true);
+                    break;
+                case "chocobo-journey-attach-confirm":
+                    ConfirmChocoboJourneyAttachment();
                     break;
                 case "chocobo-journey-home-commit":
                     CommitChocoboJourneyHome();
@@ -263,8 +292,8 @@ public sealed partial class MenuController
                     chocoboSources = discoverChocoboSaves?.Invoke() ?? [];
                     Push("chocobo-sources");
                     break;
-                case "chocobo-import-browse":
-                    BrowseChocoboSaveAsync();
+                case "chocobo-import-browse" when ScreenId == "chocobo-sources":
+                    BrowseChocoboSaveAsync(path => Execute(new("chocobo-import-preview", path)));
                     break;
                 case "chocobo-import-preview":
                     chocoboImport = previewChocoboImport?.Invoke(action.SubjectId);
@@ -280,9 +309,6 @@ public sealed partial class MenuController
                     Back();
                     Select(0, Entries.Count);
                     break;
-                case "chocobo-claim-open":
-                    ShowChocoboClaim();
-                    break;
                 case "chocobo-import-commit" when ScreenId == "chocobo-import-preview" && chocoboImport?.CanImport == true:
                     string importMessage = commitChocoboImport?.Invoke() ?? SystemText("ui.executechocoboworldaction.importmessage.import.is.unavailable", "Import is unavailable.");
                     chocoboImport = null;
@@ -295,7 +321,7 @@ public sealed partial class MenuController
                     string claimMessage = commitChocoboClaim?.Invoke() ?? SystemText("ui.executechocoboworldaction.claimmessage.claim.is.unavailable", "Claim is unavailable.");
                     chocoboClaim = null;
                     Back();
-                    Push("chocobo-result");
+                    Push("chocobo-claim-result");
                     SetSystemMessage(() => readChocoboResultText?.Invoke()?.Format(SystemText) ?? claimMessage);
                     _liveData = null;
                     break;
@@ -303,7 +329,7 @@ public sealed partial class MenuController
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
         {
-            Push("chocobo-result");
+            Push(action.Kind == "chocobo-claim-commit" ? "chocobo-claim-result" : "chocobo-result");
             SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
         }
         return true;

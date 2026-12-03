@@ -4,6 +4,12 @@ using System.Security.Cryptography;
 
 namespace Memoria.FF8.Runtime;
 
+public sealed class ChocoboWorldAttachmentReviewRequiredException(int slotBokoId, int companionBokoId) : InvalidOperationException(ChocoboText.Create("chocobo.import.boko-association-required").Fallback)
+{
+    public int SlotBokoId { get; } = slotBokoId;
+    public int CompanionBokoId { get; } = companionBokoId;
+}
+
 public sealed partial class GameSession
 {
     private ChocoboWorldButtons previousJourneyInput;
@@ -77,7 +83,7 @@ public sealed partial class GameSession
         BinaryPrimitives.WriteUInt32LittleEndian(away.AsSpan(20), device);
         BinaryPrimitives.WriteUInt32LittleEndian(away.AsSpan(40), world);
         NativePocketStationState mirror = pocket with { Raw = ImmutableArray.CreateRange(away) };
-        ChocoboWorldJourney journey = new(play, pocket with { Raw = ImmutableArray.CreateRange(home) }, true, mirror.Raw) { DeviceId = device };
+        ChocoboWorldJourney journey = new(play, pocket with { Raw = ImmutableArray.CreateRange(home) }, true, mirror.Raw) { DeviceId = device, IdentityChange = previous?.IdentityChange };
         ChocoboRewardLedger ledger = State.ChocoboRewards;
         NativeChocoboWorldImport outbound = DescribeJourney(play);
         if (ledger.NativeImportSources.TryGetValue(outbound.SourceId, out ChocoboImportReceipt? receipt))
@@ -93,10 +99,10 @@ public sealed partial class GameSession
         ClearChocoboWorldInput();
     }
 
-    public void AttachChocoboWorld(NativeChocoboWorldImport import)
+    public void AttachChocoboWorld(NativeChocoboWorldImport import, Func<int, int?>? readReadiness = null, bool reviewedIdentity = false)
     {
         NativePocketStationState pocket = RequireJourneyMenu();
-        if (ChocoboWorldPlay is not null || (pocket.Flags & 2) == 0 || import.RawWorld.IsDefault || import.RawWorld.Length != 512 || import.SelectedBank is not (0 or 1))
+        if (State.ChocoboWorldJourney is { IsAway: true } || (pocket.Flags & 2) == 0 || import.RawWorld.IsDefault || import.RawWorld.Length != 512 || import.SelectedBank is not (0 or 1))
         {
             throw ChocoboText.Create("chocobo.import.source-changed").InvalidOperation();
         }
@@ -107,12 +113,32 @@ public sealed partial class GameSession
             image.AsSpan(384, 128).CopyTo(image.AsSpan(128));
         }
         uint world = BinaryPrimitives.ReadUInt32LittleEndian(image.AsSpan(40));
-        if (pocket.WorldId != world || image[12] != pocket.Raw[12] || image[13] != (pocket.Raw[13] & 127) || image[14] is not (1 or 2) || (image[0] & 2) == 0)
+        if (pocket.WorldId != world || image[14] is not (1 or 2) || (image[0] & 2) == 0)
         {
             throw ChocoboText.Create("chocobo.import.association-required").InvalidOperation();
         }
-        ChocoboWorldPlayState play = ChocoboWorldSimulation.Attach(image, FreshJourneySeed());
-        State = State with { ChocoboWorldJourney = new(play, null, true, pocket.Raw) { DeviceId = BinaryPrimitives.ReadUInt32LittleEndian(pocket.Raw.AsSpan(20, 4)) } };
+        ChocoboWorldPlayState play = ChocoboWorldSimulation.Attach(image, FreshJourneySeed(), readReadiness);
+        NativeChocoboWorldImport incoming = DescribeJourney(play) with { Revision = BinaryPrimitives.ReadUInt32LittleEndian(import.RawWorld.AsSpan(import.SelectedBank * 256 + 8, 4)) };
+        State.ChocoboRewards.NativeImportSources.TryGetValue(incoming.SourceId, out ChocoboImportReceipt? receipt);
+        if (ChocoboWorldTransfers.StaleSource(incoming, receipt) is { } stale)
+        {
+            throw stale.InvalidOperation();
+        }
+        if (pocket.AssociatedBokoId is int slotBokoId && slotBokoId != incoming.BokoId)
+        {
+            if (world == 0 || image[14] != 2)
+            {
+                throw ChocoboText.Create("chocobo.import.association-required").InvalidOperation();
+            }
+            if (!reviewedIdentity)
+            {
+                throw new ChocoboWorldAttachmentReviewRequiredException(slotBokoId, incoming.BokoId);
+            }
+            // An ordinary slot cannot retain the history of a completed ID exchange.
+            // Rebind this mirror after review. Other Classic profiles keep their own identity checks.
+            pocket = pocket with { Raw = pocket.Raw.SetItem(12, image[12]).SetItem(13, (byte)((pocket.Raw[13] & 128) | image[13])) };
+        }
+        State = State with { PocketStation = pocket, ChocoboWorldJourney = new(play, null, true, pocket.Raw) { DeviceId = BinaryPrimitives.ReadUInt32LittleEndian(pocket.Raw.AsSpan(20, 4)) } };
         ClearChocoboWorldInput();
     }
 
@@ -156,25 +182,41 @@ public sealed partial class GameSession
             previousJourneyInput = held;
             syntheticJourneyInput = 0;
         }
-        if (State.ChocoboWorldAutoBattle && play.Phase == ChocoboWorldPhase.Battle && play.IdleTicks >= 899)
-        {
-            play = play with { IdleTicks = 0 };
-        }
         ChocoboWorldPlayState next = ChocoboWorldSimulation.Advance(play, held, released);
-        // This update only replaces the companion image. FFVIII inventory is reconciled at Home.
-        state = State with { ChocoboWorldJourney = State.ChocoboWorldJourney! with { Play = next } };
+        ChocoboWorldJourney journey = State.ChocoboWorldJourney! with { Play = next };
+        if (play.Phase == ChocoboWorldPhase.OpponentChoice && play.Word(12) != next.Word(12))
+        {
+            NativeChocoboWorldImport previous = DescribeJourney(play);
+            NativeChocoboWorldImport accepted = DescribeJourney(next);
+            journey = journey with { IdentityChange = new(previous.BokoId, previous.Revision) };
+            state = State with { ChocoboWorldJourney = journey, ChocoboRewards = ChangeJourneyIdentity(State.ChocoboRewards, previous, accepted) };
+        }
+        else
+        {
+            state = State with { ChocoboWorldJourney = journey };
+        }
         if (play.AcceptsBattleInput && !next.AcceptsBattleInput)
         {
             syntheticJourneyInput = 0;
         }
     }
 
+    private static ChocoboRewardLedger ChangeJourneyIdentity(ChocoboRewardLedger ledger, NativeChocoboWorldImport previous, NativeChocoboWorldImport accepted)
+    {
+        ledger.NativeImportSources.TryGetValue(previous.SourceId, out ChocoboImportReceipt? oldReceipt);
+        ledger.NativeImportSources.TryGetValue(accepted.SourceId, out ChocoboImportReceipt? priorVisit);
+        // Both identities refer to the same physical finds. Retire the old source and
+        // carry its already delivered counters into the new one until the player chooses Home.
+        ChocoboImportReceipt retired = new(previous.SourceId, previous.Revision, previous.Revision, oldReceipt?.Cycle ?? 0, previous.ClassCounts.Select(count => (byte)count).ToImmutableArray(), previous.ContentSha256);
+        ChocoboImportReceipt carried = new(accepted.SourceId, previous.Revision, previous.Revision, checked((priorVisit?.Cycle ?? -1) + 1), oldReceipt?.ConsumedClassCounters ?? [0, 0, 0, 0], accepted.ContentSha256);
+        return ledger with { NativeImportSources = ledger.NativeImportSources.SetItem(retired.SourceId, retired).SetItem(carried.SourceId, carried) };
+    }
+
     private static NativeChocoboWorldImport DescribeJourney(ChocoboWorldPlayState play)
     {
         ImmutableArray<byte> world = play.World;
         uint revision = BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(8, 4));
-        int boko = ChocoboWorldPlayState.Decimal(world[12]) + world[13] * 100;
-        return new("Memoria", Convert.ToHexString(SHA256.HashData(world.AsSpan())), 0, revision, BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(40, 4)), boko, play.Level, play.Hp, play.MaxHp, world[45], world[0], play.ClassCounts, world[..64], world);
+        return new("Memoria", Convert.ToHexString(SHA256.HashData(world.AsSpan())), 0, revision, BinaryPrimitives.ReadUInt32LittleEndian(world.AsSpan(40, 4)), play.BokoId, play.Level, play.Hp, play.MaxHp, world[45], world[0], play.ClassCounts, world[..64], world);
     }
 
     public ChocoboImportPreview PreviewChocoboWorldHome(NativeChocoboWorldTransferTable table)
@@ -190,7 +232,7 @@ public sealed partial class GameSession
         byte[] image = play.World.ToArray();
         image[14] = 0;
         ChocoboWorldPlayState acknowledged = ChocoboWorldSimulation.Acknowledge(play, image);
-        ChocoboWorldJourney returned = new(acknowledged, home, false, home.Raw) { DeviceId = State.ChocoboWorldJourney!.DeviceId };
+        ChocoboWorldJourney returned = State.ChocoboWorldJourney! with { Play = acknowledged, Home = home, IsAway = false, AssociatedMirror = home.Raw };
         return preview with { Candidate = preview.Candidate with { ChocoboWorldJourney = returned } };
     }
 
@@ -205,7 +247,7 @@ public sealed partial class GameSession
         {
             throw ChocoboText.Create("chocobo.import.source-changed").InvalidOperation();
         }
-        State = current.Candidate;
+        State = StageChocoboTransferAchievements(current);
         ClearChocoboWorldInput();
         return current.Message;
     }

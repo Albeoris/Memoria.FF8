@@ -57,13 +57,20 @@ public static partial class NativeChocoboWorldExportProjection
                 Set(animation, TravelBank, Travel, 1, 15, 15);
                 break;
             case >= 8 and <= 16:
-                int rest = phase - 3;
+                int rest = step == 1 ? 14 : phase - 3;
                 int background = phase is 8 or 12 ? 17 : 18;
                 Set(animation, TravelBank, Travel, 0, rest, rest);
+                if (step == 1)
+                {
+                    Set(animation, TravelBank, Travel, 1, 15, 15);
+                }
                 Set(animation, TravelBank, Travel, 2, background, background);
                 break;
             case 17:
                 Set(animation, MedalBank, Medal, 0, 1, 1);
+                break;
+            case 20:
+                Set(animation, StatusBank, Status, 0, 30, 30);
                 break;
             case 21:
                 Set(animation, BattleBank, Battle, 0, 53, 0);
@@ -108,8 +115,9 @@ public static partial class NativeChocoboWorldExportProjection
         (int enemy, int nextEnemy) = step switch
         {
             5 => (idleEnemy + 3, idleEnemy),
-            6 or 7 => (idleEnemy + 2, idleEnemy),
-            8 => (idleEnemy + 4, idleEnemy),
+            6 or 7 => (idleEnemy + 1, idleEnemy + 2),
+            8 => (idleEnemy + 2, idleEnemy),
+            9 or 10 => (idleEnemy + 4, idleEnemy),
             13 or 14 => (idleEnemy + 1, idleEnemy),
             >= 15 and <= 18 => (idleEnemy + 5, 0),
             _ => (idleEnemy, idleEnemy)

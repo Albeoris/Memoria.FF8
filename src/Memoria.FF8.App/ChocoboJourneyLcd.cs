@@ -35,6 +35,9 @@ internal sealed class ChocoboJourneyLcd
             case ChocoboWorldPhase.Event:
                 DrawEncounter(play, resources);
                 break;
+            case ChocoboWorldPhase.OpponentChoice:
+                DrawOpponentChoice(play.OpponentChoice, resources);
+                break;
             case ChocoboWorldPhase.Rest:
             case ChocoboWorldPhase.Status:
             case ChocoboWorldPhase.Victory:
@@ -74,7 +77,11 @@ internal sealed class ChocoboJourneyLcd
             DrawBoko(resources, 2, bokoX, 24 - motion);
             return;
         }
-        if (resources is not null && play.EnemyKind < EnemyFrames.Length && resources.TryGetFrame(EnemyFrames[play.EnemyKind], out ChocoboWorldBitmap enemy))
+        if (play.EnemyKind == 5)
+        {
+            DrawBoko(resources, 0, enemyX, 24);
+        }
+        else if (resources is not null && play.EnemyKind < EnemyFrames.Length && resources.TryGetFrame(EnemyFrames[play.EnemyKind], out ChocoboWorldBitmap enemy))
         {
             Plot(enemy, enemyX, 24);
         }
@@ -97,6 +104,24 @@ internal sealed class ChocoboJourneyLcd
         if (cue == ChocoboJourneyBattleCue.MogAssists)
         {
             DrawMog(16, 7 + motion);
+        }
+    }
+
+    private void DrawOpponentChoice(ChocoboWorldOpponentChoice choice, ChocoboWorldPresentationAssets? resources)
+    {
+        DrawBoko(resources, 0, 8, 24);
+        DrawBoko(resources, 2, 24, 24);
+        if (choice is ChocoboWorldOpponentChoice.Waiting or ChocoboWorldOpponentChoice.Accept)
+        {
+            SetPixel(8, 5);
+            SetPixel(7, 6);
+            SetPixel(9, 6);
+        }
+        if (choice is ChocoboWorldOpponentChoice.Waiting or ChocoboWorldOpponentChoice.Decline)
+        {
+            SetPixel(23, 5);
+            SetPixel(25, 5);
+            SetPixel(24, 6);
         }
     }
 

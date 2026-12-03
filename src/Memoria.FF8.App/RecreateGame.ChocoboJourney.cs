@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -24,7 +25,7 @@ internal sealed partial class RecreateGame
     private int? chocoboJourneyControllerGeneration;
     private int chocoboJourneySelection;
     private bool chocoboJourneyActive;
-    private bool chocoboJourneyMouseHeld;
+    private bool IsChocoboJourneyMenu => gameMenus?.ScreenId is "chocobo-journey-home" or "chocobo-claim" or "chocobo-claim-result";
 
     private ChocoboJourneyMenuStatus ReadChocoboJourneyMenu()
     {
@@ -68,7 +69,12 @@ internal sealed partial class RecreateGame
         };
     }
 
-    private void EnterChocoboJourney(string? path)
+    private ChocoboJourneyAttachmentReview? EnterChocoboJourney(string? path)
+    {
+        return EnterChocoboJourney(path, reviewedHash: null);
+    }
+
+    private ChocoboJourneyAttachmentReview? EnterChocoboJourney(string? path, string? reviewedHash)
     {
         ChocoboJourneyMenuStatus status = ReadChocoboJourneyMenu();
         if (status.UnavailableReason is { } reason)
@@ -77,7 +83,34 @@ internal sealed partial class RecreateGame
         }
         if (status.Attach && path is not null)
         {
-            session.AttachChocoboWorld(NativeChocoboWorldReader.ReadPcCompanion(ReadChocoboWorldFile(path)));
+            NativeChocoboWorldImport import = NativeChocoboWorldReader.ReadPcCompanion(ReadChocoboWorldFile(path));
+            if (reviewedHash is not null && !string.Equals(reviewedHash, import.ContentSha256, StringComparison.Ordinal))
+            {
+                throw ChocoboText.Create("chocobo.import.source-changed").InvalidOperation();
+            }
+            Func<int, int?>? readReadiness = null;
+            if (resourceHost?.Resources.Source.Edition == GameDataEdition.Classic)
+            {
+                string executablePath = Path.Combine(options.GameDirectory, "Chocobo_EN.exe");
+                readReadiness = channel => NativeChocoboWorldAnimationState.TryReadReadinessTicks(executablePath, import.RawWorld.AsSpan(), import.SelectedBank, channel);
+            }
+            try
+            {
+                session.AttachChocoboWorld(import, readReadiness, reviewedIdentity: reviewedHash is not null);
+            }
+            catch (ChocoboWorldAttachmentReviewRequiredException exception) when (reviewedHash is null)
+            {
+                GameSession reviewedSession = session;
+                GameState reviewedState = session.State;
+                return new(exception.SlotBokoId, exception.CompanionBokoId, () =>
+                {
+                    if (gameMenus?.ScreenId != MenuController.ChocoboAttachmentReviewScreen || !ReferenceEquals(session, reviewedSession) || !ChocoboWorldTransfers.SameOwners(session.State, reviewedState))
+                    {
+                        throw ChocoboText.Create("chocobo.import.source-changed").InvalidOperation();
+                    }
+                    EnterChocoboJourney(path, import.ContentSha256);
+                });
+            }
         }
         else if (!status.Resume && !status.Attach && path is null)
         {
@@ -98,6 +131,7 @@ internal sealed partial class RecreateGame
         gameMenus?.InvalidateLiveData();
         PauseChocoboJourneyInput();
         SynchronizeFieldAudioPause();
+        return null;
     }
 
     private void ExitChocoboJourney()
@@ -134,7 +168,8 @@ internal sealed partial class RecreateGame
             session.ClearChocoboWorldInput();
         }
         keyboard.SuppressHeldUiInput();
-        chocoboJourneyMouseHeld = true;
+        previousUiMousePressed = true;
+        previousMenuWheel = null;
     }
 
     private void OpenChocoboJourneyHome()
@@ -157,12 +192,12 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private string CommitChocoboJourneyHome()
+    private ChocoboPresentationText CommitChocoboJourneyHome()
     {
         ChocoboImportPreview preview = chocoboJourneyHome ?? throw ChocoboText.Create("chocobo.import.refresh-required").InvalidOperation();
         string result = session.CommitChocoboWorldHome(preview);
         ExitChocoboJourney();
-        return preview.MessageText?.Format(LocalizeAuthored) ?? result;
+        return preview.MessageText ?? ChocoboWorldPresentation.Literal(result);
     }
 
     private bool UpdateChocoboJourney(GameTime gameTime)
@@ -198,11 +233,12 @@ internal sealed partial class RecreateGame
             keyboard.ModsManagerEnabled = false;
             InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, true);
             MouseState mouse = physicalInput.ReadMouse();
-            bool click = !chocoboJourneyMouseHeld && mouse.LeftButton == ButtonState.Pressed;
-            chocoboJourneyMouseHeld = mouse.LeftButton == ButtonState.Pressed;
-            if (gameMenus?.ScreenId == "chocobo-journey-home")
+            bool pressed = mouse.LeftButton == ButtonState.Pressed;
+            bool click = pressed && !previousUiMousePressed;
+            previousUiMousePressed = pressed;
+            if (IsChocoboJourneyMenu)
             {
-                UpdateChocoboJourneyHome(input, mouse, click);
+                UpdateChocoboJourneyMenu(input, mouse, click);
                 return true;
             }
             if (keyboard.DebugRoomRequested)
@@ -254,10 +290,10 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void UpdateChocoboJourneyHome(InputFrame input, MouseState mouse, bool click)
+    private void UpdateChocoboJourneyMenu(InputFrame input, MouseState mouse, bool click)
     {
         MenuController menus = gameMenus!;
-        if (input.Cancel)
+        if (input.Cancel || keyboard.GameMenuRequested || keyboard.PauseRequested)
         {
             menus.Navigate(MenuInput.Cancel);
         }
@@ -277,7 +313,7 @@ internal sealed partial class RecreateGame
         {
             menus.Navigate(MenuInput.Confirm);
         }
-        if (menus.ScreenId == "chocobo-journey-home")
+        if (chocoboJourneyActive && IsChocoboJourneyMenu)
         {
             Viewport viewport = GraphicsDevice.Viewport;
             menus.PrepareViewport(viewport.Width, viewport.Height);
@@ -285,7 +321,7 @@ internal sealed partial class RecreateGame
             view.Resize(viewport.Width, viewport.Height);
             view.Pointer(mouse.X, mouse.Y, click);
         }
-        if (menus.ScreenId != "chocobo-journey-home")
+        if (!IsChocoboJourneyMenu)
         {
             chocoboJourneyHome = null;
             PauseChocoboJourneyInput();
@@ -302,10 +338,15 @@ internal sealed partial class RecreateGame
     private void UpdateChocoboJourneyOverlay(InputFrame input, Point mouse, bool click)
     {
         ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GraphicsDevice.Viewport.Bounds);
-        int count = chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug ? 2 : 3;
-        if (input.MenuVertical != 0)
+        const int count = 3;
+        int direction = input.MenuVertical;
+        if (direction == 0 && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested))
         {
-            chocoboJourneySelection = (chocoboJourneySelection + Math.Sign(input.MenuVertical) + count) % count;
+            direction = keyboard.UiReverseTabRequested ? -1 : 1;
+        }
+        if (direction != 0)
+        {
+            chocoboJourneySelection = (chocoboJourneySelection + Math.Sign(direction) + count) % count;
         }
         if (click)
         {
@@ -329,6 +370,11 @@ internal sealed partial class RecreateGame
             {
                 session.ToggleChocoboWorldAutoBattle();
                 PauseChocoboJourneyInput();
+            }
+            else if (chocoboJourneySelection == 1)
+            {
+                SetChocoboJourneyOverlay(ChocoboJourneyOverlay.None);
+                gameMenus!.ShowChocoboClaim();
             }
             else
             {

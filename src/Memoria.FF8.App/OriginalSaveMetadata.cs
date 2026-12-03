@@ -12,6 +12,8 @@ internal sealed record OriginalSaveMetadataUpdate(string Path, ImmutableArray<by
 
 internal static class OriginalSaveMetadata
 {
+    public const string FileName = "metadata.xml";
+
     public static OriginalSaveMetadataUpdate? Prepare(string savePath, byte[] content, DateTimeOffset? now = null, byte[]? companion = null)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -21,7 +23,7 @@ internal static class OriginalSaveMetadata
         {
             return null;
         }
-        string metadataPath = Path.Combine(directory, "metadata.xml");
+        string metadataPath = Path.Combine(directory, FileName);
         bool exists = File.Exists(metadataPath);
         Match profile = Regex.Match(Path.GetFileName(directory), "^user_([0-9a-fA-F]+)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         if (!profile.Success)

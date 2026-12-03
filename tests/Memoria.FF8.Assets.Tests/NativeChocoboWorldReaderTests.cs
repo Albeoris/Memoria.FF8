@@ -63,6 +63,7 @@ public sealed class NativeChocoboWorldReaderTests
         image[2 + 0x14] = 2;
         byte[] raw = pocket.Raw.ToArray();
         raw[0] = 3;
+        image.AsSpan(2 + 0x0C, sizeof(ushort)).CopyTo(raw.AsSpan(0x0C));
         image.AsSpan(2 + 0x28, sizeof(uint)).CopyTo(raw.AsSpan(0x28));
         var fixture = Directory.CreateTempSubdirectory("ff8-chocobo-return-");
         try

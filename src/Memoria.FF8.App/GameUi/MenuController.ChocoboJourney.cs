@@ -3,14 +3,17 @@ using Memoria.FF8.Runtime;
 namespace Memoria.FF8.GameUi;
 
 internal sealed record ChocoboJourneyMenuStatus(bool ShowMainEntry, bool Resume, bool Attach, string? UnavailableReason);
+internal sealed record ChocoboJourneyAttachmentReview(int SlotBokoId, int CompanionBokoId, Action Confirm);
 
 public sealed partial class MenuController
 {
+    internal const string ChocoboAttachmentReviewScreen = "chocobo-journey-attachment-review";
     private Func<ChocoboJourneyMenuStatus>? readChocoboJourney;
-    private Action<string?>? enterChocoboJourney;
-    private Func<string>? commitChocoboJourneyHome;
+    private Func<string?, ChocoboJourneyAttachmentReview?>? enterChocoboJourney;
+    private Func<ChocoboPresentationText>? commitChocoboJourneyHome;
+    private ChocoboJourneyAttachmentReview? chocoboJourneyAttachmentReview;
 
-    internal void ConnectChocoboJourney(Func<ChocoboJourneyMenuStatus> read, Action<string?> enter, Func<string> commitHome)
+    internal void ConnectChocoboJourney(Func<ChocoboJourneyMenuStatus> read, Func<string?, ChocoboJourneyAttachmentReview?> enter, Func<ChocoboPresentationText> commitHome)
     {
         readChocoboJourney = read;
         enterChocoboJourney = enter;
@@ -42,6 +45,21 @@ public sealed partial class MenuController
             Help = "Open Boko's journey.",
             HelpText = menus => menus.SystemText("chocobo.journey.help", "Open Boko's journey."),
             Entries = _ => ChocoboJourneyActions()
+        });
+        Register(new MenuScreenDefinition
+        {
+            Id = ChocoboAttachmentReviewScreen,
+            Title = "Review Boko's ID",
+            TitleText = menus => menus.SystemText("chocobo.journey.attach.review.title", "Review Boko's ID"),
+            Help = "Confirm which Boko ID to use for this journey.",
+            HelpText = menus => menus.SystemText("chocobo.journey.attach.review.help", "Confirm which Boko ID to use for this journey."),
+            Entries = _ => [
+                new("cancel", SystemText("ui.registerchocoboworldscreens.entry.label.cancel", "Cancel"), "", Action: new("menu-back")),
+                new("attach", SystemText("chocobo.journey.attach.review.confirm", "Use companion's ID"), "", Action: new("chocobo-journey-attach-confirm"), Enabled: chocoboJourneyAttachmentReview is not null)
+            ],
+            Details = _ => chocoboJourneyAttachmentReview is { } review
+                ? [ChocoboText.Create("chocobo.header.boko-ids", review.CompanionBokoId, review.SlotBokoId).Format(SystemText)]
+                : [Message]
         });
         Register(new MenuScreenDefinition
         {
@@ -83,27 +101,62 @@ public sealed partial class MenuController
         return [new("chocobo-journey-enter", label, status.UnavailableReason ?? SystemText("chocobo.journey.help", "Open Boko's journey."), Action: new("chocobo-journey-enter"), Enabled: enabled) { DisabledReason = status.UnavailableReason }];
     }
 
-    private async void EnterChocoboJourneyAsync(bool attach)
+    private void EnterChocoboJourney(bool attach)
     {
-        if (enterChocoboJourney is null || ScreenId != "chocobo-journey" || ChocoboJourneyStatus is not { UnavailableReason: null } status || status.Attach != attach)
+        if (enterChocoboJourney is not { } enter || !IsOpen || ScreenId != "chocobo-journey" || ChocoboJourneyStatus is not { UnavailableReason: null } status || status.Attach != attach)
         {
+            return;
+        }
+        if (attach)
+        {
+            BrowseChocoboSaveAsync(path =>
+            {
+                if (ChocoboJourneyStatus is { Attach: true, UnavailableReason: null } && enter(path) is { } review)
+                {
+                    ShowChocoboJourneyAttachmentReview(review);
+                }
+            });
             return;
         }
         try
         {
-            if (!attach)
-            {
-                enterChocoboJourney(null);
-                return;
-            }
-            if (browseChocoboSave is not null && await browseChocoboSave() is { } path)
-            {
-                enterChocoboJourney(path);
-            }
+            enter(null);
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
+        }
+    }
+
+    private void ShowChocoboJourneyAttachmentReview(ChocoboJourneyAttachmentReview review)
+    {
+        Push(ChocoboAttachmentReviewScreen);
+        chocoboJourneyAttachmentReview = review;
+        Select(0, Entries.Count);
+        void ClearReview(string _)
+        {
+            chocoboJourneyAttachmentReview = null;
+            ScreenOpened -= ClearReview;
+        }
+        ScreenOpened += ClearReview;
+    }
+
+    private void ConfirmChocoboJourneyAttachment()
+    {
+        if (!IsOpen || ScreenId != ChocoboAttachmentReviewScreen || chocoboJourneyAttachmentReview is not { } review)
+        {
+            return;
+        }
+        chocoboJourneyAttachmentReview = null;
+        try
+        {
+            review.Confirm();
+            Back();
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
+            Select(0, Entries.Count);
         }
     }
 
@@ -122,11 +175,11 @@ public sealed partial class MenuController
         }
         try
         {
-            string result = commitChocoboJourneyHome();
+            ChocoboPresentationText result = commitChocoboJourneyHome();
             chocoboImport = null;
             Back();
             Push("chocobo-journey-home-result");
-            SetSystemMessage(() => readChocoboResultText?.Invoke()?.Format(SystemText) ?? result);
+            SetSystemMessage(() => result.Format(SystemText));
             InvalidateLiveData();
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException)

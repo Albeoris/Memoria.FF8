@@ -4,6 +4,9 @@ chocobo.journey.help	Open Boko's journey.	Ouvrir le voyage de Boko.	Bokos Reise 
 chocobo.journey.play	Play	Jouer	Spielen	Gioca	Jugar	遊ぶ	Играть
 chocobo.journey.attach	Choose companion save…	Choisir la sauvegarde du voyage…	Reisespielstand auswählen…	Scegli il salvataggio del viaggio…	Elegir la partida del viaje…	冒険のセーブデータを選ぶ…	Выбрать сохранение похода…
 chocobo.journey.attach.help	Boko is already away. Choose the companion save for this journey.	Boko est déjà parti. Choisissez la sauvegarde de ce voyage.	Boko ist bereits unterwegs. Wähle den Spielstand für diese Reise.	Boko è già in viaggio. Scegli il salvataggio di questo viaggio.	Boko ya está de viaje. Elige la partida de este viaje.	ボコはすでに冒険中です。この冒険のセーブデータを選んでください。	Боко уже в походе. Выберите сохранение этого похода.
+chocobo.journey.attach.review.title	Review Boko's ID	Vérifier l’ID de Boko	Bokos ID überprüfen	Controlla l’ID di Boko	Revisar el ID de Boko	ボコのIDを確認	Проверка ID Боко
+chocobo.journey.attach.review.help	Confirm which Boko ID to use for this journey.	Confirmez l’ID de Boko à utiliser pour ce voyage.	Bestätige die Boko-ID für diese Reise.	Conferma l’ID di Boko da usare per questo viaggio.	Confirma el ID de Boko que se usará en este viaje.	この冒険で使うボコのIDを確認してください。	Подтвердите ID Боко для этого похода.
+chocobo.journey.attach.review.confirm	Use companion's ID	Utiliser l’ID du fichier de voyage	ID des Reisespielstands verwenden	Usa l’ID del salvataggio del viaggio	Usar el ID del archivo del viaje	冒険データのIDを使う	Использовать ID из файла похода
 chocobo.journey.resume	Resume journey	Reprendre le voyage	Reise fortsetzen	Riprendi il viaggio	Continuar el viaje	冒険を再開	Продолжить поход
 chocobo.journey.depart	Send Boko into the world	Envoyer Boko en voyage	Boko auf Reisen schicken	Manda Boko in viaggio	Enviar a Boko de viaje	ボコを冒険に送り出す	Отправить Боко в мир
 chocobo.journey.home	Bring Boko home	Ramener Boko	Boko nach Hause holen	Riporta Boko a casa	Traer a Boko a casa	ボコを連れ戻す	Домой
@@ -35,6 +38,10 @@ chocobo.journey.travel	Travel	Voyage	Reise	Viaggio	Viaje	移動	Путешест
 chocobo.journey.battle	Battle	Combat	Kampf	Battaglia	Combate	バトル	Бой
 chocobo.journey.event	Encounter	Rencontre	Begegnung	Incontro	Encuentro	イベント	Встреча
 chocobo.journey.weapon.choose	Choose a weapon	Choix de l'arme	Waffe wählen	Scegli un'arma	Elegir arma	武器を選ぶ	Выбор оружия
+chocobo.journey.opponent-id.title	Take the opponent's ID?	Prendre l’identifiant de l’adversaire ?	Kennung des Gegners übernehmen?	Prendere l’identificativo dell’avversario?	¿Tomar el identificador del rival?	相手のIDを引き継ぎますか？	Принять ID противника?
+chocobo.journey.opponent-id.help	{0} Take ID {1:D4}   ·   {2} Keep Boko's ID	{0} Prendre l’ID {1:D4}   ·   {2} Garder l’ID de Boko	{0} ID {1:D4} übernehmen   ·   {2} Bokos ID behalten	{0} Prendi l’ID {1:D4}   ·   {2} Mantieni l’ID di Boko	{0} Tomar ID {1:D4}   ·   {2} Conservar el ID de Boko	{0} ID {1:D4} を引き継ぐ   ·   {2} ボコのIDを維持する	{0} Принять ID {1:D4}   ·   {2} Сохранить ID Боко
+chocobo.journey.opponent-id.accept	Taking ID {0:D4}	Adoption de l’ID {0:D4}	ID {0:D4} wird übernommen	Adozione dell’ID {0:D4}	Adoptando el ID {0:D4}	ID {0:D4} を引き継ぎます	Принятие ID {0:D4}
+chocobo.journey.opponent-id.decline	Keeping Boko's ID	Conservation de l’ID de Boko	Bokos ID bleibt erhalten	Mantenimento dell’ID di Boko	Conservando el ID de Boko	ボコのIDを維持します	ID Боко сохраняется
 chocobo.journey.medal	Medal board	Grille des médailles	Medaillenfeld	Griglia delle medaglie	Tablero de medallas	メダルボード	Поле медалей
 chocobo.journey.rest	Rest	Repos	Ruhe	Riposo	Descanso	休憩	Отдых
 chocobo.journey.status.title	Boko's status	État de Boko	Bokos Status	Stato di Boko	Estado de Boko	ボコの状態	Состояние Боко
@@ -45,7 +52,9 @@ chocobo.journey.paused	Journey paused	Voyage en pause	Reise pausiert	Viaggio in 
 chocobo.journey.continue	Continue	Continuer	Fortsetzen	Continua	Continuar	続ける	Продолжить
 chocobo.journey.auto	Auto-battle · {0}	Combat automatique · {0}	Automatischer Kampf · {0}	Battaglia automatica · {0}	Combate automático · {0}	オートバトル · {0}	Автобой · {0}
 chocobo.journey.controls	{0} Actions   ·   {1} Confirm	{0} Actions   ·   {1} Confirmer	{0} Aktionen   ·   {1} Bestätigen	{0} Azioni   ·   {1} Conferma	{0} Acciones   ·   {1} Confirmar	{0} 操作   ·   {1} 決定	{0} Действия   ·   {1} Подтвердить
-chocobo.journey.legacy-claim	Review the remaining exclusive items.	Consultez les objets exclusifs restants.	Sieh dir die noch verfügbaren exklusiven Gegenstände an.	Esamina gli oggetti esclusivi rimasti.	Revisa los objetos exclusivos restantes.	残りの限定アイテムを確認します。	Просмотрите оставшиеся эксклюзивные предметы.
+chocobo.journey.cheat.label	Cheat · Claim exclusive items…	Triche · Recevoir les objets exclusifs…	Cheat · Exklusive Items erhalten…	Trucco · Ricevi gli oggetti esclusivi…	Truco · Recibir objetos exclusivos…	チート · 限定アイテムを受け取る…	Чит · Получить эксклюзивные предметы…
+chocobo.journey.cheat.title	Cheat · Chocobo World rewards	Triche · Récompenses du Monde des Chocobos	Cheat · Belohnungen aus Chocobo World	Trucco · Ricompense del Mondo dei Chocobo	Truco · Recompensas del Mundo de Chocobo	チート · チョコボワールドの報酬	Чит · Награды мира чокобо
+chocobo.journey.cheat.help	Review the remaining exclusive items.	Consultez les objets exclusifs restants.	Sieh dir die noch verfügbaren exklusiven Gegenstände an.	Esamina gli oggetti esclusivi rimasti.	Revisa los objetos exclusivos restantes.	残りの限定アイテムを確認します。	Просмотрите оставшиеся эксклюзивные предметы.
 chocobo.journey.move.boko	Boko attacks	Boko attaque	Boko greift an	Boko attacca	Boko ataca	ボコが攻撃	Боко атакует
 chocobo.journey.move.enemy	The opponent attacks	L'adversaire attaque	Der Gegner greift an	Il nemico attacca	El rival ataca	敵が攻撃	Противник атакует
 chocobo.journey.move.mog	MiniMog helps Boko	MiniMog aide Boko	MiniMog hilft Boko	MiniMog aiuta Boko	MiniMog ayuda a Boko	ミニモグがボコを助けます	МиниМог помогает Боко

@@ -15,7 +15,8 @@ internal static class OriginalSavePublication
     {
         temporarySavePath = Path.GetFullPath(temporarySavePath);
         destinationPath = Path.GetFullPath(destinationPath);
-        if (string.Equals(temporarySavePath, destinationPath, StringComparison.OrdinalIgnoreCase) || !ValidJournalName(Path.GetFileName(destinationPath)))
+        ValidateDestination(destinationPath);
+        if (string.Equals(temporarySavePath, destinationPath, StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException("Original save publication requires a separate staged file and an ordinary destination filename.");
         }
@@ -32,6 +33,15 @@ internal static class OriginalSavePublication
             {
                 File.Delete(temporarySavePath);
             }
+        }
+    }
+
+    public static void ValidateDestination(string destinationPath)
+    {
+        string name = Path.GetFileName(destinationPath);
+        if (!ValidJournalName(name) || name.Equals(OriginalChocoboWorldExport.CompanionFileName, StringComparison.OrdinalIgnoreCase) || name.Equals(OriginalSaveMetadata.FileName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Choose a numbered FFVIII slot or a separate ordinary-save filename.", nameof(destinationPath));
         }
     }
 
@@ -59,7 +69,8 @@ internal static class OriginalSavePublication
             throw new IOException("The original save destination already exists.");
         }
         string companionPath = Path.Combine(directory, OriginalChocoboWorldExport.CompanionFileName);
-        string metadataPath = Path.Combine(directory, "metadata.xml");
+        string metadataPath = Path.Combine(directory, OriginalSaveMetadata.FileName);
+        byte[]? publishedCompanion = reviewed?.PublishedCompanion;
         if (reviewed is not null)
         {
             if (!string.Equals(reviewed.Destination, destinationPath, StringComparison.OrdinalIgnoreCase))
@@ -71,14 +82,14 @@ internal static class OriginalSavePublication
             {
                 RequireUnchanged(companionPath, reviewed.PreviousCompanion);
             }
-            if (reviewed.Companion is not null)
+            if (publishedCompanion is not null)
             {
                 RequireUnchanged(metadataPath, reviewed.PreviousMetadata);
             }
         }
         if (refreshPreview)
         {
-            bool sameCompanion = reviewed?.Companion is not null && SameBytes(reviewed.Companion, reviewed.PreviousCompanion);
+            bool sameCompanion = publishedCompanion is not null && SameBytes(publishedCompanion, reviewed?.PreviousCompanion);
             content = sameCompanion && previousSave is not null && OriginalSavePreviewSequence.MatchesPublished(content, previousSave)
                 ? previousSave
                 : OriginalSavePreviewSequence.Refresh(content, destinationPath);
@@ -99,11 +110,11 @@ internal static class OriginalSavePublication
         {
             changes.Add(CreateChange(companionPath, existingCompanion, existingCompanion));
         }
-        OriginalSaveMetadataUpdate? metadata = OriginalSaveMetadata.Prepare(destinationPath, content, companion: reviewed?.Companion);
+        OriginalSaveMetadataUpdate? metadata = OriginalSaveMetadata.Prepare(destinationPath, content, companion: publishedCompanion);
         if (metadata is not null)
         {
             byte[]? originalMetadata = metadata.OriginalBytes?.ToArray();
-            if (reviewed?.Companion is not null && !SameBytes(originalMetadata, reviewed.PreviousMetadata))
+            if (publishedCompanion is not null && !SameBytes(originalMetadata, reviewed?.PreviousMetadata))
             {
                 throw Conflict(metadata.Path);
             }
@@ -221,8 +232,7 @@ internal static class OriginalSavePublication
                 }
                 else
                 {
-                    PublishStage(directory, path, change.After, change.Before);
-                    File.SetLastWriteTimeUtc(path, change.BeforeUtc!.Value);
+                    PublishStage(directory, path, change.After, change.Before, change.BeforeUtc);
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -236,7 +246,7 @@ internal static class OriginalSavePublication
         }
     }
 
-    private static void PublishStage(string directory, string path, byte[]? before, byte[] after)
+    private static void PublishStage(string directory, string path, byte[]? before, byte[] after, DateTime? timestamp = null)
     {
         string stage = Path.Combine(directory, StageFileName);
         try
@@ -245,6 +255,10 @@ internal static class OriginalSavePublication
             {
                 stream.Write(after);
                 stream.Flush(flushToDisk: true);
+            }
+            if (timestamp is { } time)
+            {
+                File.SetLastWriteTimeUtc(stage, time);
             }
             RequireUnchanged(stage, after);
             RequireUnchanged(path, before);

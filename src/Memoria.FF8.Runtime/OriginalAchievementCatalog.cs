@@ -37,8 +37,7 @@ public static class OriginalAchievementCatalog
         new(26, Id("chocobo.capture"), "CAPTURE_CHOCOBO_FIRST_TIME", "Chocobo", true),
         new(27, Id("ragnarok"), "FOUND_RAGNAROK", "Ragnarok", true),
         new(28, Id("salary.first"), "SEED_FIRST_SALARY", "First salary", true),
-        // TODO(TD-018): Publish ChocoLoot and Boko-level facts from an implemented Chocobo World import transaction.
-        new(29, Id("chocoworld.item"), "CHOCORPG_FIRST_ITEM", "Choco loot", false, "Chocobo World item import is not implemented."),
+        new(29, Id("chocoworld.item"), "CHOCORPG_FIRST_ITEM", "Choco loot", true),
         // TODO(TD-019): Validate the authored field-triggered Omega return from a compatible gameplay checkpoint.
         new(30, Id("omega"), "BEAT_OMEGA_WEAPON", "Omega Destroyed", true),
         new(31, Id("obel_lake"), "OBEL_LAKE_SECRET", "Obel Lake Secret", true),
@@ -49,8 +48,7 @@ public static class OriginalAchievementCatalog
         new(36, Id("timber_maniacs"), "TIMBER_MANIACS", "Timber Maniacs", true),
         new(37, Id("magazines.all"), "MAGAZINES_ADDICT", "Magazine Addict", true),
         new(38, Id("draw.points.100"), "MAGIC_FINDER", "Magic Miner", true),
-        // TODO(TD-018): Decode the original Chocobo World level operand in its future import owner before enabling this entry.
-        new(39, Id("chocoworld.level.100"), "CHICOBO_TOP_LEVEL", "Top Level Boko", false, "Chocobo World level import and its native encoding are not implemented."),
+        new(39, Id("chocoworld.level.100"), "CHICOBO_TOP_LEVEL", "Top Level Boko", true),
         new(40, Id("blue_magic.all"), "BLUE_MAGICS", "Blue Magic Master", true),
         new(41, Id("angelo.all"), "DOG_TRICKS", "Dog Trainer", true),
         new(42, AchievementRegistry.EnemiesDefeated100, "TOTAL_KILLS_100", "100 kills", true),
@@ -90,9 +88,11 @@ public static class OriginalAchievementCatalog
         Action(25, OriginalAchievementActionKind.FinishGame, predicate: fact => fact.SquallExperience < 7000);
         Action(27, OriginalAchievementActionKind.Ragnarok);
         Action(28, OriginalAchievementActionKind.FirstSalary);
+        Action(29, OriginalAchievementActionKind.ChocoLoot);
         Action(33, OriginalAchievementActionKind.CardsClubMaster);
         Action(34, OriginalAchievementActionKind.RareCardLost);
         Action(38, OriginalAchievementActionKind.DrawPoint, 100, scope: AchievementScope.AccountCumulative);
+        Action(39, OriginalAchievementActionKind.TopLevelBoko);
         registry.Register<BattleKillTotalObservedEvent>(Definition(5), fact => fact.RewardPolicy == BattleRewardPolicy.NativeCombat && fact.Outcome == BattleOutcome.Victory ? Boolean(fact.DiablosAcquired) : null);
         registry.Register<BattleKillTotalObservedEvent>(Definition(32), fact => fact.RewardPolicy == BattleRewardPolicy.NativeCombat && fact.Outcome == BattleOutcome.Victory ? Boolean(fact.UfoCompleted) : null);
         registry.Register<BattleKillTotalObservedEvent>(Definition(43, 1000), fact => QualifyingKills(fact));

@@ -11,6 +11,7 @@ internal sealed partial class ChocoboWorldSimulation
     private readonly byte[] world;
     private ChocoboWorldPlayState play;
     private uint seed;
+    private bool idle;
     private int Level => world[1] == 0 ? 100 : Decimal(world[1]);
 
     private ChocoboWorldSimulation(ChocoboWorldPlayState source)
@@ -57,7 +58,7 @@ internal sealed partial class ChocoboWorldSimulation
 
     internal static ChocoboWorldPlayState Acknowledge(ChocoboWorldPlayState source, byte[] image) => new ChocoboWorldSimulation(source with { World = ImmutableCollectionsMarshal.AsImmutableArray(image) }).Complete();
 
-    internal static ChocoboWorldPlayState Attach(byte[] image, uint initialSeed)
+    internal static ChocoboWorldPlayState Attach(byte[] image, uint initialSeed, Func<int, int?>? readReadiness = null)
     {
         ChocoboWorldSimulation step = new(new() { World = ImmutableCollectionsMarshal.AsImmutableArray(image), RandomSeed = initialSeed });
         if (image[14] == 1)
@@ -67,6 +68,14 @@ internal sealed partial class ChocoboWorldSimulation
             step.world[47] = 7;
             step.world[52] = 24;
         }
+        else if (readReadiness is not null && ReadinessChannel(image[47], image[52]) is int channel)
+        {
+            step.play = step.play with
+            {
+                AnimationTicks = readReadiness(channel) ?? 0,
+                BokoVictoryTicks = image[47] == 3 && image[52] == 16 ? readReadiness(0) ?? 0 : 0
+            };
+        }
         ChocoboWorldPlayState result = step.Complete();
         result.Validate();
         return result;
@@ -75,7 +84,9 @@ internal sealed partial class ChocoboWorldSimulation
     internal static ChocoboWorldPlayState Advance(ChocoboWorldPlayState source, ChocoboWorldButtons held, ChocoboWorldButtons released)
     {
         ChocoboWorldSimulation step = new(source);
-        step.play = source with { IdleTicks = held == 0 ? Math.Min(900, source.IdleTicks + 1) : 0 };
+        bool hasInput = (held | released) != 0;
+        step.idle = !hasInput && source.IdleTicks == 900;
+        step.play = source with { IdleTicks = hasInput ? 1 : Math.Min(900, source.IdleTicks + 1) };
         // The serialized PC graphics cursors describe the imported frame only.
         // Classic export rebuilds them for the new phase after simulation advances.
         step.world.AsSpan(128, 128).Clear();
@@ -91,18 +102,9 @@ internal sealed partial class ChocoboWorldSimulation
                 Travel(held, released);
                 break;
             case 2:
-                if (play.IdleTicks >= 900 && world[54] == 0)
+                if (idle && world[54] == 0 && world[52] == 0)
                 {
-                    if (world[52] == 0)
-                    {
-                        ReplacePoint(world[49], 8);
-                        world[15] = (byte)FollowPoint(world[15]);
-                    }
-                    if (world[48] is 7 or 9)
-                    {
-                        BeginBattle(world[48] == 9);
-                    }
-                    else
+                    if (!LeaveEncounterApproach())
                     {
                         CompleteEvent(world[48]);
                     }
@@ -111,7 +113,7 @@ internal sealed partial class ChocoboWorldSimulation
                 Event(released);
                 break;
             case 3:
-                if (play.IdleTicks >= 900 && world[52] == 0)
+                if (idle && world[52] is 0 or 2 or 3 or 6 or 9 or 13 or 15)
                 {
                     IdleBattle();
                     break;
@@ -124,7 +126,7 @@ internal sealed partial class ChocoboWorldSimulation
                 Status(released);
                 break;
             case 7:
-                play = play with { IdleTicks = 0 };
+                play = play with { IdleTicks = 1 };
                 if (world[52] == 0 || --world[52] == 0)
                 {
                     EnterTravel();
@@ -134,19 +136,24 @@ internal sealed partial class ChocoboWorldSimulation
                 Rest(released);
                 break;
             case 17:
-                if (play.IdleTicks >= 900)
+                if (idle && world[52] == 0)
                 {
-                    int slot = world[55 + (Draw() * world[53] >> 8)];
-                    SetWord(50, Word(50) | 1 << slot);
+                    int slot = world[55 + (Draw() * (world[53] + 1) >> 8)];
+                    SetWord(50, Word(50) | unchecked((ushort)(1 << slot)));
                     FinishMedal(true);
                     break;
                 }
-                play = play with { IdleTicks = 0 };
+                play = play with { IdleTicks = 1 };
                 Medal(released);
                 break;
+            case 20:
+                play = play with { IdleTicks = 1 };
+                UpdateOpponentChoice(released);
+                break;
             case 21:
-                play = play with { IdleTicks = 0 };
-                if (FinishedPresentation(ChocoboWorldButtons.None))
+                play = play with { IdleTicks = 1 };
+                world[52] = (byte)Math.Min(8, world[52] + 1);
+                if (FinishedPresentation())
                 {
                     world[0] |= 32;
                     ReturnToTravel();
@@ -157,9 +164,9 @@ internal sealed partial class ChocoboWorldSimulation
         }
     }
 
-    private bool FinishedPresentation(ChocoboWorldButtons released)
+    private bool FinishedPresentation()
     {
-        if (play.AnimationTicks == 0 || released == ChocoboWorldButtons.Action)
+        if (play.AnimationTicks == 0)
         {
             return true;
         }
@@ -171,6 +178,9 @@ internal sealed partial class ChocoboWorldSimulation
     {
         world[47] = 1;
         world[52] = 0;
+        world[53] = 1;
+        world[54] = 0;
+        play = play with { TravelAccelerated = false };
     }
 
     private void ReturnToTravel()
@@ -179,7 +189,7 @@ internal sealed partial class ChocoboWorldSimulation
         world[52] = 24;
     }
 
-    private void InitializeBoko(int id)
+    private static int BokoRank(int id)
     {
         int ones = id % 10;
         int tens = id / 10 % 10;
@@ -196,7 +206,12 @@ internal sealed partial class ChocoboWorldSimulation
         {
             rank = 1;
         }
-        world[6] = (byte)(id == 211 ? 0 : rank);
+        return id == 211 ? 0 : rank;
+    }
+
+    private void InitializeBoko(int id)
+    {
+        world[6] = (byte)BokoRank(id);
         world[1] = 1;
         world[7] = 4;
         world[15] = 2;
@@ -350,11 +365,17 @@ internal sealed partial class ChocoboWorldSimulation
         int facing = world[15];
         int offset = facing is 0 or 2 ? 16 : 18;
         int previous = Word(offset);
-        int distance = play.IdleTicks >= 900 ? 48 : 4;
-        if (accelerated == facing)
+        int distance = idle ? 48 : 4;
+        bool running = accelerated == facing;
+        if (running)
         {
             distance *= 3;
         }
+        if (running || play.TravelAccelerated)
+        {
+            requested = -1;
+        }
+        play = play with { TravelAccelerated = running || play.TravelAccelerated && (held & ~ChocoboWorldButtons.Action) != 0 };
         int next = previous + (facing is 0 or 3 ? distance : -distance);
         SetWord(offset, next < 0 ? 0x47FF : next >= 0x4800 ? 0 : next);
         world[53] = (byte)(accelerated == facing ? 3 : 1);
@@ -364,6 +385,10 @@ internal sealed partial class ChocoboWorldSimulation
             if (point >= 0)
             {
                 world[49] = (byte)point;
+                if (requested >= 0)
+                {
+                    world[15] = (byte)requested;
+                }
                 BeginEvent();
                 return;
             }
@@ -372,6 +397,7 @@ internal sealed partial class ChocoboWorldSimulation
             {
                 ReadOnlySpan<byte> variations = [0, 0, 2, 3, 4, 1, 7, 8, 0, 0, 1, 2, 3, 5, 7, 5, 0, 0, 1, 2, 4, 5, 7, 6, 0, 0, 0, 1, 2, 5, 7, 4, 0, 0, 0, 1, 3, 5, 7, 6, 0, 0, 0, 1, 2, 5, 7, 3];
                 int roll = Draw() & 15;
+                world[15] = (byte)(requested >= 0 ? requested : facing);
                 BeginRest(roll < 8 ? 0 : variations[world[7] * 8 + roll - 8]);
                 return;
             }
@@ -381,16 +407,26 @@ internal sealed partial class ChocoboWorldSimulation
         {
             world[47] = 4;
             world[52] = 3;
+            world[53] = 8;
             world[54] = 0;
+            world[56] = 0;
         }
     }
 
     private void Status(ChocoboWorldButtons released)
     {
         int page = world[54];
-        if (released is ChocoboWorldButtons.Right or ChocoboWorldButtons.Left)
+        if (world[52] == 2)
         {
-            int delta = released == ChocoboWorldButtons.Right ? 1 : 6;
+            world[53] += 8;
+            if (world[53] >= 32)
+            {
+                world[52] = 3;
+            }
+        }
+        else if ((released & (ChocoboWorldButtons.Left | ChocoboWorldButtons.Right)) != 0)
+        {
+            int delta = (released & ChocoboWorldButtons.Left) != 0 ? 6 : 1;
             do
             {
                 page = (page + delta) % 7;
@@ -398,25 +434,27 @@ internal sealed partial class ChocoboWorldSimulation
             while (page == 3 || page == 5 && (world[0] & 8) == 0);
             world[54] = (byte)page;
         }
-        else if (released is ChocoboWorldButtons.Up or ChocoboWorldButtons.Down)
-        {
-            bool up = released == ChocoboWorldButtons.Up;
-            switch (page)
-            {
-                case 4:
-                    world[0] = (byte)(up ? world[0] & ~128 : world[0] | 128);
-                    break;
-                case 5:
-                    world[0] = (byte)(up ? world[0] | 16 : world[0] & ~16);
-                    break;
-                case 6:
-                    world[7] = (byte)Math.Clamp(world[7] + (up ? 1 : -1), 0, 5);
-                    break;
-            }
-        }
-        else if (released == ChocoboWorldButtons.Action)
+        else if ((released & ChocoboWorldButtons.Action) != 0)
         {
             EnterTravel();
+        }
+        bool up = (released & ChocoboWorldButtons.Up) != 0;
+        bool down = (released & ChocoboWorldButtons.Down) != 0;
+        switch (page)
+        {
+            case 0:
+                world[15] = (byte)((world[15] + (up ? 3 : down ? 1 : 0)) & 3);
+                break;
+            case 4:
+                world[0] = (byte)(down ? world[0] | 128 : up ? world[0] & ~128 : world[0]);
+                break;
+            case 5:
+                world[0] = (byte)(down ? world[0] & ~16 : up ? world[0] | 16 : world[0]);
+                break;
+            case 6:
+                int moveRange = Math.Min(5, world[7] + (up ? 1 : 0));
+                world[7] = (byte)Math.Max(0, moveRange - (down ? 1 : 0));
+                break;
         }
     }
 }
