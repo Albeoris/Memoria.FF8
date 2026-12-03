@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using static Memoria.FF8.Runtime.NativeBattleEffect70Profile;
 
@@ -9,6 +11,44 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleEffect70ResourceTests
 {
+    [Fact]
+    public void SelectedGrieverDeathChainBindsShockwavePulsarAndTransformation()
+    {
+        string directory = TestResources.GameDirectory;
+        string loose = Path.Combine(directory, "DEMASTER_EXP");
+        string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs", "data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs", "data/magic.fl", "data/magic.fi", "data/magic.fs"];
+        Assert.SkipUnless(paths.All(path => File.Exists(Path.Combine(loose, path))), "Installed loose Remastered resources are required.");
+        using RemasteredGameDataSource source = new(directory);
+        source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(loose, path)))));
+        source.SealLooseData();
+        ResourceService selected = new(source, "en");
+        using BattleAssets battle = new(directory, selected);
+        NativeBattleAiDefinition griever = battle.ReadEnemyAi(122, 91);
+        Assert.Equal(new byte[] { 4, 204, 12, 6 }, griever.Scripts[1].AsSpan(201, 4).ToArray());
+        Assert.Equal(new byte[] { 4, 204, 12, 6 }, griever.Scripts[3].AsSpan(38, 4).ToArray());
+        Assert.Equal(new byte[] { 4, 139, 12, 2 }, griever.Scripts[3].AsSpan(60, 4).ToArray());
+        NativeBattleAiAbility pulsarAction = griever.Abilities[griever.LevelBand * 16 + 6];
+        NativeBattleAiAbility transitionAction = griever.Abilities[griever.LevelBand * 16 + 2];
+        Assert.Equal((8, 14, 362), ((int)pulsarAction.Command, (int)pulsarAction.Sequence, (int)pulsarAction.Id));
+        Assert.Equal((8, 15, 351), ((int)transitionAction.Command, (int)transitionAction.Sequence, (int)transitionAction.Id));
+        Assert.Equal(70, Assert.Single(battle.NativeActions, item => item.Command == 8 && item.ActionId == 362).MagicId);
+        Assert.Equal(79, Assert.Single(battle.NativeActions, item => item.Command == 8 && item.ActionId == 351).MagicId);
+
+        using GameAssets game = new(directory, resources: selected);
+        var catalog = game.ReadNativeEffectCatalogForEffects([70, 79]);
+        NativeBattleEffect70Resources pulsar = Assert.IsType<NativeBattleEffect70Resources>(Assert.Single(catalog, entry => entry.Effect == 70).Effect70Resources);
+        Assert.Same(game.ReadNativeEffect70Resources(), pulsar);
+        Assert.Equal(234016, pulsar.MainTim.Data.Length);
+        Assert.Equal(33824, pulsar.Files[360].Data.Length);
+        Assert.Equal(33824, pulsar.Files[361].Data.Length);
+
+        NativeBattleEffect79Resources transition = Assert.IsType<NativeBattleEffect79Resources>(Assert.Single(catalog, entry => entry.Effect == 79).Effect79Resources);
+        Assert.Same(game.ReadNativeEffect79Resources(), transition);
+        Assert.Equal(168992, transition.MainTim.Data.Length);
+        Assert.Equal(new[] { 5292, 4604, 4544, 6092, 33312, 136136 }, Enumerable.Range(396, 6).Select(id => transition.ReadFile(id).Data.Length).ToArray());
+        Assert.Equal((byte)77, NativeBattleMusicLoadSource.Read501A20(transition.ReadFile(401).Data).ReadIdentity().EncodedAkaoId);
+    }
+
     [Fact]
     public void Original_five_ACT_sources_advance_the_complete_selected_node_frame_directories()
     {

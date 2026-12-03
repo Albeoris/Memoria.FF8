@@ -11,28 +11,31 @@ public static class NativeBattleEffect70ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
-        return Enumerable.Range(360, 2).Select(id =>
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
+        ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffectFileDirectoryReader.Read(memory, [360, 361]);
+        if (files[0].Name != "MA8DEF_0.TIM" || files[1].Name != "MA8DEF_1.TIM")
         {
-            uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)id * 4), 4));
-            byte[] bytes = memory.Read(pointer, 128);
-            int end = bytes.AsSpan().IndexOf((byte)0);
-            if (end < 1 || Encoding.ASCII.GetString(bytes.AsSpan(0, end)) != $"MA8DEF_{id - 360}.TIM")
-            {
-                throw new InvalidDataException("Effect70 requires its original native streamed-file directory.");
-            }
-            return new NativeBattleEffectFileAsset(checked((short)id), Encoding.ASCII.GetString(bytes.AsSpan(0, end)), []);
-        }).ToImmutableArray();
+            throw new InvalidDataException("Effect70 requires its original native streamed-file directory.");
+        }
+        return files;
     }
 
     public static NativeBattleEffect70Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, files);
+    }
+
+    internal static NativeBattleEffect70Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 15)) != "mag069-259.tim\0")
         {
             throw new InvalidDataException("Effect70 requires its original initializer texture name.");
         }
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != 2 || files.Where((file, index) => file.FileId != names[index].FileId || file.Name != names[index].Name).Any())
         {
             throw new InvalidDataException("Effect70 streamed inputs disagree with their native directory.");
@@ -54,12 +57,12 @@ public sealed partial class GameAssets
     {
         if (nativeEffect70Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect70ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect70ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
             using IFlArchive magic = OpenArchive("magic");
             NativeBattleEffectInitializerAsset tim = new("mag069-259.tim", Read(magic, "mag069-259.tim").ToImmutableArray());
-            nativeEffect70Resources = NativeBattleEffect70ResourcesReader.Read(executable, tim, files);
+            nativeEffect70Resources = NativeBattleEffect70ResourcesReader.Read(memory, tim, files);
         }
         return nativeEffect70Resources;
     }
