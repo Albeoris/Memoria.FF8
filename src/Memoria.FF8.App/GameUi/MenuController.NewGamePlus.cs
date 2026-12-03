@@ -706,7 +706,11 @@ public sealed partial class MenuController
         if (input is MenuInput.Left or MenuInput.Right)
         {
             int direction = input == MenuInput.Left ? -1 : 1;
-            if (ScreenId == "new-game-plus" && SelectedEntry?.Id is "exp" or "ap")
+            if (HorizontalSlider(out _) is { } slider)
+            {
+                slider.AdjustSteps(direction);
+            }
+            else if (ScreenId == "new-game-plus" && SelectedEntry?.Id is "exp" or "ap")
             {
                 string category = SelectedEntry.Id;
                 SetNgReward(category, ((category == "exp" ? newGamePlusDraft!.ExperienceMultiplierTenths : newGamePlusDraft!.ApMultiplierTenths) + direction) / 10f);

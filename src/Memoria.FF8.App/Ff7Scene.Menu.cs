@@ -360,9 +360,13 @@ internal sealed partial class Ff7Scene
             {
                 Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
             }
-            if (semanticInput.MenuHorizontal != 0)
+            if (settingsModalVersion == menu.SettingsModalVersion)
             {
-                Navigate(semanticInput.MenuHorizontal < 0 ? MenuInput.Left : MenuInput.Right);
+                menu.NavigateHorizontal(semanticInput.MenuHorizontal, sharedInput.MenuHorizontalPressed, sharedInput.MenuHorizontalHeld, sharedInput.SampleTime, sliderInputFrame);
+                if (settingsModalVersion != menu.SettingsModalVersion)
+                {
+                    sharedInput.SuppressHeldUiInput();
+                }
             }
             if (semanticInput.MenuPage != 0)
             {

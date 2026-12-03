@@ -28,7 +28,9 @@ internal sealed class KeyboardInput
     private bool previousActive = true;
 
     private ControlsProfile profile = ControlsProfile.CreateDefault();
-    private bool profileChanged;
+    private bool bindingsChanged;
+    private bool leftStickDeadZoneChanged;
+    private bool rightStickDeadZoneChanged;
     private bool hasSampledInput;
     private SceneEventState? sustainedField;
     private ushort sustainedButtons;
@@ -39,7 +41,9 @@ internal sealed class KeyboardInput
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            profileChanged |= hasSampledInput && profile != value;
+            bindingsChanged |= hasSampledInput && !profile.SharesBindingsWith(value);
+            leftStickDeadZoneChanged |= hasSampledInput && profile.LeftStickDeadZone != value.LeftStickDeadZone;
+            rightStickDeadZoneChanged |= hasSampledInput && profile.RightStickDeadZone != value.RightStickDeadZone;
             profile = value;
         }
     }
@@ -76,6 +80,9 @@ internal sealed class KeyboardInput
     public bool UiSwitchColumnRequested { get; private set; }
     public int UiPaneFocus { get; private set; }
     public int UiCharacterPage { get; private set; }
+    internal int MenuHorizontalPressed { get; private set; }
+    internal int MenuHorizontalHeld { get; private set; }
+    internal TimeSpan SampleTime { get; private set; }
     public bool UiDetailRequested { get; private set; }
     public bool UiConfirmRequested { get; private set; }
     public (UiEditCommand Command, bool Extend)? UiTextEditRequested { get; private set; }
@@ -150,6 +157,8 @@ internal sealed class KeyboardInput
         disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(previousPad.IsButtonDown));
         leftStickDisarmed = true;
         rightStickDisarmed = true;
+        MenuHorizontalPressed = 0;
+        MenuHorizontalHeld = 0;
     }
 
     internal bool AllowsNameText(Keys key) => !disarmedKeys.Contains(key) && !IsArrowKey(key);
@@ -159,6 +168,7 @@ internal sealed class KeyboardInput
 
     internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null)
     {
+        SampleTime = sampleTime;
         if (!pad.IsConnected)
         {
             pad = default;
@@ -168,11 +178,11 @@ internal sealed class KeyboardInput
         disarmedKeys.RemoveWhere(current.IsKeyUp);
         disarmedButtons.RemoveWhere(pad.IsButtonUp);
         bool deviceChanged = ControllerGeneration != previousGeneration;
-        if (!active || !previousActive || profileChanged)
+        if (!active || !previousActive || bindingsChanged)
         {
             disarmedKeys.UnionWith(current.GetPressedKeys());
         }
-        if (!active || !previousActive || profileChanged || deviceChanged || pad.IsConnected && !previousConnected)
+        if (!active || !previousActive || bindingsChanged || deviceChanged || pad.IsConnected && !previousConnected)
         {
             disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(pad.IsButtonDown));
         }
@@ -202,13 +212,24 @@ internal sealed class KeyboardInput
         HashSet<ControlAction> effective = effectiveMatches.Select(match => match.Action).ToHashSet();
         bool Down(ControlAction action) => active && effective.Contains(action);
         bool Pressed(ControlAction action) => !NativeButtonsOwnInput && Down(action) && !previous.Contains(action) && (previousConnected || !pad.IsConnected || effectiveMatches.Any(match => match.Action == action && match.Device == ControlDevice.Keyboard));
-        bool RecoveryPressed(Keys key) => !NativeButtonsOwnInput && active && (RecoveryNavigationEnabled || NamingNavigationEnabled || TextEntryEnabled || ModsManagerEnabled) && !disarmedKeys.Contains(key) && !consumedKeys.Contains(key) && current.IsKeyDown(key) && previousKeyboard.IsKeyUp(key);
+        bool RecoveryDown(Keys key) => !NativeButtonsOwnInput && active && (RecoveryNavigationEnabled || NamingNavigationEnabled || TextEntryEnabled || ModsManagerEnabled) && !disarmedKeys.Contains(key) && !consumedKeys.Contains(key) && current.IsKeyDown(key);
+        bool RecoveryPressed(Keys key) => RecoveryDown(key) && previousKeyboard.IsKeyUp(key);
         Vector2 movement = ApplyRadialDeadZone(pad.ThumbSticks.Left, Profile.LeftStickDeadZone);
         Vector2 camera = ApplyRadialDeadZone(pad.ThumbSticks.Right, Profile.RightStickDeadZone);
-        if (!active || !previousActive || profileChanged || deviceChanged || hasSampledInput && pad.IsConnected && !previousConnected)
+        if (!active || !previousActive || bindingsChanged || deviceChanged || hasSampledInput && pad.IsConnected && !previousConnected)
         {
             leftStickDisarmed |= movement != Vector2.Zero;
             rightStickDisarmed |= camera != Vector2.Zero;
+        }
+        if (leftStickDeadZoneChanged && menuHorizontal == 0 && menuVertical == 0)
+        {
+            // A lower dead zone must not turn a stationary stick into a fresh menu press.
+            Vector2 previousMovement = ApplyRadialDeadZone(previousPad.ThumbSticks.Left, Profile.LeftStickDeadZone);
+            leftStickDisarmed |= Math.Max(Math.Abs(previousMovement.X), Math.Abs(previousMovement.Y)) >= 0.5f;
+        }
+        if (rightStickDeadZoneChanged)
+        {
+            rightStickDisarmed |= previousPad.ThumbSticks.Right != Vector2.Zero;
         }
         leftStickDisarmed &= movement != Vector2.Zero;
         rightStickDisarmed &= camera != Vector2.Zero;
@@ -236,7 +257,19 @@ internal sealed class KeyboardInput
         }
         float horizontal = Down(ControlAction.MoveRight) || Down(ControlAction.MoveLeft) ? (Down(ControlAction.MoveRight) ? 1 : 0) - (Down(ControlAction.MoveLeft) ? 1 : 0) : active ? movement.X : 0;
         float vertical = Down(ControlAction.MoveDown) || Down(ControlAction.MoveUp) ? (Down(ControlAction.MoveDown) ? 1 : 0) - (Down(ControlAction.MoveUp) ? 1 : 0) : active ? -movement.Y : 0;
+        int previousStickHorizontal = menuHorizontal;
         (int stickHorizontal, int stickVertical) = ReadStickNavigation(movement, active, sampleTime);
+        bool rightPressed = Pressed(ControlAction.MoveRight) || RecoveryPressed(Keys.Right);
+        bool leftPressed = Pressed(ControlAction.MoveLeft) || RecoveryPressed(Keys.Left);
+        bool rightHeld = Down(ControlAction.MoveRight) || RecoveryDown(Keys.Right) || menuHorizontal > 0;
+        bool leftHeld = Down(ControlAction.MoveLeft) || RecoveryDown(Keys.Left) || menuHorizontal < 0;
+        MenuHorizontalHeld = NativeButtonsOwnInput ? 0 : (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+        MenuHorizontalPressed = MenuHorizontalHeld switch
+        {
+            > 0 when rightPressed || previousStickHorizontal != menuHorizontal && menuHorizontal > 0 => 1,
+            < 0 when leftPressed || previousStickHorizontal != menuHorizontal && menuHorizontal < 0 => -1,
+            _ => 0
+        };
         SpeedToggleRequested = Pressed(ControlAction.SpeedToggle);
         DebugRoomRequested = Pressed(ControlAction.DebugRoom);
         BattleDebugRequested = Pressed(ControlAction.BattleDebug);
@@ -320,7 +353,7 @@ internal sealed class KeyboardInput
         }
         bool confirm = UiConfirmRequested || RecoveryPressed(Keys.Enter);
         bool cancel = UiCancelRequested || RecoveryPressed(Keys.Escape);
-        InputFrame input = new(horizontal, vertical, confirm, cancel, false, Pressed(ControlAction.QuickSave), (Pressed(ControlAction.MoveDown) || RecoveryPressed(Keys.Down) ? 1 : 0) - (Pressed(ControlAction.MoveUp) || RecoveryPressed(Keys.Up) ? 1 : 0) + stickVertical, Pressed(ControlAction.QuickLoad), Pressed(ControlAction.SaveMenu), Pressed(ControlAction.LoadMenu), (Pressed(ControlAction.MoveRight) || RecoveryPressed(Keys.Right) ? 1 : 0) - (Pressed(ControlAction.MoveLeft) || RecoveryPressed(Keys.Left) ? 1 : 0) + stickHorizontal, (Pressed(ControlAction.UiPageDown) || RecoveryPressed(Keys.PageDown) ? 1 : 0) - (Pressed(ControlAction.UiPageUp) || RecoveryPressed(Keys.PageUp) ? 1 : 0), CameraHorizontal: active ? camera.X != 0 ? camera.X : (Down(ControlAction.RotateRight) ? 1 : 0) - (Down(ControlAction.RotateLeft) ? 1 : 0) : 0, SecondaryVertical: active ? -camera.Y : 0, SecondaryHorizontal: active ? camera.X : 0);
+        InputFrame input = new(horizontal, vertical, confirm, cancel, false, Pressed(ControlAction.QuickSave), (Pressed(ControlAction.MoveDown) || RecoveryPressed(Keys.Down) ? 1 : 0) - (Pressed(ControlAction.MoveUp) || RecoveryPressed(Keys.Up) ? 1 : 0) + stickVertical, Pressed(ControlAction.QuickLoad), Pressed(ControlAction.SaveMenu), Pressed(ControlAction.LoadMenu), (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0) + stickHorizontal, (Pressed(ControlAction.UiPageDown) || RecoveryPressed(Keys.PageDown) ? 1 : 0) - (Pressed(ControlAction.UiPageUp) || RecoveryPressed(Keys.PageUp) ? 1 : 0), CameraHorizontal: active ? camera.X != 0 ? camera.X : (Down(ControlAction.RotateRight) ? 1 : 0) - (Down(ControlAction.RotateLeft) ? 1 : 0) : 0, SecondaryVertical: active ? -camera.Y : 0, SecondaryHorizontal: active ? camera.X : 0);
         previous = effective;
         previousGeneration = ControllerGeneration;
         previousKeyboard = current;
@@ -328,7 +361,9 @@ internal sealed class KeyboardInput
         previousConnected = pad.IsConnected;
         previousActive = active;
         hasSampledInput = true;
-        profileChanged = false;
+        bindingsChanged = false;
+        leftStickDeadZoneChanged = false;
+        rightStickDeadZoneChanged = false;
         return NativeButtonsOwnInput ? default : input with { MenuVertical = Math.Sign(input.MenuVertical), MenuHorizontal = Math.Sign(input.MenuHorizontal), CardChallenge = UiDetailRequested };
     }
 

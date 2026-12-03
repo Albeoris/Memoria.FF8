@@ -563,6 +563,7 @@ public sealed class UiNumericSlider : UiSlider
 {
     /// <summary>Keeps focus and the numeric value visible while rejecting value changes.</summary>
     public bool ReadOnly { get; set; }
+    public override bool CanAdjust => !ReadOnly && base.CanAdjust;
     public float ValueWidth { get; set; } = 40;
     public float ValueGap { get; set; } = 8;
     public float TrackHeight { get; set; } = 10;
@@ -633,11 +634,6 @@ public sealed class UiNumericSlider : UiSlider
     protected override void DrawPointer(IUiCanvas canvas, UiTheme theme)
     {
         theme.PointerBefore(canvas, LabelBounds.X, Bounds.Y + (Bounds.Height - PointerSize) / 2, PointerSize);
-    }
-
-    public override bool Key(UiKey key)
-    {
-        return !ReadOnly && base.Key(key);
     }
 
     public override void Pointer(float x, float y)

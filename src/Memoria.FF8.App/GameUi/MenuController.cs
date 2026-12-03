@@ -176,6 +176,7 @@ public sealed partial class MenuController
 
     public void Open(string screenId = "main", bool demo = false)
     {
+        CancelSliderRepeat();
         if (screenId == BattleLoadoutScreen)
         {
             if (!IsOpen || !IsBattleLoadoutEditor)
@@ -289,6 +290,7 @@ public sealed partial class MenuController
 
     public void Close()
     {
+        CancelSliderRepeat();
         if (RequestBattleLoadoutExit(Close))
         {
             return;
@@ -543,6 +545,7 @@ public sealed partial class MenuController
 
     public void Push(string screenId)
     {
+        CancelSliderRepeat();
         if (screenId == BattleLoadoutScreen && battleLoadoutEditor is null)
         {
             Execute(new("loadout-open"));
@@ -582,6 +585,7 @@ public sealed partial class MenuController
 
     public void Back()
     {
+        CancelSliderRepeat();
         if (DismissSettingsModal())
         {
             SoundRequested?.Invoke(MenuSound.Cancel);
@@ -712,6 +716,7 @@ public sealed partial class MenuController
         int next = count == 0 ? start : start + ((index - start) % count + count) % count;
         if (next != SelectedIndex)
         {
+            CancelSliderRepeat();
             if (ScreenId is "shop-junk" or "ability")
             {
                 Message = "";
@@ -906,11 +911,11 @@ public sealed partial class MenuController
         _view = null;
     }
 
-    private void ChangeSetting(int direction)
+    private void ChangeSetting(int direction, int steps = 1)
     {
         if (ScreenId == "quick-save-editor" && SelectedEntry?.Id == "quick-save-value")
         {
-            ChangeQuickSaveDraft(direction);
+            ChangeQuickSaveDraft(direction * steps);
             return;
         }
         if (SelectedEntry?.Enabled != true)
@@ -936,12 +941,24 @@ public sealed partial class MenuController
             float number = float.TryParse(current?.TrimEnd('%'), System.Globalization.CultureInfo.InvariantCulture, out float parsed) ? parsed : numbers[0];
             if (setting.Id is "Music volume" or "Effect volume" or "Voice volume")
             {
-                SetConfigValue(setting, number + direction);
+                float volume = Math.Clamp(number + direction * steps, 0, 100);
+                if (volume != number)
+                {
+                    SetConfigValue(setting, volume);
+                }
                 return;
             }
-            float next = direction > 0 ? numbers.FirstOrDefault(candidate => candidate > number, numbers[^1]) : numbers.LastOrDefault(candidate => candidate < number, numbers[0]);
-            SetConfigValue(setting, next);
-            SoundRequested?.Invoke(MenuSound.Move);
+            int numberIndex = direction > 0 ? Array.FindIndex(numbers, candidate => candidate > number) : Array.FindLastIndex(numbers, candidate => candidate < number);
+            if (numberIndex < 0)
+            {
+                numberIndex = direction > 0 ? numbers.Length - 1 : 0;
+            }
+            float next = numbers[Math.Clamp(numberIndex + direction * (steps - 1), 0, numbers.Length - 1)];
+            if (next != number)
+            {
+                SetConfigValue(setting, next);
+                SoundRequested?.Invoke(MenuSound.Move);
+            }
             return;
         }
         var index = Array.IndexOf(setting.Values, current);

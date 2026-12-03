@@ -35,9 +35,13 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         UiLabel description = Assert.IsType<UiLabel>(Element(menu, SpiritDescriptionId));
         Assert.Equal("Reduces magical defense while the status is active.", description.Text);
         Assert.True(description.Muted);
-        menu.Navigate(MenuInput.Right);
+        menu.NavigateHorizontal(1, 1, 1, TimeSpan.Zero);
         Assert.Equal(51, Assert.IsType<UiNumericSlider>(Element(menu, VitalityId)).Value);
         Assert.Equal(51, runtime.ReadBehaviorSettings(PackageId)[0].Value);
+        menu.NavigateHorizontal(0, 0, 1, TimeSpan.FromMilliseconds(499));
+        Assert.Equal(51, runtime.ReadBehaviorSettings(PackageId)[0].Value);
+        menu.NavigateHorizontal(0, 0, 1, TimeSpan.FromMilliseconds(500));
+        Assert.Equal(52, runtime.ReadBehaviorSettings(PackageId)[0].Value);
         menu.Navigate(MenuInput.Down);
         menu.Navigate(MenuInput.Right);
         Assert.Equal(26, Assert.IsType<UiNumericSlider>(Element(menu, SpiritId)).Value);
@@ -46,7 +50,7 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.Equal("mods", menu.ScreenId);
         menu.Execute(new("mod-settings-open", PackageId));
         Assert.Equal(26, Assert.IsType<UiNumericSlider>(Element(menu, SpiritId)).Value);
-        Assert.Equal(51, Assert.IsType<UiNumericSlider>(Element(menu, VitalityId)).Value);
+        Assert.Equal(52, Assert.IsType<UiNumericSlider>(Element(menu, VitalityId)).Value);
         Assert.True(runtime.IsReloadPending);
     }
 

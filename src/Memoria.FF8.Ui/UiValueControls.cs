@@ -142,6 +142,7 @@ public class UiSlider : UiSettingRow
     }
 
     public Action<float>? ValueChanged { get; set; }
+    public virtual bool CanAdjust => Enabled;
     protected virtual UiRect Track => new(Bounds.X + 24, Bounds.Y + Bounds.Height * 0.7f, Math.Max(0, Bounds.Width - 38), 4);
 
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
@@ -162,12 +163,17 @@ public class UiSlider : UiSettingRow
 
     public override bool Key(UiKey key)
     {
-        if (!Enabled || key is not (UiKey.Left or UiKey.Right))
+        return key is UiKey.Left or UiKey.Right && AdjustSteps(key == UiKey.Left ? -1 : 1);
+    }
+
+    public bool AdjustSteps(int steps)
+    {
+        if (!CanAdjust)
         {
             return false;
         }
 
-        SetValue(Value + (key == UiKey.Left ? -Step : Step));
+        SetValue((float)Math.Clamp(Value + steps * (double)Step, Min, Max));
         return true;
     }
 

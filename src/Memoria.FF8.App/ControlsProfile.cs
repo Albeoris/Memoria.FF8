@@ -217,13 +217,24 @@ public sealed class ControlsProfile
         guardianColumnDefaults = this.bindings.Where(binding => binding.Action == ControlAction.GuardianSwitchColumn && GuardianColumnChords.Any(binding.Chord.Same)).ToArray();
     }
 
+    private ControlsProfile(ControlsProfile source, ControllerSettings controller)
+    {
+        Controller = controller;
+        bindings = source.bindings;
+        matchingBindings = source.matchingBindings;
+        guardianColumnDefaults = source.guardianColumnDefaults;
+        Validate();
+    }
+
     public ControllerSettings Controller { get; }
     public float LeftStickDeadZone => Controller.LeftStickDeadZone;
     public float RightStickDeadZone => Controller.RightStickDeadZone;
     public float WalkRunThreshold => Controller.WalkRunThreshold;
     public bool VibrationEnabled => Controller.VibrationEnabled;
 
-    public ControlsProfile WithControllerSettings(float leftStickDeadZone, float rightStickDeadZone, float walkRunThreshold, ControllerPresentation? presentation = null, bool? vibrationEnabled = null) => new(bindings, new ControllerSettings(leftStickDeadZone, rightStickDeadZone, walkRunThreshold, presentation ?? Controller.Presentation, vibrationEnabled ?? Controller.VibrationEnabled));
+    public ControlsProfile WithControllerSettings(float leftStickDeadZone, float rightStickDeadZone, float walkRunThreshold, ControllerPresentation? presentation = null, bool? vibrationEnabled = null) => new(this, new ControllerSettings(leftStickDeadZone, rightStickDeadZone, walkRunThreshold, presentation ?? Controller.Presentation, vibrationEnabled ?? Controller.VibrationEnabled));
+
+    internal bool SharesBindingsWith(ControlsProfile other) => ReferenceEquals(bindings, other.bindings);
 
     public IReadOnlyList<InputChord> GetBindings(ControlAction action, ControlDevice device) => bindings.Where(binding => binding.Action == action && binding.Device == device).Select(binding => binding.Chord with { Keys = [.. binding.Chord.Keys], Buttons = [.. binding.Chord.Buttons] }).ToArray();
 
@@ -281,7 +292,7 @@ public sealed class ControlsProfile
         return new ControlsProfile(bindings.Where(binding => binding.Device != device || IsDeveloperAction(binding.Action) != developer && !defaults.Any(value => value.Chord.Same(binding.Chord))).Concat(defaults), Controller);
     }
 
-    public ControlsProfile ResetControllerSettings() => new(bindings, new ControllerSettings());
+    public ControlsProfile ResetControllerSettings() => new(this, new ControllerSettings());
 
     public ControlsProfile Reset(ControlDevice device) => new(bindings.Where(binding => binding.Device != device).Concat(CreateDefault().bindings.Where(binding => binding.Device == device)), device == ControlDevice.Controller ? new ControllerSettings() : Controller);
 

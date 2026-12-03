@@ -77,8 +77,12 @@ public sealed partial class MenuController
     private void ChangeQuickSaveDraft(int direction)
     {
         long next = (long)quickSaveDraft + direction;
-        quickSaveDraft = (int)Math.Clamp(next, 1, 999);
-        _view = null;
+        int clamped = (int)Math.Clamp(next, 1, 999);
+        if (quickSaveDraft != clamped)
+        {
+            quickSaveDraft = clamped;
+            _view = null;
+        }
     }
 
     private bool ExecuteQuickSaveRetentionAction(MenuAction action)

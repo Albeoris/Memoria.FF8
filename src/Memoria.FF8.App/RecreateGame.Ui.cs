@@ -851,14 +851,8 @@ internal sealed partial class RecreateGame
         }
         int settingsModalVersion = gameMenus.SettingsModalVersion;
         bool SettingsModalChanged() => gameMenus.SettingsModalVersion != settingsModalVersion;
-        void DispatchMenuInput(MenuInput command)
+        void CompleteMenuDispatch(string previousScreen)
         {
-            if (searchOwnershipChanged || SettingsModalChanged())
-            {
-                return;
-            }
-            string previousScreen = gameMenus.ScreenId;
-            gameMenus.Navigate(command);
             if (SettingsModalChanged())
             {
                 keyboard.SuppressHeldUiInput();
@@ -873,6 +867,16 @@ internal sealed partial class RecreateGame
                 searchOwnershipChanged = true;
                 keyboard.SuppressHeldUiInput();
             }
+        }
+        void DispatchMenuInput(MenuInput command)
+        {
+            if (searchOwnershipChanged || SettingsModalChanged())
+            {
+                return;
+            }
+            string previousScreen = gameMenus.ScreenId;
+            gameMenus.Navigate(command);
+            CompleteMenuDispatch(previousScreen);
         }
         bool openMenu = keyboard.GameMenuRequested && (gameMenus.IsOpen || !ControllerGameplayInput.WorldOwnsMenu(session.State));
         if (openMenu && (gameMenus.IsSettingsModalOpen || gameMenus.IsModSearchEditing || gameMenus.ScreenId is "mods-preview" or "mods-library-details" or "mods-actions" or "mods-diagnostics" or "gf-mod-review"))
@@ -975,13 +979,11 @@ internal sealed partial class RecreateGame
         {
             DispatchMenuInput(MenuInput.Down);
         }
-        if (input.MenuHorizontal < 0)
+        if (!searchOwnershipChanged && !SettingsModalChanged())
         {
-            DispatchMenuInput(MenuInput.Left);
-        }
-        if (input.MenuHorizontal > 0)
-        {
-            DispatchMenuInput(MenuInput.Right);
+            string previousScreen = gameMenus.ScreenId;
+            gameMenus.NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, sliderInputFrame);
+            CompleteMenuDispatch(previousScreen);
         }
         if (input.MenuPage != 0)
         {

@@ -175,9 +175,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private readonly SdlDesktopDialogs desktopDialogs = new();
     private SynchronizationContext? previousDialogContext;
     private bool dialogInputBlocked;
+    private long sliderInputFrame;
 
     protected override void Update(GameTime gameTime)
     {
+        sliderInputFrame++;
         SynchronizeAppearancePresets();
         diagnosticHostPhaseTiming.CaptureEnabled = performanceTrace.IsRecording || frameCosts is not null;
         BeginPresentationUpdate();

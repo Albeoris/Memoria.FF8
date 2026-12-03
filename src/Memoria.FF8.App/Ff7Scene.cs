@@ -180,8 +180,11 @@ internal sealed partial class Ff7Scene : IDisposable
         return envelope with { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() with { AudioPresentation = CaptureAudioPresentation() } };
     }
 
+    private long sliderInputFrame;
+
     public void Update(GameTime gameTime, KeyboardState keys, GamePadState pad = default, MouseState mouse = default, bool inputActive = true)
     {
+        sliderInputFrame++;
         try
         {
             ownedDialogueText?.BeginFrame();
