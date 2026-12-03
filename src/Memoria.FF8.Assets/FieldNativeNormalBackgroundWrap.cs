@@ -82,10 +82,16 @@ public static class FieldNativeNormalBackgroundWrap
             }
         }
         FieldNativeBackgroundWrapFrame frame = new(field.Id, Convert.ToHexString(SHA256.HashData(field.Jsm)), checked((short)(center.X - 192)), checked((short)(center.X + 176)), checked((short)(center.Y - 144)), checked((short)(center.Y + 128)), layers.ToImmutable(), hasCurrents ? 2 : 1, hasCurrents ? currents : ImmutableArray<FieldNativeBackgroundLayerCurrent>.Empty);
+        Span<int> wrapLayerIndices = stackalloc int[8];
+        wrapLayerIndices.Fill(-1);
+        for (int index = 0; index < frame.Layers.Length; index++)
+        {
+            wrapLayerIndices[frame.Layers[index].Layer] = index;
+        }
         foreach (BackgroundTile tile in field.Background)
         {
-            FieldNativeBackgroundWrapLayer? wrapping = frame.Layers.Where(layer => layer.Layer == tile.Layer).Select(layer => (FieldNativeBackgroundWrapLayer?)layer).FirstOrDefault();
-            if (wrapping is FieldNativeBackgroundWrapLayer layer && FieldNativeBackgroundTileProbe.Relocate((short)tile.X, (short)tile.Y, layer, frame) is FieldNativeBackgroundTileOrigin origin && (origin.X is < -4096 or > 4095 || origin.Y is < -4096 or > 4095))
+            int index = wrapLayerIndices[tile.Layer];
+            if (index >= 0 && FieldNativeBackgroundTileProbe.Relocate((short)tile.X, (short)tile.Y, frame.Layers[index], frame) is FieldNativeBackgroundTileOrigin origin && (origin.X is < -4096 or > 4095 || origin.Y is < -4096 or > 4095))
             {
                 return null;
             }

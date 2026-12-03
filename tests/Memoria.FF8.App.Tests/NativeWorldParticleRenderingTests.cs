@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Memoria.FF8.Events;
@@ -94,7 +95,28 @@ public sealed class NativeWorldParticleRenderingTests
         Assert.All(recorder.Vertices, vertex => Assert.Equal(recorder.Vertices[0].Depth, vertex.Depth));
     }
 
-    private sealed class Recorder(PixelImage texture) : ITriangleRenderer
+    [Fact]
+    public void SolidParticleTilesReuseTheirOriginalColorTexture()
+    {
+        Recorder recorder = new();
+        WorldTerrainRenderer renderer = new(null!, 320, 224) { TriangleRenderer = recorder };
+        NativeWorldForestEffect effect = new(2, 0, 1, 0, 0, 8) { DrawMode = 1, Red = 12, Green = 34, Blue = 56 };
+        MethodInfo draw = typeof(WorldTerrainRenderer).GetMethod("DrawNativeForestTile", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        draw.Invoke(renderer, [(1280, 896, 4096), 8, effect, null, 0f]);
+        draw.Invoke(renderer, [(1280, 896, 4096), 8, effect, null, 0f]);
+        draw.Invoke(renderer, [(1280, 896, 4096), 8, effect with { Red = 78 }, null, 0f]);
+
+        Assert.Equal(6, recorder.Materials.Count);
+        PixelImage original = Assert.IsType<PixelImage>(recorder.Materials[0].Texture);
+        PixelImage changed = Assert.IsType<PixelImage>(recorder.Materials[4].Texture);
+        Assert.Equal(new Rgba32(12, 34, 56), Assert.Single(original.Pixels));
+        Assert.Equal(new Rgba32(78, 34, 56), Assert.Single(changed.Pixels));
+        Assert.All(recorder.Materials.Take(4), material => Assert.Same(original, material.Texture));
+        Assert.Same(changed, recorder.Materials[5].Texture);
+        Assert.Equal(recorder.Vertices.Take(6), recorder.Vertices.Skip(6).Take(6));
+    }
+
+    private sealed class Recorder(PixelImage? texture = null) : ITriangleRenderer
     {
         public List<TriangleMaterial> Materials { get; } = [];
         public List<TriangleVertex> Vertices { get; } = [];
@@ -106,7 +128,7 @@ public sealed class NativeWorldParticleRenderingTests
         }
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
-            if (!ReferenceEquals(material.Texture, texture))
+            if (texture is not null && !ReferenceEquals(material.Texture, texture))
             {
                 return;
             }

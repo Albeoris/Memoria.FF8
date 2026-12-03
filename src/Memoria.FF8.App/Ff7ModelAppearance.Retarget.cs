@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using Memoria.FF7.Formats;
@@ -15,6 +16,7 @@ internal sealed record Ff7FootContactBinding(IReadOnlyList<string> SourceFeet, I
 /// <summary>An explicit named-joint profile; source rotations transfer through calibrated global bind bases, never Euler-array indices.</summary>
 internal sealed class Ff7SemanticRetargeter
 {
+    private static readonly ConditionalWeakTable<HrcHierarchy, string> HierarchyIdentities = new();
     private readonly FieldModel target;
     private readonly string sourceIdentity;
     private readonly IReadOnlyList<Matrix4x4> sourceRest;
@@ -194,7 +196,10 @@ internal sealed class Ff7SemanticRetargeter
 
     internal static string HierarchyIdentity(HrcHierarchy hierarchy)
     {
-        string text = hierarchy.DeclaredBoneCount.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", hierarchy.Bones.Select(bone => $"{bone.Index}:{bone.Name.ToLowerInvariant()}:{bone.ParentName.ToLowerInvariant()}:{bone.Length.ToString("R", CultureInfo.InvariantCulture)}"));
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        return HierarchyIdentities.GetValue(hierarchy, static source =>
+        {
+            string text = source.DeclaredBoneCount.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", source.Bones.Select(bone => $"{bone.Index}:{bone.Name.ToLowerInvariant()}:{bone.ParentName.ToLowerInvariant()}:{bone.Length.ToString("R", CultureInfo.InvariantCulture)}"));
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        });
     }
 }

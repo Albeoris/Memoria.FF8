@@ -12,6 +12,19 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class Ff7MappedAnimationAdmissionTests
 {
     [Fact]
+    public void OrderedRigIdentityIsReusedAndDistinguishesDifferentRigs()
+    {
+        HrcHierarchy original = HrcHierarchy.Read(":HEADER_BLOCK 2\n:SKELETON first\n:BONES 1\nHIP\nroot\n1\n0\n"u8);
+        HrcHierarchy equivalent = HrcHierarchy.Read(":HEADER_BLOCK 2\n:SKELETON second\n:BONES 1\nhip\nroot\n1\n0\n"u8);
+        HrcHierarchy changed = HrcHierarchy.Read(":HEADER_BLOCK 2\n:SKELETON first\n:BONES 1\nhip\nroot\n2\n0\n"u8);
+        string identity = Ff7SemanticRetargeter.HierarchyIdentity(original);
+
+        Assert.Same(identity, Ff7SemanticRetargeter.HierarchyIdentity(original));
+        Assert.Equal(identity, Ff7SemanticRetargeter.HierarchyIdentity(equivalent));
+        Assert.NotEqual(identity, Ff7SemanticRetargeter.HierarchyIdentity(changed));
+    }
+
+    [Fact]
     public void MissingSemanticJointsAreDistinctFromInvalidNativeResources()
     {
         HrcHierarchy hierarchy = HrcHierarchy.Read(Encoding.ASCII.GetBytes(":HEADER_BLOCK 2\n:SKELETON authored\n:BONES 1\nhip\nroot\n1\n0\n"));

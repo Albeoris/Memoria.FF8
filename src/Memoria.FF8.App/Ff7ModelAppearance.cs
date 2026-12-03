@@ -25,7 +25,7 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
     private readonly HashSet<string> loopingClips;
     private readonly Dictionary<string, FieldModel> loadedClips = new(StringComparer.Ordinal);
     private readonly bool holdUnmappedAnimations;
-    private readonly ConditionalWeakTable<Ff7FieldModelResources, Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain, string SourceRig), Vector3[]>> compatiblePoses = new();
+    private readonly ConditionalWeakTable<Ff7FieldModelResources, Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Vector3[]>> compatiblePoses = new();
 
     public Ff7ModelAppearance(GameAssets assets, FieldCharacterCatalog catalog, string sourceId, string nativeHrc, Matrix4x4 targetToFf7, IReadOnlyDictionary<string, string> animationBindings, Ff7SemanticRetargeter? retargeter = null, IEnumerable<string>? loopingAnimations = null, bool holdUnmappedAnimations = false)
     {
@@ -118,8 +118,8 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         }
         FieldModel target = geometry;
         Vector3[] posed;
-        var poseOwner = (actor.EntityId, actor.ModelIndex, actor.PoseDomain, Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy));
-        Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain, string SourceRig), Vector3[]>? actorPoses = holdUnmappedAnimations ? compatiblePoses.GetValue(original, _ => []) : null;
+        var poseOwner = (actor.EntityId, actor.ModelIndex, actor.PoseDomain);
+        Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Vector3[]>? actorPoses = holdUnmappedAnimations ? compatiblePoses.GetValue(original, _ => []) : null;
         try
         {
             bool useNativeClip = !nativeFieldLocomotion.Contains(originalName) || actor.PoseDomain == Ff7ActorPoseDomain.Field && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
@@ -160,13 +160,13 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
             }
             if (holdUnmappedAnimations)
             {
-                actorPoses![poseOwner] = (Vector3[])posed.Clone();
+                actorPoses![poseOwner] = posed;
             }
         }
         catch (Ff7AppearanceMappingException) when (holdUnmappedAnimations)
         {
             target = geometry;
-            posed = actorPoses!.TryGetValue(poseOwner, out Vector3[]? compatible) ? (Vector3[])compatible.Clone() : geometry.Pose(0, 0);
+            posed = actorPoses!.TryGetValue(poseOwner, out Vector3[]? compatible) ? compatible : geometry.Pose(0, 0);
         }
         float descriptorRatio = 1;
         if (calibrationSourceScale is float referenceScale)
@@ -199,12 +199,20 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         {
             if (visibleBones is not null)
             {
-                bool[] faceVisibility = face.Vertices.Take(face.Quad ? 4 : 3).Select(vertex => visibleBones[target.Vertices[vertex].Bone]).Distinct().ToArray();
-                if (faceVisibility.Length != 1)
+                int cornerCount = Math.Min(face.Vertices.Length, face.Quad ? 4 : 3);
+                bool anyVisible = false;
+                bool anyHidden = false;
+                for (int corner = 0; corner < cornerCount; corner++)
+                {
+                    bool cornerVisible = visibleBones[target.Vertices[face.Vertices[corner]].Bone];
+                    anyVisible |= cornerVisible;
+                    anyHidden |= !cornerVisible;
+                }
+                if (anyVisible == anyHidden)
                 {
                     throw new NotSupportedException("Mapped part visibility crosses a target face's anatomical attachment owners; an explicit face-part binding is required.");
                 }
-                if (!faceVisibility[0])
+                if (!anyVisible)
                 {
                     continue;
                 }

@@ -7,6 +7,8 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class WorldTerrainRenderer
 {
+    private readonly Dictionary<(byte Red, byte Green, byte Blue), PixelImage> forestTileTextures = [];
+
     private void DrawForest(NativeWorldForestState forest, Vector3 position, IReadOnlyList<WorldForestParticleFrame>? presentation, WorldCamera camera)
     {
         forest.Validate();
@@ -147,7 +149,13 @@ public sealed partial class WorldTerrainRenderer
         ScreenVertex b = Vertex(1, center.X - halfSize + size, center.Y - halfSize);
         ScreenVertex c = Vertex(2, center.X - halfSize, center.Y - halfSize + size);
         ScreenVertex d = Vertex(3, center.X - halfSize + size, center.Y - halfSize + size);
-        PixelImage texture = new(1, 1, [new Rgba32(effect.Red, effect.Green, effect.Blue)]);
+        // The native effect table owns these immutable solid colors.
+        var color = (effect.Red, effect.Green, effect.Blue);
+        if (!forestTileTextures.TryGetValue(color, out PixelImage? texture))
+        {
+            texture = new PixelImage(1, 1, [new Rgba32(effect.Red, effect.Green, effect.Blue)]);
+            forestTileTextures.Add(color, texture);
+        }
         if (TriangleRenderer is not null)
         {
             DrawGpuTriangle(a, b, c, texture, false);
