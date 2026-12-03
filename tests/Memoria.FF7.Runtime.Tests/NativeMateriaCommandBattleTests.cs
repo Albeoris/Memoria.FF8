@@ -125,6 +125,51 @@ internal static class NativeMateriaCommandBattleTests
         Check(slashMime.Actors.Where(actor => actor.Actor.Slot >= 4).Zip(previousHp).All(pair => pair.First.Actor.HitPoints < pair.Second), "Mimed Slash-All must retain both enemy contacts.");
         Check(slashMime.Actors[0].AllUses!.SequenceEqual(slashHistory.Actors[0].AllUses!), "Mimed Slash-All must not consume any group stock.");
 
+        const int conformerWeapon = 100;
+        Check(Ff7KernelTextResources.Load(installation).ItemNames[128 + conformerWeapon] == "Conformer" && kernel[5].Data.Span[44 * conformerWeapon + 2] == 0xA3, "The selected original weapon must own the A3 damage formula.");
+        Ff7BattleHit low = ConformerHit(Ff7BattleCommand.Attack, 20);
+        Ff7BattleHit high = ConformerHit(Ff7BattleCommand.Attack, 60);
+        Ff7BattleHit morphAtLevel = ConformerHit(Ff7BattleCommand.Morph, 60);
+        Check(!low.Damage.Missed && !high.Damage.Missed && high.Damage.Damage > low.Damage.Damage * 2, "Conformer must take physical Attack power from the selected enemy level.");
+        Check(morphAtLevel.Damage == high.Damage, "Conformer's late enemy-level operand must replace Morph's normal power reduction.");
+
+        Ff7BattleSession conformerGroup = ConformerBattle(Ff7BattleCommand.SlashAll, 20, 61);
+        Check(conformerGroup.Submit(0, Ff7BattleCommand.SlashAll, 0, 0x30), "Conformer must admit the resident's fixed weapon group.");
+        AdvanceUntil(conformerGroup, battle => battle.LastHit is { Source: 0, Target: 5 });
+        uint[] damage = conformerGroup.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => 1000 - actor.Actor.HitPoints).ToArray();
+        Check(damage.Length == 2 && damage.Min() > 0 && damage.Max() - damage.Min() <= damage.Max() / 8, "Conformer must use the same truncated enemy-level average for both contacts in a group.");
+
+        Ff7BattleHit ConformerHit(Ff7BattleCommand action, ushort targetLevel)
+        {
+            Ff7BattleSession encounter = ConformerBattle(action, targetLevel, 30);
+            Check(encounter.Submit(0, action, 0, 0x10), $"Conformer must admit the native {action} command.");
+            AdvanceUntil(encounter, battle => battle.LastHit is { Source: 0, Target: 4 });
+            return encounter.LastHit!;
+        }
+
+        Ff7BattleSession ConformerBattle(Ff7BattleCommand command, ushort firstLevel, ushort secondLevel)
+        {
+            const int yuffie = 5;
+            Ff7CharacterState[] characters = original.Progress.Characters.ToArray();
+            Ff7CharacterState resident = characters[yuffie];
+            byte[] gear = resident.NativeRecord.ToArray();
+            gear[28] = conformerWeapon;
+            gear[30] = byte.MaxValue;
+            gear[32] |= 1;
+            gear.AsSpan(64, 64).Fill(byte.MaxValue);
+            BinaryPrimitives.WriteUInt32LittleEndian(gear.AsSpan(64), command == Ff7BattleCommand.SlashAll ? 0x0Cu : 0x28u);
+            characters[yuffie] = resident with { Level = 1, NativeRecord = gear };
+            Ff7Progress progress = original.Progress with { Party = [yuffie, 255, 255], Characters = characters };
+            Ff7BattleSession initial = new(formation, progress, kernel, modifiers, 1, systemMessages: messages);
+            Ff7BattleSnapshot snapshot = initial.Capture() with
+            {
+                Actors = initial.Actors.Select(actor => actor.Actor.Slot == 0
+                    ? actor with { AwaitingTurn = true, Gauge = ushort.MaxValue }
+                    : actor with { Actor = actor.Actor with { Level = actor.Actor.Slot == 4 ? firstLevel : secondLevel, HitPoints = 1000, MaxHitPoints = 1000, Defense = 0, Conditions = actor.Actor.Conditions & ~0x40u, Statuses = Ff7NativeBattleActionResolver.Sleep } }).ToArray()
+            };
+            return new(formation, progress, kernel, modifiers, 1, snapshot: snapshot, systemMessages: messages);
+        }
+
         Ff7BattleSession Ready(Ff7Progress progress, uint hp)
         {
             Ff7BattleSnapshot snapshot = Session(progress).Capture();

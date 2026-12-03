@@ -18,6 +18,22 @@ public sealed partial class Ff7BattleSession
         };
     }
 
+    private int ResolveEnemyTargetLevelPower(ushort targets)
+    {
+        int total = 0;
+        int count = 0;
+        foreach (Ff7BattleActorState actor in state.Actors)
+        {
+            int slot = actor.Actor.Slot;
+            if (slot >= 4 && (targets & (1 << slot)) != 0)
+            {
+                total += actor.Actor.Level ?? Enemy(slot).Level;
+                count++;
+            }
+        }
+        return count == 0 ? 0 : total / count;
+    }
+
     private short MorphItem(int target) => target < 4 ? (short)-1 : BinaryPrimitives.ReadInt16LittleEndian(Enemy(target).Rewards.Raw.Span[0xA0..]);
 
     private string? MorphUnavailableReason(int target)

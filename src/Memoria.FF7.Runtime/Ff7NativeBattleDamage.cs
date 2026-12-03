@@ -71,6 +71,7 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     internal byte? GuestElementPercent { get; init; }
     internal int? ThrowAttackStat { get; init; }
+    internal int? EnemyTargetLevelPower { get; init; }
     internal byte MpTurboLevel { get; init; }
     internal bool QuadraMagic { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -92,6 +93,8 @@ public readonly record struct Ff7BattleDamageResult(bool Missed, bool Critical, 
 /// <summary>Resolves the supported native per-target damage calculations against the battle random stream.</summary>
 public static class Ff7NativeBattleDamage
 {
+    internal const byte EnemyLevelWeaponFormula = 0xA3;
+
     public static bool IsConditionImmune(Ff7BattleDamageActor target, Ff7BattleDamageAction action)
     {
         uint condition = (action.NativePhysicalCategory ?? action.UsePhysicalStats) ? 0x100U : 0x200U;
@@ -155,7 +158,7 @@ public static class Ff7NativeBattleDamage
         return result;
     }
 
-    internal static bool SupportsFormula(byte formula) => formula is 0x00 or 0x04 or 0x09 or 0x0A or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0x6D or 0x83 or 0xB1;
+    internal static bool SupportsFormula(byte formula) => formula is 0x00 or 0x04 or 0x09 or 0x0A or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0x6D or 0x83 or EnemyLevelWeaponFormula or 0xB1;
 
     public static Ff7BattleDamageResult Resolve(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, Ff7BattleRng random)
     {
@@ -189,7 +192,7 @@ public static class Ff7NativeBattleDamage
         }
         uint? fractionBasis = action.Formula switch
         {
-            0x09 or 0x11 or 0xB1 when action.FractionDenominator != 0 => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
+            0x09 or 0x11 or EnemyLevelWeaponFormula or 0xB1 when action.FractionDenominator != 0 => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
             0x23 => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
             0x83 when hasDamage => action.TargetsMagicPoints ? target.CurrentMagicPoints : target.CurrentHitPoints,
             0x04 or 0x24 => action.TargetsMagicPoints ? target.MaximumMagicPoints : target.MaximumHitPoints,
@@ -206,10 +209,10 @@ public static class Ff7NativeBattleDamage
             accuracy /= 2;
         }
 
-        bool physical = action.Formula is 0x09 or 0x11 or 0xB1;
+        bool physical = action.Formula is 0x09 or 0x11 or EnemyLevelWeaponFormula or 0xB1;
         bool hit = action.Formula switch
         {
-            0x11 or 0x6A or 0xB1 => PhysicalHit(attacker, target, action, accuracy, random),
+            0x11 or 0x6A or EnemyLevelWeaponFormula or 0xB1 => PhysicalHit(attacker, target, action, accuracy, random),
             0x83 => accuracy == 0 || target.Level % accuracy == 0,
             _ => (action.Formula >> 4) != 2 || MagicHit(attacker, target, action, accuracy, random)
         };
@@ -218,7 +221,7 @@ public static class Ff7NativeBattleDamage
             return new(!hit, false, 0);
         }
 
-        bool critical = (action.Formula is 0x11 or 0x6A) && hit && !action.SuppressCritical && CriticalHit(attacker, target, random);
+        bool critical = (action.Formula is 0x11 or 0x6A or EnemyLevelWeaponFormula) && hit && !action.SuppressCritical && CriticalHit(attacker, target, random);
         critical |= (physical || action.Formula == 0x6A) && action.ForceCritical;
         int damage;
         if (physical)
@@ -388,7 +391,8 @@ public static class Ff7NativeBattleDamage
         int defense = action.IgnoreDefense ? 0 : Math.Min(512, ApplyModifier(target.Defense, target.DefenseModifier));
         int level = attacker.Level;
         int basis = attack + (attack * level / 32) * ((attack + level) / 32);
-        int damage = action.FractionDenominator != 0 ? checked((int)((long)fractionBasis * action.FractionNumerator / action.FractionDenominator)) : basis * (512 - defense) * action.Power / 8192;
+        int power = action.Formula == EnemyLevelWeaponFormula ? action.EnemyTargetLevelPower ?? (target.IsEnemy ? target.Level : 0) : action.Power;
+        int damage = action.FractionDenominator != 0 ? checked((int)((long)fractionBasis * action.FractionNumerator / action.FractionDenominator)) : basis * (512 - defense) * power / 8192;
         if (critical)
         {
             damage *= 2;

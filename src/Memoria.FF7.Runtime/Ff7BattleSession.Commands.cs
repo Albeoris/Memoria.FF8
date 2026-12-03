@@ -1052,6 +1052,10 @@ public sealed partial class Ff7BattleSession
         ushort elements = record is null ? party[slot]!.Value.AttackElements : record.Elements;
         Ff7BattleRng candidateRandom = new(kernel[2].Data.Span, random.Capture());
         command = command with { TargetMask = ResolveCoverTarget(command, record, action, candidateRandom) };
+        if (action.Formula == Ff7NativeBattleDamage.EnemyLevelWeaponFormula)
+        {
+            action = action with { EnemyTargetLevelPower = ResolveEnemyTargetLevelPower(command.TargetMask) };
+        }
         foreach (Ff7BattleGuestSlotState guest in state.GetGuestSlotStates())
         {
             int guestSlot = guest.Binding.HostSlot;
@@ -1168,7 +1172,7 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleActorState source = Actor(command.ActorSlot);
         Ff7BattleActorState target = Actor(targetSlot);
-        if (action.Formula >> 4 is 1 or 0xB)
+        if (action.Formula >> 4 is 1 or 0xB || action.Formula == Ff7NativeBattleDamage.EnemyLevelWeaponFormula)
         {
             (source, action) = ProjectPhysicalFacing(source, target, action);
             action = Ff7NativeBattleActionResolver.ApplyFacingEffect(action, record, target.Actor.Conditions);
