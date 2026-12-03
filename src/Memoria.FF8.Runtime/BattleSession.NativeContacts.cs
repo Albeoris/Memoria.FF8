@@ -15,6 +15,7 @@ public sealed partial class BattleSession
         public bool Finalized { get; set; }
         public bool FormulaStarted { get; set; }
         public bool ProtectMitigatesDamage { get; set; }
+        public bool ShellMitigatesDamage { get; set; }
         public bool PrimaryCommitted { get; set; }
         public bool DiagnosticPreliminary { get; init; }
         public (int Before, int After)? DiagnosticHp { get; set; }

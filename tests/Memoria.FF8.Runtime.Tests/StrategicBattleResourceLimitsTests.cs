@@ -113,8 +113,12 @@ public sealed class StrategicBattleResourceLimitsTests
         BattleSession battle = Prepare(scanKnown: true, defenseSpells: true, pendingStock: true);
         BattleCombatant collector = battle.Combatants[0];
         collector.LastAttackerId = "enemy-0";
-        collector.LastNativeAction = new(0, 16, 8, 2, 0, 3);
         battle.QueueAction(collector.Id, "enemy-0", BattleAbility.Draw, 1);
+        battle = BattleSession.Restore(battle.Capture() with
+        {
+            Events = [new(0, "Damage", "enemy-0", collector.Id, 80, "Contact") { ProtectMitigatesDamage = true }]
+        });
+        Bind(battle);
 
         BattleInput input = battle.PlanStrategicAutoPlayInput(null);
 
@@ -268,6 +272,33 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(true, false, 29)]
+    [InlineData(false, true, 30)]
+    [InlineData(false, false, 0)]
+    public void RoutineMitigationUsesTheLatestHostileDamageReceipt(bool protect, bool shell, int expected)
+    {
+        BattleSession battle = Prepare(scanKnown: true, defenseSpells: true, coveredEnemy: true);
+        BattleCombatant recipient = battle.Combatants[0];
+        recipient.CurrentHp = recipient.MaximumHp;
+        recipient.LastAttackerId = "enemy-0";
+        recipient.LastNativeAction = new(1, null, null, null, null, null);
+        BattleEvent older = new(0, "Damage", "enemy-0", recipient.Id, 80, "Older contact") { ProtectMitigatesDamage = true };
+        BattleEvent newest = new(0, "Damage", "enemy-0", recipient.Id, 80, "Latest contact") { ProtectMitigatesDamage = protect, ShellMitigatesDamage = shell };
+        BattleSession restored = BattleSession.Restore(battle.Capture() with { Events = [older, newest] });
+        Bind(restored);
+
+        BattleInput input = restored.PlanStrategicAutoPlayInput(null);
+        if (expected == 0)
+        {
+            Assert.False(input is { Ability: BattleAbility.Magic, ActionId: 29 or 30 });
+        }
+        else
+        {
+            Assert.Equal((BattleAbility.Magic, expected, recipient.Id), (input.Ability, input.ActionId, input.TargetId));
+        }
+    }
+
+    [Theory]
     [InlineData(1, 24, false)]
     [InlineData(4, 27, true)]
     public void RevivingAndCuringDangerousStatusesStillPrecedeUrgentProtect(ushort incapacitation, int expectedId, bool emergency)
@@ -324,22 +355,22 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
-    [InlineData(0, 0, 29)]
-    [InlineData(1, 0, 30)]
-    [InlineData(0, 0x20, 0)]
+    [InlineData(1, 0, 29)]
+    [InlineData(2, 0, 30)]
+    [InlineData(1, 0x20, 0)]
     [InlineData(3, 0, 0)]
-    public void PriorBattleUseDoesNotDisqualifyRelevantUnspentMitigation(byte attackClass, uint existingStatus, int expectedSpell)
+    public void PriorBattleUseDoesNotDisqualifyRelevantUnspentMitigation(byte attackType, uint existingStatus, int expectedSpell)
     {
         BattleSession battle = Prepare(scanKnown: true, defenseSpells: true);
         BattleSnapshot snapshot = battle.Capture() with
         {
-            StrategicActionUses = ImmutableHashSet.Create(new BattleStrategicActionUse("party-0", BattleAbility.Magic, 1), new BattleStrategicActionUse("party-1", BattleAbility.Magic, 1))
+            StrategicActionUses = ImmutableHashSet.Create(new BattleStrategicActionUse("party-0", BattleAbility.Magic, 1), new BattleStrategicActionUse("party-1", BattleAbility.Magic, 1)),
+            Events = [new(0, "Damage", "enemy-0", "party-0", 80, "Contact") { ProtectMitigatesDamage = attackType == 1, ShellMitigatesDamage = attackType == 2 }]
         };
         BattleSession continued = BattleSession.Restore(snapshot);
         Bind(continued);
         BattleCombatant recipient = continued.Combatants[0];
         recipient.LastAttackerId = "enemy-0";
-        recipient.LastNativeAction = new(attackClass, 16, 8, 2, 0, 3);
         recipient.NativeStatus1 = existingStatus;
         HashSet<int> usedEarlier =
         [

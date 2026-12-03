@@ -1087,7 +1087,8 @@ public sealed partial class BattleSession
             NativeSequence = presented is not null && presented.ActorId == actorId ? presented.NativeSequence : null,
             NativeGraphicMagicId = presented?.NativeGraphic?.MagicId,
             DeferredImpact = deferredImpact || deferringExpandedImpacts && (kind is "Damage" or "Healing"),
-            ProtectMitigatesDamage = kind == "Damage" && amount > 0 && nativeContactWorking is { ProtectMitigatesDamage: true, CommittingSecondary: false }
+            ProtectMitigatesDamage = kind == "Damage" && amount > 0 && nativeContactWorking is { ProtectMitigatesDamage: true, CommittingSecondary: false },
+            ShellMitigatesDamage = kind == "Damage" && amount > 0 && nativeContactWorking is { ShellMitigatesDamage: true, CommittingSecondary: false }
         });
     }
 

@@ -1111,10 +1111,15 @@ public sealed partial class BattleSession
             const uint beneficial = 0x60172u;
             const uint damageMitigation = 0x60u;
             uint relevantMitigation = 0;
-            if (target.LastAttackerId is { } attackerId && byId.TryGetValue(attackerId, out BattleCombatant? attacker) && attacker is { IsPlayer: false, IsActive: true, IsAlive: true })
+            if ((native.AppliedBattleStatuses & damageMitigation) != 0 && target.LastAttackerId is { } attackerId && byId.TryGetValue(attackerId, out BattleCombatant? attacker) && attacker is { IsPlayer: false, IsActive: true, IsAlive: true })
             {
-                relevantMitigation = target.LastNativeAction?.AttackType switch { 0 => 0x20u, 1 => 0x40u, _ => 0 };
-                if (relevantMitigation == 0x20 && HasPendingStrategicProtect(target))
+                relevantMitigation = events.FindLast(entry => entry.Kind == "Damage" && entry.Amount > 0 && entry.TargetId == target.Id && entry.ActorId == attackerId) switch
+                {
+                    { ProtectMitigatesDamage: true } => 0x20u,
+                    { ShellMitigatesDamage: true } => 0x40u,
+                    _ => 0
+                };
+                if (relevantMitigation != 0 && HasPendingStrategicMitigation(target, relevantMitigation))
                 {
                     relevantMitigation = 0;
                 }

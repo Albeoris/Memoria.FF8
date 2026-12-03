@@ -826,9 +826,16 @@ public sealed partial class BattleSession
     private int ModifyNativeMagicDamage(BattleCombatant recipient, BattleNativeAction native, int damage)
     {
         uint statuses = NativeBattleStatusBits(recipient);
-        if ((native.AttackFlags & 3) == 1 && (statuses & 0x40) != 0 && damage != 0)
+        if ((native.AttackFlags & 3) == 1 && damage != 0)
         {
-            MarkNativeContactFlags(0x20, 0);
+            if (nativeContactWorking is { } contact)
+            {
+                contact.ShellMitigatesDamage = true;
+            }
+            if ((statuses & 0x40) != 0)
+            {
+                MarkNativeContactFlags(0x20, 0);
+            }
         }
         return ApplySharedMagicTargetDefense(recipient, native, damage, statuses);
     }
