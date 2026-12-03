@@ -12,26 +12,43 @@ internal sealed partial class WorldMapScene
     private (int X, int Z)[]? autoPlayTrainingWalk;
     private int autoPlayTrainingEndpoint;
 
-    internal WorldTerrainRoute ReadAutoPlayChocoboForestRoute()
+    internal WorldTerrainRoute ReadAutoPlayChocoboForestRoute(bool alternate)
     {
         // NG-083: The Grandidi coast leads to the original forest entry of world section7.
-        const int x = 98_112;
-        const int z = -48_320;
+        int x = alternate ? 17_600 : 98_112;
+        int z = alternate ? 22_336 : -48_320;
         ushort story = WorldEntryVariables.Read(session.State).StoryWord;
         if (State.NativeFootRuntime is not { EntityType: 0 or 1 } foot ||
             assets.LookupNativeGround(x, z, replacements, []) is not { Ground.Triangle: var target } ||
-            SelectAutoPlayEntrance(State with { X = x, Z = z }, target.TextureFlags, story, foot.EntityType)?.Entry.FieldId != 290 ||
+            SelectAutoPlayEntrance(State with { X = x, Z = z }, target.TextureFlags, story, foot.EntityType)?.Entry.FieldId != (alternate ? 292 : 290) ||
             assets.LookupNativeGround(State.X, State.Z, replacements, []) is not { Ground: var start })
         {
             throw new NotSupportedException("The selected world does not admit the original Chocobo Forest entrance.");
         }
-        WorldTerrainRoute route = WorldTerrainNavigationGuide.Plan(assets, State.X, State.Z, (int)start.Height, State.ReplacementMask,
-            story, x, z, grid: 128, padding: 4096, maximumNodes: 25_000);
-        if (route.Waypoints.Count < 2)
+        WorldTerrainRoute route;
+        if (alternate && State.Z > 30_000)
         {
-            throw new NotSupportedException(route.Refusal ?? "The original Chocobo Forest has no certified foot approach.");
+            WorldTerrainRoute first = Plan(State.X, State.Z, (int)start.Height, 6_976, 27_200);
+            WorldTerrainWaypoint middle = first.Waypoints[^1];
+            WorldTerrainRoute second = Plan(middle.X, middle.RawZ, middle.GroundHeight, x, z);
+            route = new(first.Waypoints.Concat(second.Waypoints.Skip(1)).ToArray(), first.ExpandedNodes + second.ExpandedNodes, first.ProbeCount + second.ProbeCount, null);
+        }
+        else
+        {
+            route = Plan(State.X, State.Z, (int)start.Height, x, z);
         }
         return route;
+
+        WorldTerrainRoute Plan(int originX, int originZ, int height, int targetX, int targetZ)
+        {
+            WorldTerrainRoute result = WorldTerrainNavigationGuide.Plan(assets, originX, originZ, height, State.ReplacementMask,
+                story, targetX, targetZ, grid: 128, padding: 4096, maximumNodes: 25_000);
+            if (result.Waypoints.Count < 2)
+            {
+                throw new NotSupportedException(result.Refusal ?? "The original Chocobo Forest has no certified foot approach.");
+            }
+            return result;
+        }
     }
 
     internal PlayerAction PlanAutoPlayChocoboForestWalk(WorldTerrainRoute route, ref int waypoint)

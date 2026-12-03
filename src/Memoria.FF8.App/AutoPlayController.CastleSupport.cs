@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 internal sealed partial class AutoPlayRunState
 {
     public bool CastlePrisonSupportWorldCourse { get; set; }
+    public bool CastlePrisonSupportAlternateForest { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -20,6 +21,8 @@ internal sealed partial class AutoPlayController
     private const int PrisonSupportExperienceTarget = 45000;
     private const int PrisonTravelGuardian = 5;
     private const int PrisonTravelAbility = 80;
+    private const string CastleSupportSanctuaryProgram = "E6C7FA694153900C7069A72DE5ADA9E884CB998FD40C5EEFB141EA9E8454D274";
+    private const string CastleSupportForestProgram = "F2F1602E66EF03B4560EE014011D5AD251027BA1F93CF3D31F40890BFDB22550";
 
     private bool NeedsCastlePrisonSupportWorldCourse => session.State.CharacterVitals is { } vitals &&
         (vitals.Records[PrisonSupportMember].Experience < PrisonSupportExperienceTarget ||
@@ -41,7 +44,11 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        if (!NeedsCastlePrisonSupportWorldCourse && session.State.Scene == SceneKind.Field && world.Events.FieldId == 596)
+        if (world.Events.FieldId == 290 && world.ReadAutoPlayFieldProgramHash(290) == CastleSupportSanctuaryProgram)
+        {
+            run.CastlePrisonSupportAlternateForest = true;
+        }
+        if (!run.CastlePrisonSupportAlternateForest && !NeedsCastlePrisonSupportWorldCourse && session.State.Scene == SceneKind.Field && world.Events.FieldId == 596)
         {
             run.CastlePrisonSupportWorldCourse = false;
             return false;
@@ -67,9 +74,13 @@ internal sealed partial class AutoPlayController
         return world.Events.FieldId switch
         {
             596 when available("596:gateway:0") => "596:gateway:0",
+            598 when run.CastlePrisonSupportAlternateForest => new[] { "598:gateway:5", "598:line:10", "598:line-action:10", "598:line:8", "598:line-action:8" }.FirstOrDefault(available),
             598 when NeedsCastlePrisonSupportWorldCourse => CastleTrainingPortalPassage(world, available, armor: false),
             598 => new[] { "598:gateway:0", "598:gateway:1", "598:line:8", "598:line-action:8", "598:line:17", "598:line-action:17" }.FirstOrDefault(available),
             969 => new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available),
+            292 when world.ReadAutoPlayFieldProgramHash(292) == CastleSupportForestProgram => world.Events.EventMemory.Read(621, 1).Values is [>= 32]
+                ? available("292:talk:9") ? "292:talk:9" : null
+                : available("292:talk:10") ? "292:talk:10" : null,
             _ => CastlePrisonSupportPassage(world, available)
         };
     }
@@ -79,15 +90,30 @@ internal sealed partial class AutoPlayController
 
     private bool TryFollowCastlePrisonForest(WorldMapScene world, WorldState previous)
     {
-        if (!run.CastlePrisonSupportWorldCourse || session.State.FieldId == 290 ||
-            previous.NativeFootRuntime is not { EntityType: 0 or 1 } ||
-            previous.X is < 92_000 or > 114_000 || previous.Z is < -52_000 or > -30_000)
+        if (!run.CastlePrisonSupportWorldCourse || previous.NativeFootRuntime is not { EntityType: 0 or 1 })
         {
             return false;
         }
-        castlePrisonForestRoute ??= world.ReadAutoPlayChocoboForestRoute();
+        bool grandidi = previous.X is >= 92_000 and <= 114_000 && previous.Z is >= -52_000 and <= -30_000;
+        bool serengetti = previous.X is >= 5_000 and <= 25_000 && previous.Z is >= 19_000 and <= 43_000;
+        bool alternate = run.CastlePrisonSupportAlternateForest;
+        if (!(grandidi || alternate && serengetti))
+        {
+            return false;
+        }
+        PlayerAction action;
+        if (grandidi && alternate)
+        {
+            castlePrisonForestRoute = null;
+            castlePrisonForestWaypoint = 0;
+            action = world.PlanAutoPlayEncounterTraining(completed: true, desertPortal: false);
+        }
+        else
+        {
+            castlePrisonForestRoute ??= world.ReadAutoPlayChocoboForestRoute(alternate);
+            action = world.PlanAutoPlayChocoboForestWalk(castlePrisonForestRoute, ref castlePrisonForestWaypoint);
+        }
         SaveLocationEntry();
-        PlayerAction action = world.PlanAutoPlayChocoboForestWalk(castlePrisonForestRoute, ref castlePrisonForestWaypoint);
         PlayerActionResult result = Apply(action);
         if (!result.Accepted || result.FramesAdvanced == 0)
         {
@@ -97,6 +123,55 @@ internal sealed partial class AutoPlayController
         {
             ResetIdleDeadline();
         }
+        return true;
+    }
+
+    private int? CastlePrisonSupportChocoboChoice(GameWorld world, DialogueState dialogue)
+    {
+        if (!run.CastlePrisonSupportWorldCourse || world.Events.FieldId != 292 || world.ReadAutoPlayFieldProgramHash(292) != CastleSupportForestProgram)
+        {
+            return null;
+        }
+        // NG-083: The sanctuary cannot supply the first bird; the selected Solitude forest offers its ordinary paid catch.
+        return dialogue switch
+        {
+            { Channel: 0, ObjectId: 10, ScriptId: 79, Operation: 2663, MessageId: 17, FirstChoice: 2, LastChoice: 3 } => 2,
+            { Channel: 0, ObjectId: 10, ScriptId: 79, Operation: 2687, MessageId: 18, FirstChoice: 3, LastChoice: 4 } => 3,
+            { Channel: 0, ObjectId: 10, ScriptId: 79, Operation: 2717, MessageId: 20, FirstChoice: 3, LastChoice: 4 } => 3,
+            { Channel: 0, ObjectId: 6, ScriptId: 49, Operation: 845 or 880 or 915 or 950, MessageId: 16, FirstChoice: 1, LastChoice: 4 } => 3,
+            { Channel: 0, ObjectId: 10, ScriptId: 81, Operation: 2955, MessageId: 37, FirstChoice: 3, LastChoice: 4 } => 3,
+            { Channel: 1, ObjectId: 9, ScriptId: 70, Operation: 1479, MessageId: 56, FirstChoice: 0, LastChoice: 1 } => 0,
+            _ => null
+        };
+    }
+
+    private bool TryDriveCastlePrisonChocoboForest(GameWorld world)
+    {
+        EventEngine events = world.Events;
+        if (!run.CastlePrisonSupportWorldCourse || events.FieldId != 292 || world.ReadAutoPlayFieldProgramHash(292) != CastleSupportForestProgram ||
+            !events.IsUserControlEnabled || events.CurrentDialogue is not null || events.EventMemory.Read(621, 1).Values is not [2] ||
+            events.EventMemory.Read(1037, 1).Values is not [1])
+        {
+            return false;
+        }
+        NativeInputConfiguration input = session.State.InputConfiguration ?? throw new NotSupportedException("The selected forest requires its retained field input mapping.");
+        Apply(new(PlayerActionKind.FieldButtons, input.RawForMappedPulse(128)));
+        try
+        {
+            for (int callback = 0; callback < 60 && events.IsUserControlEnabled && events.CurrentDialogue is null; callback++)
+            {
+                AdvanceInputFrame(world);
+            }
+        }
+        finally
+        {
+            Apply(new(PlayerActionKind.FieldButtons, 0));
+        }
+        if (events.IsUserControlEnabled && events.CurrentDialogue is null)
+        {
+            throw new NotSupportedException("The selected forest whistle did not admit its native menu.");
+        }
+        ResetIdleDeadline();
         return true;
     }
 

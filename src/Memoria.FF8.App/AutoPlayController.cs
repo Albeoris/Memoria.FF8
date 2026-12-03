@@ -908,7 +908,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return;
         }
-        if (PrepareCastlePrisonSupportWorldCourse(world) || TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
+        if (PrepareCastlePrisonSupportWorldCourse(world) || TryDriveCastlePrisonChocoboForest(world) || TryDriveCastlePrisonSupportCourse(world) || TryPrepareCastlePrisonSupportBattle(world) || TryDriveCastlePrisonOrgan(world))
         {
             return;
         }
@@ -2594,7 +2594,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             authoredSelection = swapSelection;
         }
-        if (session.State.Scene == SceneKind.Field && (CastlePrisonSupportChoice(getWorld(), dialogue) ?? CastlePrisonRelicChoice(getWorld(), dialogue)) is int relicSelection)
+        if (session.State.Scene == SceneKind.Field && (CastlePrisonSupportChocoboChoice(getWorld(), dialogue) ?? CastlePrisonSupportChoice(getWorld(), dialogue) ?? CastlePrisonRelicChoice(getWorld(), dialogue)) is int relicSelection)
         {
             authoredSelection = relicSelection;
         }
