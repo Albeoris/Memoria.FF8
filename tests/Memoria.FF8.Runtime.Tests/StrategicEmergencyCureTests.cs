@@ -270,7 +270,23 @@ public sealed class StrategicEmergencyCureTests
         Assert.Equal(expected, battle.Escape.Held);
     }
 
-    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0, byte? nativeRules = null, NativeBattleAiDefinition? nativeAi = null)
+    [Fact]
+    public void RequestedNativeMugStockNeverDisplacesAnEmergencyCure()
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 1, nativeMugItem: 70);
+        BattleCombatant target = Actor(battle, "target");
+        SetStatus(target, 4, 0);
+        BattleInput cure = battle.PlanStrategicAutoPlayInput(null, preferredMugItem: 70);
+        Assert.True(cure.StrategicEmergencyCure);
+        Assert.Equal("target", cure.TargetId);
+
+        SetStatus(target, 0, 0);
+        BattleInput mug = battle.PlanStrategicAutoPlayInput(null, preferredMugItem: 70);
+        Assert.Equal(("caster", "enemy", BattleAbility.Attack), (mug.ActorId, mug.TargetId, mug.Ability));
+        Assert.False(mug.StrategicEmergencyCure);
+    }
+
+    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0, byte? nativeRules = null, NativeBattleAiDefinition? nativeAi = null, int nativeMugItem = 0)
     {
         ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;
         byte command = ability == BattleAbility.Item ? (byte)4 : (byte)2;
@@ -287,6 +303,8 @@ public sealed class StrategicEmergencyCureTests
         {
             Id = "caster", Name = "Caster", ModelId = 0, IsPlayer = true, Level = 20, Magic = 50, MaximumHp = 100, InitialAtb = BattleSession.AtbMaximum,
             Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Item, BattleAbility.Draw],
+            NativeCommands = nativeMugItem != 0 ? [new(12, "Mug", 0x50, 0)] : [],
+            NativeCommandSlots = nativeMugItem != 0 ? [12, 2, 4, 6] : [],
             MagicStocks = ability == BattleAbility.Magic && count > 0 ? [new(50, 3), new(id, count)] : [new(50, 3)]
         };
         BattleDefinition definition = new()
@@ -309,7 +327,7 @@ public sealed class StrategicEmergencyCureTests
                 new() { Id = "target", Name = "Target", ModelId = 2, IsPlayer = true, MaximumHp = 100, Abilities = [BattleAbility.Attack] },
                 new() { Id = "other", Name = "Other", ModelId = 3, IsPlayer = true, MaximumHp = 100, InitialAtb = otherItemUser ? BattleSession.AtbMaximum : 0,
                     Abilities = otherItemUser ? [BattleAbility.Attack, BattleAbility.Item] : [BattleAbility.Attack] },
-                new() { Id = "enemy", Name = "Enemy", ModelId = 16, Level = 7, MaximumHp = 100, NativeAi = nativeAi, NativeDrawSlots = [new(draw ? (byte)id : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] }
+                new() { Id = "enemy", Name = "Enemy", ModelId = 16, Level = 7, MaximumHp = 100, NativeAi = nativeAi, NativeMug = nativeMugItem == 0 ? null : new(64, 10, 20, Enumerable.Repeat(new BattleStock(nativeMugItem, 4), 12).ToImmutableArray()), NativeDrawSlots = [new(draw ? (byte)id : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] }
             ]
         };
         if (solo)

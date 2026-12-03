@@ -144,6 +144,29 @@ internal sealed partial class WorldMapScene
         return MoveTowardTrainingPoint(target, rawZ);
     }
 
+    internal PlayerAction PlanAutoPlayMedicineTraining(ref int endpoint)
+    {
+        const int x = 75_008;
+        const int near = -48_624;
+        const int far = -48_112;
+        byte disc = session.State.DiscProcess!.SavedDisc204;
+        // NG-083: The native Trabia strip admits the original field of Snow Lion encounters.
+        if (State.NativeFootRuntime is not { EntityType: 0 or 1 } ||
+            assets.LookupNativeGround(x, near, replacements, []) is not { Ground.Triangle: { GroundType: 9, VertexFlags: var startFlags } } || (startFlags & 0x80) == 0 ||
+            assets.LookupNativeGround(x, far, replacements, []) is not { Ground.Triangle: { GroundType: 9, VertexFlags: var endFlags } } || (endFlags & 0x80) == 0 ||
+            assets.ReadRandomEncounterDefinition(x, near, 9, disc) is not { Rate: > 0 } encounter || !encounter.Formations.Contains((ushort)609))
+        {
+            throw new NotSupportedException("The selected coast does not admit its native Snow Lion encounter table.");
+        }
+        int target = endpoint == 0 ? near : far;
+        if (DistanceSquared(x, target, (State.X, State.Z)) <= 64L * 64)
+        {
+            endpoint ^= 1;
+            target = endpoint == 0 ? near : far;
+        }
+        return MoveTowardTrainingPoint(x, target);
+    }
+
     internal PlayerAction PlanAutoPlayCactuarReturnApproach() => MoveTowardTrainingPoint(34_320, 46_848);
 
     internal PlayerAction PlanAutoPlayEncounterTraining(bool completed, bool desertPortal)

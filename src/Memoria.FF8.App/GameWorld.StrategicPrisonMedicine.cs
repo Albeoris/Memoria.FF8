@@ -18,7 +18,13 @@ internal sealed partial class GameWorld
         vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Any(row => (vitals.Records[row].Junction.GuardianForces & 1 << PrisonMedicineLearner) != 0) &&
         vitals.GuardianForceAbilities(PrisonMedicineLearner).Any(ability => ability.Ability == PrisonMedicineRefinement) &&
         assets.ReadNativeRefinementDefinitions().LearnedAbilities(vitals).Contains(PrisonHighMedicineRefinement) &&
-        PrisonMedicineStock(3) + 3 * PrisonMedicineStock(4) + 9 * PrisonMedicineStock(5) + 6 * PrisonMedicineStock(70) + 2 * PrisonMedicineStock(113) >= 13;
+        HasStrategicPrisonMedicineIngredients(session.State.Economy);
+
+    internal static bool HasStrategicPrisonMedicineIngredients(NativeEconomy? economy)
+    {
+        int Stock(int id) => economy?.Items.FirstOrDefault(stock => stock.ItemId == id)?.Count ?? 0;
+        return Stock(3) + 3 * Stock(4) + 9 * Stock(5) + 6 * Stock(70) + 2 * Stock(113) >= 13;
+    }
 
     internal bool HasStrategicPrisonMedicine() => session.State.CharacterVitals is { } vitals && HasPrisonAutoPotion(vitals) &&
         PrisonMedicineStock(3) > 0 && PrisonMedicineStock(4) > 0 && PrisonMedicineStock(5) > 0;

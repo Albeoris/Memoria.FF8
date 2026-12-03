@@ -7,6 +7,7 @@ internal sealed partial class AutoPlayRunState
 {
     public bool CastlePrisonExperienceReachedIsland { get; set; }
     public bool CastlePrisonExperienceReturned { get; set; }
+    public bool CastlePrisonMedicinePrepared { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -15,19 +16,29 @@ internal sealed partial class AutoPlayController
     private const int PrisonExperienceRinoaTarget = 60_000;
     private static readonly (int X, int Z, int Yaw) HeavenLanding = (102_059, -53_419, 0);
     private static readonly (int X, int Z, int Yaw) CastleLanding = (33_792, 46_080, 0);
+    private static readonly (int X, int Z, int Yaw) MedicineLanding = (75_008, -49_664, 1024);
     private WorldTerrainRoute? castlePrisonExperienceBoardingRoute;
     private int castlePrisonExperienceBoardingWaypoint;
     private bool castlePrisonExperienceBoardingApproached;
     private bool castlePrisonExperienceWestOfPortal;
     private int castlePrisonExperienceEndpoint;
+    private int castlePrisonMedicineEndpoint;
 
     private bool WantsCastlePrisonExperience =>
         StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonLoadoutPrepared &&
-        !run.CastlePrisonExperienceReturned && HasCastlePrisonSupportParty && ReadStoryWord(session.State) == 4050;
+        !run.CastlePrisonMedicinePrepared && HasCastlePrisonSupportParty && ReadStoryWord(session.State) == 4050;
 
-    private bool CastlePrisonExperienceGoalReached => session.State.CharacterVitals is { } vitals &&
+    private bool CastlePrisonExperienceLevelsReached => session.State.CharacterVitals is { } vitals &&
         vitals.Records[0].Experience >= PrisonExperienceSquallTarget &&
         vitals.Records[PrisonSupportMember].Experience >= PrisonExperienceRinoaTarget;
+
+    private bool CastlePrisonHasMedicineIngredients => GameWorld.HasStrategicPrisonMedicineIngredients(session.State.Economy);
+    private bool CastlePrisonExperienceGoalReached => CastlePrisonExperienceLevelsReached && CastlePrisonHasMedicineIngredients;
+    private bool CastlePrisonMedicineCourse => CastlePrisonExperienceLevelsReached && !CastlePrisonHasMedicineIngredients &&
+        session.State.CharacterVitals?.GuardianForces[5].HasLearnedAbility(58) == true;
+
+    private static bool IsCastlePrisonMedicineTerrain(WorldState state) =>
+        Math.Abs(state.X - MedicineLanding.X) <= 3_000 && Math.Abs(state.Z - MedicineLanding.Z) <= 3_000;
 
     private string? CastlePrisonExperiencePassage(GameWorld world, Func<string, bool> available)
     {
@@ -72,9 +83,22 @@ internal sealed partial class AutoPlayController
         {
             return true;
         }
+        if ((exterior || training) && CastlePrisonMedicineCourse && world.TryEquipStrategicPrisonMug(true))
+        {
+            return true;
+        }
         if (exterior && run.CastlePrisonExperienceReachedIsland && CastlePrisonExperienceGoalReached)
         {
+            if (world.TryPrepareStrategicPrisonRecoveryLoadout() || world.TryPrepareStrategicPrisonMedicine())
+            {
+                return true;
+            }
+            if (!world.HasStrategicPrisonMedicine())
+            {
+                throw new NotSupportedException("The selected exterior medicine and junction menu did not assemble its earned recovery stock.");
+            }
             run.CastlePrisonExperienceReturned = true;
+            run.CastlePrisonMedicinePrepared = true;
         }
         return false;
     }
@@ -90,13 +114,19 @@ internal sealed partial class AutoPlayController
         bool nearHeaven = Math.Abs(previous.X - HeavenLanding.X) <= 4_000 && Math.Abs(previous.Z - HeavenLanding.Z) <= 4_000;
         bool nearCastle = Math.Abs(previous.X - CastleLanding.X) <= 2_500 && Math.Abs(previous.Z - CastleLanding.Z) <= 2_500;
         bool complete = CastlePrisonExperienceGoalReached;
+        bool medicine = CastlePrisonMedicineCourse;
+        (int X, int Z, int Yaw) landing = complete ? CastleLanding : medicine ? MedicineLanding : HeavenLanding;
         PlayerAction? action;
-        if (walking && nearHeaven && !complete)
+        if (walking && nearHeaven && !complete && !medicine)
         {
             run.CastlePrisonExperienceReachedIsland = true;
             castlePrisonExperienceBoardingRoute = null;
             castlePrisonExperienceBoardingWaypoint = 0;
             action = world.PlanAutoPlayHeavenTraining(ref castlePrisonExperienceEndpoint);
+        }
+        else if (walking && medicine && IsCastlePrisonMedicineTerrain(previous))
+        {
+            action = world.PlanAutoPlayMedicineTraining(ref castlePrisonMedicineEndpoint);
         }
         else if (walking && nearCastle && complete)
         {
@@ -108,7 +138,7 @@ internal sealed partial class AutoPlayController
                 world.CanAutoPlayBoardParkedRagnarok();
             if (castlePrisonExperienceBoardingApproached)
             {
-                action = world.PlanAutoPlayRagnarokFlight(releaseConfirm, plannedLanding: HeavenLanding);
+                action = world.PlanAutoPlayRagnarokFlight(releaseConfirm, plannedLanding: landing);
             }
             else
             {
@@ -127,7 +157,7 @@ internal sealed partial class AutoPlayController
         }
         else
         {
-            action = world.PlanAutoPlayRagnarokFlight(releaseConfirm, plannedLanding: complete ? CastleLanding : HeavenLanding);
+            action = world.PlanAutoPlayRagnarokFlight(releaseConfirm, plannedLanding: landing);
         }
         if (action is null)
         {

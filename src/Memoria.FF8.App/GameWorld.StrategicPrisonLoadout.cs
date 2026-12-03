@@ -51,7 +51,7 @@ internal sealed partial class GameWorld
             .Where(stock => stock.Count > 0 && (vitals.Records[rinoa].Junction.MagicJunctions[1] == stock.SpellId ||
                 !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[rinoa], stock.SpellId)))
             .MaxBy(stock => magic[stock.SpellId][24] * stock.Count)?.SpellId ?? 0;
-        if (SetJunction(rinoa, 1, strength) || Equip(rinoa, 55, 0) || Equip(squall, 44, 40))
+        if (SetJunction(rinoa, 1, strength) || TryEquipStrategicPrisonPassive(vitals, rinoa, 55, 0) || TryEquipStrategicPrisonPassive(vitals, squall, 44, 40))
         {
             return true;
         }
@@ -98,20 +98,60 @@ internal sealed partial class GameWorld
             spell > 0 && vitals.JunctionMagicSlotAvailable(row, slot) && vitals.Records[row].Junction.MagicJunctions[slot] != spell &&
             Apply(new(PlayerActionKind.ReassignJunctionMagic, row, Text: FormattableString.Invariant($"{spell}"), Quantity: slot)).Accepted;
 
-        bool Equip(int row, int ability, int replace)
+    }
+
+    internal bool TryEquipStrategicPrisonMug(bool equip)
+    {
+        const int zell = 1;
+        return session.State.CharacterVitals is { } vitals && (equip
+            ? TryEquipStrategicPrisonPassive(vitals, zell, 58, 55)
+            : TryEquipStrategicPrisonPassive(vitals, zell, 55, 58));
+    }
+
+    internal bool TryPrepareStrategicPrisonRecoveryLoadout()
+    {
+        const int squall = 0;
+        const int rinoa = 4;
+        const int leviathan = 7;
+        const int bahamut = 12;
+        if (!Events.CanOpenFieldMenu || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None ||
+            session.State.CharacterVitals is not { } vitals || !HasStrategicPrisonMedicineIngredients(session.State.Economy))
         {
-            if (!vitals.JunctionLearnedAbilities(row).Contains(ability))
-            {
-                return false;
-            }
-            uint equipped = vitals.Records[row].Junction.Abilities;
-            int[] slots = Enumerable.Range(0, vitals.JunctionAbilitySlots(row)).ToArray();
-            if (slots.Any(slot => (byte)(equipped >> (slot * 8)) == ability))
-            {
-                return false;
-            }
-            int destination = slots.FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) == replace, -1);
-            return destination >= 0 && Apply(new(PlayerActionKind.SetJunctionAbility, row, Text: FormattableString.Invariant($"{ability}"), Quantity: destination)).Accepted;
+            return false;
         }
+        // NG-083: The native flat mitigation protects the more exposed ally, and Squall's
+        // learned Auto-Potion uses the earned consumables under the ordinary per-actor cap.
+        if (Transfer(bahamut, squall, rinoa) || Transfer(leviathan, rinoa, squall) ||
+            TryEquipStrategicPrisonPassive(vitals, rinoa, 70, 55) || TryEquipStrategicPrisonPassive(vitals, rinoa, 70, 0) ||
+            TryEquipStrategicPrisonPassive(vitals, squall, 43, 0) || TryEquipStrategicPrisonMug(false))
+        {
+            return true;
+        }
+
+        const int draw = 22;
+        uint commands = vitals.Records[rinoa].Junction.Commands;
+        int available = Enumerable.Range(0, 3).FirstOrDefault(slot => (byte)(commands >> (8 * slot)) == 0, -1);
+        return available >= 0 && !Enumerable.Range(0, 3).Any(slot => (byte)(commands >> (8 * slot)) == draw) &&
+            vitals.JunctionLearnedAbilities(rinoa).Contains(draw) &&
+            Apply(new(PlayerActionKind.SetJunctionCommand, rinoa, Text: FormattableString.Invariant($"{draw}"), Quantity: available)).Accepted;
+
+        bool Transfer(int guardian, int from, int to) => (vitals.Records[from].Junction.GuardianForces & 1 << guardian) != 0 &&
+            Apply(new(PlayerActionKind.ReassignGuardianForce, to, Text: FormattableString.Invariant($"{guardian}"), Quantity: from)).Accepted;
+    }
+
+    private bool TryEquipStrategicPrisonPassive(NativeCharacterVitals vitals, int row, int ability, int replace)
+    {
+        if (!vitals.JunctionLearnedAbilities(row).Contains(ability))
+        {
+            return false;
+        }
+        uint equipped = vitals.Records[row].Junction.Abilities;
+        int[] slots = Enumerable.Range(0, vitals.JunctionAbilitySlots(row)).ToArray();
+        if (slots.Any(slot => (byte)(equipped >> (slot * 8)) == ability))
+        {
+            return false;
+        }
+        int destination = slots.FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) == replace, -1);
+        return destination >= 0 && Apply(new(PlayerActionKind.SetJunctionAbility, row, Text: FormattableString.Invariant($"{ability}"), Quantity: destination)).Accepted;
     }
 }

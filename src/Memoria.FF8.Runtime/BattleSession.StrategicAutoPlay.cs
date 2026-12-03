@@ -203,7 +203,7 @@ public sealed partial class BattleSession
                 System.Numerics.BitOperations.PopCount(attack.Statuses1 & battleDisables) > 1));
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null, bool preferFinaleSupport = false)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null, bool preferFinaleSupport = false, int preferredMugItem = 0)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
@@ -319,6 +319,13 @@ public sealed partial class BattleSession
         if (BestStrategicOption(options) is { } urgent)
         {
             return urgent;
+        }
+        if (preferredMugItem > 0 &&
+            ready.FirstOrDefault(actor => PhysicalCommand(actor) == 12 && CanUseStrategicCommand(actor, BattleAbility.Attack, 12)) is { } mugger &&
+            targets.FirstOrDefault(target => HasMugItem(target) && target.NativeMug is { } mug &&
+                Enumerable.Range(0, 4).Any(slot => mug.Item(target.Level, slot) is { Count: > 0 } candidate && candidate.Id == preferredMugItem)) is { } source)
+        {
+            return StrategicAction(mugger, source, BattleAbility.Attack);
         }
         if (lethalPressure && PlanStrategicProtect(ready, livingEnemies) is { } protect)
         {
