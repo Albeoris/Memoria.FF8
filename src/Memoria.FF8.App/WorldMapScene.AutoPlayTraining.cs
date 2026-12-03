@@ -12,6 +12,38 @@ internal sealed partial class WorldMapScene
     private (int X, int Z)[]? autoPlayTrainingWalk;
     private int autoPlayTrainingEndpoint;
 
+    internal WorldTerrainRoute ReadAutoPlayChocoboForestRoute()
+    {
+        // NG-083: The Grandidi coast leads to the original forest entry of world section7.
+        const int x = 98_112;
+        const int z = -48_320;
+        ushort story = WorldEntryVariables.Read(session.State).StoryWord;
+        if (State.NativeFootRuntime is not { EntityType: 0 or 1 } foot ||
+            assets.LookupNativeGround(x, z, replacements, []) is not { Ground.Triangle: var target } ||
+            SelectAutoPlayEntrance(State with { X = x, Z = z }, target.TextureFlags, story, foot.EntityType)?.Entry.FieldId != 290 ||
+            assets.LookupNativeGround(State.X, State.Z, replacements, []) is not { Ground: var start })
+        {
+            throw new NotSupportedException("The selected world does not admit the original Chocobo Forest entrance.");
+        }
+        WorldTerrainRoute route = WorldTerrainNavigationGuide.Plan(assets, State.X, State.Z, (int)start.Height, State.ReplacementMask,
+            story, x, z, grid: 128, padding: 4096, maximumNodes: 25_000);
+        if (route.Waypoints.Count < 2)
+        {
+            throw new NotSupportedException(route.Refusal ?? "The original Chocobo Forest has no certified foot approach.");
+        }
+        return route;
+    }
+
+    internal PlayerAction PlanAutoPlayChocoboForestWalk(WorldTerrainRoute route, ref int waypoint)
+    {
+        WorldTerrainWaypoint target = route.Waypoints[waypoint];
+        if (waypoint < route.Waypoints.Count - 1 && DistanceSquared(target.X, target.RawZ, (State.X, State.Z)) <= 64L * 64)
+        {
+            target = route.Waypoints[++waypoint];
+        }
+        return MoveTowardTrainingPoint(target.X, target.RawZ);
+    }
+
     internal PlayerAction PlanAutoPlayEncounterTraining(bool completed, bool desertPortal)
     {
         if (State.NativeFootRuntime is not { EntityType: 0 or 1 } foot)

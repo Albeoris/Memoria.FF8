@@ -510,6 +510,10 @@ internal sealed partial class AutoPlayController
 
     private void FollowCastleWardTrainingWalk(WorldMapScene world, WorldState previous)
     {
+        if (TryFollowCastlePrisonForest(world, previous))
+        {
+            return;
+        }
         SaveLocationEntry();
         PlayerAction action;
         if (run.CastlePrisonSupportWorldCourse)

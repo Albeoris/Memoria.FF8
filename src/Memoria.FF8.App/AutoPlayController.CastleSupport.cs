@@ -74,6 +74,32 @@ internal sealed partial class AutoPlayController
         };
     }
 
+    private WorldTerrainRoute? castlePrisonForestRoute;
+    private int castlePrisonForestWaypoint;
+
+    private bool TryFollowCastlePrisonForest(WorldMapScene world, WorldState previous)
+    {
+        if (!run.CastlePrisonSupportWorldCourse || session.State.FieldId == 290 ||
+            previous.NativeFootRuntime is not { EntityType: 0 or 1 } ||
+            previous.X is < 92_000 or > 114_000 || previous.Z is < -52_000 or > -30_000)
+        {
+            return false;
+        }
+        castlePrisonForestRoute ??= world.ReadAutoPlayChocoboForestRoute();
+        SaveLocationEntry();
+        PlayerAction action = world.PlanAutoPlayChocoboForestWalk(castlePrisonForestRoute, ref castlePrisonForestWaypoint);
+        PlayerActionResult result = Apply(action);
+        if (!result.Accepted || result.FramesAdvanced == 0)
+        {
+            throw new NotSupportedException($"The original forest approach rejected ordinary foot movement: {result.Detail}");
+        }
+        if (session.State.World is { } advanced && (advanced.X != previous.X || advanced.Z != previous.Z))
+        {
+            ResetIdleDeadline();
+        }
+        return true;
+    }
+
     private bool WantsCastlePrisonSupportCourse =>
         StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonArmorTraining &&
         ReadStoryWord(session.State) == 4050 && session.State.CharacterVitals?.GuardianForces[7].HasLearnedAbility(19) == true &&
