@@ -1,12 +1,40 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleSandStorm176ResourcesTests
 {
+    [Fact]
+    public void SelectedAdamantoiseActionBindsItsNativeSandStormResources()
+    {
+        string directory = TestResources.GameDirectory;
+        string root = Path.Combine(directory, "DEMASTER_EXP");
+        string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs", "data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs"];
+        Assert.SkipUnless(paths.All(path => File.Exists(Path.Combine(root, path))), "Select an installed Remastered game with loose English battle and main archives.");
+        using RemasteredGameDataSource source = new(directory);
+        source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(root, path)))));
+        source.SealLooseData();
+        ResourceService selected = new(source, "en");
+        using BattleAssets battle = new(directory, selected);
+        Assert.Equal(46, Assert.Single(battle.LoadEncounter(650).Enemies).ModelId);
+        BattleNativeAction action = Assert.Single(battle.NativeActions, item => item.Command == 8 && item.ActionId == 80);
+        Assert.Equal(176, action.MagicId);
+
+        using GameAssets game = new(directory, resources: selected);
+        NativeBattleEffectBinding binding = Assert.Single(game.ReadNativeEffectCatalogForEffects([176]), entry => entry.Effect == 176);
+        NativeBattleSandStorm176Resources effect = Assert.IsType<NativeBattleSandStorm176Resources>(binding.SandStorm176Resources);
+        Assert.Same(game.ReadNativeSandStorm176Resources(), effect);
+        Assert.Equal(0xF0, effect.Camera.Data.Length);
+        Assert.Equal(0xD44FA0u, effect.Sand.Address);
+        Assert.Equal(9, effect.FunnelMatrix.Rotation.Length);
+        Assert.NotEmpty(binding.InitializerAsset!.Data);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
