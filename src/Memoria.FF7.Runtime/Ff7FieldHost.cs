@@ -437,11 +437,29 @@ public sealed partial class Ff7FieldHost : IFieldHost
 
     public void RetireCompletedRequests(IReadOnlySet<long> pending)
     {
-        foreach (long id in receipts.Where(pair => pair.Value.Reply.Completed && !pending.Contains(pair.Key) && pair.Key != Process.GlobalRequestId).Select(pair => pair.Key).ToArray())
+        foreach (var (id, receipt) in receipts)
         {
-            receipts.Remove(id);
+            if (receipt.Reply.Completed && !pending.Contains(id) && id != Process.GlobalRequestId)
+            {
+                receipts.Remove(id);
+            }
         }
-        Process = Process with { AnimationRequests = Process.AnimationRequests.Where(request => pending.Contains(request.RequestId)).ToArray(), Dialogues = Process.Dialogues.Where(dialogue => !dialogue.Completed || pending.Contains(dialogue.RequestId)).ToArray() };
+        foreach (Ff7AnimationRequest request in Process.AnimationRequests)
+        {
+            if (!pending.Contains(request.RequestId))
+            {
+                Process = Process with { AnimationRequests = Array.FindAll(Process.AnimationRequests, item => pending.Contains(item.RequestId)) };
+                break;
+            }
+        }
+        foreach (Ff7Dialogue dialogue in Process.Dialogues)
+        {
+            if (dialogue.Completed && !pending.Contains(dialogue.RequestId))
+            {
+                Process = Process with { Dialogues = Array.FindAll(Process.Dialogues, item => !item.Completed || pending.Contains(item.RequestId)) };
+                break;
+            }
+        }
     }
 
     public Ff7Actor GetActor(int entity)

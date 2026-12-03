@@ -70,6 +70,8 @@ internal static class NativeRosterLevelMenuTests
             currentHost.CompleteMenu(ending.Id);
             Check(currentHost.Execute(ending).Completed && currentHost.Process.GlobalCommand == Ff7GlobalCommand.None, "The original MENU5 poll did not release its acknowledged owner.");
         }
+        Ff7Session.CaptureNativeRosterLevels(progress, machine, character => character == 0 ? 123 : character == 8 ? 282 : null);
+        Check(variables.ReadByte(FieldBank.Persistent1Byte, 0xC4) == 123 && variables.ReadByte(FieldBank.Persistent1Byte, 0xCB) == byte.MaxValue && variables.ReadByte(FieldBank.Persistent1Byte, 0xC7) == 54, "MENU24 must publish guest levels at the original BYTE width and preserve the resident's level.");
     }
 
     private static Ff7CharacterState Character(int identity, byte nativeLevel, int level)

@@ -66,12 +66,14 @@ public sealed partial class Ff7Session
         PcFieldEncounterTable table = encounterTables[tableIndex];
         bool disabled = !Progress.RandomEncountersEnabled || Host.Process.BattlesDisabled || Host.Process.Movie is { Playing: true };
         Ff7EncounterModifiers modifiers = Ff7EncounterModifiers.Baseline;
+        Ff7GuestEncounterRate guestRate = Ff7GuestEncounterRate.Normal;
         if (table.Enabled && !disabled && Progress.Encounters.MovementCounter == 224)
         {
-            battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
-            modifiers = Ff7EncounterModifiers.Read(Progress, battleKernel[8].Data.Span);
+            IFf7GuestFieldVitals? guests = GuestFieldVitals;
+            modifiers = Ff7EncounterModifiers.Read(Progress, MenuKernel()[8].Data.Span, guests?.StoryCharacters);
+            guestRate = guests?.EncounterRate ?? Ff7GuestEncounterRate.Normal;
         }
-        Ff7EncounterResult result = Ff7NativeEncounters.Step(Progress.Encounters, table, executable.NativeFieldRandomTable.ToArray(), actor.MoveSpeed, disabled, modifiers.EncounterRate, modifiers.FieldInitiative);
+        Ff7EncounterResult result = Ff7NativeEncounters.Step(Progress.Encounters, table, fieldEncounterRandom, actor.MoveSpeed, disabled, modifiers.EncounterRate, modifiers.FieldInitiative, guestRate);
         Progress = Progress with { Encounters = result.State };
         if (result.CountStep)
         {
@@ -99,7 +101,7 @@ public sealed partial class Ff7Session
 
     private Ff7WorldEncounterModifiers GetWorldEncounterModifiers()
     {
-        battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
-        return Ff7WorldEncounterModifiers.Read(Progress, battleKernel[8].Data.Span);
+        IFf7GuestFieldVitals? guests = GuestFieldVitals;
+        return Ff7EncounterModifiers.Read(Progress, MenuKernel()[8].Data.Span, guests?.StoryCharacters).ToWorld() with { GuestRate = guests?.EncounterRate ?? Ff7GuestEncounterRate.Normal };
     }
 }

@@ -44,7 +44,7 @@ public sealed partial class Ff7Session
             World.RandomBattlesEnabled = Progress.RandomEncountersEnabled;
             World.EncounterSeed = Clock.ElapsedSeconds;
             World.EncounterPartyCount = Progress.Party.Count(character => character != 255);
-            World.EncounterCloudLevel = Progress.Characters.FirstOrDefault(character => character.Id == 0)?.Level ?? 0;
+            World.ReadEncounterCloudLevel ??= ReadEncounterCloudLevel;
             World.SetEncounterCountdown = seconds => Progress = Progress with { Clock = Clock with { CountdownSeconds = seconds } };
             World.GetRandomBattleModifiers = GetWorldEncounterModifiers;
             World.AllocateBattleRequestId = AllocateEncounterRequestId;
@@ -54,6 +54,8 @@ public sealed partial class Ff7Session
             World.ResetSoundPitchesRequested = Host.ResetNativeSoundPitches;
         }
     }
+
+    private int ReadEncounterCloudLevel() => ReadGuestRosterLevel?.Invoke(0) ?? Progress.Characters.FirstOrDefault(character => character.Id == 0)?.Level ?? 0;
     private readonly Dictionary<(long Generation, int Text), IReadOnlyList<FieldTextToken>> dialogueTokens = [];
 
     private Ff7Dialogue AdvanceDialogue(Ff7Dialogue dialogue, Ff7Window window)

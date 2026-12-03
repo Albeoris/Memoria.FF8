@@ -56,8 +56,10 @@ public sealed partial class Ff7Session
         FieldVariables variables = new(Machine.Variables.CopyPersistent(), new byte[256]);
         variables.WriteByte(FieldBank.Persistent1Byte, 0xCE, snowboard.NativeResult);
         Ff7Progress progress = Progress with { BattleRng = (Progress.BattleRng ?? new(new byte[8])) with { CrtSeed = snowboard.RandomSeed } };
-        CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress);
-        Snowboard = null;
-        snowboardHeld = snowboardPressed = 0;
+        CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress, () =>
+        {
+            Snowboard = null;
+            snowboardHeld = snowboardPressed = 0;
+        });
     }
 }

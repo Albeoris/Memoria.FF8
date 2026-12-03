@@ -4,6 +4,7 @@ namespace Memoria.FF7.Runtime;
 
 internal readonly record struct Ff7WorldEncounterModifiers(int EncounterRate, int InitiativeRate, int ChocoboLure, int SpecialRollShift)
 {
+    public Ff7GuestEncounterRate GuestRate { get; init; }
     public static Ff7WorldEncounterModifiers Baseline { get; } = new(16, 16, 0, 0);
 
     public static Ff7WorldEncounterModifiers Read(Ff7Progress progress, ReadOnlySpan<byte> materiaData)
@@ -20,7 +21,7 @@ internal readonly record struct Ff7EncounterModifiers(int EncounterRate, int Ini
 
     public Ff7WorldEncounterModifiers ToWorld() => new(WorldRate(EncounterRate), WorldRate(InitiativeRate), ChocoboLure, SpecialRollShift);
 
-    public static Ff7EncounterModifiers Read(Ff7Progress progress, ReadOnlySpan<byte> materiaData)
+    public static Ff7EncounterModifiers Read(Ff7Progress progress, ReadOnlySpan<byte> materiaData, IReadOnlyList<int>? guestCharacters = null)
     {
         int enemyLure = 0;
         int enemyAway = 0;
@@ -33,14 +34,19 @@ internal readonly record struct Ff7EncounterModifiers(int EncounterRate, int Ini
             {
                 continue;
             }
-            Ff7CharacterState character = progress.Characters.Single(candidate => candidate.Id == id);
+            // The native refresh replaces this flag on each occupied party slot.
+            halveSpecialChance = false;
+            if (guestCharacters?.Contains(id) == true)
+            {
+                continue;
+            }
+            int recordId = Ff7NativeCharacterIdentity.RecordId(id);
+            Ff7CharacterState character = progress.Characters.Single(candidate => candidate.Id == recordId);
             ReadOnlySpan<byte> equipment = character.NativeRecord.AsSpan(64, 16 * sizeof(uint));
             int characterEnemyLure = 0;
             int characterEnemyAway = 0;
             int characterChocoboLure = 0;
             int characterInitiative = 0;
-            // The native refresh replaces this flag on each occupied party slot.
-            halveSpecialChance = false;
             for (int offset = 0; offset < equipment.Length; offset += sizeof(uint))
             {
                 uint encoded = BinaryPrimitives.ReadUInt32LittleEndian(equipment[offset..]);

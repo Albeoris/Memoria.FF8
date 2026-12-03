@@ -9,6 +9,9 @@ public sealed partial class Ff7Session : IDisposable
     private readonly Ff7Installation installation;
     private readonly Ff7PcExecutableData executable;
     private readonly byte[] materiaTypes;
+    private readonly IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords;
+    private readonly byte[] fieldEncounterRandom;
+    private readonly HashSet<long> pendingFieldRequests = [];
     private readonly LgpArchive fields;
     private readonly LgpArchive characters;
     private readonly Ff7FieldModelLoader fieldModels;
@@ -19,7 +22,9 @@ public sealed partial class Ff7Session : IDisposable
     {
         this.installation = installation;
         executable = Ff7PcExecutableData.Load(installation);
-        materiaTypes = Ff7MateriaResources.LoadTypes(installation);
+        materiaRecords = Ff7MateriaResources.ReadRecords(MenuKernel());
+        materiaTypes = materiaRecords.Select(record => record.Span[13]).ToArray();
+        fieldEncounterRandom = executable.NativeFieldRandomTable.ToArray();
         fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
         try
         {
@@ -45,6 +50,9 @@ public sealed partial class Ff7Session : IDisposable
         installation = source.installation;
         executable = source.executable;
         materiaTypes = source.materiaTypes;
+        materiaRecords = source.materiaRecords;
+        battleKernel = source.battleKernel;
+        fieldEncounterRandom = source.fieldEncounterRandom;
         mapList = source.mapList;
         fields = source.fields.ForkReader();
         try
@@ -326,10 +334,19 @@ public sealed partial class Ff7Session : IDisposable
         Host.AdvanceNativeDiscChange();
         Host.AdvanceNativeMenu();
         ReleaseUnloadedMovieResources();
-        FieldVmSnapshot snapshot = Machine.Capture();
-        Host.RetireCompletedRequests((snapshot.PendingRequests ?? []).Select(request => request.Id).ToHashSet());
+        FieldVmSnapshot? observationSource = null;
+        if (NativeTickCompleted is null)
+        {
+            Machine.ValidateExecutionPosition();
+        }
+        else
+        {
+            observationSource = Machine.Capture();
+        }
+        Machine.CopyPendingRequestIds(pendingFieldRequests);
+        Host.RetireCompletedRequests(pendingFieldRequests);
         tickTailInProgress = false;
-        Ff7NativeTickObservation? observation = CompleteNativeObservation(nativeTailScriptActivity is null ? completedContinuation : completedContinuation with { ScriptActivity = nativeTailScriptActivity.ToArray() }, snapshot);
+        Ff7NativeTickObservation? observation = observationSource is null ? null : CompleteNativeObservation(nativeTailScriptActivity is null ? completedContinuation : completedContinuation with { ScriptActivity = nativeTailScriptActivity.ToArray() }, observationSource);
         nativeTailScriptActivity = null;
         CompleteFieldTransition();
         if (deferNavigationFieldDeparture && Host.Process.Transition is not null)
@@ -370,16 +387,8 @@ public sealed partial class Ff7Session : IDisposable
             GatewayDeparture = null;
             return;
         }
-        FieldVariables variables = Machine.Variables;
-        LoadField(transition.Map, variables);
-        FieldGeneration++;
-        fieldLoadIncomplete = true;
-        Machine.Initialize();
-        InitializeNativePartyPresentation();
-        Host.InitializePlayerMovement(Field.Scripts.Scale);
-        Host.InitializeBackgroundTriggers();
-        Host.PlacePlayerAtEntry(transition);
-        fieldLoadIncomplete = false;
+        FieldVariables variables = new(Machine.Variables.CopyPersistent(), new byte[256]);
+        AdoptField(transition, variables, Progress);
     }
 
     public Ff7SessionSave Capture()
@@ -487,7 +496,7 @@ public sealed partial class Ff7Session : IDisposable
     {
         if (command is FieldMenuCommand { Mode: 24 })
         {
-            CaptureNativeRosterLevels(Progress, Machine);
+            CaptureNativeRosterLevels(Progress, Machine, ReadGuestRosterLevel);
             return new(true);
         }
         if (command is FieldMenuCommand { Mode: 22 } prerequisites)
@@ -511,7 +520,6 @@ public sealed partial class Ff7Session : IDisposable
         }
         if (command is FieldPartyRecovery recovery)
         {
-            IReadOnlyList<ReadOnlyMemory<byte>> materiaRecords = Ff7MateriaResources.LoadRecords(installation);
             IFf7GuestFieldVitals? guest = GuestFieldVitals;
             IReadOnlyList<int>? guestStoryCharacters = guest?.StoryCharacters;
             Ff7PartyRecoveryResult recovered = recovery.AllCharacters
@@ -546,8 +554,7 @@ public sealed partial class Ff7Session : IDisposable
         }
         if (command is FieldHitPointCommand health)
         {
-            IReadOnlyList<ReadOnlyMemory<byte>> healthMateriaRecords = Ff7MateriaResources.LoadRecords(installation);
-            Ff7PartyRecoveryResult adjusted = ApplyFieldHitPointAdjustment(Progress, health, healthMateriaRecords, executable.NativeMateriaStatModifiers, GuestFieldVitals, ApplyFieldGuestEdit);
+            Ff7PartyRecoveryResult adjusted = ApplyFieldHitPointAdjustment(Progress, health, materiaRecords, executable.NativeMateriaStatModifiers, GuestFieldVitals, ApplyFieldGuestEdit);
             Progress = adjusted.Progress;
             byte flags = Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122);
             Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 122, (byte)((flags & 127) | (adjusted.Underwater ? 128 : 0)));

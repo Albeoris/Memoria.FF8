@@ -6,7 +6,7 @@ public sealed partial class Ff7Session
 {
     private List<Action>? fieldEntryEffects;
     private IFf7GuestFieldEntry? fieldEntryGuests;
-    internal Action<ushort>? ValidateWorldFieldDestination { get; set; }
+    internal Action<ushort>? ValidateFieldDestination { get; set; }
 
     private void ApplyFieldGuestEdit(Action edit)
     {
@@ -51,68 +51,10 @@ public sealed partial class Ff7Session
         {
             throw new NotSupportedException("FFVII world departure requires a field destination.");
         }
-        long generation = checked(FieldGeneration + 1);
-        var original = (Field, MapId, models, encounterTables, Host, Machine, Progress, GatewayDeparture, worldPartyMenuPending);
-        List<Action> effects = [];
-        fieldEntryEffects = effects;
-        try
-        {
-            fieldEntryGuests = BeginGuestFieldEntry?.Invoke();
-            Progress = progress;
-            LoadField(entry.Map, variables, prepareHost: PrepareHost);
-            World = null;
-            fieldLoadIncomplete = true;
-            ValidateWorldFieldDestination?.Invoke(entry.Map);
-            Machine.Initialize();
-            InitializeNativePartyPresentation();
-            Host.InitializePlayerMovement(Field.Scripts.Scale);
-            Host.InitializeBackgroundTriggers();
-            if (entry.Triangle >= Field.Walkmesh.Count || !Host.Process.Actors.Any(actor => actor.PlayerControlled))
-            {
-                throw new InvalidDataException("FFVII world departure has no valid destination triangle or controlled actor.");
-            }
-            Host.PlacePlayerAtEntry(entry);
-            Host.Process.Validate();
-            Progress.Validate();
-            _ = Machine.Capture();
-            validateOwners?.Invoke();
-            fieldEntryGuests?.Commit();
-        }
-        catch
-        {
-            (Field, MapId, models, encounterTables, Host, Machine, Progress, GatewayDeparture, worldPartyMenuPending) = original;
-            World = source;
-            throw;
-        }
-        finally
-        {
-            fieldEntryEffects = null;
-            fieldEntryGuests = null;
-            fieldLoadIncomplete = false;
-        }
+        AdoptField(entry, variables, progress, PrepareWorldHost, CommitWorldReturn, validateOwners);
 
-        if (battle is not null)
+        void PrepareWorldHost(Ff7FieldHost host)
         {
-            FinishBattle(Progress, battle);
-        }
-        FieldGeneration = generation;
-        dialogueTokens.Clear();
-        Host.AudioRequested = original.Host.AudioRequested;
-        Host.NativeSoundRequested = original.Host.NativeSoundRequested;
-        Host.NativeSoundLoopAlreadyPlaying = original.Host.NativeSoundLoopAlreadyPlaying;
-        Host.BeginBattleRequest = BeginFieldBattle;
-        publishOwners?.Invoke();
-        source.Dispose();
-        foreach (Action effect in effects)
-        {
-            effect();
-        }
-
-        void PrepareHost(Ff7FieldHost host)
-        {
-            host.AudioRequested = command => effects.Add(() => original.Host.AudioRequested?.Invoke(command));
-            host.NativeSoundRequested = request => effects.Add(() => original.Host.NativeSoundRequested?.Invoke(request));
-            host.NativeSoundLoopAlreadyPlaying = null;
             if (battleResult is int result)
             {
                 host.SetEntryBattleResult(result);
@@ -124,6 +66,77 @@ public sealed partial class Ff7Session
             host.BeginBattleRequest = _ => throw new NotSupportedException("FFVII world departure cannot prepare a field initializer that starts a battle.");
             host.SubmitNativeAudio(new(0xF1));
             host.ResetNativeSoundPitches();
+        }
+
+        void CommitWorldReturn()
+        {
+            if (battle is not null)
+            {
+                FinishBattle(Progress, battle);
+            }
+            publishOwners?.Invoke();
+            source.Dispose();
+        }
+    }
+
+    private void AdoptField(FieldTransitionCommand entry, FieldVariables variables, Ff7Progress progress, Action<Ff7FieldHost>? prepareHost = null, Action? commitSource = null, Action? validateOwners = null)
+    {
+        long generation = checked(FieldGeneration + 1);
+        var original = (Field, MapId, models, encounterTables, Host, Machine, Progress, FieldGeneration, World, Battle, GatewayDeparture, worldPartyMenuPending);
+        List<Action> effects = [];
+        fieldEntryEffects = effects;
+        try
+        {
+            fieldEntryGuests = BeginGuestFieldEntry?.Invoke();
+            Progress = progress;
+            LoadField(entry.Map, variables, prepareHost: PrepareHost);
+            World = null;
+            FieldGeneration = generation;
+            fieldLoadIncomplete = true;
+            ValidateFieldDestination?.Invoke(entry.Map);
+            Machine.Initialize();
+            InitializeNativePartyPresentation();
+            Host.InitializePlayerMovement(Field.Scripts.Scale);
+            Host.InitializeBackgroundTriggers();
+            if (original.World is not null && (entry.Triangle >= Field.Walkmesh.Count || !Host.Process.Actors.Any(actor => actor.PlayerControlled)))
+            {
+                throw new InvalidDataException("FFVII world departure has no valid destination triangle or controlled actor.");
+            }
+            Host.PlacePlayerAtEntry(entry);
+            Host.Process.Validate();
+            Progress.Validate();
+            Machine.ValidateExecutionPosition();
+            validateOwners?.Invoke();
+            fieldEntryGuests?.Commit();
+        }
+        catch
+        {
+            (Field, MapId, models, encounterTables, Host, Machine, Progress, FieldGeneration, World, Battle, GatewayDeparture, worldPartyMenuPending) = original;
+            throw;
+        }
+        finally
+        {
+            fieldEntryEffects = null;
+            fieldEntryGuests = null;
+            fieldLoadIncomplete = false;
+        }
+        dialogueTokens.Clear();
+        Host.AudioRequested = original.Host.AudioRequested;
+        Host.NativeSoundRequested = original.Host.NativeSoundRequested;
+        Host.NativeSoundLoopAlreadyPlaying = original.Host.NativeSoundLoopAlreadyPlaying;
+        Host.BeginBattleRequest = BeginFieldBattle;
+        commitSource?.Invoke();
+        foreach (Action effect in effects)
+        {
+            effect();
+        }
+
+        void PrepareHost(Ff7FieldHost host)
+        {
+            host.AudioRequested = command => effects.Add(() => original.Host.AudioRequested?.Invoke(command));
+            host.NativeSoundRequested = request => effects.Add(() => original.Host.NativeSoundRequested?.Invoke(request));
+            host.NativeSoundLoopAlreadyPlaying = null;
+            prepareHost?.Invoke(host);
         }
     }
 }

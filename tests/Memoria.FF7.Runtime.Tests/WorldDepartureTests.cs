@@ -21,6 +21,9 @@ internal static class WorldDepartureTests
         Check(session.Host.RequestGateway(new(1, 0, 0, 0, 0)), "Field must accept the bounded world entry request.");
         session.AdvanceTick();
         Ff7WorldRuntime world = session.World ?? throw new InvalidOperationException("Field did not enter World.");
+        session.ReadGuestRosterLevel = character => character == 0 ? 123 : null;
+        Check(world.ReadEncounterCloudLevel?.Invoke() == 123, "The world formation selector must see the current guest level in Cloud's story slot.");
+        session.ReadGuestRosterLevel = null;
         for (int tick = 0; tick < 700; tick++)
         {
             if (world.Process.Dialogue is { Completed: false, AwaitingInput: true } dialogue)
@@ -51,7 +54,7 @@ internal static class WorldDepartureTests
         int failures = 0;
         List<FieldAudioCommand> audio = [];
         retry.Host.AudioRequested = audio.Add;
-        retry.ValidateWorldFieldDestination = _ =>
+        retry.ValidateFieldDestination = _ =>
         {
             failures++;
             throw new InvalidDataException("Injected destination preparation failure.");
@@ -76,7 +79,7 @@ internal static class WorldDepartureTests
                 {
                     Check(JsonSerializer.Serialize(retry.Capture()) == retained, "Retry failure must leave the source tick, request and progress unchanged.");
                 }
-                retry.ValidateWorldFieldDestination = null;
+                retry.ValidateFieldDestination = null;
                 retry.AdvanceTick();
             }
         }
@@ -91,6 +94,8 @@ internal static class WorldDepartureTests
         }
         Check(audio.Count(command => command.Operation == 0xF1) == 1, "The departure must retire world sound exactly once.");
         CheckCandidatePartyOwners(installation, departing);
+        CheckFieldTickRequestProjection(session.Machine);
+        CheckRejectedGateway(session, new(entry.Field, entry.X, entry.Y, entry.Triangle, entry.Direction));
 
         CheckReload(installation, overworld, events, 0x179D, 0x2D);
         CheckReload(installation, overworld, events, 0x2297, 0x33);
@@ -138,6 +143,56 @@ internal static class WorldDepartureTests
         Check(JsonSerializer.Serialize(direct.Capture()) == JsonSerializer.Serialize(restored.Capture()), "Cold restore at the unload boundary must publish the same world continuation.");
     }
 
+    private static void CheckFieldTickRequestProjection(FieldMachine machine)
+    {
+        HashSet<long> ids = [];
+        machine.CopyPendingRequestIds(ids);
+        Check(ids.SetEquals(machine.Capture().PendingRequests!.Select(request => request.Id)), "The field update must retire the same request IDs as a full VM snapshot.");
+        const int samples = 256;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < samples; index++)
+        {
+            _ = machine.Capture().PendingRequests!.Select(request => request.Id).ToHashSet();
+        }
+        long previous = (GC.GetAllocatedBytesForCurrentThread() - start) / samples;
+        start = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < samples; index++)
+        {
+            machine.ValidateExecutionPosition();
+            machine.CopyPendingRequestIds(ids);
+        }
+        long current = (GC.GetAllocatedBytesForCurrentThread() - start) / samples;
+        Check(current < previous, "Field request retirement must avoid allocating a second save-shaped VM.");
+        Console.WriteLine($"Field VM validation and pending request IDs: {previous} -> {current} B per sample.");
+    }
+
+    private static void CheckRejectedGateway(Ff7Session session, FieldTransitionCommand destination)
+    {
+        TestGuest added = new(1);
+        session.BeginGuestFieldEntry = () => new TestEntry(added);
+        Check(session.Host.RequestGateway(destination), "The current field must admit an ordinary gateway.");
+        Ff7SessionSave pending = session.Capture();
+        int notifications = 0;
+        session.PartyChanged += _ => notifications++;
+        bool reject = true;
+        session.ValidateFieldDestination = _ =>
+        {
+            session.Machine.Variables.WriteByte(FieldBank.Persistent4Byte, 250, 96);
+            session.Host.ExternalCommand!(new FieldPartyCommand(FieldPartyOperation.Replace, 1));
+            session.Host.ExternalCommand!(new FieldHitPointCommand(1, 7, Subtract: true));
+            Check(session.GuestFieldVitals?.Read().Hp == 43 && added.Hp == 50, "Gateway initialization must see its candidate guest.");
+            if (reject)
+            {
+                throw new IOException("Rejected ordinary gateway.");
+            }
+        };
+        CheckThrows<IOException>(() => session.AdvanceTick(), "The gateway must surface destination rejection.");
+        Check(JsonSerializer.Serialize(session.Capture()) == JsonSerializer.Serialize(pending) && added.Edits == 0 && notifications == 0, "A failed gateway must retain the complete source including its script variables and pending transition.");
+        reject = false;
+        session.AdvanceTick();
+        Check(session.FieldGeneration == pending.FieldGeneration + 1 && added.Hp == 43 && notifications > 0 && session.Machine.Variables.ReadByte(FieldBank.Persistent4Byte, 250) == 96, "The retried gateway must publish the destination and guest edit once.");
+    }
+
     private static void CheckCandidatePartyOwners(Ff7Installation installation, Ff7SessionSave departing)
     {
         using Ff7Session session = Ff7Session.Restore(installation, departing);
@@ -150,7 +205,7 @@ internal static class WorldDepartureTests
         int observedHp = -1;
         session.WorldFieldDeparting += (_, _) => departures++;
         session.PartyChanged += _ => observedHp = added.Hp;
-        session.ValidateWorldFieldDestination = _ =>
+        session.ValidateFieldDestination = _ =>
         {
             Func<FieldCommand, FieldHostReply> execute = session.Host.ExternalCommand!;
             int hp = session.Progress.Characters.Single(character => character.Id == 1).HitPoints;

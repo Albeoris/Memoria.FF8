@@ -68,6 +68,10 @@ public sealed partial class Ff7Session
             {
                 throw new NotSupportedException($"FFVII highway mode {mode} is unsupported.");
             }
+            if (mode == 1)
+            {
+                throw new NotSupportedException("FFVII arcade highway requires its native score and results lifecycle.");
+            }
             if (HighwayStart is { } prepared)
             {
                 if (prepared.Request != request || prepared.Arcade != (mode == 1) || prepared.HighScore != highScore)
@@ -79,10 +83,6 @@ public sealed partial class Ff7Session
             {
                 highwayResources = Ff7HighwayResources.OpenSelection(installation);
                 HighwayStart = Ff7HighwayStart.Prepare(request, mode == 1, highScore, highwayResources.ReadCourse(mode == 1));
-            }
-            if (mode == 1)
-            {
-                throw new NotSupportedException("FFVII arcade highway requires its native score and results lifecycle.");
             }
             if (Highway is null)
             {
@@ -137,67 +137,27 @@ public sealed partial class Ff7Session
         {
             BattleRng = (Progress.BattleRng ?? new(new byte[8])) with { CrtSeed = highway.RandomSeed }
         };
-        CompleteMinigameFieldReturn(entry, variables, progress, host =>
+        CompleteMinigameFieldReturn(entry, variables, progress, FinishHighway, host =>
         {
             host.SubmitNativeAudio(new(0xF1));
             host.SubmitNativeAudio(new(0x10, 0));
         });
-        Highway = null;
-        HighwayStart = null;
-        DisposeHighwayResources();
-        highwayHeld = highwayPressed = 0;
+        void FinishHighway()
+        {
+            Highway = null;
+            HighwayStart = null;
+            DisposeHighwayResources();
+            highwayHeld = highwayPressed = 0;
+        }
     }
 
-    private void CompleteMinigameFieldReturn(FieldTransitionCommand entry, FieldVariables variables, Ff7Progress progress, Action<Ff7FieldHost>? prepareAudio = null)
+    private void CompleteMinigameFieldReturn(FieldTransitionCommand entry, FieldVariables variables, Ff7Progress progress, Action finishMinigame, Action<Ff7FieldHost>? prepareAudio = null)
     {
         if (entry.Map <= 64)
         {
             throw new NotSupportedException("FFVII minigame return requires a field destination.");
         }
-        long generation = checked(FieldGeneration + 1);
-        var original = (Field, MapId, models, encounterTables, Host, Machine, Progress, Battle);
-        List<Action> effects = [];
-        fieldEntryEffects = effects;
-        try
-        {
-            Progress = progress;
-            LoadField(entry.Map, variables, prepareHost: host =>
-            {
-                host.AudioRequested = audio => effects.Add(() => original.Host.AudioRequested?.Invoke(audio));
-                host.NativeSoundRequested = sound => effects.Add(() => original.Host.NativeSoundRequested?.Invoke(sound));
-                host.NativeSoundLoopAlreadyPlaying = null;
-                host.BeginBattleRequest = BeginFieldBattle;
-                prepareAudio?.Invoke(host);
-            });
-            fieldLoadIncomplete = true;
-            Machine.Initialize();
-            InitializeNativePartyPresentation();
-            Host.InitializePlayerMovement(Field.Scripts.Scale);
-            Host.InitializeBackgroundTriggers();
-            Host.PlacePlayerAtEntry(entry);
-            Host.Process.Validate();
-            Progress.Validate();
-        }
-        catch
-        {
-            (Field, MapId, models, encounterTables, Host, Machine, Progress, Battle) = original;
-            throw;
-        }
-        finally
-        {
-            fieldEntryEffects = null;
-            fieldLoadIncomplete = false;
-        }
-        FieldGeneration = generation;
-        dialogueTokens.Clear();
-        Host.AudioRequested = original.Host.AudioRequested;
-        Host.NativeSoundRequested = original.Host.NativeSoundRequested;
-        Host.NativeSoundLoopAlreadyPlaying = original.Host.NativeSoundLoopAlreadyPlaying;
-        Host.BeginBattleRequest = BeginFieldBattle;
-        foreach (Action effect in effects)
-        {
-            effect();
-        }
+        AdoptField(entry, variables, progress, prepareAudio, finishMinigame);
     }
 
     private void ApplyHighwayHealth()

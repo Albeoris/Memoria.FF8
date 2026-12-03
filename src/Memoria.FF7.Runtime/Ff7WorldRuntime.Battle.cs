@@ -47,7 +47,7 @@ public sealed partial class Ff7WorldRuntime
 
     internal bool HasEncounterCountdown => countdownActive || pendingWorldBattle?.Timed == true;
     internal Action<uint>? SetEncounterCountdown { get; set; }
-    internal int EncounterCloudLevel { get; set; }
+    internal Func<int>? ReadEncounterCloudLevel { get; set; }
 
     internal Ff7WorldBattleRequest? PendingBattle => pendingWorldBattle;
     internal bool RandomBattlesEnabled { get; set; }
@@ -116,7 +116,7 @@ public sealed partial class Ff7WorldRuntime
         encounterMovementCounter = 0;
         Ff7WorldEncounterModifiers modifiers = GetRandomBattleModifiers?.Invoke() ?? Ff7WorldEncounterModifiers.Baseline;
         encounterTable ??= new(Resources.ReadRequired("enc_w.bin"));
-        int formation = encounterTable.Select(player.Terrain, EncounterPartyCount, (persistent[0x185] & 1) != 0, previousWorldFormation, ref encounterDanger, WorldRandom.Next, out bool preemptive, out byte? chocoboRating, EncounterCloudLevel, modifiers, controlledModel is 0 or 1 or 2);
+        int formation = encounterTable.Select(player.Terrain, EncounterPartyCount, (persistent[0x185] & 1) != 0, previousWorldFormation, ref encounterDanger, WorldRandom.Next, out bool preemptive, out byte? chocoboRating, ReadEncounterCloudLevel?.Invoke() ?? 0, modifiers, controlledModel is 0 or 1 or 2);
         if (formation < 0)
         {
             return;

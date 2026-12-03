@@ -9,6 +9,7 @@ public sealed record Ff7GuestFieldVitalsView(int StoryCharacter, string Name, in
 
 public interface IFf7GuestFieldVitals
 {
+    Ff7GuestEncounterRate EncounterRate => Ff7GuestEncounterRate.Normal;
     Ff7GuestFieldVitalsView Read();
     void Recover(bool clearStatuses);
     void AddHitPoints(short amount);
@@ -45,6 +46,13 @@ public interface IFf7GuestFieldVitals
     }
 }
 
+public enum Ff7GuestEncounterRate
+{
+    Normal,
+    Half,
+    None
+}
+
 public interface IFf7GuestFieldEntry
 {
     IFf7GuestFieldVitals? ForParty(IReadOnlyList<int> party);
@@ -54,6 +62,7 @@ public interface IFf7GuestFieldEntry
 public sealed partial class Ff7Session
 {
     private IFf7GuestFieldVitals? guestFieldVitals;
+    public Func<int, int?>? ReadGuestRosterLevel { get; set; }
     public Func<IFf7GuestFieldEntry>? BeginGuestFieldEntry { get; set; }
     public IFf7GuestFieldVitals? GuestFieldVitals
     {

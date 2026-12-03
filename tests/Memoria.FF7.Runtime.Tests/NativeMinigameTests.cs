@@ -193,7 +193,8 @@ internal static class NativeMinigameTests
         Ff7SessionSave arcadePending = arcade.Capture();
         FieldHostRequest arcadeRequest = arcadePending.Vm.PendingRequests!.Single(value => value.Command is FieldMinigameCommand);
         RequireHighwayBoundary(arcade, arcadePending, arcadeRequest);
-        Check(arcade.HighwayStart is { Arcade: true, HighScore: 0xFEDC, FirstDueEvent: { Segment: 1, Code: 12 } }, "The original highway mode and unsigned high score did not select the arcade course.");
+        Ff7HighwayStart selected = Ff7HighwayStart.Prepare(arcadeRequest, true, unchecked((ushort)arcade.Machine.Variables.ReadWord(FieldBank.Persistent2Word, 0x6D)), arcadeCourse);
+        Check(arcade.HighwayStart is null && selected is { Arcade: true, HighScore: 0xFEDC, FirstDueEvent: { Segment: 1, Code: 12 } }, "The refused arcade departure must retain its score without retaining an active module or course resources.");
         Console.WriteLine("PASS installed story chase, Motorball victory, Reform and physical exit to world entry 1");
     }
 
@@ -206,6 +207,15 @@ internal static class NativeMinigameTests
         session.AdvanceTick();
         bool checkedCurve = false;
         bool checkedFade = false;
+        int observedReturn = 0;
+        session.Host.AudioRequested = command =>
+        {
+            if (command.Operation == 0xF1 && session.FieldGeneration > pending.FieldGeneration)
+            {
+                Check(session.Highway is null && session.CanCaptureSnapshot && session.Capture().FieldGeneration == pending.FieldGeneration + 1, "The destination audio subscriber saw the retired highway as active.");
+                observedReturn++;
+            }
+        };
         for (int frame = 1; frame < 4147; frame++)
         {
             ushort held = frame % 240 < 30 ? (ushort)0x2000 : frame % 240 is >= 150 and < 170 ? (ushort)0x8000 : (ushort)0;
@@ -232,7 +242,7 @@ internal static class NativeMinigameTests
             }
         }
         Check(checkedCurve && checkedFade && race.Tick == 4147 && race.TrackSegment == 1937 && race.TrackPosition == 475414 + 0x2300 && race.FadeAlpha == 255 && race.Finished, "The story highway timing changed from the original warmed-up course.");
-        Check(race.Gauges.Any(gauge => gauge.Value < gauge.Maximum), "The chase produced no enemy or vehicle damage.");
+        Check(observedReturn == 1 && race.Gauges.Any(gauge => gauge.Value < gauge.Maximum), "The chase must publish the field return once after vehicle damage.");
         Check(session.Highway is null && session.MapId == 101 && session.FieldGeneration == pending.FieldGeneration + 1 && session.Machine.Tick == 0 && session.Machine.Variables.ReadWord(FieldBank.Persistent0Word, 0) == 332, "The original minigame return did not enter a fresh blackbg9.");
         Check(session.Progress.Characters.Select(character => character.HitPoints).SequenceEqual(pending.Progress.Characters.Select(character => character.HitPoints)), "The native retirement applied field HP before an authored consumer.");
         ushort[] written = Enumerable.Range(0, 5).Select(index => unchecked((ushort)session.Machine.Variables.ReadWord(FieldBank.Persistent1Word, (byte)(0x74 + index * 2)))).ToArray();

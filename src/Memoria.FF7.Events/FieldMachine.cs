@@ -156,6 +156,12 @@ public sealed partial class FieldMachine
 
     public FieldVmSnapshot Capture()
     {
+        ValidateExecutionPosition();
+        return new FieldVmSnapshot(1, SemanticProfile, program.Identity, Tick, Initialized, Variables.CopyPersistent(), Variables.CopyMap(), entities.Select(entity => new FieldEntitySnapshot(entity.Pc, entity.Priority, entity.Wait, (int[])entity.Saved.Clone(), (FieldSyncState[])entity.Sync.Clone(), (int[])entity.Owners.Clone(), entity.ModelBound) { PartyCharacter = entity.PartyCharacter < 0 ? null : entity.PartyCharacter }).ToArray(), nextRequestId, pendingRequests.Values.OrderBy(request => request.Id).ToArray(), Input, CycleCursor);
+    }
+
+    public void ValidateExecutionPosition()
+    {
         if (!Initialized)
         {
             throw new InvalidOperationException("Snapshots require completed field initialization.");
@@ -168,7 +174,6 @@ public sealed partial class FieldMachine
         {
             throw new InvalidOperationException("The active FFVII cycle cursor lost its entity program counter owner.");
         }
-        return new FieldVmSnapshot(1, SemanticProfile, program.Identity, Tick, Initialized, Variables.CopyPersistent(), Variables.CopyMap(), entities.Select(entity => new FieldEntitySnapshot(entity.Pc, entity.Priority, entity.Wait, (int[])entity.Saved.Clone(), (FieldSyncState[])entity.Sync.Clone(), (int[])entity.Owners.Clone(), entity.ModelBound) { PartyCharacter = entity.PartyCharacter < 0 ? null : entity.PartyCharacter }).ToArray(), nextRequestId, pendingRequests.Values.OrderBy(request => request.Id).ToArray(), Input, CycleCursor);
     }
 
     public static FieldMachine Restore(FieldProgram program, FieldVmSnapshot snapshot, IFieldHost? host = null)

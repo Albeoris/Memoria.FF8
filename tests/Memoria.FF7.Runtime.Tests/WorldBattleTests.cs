@@ -233,7 +233,7 @@ internal static class WorldBattleTests
         Check(winning.Battle is { Outcome: Ff7BattleOutcome.Victory, ResultReady: true }, $"Original Yuffie scene did not reach a playable victory: {winning.Battle!.Outcome}, {string.Join(", ", winning.Battle.Actors.Select(actor => (actor.Actor.Slot, actor.Actor.HitPoints, actor.Actor.Conditions)))}, ready={winning.Battle.ReadyPlayer}.");
         Ff7BattleSnapshot victory = winning.Battle!.Capture();
         string pending = Snapshot(winning);
-        winning.ValidateWorldFieldDestination = _ => throw new IOException("fixture rejects destination");
+        winning.ValidateFieldDestination = _ => throw new IOException("fixture rejects destination");
         try
         {
             winning.ConfirmBattleVictory();
@@ -243,7 +243,7 @@ internal static class WorldBattleTests
         {
             Check(Snapshot(winning) == pending, "Failed special field preparation changed battle, world, or reward owners.");
         }
-        winning.ValidateWorldFieldDestination = null;
+        winning.ValidateFieldDestination = null;
         Ff7Session.PreparedBattleResult prepared = winning.PrepareBattleResult(winning.Battle!);
         int checks = 0;
         int published = 0;

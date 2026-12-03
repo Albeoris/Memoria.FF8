@@ -85,9 +85,11 @@ public sealed partial class Ff7Session
         FieldVariables variables = new(Machine.Variables.CopyPersistent(), new byte[256]);
         variables.WriteByte(FieldBank.Persistent2Byte, 0x19, checked((byte)(race.Player.Placement - 1)));
         Ff7Progress progress = Progress with { BattleRng = (Progress.BattleRng ?? new(new byte[8])) with { CrtSeed = race.RandomSeed } };
-        CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress);
-        chocoboCarry = new(completed.Simulation, completed.Parameters[7] != 0, completed.RecoverySide, completed.RecoveryCount) { Camera = completed.Camera };
-        ChocoboRace = null;
-        DisposeChocoboResources();
+        CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress, () =>
+        {
+            chocoboCarry = new(completed.Simulation, completed.Parameters[7] != 0, completed.RecoverySide, completed.RecoveryCount) { Camera = completed.Camera };
+            ChocoboRace = null;
+            DisposeChocoboResources();
+        });
     }
 }

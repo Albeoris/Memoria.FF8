@@ -129,7 +129,7 @@ public sealed partial class Ff7FieldHost
 
 public sealed partial class Ff7Session
 {
-    internal static void CaptureNativeRosterLevels(Ff7Progress progress, FieldMachine machine)
+    internal static void CaptureNativeRosterLevels(Ff7Progress progress, FieldMachine machine, Func<int, int?>? guestLevel = null)
     {
         ReadOnlySpan<byte> roster = [0, 1, 2, 4, 5, 6, 7, 8];
         for (int row = 0; row < roster.Length; row++)
@@ -137,7 +137,7 @@ public sealed partial class Ff7Session
             int identity = roster[row];
             if ((progress.AvailableCharacters & (1 << identity)) != 0)
             {
-                byte level = progress.Characters.Single(character => character.Id == identity).NativeRecord[1];
+                byte level = guestLevel?.Invoke(identity) is int mapped ? (byte)Math.Clamp(mapped, 0, byte.MaxValue) : progress.Characters.Single(character => character.Id == identity).NativeRecord[1];
                 machine.Variables.WriteByte(FieldBank.Persistent1Byte, (byte)(0xC4 + row), level);
             }
         }

@@ -5,7 +5,7 @@ public sealed record Ff7EncounterResult(Ff7EncounterState State, ushort? Formati
 
 public static class Ff7NativeEncounters
 {
-    public static Ff7EncounterResult Step(Ff7EncounterState state, Memoria.FF7.Formats.PcFieldEncounterTable table, ReadOnlySpan<byte> random, int moveSpeed, bool disabled, int likelihood = 16, int preemptive = 16)
+    public static Ff7EncounterResult Step(Ff7EncounterState state, Memoria.FF7.Formats.PcFieldEncounterTable table, ReadOnlySpan<byte> random, int moveSpeed, bool disabled, int likelihood = 16, int preemptive = 16, Ff7GuestEncounterRate guestRate = Ff7GuestEncounterRate.Normal)
     {
         if (random.Length != 256 || likelihood is < 0 or > 32 || preemptive is < 0 or > 255)
         {
@@ -16,7 +16,7 @@ public static class Ff7NativeEncounters
         {
             return new(state, null, 0, false);
         }
-        if (!table.Enabled || disabled)
+        if (!table.Enabled || disabled || guestRate == Ff7GuestEncounterRate.None)
         {
             return new(state, null, 0, true);
         }
@@ -24,7 +24,8 @@ public static class Ff7NativeEncounters
         byte roll = NextRoll(ref state, random);
         byte initiative = roll < (preemptive & 127) ? (byte)4 : (byte)0;
         roll = NextRoll(ref state, random);
-        if (roll >= (state.Danger * likelihood >> 12))
+        int threshold = state.Danger * likelihood >> (guestRate == Ff7GuestEncounterRate.Half ? 13 : 12);
+        if (roll >= threshold)
         {
             return new(state, null, initiative, true);
         }

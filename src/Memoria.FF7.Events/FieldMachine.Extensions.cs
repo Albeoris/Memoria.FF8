@@ -4,6 +4,15 @@ public sealed partial class FieldMachine
 {
     private readonly IFieldHost? host;
     private readonly Dictionary<(int Entity, int Priority, int Pc), FieldHostRequest> pendingRequests = [];
+
+    public void CopyPendingRequestIds(HashSet<long> destination)
+    {
+        destination.Clear();
+        foreach (FieldHostRequest request in pendingRequests.Values)
+        {
+            destination.Add(request.Id);
+        }
+    }
     private long nextRequestId = 1;
 
     private byte B(int id, int offset) => program.Read(entities[id].Pc + offset);

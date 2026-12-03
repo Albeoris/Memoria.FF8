@@ -72,7 +72,7 @@ public sealed class CrossoverWorldReturnTests
                 throw new IOException("Reject the destination after the guest edit.");
             }
         };
-        typeof(Ff7Session).GetProperty("ValidateWorldFieldDestination", privateMember)!.SetValue(session, initialize);
+        typeof(Ff7Session).GetProperty("ValidateFieldDestination", privateMember)!.SetValue(session, initialize);
         Func<Ff7BattleSession, bool> settle = typeof(Ff7Scene).GetMethod("TrySettleMixedBattle", privateMember)!.CreateDelegate<Func<Ff7BattleSession, bool>>(scene);
         Ff7BattleSession terminal = session.Battle!;
         for (int tick = 0; tick < 600 && !terminal.ResultReady; tick++)

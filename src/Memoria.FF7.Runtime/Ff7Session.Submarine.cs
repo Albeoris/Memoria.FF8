@@ -56,8 +56,10 @@ public sealed partial class Ff7Session
         FieldVariables variables = new(Machine.Variables.CopyPersistent(), new byte[256]);
         variables.WriteWord(FieldBank.Persistent3Word, 0x5E, unchecked((short)submarine.NativeFieldResult));
         Ff7Progress progress = Progress with { BattleRng = (Progress.BattleRng ?? new(new byte[8])) with { CrtSeed = submarine.RandomSeed } };
-        CompleteOwnedMinigameFieldReturn(request, variables, progress);
-        Submarine = null;
-        submarineHeld = submarinePressed = 0;
+        CompleteOwnedMinigameFieldReturn(request, variables, progress, () =>
+        {
+            Submarine = null;
+            submarineHeld = submarinePressed = 0;
+        });
     }
 }

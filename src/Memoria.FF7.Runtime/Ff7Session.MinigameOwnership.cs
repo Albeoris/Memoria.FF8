@@ -8,7 +8,7 @@ public sealed partial class Ff7Session
 {
     public event Action<Ff7NativeMinigameReturn>? NativeMinigameReturned;
 
-    private void CompleteOwnedMinigameFieldReturn(FieldHostRequest owner, FieldVariables variables, Ff7Progress progress)
+    private void CompleteOwnedMinigameFieldReturn(FieldHostRequest owner, FieldVariables variables, Ff7Progress progress, Action finishMinigame)
     {
         if (owner.Command is not FieldMinigameCommand { Game: 4 } command || Host.PendingMinigame != owner)
         {
@@ -25,7 +25,7 @@ public sealed partial class Ff7Session
         {
             activation = null;
         }
-        CompleteMinigameFieldReturn(command.Return, variables, progress);
+        CompleteMinigameFieldReturn(command.Return, variables, progress, finishMinigame);
         if (activation is not null)
         {
             NativeMinigameReturned?.Invoke(new(generation, FieldGeneration, source.Tick, owner, activation));

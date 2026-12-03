@@ -43,6 +43,6 @@ public sealed partial class Ff7Session
 
     private Ff7PartyRecoveryResult PrepareNativeMenuPartyStatistics(Ff7Progress candidate)
     {
-        return Ff7NativePartyRecovery.Publish(candidate, Ff7MateriaResources.ReadRecords(MenuKernel()), executable.NativeMateriaStatModifiers, GuestFieldVitals?.StoryCharacters);
+        return Ff7NativePartyRecovery.Publish(candidate, materiaRecords, executable.NativeMateriaStatModifiers, GuestFieldVitals?.StoryCharacters);
     }
 }

@@ -54,8 +54,10 @@ public sealed partial class Ff7Session
         variables.WriteByte(FieldBank.Persistent0Byte, 0xAB, checked((byte)(completed.NextEnemy - completed.Enemies.Length)));
         variables.WriteByte(FieldBank.Persistent0Byte, 0xAC, condor.NativeFieldResult);
         Ff7Progress progress = Progress with { Gil = completed.Funds, BattleRng = (Progress.BattleRng ?? new(new byte[8])) with { CrtSeed = completed.RandomSeed } };
-        CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress);
-        Condor = null;
-        condorHeld = condorPressed = 0;
+        CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress, () =>
+        {
+            Condor = null;
+            condorHeld = condorPressed = 0;
+        });
     }
 }

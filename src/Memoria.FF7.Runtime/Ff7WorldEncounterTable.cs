@@ -32,7 +32,7 @@ internal sealed class Ff7WorldEncounterTable
     {
         preemptive = false;
         chocoboRating = null;
-        if (modifiers.EncounterRate == 0)
+        if (modifiers.EncounterRate == 0 || modifiers.GuestRate == Ff7GuestEncounterRate.None)
         {
             return -1;
         }
@@ -43,7 +43,8 @@ internal sealed class Ff7WorldEncounterTable
         int rate = data[record + 1];
         int encounterModifier = modifiers.EncounterRate;
         int initiativeModifier = modifiers.InitiativeRate;
-        danger = unchecked(danger + (rate == 0 ? 0x7FFF : (encounterModifier << 10) / rate));
+        int gain = rate == 0 ? 0x7FFF : (encounterModifier << 10) / rate;
+        danger = unchecked(danger + (modifiers.GuestRate == Ff7GuestEncounterRate.Half ? gain >> 1 : gain));
         if (random() >= danger >> 8 || (data[record] & 1) == 0)
         {
             return -1;

@@ -34,6 +34,10 @@ internal static class WorldEncounterModifierTests
         Check(new(16, 170, 0, 1), Read([1, 255, 0], Character(0, (10, 80000)), Character(1, (10, 80000))), "Party Pre-Emptive cap");
         Check(new(16, 15, 0, 1), Read([0, 1, 2], Character(0, (10, 80000), (10, 80000)), Character(1, (10, 80000), (10, 80000)), Character(2, (10, 80000), (10, 80000))), "Party Pre-Emptive byte overflow");
 
+        Check(new(16, 16, 32, 0), Read([9, 10, 255], Character(6, (9, 30000), (9, 30000)), Character(7, (9, 30000))), "Both flashback identities read the materia of their physical records");
+        Ff7Progress mapped = new() { InitialKernelData = [], Characters = [Character(0, (9, 30000)), Character(1, (10, 8000))], Party = [0, 1, 255], Inventory = [], Materia = [] };
+        Check(new(16, 76, 0, 0), Ff7EncounterModifiers.Read(mapped, materia.Span, [0]).ToWorld(), "Only the present native member supplies encounter materia");
+
         Ff7WorldEncounterModifiers Read(int[] party, params Ff7CharacterState[] characters)
         {
             return Ff7WorldEncounterModifiers.Read(new() { InitialKernelData = [], Characters = characters, Party = party, Inventory = [], Materia = [] }, materia.Span);
@@ -56,6 +60,8 @@ internal static class WorldEncounterModifierTests
         Ff7WorldEncounterTable table = new(data);
         Ff7WorldEncounterModifiers baseline = Ff7WorldEncounterModifiers.Baseline;
         Test(baseline with { EncounterRate = 0 }, 1, false, -1, false, null, 256, []);
+        Test(baseline with { GuestRate = Ff7GuestEncounterRate.None }, 1, false, -1, false, null, 256, []);
+        Test(baseline with { GuestRate = Ff7GuestEncounterRate.Half }, 1, false, -1, false, null, 768, [255]);
         Test(baseline with { EncounterRate = 2 }, 1, false, -1, false, null, 384, [1]);
         Test(baseline, 1, false, 13, false, null, 0, [0, 0, 16, 16]);
         Test(baseline with { SpecialRollShift = 1 }, 2, false, 14, false, null, 0, [0, 0, 16, 17, 16]);

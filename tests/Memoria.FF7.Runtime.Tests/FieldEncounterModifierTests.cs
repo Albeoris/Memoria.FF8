@@ -102,6 +102,9 @@ internal static class FieldEncounterModifierTests
         Ff7EncounterState state = new(MovementCounter: 224, Danger: 4096);
         Ff7EncounterResult baseline = Ff7NativeEncounters.Step(state, table, random, 0, false);
         Ff7EncounterResult modified = Ff7NativeEncounters.Step(state, table, random, 0, false, 23, 32);
+        Ff7EncounterResult half = Ff7NativeEncounters.Step(state, table, random, 0, false, 23, 32, Ff7GuestEncounterRate.Half);
+        Ff7EncounterResult none = Ff7NativeEncounters.Step(state, table, random, 256, false, 23, 32, Ff7GuestEncounterRate.None);
+        Assert(half.Formation is null && half.State.RollIndex == 2 && none.Formation is null && none.State.Danger == state.Danger && none.State.RollIndex == state.RollIndex, "Guest encounter passives must halve the field roll threshold or skip the encounter and its RNG entirely.");
         Assert(baseline.Formation is null && baseline.Initiative == 0 && baseline.State.RollIndex == 2 && baseline.State.FormationIndex == 0, "Baseline likelihood or RNG consumption changed.");
         Assert(modified.Formation == 1 && modified.Initiative == 4 && modified.State.RollIndex == 2 && modified.State.FormationIndex == 2, "Raw likelihood/initiative did not control native selection.");
         Assert(Ff7NativeEncounters.Step(state, table, random, 0, false, 0, 32).Formation is null, "Zero likelihood produced an encounter.");
