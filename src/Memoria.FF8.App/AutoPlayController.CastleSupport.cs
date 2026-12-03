@@ -13,6 +13,7 @@ internal sealed partial class AutoPlayRunState
     public bool CastlePrisonSupportArmorGroundReached { get; set; }
     public bool CastlePrisonSupportArmorReturn { get; set; }
     public bool CastlePrisonBahamutReturned { get; set; }
+    public bool CastlePrisonLoadoutPrepared { get; set; }
     public int CastlePrisonSupportArmorReturnLeg { get; set; }
     public int CastlePrisonSupportMountedLeg { get; set; }
 }
@@ -381,6 +382,25 @@ internal sealed partial class AutoPlayController
         StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonSupportArmorReturn &&
         ReadStoryWord(session.State) == 4050 && !run.CastlePrisonBahamutReturned;
 
+    private bool WantsCastlePrisonLoadout =>
+        StopBeforeBattleFormation == 441 && StrategicCombatEnabled && run.CastlePrisonBahamutReturned &&
+        !run.CastlePrisonLoadoutPrepared && HasCastlePrisonSupportParty && ReadStoryWord(session.State) == 4050;
+
+    private bool TryPrepareCastlePrisonLoadout(GameWorld world)
+    {
+        if (!WantsCastlePrisonLoadout || world.Events.FieldId != 596 || world.ReadAutoPlayFieldProgramHash(596) != CastleSupportBridgeProgram ||
+            world.HasPendingBattle || !world.Events.CanOpenFieldMenu || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None)
+        {
+            return false;
+        }
+        if (world.TryPrepareStrategicPrisonLoadout() || world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
+        {
+            return true;
+        }
+        run.CastlePrisonLoadoutPrepared = true;
+        return false;
+    }
+
     private bool TryPrepareCastlePrisonBahamut(GameWorld world)
     {
         if (!WantsCastlePrisonBahamut || !HasCastlePrisonBahamut || world.HasPendingBattle ||
@@ -589,7 +609,7 @@ internal sealed partial class AutoPlayController
 
     private bool TryPrepareCastlePrisonSupportBattle(GameWorld world)
     {
-        if (StopBeforeBattleFormation != 441 || !HasCastlePrisonSupportParty || !run.CastlePrisonArmorTraining || WantsCastlePrisonSupportCourse ||
+        if (StopBeforeBattleFormation != 441 || !HasCastlePrisonSupportParty || !run.CastlePrisonArmorTraining || run.CastlePrisonLoadoutPrepared || WantsCastlePrisonSupportCourse ||
             WantsCastlePrisonSupportRecovery || world.Events.FieldId is not (585 or 568) || !world.Events.CanOpenFieldMenu || world.HasPendingBattle)
         {
             return false;
