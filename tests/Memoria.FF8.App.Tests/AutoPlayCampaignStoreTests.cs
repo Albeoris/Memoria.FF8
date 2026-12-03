@@ -324,6 +324,27 @@ public sealed class AutoPlayCampaignStoreTests
     }
 
     [Fact]
+    public async Task TheFirstBattleReturnAnchorReportsSchedulingBeforeItsReceipt()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state, retainPreparation: true);
+        controller.BackgroundCaptureEnabled = true;
+        controller.StartFromCurrentState();
+        await WaitForCapture(controller);
+        string previous = controller.LatestCheckpoint!;
+
+        Assert.True(controller.RetainPreparationCheckpoint("after-first-battle", () => state with { AppliedBattleResultIds = ["first-victory"] }));
+        Assert.Equal(previous, controller.LatestCheckpoint);
+        Assert.False(controller.RetainPreparationCheckpoint("after-first-battle", () => throw new InvalidOperationException("The same return must be captured only once.")));
+        await WaitForCapture(controller);
+
+        Assert.Contains("-anchor-after-first-battle-", controller.LatestCheckpoint!);
+        Assert.Single(Directory.GetFiles(fixture.Store, "*-anchor-after-first-battle-*.run.json"));
+    }
+
+    [Fact]
     public void SameStoreResumeStillVerifiesColdTerminalRootsBeforeDeletion()
     {
         using CaptureFixture fixture = new();
@@ -918,10 +939,10 @@ public sealed class AutoPlayCampaignStoreTests
             Set("FAILURE_CAPTURE_HEADROOM_BYTES", owner.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        internal AutoPlayController Controller(GameState? state = null)
+        internal AutoPlayController Controller(GameState? state = null, bool retainPreparation = false)
         {
             GameSession session = state is null ? GameSession.CreateColdProcess() : new(state);
-            return new(session, () => throw new InvalidOperationException("The generated replay cannot allocate a game world."), session.Restore, Path.Combine(Root, "unused"));
+            return new(session, () => throw new InvalidOperationException("The generated replay cannot allocate a game world."), session.Restore, Path.Combine(Root, "unused")) { RetainPreparationCheckpoints = retainPreparation };
         }
 
         private void Set(string name, string? value)

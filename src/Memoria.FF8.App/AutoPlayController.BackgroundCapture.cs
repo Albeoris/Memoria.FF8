@@ -19,6 +19,7 @@ internal sealed partial class AutoPlayController
     internal bool BackgroundCaptureEnabled { get; set; }
     private bool UseBackgroundCapture => BackgroundCaptureEnabled && campaignStore is not null;
     internal bool CapturePending => backgroundCapture.Count != 0 || !pendingAdvance.IsCompleted;
+    internal Action<DiagnosticHostPhase, long>? ObserveCapturePhase { get; init; }
     internal double MaximumSynchronousCaptureMilliseconds { get; private set; }
     internal double MaximumCurrentCheckpointVerificationMilliseconds { get; private set; }
 
@@ -47,7 +48,7 @@ internal sealed partial class AutoPlayController
         {
             run.Snapshot = previousSnapshot;
             run.SnapshotIndexSha256 = previousChecksum;
-            ObserveSynchronousCapture(start);
+            ObserveSynchronousCapture(start, DiagnosticHostPhase.AutoPlayFreezeManifest);
         }
 
         pendingLocationCheckpoint = false;
@@ -182,7 +183,7 @@ internal sealed partial class AutoPlayController
             run.Snapshot = previousSnapshot;
             run.SnapshotIndexSha256 = previousChecksum;
             run.InterruptedFieldCallbackEntry = priorInterrupted;
-            ObserveSynchronousCapture(start);
+            ObserveSynchronousCapture(start, DiagnosticHostPhase.AutoPlayFreezeManifest);
         }
 
         CaptureWriteBudget? budget = null;
@@ -279,9 +280,11 @@ internal sealed partial class AutoPlayController
         store.Collect(retained, new(collection.Manifests, StringComparer.OrdinalIgnoreCase), collection.Source, collection.HasPublished);
     }
 
-    private void ObserveSynchronousCapture(long started)
+    private void ObserveSynchronousCapture(long started, DiagnosticHostPhase phase)
     {
-        MaximumSynchronousCaptureMilliseconds = Math.Max(MaximumSynchronousCaptureMilliseconds, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        long elapsed = Stopwatch.GetTimestamp() - started;
+        MaximumSynchronousCaptureMilliseconds = Math.Max(MaximumSynchronousCaptureMilliseconds, elapsed * (1000d / Stopwatch.Frequency));
+        ObserveCapturePhase?.Invoke(phase, elapsed);
     }
 
     internal void ObserveCheckpointVerification(double milliseconds)

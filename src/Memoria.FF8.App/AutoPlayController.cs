@@ -782,7 +782,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         finally
         {
-            ObserveSynchronousCapture(start);
+            ObserveSynchronousCapture(start, DiagnosticHostPhase.AutoPlayCaptureState);
         }
     }
 
@@ -792,8 +792,11 @@ internal sealed partial class AutoPlayController : IDisposable
         using IDisposable suspended = idleDeadline.Suspend();
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Snapshot.Capture");
         GameWorld world = currentWorld ?? getWorld();
-        if (world.Field is not null && session.State.Scene is SceneKind.Field or SceneKind.Movie && world.HasCurrentFieldAllocation && !session.HasActiveBattle)
+        bool preparedField = session.State.Scene is SceneKind.Field or SceneKind.Movie && world.HasCurrentFieldAllocation;
+        bool preparedWorld = session.State.Scene == SceneKind.WorldMap && world.WorldScene is not null && world.Events.HasFieldProgram;
+        if (world.Field is not null && (preparedField || preparedWorld))
         {
+            // These allocations already capture the retained field VM in GameWorld.PrepareSnapshot.
             GameState snapshot;
             using (performance.Measure("Snapshot.Capture.Prepare"))
             {

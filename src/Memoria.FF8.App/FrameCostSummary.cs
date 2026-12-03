@@ -16,6 +16,7 @@ internal sealed class FrameCostSummary(string path)
     private long frames;
     private long slowFrames;
     private long untrackedSlowFrames;
+    private long maximumForegroundCapture;
     private long nextPublish;
     private TimeSpan previousGcPause = GC.GetTotalPauseDuration();
     internal Task LastPublication { get; private set; } = Task.CompletedTask;
@@ -29,6 +30,7 @@ internal sealed class FrameCostSummary(string path)
     internal void Presented(long presentEnd, in DiagnosticHostFramePhases phases, SceneKind scene, int? field, BattleSession? battle)
     {
         frames++;
+        maximumForegroundCapture = Math.Max(maximumForegroundCapture, phases.AutoPlayCaptureState + phases.AutoPlayFreezeManifest);
         long total = phases.Update + phases.Draw;
         if (total >= SlowThreshold)
         {
@@ -65,6 +67,7 @@ internal sealed class FrameCostSummary(string path)
                 SlowFrames = slowFrames,
                 TrackedContexts = contexts.Count,
                 UntrackedSlowFrames = untrackedSlowFrames,
+                MaximumForegroundAutoPlayCaptureMilliseconds = Ms(maximumForegroundCapture),
                 ProcessGcPauseSincePreviousSampleMilliseconds = (gcPause - previousGcPause).TotalMilliseconds,
                 ProcessGcPauseTotalMilliseconds = gcPause.TotalMilliseconds,
                 Updates = ReadRanking(updates),
@@ -175,6 +178,9 @@ internal sealed class FrameCostSummary(string path)
                 DrawMilliseconds = Ms(phases.Draw),
                 SceneUpdateMilliseconds = Ms(phases.SceneUpdate),
                 SceneRenderMilliseconds = Ms(phases.SceneRender),
+                AutoPlayCaptureStateMilliseconds = Ms(phases.AutoPlayCaptureState),
+                AutoPlayFreezeManifestMilliseconds = Ms(phases.AutoPlayFreezeManifest),
+                AutoPlayApplyPreparedRunMilliseconds = Ms(phases.AutoPlayApplyPreparedRun),
                 BattlePresentationUpdateMilliseconds = Ms(phases.BattlePresentationUpdate),
                 BattleSceneRenderMilliseconds = Ms(phases.BattleSceneRender),
                 NativeCallbacks = native.Callbacks,

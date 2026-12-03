@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
@@ -6,8 +7,52 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
-public sealed class StrategicWorldRecoveryTests
+public sealed class StrategicWorldRecoveryTests(ITestOutputHelper testLog)
 {
+    [Fact]
+    public void RetainedWorldFieldIsCapturedOnceAtItsOriginalBoundary()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicWorldRecoveryTests.3");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(SceneKind.WorldMap, original.Scene);
+        Assert.Null(original.PendingBattleEncounter);
+        Assert.Null(original.Battle);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("world-capture");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        world.EnsureField();
+        Assert.NotNull(world.Field);
+        Assert.NotNull(world.WorldScene);
+        int captures = 0;
+        world.Events.PreparingCheckpoint += () => captures++;
+        using (AutoPlayController controller = new(session, () => world, session.Restore, output))
+        {
+            long start = Stopwatch.GetTimestamp();
+            session.SetEventState(world.Events.Capture());
+            GameState previousCapture = session.PrepareSnapshot();
+            double previousMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert.Equal(2, captures);
+
+            start = Stopwatch.GetTimestamp();
+            GameState currentCapture = controller.CaptureState(world);
+            double currentMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert.Equal(3, captures);
+            Assert.True(JsonElement.DeepEquals(previousCapture.EventState!.Value, currentCapture.EventState!.Value));
+            Assert.Equal(previousCapture.World, currentCapture.World);
+            Assert.Equal(previousCapture.CrtRandom, currentCapture.CrtRandom);
+            Assert.Equal(previousCapture.AppliedBattleResultIds, currentCapture.AppliedBattleResultIds);
+            testLog.WriteLine($"Retained world VM capture: {previousMilliseconds:F1} ms with two serializations, {currentMilliseconds:F1} ms with one.");
+        }
+    }
+
     [Fact]
     public void WorldPreparationSpendsExistingStockAndJunctionsLearnedStatusDefense()
     {

@@ -462,11 +462,11 @@ internal sealed partial class AutoPlayController
         preparationCaptureRoots.Add(manifestName, roots);
     }
 
-    internal void RetainPreparationCheckpoint(string milestone, Func<GameState> capture)
+    internal bool RetainPreparationCheckpoint(string milestone, Func<GameState> capture)
     {
         if (!RetainPreparationCheckpoints || run.RetainedPreparationCheckpoints?.Contains(milestone) == true)
         {
-            return;
+            return false;
         }
 
         using IDisposable suspended = idleDeadline.Suspend();
@@ -487,6 +487,7 @@ internal sealed partial class AutoPlayController
             checkpoints.Remove(milestone);
             throw;
         }
+        return true;
     }
 
     private void RetainClassroomPreparationCheckpoint(GameWorld world)

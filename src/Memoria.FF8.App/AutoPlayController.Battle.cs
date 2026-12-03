@@ -253,12 +253,8 @@ internal sealed partial class AutoPlayController
 
     private void SaveBattleReturn(GameWorld world, BattleOutcome outcome)
     {
-        string? previousBundle = latestBundleManifest;
-        if (outcome == BattleOutcome.Victory)
-        {
-            RetainPreparationCheckpoint("after-first-battle", () => CaptureState(world));
-        }
-        if (StrategicCombatEnabled && previousBundle == latestBundleManifest && !session.HasActiveBattle && session.State.NativeGameOver is null && ReadFreshCombatDefeat(session.State) is null &&
+        bool retained = outcome == BattleOutcome.Victory && RetainPreparationCheckpoint("after-first-battle", () => CaptureState(world));
+        if (StrategicCombatEnabled && !retained && !session.HasActiveBattle && session.State.NativeGameOver is null && ReadFreshCombatDefeat(session.State) is null &&
             session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
         {
             SaveBundle($"battle-return-{run.Steps:D10}", CaptureState(world));

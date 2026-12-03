@@ -35,6 +35,9 @@ public sealed class FrameCostSummaryTests
             updateHeavy = updateHeavy with
             {
                 BattlePresentationUpdate = second / 2,
+                AutoPlayCaptureState = second / 4,
+                AutoPlayFreezeManifest = second / 2,
+                AutoPlayApplyPreparedRun = second,
                 Native = new(2, 0, second / 4, 0, 0, 0, 0, 0, 0, 0, 0)
             };
 
@@ -54,12 +57,16 @@ public sealed class FrameCostSummaryTests
             Assert.Equal(FrameCostSummary.ContextCapacity, report.GetProperty("TrackedContexts").GetInt32());
             Assert.Equal(1, report.GetProperty("UntrackedSlowFrames").GetInt32());
             Assert.Equal(FrameCostSummary.ContextCapacity + 2, report.GetProperty("SlowFrames").GetInt32());
+            Assert.Equal(750, report.GetProperty("MaximumForegroundAutoPlayCaptureMilliseconds").GetDouble());
             JsonElement updates = report.GetProperty("Updates");
             JsonElement draws = report.GetProperty("Draws");
             Assert.Equal(FrameCostSummary.RankingCapacity, updates.GetArrayLength());
             Assert.Equal(FrameCostSummary.RankingCapacity, draws.GetArrayLength());
             Assert.Equal(2000, updates[0].GetProperty("UpdateMilliseconds").GetDouble());
             Assert.Equal(1000, updates[0].GetProperty("SceneUpdateMilliseconds").GetDouble());
+            Assert.Equal(250, updates[0].GetProperty("AutoPlayCaptureStateMilliseconds").GetDouble());
+            Assert.Equal(500, updates[0].GetProperty("AutoPlayFreezeManifestMilliseconds").GetDouble());
+            Assert.Equal(1000, updates[0].GetProperty("AutoPlayApplyPreparedRunMilliseconds").GetDouble());
             Assert.Equal(3000, draws[0].GetProperty("DrawMilliseconds").GetDouble());
             Assert.Equal(2000, draws[0].GetProperty("SceneRenderMilliseconds").GetDouble());
             Assert.Equal(500, draws[0].GetProperty("Field").GetInt32());

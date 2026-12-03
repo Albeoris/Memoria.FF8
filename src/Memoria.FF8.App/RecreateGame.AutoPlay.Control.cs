@@ -141,6 +141,7 @@ internal sealed partial class RecreateGame
         {
             PlayMovies = true,
             BackgroundCaptureEnabled = true,
+            ObserveCapturePhase = frameCosts is null ? null : diagnosticHostPhaseTiming.Record,
             StrategicCombat = options.StrategicCombat,
             ForwardOnlyDialogue = options.AutoPlayForwardOnlyDialogue,
             StoryGoalHints = options.StrategicCombat ? AutoPlayGoalHints.Load(options.AutoPlayGoalHintsPath) : null,
@@ -179,6 +180,7 @@ internal sealed partial class RecreateGame
         {
             if (autoPlay is null)
             {
+                using DiagnosticHostPhaseTiming.Scope apply = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.AutoPlayApplyPreparedRun);
                 RenderedAutoPlaySource prepared = pending.Preparation.GetAwaiter().GetResult();
                 autoPlay = pending.Controller;
                 renderedAutoPlay = true;
