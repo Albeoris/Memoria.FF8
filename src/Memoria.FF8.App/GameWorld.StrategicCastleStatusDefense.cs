@@ -59,6 +59,7 @@ internal sealed partial class GameWorld
         const int vitalityPassive = 46;
         const int spiritPassive = 52;
         const int life = 24;
+        const int fullLife = 25;
         const int demi = 13;
         byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
         int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
@@ -95,20 +96,46 @@ internal sealed partial class GameWorld
                 return true;
             }
         }
-        return active.Any(row => TryShare(demi, row, 1));
+        if (vitals.JunctionMagicSlotAvailable(squall, 0))
+        {
+            if (TryShare(fullLife, squall, 100, includeActive: true))
+            {
+                return true;
+            }
+            int current = vitals.Records[squall].Junction.MagicJunctions[0];
+            var magic = BattleResources.ReadPlayerNativeStatRules(vitals, squall).MagicRecords;
+            if (current != fullLife && magic[fullLife][23] * vitals.GetMagicCount(squall, fullLife) > magic[current][23] * vitals.GetMagicCount(squall, current) &&
+                Apply(new(PlayerActionKind.ReassignJunctionMagic, squall, Text: FormattableString.Invariant($"{fullLife}"), Quantity: 0)).Accepted)
+            {
+                return true;
+            }
+        }
+        return active.Any(row => TryShare(demi, row, 1, includeActive: true));
 
-        bool TryShare(int spell, int row, int target)
+        bool TryShare(int spell, int row, int target, bool includeActive = false)
         {
             int amount = target - vitals.GetMagicCount(row, spell);
-            int donor = reserves.FirstOrDefault(candidate => vitals.GetMagicCount(candidate, spell) > 1 &&
+            IEnumerable<int> donors = includeActive ? [.. reserves, .. active.Select(candidate => (int)candidate)] : reserves;
+            int donor = donors.FirstOrDefault(candidate => candidate != row && vitals.GetMagicCount(candidate, spell) > 1 &&
                 !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[candidate], spell), -1);
             if (amount <= 0 || donor < 0)
             {
                 return false;
             }
             int capacity = vitals.GetMagicCapacity(row, spell);
-            return capacity == 2 ? TryMakeRoomForStrategicMagic(vitals, row, active, reserves, ArmoryAttackSpells) : capacity == 0 &&
+            return capacity == 2 ? TryMakeRoomForStrategicMagic(vitals, row, active, reserves, ArmoryAttackSpells) || TryConsolidateBio(row) : capacity == 0 &&
                 Apply(new(PlayerActionKind.TransferMagic, Math.Min(amount, vitals.GetMagicCount(donor, spell) - 1), Text: FormattableString.Invariant($"{donor}:{spell}:{row}"))).Accepted;
+        }
+
+        bool TryConsolidateBio(int row)
+        {
+            // NG-083: The selected prison guardian rejects Bio's Poison status. Preserve the duplicate stock on a reserve.
+            const int bio = 12;
+            int stock = vitals.GetMagicCount(row, bio);
+            int reserve = reserves.FirstOrDefault(candidate => vitals.GetMagicCount(candidate, bio) is > 0 and < 100 &&
+                vitals.GetMagicCount(candidate, bio) + stock <= 100, -1);
+            return stock > 0 && reserve >= 0 && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], bio) &&
+                Apply(new(PlayerActionKind.TransferMagic, stock, Text: FormattableString.Invariant($"{row}:{bio}:{reserve}"))).Accepted;
         }
     }
 
