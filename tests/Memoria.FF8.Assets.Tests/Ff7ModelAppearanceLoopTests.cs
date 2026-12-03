@@ -25,7 +25,7 @@ public sealed class Ff7ModelAppearanceLoopTests
         Ff8FieldAnatomy anatomy = Ff8FieldAnatomy.Profiles.Single(item => item.Character == CharacterId.Seifer);
         FieldModel target = assets.LoadFieldModelSource(assets.GetFieldModelSource("test3", 2));
         Ff7FieldAnatomy source = Ff7FieldAnatomy.Resolve(original.Hierarchy);
-        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, descriptor, original, [anatomy.LeftLeg[^1], anatomy.RightLeg[^1]], anatomy.LeftArm[^1], anatomy.RightArm[^1], source.Feet, source.Hands).Transform;
+        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, descriptor, original, anatomy.LeftArm[^1], anatomy.RightArm[^1], source.Feet, source.Hands).Transform;
         int sourceFrames = original.Animations[clipName].Frames.Count;
         int targetFrames = target.Animations[slot].Frames.Count;
         Ff7ActorVisual actor = new(2, 1, 0, 0, 0, 0, slot, 0) { PartyCharacter = 1, AnimationLoop = true, FirstAnimationFrame = 39, LastAnimationFrame = sourceFrames - 1 };
@@ -67,9 +67,12 @@ public sealed class Ff7ModelAppearanceLoopTests
         Ff7ActorVisual actor = new(0, 0, 0, 0, 0, 0, 0, 0);
         Assert.True(appearance.TryCreate(actor, station.Models.Models[0], original, out var first));
         Assert.True(appearance.TryCreate(actor, next.Models.Models[0], original, out var second));
+        PcFieldModelDescriptor resolvedScale = station.Models.Models[0] with { NativeRenderScale = 1024 };
+        Assert.True(appearance.TryCreate(actor, resolvedScale, original, out var fromNativeScale));
         float ratio = float.Parse(next.Models.Models[0].Scale, System.Globalization.CultureInfo.InvariantCulture) / float.Parse(station.Models.Models[0].Scale, System.Globalization.CultureInfo.InvariantCulture);
         Assert.Equal(2, ratio);
         Assert.Equal(first.Count, second.Count);
+        Assert.Equal(second, fromNativeScale);
         for (int index = 0; index < first.Count; index++)
         {
             Assert.True(Vector3.Distance(first[index].A.Position * ratio, second[index].A.Position) < 0.002f);
@@ -90,7 +93,7 @@ public sealed class Ff7ModelAppearanceLoopTests
         using Memoria.FF7.Formats.LgpArchive characters = Memoria.FF7.Formats.LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
         Ff7FieldModelResources original = Ff7FieldModelResources.Load(characters, field.Models.Models[0]);
         FieldModel target = assets.LoadFieldModelSource(assets.GetFieldModelSource("bghall_1", 0));
-        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, field.Models.Models[0], original, [19, 20], 21, 22).Transform;
+        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, field.Models.Models[0], original, 21, 22).Transform;
         Ff7ModelAppearance appearance = Ff7ModelAppearance.CreateStandardFieldSquall(installation, assets);
         foreach (int slot in new[] { 0, 1, 2 })
         {

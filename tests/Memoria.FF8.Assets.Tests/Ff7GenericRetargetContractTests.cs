@@ -20,7 +20,7 @@ public sealed class Ff7GenericRetargetContractTests
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
         Ff7FieldModelResources original = Ff7FieldModelResources.Load(archive, field.Models.Models[0]);
         FieldModel target = assets.LoadFieldModelSource(assets.GetFieldModelSource("bghall_1", 0));
-        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, field.Models.Models[0], original, [19, 20], 21, 22).Transform;
+        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, field.Models.Models[0], original, 21, 22).Transform;
         Matrix4x4 basis = Ff7FieldRenderer.ModelBasis(field.Models.Models[0]);
         Ff7SemanticRetargeter retargeter = new(target, field.Models.Models[0], original, calibration, Ff7ModelAppearance.StandardFieldSquallJoints, Ff7ModelAppearance.StandardFieldSquallFeet);
         Ff7ModelAppearance appearance = Ff7ModelAppearance.CreateStandardFieldSquall(installation, assets);

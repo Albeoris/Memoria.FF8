@@ -25,10 +25,10 @@ public sealed class Ff7ModelAppearanceTests
         Ff7ActorVisual actor = new(12, 0, 0, 0, 0, 0, 0, 0) { PartyCharacter = 0 };
         Assert.True(appearance.TryCreate(actor, descriptor, original, out var neutral));
         Assert.NotEmpty(neutral);
-        foreach (int clipIndex in new[] { 0, 2, 3, 4 })
+        foreach (int clipIndex in new[] { 0, 1, 2, 3, 4 })
         {
             PcFieldAnimation clip = original.Animations[Path.ChangeExtension(descriptor.Animations[clipIndex], ".a")];
-            int final = clip.BoneCount == 23 ? clip.Frames.Count - 1 : clip.Frames.Count - 2;
+            int final = clip.Frames.Count - 1;
             foreach (int frame in new[] { 0, final }.Distinct())
             {
                 Assert.True(appearance.TryCreate(actor with { AnimationIndex = clipIndex, AnimationFrame16 = frame * 16 }, descriptor, original, out var triangles));
@@ -40,7 +40,7 @@ public sealed class Ff7ModelAppearanceTests
                 });
             }
         }
-        Assert.Throws<NotSupportedException>(() => appearance.TryCreate(actor with { AnimationIndex = 3, AnimationFrame16 = 29 * 16 }, descriptor, original, out _));
+        Assert.Throws<InvalidDataException>(() => appearance.TryCreate(actor with { AnimationIndex = 3, AnimationFrame16 = 30 * 16 }, descriptor, original, out _));
         Assert.Throws<NotSupportedException>(() => appearance.TryCreate(actor, descriptor with { Hrc = "unrecognized.hrc" }, original, out _));
     }
 
@@ -95,7 +95,7 @@ public sealed class Ff7ModelAppearanceTests
         using LgpArchive characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
         Ff7FieldModelResources original = Ff7FieldModelResources.Load(characters, field.Models.Models[0]);
         FieldModel calibrationTarget = assets.LoadFieldModelSource(source.Entry);
-        Ff7AppearanceCalibration measured = Ff7ModelAppearance.CalibrateNeutralGeometry(calibrationTarget, field.Models.Models[0], original, [19, 20], 21, 22);
+        Ff7AppearanceCalibration measured = Ff7ModelAppearance.CalibrateNeutralGeometry(calibrationTarget, field.Models.Models[0], original, 21, 22);
         Matrix4x4 calibration = measured.Transform;
         var map = new Dictionary<string, string>
         {

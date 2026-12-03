@@ -17,9 +17,8 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
     private readonly string sourceId;
     private readonly string nativeHrc;
     private readonly Matrix4x4 targetToFf7;
-    private float? calibrationDescriptorScale;
-    private float? nativeTranslationScale;
-    private bool nativeClipsForFieldLoopsOnly;
+    private float? calibrationSourceScale;
+    private IReadOnlySet<string> nativeFieldLocomotion = new HashSet<string>();
     private readonly IReadOnlyDictionary<string, string> clips;
     private readonly FieldModel geometry;
     private readonly Ff7SemanticRetargeter? retargeter;
@@ -123,7 +122,7 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain, string SourceRig), Vector3[]>? actorPoses = holdUnmappedAnimations ? compatiblePoses.GetValue(original, _ => []) : null;
         try
         {
-            bool useNativeClip = !nativeClipsForFieldLoopsOnly || actor.PoseDomain == Ff7ActorPoseDomain.Field && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
+            bool useNativeClip = !nativeFieldLocomotion.Contains(originalName) || actor.PoseDomain == Ff7ActorPoseDomain.Field && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
             if (useNativeClip && clips.TryGetValue(originalName, out string? targetIdentity))
             {
                 if (!loadedClips.TryGetValue(targetIdentity, out FieldModel? selected))
@@ -170,9 +169,9 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
             posed = actorPoses!.TryGetValue(poseOwner, out Vector3[]? compatible) ? (Vector3[])compatible.Clone() : geometry.Pose(0, 0);
         }
         float descriptorRatio = 1;
-        if (calibrationDescriptorScale is float referenceScale)
+        if (calibrationSourceScale is float referenceScale)
         {
-            descriptorRatio = float.Parse(descriptor.Scale, System.Globalization.CultureInfo.InvariantCulture) / referenceScale;
+            descriptorRatio = Ff7FieldRenderer.ModelBasis(descriptor).M11 / referenceScale;
             if (!float.IsFinite(descriptorRatio) || descriptorRatio <= 0)
             {
                 throw new InvalidDataException("Mapped FF7 descriptor scale must remain finite and positive.");
@@ -185,7 +184,7 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         {
             return true;
         }
-        var eyeMaterial = EyeMaterial(actor, target);
+        var (eyeMaterial, winkMaterial) = ResolveEyeMaterials(actor, target);
         bool[]? visibleBones = null;
         if (actor.ModelEffects is { } effects)
         {
@@ -215,6 +214,10 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
                 throw new InvalidDataException("Mapped target field face references an absent texture.");
             }
             var image = face.Texture == 0 && eyeMaterial is not null ? eyeMaterial : target.Textures[face.Texture];
+            if (face.Texture == 0 && winkMaterial is not null && eyeHeadBone is int head && UsesWinkingEye(target, face, head, actor.NativeEyeLeft == 2))
+            {
+                image = winkMaterial;
+            }
             Ff7WorldVertex Vertex(int corner)
             {
                 Vector2 uv = face.TextureCoordinates[corner] / ResourceTextureList.LogicalSize(target.Textures, face.Texture);
@@ -249,9 +252,8 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
     /// <summary>Explicit appearance policy: match the original neutral visible height and foot anchor, retaining the caller's admitted target basis.</summary>
     public static Matrix4x4 MatchOriginalNeutralBounds(FieldModel target, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, Matrix4x4 targetBasis)
     {
-        string idle = Path.GetFileNameWithoutExtension(descriptor.Animations[0]) + ".a";
-        IReadOnlyList<Matrix4x4> pose = Ff7FieldRenderer.Pose(original, original.Animations[idle], 0);
         Matrix4x4 originalBasis = Ff7FieldRenderer.ModelBasis(descriptor);
+        IReadOnlyList<Matrix4x4> pose = Ff7FieldRenderer.Pose(original, original.ReadAppearanceReference(descriptor), 0, originalBasis.M11);
         Vector3[] originalVertices = original.Geometry.SelectMany(part => part.Polygon.Vertices.Select(vertex => Vector3.Transform(vertex, pose[part.BoneIndex] * originalBasis))).ToArray();
         Vector3[] targetVertices = target.Pose(0, 0).Select(vertex => Vector3.Transform(vertex, targetBasis)).ToArray();
         float sourceMin = originalVertices.Min(vertex => vertex.Z);

@@ -27,16 +27,16 @@ internal static class NativeEyeControlTests
         Check(cold.Execute(request with { Id = 2, Command = new FieldModelEffectCommand(0, 1) { Payload = [1, 1, 0, 0] } }).Completed, "Reached activation did not complete immediately.");
         Check(!cold.GetActor(33).AutomaticBlinkDisabled && cold.GetActor(33).BlinkCountdown == 0 && cold.GetActor(33).NativeEyeLeft == 0 && cold.GetActor(33).NativeEyeRight == 0, "Activation must reset the countdown without an immediate texture replacement.");
         string before = JsonSerializer.Serialize(cold.Capture());
-        bool unsupported = false;
+        bool rejected = false;
         try
         {
-            cold.Execute(request with { Id = 3, Command = new FieldModelEffectCommand(0, 2) { Payload = [2, 1, 0, 0] } });
+            cold.Execute(request with { Id = 3, Command = new FieldModelEffectCommand(0, 2) { Payload = [2, 1, 0] } });
         }
-        catch (NotSupportedException)
+        catch (InvalidDataException)
         {
-            unsupported = true;
+            rejected = true;
         }
-        Check(unsupported && before == JsonSerializer.Serialize(cold.Capture()), "Unadmitted automatic blink activation changed state.");
+        Check(rejected && before == JsonSerializer.Serialize(cold.Capture()), "A truncated eye command changed the native presentation state.");
         string legacyActor = JsonSerializer.Serialize(actor).Replace("\"AutomaticBlinkDisabled\":false,", "", StringComparison.Ordinal);
         Check(!legacyActor.Contains(nameof(Ff7Actor.AutomaticBlinkDisabled), StringComparison.Ordinal), "The legacy compatibility fixture must omit the new property.");
         Check(!JsonSerializer.Deserialize<Ff7Actor>(legacyActor)!.AutomaticBlinkDisabled, "Absent legacy eye owner must retain the native initial disable flag0.");

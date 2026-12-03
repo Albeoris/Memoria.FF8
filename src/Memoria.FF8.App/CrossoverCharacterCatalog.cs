@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Assets;
@@ -67,6 +68,28 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
         return -1;
     }
 
+    internal static int IdentifyCoverageStoryCharacter(string fieldName, int modelIndex, PcFieldModelDescriptor descriptor, ReadOnlySpan<byte> scripts)
+    {
+        // NG-142: These original objects have no party identity despite the descriptor names.
+        string? nativeScriptHash = (fieldName.ToLowerInvariant(), modelIndex, descriptor.Name.ToLowerInvariant(), descriptor.Hrc.ToLowerInvariant()) switch
+        {
+            ("blackbgb", 2, "blackbgbfieldbg_bcloud.char", "brib.hrc") => "A875757EF40553F34E54F1121E6DAF540540DE75BB9E15C7054B3D049C00E5EB",
+            ("mkt_ia", 10, "mkt_iaweapon_tifa_w.char", "doga.hrc") => "D8EB23279AEC97B7FAE26D60ECC6E70085EA3ADA85D82DD3518E1DB96674D71C",
+            ("junbin4", 9, "junbin4junon_r_ketcy.char", "fbge.hrc") => "6C07BB176302114DB511F8078CF20E98F688C54F32B879647900BF999DB4F517",
+            _ => null
+        };
+        if (nativeScriptHash is not null && Convert.ToHexString(SHA256.HashData(scripts)) == nativeScriptHash)
+        {
+            return -1;
+        }
+        string name = descriptor.Name;
+        if (name.StartsWith(fieldName, StringComparison.OrdinalIgnoreCase))
+        {
+            name = name[fieldName.Length..];
+        }
+        return IdentifyStoryCharacter(name);
+    }
+
     internal CharacterCompatibility GetCompatibility(int story, int appearance)
     {
         if (compatibility.TryGetValue((story, appearance), out CharacterCompatibility? known))
@@ -74,53 +97,56 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
             return known;
         }
         Discover();
-        List<CharacterAnimationGap> missing = [];
-        int total = 0;
-        int supported = 0;
+        Dictionary<string, CharacterAnimationGap?> coverage = new(StringComparer.OrdinalIgnoreCase);
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
-        foreach (var group in (storyDescriptors.GetValueOrDefault(story) ?? []).GroupBy(descriptor => Path.GetFileName(descriptor.Hrc), StringComparer.OrdinalIgnoreCase))
+        Ff7FieldModelLoader loader = new(archive);
+        var groups = (storyDescriptors.GetValueOrDefault(story) ?? []).Where(descriptor => descriptor.Animations.Count != 0)
+            .GroupBy(descriptor => (Rig: MemberName(descriptor.Hrc, ".hrc"), Neutral: MemberName(descriptor.Animations[0], ".a")));
+        foreach (var group in groups)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string[] animations = group.SelectMany(descriptor => descriptor.Animations).DistinctBy(animation => Path.GetFileNameWithoutExtension(animation), StringComparer.OrdinalIgnoreCase).ToArray();
-            PcFieldModelDescriptor selected = group.First() with { Animations = [group.First().Animations[0]] };
-            total += animations.Length;
+            string[] animations = group.SelectMany(descriptor => descriptor.Animations).DistinctBy(animation => MemberName(animation, ".a")).ToArray();
+            PcFieldModelDescriptor selected = group.First();
+            string neutral = selected.Animations[0];
+            foreach (string animation in animations)
+            {
+                coverage.TryAdd(Identity(animation), null);
+            }
             try
             {
-                Ff7FieldModelResources original = Ff7FieldModelResources.Load(archive, selected);
+                Ff7FieldModelResources original = loader.Load(selected with { Animations = [neutral] });
                 Ff7ModelAppearance profile = Ff7ModelAppearance.CreateFieldCharacter(assets, appearance, selected, original);
+                Ff7FieldModelResources? all;
+                try
+                {
+                    all = loader.Load(selected with { Animations = animations });
+                }
+                catch (Exception exception) when (CoverageError(exception))
+                {
+                    // Attribute an unreadable member to its own clip.
+                    all = null;
+                }
                 foreach (string animation in animations)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    string identity = Path.GetFileName(selected.Hrc).ToLowerInvariant() + "/" + Path.ChangeExtension(Path.GetFileName(animation), ".a").ToLowerInvariant();
+                    string identity = Identity(animation);
+                    if (coverage[identity] is not null)
+                    {
+                        continue;
+                    }
                     try
                     {
-                        string member = Path.ChangeExtension(Path.GetFileName(animation), ".a");
-                        IReadOnlyList<LgpEntry> entries = archive.Find(member);
-                        if (entries.Count != 1)
-                        {
-                            throw new InvalidDataException($"Native animation '{member}' does not resolve unambiguously.");
-                        }
-                        Ff7FieldModelResources clipOwner = original;
-                        PcFieldAnimation clip;
-                        if (member.Equals("bzbc.a", StringComparison.OrdinalIgnoreCase))
-                        {
-                            clipOwner = Ff7FieldModelResources.Load(archive, selected with { Animations = new[] { selected.Animations[0], animation }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() });
-                            clip = clipOwner.Animations[member];
-                        }
-                        else
-                        {
-                            clip = PcFieldAnimation.Read(archive.ReadEntry(entries[0]));
-                        }
-                        profile.ValidateNativeClip(clipOwner, clip, member);
-                        supported++;
+                        string member = MemberName(animation, ".a");
+                        Ff7FieldModelResources clipOwner = all ?? loader.Load(selected with { Animations = [animation] });
+                        profile.ValidateNativeClip(clipOwner, clipOwner.Animations[member], member);
                     }
                     catch (Ff7AppearanceMappingException exception)
                     {
-                        missing.Add(new(identity, exception.Message) { MappingOnly = true });
+                        coverage[identity] = new(identity, exception.Message) { MappingOnly = true };
                     }
                     catch (Exception exception) when (CoverageError(exception))
                     {
-                        missing.Add(new(identity, exception.Message));
+                        coverage[identity] = new(identity, exception.Message);
                     }
                 }
             }
@@ -128,10 +154,16 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
             {
                 foreach (string animation in animations)
                 {
-                    missing.Add(new(Path.GetFileName(selected.Hrc).ToLowerInvariant() + "/" + Path.ChangeExtension(Path.GetFileName(animation), ".a").ToLowerInvariant(), exception.Message));
+                    string identity = Identity(animation);
+                    coverage[identity] ??= new(identity, exception.Message);
                 }
             }
+
+            string Identity(string animation) => group.Key.Rig + "/" + MemberName(animation, ".a");
         }
+        List<CharacterAnimationGap> missing = coverage.Values.OfType<CharacterAnimationGap>().ToList();
+        int total = coverage.Count;
+        int supported = total - missing.Count;
         if (total == 0)
         {
             missing.Add(new(StoryNames[story], "No named native field descriptor was discovered; coverage is unknown, represented as 0%.") { UndiscoveredStoryCharacter = story });
@@ -140,6 +172,8 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
         compatibility.Add((story, appearance), result);
         return result;
     }
+
+    private static string MemberName(string resource, string extension) => Path.ChangeExtension(Path.GetFileName(resource), extension).ToLowerInvariant();
 
     private static bool CoverageError(Exception exception) => exception is IOException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException;
 
@@ -151,22 +185,20 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
         }
         Dictionary<int, List<PcFieldModelDescriptor>> descriptors = [];
         using LgpArchive fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
-        foreach (LgpEntry entry in fields.Entries)
+        HashSet<string> mapNames = PcFieldMapList.Read(fields.ReadEntry(fields.Find("maplist").Single())).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (LgpEntry entry in fields.Entries.Where(entry => mapNames.Contains(entry.FullPath)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 PcFieldFile field = PcFieldFile.ReadCompressed(fields.ReadEntry(entry));
                 PcFieldModels models = PcFieldModels.Read(field.GetSection(PcFieldSectionKind.Models).Span);
-                foreach (PcFieldModelDescriptor descriptor in models.Models)
+                ReadOnlySpan<byte> scripts = field.GetSection(PcFieldSectionKind.ScriptAndText).Span;
+                string fieldName = Path.GetFileNameWithoutExtension(entry.FullPath);
+                for (int modelIndex = 0; modelIndex < models.Models.Count; modelIndex++)
                 {
-                    string name = descriptor.Name;
-                    string fieldName = Path.GetFileNameWithoutExtension(entry.FullPath);
-                    if (name.StartsWith(fieldName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        name = name[fieldName.Length..];
-                    }
-                    int story = IdentifyStoryCharacter(name);
+                    PcFieldModelDescriptor descriptor = models.Models[modelIndex];
+                    int story = IdentifyCoverageStoryCharacter(fieldName, modelIndex, descriptor, scripts);
                     if (story >= 0)
                     {
                         if (!descriptors.TryGetValue(story, out List<PcFieldModelDescriptor>? list))

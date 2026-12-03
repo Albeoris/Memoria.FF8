@@ -65,7 +65,7 @@ public sealed class CharacterMappingProfileTests
             bool model = operations.Any(operation => operation.Opcode == "SETMODEL" && operation.Parameter == entry.ModelIndex);
             return model && operations.Select((operation, index) => (operation, index)).Any(item => item.index > 0 && item.operation.Opcode == "SETPC" && operations[item.index - 1].Opcode == "PSHN_L" && operations[item.index - 1].Parameter == target);
         });
-        var calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(targetModel, descriptor, source, [anatomy.LeftLeg[^1], anatomy.RightLeg[^1]], anatomy.LeftArm[^1], anatomy.RightArm[^1], targetForward: anatomy.Forward);
+        var calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(targetModel, descriptor, source, anatomy.LeftArm[^1], anatomy.RightArm[^1]);
         int leftHand = calibration.FirstHandIsLeft ? anatomy.LeftArm[^1] : anatomy.RightArm[^1];
         int rightHand = calibration.FirstHandIsLeft ? anatomy.RightArm[^1] : anatomy.LeftArm[^1];
         var neutral = profile.PoseNativeClip(source, source.Animations["acfe.a"], 0);

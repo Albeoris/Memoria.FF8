@@ -41,6 +41,13 @@ internal static class NativeFixedEyeControlTests
         Check(original.Process.BlinkRandomIndex == 77 && original.GetActor(1).BlinkCountdown == 23, "Fixed eye material completion cannot consume the independent automatic-blink owner.");
         Check(original.Execute(request with { Id = 3, Command = new FieldModelEffectCommand(0, 1) { Payload = [1, 1, 1, 255] } }).Completed, "A fixed open-eye request must retain native payload byte2 semantics and ignore unused byte3.");
         Check(original.GetActor(1) is { AutomaticBlinkDisabled: true, NativeEyeLeft: 1, NativeEyeRight: 1, BlinkCountdown: 23, NativeEyeControlPending: true }, "Fixed open eyes must disable automatic blinking without resetting the countdown.");
+        Ff7FieldResources market = Ff7FieldResources.Load(Ff7Installation.Discover(root), "mrkt3");
+        byte[] wink = market.Scripts.Data.Span.Slice(0x09E5, 7).ToArray();
+        Check(wink.AsSpan().SequenceEqual(new byte[] { 0x28, 7, 0, 2, 1, 0, 0 }), "The Wall Market fixture must contain the original Cloud wink.");
+        Ff7FieldHost marketHost = new(market, (_, _) => 1, initial with { Actors = [actor with { Entity = 11 }] });
+        FieldHostRequest winkRequest = new(1, 11, 7, 0x09E5, new FieldModelEffectCommand(0, wink[3]) { Payload = wink[3..] });
+        Check(marketHost.Execute(winkRequest).Completed, "A stock wink must apply its independent eye modes immediately.");
+        Check(marketHost.GetActor(11) is { NativeEyeLeft: 2, NativeEyeRight: 1, AutomaticBlinkDisabled: true, NativeEyeControlPending: true, BlinkCountdown: 23 }, "A stock wink must preserve the open eye and unrelated blink timing.");
         Console.WriteLine("PASS fixed native eye material, queued KAWIW, depth gate, RNG isolation and cold continuation");
     }
 

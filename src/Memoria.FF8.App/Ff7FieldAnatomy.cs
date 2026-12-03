@@ -9,6 +9,22 @@ internal sealed class Ff7AppearanceMappingException(string message) : NotSupport
 /// <summary>Source-owned anatomical semantics. Composite bodies retain an unbound target knee where the original has no corresponding articulation.</summary>
 internal sealed record Ff7FieldAnatomy(IReadOnlyDictionary<string, string> Joints, IReadOnlyList<string> Feet, IReadOnlyList<string> Hands)
 {
+    // Stock field locomotion clips for party hierarchies and their authored variants.
+    internal static IReadOnlyDictionary<string, (string[] Walk, string[] Run)> Locomotion { get; } = new Dictionary<string, (string[], string[])>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["aaaa.hrc"] = (["aaff.a"], ["aaga.a"]),
+        ["acgd.hrc"] = (["adcc.a"], ["adcd.a"]),
+        ["aagb.hrc"] = (["abce.a"], ["abcf.a"]),
+        ["auff.hrc"] = (["avca.a"], ["avcb.a"]),
+        ["adda.hrc"] = (["aeaf.a"], ["aeba.a", "etcd.a"]),
+        ["abjb.hrc"] = (["acfc.a"], ["acfd.a"]),
+        ["aebc.hrc"] = (["aehb.a"], ["aehc.a"]),
+        ["aehd.hrc"] = (["afea.a"], ["afeb.a"]),
+        ["abda.hrc"] = (["abif.a"], ["abja.a"]),
+        ["afie.hrc"] = (["aaff.a"], ["aaga.a"]),
+        ["aggb.hrc"] = (["abce.a"], ["abcf.a"])
+    };
+
     internal IReadOnlyList<string> FootGeometryOwners(Memoria.FF7.Resources.Ff7FieldModelResources original)
     {
         return Feet.Select(name =>

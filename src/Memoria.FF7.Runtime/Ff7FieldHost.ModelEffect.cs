@@ -156,10 +156,6 @@ public sealed partial class Ff7FieldHost
             }
             else if (payload[0] is 1 or 2 && payload[1] is 1 or 2)
             {
-                if (payload[0] != payload[1])
-                {
-                    throw new NotSupportedException("Native asymmetric eye selection requires the selected appearance's independent left/right material owners.");
-                }
                 SetActor(entity, current => current with { AutomaticBlinkDisabled = true, NativeEyeLeft = payload[0], NativeEyeRight = payload[1], NativeEyeControlPending = true });
             }
             else

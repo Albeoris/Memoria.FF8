@@ -7,6 +7,22 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7FieldInterpolationTests
 {
+    [Fact]
+    public void TheFreePlayerRendersAFullMovementLoopAfterAScriptedHold()
+    {
+        Ff7Actor actor = new() { Slot = 0, Entity = 1, Model = 0, PlayerControlled = true, FirstAnimationFrame = 39, LastAnimationFrame = 48, AnimationFrame16 = 8, HoldAnimation = true, AnimationStopped = true, AnimationLoop = false };
+        Ff7FieldProcess state = new() { PlayerLocked = false };
+        Ff7Actor rendered = Ff7ActorPresentation.NormalizePlayback(actor, state, 30);
+
+        Assert.Equal(0, rendered.FirstAnimationFrame);
+        Assert.Equal(29, rendered.LastAnimationFrame);
+        Assert.Equal(actor.AnimationFrame16, rendered.AnimationFrame16);
+        Assert.True(rendered.AnimationLoop);
+        Assert.False(rendered.HoldAnimation);
+        Assert.False(rendered.AnimationStopped);
+        Assert.Same(actor, Ff7ActorPresentation.NormalizePlayback(actor, state with { PlayerLocked = true }, 50));
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(29)]

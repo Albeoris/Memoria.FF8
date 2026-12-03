@@ -46,10 +46,9 @@ internal sealed class Ff7SemanticRetargeter
             throw new NotSupportedException("Semantic retargeting requires a uniform-scale calibrated basis; nonuniform proportions require an explicit effector solver.");
         }
         sourceBasis = Ff7FieldRenderer.ModelBasis(descriptor);
-        string idle = Path.GetFileNameWithoutExtension(descriptor.Animations[0]) + ".a";
-        PcFieldAnimation neutral = original.Animations[idle];
+        PcFieldAnimation neutral = original.ReadAppearanceReference(descriptor);
         sourceRootRest = neutral.Frames[0].RootTranslation;
-        sourceRest = Ff7FieldRenderer.Pose(original, neutral, 0).Select(matrix => matrix * sourceBasis).ToArray();
+        sourceRest = Ff7FieldRenderer.Pose(original, neutral, 0, sourceBasis.M11).Select(matrix => matrix * sourceBasis).ToArray();
         targetRest = target.ReadBoneTransforms(0, 0);
         Dictionary<string, int> named = original.Hierarchy.Bones.ToDictionary(bone => bone.Name, bone => bone.Index, StringComparer.OrdinalIgnoreCase);
         joints = new();

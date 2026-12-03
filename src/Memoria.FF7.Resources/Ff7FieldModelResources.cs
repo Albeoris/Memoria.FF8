@@ -7,6 +7,12 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
 {
     public Ff7KnownFieldPoseBinding? KnownPoseBinding { get; init; }
     public Ff7FieldEyeResources? Eyes { get; init; }
+    public PcFieldAnimation? AppearanceReference { get; init; }
+
+    public PcFieldAnimation ReadAppearanceReference(PcFieldModelDescriptor model)
+    {
+        return AppearanceReference ?? Animations[Path.ChangeExtension(Path.GetFileName(model.Animations[0]), ".a")];
+    }
 
     public static Ff7FieldModelResources Load(LgpArchive characters, PcFieldModelDescriptor model, Ff7PcExecutableData? executable = null, LgpArchive? nativeEyeArchive = null)
     {
@@ -35,7 +41,8 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
         foreach (string descriptor in model.Animations)
         {
             string name = Path.GetFileNameWithoutExtension(descriptor) + ".a";
-            (PcFieldAnimation animation, byte[] animationBytes) = ReadMember(name, bytes => PcFieldAnimation.Read(bytes, sourceName: name), keepEncoded: NeedsKnownPoseBytes(name));
+            var sharedCloudBody = Ff7KnownFieldPoseBinding.FindSharedCloudBodyBinding(hrcName, name);
+            (PcFieldAnimation animation, byte[] animationBytes) = ReadMember(name, bytes => PcFieldAnimation.Read(bytes, sourceName: name), keepEncoded: sharedCloudBody is not null || NeedsKnownPoseBytes(name));
             if (name.Equals("bzbc.a", StringComparison.OrdinalIgnoreCase))
             {
                 knownMotionBytes = animationBytes;
@@ -56,6 +63,10 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
             {
                 animation = Ff7KnownFieldPoseBinding.BindAerithCellMotion(animation, animationBytes, hierarchy, hierarchyBytes, Read(characters, "aaaa.hrc"), Read(characters, "avbf.a"));
             }
+            if (sharedCloudBody is { } binding)
+            {
+                animation = binding.Target.Bind(animation, animationBytes, binding.MotionHash, hierarchy, hierarchyBytes, characters);
+            }
             animations.TryAdd(name, animation);
         }
         Ff7KnownFieldPoseBinding? poseBinding = null;
@@ -70,6 +81,8 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
         return new Ff7FieldModelResources(hrcName, hierarchy, geometry.AsReadOnly(), new System.Collections.ObjectModel.ReadOnlyDictionary<string, PcFieldAnimation>(animations))
         {
             KnownPoseBinding = poseBinding,
+            // An alternate first clip can start in a scripted pose, including Cloud's inverted training animation.
+            AppearanceReference = hrcName.Equals("aaaa.hrc", StringComparison.OrdinalIgnoreCase) && model.Animations.Count > 0 && !Path.GetFileNameWithoutExtension(model.Animations[0]).Equals("acfe", StringComparison.OrdinalIgnoreCase) ? Ff7KnownFieldPoseBinding.ReadCloudAppearanceReference(characters, hierarchyBytes) : null,
             Eyes = executable is null ? null : Ff7FieldEyeResources.Load(nativeEyeArchive ?? throw new NotSupportedException("Native model eyes require the selected field texture archive."), model, hierarchy, geometry, executable.NativePresentation)
         };
 

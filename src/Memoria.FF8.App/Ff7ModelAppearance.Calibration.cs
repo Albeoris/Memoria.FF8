@@ -17,6 +17,7 @@ internal sealed partial class Ff7ModelAppearance
 
     private const string StandardFieldSquallRig = "ff8/field/rig/EC6C2019C6DCE78C9139054606A84422C426A40840EDE4D2B0EBA63E16893FE1";
     private const string OpeningCloudRig = "0F96ADB43ECEDBBC0375FBA00AE29DB330F725A049F2F04915FAA339D71E3EED";
+    private const int StandardSquallHead = 9;
 
     public string ProfileId { get; private init; } = "explicit-field-appearance";
 
@@ -33,7 +34,7 @@ internal sealed partial class Ff7ModelAppearance
         {
             throw new NotSupportedException("The selected field source does not implement the standard field Squall rig profile.");
         }
-        Ff7AppearanceCalibration measured = CalibrateNeutralGeometry(target, field.Models.Models[0], original, [19, 20], 21, 22);
+        Ff7AppearanceCalibration measured = CalibrateNeutralGeometry(target, field.Models.Models[0], original, 21, 22);
         if (!measured.FirstHandIsLeft)
         {
             throw new NotSupportedException("The selected standard field geometry does not retain the calibrated anatomical sides.");
@@ -48,7 +49,8 @@ internal sealed partial class Ff7ModelAppearance
         Ff7ModelAppearance appearance = new(assets, catalog, entry.Id, "aaaa.hrc", measured.Transform, motions, retargeter, ["aaff.a", "aaga.a"], holdUnmappedAnimations: true)
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
-            calibrationDescriptorScale = float.Parse(field.Models.Models[0].Scale, System.Globalization.CultureInfo.InvariantCulture),
+            eyeHeadBone = StandardSquallHead,
+            calibrationSourceScale = Ff7FieldRenderer.ModelBasis(field.Models.Models[0]).M11,
             ProfileId = StandardFieldSquallProfileVersion + "/" + catalog.GetSource(entry.Id).RigId
         };
         Ff7FieldResources closeupField = Ff7FieldResources.Load(installation, "rootmap");
@@ -58,7 +60,7 @@ internal sealed partial class Ff7ModelAppearance
         {
             throw new NotSupportedException("The selected closeup Cloud source does not implement its ordered anatomical rig profile.");
         }
-        Ff7AppearanceCalibration closeupCalibration = CalibrateNeutralGeometry(target, closeupDescriptor, closeup, [19, 20], 21, 22);
+        Ff7AppearanceCalibration closeupCalibration = CalibrateNeutralGeometry(target, closeupDescriptor, closeup, 21, 22);
         if (!closeupCalibration.FirstHandIsLeft)
         {
             throw new NotSupportedException("The closeup Cloud source does not retain the calibrated anatomical sides.");
@@ -68,7 +70,8 @@ internal sealed partial class Ff7ModelAppearance
         appearance.variants.Add("clgd.hrc", new(assets, catalog, entry.Id, "clgd.hrc", closeupCalibration.Transform, new Dictionary<string, string>(), closeupRetargeter, holdUnmappedAnimations: true)
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(closeup.Hierarchy),
-            calibrationDescriptorScale = float.Parse(closeupDescriptor.Scale, System.Globalization.CultureInfo.InvariantCulture),
+            eyeHeadBone = StandardSquallHead,
+            calibrationSourceScale = Ff7FieldRenderer.ModelBasis(closeupDescriptor).M11,
             ProfileId = appearance.ProfileId
         });
         Ff7FieldResources wallMarket = Ff7FieldResources.Load(installation, "mrkt2");
@@ -90,24 +93,23 @@ internal sealed partial class Ff7ModelAppearance
 
     internal static IReadOnlyList<Ff7SemanticJointBinding> StandardFieldSquallJoints { get; } = Array.AsReadOnly<Ff7SemanticJointBinding>(
     [
-        new("hip", 2), new("chest", 1), new("head", 9),
+        new("hip", 2), new("chest", 1), new("head", StandardSquallHead),
         new("l_chest", 3), new("l_collar", 8), new("l_uparm", 13), new("l_foarm", 17), new("l_hand", 21),
         new("r_chest", 5), new("r_collar", 10), new("r_uparm", 14), new("r_foarm", 18), new("r_hand", 22),
         new("l_hip", 6), new("l_femur", 11), new("l_tibia", 15), new("l_foot", 19),
         new("r_hip", 7), new("r_femur", 12), new("r_tibia", 16), new("r_foot", 20)
     ]);
     /// <summary>Aligns the neutral facing axes, then matches height and foot anchor.</summary>
-    public static Ff7AppearanceCalibration CalibrateNeutralGeometry(FieldModel target, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, IReadOnlyList<int> targetFeet, int firstHand, int secondHand, IReadOnlyList<string>? sourceFeet = null, IReadOnlyList<string>? sourceHands = null, bool alignHandSides = false, Vector3? targetForward = null)
+    public static Ff7AppearanceCalibration CalibrateNeutralGeometry(FieldModel target, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, int firstHand, int secondHand, IReadOnlyList<string>? sourceFeet = null, IReadOnlyList<string>? sourceHands = null, bool alignHandSides = false)
     {
         sourceFeet ??= ["l_foot", "r_foot"];
         sourceHands ??= ["l_hand", "r_hand"];
-        if (sourceFeet.Count != 2 || sourceHands.Count != 2 || targetFeet.Count != 2 || targetFeet.Any(bone => (uint)bone >= target.Bones.Count) || (uint)firstHand >= target.Bones.Count || (uint)secondHand >= target.Bones.Count)
+        if (sourceFeet.Count != 2 || sourceHands.Count != 2 || (uint)firstHand >= target.Bones.Count || (uint)secondHand >= target.Bones.Count)
         {
-            throw new InvalidDataException("Geometry calibration requires explicit valid target foot/hand attachment owners.");
+            throw new InvalidDataException("Geometry calibration requires valid source feet and source and target hands.");
         }
-        string idle = Path.GetFileNameWithoutExtension(descriptor.Animations[0]) + ".a";
-        IReadOnlyList<Matrix4x4> sourcePose = Ff7FieldRenderer.Pose(original, original.Animations[idle], 0);
         Matrix4x4 sourceBasis = Ff7FieldRenderer.ModelBasis(descriptor);
+        IReadOnlyList<Matrix4x4> sourcePose = Ff7FieldRenderer.Pose(original, original.ReadAppearanceReference(descriptor), 0, sourceBasis.M11);
         Vector3 SourceCentre(string name)
         {
             int bone = original.Hierarchy.Bones.Single(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Index;
@@ -120,20 +122,17 @@ internal sealed partial class Ff7ModelAppearance
             return (sourcePose[bone] * sourceBasis).Translation;
         }
         Vector3[] targetPose = target.Pose(0, 0);
-        IReadOnlyList<Matrix4x4> targetBones = target.ReadBoneTransforms(0, 0);
         Vector3 TargetCentre(int bone) => Centre(target.Vertices.Select((vertex, index) => (vertex.Bone, Position: targetPose[index])).Where(item => item.Bone == bone).Select(item => item.Position).ToArray());
         Vector3 sourceHandSide = Horizontal(SourceCentre(sourceHands[0]) - SourceCentre(sourceHands[1]));
         Vector3 targetHandSide = Horizontal(TargetCentre(firstHand) - TargetCentre(secondHand));
         Vector3 sourceForward = alignHandSides ? Vector3.Cross(sourceHandSide, Vector3.UnitZ) : Horizontal((SourceCentre(sourceFeet[0]) - SourcePivot(sourceFeet[0]) + SourceCentre(sourceFeet[1]) - SourcePivot(sourceFeet[1])) / 2);
-        Vector3 targetFacing = targetForward is Vector3 forward ? Horizontal(forward)
-            : alignHandSides ? Vector3.Cross(targetHandSide, Vector3.UnitZ)
-            : Horizontal(targetFeet.Select(bone => TargetCentre(bone) - targetBones[bone].Translation).Aggregate(Vector3.Zero, (sum, vector) => sum + vector) / 2);
+        // The native field model quarter-turn maps local -X to direction zero (-Y).
+        Vector3 targetFacing = -Vector3.UnitX;
         float yaw = MathF.Atan2(sourceForward.Y, sourceForward.X) - MathF.Atan2(targetFacing.Y, targetFacing.X);
         Matrix4x4 basis = Matrix4x4.CreateRotationZ(yaw);
         Matrix4x4 calibration = MatchOriginalNeutralBounds(target, descriptor, original, basis);
-        Vector3 sourceSide = Horizontal(SourceCentre(sourceHands[0]) - SourceCentre(sourceHands[1]));
-        Vector3 targetSide = Horizontal(Vector3.TransformNormal(TargetCentre(firstHand) - TargetCentre(secondHand), basis));
-        float alignment = Vector3.Dot(sourceSide, targetSide);
+        Vector3 targetSide = Vector3.TransformNormal(targetHandSide, basis);
+        float alignment = Vector3.Dot(sourceHandSide, targetSide);
         return new(calibration, yaw, sourceForward, targetFacing, alignment > 0, alignment);
     }
 

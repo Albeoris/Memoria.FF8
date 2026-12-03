@@ -88,10 +88,17 @@ internal sealed partial class Ff7Scene
     {
         Ff7Actor[] actors = state.Actors.Select(actor => actor.Visible ? session.PrepareActorPresentation(actor) : actor).ToArray();
         Dictionary<int, int> animationFrames = [];
-        foreach (Ff7Actor actor in actors.Where(actor => actor.Visible))
+        for (int index = 0; index < actors.Length; index++)
         {
+            Ff7Actor actor = actors[index];
+            if (!actor.Visible)
+            {
+                continue;
+            }
             string animation = Path.ChangeExtension(session.Field.Models.Models[actor.Model].Animations[actor.Animation], ".a");
-            animationFrames.Add(actor.Slot, session.Models[actor.Model].Animations[animation].Frames.Count);
+            int count = session.Models[actor.Model].Animations[animation].Frames.Count;
+            animationFrames.Add(actor.Slot, count);
+            actors[index] = Ff7ActorPresentation.NormalizePlayback(actor, state, count);
         }
         // Video supplies its own current camera on the draw path and never interpolates with field history.
         Vector2? camera = state.Movie is { Playing: true } ? null : FieldCameraOffset(state);
@@ -139,6 +146,20 @@ internal static class Ff7FieldPresentation
 
 internal static class Ff7ActorPresentation
 {
+    public static Ff7Actor NormalizePlayback(Ff7Actor actor, Ff7FieldProcess state, int animationFrames)
+    {
+        // The native free-player clock wraps the whole clip even if a script left hold flags behind.
+        if (actor.PlayerControlled && !state.PlayerLocked && state.Join is null && actor.Ladder is null && actor.Jump is null)
+        {
+            return actor with { FirstAnimationFrame = 0, LastAnimationFrame = animationFrames - 1, AnimationLoop = true, HoldAnimation = false, AnimationStopped = false };
+        }
+        if (actor.FirstAnimationFrame != 0 && actor.AnimationLoop && !actor.HoldAnimation && !actor.AnimationStopped && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= animationFrames - 1))
+        {
+            return actor with { FirstAnimationFrame = 0 };
+        }
+        return actor;
+    }
+
     public static Ff7Actor Interpolate(Ff7Actor previous, Ff7Actor current, float fraction, int animationFrames)
     {
         if (previous.Model != current.Model || previous.Visible != current.Visible || previous.Entity != current.Entity || previous.Slot != current.Slot || previous.EntityBound != current.EntityBound || previous.PartyCharacter != current.PartyCharacter || previous.PlacementEpoch != current.PlacementEpoch || previous.AppearanceEpoch != current.AppearanceEpoch)

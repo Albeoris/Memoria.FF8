@@ -281,8 +281,8 @@ public sealed class Ff7FieldRendererTests
         using LgpArchive characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
         Ff7FieldModelResources model = Ff7FieldModelResources.Load(characters, descriptor);
         Assert.Equal(23, model.Hierarchy.DeclaredBoneCount);
-        Assert.Equal(21, model.Animations["AAFF.a"].BoneCount);
-        Assert.Equal(21, model.Animations["CMDC.a"].BoneCount);
+        Assert.Equal(23, model.Animations["AAFF.a"].BoneCount);
+        Assert.Equal(23, model.Animations["CMDC.a"].BoneCount);
         foreach (string name in new[] { "CMDA.a", "CMDB.a", "CMDD.a" })
         {
             PcFieldAnimation clip = model.Animations[name];
@@ -307,7 +307,7 @@ public sealed class Ff7FieldRendererTests
         float nativeScale = Ff7FieldRenderer.ModelBasis(descriptor).M11;
         foreach (string name in new[] { "AAFF.a", "CMDC.a" })
         {
-            PcFieldAnimation clip = model.Animations[name];
+            PcFieldAnimation clip = PcFieldAnimation.Read(characters.ReadEntry(Assert.Single(characters.Find(name))));
             for (int frame = 0; frame < clip.Frames.Count - 1; frame++)
             {
                 Assert.Equal(clip.Frames[frame].BoneRotations[20], clip.ReadNativeBoneRotation(frame, 20, nativeScale));

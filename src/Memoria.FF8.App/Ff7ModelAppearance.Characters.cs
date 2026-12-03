@@ -23,7 +23,7 @@ internal sealed partial class Ff7ModelAppearance
         {
             for (int frame = 0; frame < clip.Frames.Count; frame++)
             {
-                _ = Ff7FieldPoseSampler.Sample(original, clip, new(frame * 16), nativeTranslationScale ?? float.NaN);
+                _ = Ff7FieldPoseSampler.Sample(original, clip, new(frame * 16), calibrationSourceScale ?? float.NaN);
             }
             throw gap;
         }
@@ -42,7 +42,7 @@ internal sealed partial class Ff7ModelAppearance
                 float phase = MapAnimationPhase(frame, clip.Frames.Count, animation.Frames.Count, loop);
                 _ = nativeTarget.PoseInterpolated(0, phase, phase, 0, loop: loop);
             }
-            if (!nativeClipsForFieldLoopsOnly)
+            if (!nativeFieldLocomotion.Contains(nativeName))
             {
                 return;
             }
@@ -77,14 +77,14 @@ internal sealed partial class Ff7ModelAppearance
             return new(assets, catalog, entry.Id, Path.GetFileName(descriptor.Hrc), neutralCalibration, new Dictionary<string, string>(), holdUnmappedAnimations: true)
             {
                 MappingGap = gap,
+                eyeHeadBone = anatomy.Head,
                 ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
-                nativeTranslationScale = Ff7FieldRenderer.ModelBasis(descriptor).M11,
-                calibrationDescriptorScale = float.Parse(descriptor.Scale, System.Globalization.CultureInfo.InvariantCulture),
+                calibrationSourceScale = Ff7FieldRenderer.ModelBasis(descriptor).M11,
                 ProfileId = GeneralFieldProfileVersion + "/" + character + "/" + catalog.GetSource(entry.Id).RigId
             };
         }
         bool hasFootMeshes = sourceAnatomy.Feet.All(name => original.Hierarchy.Bones.Where(bone => bone.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Any(bone => original.Geometry.Any(part => part.BoneIndex == bone.Index && part.Polygon.Vertices.Count > 0)));
-        Ff7AppearanceCalibration calibration = CalibrateNeutralGeometry(target, descriptor, original, [anatomy.LeftLeg[^1], anatomy.RightLeg[^1]], anatomy.LeftArm[^1], anatomy.RightArm[^1], sourceAnatomy.Feet, sourceAnatomy.Hands, alignHandSides: !hasFootMeshes, targetForward: anatomy.Forward);
+        Ff7AppearanceCalibration calibration = CalibrateNeutralGeometry(target, descriptor, original, anatomy.LeftArm[^1], anatomy.RightArm[^1], sourceAnatomy.Feet, sourceAnatomy.Hands, alignHandSides: !hasFootMeshes);
         if (!calibration.FirstHandIsLeft)
         {
             anatomy = anatomy with { LeftArm = anatomy.RightArm, RightArm = anatomy.LeftArm, LeftLeg = anatomy.RightLeg, RightLeg = anatomy.LeftLeg };
@@ -94,7 +94,7 @@ internal sealed partial class Ff7ModelAppearance
         Ff7SemanticRetargeter retarget = new(target, descriptor, original, calibration.Transform, bindings, feet);
         Dictionary<string, string> native = new(StringComparer.OrdinalIgnoreCase);
         List<string> loops = ["aaff.a", "aaga.a"];
-        bool seiferLocomotion = !worldModel && anatomy.Character == CharacterId.Seifer && Path.GetFileName(descriptor.Hrc).Equals("acgd.hrc", StringComparison.OrdinalIgnoreCase);
+        HashSet<string> fieldLocomotion = new(StringComparer.OrdinalIgnoreCase);
         if (character == 0 && target.Animations.Count >= 3)
         {
             native["acfe.a"] = catalog.GetAnimation(entry.Id, 0).Id;
@@ -108,19 +108,29 @@ internal sealed partial class Ff7ModelAppearance
                 loops.Add(walk);
             }
         }
-        else if (seiferLocomotion)
+        if (!worldModel && Ff7FieldAnatomy.Locomotion.TryGetValue(Path.GetFileName(descriptor.Hrc), out var locomotion))
         {
-            // Seifer's native movement bank animates the coat controls along with his stride.
-            native["adcc.a"] = catalog.GetAnimation(entry.Id, 1).Id;
-            native["adcd.a"] = catalog.GetAnimation(entry.Id, 2).Id;
-            loops.AddRange(["adcc.a", "adcd.a"]);
+            BindLocomotion(locomotion.Walk, 1);
+            BindLocomotion(locomotion.Run, 2);
         }
         return new(assets, catalog, entry.Id, Path.GetFileName(descriptor.Hrc), calibration.Transform, native, retarget, loops, holdUnmappedAnimations: true)
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
-            calibrationDescriptorScale = float.Parse(descriptor.Scale, System.Globalization.CultureInfo.InvariantCulture),
-            nativeClipsForFieldLoopsOnly = seiferLocomotion,
+            eyeHeadBone = anatomy.Head,
+            calibrationSourceScale = Ff7FieldRenderer.ModelBasis(descriptor).M11,
+            nativeFieldLocomotion = fieldLocomotion,
             ProfileId = GeneralFieldProfileVersion + "/" + character + "/" + catalog.GetSource(entry.Id).RigId
         };
+
+        void BindLocomotion(string[] clips, int targetSlot)
+        {
+            string identity = catalog.GetAnimation(entry.Id, targetSlot).Id;
+            foreach (string clip in clips)
+            {
+                native[clip] = identity;
+            }
+            fieldLocomotion.UnionWith(clips);
+            loops.AddRange(clips);
+        }
     }
 }

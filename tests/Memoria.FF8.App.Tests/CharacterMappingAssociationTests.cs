@@ -1,3 +1,4 @@
+using System.Numerics;
 using Albeoris.Games.FF8.Jsm.Core;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -31,6 +32,36 @@ public sealed class CharacterMappingAssociationTests
                 Assert.Equal(assigned.Length, assigned.Select(mapping => mapping.StoryCharacter).Distinct().Count());
                 Assert.Equal(assigned.Length, assigned.Select(mapping => mapping.AppearanceCharacter).Distinct().Count());
             }
+        }
+    }
+
+    [Fact]
+    public void AlternateBarretIdleKeepsItsOwnCalibrationAfterAFieldChange()
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(ff7) || string.IsNullOrWhiteSpace(ff8), "Selected installed resources are required.");
+        using GameAssets assets = new(ff8!);
+        Ff7Installation installation = Ff7Installation.Discover(ff7!);
+        Ff7FieldResources platform = Ff7FieldResources.Load(installation, "md1stin");
+        PcFieldModelDescriptor standard = platform.Models.Models[1];
+        PcFieldModelDescriptor alternate = Ff7FieldResources.Load(installation, "ujunon1").Models.Models.Single(model => Path.GetFileName(model.Hrc).Equals("acgd.hrc", StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual(standard.Animations[0], alternate.Animations[0]);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        Ff7FieldModelResources model = Ff7FieldModelResources.Load(archive, standard with { Animations = [standard.Animations[0]] });
+        Ff7FieldModelResources alternateModel = Ff7FieldModelResources.Load(archive, alternate with { Animations = [alternate.Animations[0]] });
+        CharacterAppearanceMapping[] mappings = CharacterMappingAssociations.Assign([], 1, (int)CharacterId.Seifer);
+        IFf7ActorAppearance warm = Assert.IsAssignableFrom<IFf7ActorAppearance>(Ff7AppearanceSelection.Create(mappings, installation, assets));
+        IFf7ActorAppearance cold = Assert.IsAssignableFrom<IFf7ActorAppearance>(Ff7AppearanceSelection.Create(mappings, installation, assets));
+        Ff7ActorVisual actor = new(2, 1, 0, 0, 0, 0, 0, 0) { PartyCharacter = 1 };
+
+        Assert.True(warm.TrySampleVertices(actor, standard, model, out _));
+        Assert.True(warm.TrySampleVertices(actor, alternate, alternateModel, out var reached));
+        Assert.True(cold.TrySampleVertices(actor, alternate, alternateModel, out var direct));
+        Assert.Equal(direct.Count, reached.Count);
+        for (int vertex = 0; vertex < direct.Count; vertex++)
+        {
+            Assert.InRange(Vector3.Distance(reached[vertex], direct[vertex]), 0, 0.001f);
         }
     }
 

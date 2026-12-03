@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using Albeoris.Games.FF8.Imaging;
-using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -28,11 +27,9 @@ public sealed class FieldEyeMaterialTests
         }
         Assert.Equal(originalPixels, model.Textures[0].Pixels);
         Assert.Equal(originalWords, model.NativeEyes.Texture.Words);
-        Ff7ActorVisual actor = new(0, 0, 0, 0, 0, 0, 0, 0);
-        Assert.Null(Ff7ModelAppearance.EyeMaterial(actor, model));
-        Assert.Same(open, Ff7ModelAppearance.EyeMaterial(actor with { NativeEyeLeft = 1, NativeEyeRight = 1 }, model));
-        Assert.Same(closed, Ff7ModelAppearance.EyeMaterial(actor with { NativeEyeLeft = 2, NativeEyeRight = 2 }, model));
-        Assert.Throws<NotSupportedException>(() => Ff7ModelAppearance.EyeMaterial(actor with { NativeEyeLeft = 1, NativeEyeRight = 2 }, model));
+        Assert.Null(Ff7ModelAppearance.EyeMaterial(model, 0));
+        Assert.Same(open, Ff7ModelAppearance.EyeMaterial(model, 1));
+        Assert.Same(closed, Ff7ModelAppearance.EyeMaterial(model, 2));
     }
 
     [Fact]
