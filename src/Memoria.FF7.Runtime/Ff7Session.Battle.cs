@@ -382,8 +382,14 @@ public sealed partial class Ff7Session
             Ff7WorldRuntime destination = PrepareWorldBattleReturn(world, occurrence, battle);
             FinishBattle(result, battle);
             World = destination;
-            publishOwners();
-            world.Dispose();
+            try
+            {
+                publishOwners();
+            }
+            finally
+            {
+                world.Dispose();
+            }
             return true;
         }
         FieldVariables variables = world.PrepareBattleVariables(occurrence);
@@ -401,7 +407,7 @@ public sealed partial class Ff7Session
         battle?.ApplyNativeSaveWrites(exitVariables);
         byte[] persistent = exitVariables.CopyPersistent();
         byte[] party = persistent.AsSpan(0x109, 3).ToArray();
-        Ff7WorldRuntime destination = new(installation, persistent, occurrence.FieldReturnSelector ?? world.Process.EntrySelector, party, world.Resources.World, entryModule: 1)
+        Ff7WorldRuntime destination = new(installation, persistent, occurrence.FieldReturnSelector ?? world.EntrySelector, party, world.Resources, entryModule: 1)
         {
             EncounterSeed = Clock.ElapsedSeconds
         };

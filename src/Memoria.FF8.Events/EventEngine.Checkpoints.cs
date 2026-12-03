@@ -179,6 +179,7 @@ public sealed partial class EventEngine
             throw new InvalidDataException("Event checkpoint does not match the loaded field/program or has invalid timing.");
         }
         RestoreLegacyFieldScheduler(saved, snapshot);
+        RestoreLegacyFieldConsumers(saved, snapshot);
         ValidateSavedFieldScriptVariables(saved.FieldScriptBindingsSha256, saved.FieldScriptLocals);
         if (!snapshot.TryGetProperty("WorldControls", out _) || saved.WorldControls is null && services.WorldControls is not null)
         {

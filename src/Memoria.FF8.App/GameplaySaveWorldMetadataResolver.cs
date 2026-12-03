@@ -7,7 +7,7 @@ namespace Memoria.FF8;
 /// <summary>Resolves normal-load presentation preferences and the current position's installed map location without allocating a world scene.</summary>
 internal static class GameplaySaveWorldMetadataResolver
 {
-    internal static GameplaySaveWorldResumeMetadata Resolve(GameplaySaveComponentDocument document, string gameDirectory, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null)
+    internal static GameplaySaveWorldResumeMetadata Resolve(GameplaySaveComponentDocument document, ResourceService resources)
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Validate();
@@ -15,15 +15,7 @@ internal static class GameplaySaveWorldMetadataResolver
         {
             throw new NotSupportedException("World resume metadata requires complete current gameplay components.");
         }
-        WorldAssets? assets = null;
-        try
-        {
-            return ResolvePolicy(document.Resume, saved, (x, rawZ) => (assets ??= new WorldAssets(gameDirectory, resources, modelOverrides)).GetNativeMapLocationId(x, rawZ));
-        }
-        finally
-        {
-            assets?.Dispose();
-        }
+        return ResolvePolicy(document.Resume, saved, (x, rawZ) => WorldMapLocations.Read(resources).GetPlaceId(x, rawZ));
     }
 
     internal static GameplaySaveWorldResumeMetadata ResolvePolicy(GameplaySaveResumeDescriptor resume, GameplaySaveWorldData saved, Func<int, int, short> resolveMapLocation)

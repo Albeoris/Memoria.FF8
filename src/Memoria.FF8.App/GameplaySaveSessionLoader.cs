@@ -100,7 +100,7 @@ internal static class GameplaySaveSessionLoader
         }
         else
         {
-            GameplaySaveWorldResumeMetadata metadata = GameplaySaveWorldMetadataResolver.Resolve(document, gameDirectory, selectedResources, modelOverrides);
+            GameplaySaveWorldResumeMetadata metadata = GameplaySaveWorldMetadataResolver.Resolve(document, selectedResources);
             restored = GameplaySaveWorldResume.Complete(document, restored, metadata);
         }
         GameSession candidateSession = new(restored);

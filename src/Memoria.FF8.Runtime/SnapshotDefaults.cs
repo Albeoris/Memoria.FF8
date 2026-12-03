@@ -31,6 +31,16 @@ internal static class SnapshotDefaults
         {
             SnapshotFieldVariableMigration.Prepare(saved, options);
         }
+        if (originalVersion < GameState.CurrentSnapshotSchemaVersion)
+        {
+            foreach (JsonObject field in new[] { saved["EventState"] as JsonObject, saved["DepartingFieldState"] as JsonObject }.OfType<JsonObject>())
+            {
+                if (!field.ContainsKey("NativeDialogueMaskVersion") && field["Fibers"] is JsonArray fibers && fibers.OfType<JsonObject>().Any(fiber => fiber["WaitReason"] is JsonValue reason && reason.TryGetValue(out string? wait) && wait is "Frames" or "Dialogue"))
+                {
+                    field.TryAdd("LegacyFieldConsumers", true);
+                }
+            }
+        }
         // The versioned migrations, including initial owner completion, only mutate older saves.
         bool modified = originalVersion < GameState.CurrentSnapshotSchemaVersion || saved[nameof(GameState.RequiresLegacyLimitInitialization)]?.GetValue<bool>() == true;
         bool requiresLegacyLimitInitialization = SnapshotLimitProgressMigration.Apply(saved, options, originalVersion, initializeLegacyAngelo);

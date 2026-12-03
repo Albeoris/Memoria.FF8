@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -121,14 +122,14 @@ public sealed class GameplaySaveWorldMetadataResolverTests
         GameState source = session.State with { Scene = SceneKind.WorldMap, CharacterVitals = selected.ReadNewGameCharacterVitals(), Economy = selected.ReadNewGameEconomy(), LimitProgress = selected.ReadNewGameLimitProgress() };
         GameplaySaveResumeDescriptor resume = Resume() with { FieldId = source.FieldId, World = Position() with { AnimationVariant = 0, MapDisplayMode = 2 } };
         GameplaySaveComponentDocument document = GameplaySaveComponentDocument.CaptureProgression(source, resume) with { Version = version };
-        GameplaySaveWorldResumeMetadata metadata = GameplaySaveWorldMetadataResolver.Resolve(document, directory, selected.Resources);
-        using WorldAssets lookup = new(directory, selected.Resources);
-        Assert.Equal(lookup.GetNativeMapLocationId(resume.World!.X, resume.World.Z), metadata.MapLocation);
+        ResourceKey settings = NativeResourceNames.WorldSettings(selected.Resources.ResourceLanguage);
+        using InMemoryResourceSource metadataOnly = new(selected.Resources.Source);
+        metadataOnly.Set(settings, selected.Resources.Read(settings), "wmset");
+        GameplaySaveWorldResumeMetadata metadata = GameplaySaveWorldMetadataResolver.Resolve(document, new ResourceService(metadataOnly));
+        Assert.Equal(WorldMapLocations.Read(selected.Resources).GetPlaceId(resume.World!.X, resume.World.Z), metadata.MapLocation);
         Assert.Equal((ushort)1024, metadata.CameraYaw);
         Assert.Equal((byte)0, metadata.AnimationVariant);
         Assert.Equal((byte)2, metadata.MapDisplayMode);
-        Assert.Equal(0, lookup.LoadedSegmentCount);
-        Assert.Equal(0, lookup.LoadedTextureCount);
         Assert.Null(source.World);
     }
 

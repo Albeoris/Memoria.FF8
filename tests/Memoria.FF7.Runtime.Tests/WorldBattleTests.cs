@@ -181,7 +181,19 @@ internal static class WorldBattleTests
         {
             cold.AdvanceTick(false, escapeBattleHeld: true);
         }
+        Ff7WorldRuntime retiredWorld = cold.World!;
         Check(cold.Battle is { Outcome: Ff7BattleOutcome.Escaped, ResultReady: true } && cold.ConfirmBattleEscape() && cold.World!.ReadSpecial(10, -1) == 1, "Escaping a Chocobo battle lost its native World return status.");
+        Ff7WorldRuntime nextWorld = cold.World!;
+        Check(!ReferenceEquals(retiredWorld, nextWorld) && ReferenceEquals(retiredWorld.Resources.Map, nextWorld.Resources.Map), "A same-map battle reload did not reuse the existing immutable terrain.");
+        try
+        {
+            retiredWorld.Resources.ReadRequired("field.tbl");
+            throw new InvalidOperationException("The replaced world retained an open archive reader.");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        Check(nextWorld.Resources.ReadRequired("field.tbl").Length > 0, "Disposing the previous world invalidated the replacement archive reader.");
         cold.AdvanceTick(false);
         Check(cold.World!.ControlledModel == 0 && cold.World.Process.Chocobo is null, "Escaping a Chocobo battle must leave the party on foot.");
         Ff7BattleSession battle = session.Battle!;

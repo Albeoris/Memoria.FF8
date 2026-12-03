@@ -17,7 +17,7 @@ internal sealed partial class GameWorld
         session.RecordNativeWorldBattleDeparture(request, receipt);
     }
 
-    private Action PrepareNativeWorldBattleReturn(BattleSession active, BattleEncounterOccurrence occurrence, NativeCharacterVitals postBattleVitals)
+    private (PreparedWorldEntry Entry, Action Publish) PrepareNativeWorldBattleReturn(BattleSession active, BattleEncounterOccurrence occurrence, NativeCharacterVitals postBattleVitals)
     {
         WorldMapScene previous = worldScene ?? throw new NotSupportedException("World combat return has no original exploration resource owner.");
         GameState departure = session.State;
@@ -31,8 +31,9 @@ internal sealed partial class GameWorld
         }
         GameState input = departure with { CharacterVitals = postBattleVitals, World = null, Battle = null, PendingBattleEncounter = null, AchievementCursor = null, OriginalAchievementDrawCursor = null, DepartingWorldState = departure.World, RandomEncounters = departure.RandomEncounters is null ? null : departure.RandomEncounters with { Pending = null } };
         GameSession temporary = new(input);
-        WorldMapScene candidate = new(temporary, assets.GameDirectory, resources, receipt, modelOverrides);
+        WorldMapScene candidate = new(temporary, assets.GameDirectory, assets.Resources, receipt, modelOverrides);
         Action publishMusic;
+        PreparedWorldEntry entry;
         try
         {
             if (validateWorldPresentation && !candidate.IsPresentationDeferred)
@@ -40,27 +41,33 @@ internal sealed partial class GameWorld
                 _ = candidate.Render(320, 224);
             }
             publishMusic = PrepareInstalledWorldMusic(departure.WorldArrival!, active.NativeMusicProcess ?? throw new NotSupportedException("World combat return requires its live music return bank."), receipt.EntityType105);
+            entry = new PreparedWorldEntry(departure.WorldArrival!, candidate, temporary.State.SavedWorld, temporary.State.EventMemory);
         }
         catch
         {
             candidate.Dispose();
             throw;
         }
-        bool published = false;
-        return () =>
+        return (entry, Publish);
+
+        void Publish()
         {
-            if (published || worldScene != previous)
+            if (worldScene != previous)
             {
                 throw new InvalidOperationException("The prepared world combat reload has already been adopted or replaced.");
             }
-            session.CommitPreparedWorldBattleReturn(occurrence, departure.World!, saved, temporary.State, candidate.ValidatePreparedSession);
-            candidate.RebindPreparedSession(session);
-            worldScene = candidate;
-            ConfigureWorldScene(candidate);
-            publishMusic();
-            session.PublishNativeWorldBattleMusic(Events.Scene.MusicProcess!);
-            previous.Dispose();
-            published = true;
-        };
+            session.CommitPreparedWorldBattleReturn(occurrence, departure.World!, saved, temporary.State, entry.ValidateAdoption);
+            worldScene = entry.Adopt(session);
+            try
+            {
+                ConfigureWorldScene(worldScene);
+                publishMusic();
+                session.PublishNativeWorldBattleMusic(Events.Scene.MusicProcess!);
+            }
+            finally
+            {
+                previous.Dispose();
+            }
+        }
     }
 }

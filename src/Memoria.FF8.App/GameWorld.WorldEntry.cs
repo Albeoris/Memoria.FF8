@@ -54,9 +54,23 @@ internal sealed partial class GameWorld
     private Action PrepareInstalledWorldMusic(WorldTransition transition, NativeBattleMusicProcessState? battleReturn = null, byte? battleEntityType = null)
     {
         // Transition music uses the installed source's default language, independently of the scene's selected resource service.
-        using IResourceSource source = GameDataSourceFactory.Open(assets.GameDirectory);
-        WorldMusicResources music = new(new ResourceService(source));
-        return Events.PrepareWorldMusic(transition, music.ReadMusicResource, music.ReadMusicFileResource, battleReturn, battleEntityType);
+        return PrepareInstalledWorldMusic(Events, transition, () => GameDataSourceFactory.Open(assets.GameDirectory), battleReturn, battleEntityType);
+    }
+
+    internal static Action PrepareInstalledWorldMusic(EventEngine events, WorldTransition transition, Func<IResourceSource> openSource, NativeBattleMusicProcessState? battleReturn = null, byte? battleEntityType = null)
+    {
+        IResourceSource? source = null;
+        WorldMusicResources? music = null;
+        try
+        {
+            return events.PrepareWorldMusic(transition, id => Resources().ReadMusicResource(id), index => Resources().ReadMusicFileResource(index), battleReturn, battleEntityType);
+        }
+        finally
+        {
+            source?.Dispose();
+        }
+
+        WorldMusicResources Resources() => music ??= new(new ResourceService(source ??= openSource()));
     }
 
     private void ConfigureWorldScene(WorldMapScene scene)

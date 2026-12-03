@@ -28,6 +28,21 @@ public sealed class NativeWorldMusicFileTests
         Assert.Equal(resource, restored);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(41, 0)]
+    [InlineData(41, 41)]
+    public void KeepingOrStoppingWorldMusicDoesNotOpenInstalledArchives(byte priorMusic, byte requestedMusic)
+    {
+        GameSession session = new(GameSession.Load(TestResources.FixturePath("App.Tests.NativeWorldMusicFileTests.1")));
+        using GameWorld world = new(session, TestResources.GameDirectory);
+        world.EnsureField();
+        SceneEventState scene = world.Events.Scene;
+        typeof(SceneEventState).GetProperty(nameof(SceneEventState.WorldMusicSelection))!.SetValue(scene, requestedMusic == 0 ? NativeWorldMusicSelection.InitialValue() : NativeWorldMusicSelection.FromRetainedPhysicalByte(requestedMusic, new string('0', 64)));
+        typeof(SceneEventState).GetProperty(nameof(SceneEventState.MusicChannel108))!.SetValue(scene, new NativeMusicChannelState(0, priorMusic));
+        _ = GameWorld.PrepareInstalledWorldMusic(world.Events, new WorldTransition(0, 0, 0), () => throw new InvalidOperationException("No music payload was selected."));
+    }
+
     [Fact]
     public void Actual827RagnarokDepartureCompletesOriginalLoaderAndColdRestores()
     {
@@ -35,6 +50,17 @@ public sealed class NativeWorldMusicFileTests
         using GameWorld world = new(session, TestResources.GameDirectory);
         world.EnsureField();
         NativeMusicProcessState before = world.Events.Scene.MusicProcess!;
+        JsonElement restoredField = world.Events.Capture();
+        Assert.False(restoredField.TryGetProperty("LegacyFieldConsumers", out _));
+        Assert.Empty(restoredField.GetProperty("Dialogues").EnumerateArray());
+        JsonElement resumedMessage = restoredField.GetProperty("Fibers").EnumerateArray().Single(fiber => fiber.GetProperty("ObjectId").GetInt32() == 0 && fiber.GetProperty("ScriptId").GetInt32() == 13 && !fiber.GetProperty("Complete").GetBoolean());
+        Assert.Equal(151, resumedMessage.GetProperty("Position").GetInt32());
+        Assert.Equal(new[] { 12, 100, 41, 0 }, resumedMessage.GetProperty("Stack").EnumerateArray().Select(value => value.GetInt32()));
+        Assert.True(resumedMessage.GetProperty("NativeDialogueConsumer").GetProperty("Closing").GetBoolean());
+        JsonNode missingConsumer = JsonNode.Parse(restoredField.GetRawText())!;
+        missingConsumer["Fibers"]!.AsArray().Single(fiber => fiber!["Sequence"]!.GetValue<long>() == resumedMessage.GetProperty("Sequence").GetInt64())!.AsObject().Remove("NativeDialogueConsumer");
+        Assert.Throws<InvalidDataException>(() => world.Events.Restore(JsonSerializer.SerializeToElement(missingConsumer)));
+        Assert.True(JsonElement.DeepEquals(restoredField, world.Events.Capture()));
         Assert.True(world.Apply(new(PlayerActionKind.Wait, Frames: 60)).Accepted);
         Assert.Null(world.Events.LastFault);
         Assert.Equal(SceneKind.WorldMap, session.State.Scene);
@@ -87,6 +113,14 @@ public sealed class NativeWorldMusicFileTests
         using GameWorld restored = new(restoredSession, TestResources.GameDirectory);
         world.EnsureField();
         restored.EnsureField();
+        JsonElement suspendedField = world.Events.Capture();
+        Assert.False(suspendedField.TryGetProperty("LegacyFieldConsumers", out _));
+        JsonElement resumedWait = suspendedField.GetProperty("Fibers").EnumerateArray().Single(fiber => fiber.GetProperty("ObjectId").GetInt32() == 1 && fiber.GetProperty("ScriptId").GetInt32() == 25 && !fiber.GetProperty("Complete").GetBoolean());
+        Assert.Equal(358, resumedWait.GetProperty("Position").GetInt32());
+        Assert.Equal(23, Assert.Single(resumedWait.GetProperty("Stack").EnumerateArray()).GetInt32());
+        JsonElement memory = suspendedField.GetProperty("Actors")[1].GetProperty("NativeOperandMemory");
+        Assert.Equal(8, memory.GetProperty("LiveDepth").GetInt32());
+        Assert.Equal(23, memory.GetProperty("Words")[8].GetInt32());
         NativeWorldMusicLoad load = Assert.IsType<NativeWorldMusicLoad>(world.Events.Scene.WorldMusicLoad);
         Assert.Equal(5, load.Resource!.File!.Index);
         Assert.Equal(13, load.StartPoint);

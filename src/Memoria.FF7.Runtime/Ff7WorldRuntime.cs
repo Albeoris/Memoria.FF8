@@ -47,6 +47,16 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
     }
 
     public Ff7WorldRuntime(Ff7Installation installation, byte[] sharedPersistent, int entrySelector, IReadOnlyList<byte> party, int worldId = 0, int entryModule = 0)
+        : this(installation, sharedPersistent, entrySelector, party, worldId, entryModule, null)
+    {
+    }
+
+    internal Ff7WorldRuntime(Ff7Installation installation, byte[] sharedPersistent, int entrySelector, IReadOnlyList<byte> party, Ff7WorldResources resources, int entryModule)
+        : this(installation, sharedPersistent, entrySelector, party, resources.World, entryModule, resources)
+    {
+    }
+
+    private Ff7WorldRuntime(Ff7Installation installation, byte[] sharedPersistent, int entrySelector, IReadOnlyList<byte> party, int worldId, int entryModule, Ff7WorldResources? retainedResources)
     {
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(sharedPersistent);
@@ -72,7 +82,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
             viewMode = 2;
         }
         radarMode = savedView >> 14;
-        Resources = Ff7WorldResources.Load(installation, worldId);
+        Resources = retainedResources?.ForkReader() ?? Ff7WorldResources.Load(installation, worldId);
         try
         {
             InitializePlayerInput(installation);
@@ -92,6 +102,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
     public Ff7WorldResources Resources { get; }
     public WorldMachine Machine { get; }
     public IReadOnlyList<ReadOnlyMemory<byte>> Texts { get; }
+    internal int EntrySelector => entrySelector;
     public int ControlledModel => controlledModel;
     public int PresentationArea => ResolveAudioArea(Resources.World, entrySelector, persistent);
     public bool MovementEnabled => movementEnabled;

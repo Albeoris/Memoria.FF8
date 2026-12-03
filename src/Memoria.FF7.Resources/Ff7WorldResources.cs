@@ -40,6 +40,11 @@ public sealed class Ff7WorldResources : IDisposable
         return new(world, map, LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.WorldArchive).Path));
     }
 
+    public Ff7WorldResources ForkReader()
+    {
+        return new(World, Map, archive.ForkReader());
+    }
+
     public byte[] ReadRequired(string name)
     {
         IReadOnlyList<LgpEntry> entries = archive.Find(name);
