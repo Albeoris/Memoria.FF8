@@ -17,7 +17,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Effect338 requires its current process memory.");
         NativeBattleEffect338Frame frame = new(memory, effect, nativeCrtRandom ?? throw new NotSupportedException("Effect338 requires its current CRT random owner."), memory.Effect338 ?? throw new NotSupportedException("Effect338 requires its retained executable storage; explicitly migrate a needed older snapshot.")) { Staging = NativeFileStaging ?? throw new NotSupportedException("Effect338 requires its current temporary memory.") };
         NativeBattleSummonColors colors = this.resources.NativeGraphics?.Rules.SummonColors ?? throw new NotSupportedException("Effect338 requires its actual arithmetic constants.");
-        NativeBattleEffect338Inputs inputs = new(colors, _ => Camera().CapturePackedView1D97778(), _ => Projection(), (_, actor) => graphics.ActorModels.Get(actor), _ => nativeActionPackets, Execute, StartVibration, PollIo, (_, actor) => PoseSource(actor).BoneCount) { CapturePresentation = true };
+        NativeBattleEffect338Inputs inputs = new(colors, _ => Camera().CapturePackedView1D97778(), _ => Projection(), (_, actor) => graphics.ActorModels.Get(actor), _ => nativeActionPackets, Execute, StartVibration, PollIo, (_, actor) => ReadNativeGraphicsBoneCount(graphics, actor)) { CapturePresentation = true };
         frame = initialize ? NativeBattleEffect338Controller.Initialize(frame, resources, inputs) : NativeBattleEffect338Controller.Advance(frame, resources, inputs);
         Publish(frame);
         if (initialize)
@@ -106,28 +106,23 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleEffect338Frame ReadBone(NativeBattleEffect338Frame current, NativeBattleEffect338ReadBone502170 read)
         {
-            NativeBattleGraphicsModel model = graphics.ActorModels.Get(read.Actor);
-            NativeBattleVector point;
-            if ((model.Flags0 & 2) == 0)
-            {
-                point = (model.Transform ?? throw new NotSupportedException("Effect338 bone query requires its actual placement.")).Position28;
-            }
-            else
-            {
-                NativeFileStaging = RequireStaging(current);
-                NativeBattleBoneAnchorProducer producer = NativeBattlePoseMatrices.ResolveBoneAnchor502170(model, PoseSource(read.Actor), checked((byte)read.Bone), 0);
-                NativeBattleEffectMemory observed = ObserveNativeBoneAnchor(current.Memory, producer);
-                point = new(unchecked((short)observed.ScriptedColorRegisters!.Mac[0]!.Value), unchecked((short)observed.ScriptedColorRegisters.Mac[1]!.Value), unchecked((short)observed.ScriptedColorRegisters.Mac[2]!.Value));
-                current = current with { Memory = observed, Staging = NativeFileStaging };
-            }
-            return WriteBytes(current, read.Destination, PointView(point), 6);
+            NativeFileStaging = RequireStaging(current);
+            (NativeBattleEffectMemory memory, NativeBattleVector point) = ObserveNativeGraphicsBoneAnchor(current.Memory, graphics, read.Actor, checked((byte)read.Bone), 0);
+            return WriteBytes(current with { Memory = memory, Staging = NativeFileStaging }, read.Destination, PointView(point), 6);
         }
 
         NativeBattleEffect338Frame Bounds(NativeBattleEffect338Frame current, NativeBattleEffect338CaptureBounds6DFD90 capture)
         {
             BattleModelOwner actor = capture.Actor;
+            if (ReadNativeGraphicsForeignModel(graphics, actor) is { } foreign)
+            {
+                (current, uint temporaryAddress) = Allocate(current, 24);
+                NativeBattleEffect70BoundsStep observed = NativeBattleEffect70BoundsCapture.CaptureForeign(current.Memory, Context(current, temporaryAddress, 24), foreign, Projection());
+                current = Release(PublishContext(current with { Memory = observed.Memory }, temporaryAddress, observed.Temporary24, 24), 24);
+                return WriteLimits(current, observed);
+            }
             NativeBattleGraphicsModel model = graphics.ActorModels.Get(actor);
-            NativeBattlePoseSource source = PoseSource(capture.Actor);
+            NativeBattlePoseSource source = PoseSource(actor);
             model = NativeBattleBodyBoneMatrices.Compose5095B0(model, model.GeometryWorldMatrix ?? throw new NotSupportedException("Effect338 bounds require their current recipient world matrix."));
             (current, uint temporary) = Allocate(current, 24);
             NativeDeformedBodyBridge bridge = new(current.Memory, current.Effect, current.Random, graphics, model, RequireStaging(current), Context(current, temporary, 24), temporary);
@@ -139,8 +134,13 @@ public sealed partial class BattlePresentationProcess
             NativeBattleBodyBonePreparation restored = NativeBattleBodyBoneTemporary.Prepare508C90(model, source, Context(current, restore, 88));
             current = Release(PublishContext(current, restore, restored.Temporary58, 88), 88);
             graphics = graphics with { ActorModels = graphics.ActorModels.Set(actor, restored.Model) };
-            NativeBattleEffectArena limits = NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(captured.Maximum)).Write(2, BitConverter.GetBytes(captured.Minimum));
-            return WriteBytes(current, capture.Destination, limits, 4);
+            return WriteLimits(current, captured);
+
+            NativeBattleEffect338Frame WriteLimits(NativeBattleEffect338Frame frame, NativeBattleEffect70BoundsStep bounds)
+            {
+                NativeBattleEffectArena limits = NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(bounds.Maximum)).Write(2, BitConverter.GetBytes(bounds.Minimum));
+                return WriteBytes(frame, capture.Destination, limits, 4);
+            }
         }
 
         NativeBattleEffect338Frame DrawModel(NativeBattleEffect338Frame current, uint address, NativeBattlePilotVisualIdentity? pilotIdentity = null)

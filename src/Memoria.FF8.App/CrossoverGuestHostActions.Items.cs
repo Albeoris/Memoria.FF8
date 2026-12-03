@@ -23,7 +23,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     public bool SupportsItem(ushort item, Ff7BattleGuestAttackTarget target)
     {
-        BattleNativeAction? original = assets.NativeActions.SingleOrDefault(action => action.Command == 4 && action.ActionId == item);
+        BattleNativeAction? original = FindItemAction(item);
         return kit.Commands.Contains((byte)4) && HasOriginItems && original?.TargetFlags is byte flags && CanSelectTarget(flags, target.Slot) && OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, target.Slot) is null && PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot) is null;
     }
 
@@ -71,18 +71,27 @@ internal sealed partial class CrossoverGuestHostActions
 
     public Ff7BattleGuestItemEffect DescribeItem(ushort item)
     {
-        return DescribeOriginItem(OriginalItem(item), kit.StatusPassives);
+        BattleNativeAction action = OriginalItem(item);
+        if (action.AttackType == 28 && OriginItemUnsupportedReason(action) is null)
+        {
+            return new(0) { OffensiveContact = CrossoverBattleAbilityRules.Describe(kit, action) };
+        }
+        return DescribeOriginItem(action, kit.StatusPassives);
     }
 
     internal static string? OriginItemUnsupportedReason(BattleNativeAction original)
     {
-        if (original.Command != 4 || original.PresentationOnly || original.DispatchCommand is not (null or 4) || original.AttackType is not (4 or 5 or 32))
+        if (original.Command != 4 || original.PresentationOnly || original.DispatchCommand is not (null or 4) || original.AttackType is not (4 or 5 or 28 or 32))
         {
             return "The native item requires a combat or progression operation that the recovery bridge cannot represent.";
         }
         if (original.HitCount != 1 || original.TargetFlags is not byte flags || (flags & 2) != 0 || (flags & 0x30) != 0x10 || (flags & 1) != 0 && original.AttackType != 5)
         {
             return "The native item requires a target group or selection process outside the single-recipient recovery bridge.";
+        }
+        if (original.AttackType == 28)
+        {
+            return original.PresentationInvocation?.Command == 244 ? CrossoverBattleAbilityRules.UnsupportedReason(original) : "The native item requires an independent summon action.";
         }
         if (original.Element != 0 || (original.Statuses1 & 0x04008000) != 0)
         {
@@ -218,7 +227,21 @@ internal sealed partial class CrossoverGuestHostActions
 
     private BattleNativeAction OriginalItem(ushort item)
     {
-        return assets.NativeActions.SingleOrDefault(action => action.Command == 4 && action.ActionId == item) ?? throw new InvalidDataException("The selected source inventory item has no original battle action record.");
+        return FindItemAction(item) ?? throw new InvalidDataException("The selected source inventory item has no original battle action record.");
+    }
+
+    private BattleNativeAction? FindItemAction(ushort item)
+    {
+        BattleNativeAction? original = assets.NativeActions.SingleOrDefault(action => action.Command == 4 && action.ActionId == item);
+        if (original is not { KernelSection: 7, AttackType: 14, HitCount: 1 } || !encounter.Working.GuardianForces.Any(gf => (gf.Flags & 1) != 0))
+        {
+            return original;
+        }
+        // The item selects an independent action. The item owns targeting and stock; the child owns the contact and presentation.
+        BattleNativeAction? child = assets.NativeActions.SingleOrDefault(action => action.Command == 244 && action.ActionId == original.MagicId);
+        return child is { KernelSection: 9, AttackType: 28, HitCount: 1, Element: 0, Statuses0: 0, Statuses1: 0 }
+            ? child with { Command = original.Command, ActionId = original.ActionId, TargetFlags = original.TargetFlags, Name = original.Name, PresentationInvocation = child.ReadPresentationInvocation() }
+            : original;
     }
 
     private void BeginItem(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target)

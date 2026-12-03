@@ -28,7 +28,7 @@ internal static class CrossoverBattleAbilityRules
         {
             return "This command requires its native invocation process.";
         }
-        if (action.AttackType is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 11 or 15 or 20 or 21 or 22 or 25 or 26 or 27 or 29 or 32 or 35 or 36))
+        if (action.AttackType is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 11 or 15 or 20 or 21 or 22 or 25 or 26 or 27 or 28 or 29 or 32 or 35 or 36))
         {
             return $"Native attack type {action.AttackType} requires a combat operation that the bridge cannot represent.";
         }
@@ -67,9 +67,10 @@ internal static class CrossoverBattleAbilityRules
         {
             statuses |= Ff7NativeBattleStatuses.BeneficialDispelMask;
         }
-        byte formula = physical ? (byte)0x11 : fixedDamage ? (byte)0x26 : fraction ? (byte)(action.AttackType == 8 ? 0x23 : 0x24) : healing ? (byte)0x25 : (byte)0x22;
+        byte formula = physical ? (byte)0x11 : action.AttackType == 28 ? (byte)0x6A : fixedDamage ? (byte)0x26 : fraction ? (byte)(action.AttackType == 8 ? 0x23 : 0x24) : healing ? (byte)0x25 : (byte)0x22;
         // The shared profile preserves the original opening magic/healing calibration across all source powers.
-        int power = fraction ? action.Power * 2 : physical ? CrossoverGunbladeHostAttack.ProjectPhysicalPower(action.Power, 2) : action.Power * (healing ? 5 : 8) / 18;
+        // The remaining-HP formula uses nonzero power to mark a damaging action and reads its amount from the target.
+        int power = action.AttackType == 28 ? 1 : fraction ? action.Power * 2 : physical ? CrossoverGunbladeHostAttack.ProjectPhysicalPower(action.Power, 2) : action.Power * (healing ? 5 : 8) / 18;
         if (revive)
         {
             power = action.AttackType == 5 ? 4 : 32;
@@ -116,7 +117,7 @@ internal static class CrossoverBattleAbilityRules
 
     private static bool IsHealing(byte type) => type is 3 or 4 or 5 or 6 or 21 or 25 or 32;
 
-    private static bool IgnoresStatuses(byte type) => type is 27 or 29 or 35;
+    private static bool IgnoresStatuses(byte type) => type is 27 or 28 or 29 or 35;
 
     private static int ProjectGuardianForceBase(BattleNativeAction action, int level, int damagePercent)
     {

@@ -1,8 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace Memoria.FF7.Runtime;
 
 public sealed record Ff7BattleGuestItemSelection(long RequestId, long SubmittedAt, int ActorSlot, int TargetSlot, ushort ItemId);
 public sealed record Ff7BattleGuestItemEffect(ushort HitPoints, uint RemoveStatuses = 0, byte ReviveDivisor = 0, byte MaximumHitPointFraction = 0, ushort FractionRecoveryLimit = 9999, byte RecoveryMultiplier = 1)
 {
+    [JsonIgnore]
+    public Ff7BattleGuestPhysicalHit? OffensiveContact { get; init; }
     public uint RemoveParameterStatuses { get; init; }
     public ushort RemoveOriginSavedStatuses { get; init; }
 }

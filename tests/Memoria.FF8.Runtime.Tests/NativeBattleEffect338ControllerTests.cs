@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 using static Memoria.FF8.Runtime.NativeBattleEffect338Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect338Profile;
 
@@ -60,10 +59,10 @@ public sealed class NativeBattleEffect338ControllerTests
     }
 
     [Fact]
-    public void Old72_draws_and_advances_before_stopping_retained_vibration_and_preserves_CRT_after_JSON()
+    public void Old72_draws_and_advances_before_stopping_retained_vibration_and_preserves_CRT_after_a_private_fork()
     {
         Fixture fixture = new(72);
-        NativeBattleEffect338Frame restored = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleEffect338Frame>(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(fixture.Frame)))!);
+        NativeBattleEffect338Frame restored = NativeBattleStorageSnapshots.Fork(fixture.Frame);
         var result = AdvanceMain(restored, fixture.Main, fixture.Resources, fixture.Inputs);
         Assert.Equal(0, result.Result);
         Assert.Equal((ushort)73, Read(result.Frame, fixture.Main).ReadWord(12));
@@ -109,7 +108,7 @@ public sealed class NativeBattleEffect338ControllerTests
             mainPool = mainPool.WriteSlot(slot, main);
             pools = pools.SetItem(1, mainPool);
             NativeBattleOriginalEffectState effect = new(338, 338, new(338, Entry, Initializer), new(OriginalOwner(0), 0, BattleModelTargets.Empty, new BattleActionHeaderReference(0), 0, 0), RootDescriptor) { Pools = pools };
-            NativeBattleEffect338State state = NativeBattleEffect338State.FromColdProcess().WriteDword(ArenaGlobal, ArenaAddress).WriteDword(TargetGlobal, 0x1D972C0 + 3 * 156).WriteDword(0x25561D8, ArenaAddress) with { RootBankStorage = null };
+            NativeBattleEffect338State state = NativeBattleEffect338State.FromColdProcess().WriteDword(ArenaGlobal, ArenaAddress).WriteModelAddress(TargetGlobal, OriginalOwner(3), OriginalAliases).WriteDword(0x25561D8, ArenaAddress) with { RootBankStorage = null };
             Frame = new(NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() }, effect, new(1), state) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
             Resources = new(null!, [], new("unused-camera", [1]), new(new string('0', 64), [0], [0, 0, 0, 0]), 0, ImmutableDictionary<uint, NativeBattleGfAnimationSource>.Empty, ImmutableDictionary<uint, NativeBattleStaticMeshResource>.Empty, ImmutableDictionary<uint, NativeBattleModuleResource>.Empty, [], new(362, "unused.tim", [1]));
             Inputs = new(NativeBattleGteColorInterpolation.CodeConstants45F270, _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), (frame, operation) =>

@@ -75,7 +75,7 @@ public sealed partial class Ff7BattleSession
             List<ushort> pools = [];
             foreach (Ff7BattleGuestCompositePhase phase in program.Phases)
             {
-                ValidateGuestMagic(command.GuestAbility, phase.Description);
+                ValidateGuestAction(command.GuestAbility, phase.Description);
                 ushort mask = phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.Source ? (ushort)(1 << command.ActorSlot) : command.TargetMask;
                 if (phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.RandomSelected)
                 {

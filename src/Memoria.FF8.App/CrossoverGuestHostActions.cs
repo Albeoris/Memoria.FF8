@@ -159,7 +159,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         if (active.Invocation.GuestCommand == 4)
         {
-            return active.StockAction is null && active.Presentation.Command == 4 && active.ItemCost is { Refunded: false } cost &&
+            return active.StockAction is null && active.Presentation.Action is { Command: 4 } item && active.Presentation.Command == item.ReadPresentationInvocation().Command && active.ItemCost is { Refunded: false } cost &&
                 cost.Selection.ActorSlot == ActorSlot && cost.Selection.TargetSlot == active.Invocation.TargetSlot && cost.Selection.ItemId == active.Invocation.GuestAbility &&
                 cost.Selection.SubmittedAt <= active.Invocation.StartedAt &&
                 encounter.Items?.Ledger.Any(debit => !debit.Refunded && debit.Ordinal == cost.Ordinal && debit.Selection == cost.Selection && debit.OriginSlot == cost.OriginSlot) == true;

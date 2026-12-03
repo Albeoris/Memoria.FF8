@@ -254,7 +254,7 @@ public sealed partial class Ff7BattleSession
             Ff7BattleActorState source = Actor(command.ActorSlot);
             Ff7BattleActionVitals sourceVitals = GuestItemVitals(source);
             Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
-            ValidateGuestMagic(command.GuestAbility, hit);
+            ValidateGuestAction(command.GuestAbility, hit);
             Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(invocation.TargetSlot, hit);
             Ff7BattleRng candidateRandom = new(kernel[2].Data.Span, random.Capture());
             ReflectionPlan? reflection = PrepareReflections(command, hit, candidateRandom, true);
@@ -423,7 +423,7 @@ public sealed partial class Ff7BattleSession
         PublishNativeActionContext(state.Action?.GuestContinuation?.Origin ?? command, hit.Elements, hit.Attack.UsePhysicalStats ? (ushort)0 : (ushort)4);
         Ff7BattleActorState source = Actor(command.ActorSlot);
         Ff7BattleActorState target = Actor(targetSlot);
-        if (command.CommandId == (byte)Ff7BattleCommand.Item)
+        if (command.CommandId == (byte)Ff7BattleCommand.Item && hit.ItemEffect is not null)
         {
             PublishGuestItem(command, source, target, hit);
             return;
@@ -431,7 +431,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(targetSlot, hit);
         if (command.GuestAbility != 0)
         {
-            ValidateGuestMagic(command.GuestAbility, hit);
+            ValidateGuestAction(command.GuestAbility, hit);
             Ff7BattleGuestPreparedContact prepared = hit.PreparedContact ?? throw new InvalidDataException("Guest magic lost its prepared native numeric receipt.");
             Ff7BattleActionVitals currentSource = new(source.Actor.HitPoints, source.Actor.MaxHitPoints, source.Actor.MagicPoints, source.Actor.MaxMagicPoints, source.Actor.Statuses) { OriginSavedStatuses = GetOriginSavedStatuses(command.ActorSlot) };
             Ff7BattleActionVitals currentTarget = new(target.Actor.HitPoints, target.Actor.MaxHitPoints, target.Actor.MagicPoints, target.Actor.MaxMagicPoints, target.Actor.Statuses, (targetSlot >= 4 ? ~Enemy(targetSlot).NativeStatusMask : 0) | target.StatusProtection) { OriginSavedStatuses = GetOriginSavedStatuses(targetSlot), AbsoluteAddStatusImmunities = GuestAbsoluteAddStatusImmunities(targetSlot) };
@@ -522,14 +522,14 @@ public sealed partial class Ff7BattleSession
         return hit.Attack with { Affinity = affinity, GuestElementPercent = hit.ElementPercent, GuestElementAdjustment = adjustment, NativeElements = hit.Elements == ushort.MaxValue ? (ushort)0 : hit.Elements };
     }
 
-    private static void ValidateGuestMagic(ushort ability, Ff7BattleGuestPhysicalHit hit)
+    private static void ValidateGuestAction(ushort ability, Ff7BattleGuestPhysicalHit hit)
     {
         uint supportedStatuses = Ff7GuestBattleStatuses.SupportedHost;
         if (Ff7NativeBattleStatuses.ReadRecordMode(hit.StatusRecord) == 1)
         {
             supportedStatuses |= Ff7NativeBattleStatuses.SupportedRecordStatuses;
         }
-        if (ability == 0 || hit.Attack.Formula is not (0x00 or 0x04 or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0xB1) || hit.Attack.HasStatusOperation != (hit.StatusRecord is not null || hit.Attack.ParameterOperation is not null || hit.Attack.GuestOriginSavedStatuses != 0 || hit.ProcessOperation is not null) || hit.ProcessOperation is { Supported: false } || hit.Attack.GuestProcessBattleStatuses != (hit.ProcessOperation?.SourceBattleStatuses ?? 0) || (hit.Attack.GuestOriginSavedStatuses & ~Ff7OriginSavedStatusRules.Supported) != 0 || hit.StatusRecord is { } record && ((record.StatusMask & ~supportedStatuses) != 0 || record.AdditionalEffect != byte.MaxValue || (record.SpecialFlags & 0x10) == 0))
+        if (ability == 0 || hit.Attack.Formula is not (0x00 or 0x04 or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0xB1) || hit.Attack.HasStatusOperation != (hit.StatusRecord is not null || hit.Attack.ParameterOperation is not null || hit.Attack.GuestOriginSavedStatuses != 0 || hit.ProcessOperation is not null) || hit.ProcessOperation is { Supported: false } || hit.Attack.GuestProcessBattleStatuses != (hit.ProcessOperation?.SourceBattleStatuses ?? 0) || (hit.Attack.GuestOriginSavedStatuses & ~Ff7OriginSavedStatusRules.Supported) != 0 || hit.StatusRecord is { } record && ((record.StatusMask & ~supportedStatuses) != 0 || record.AdditionalEffect != byte.MaxValue || (record.SpecialFlags & 0x10) == 0))
         {
             throw new NotSupportedException("The guest action requires a supported shared damage and status operation.");
         }

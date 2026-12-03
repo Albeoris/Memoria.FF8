@@ -45,7 +45,7 @@ public sealed partial class Ff7BattleSession
             }
             if ((targets | pending) != 0)
             {
-                yield return new(Ff7BattleCommand.Item, item, targets, true, false, stock) { CandidateTargets = (ushort)(targets | pending), CapabilityPending = targets == 0 };
+                yield return new(Ff7BattleCommand.Item, item, targets, true, ((targets | pending) & 7) == 0, stock) { CandidateTargets = (ushort)(targets | pending), CapabilityPending = targets == 0 };
             }
             else
             {
@@ -89,8 +89,21 @@ public sealed partial class Ff7BattleSession
         Ff7BattleGuestItemEffect effect = items.DescribeItem(invocation.GuestAbility);
         Ff7BattleActionVitals sourceVitals = GuestItemVitals(Actor(invocation.ActorSlot));
         Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
-        Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ApplyGuestItem(sourceVitals, targetVitals, effect, nullifyRecovery: (target.Actor.Conditions & 0x200) != 0);
-        Ff7BattleGuestPhysicalHit hit = new(default, new(0, 0, 255, Healing: true), 0) { PreparedContact = new(invocation, sourceVitals, targetVitals, receipt), ItemEffect = effect };
+        Ff7BattleRng? candidateRandom = null;
+        Ff7BattleGuestPhysicalHit hit;
+        if (effect.OffensiveContact is { } offensive)
+        {
+            ValidateGuestAction(invocation.GuestAbility, offensive);
+            Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(targetSlot, offensive) with { IsItem = true };
+            candidateRandom = new(kernel[2].Data.Span, random.Capture());
+            Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(ProjectGuestSourceStatusStats(command.ActorSlot, offensive.Source), sourceVitals, Stats(target), targetVitals, attack, offensive.StatusRecord, candidateRandom, sameActor: command.ActorSlot == targetSlot, originStatusResistances: GetGuestProjection(targetSlot)?.OriginStatusResistances, originBattleStatuses: GetOriginBattleStatuses(targetSlot), originSourceStatuses: sourceVitals.OriginSavedStatuses, originTargetStatuses: targetVitals.OriginSavedStatuses);
+            hit = offensive with { Attack = attack, PreparedContact = new(invocation, sourceVitals, targetVitals, receipt) };
+        }
+        else
+        {
+            Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ApplyGuestItem(sourceVitals, targetVitals, effect, nullifyRecovery: (target.Actor.Conditions & 0x200) != 0);
+            hit = new(default, new(0, 0, 255, Healing: true), 0) { PreparedContact = new(invocation, sourceVitals, targetVitals, receipt), ItemEffect = effect };
+        }
         if (items.PrepareItemUnsupportedReasonAsync(hit) is { } proof)
         {
             void FinishPreparedProof(string? reason)
@@ -124,6 +137,10 @@ public sealed partial class Ff7BattleSession
             Ff7BattleGuestInvocation start = invocation with { StartedAt = Tick };
             items.PrepareItem(hit with { PreparedContact = hit.PreparedContact! with { Invocation = start } });
             guest.Begin(start, VisualPlacement(command.ActorSlot), DescribeGuestTarget(targetSlot));
+            if (candidateRandom is not null)
+            {
+                random.Adopt(candidateRandom);
+            }
             state = state with { Action = new(command, Tick, -1), GuestAttackUsed = true };
         }
     }

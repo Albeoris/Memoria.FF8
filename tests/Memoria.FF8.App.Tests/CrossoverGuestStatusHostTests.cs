@@ -134,6 +134,20 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Equal(1, fixture.Providers[1].Capture().CommittedSpells!.Value.Count(cost => cost.Spell == cure));
     }
 
+    [Fact]
+    public void Friendship_uses_the_reserved_origin_item_to_damage_one_host_enemy()
+    {
+        using Fixture fixture = new(additionalItems: ["Friendship"], guardianName: "Cerberus");
+        ushort item = fixture.Item("Friendship");
+        uint otherEnemyHp = fixture.Hp(5);
+        Assert.True(fixture.Hp(4) > 1);
+        fixture.UseItem(0, "Friendship", 4, restoreQueued: true);
+        Assert.Equal(1u, fixture.Hp(4));
+        Assert.Equal(otherEnemyHp, fixture.Hp(5));
+        Assert.Equal(7, fixture.Providers[0].ItemStock(item));
+        Assert.Single(fixture.Providers[0].Capture().Items!.Ledger, debit => debit.Selection.ItemId == item && !debit.Refunded);
+    }
+
     internal sealed class Fixture : IDisposable
     {
         private readonly GameAssets game;

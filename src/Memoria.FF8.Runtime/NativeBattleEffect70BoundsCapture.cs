@@ -7,6 +7,26 @@ public sealed record NativeBattleEffect70BoundsStep(NativeBattleEffectMemory Mem
 
 public static class NativeBattleEffect70BoundsCapture
 {
+    internal static NativeBattleEffect70BoundsStep CaptureForeign(NativeBattleEffectMemory memory, NativeBattleEffectArena retained24, NativeBattleForeignModelGeometry geometry, NativeBattleCameraProjection projection)
+    {
+        NativeBattleForeignModelDrawing.RequireIndexedTopology(geometry);
+        NativeBattleEffectArena temporary = retained24.Write(0, BitConverter.GetBytes(0x10000)).Write(4, BitConverter.GetBytes(-0x10000)).Write(8, new byte[4]).Write(12, BitConverter.GetBytes((short)4096));
+        NativeBattleGeometryRegisterStep registers = new(memory.GeometryRegisters ?? throw new NotSupportedException("Host bounds require their current geometry registers."), memory.ScriptedColorRegisters ?? throw new NotSupportedException("Host bounds require their current arithmetic registers."));
+        NativeBattleScriptedGraphicsMemory controls = memory.ScriptedGraphics ?? throw new NotSupportedException("Host bounds require their current projection controls.");
+        registers = registers with { Geometry = NativeBattleGeometry.LoadMatrix(registers.Geometry, geometry.World, true, true, null) };
+        int minimum = 0x10000;
+        int maximum = -0x10000;
+        foreach (NativeBattleVector vertex in geometry.Vertices)
+        {
+            registers = NativeBattleGeometry.ProjectSingle(NativeBattleGeometry.LoadVector(registers, 0, vertex, 0), projection, controls.Dqa, controls.Dqb);
+            short y = unchecked((short)registers.Colors.Ir[1]!.Value);
+            minimum = Math.Min(minimum, y);
+            maximum = Math.Max(maximum, y);
+            temporary = temporary.Write(0, BitConverter.GetBytes(minimum)).Write(4, BitConverter.GetBytes(maximum)).Write(16, BitConverter.GetBytes(y));
+        }
+        return new(memory with { GeometryRegisters = registers.Geometry, ScriptedColorRegisters = registers.Colors }, temporary, unchecked((short)maximum), unchecked((short)minimum));
+    }
+
     public static NativeBattleEffect70BoundsStep Capture6DFD90(NativeBattleEffectMemory memory, NativeBattleEffectArena retained24, IReadOnlyList<NativeBattlePackedMatrix32> bones, Func<int, int, byte[]> readGeometry, uint objectMask, NativeBattleCameraProjection projection)
     {
         NativeBattleEffectArena temporary = retained24.Write(0, BitConverter.GetBytes(0x10000)).Write(4, BitConverter.GetBytes(-0x10000)).Write(8, new byte[4]).Write(12, BitConverter.GetBytes((short)4096)).Write(20, BitConverter.GetBytes(objectMask));
