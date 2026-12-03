@@ -19,6 +19,7 @@ public interface IFf7BattleGuestProcess
 {
     bool ProcessActive { get; }
     uint AbsoluteAddStatusImmunities { get; }
+    ulong AbsoluteOriginAddStatusImmunities => 0;
     bool ProcessOwnsReadyTurn { get; }
     bool ProcessCancelling { get; }
     void RequestProcessCancellation();
@@ -45,6 +46,7 @@ public interface IFf7BattleGuestPresentationOnly
 public sealed partial class Ff7BattleSession
 {
     private uint GuestAbsoluteAddStatusImmunities(int slot) => (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteAddStatusImmunities ?? 0;
+    private ulong GuestAbsoluteOriginAddStatusImmunities(int slot) => (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteOriginAddStatusImmunities ?? 0;
 
     public bool CancelGuestProcessSelection(int slot, bool restoreReadyTurn = true)
     {

@@ -102,7 +102,7 @@ internal sealed partial class CrossoverGuestHostActions
     internal (ushort Elements, uint Statuses) ReadResistanceProfile(Ff7BattleCommandOption option, BattleSmartAttackPreview? smartPreview)
     {
         Ff7BattleGuestPhysicalHit hit;
-        if (option.Command == Ff7BattleCommand.Attack && smartPreview is not { Ability: BattleAbility.Magic })
+        if (option.Command == Ff7BattleCommand.Attack && smartPreview is not { Ability: BattleAbility.Magic or BattleAbility.Draw })
         {
             hit = CrossoverGunbladeHostAttack.ProjectContact(kit, 0);
         }
@@ -110,7 +110,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             BattleNativeAction? action = option.Command switch
             {
-                Ff7BattleCommand.Attack when smartPreview is { Ability: BattleAbility.Magic } preview => kit.Spells.FirstOrDefault(spell => spell.ActionId == preview.ActionId),
+                Ff7BattleCommand.Attack when smartPreview is { Ability: BattleAbility.Magic or BattleAbility.Draw } preview => kit.Spells.FirstOrDefault(spell => spell.ActionId == preview.ActionId),
                 Ff7BattleCommand.Magic or Ff7BattleCommand.Summon => ReadOriginAbilities().FirstOrDefault(choice => choice.Key == option.Argument)?.NativeAction,
                 _ => null
             };

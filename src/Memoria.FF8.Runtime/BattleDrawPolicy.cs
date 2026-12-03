@@ -47,7 +47,14 @@ public sealed record BattleDrawPolicy(BattleDrawQuantityRule? Quantity = null, B
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireBattleMagicForSpell { get; init; }
 
-    internal int MaximumQuantity => (Quantity ?? BattleDrawQuantityRule.Original).Maximum;
+    public bool PreservesStock(uint equippedPassives) => (equippedPassives & StockPreservingPassiveMask) != 0;
+
+    public MagicCastQuote ApplyStockedSpellRequirement(MagicCastQuote quote, int magic, int? resistance)
+    {
+        return RequireBattleMagicForSpell && quote.Allowed && magic > 0 && resistance is int minimum && magic < minimum
+            ? quote with { Available = 0, Allowed = false, Reason = "The caster's Magic is below this spell's requirement.", FailsMagicRequirement = true }
+            : quote;
+    }
 
     public void Validate()
     {

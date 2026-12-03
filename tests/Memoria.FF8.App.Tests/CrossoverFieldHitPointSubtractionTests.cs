@@ -98,6 +98,47 @@ public sealed class CrossoverFieldHitPointSubtractionTests(ITestOutputHelper out
     }
 
     [Fact]
+    public void Economy_edits_keep_guest_vitals_cached_and_renames_refresh_party_views()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(root), "Select installed original FFVIII resources.");
+        using GameAssets game = new(root!);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false);
+        CrossoverSuspendedGuestState owner = new(CrossoverSaveAdapter.WithFf8(new(), document));
+        int restored = 0;
+        CrossoverGuestFieldVitals guest = new(owner, [new(0, 0)], ReadInstalled);
+        IReadOnlyList<Ff7GuestFieldVitalsView> original = guest.ReadAll();
+        GameplaySaveComponentDocument current = owner.Read();
+        owner.Commit(owner.Revision, current with { Economy = current.Economy with { Gil = 124 } });
+        Assert.Same(original, guest.ReadAll());
+        Assert.Equal(1, restored);
+
+        current = owner.Read();
+        GameplaySaveProgression progression = current.Progression!;
+        GameplaySaveSceneFacts scene = progression.SceneFacts!;
+        Dictionary<int, string> names = new(scene.Names) { [GameNames.CharacterSubject(0)] = "Renamed" };
+        owner.Commit(owner.Revision, current with { Progression = progression with { SceneFacts = scene with { Names = names } } });
+        Assert.Equal("Renamed", guest.Read().Name);
+        Assert.Equal(1, restored);
+        guest.AddHitPoints(0, -1);
+        Assert.Equal(Assert.Single(original).Hp - 1, guest.Read().Hp);
+        Assert.Equal(1, restored);
+
+        current = owner.Read();
+        progression = current.Progression!;
+        GameplayPreferences preferences = progression.Rules.Preferences;
+        owner.Commit(owner.Revision, current with { Progression = progression with { Rules = progression.Rules with { Preferences = preferences with { Tuning = preferences.Tuning with { LevelBasedStatBonuses = !preferences.Tuning.LevelBasedStatBonuses } } } } });
+        Assert.Equal("Renamed", guest.Read().Name);
+        Assert.Equal(2, restored);
+
+        NativeCharacterVitals ReadInstalled()
+        {
+            restored++;
+            return game.ReadNewGameCharacterVitals();
+        }
+    }
+
+    [Fact]
     public void Field_hp_edit_allocates_only_changed_rows_and_durable_capture_keeps_the_latest_revision()
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");

@@ -36,6 +36,8 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte> KnownDrawMagic { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestDrawPolicy? DrawPolicy { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverNativeRenzokukenSelection? LimitSelection { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestRenzokukenHostState? Limit { get; init; }
@@ -43,15 +45,23 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     public NativeBattleUiRandomState? LimitUiRandom { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestFallbackState? Fallback { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AngelWingActive { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverAngelWingTurn? AngelWingTurn { get; init; }
 
-    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic };
-    public CrossoverGuestActorSnapshot ActorState() => new(Fire, LimitSelection, Limit, LimitUiRandom) { Fallback = Fallback };
+    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic, DrawPolicy = DrawPolicy };
+    public CrossoverGuestActorSnapshot ActorState() => new(Fire, LimitSelection, Limit, LimitUiRandom) { Fallback = Fallback, AngelWingActive = AngelWingActive, AngelWingTurn = AngelWingTurn };
 }
 
 internal sealed record CrossoverGuestActorSnapshot(CrossoverGuestFireHostState? Fire, CrossoverNativeRenzokukenSelection? LimitSelection, CrossoverGuestRenzokukenHostState? Limit, NativeBattleUiRandomState? LimitUiRandom)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestFallbackState? Fallback { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AngelWingActive { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverAngelWingTurn? AngelWingTurn { get; init; }
 }
 
 /// <summary>One host provider for original attacks and source-owned abilities through the common encounter bridge.</summary>
@@ -70,8 +80,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     private readonly NativeBattleGraphicsRules graphicsRules;
     private Func<int, Ff7BattleActorGeometry>? readForeignGeometry;
 
-    public CrossoverGuestHostActions(CrossoverBattleRoster roster, CrossoverFf8BattleKit kit, NativeCharacterVitals origin, NativeCrtRandomState? crt, CrossoverGunbladeHostAttack attack, Ff7BattleSession host, GameAssets game, BattleAssets assets, CrossoverGuestHostActionsSnapshot? saved = null, GameplaySaveEconomy? originEconomy = null, ushort? originLimitOptions = null, NativeBattleUiRandomState? originLimitUiRandom = null, GameplayPreferences? preferences = null)
-        : this(roster, kit, attack, host, game, assets, new(roster, origin, host, attack.GlobalRandom, crt, originEconomy, saved?.EncounterState(), preferences), saved?.ActorState(), originLimitOptions, originLimitUiRandom)
+    public CrossoverGuestHostActions(CrossoverBattleRoster roster, CrossoverFf8BattleKit kit, NativeCharacterVitals origin, NativeCrtRandomState? crt, CrossoverGunbladeHostAttack attack, Ff7BattleSession host, GameAssets game, BattleAssets assets, CrossoverGuestHostActionsSnapshot? saved = null, GameplaySaveEconomy? originEconomy = null, ushort? originLimitOptions = null, NativeBattleUiRandomState? originLimitUiRandom = null, GameplayPreferences? preferences = null, CrossoverGuestDrawPolicy? openingDrawPolicy = null)
+        : this(roster, kit, attack, host, game, assets, new(roster, origin, host, attack.GlobalRandom, crt, originEconomy, saved?.EncounterState(), preferences, openingDrawPolicy), saved?.ActorState(), originLimitOptions, originLimitUiRandom)
     {
     }
 
@@ -79,10 +89,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     {
         this.roster = roster;
         this.kit = kit;
-        angelWing = (kit.Statuses.Battle & 0x2000000) != 0;
+        angelWing = saved?.AngelWingActive ?? (kit.Statuses.Battle & 0x2000000) != 0;
         this.assets = assets;
-        abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis));
         this.encounter = encounter;
+        abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis, encounter.DrawPolicy.Rules));
         graphicsRules = game.ReadNativeBattleGraphicsRules();
         this.attack = attack;
         this.host = host;
@@ -105,6 +115,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         limitSelection = saved?.LimitSelection ?? CrossoverNativeRenzokukenSelection.Begin(host.RequestId, host.Formation.FormationId);
         limitSelection?.Validate(host.Tick);
         limit = RestoreLimit(saved?.Limit);
+        RestoreAngelWingTurn(saved?.AngelWingTurn);
         compositor = new(assets.ReadNativePrimitiveTables(), game.ReadNativeEffectMeshes(), graphicsRules.SummonColors!, game.ReadNativeBattleDefensiveResources, assets.ReadNativeSoftwarePrimitiveTable);
         if (fire is { Presentation.Action: null } legacy)
         {
@@ -181,7 +192,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         if (drawCast is { } draw)
         {
-            return stockAction is null && itemCost is null && IsDrawCast(draw.Ability) && draw.SourceSlot == DrawSource(draw.Ability) && draw.SourceSlot is >= 4 and <= 9 && draw.Magic == DrawMagic(draw.Ability) && draw.Magic is >= 1 and <= 56 && draw.Quantity is >= 1 and <= 100 && action.Command == 2 && action.ActionId == draw.Magic;
+            return stockAction is null && itemCost is null && IsDrawCast(draw.Ability) && draw.SourceSlot == DrawSource(draw.Ability) && draw.SourceSlot is >= 4 and <= 9 && draw.Magic == DrawMagic(draw.Ability) && draw.Magic is >= 1 and <= 56 && draw.Quantity >= 1 && draw.Quantity <= encounter.DrawPolicy.MaximumQuantity && action.Command == 2 && action.ActionId == draw.Magic;
         }
         if (invocation.GuestCommand == 4)
         {
@@ -193,6 +204,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         if (action.Command != 2)
         {
             return stockAction is null && itemCost is null;
+        }
+        if (angelWingCast && processAction is { } wing && ProcessKey(wing) == invocation.GuestAbility)
+        {
+            return stockAction is null && itemCost is null && drawCast is null;
         }
         return itemCost is null && stockAction is { } stock && stock.Actor.Occurrence == ActorSlot &&
             stock.Target.Occurrence == invocation.TargetSlot && stock.Ability.NativeId == invocation.GuestAbility &&
@@ -328,7 +343,12 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             throw new NotSupportedException("A guest Card Slots deal cannot be captured before the turn continues.");
         }
-        return new(fire is { } current ? current with { Presentation = CrossoverNativeMagicPresentation.Capture(current.Presentation) } : null, limitSelection, CaptureLimit(), limitUiRandom) { Fallback = fallback };
+        return new(fire is { } current ? current with { Presentation = CrossoverNativeMagicPresentation.Capture(current.Presentation) } : null, limitSelection, CaptureLimit(), limitUiRandom)
+        {
+            Fallback = fallback,
+            AngelWingActive = angelWing || (kit.Statuses.Battle & 0x2000000) != 0 ? angelWing : null,
+            AngelWingTurn = CaptureAngelWingTurn()
+        };
     }
 
     public CrossoverGuestHostActionsSnapshot Capture()
@@ -344,10 +364,13 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             ConsumedDrawSources = shared.ConsumedDrawSources,
             LimitLearning = shared.LimitLearning,
             KnownDrawMagic = shared.KnownDrawMagic,
+            DrawPolicy = shared.DrawPolicy,
             LimitSelection = actor.LimitSelection,
             Limit = actor.Limit,
             LimitUiRandom = actor.LimitUiRandom,
-            Fallback = actor.Fallback
+            Fallback = actor.Fallback,
+            AngelWingActive = actor.AngelWingActive,
+            AngelWingTurn = actor.AngelWingTurn
         };
     }
 
@@ -359,10 +382,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     {
         if (kit.Spells.Any(action => action.ActionId == ability))
         {
-            return MagicCastingService.Quote(encounter.Working, kit.RecordRow, ability, MagicCastContext.Battle, characterId: kit.CharacterId).Available;
+            return QuoteStockedMagic(ability).Available;
         }
         return ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability)?.Stock ?? 0;
     }
+
+    private int? StockedSpellResistance(ushort spell)
+    {
+        return encounter.DrawPolicy.Rules?.RequireBattleMagicForSpell == true
+            ? assets.ActionDefinitions.Single(definition => definition.Ability == BattleAbility.Magic && definition.Id == spell).DrawResist
+            : null;
+    }
+
+    private MagicCastQuote QuoteStockedMagic(ushort spell) => CrossoverBattleBridge.QuoteStockedMagic(encounter.Working, kit, spell, encounter.DrawPolicy.Rules, StockedSpellResistance(spell));
+
+    private MagicCastQuote QuoteStockedMagic(BattleActionDefinition spell) => CrossoverBattleBridge.QuoteStockedMagic(encounter.Working, kit, spell.Id, encounter.DrawPolicy.Rules, spell.DrawResist);
 
     public bool SupportsMagic(ushort ability, Ff7BattleGuestAttackTarget target) => SupportsAbility(Ff7BattleCommand.Magic, ability, target);
 
@@ -378,8 +412,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         Ff7BattleGuestPhysicalHit description = CrossoverBattleAbilityRules.Describe(kit, mechanics, choice.AbilityLevel, choice.DamagePercent);
         if (IsDrawCast(ability))
         {
-            BattleDrawCastRule scale = BattleDrawCastRule.Original;
-            description = description with { Attack = description.Attack with { RandomScale = new(scale.RandomMask, scale.RandomBias, scale.Divisor) } };
+            description = ApplyDrawCastScale(description);
         }
         if (encounter.Preferences.InvincibilityOncePerBattle && mechanics.GrantsInvincibility)
         {
@@ -389,7 +422,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             description = description with { Attack = description.Attack with { HasStatusOperation = true, AlwaysHits = sourceAction.StatusAttack == 255, GuestProcessBattleStatuses = sourceAction.Statuses1 & 0x2000000 }, ProcessOperation = new(sourceAction.Statuses1 & 0x2000000, sourceAction.StatusAttack) };
         }
-        return angelWingCast && sourceAction.Command == 2 ? description with { Attack = description.Attack with { OriginDamageMultiplier = 5 } } : description;
+        return angelWingCast && sourceAction.Command == 2 ? AmplifyAngelWingMagic(description, angelWingCurrent is not null) : description;
     }
 
     public void PrepareMagic(Ff7BattleGuestPhysicalHit value)
@@ -435,7 +468,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             CrossoverBattleAbilityId ability = new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, original.ActionId);
             CrossoverBattleActorId targetId = roster.Participants.Single(participant => participant.HostSlot == target.Slot).Combat;
-            CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, ability, targetId);
+            CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, ability, targetId, encounter.DrawPolicy.Rules, StockedSpellResistance(original.ActionId));
             stockAction = admission.Action ?? throw new InvalidOperationException(admission.Reason);
             reserved = admission.Vitals;
         }

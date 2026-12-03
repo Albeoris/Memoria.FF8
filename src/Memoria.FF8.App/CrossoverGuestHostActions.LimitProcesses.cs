@@ -50,7 +50,28 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public bool ProcessActive => mixedProcessActive;
     public bool ProcessCancelling => processCancelling;
-    public uint AbsoluteAddStatusImmunities => angelWing && host.Actors.Any(actor => actor.Actor.Slot == ActorSlot && actor.Actor.HitPoints > 0) ? Ff7GuestBattleStatuses.ToHostStatuses(0x30, 0x4000) : 0;
+    private bool HasActiveAngelWing => angelWing && host.Actors.Any(actor => actor.Actor.Slot == ActorSlot && actor.Actor.HitPoints > 0);
+
+    public ulong AbsoluteOriginAddStatusImmunities
+    {
+        get
+        {
+            return HasActiveAngelWing && encounter.AngelWingRules?.Tactics is { } tactic ? ((ulong)tactic.BlockedBattleStatusMask << 16) | tactic.BlockedSavedStatusMask : 0;
+        }
+    }
+
+    public uint AbsoluteAddStatusImmunities
+    {
+        get
+        {
+            if (!HasActiveAngelWing)
+            {
+                return 0;
+            }
+            AngelWingPolicy? tactic = encounter.AngelWingRules?.Tactics;
+            return Ff7GuestBattleStatuses.ToHostStatuses((ushort)(0x30 | (tactic?.BlockedSavedStatusMask ?? 0)), 0x4000 | (tactic?.BlockedBattleStatusMask ?? 0));
+        }
+    }
     public bool ProcessOwnsReadyTurn => angelWing;
     public BattleNativeDuelState? DuelProcess => mixedDuel;
     public BattleNativeShotState? ShotProcess => mixedShot;
@@ -138,7 +159,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             }
             if (kit.ReadLimitFamily(BattleLimitFamily.AngelWing) is { } wing && (sourceBattleFlags & 0x20) != 0)
             {
-                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, 4), 19, "Limit", wing.InvocationChoices[1].Name, null, 1, familyResourceFailures.GetValueOrDefault(BattleLimitFamily.AngelWing)));
+                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, 4), 19, "Limit", wing.InvocationChoices[1].Name, null, 1, familyResourceFailures.GetValueOrDefault(BattleLimitFamily.AngelWing) ?? AngelWingUnavailableReason()));
             }
         }
         if (processAction is { } action)
@@ -239,7 +260,18 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         processParticipantBindings = CrossoverNativeMagicParticipant.Bind(new[] { target }.Concat(ReadSceneParticipants()).Where(slot => slot != ActorSlot), ReadPresentationOwner);
     }
 
-    private ImmutableArray<CrossoverNativeMagicParticipant> ProcessParticipantBindings => ProcessActive ? processParticipantBindings : [];
+    private ImmutableArray<CrossoverNativeMagicParticipant> ProcessParticipantBindings
+    {
+        get
+        {
+            if (!restoredAngelWingParticipantSlots.IsEmpty)
+            {
+                processParticipantBindings = CrossoverNativeMagicParticipant.Bind(restoredAngelWingParticipantSlots, ReadPresentationOwner);
+                restoredAngelWingParticipantSlots = [];
+            }
+            return ProcessActive ? processParticipantBindings : [];
+        }
+    }
 
     private BattleModelOwner ReadProcessParticipantOwner(int slot)
     {
@@ -247,7 +279,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             return ReadPresentationOwner(slot);
         }
-        return processParticipantBindings.SingleOrDefault(binding => binding.HostSlot == slot)?.Owner ?? throw new NotSupportedException("The retained native process has no binding for this host actor.");
+        return ProcessParticipantBindings.SingleOrDefault(binding => binding.HostSlot == slot)?.Owner ?? throw new NotSupportedException("The retained native process has no binding for this host actor.");
     }
 
     private ImmutableArray<CrossoverNativeMagicTarget> BindPresentationTargets(IReadOnlyList<int> slots, Func<int, BattleModelOwner, NativeBattleContactHalf> createContact)
@@ -301,8 +333,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private BattleNativeSlotsRoll RollProcessSlots(byte crisis, ref NativeBattleRandomState random)
     {
-        NativeBattleRandomState next = random.Draw(out byte level).Draw(out byte bucket).Draw(out byte spell).Draw(out byte repeats);
-        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(kit.ReadLimitFamily(BattleLimitFamily.Slot)!, kit.Level, crisis, level, bucket, spell, repeats, encounter.Preferences.Tuning.Slots, kit.Weapon);
+        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(kit.ReadLimitFamily(BattleLimitFamily.Slot)!, kit.Level, crisis, random, out NativeBattleRandomState next, encounter.Tuning.Slots, kit.Weapon);
         _ = SlotsCastAction(roll);
         random = next;
         return roll;
@@ -627,14 +658,16 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             return null;
         }
-        ushort targets = SelectProcessTargets(action);
+        CrossoverAngelWingCast? tactic = angelWingCurrent;
+        ushort targets = tactic is null ? SelectProcessTargets(action) : ReadAngelWingTargets(action, tactic.Anchor);
         if (targets == 0)
         {
             CancelProcess();
             return null;
         }
         processActionQueued = true;
-        return new(ProcessKey(action), targets, System.Numerics.BitOperations.PopCount((uint)targets) > 1) { OrdinaryMagic = action.Command == 2, FreeMagic = angelWingCast };
+        bool repeatsOrdinaryMagic = action.Command == 2 && (!angelWingCast || encounter.AngelWingRules is null);
+        return new(ProcessKey(action), targets, System.Numerics.BitOperations.PopCount((uint)targets) > 1) { OrdinaryMagic = repeatsOrdinaryMagic, FreeMagic = angelWingCast };
     }
 
     public string? DuelProcessChoiceUnsupportedReason(BattleNativeDuelChoice choice)
@@ -690,6 +723,12 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private int ProcessActionTarget(BattleNativeAction action)
     {
+        if (angelWingCurrent is { } tactic)
+        {
+            ushort targets = ReadAngelWingTargets(action, tactic.Anchor);
+            return targets == 0 ? -1 : System.Numerics.BitOperations.TrailingZeroCount((uint)targets);
+        }
+
         byte flags = action.TargetFlags.GetValueOrDefault();
         if (NativeBattleLimitRules.IsFixedAllyTarget(flags))
         {
@@ -734,25 +773,17 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             return checked((ushort)candidates.Aggregate(0, (mask, actor) => mask | (1 << actor.Actor.Slot)));
         }
+        Ff7BattleActorState preferred = candidates[ProcessRandomByte() % candidates.Length];
         if (mixedSlots is null)
         {
-            return checked((ushort)(1 << candidates[ProcessRandomByte() % candidates.Length].Actor.Slot));
+            return checked((ushort)(1 << preferred.Actor.Slot));
         }
-        int initialTarget = candidates[ProcessRandomByte() % candidates.Length].Actor.Slot;
-        bool healing = !enemy && action.AttackType is 3 or 4 or 21 or 25 or 32;
-        bool statuses = action.AttackType is not (3 or 4 or 5 or 6 or 13 or 16 or 21 or 25 or 32) && (action.Statuses0 != 0 || action.Statuses1 != 0);
-        bool damaging = enemy && action.AttackType is 2 or 8 or 11 or 15 or 20 or 22 or 26 or 33;
-        if (!healing && !statuses && !damaging)
-        {
-            return checked((ushort)(1 << (initialTarget)));
-        }
-        int chosen = candidates.OrderBy(actor => damaging && ProcessTargetAbsorbs(action, actor.Actor.Slot) ? 1 : 0)
-            .ThenBy(actor => statuses ? ProcessSlotsStatusPriority(action, actor.Actor, enemy) : 0)
-            .ThenBy(actor => healing ? actor.Actor.HitPoints : 0)
-            .ThenBy(actor => actor.Actor.Slot == initialTarget ? 0 : 1)
-            .ThenBy(actor => actor.Actor.Slot)
-            .First().Actor.Slot;
-        return checked((ushort)(1 << chosen));
+        Ff7BattleActorState chosen = NativeBattleSlotsRules.SelectPriorityTarget(action, enemy, preferred, candidates,
+            actor => ProcessTargetAbsorbs(action, actor.Actor.Slot),
+            actor => ProcessSlotsStatusPriority(action, actor.Actor, enemy),
+            actor => actor.Actor.HitPoints,
+            actor => actor.Actor.Slot);
+        return checked((ushort)(1 << chosen.Actor.Slot));
     }
 
     private bool ProcessTargetAbsorbs(BattleNativeAction action, int slot)
@@ -765,17 +796,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     {
         ushort saved = Ff7GuestBattleStatuses.ToOrigin(target.Statuses, host.GetOriginSavedStatuses(target.Slot));
         uint battle = Ff7GuestBattleStatuses.ToOriginBattle(target.Statuses) | host.GetOriginBattleStatuses(target.Slot);
-        ushort missingSaved = (ushort)(action.Statuses0 & ~saved & 0x7F);
-        uint missingBattle = action.Statuses1 & ~battle;
-        if (considerImmunity && action.StatusAttack != 255 && !ProcessSlotsHasSusceptibleStatus(action.Statuses0, action.Statuses1, target))
-        {
-            return 2;
-        }
-        if (missingSaved == 0 && missingBattle == 0)
-        {
-            return 1;
-        }
-        return !considerImmunity || action.StatusAttack == 255 || ProcessSlotsHasSusceptibleStatus(missingSaved, missingBattle, target) ? 0 : 2;
+        return NativeBattleSlotsRules.StatusPriority(action, considerImmunity, saved, battle, (requestedSaved, requestedBattle) => ProcessSlotsHasSusceptibleStatus(requestedSaved, requestedBattle, target));
     }
 
     private bool ProcessSlotsHasSusceptibleStatus(ushort saved, uint battle, Ff7BattleAiActor target)
@@ -856,6 +877,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         else if (mixedSlots is { } slots && --mixedSlotsRemaining > 0)
         {
             SelectProcessAction(16, slots.MagicId);
+        }
+        else if (angelWingCurrent is not null && encounter.AngelWingRules?.Tactics is { } policy)
+        {
+            angelWingCurrent = null;
+            if (!AdvanceAngelWingTactics(policy))
+            {
+                CancelProcess();
+            }
         }
         else
         {
@@ -959,6 +988,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         StopRetainedDuelProbe();
         angelWingCast = false;
         angelWingFallback = false;
+        angelWingCurrent = null;
+        angelWingPending = [];
+        restoredAngelWingParticipantSlots = [];
         processAction = null;
         nextProcessAction = null;
         pendingDuelFinisher = null;
@@ -1017,10 +1049,6 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private void BeginAngelWingTurn()
     {
-        NativeCharacterVitals owner = encounter.Working;
-        bool logical = owner.MagicSystem.SharedMagicStock || owner.MagicSystem.RecordZeroExtension.Length != 0 && kit.RecordRow == 0;
-        NativeMagicStock[] inventory = logical ? owner.GetMagicInventory(kit.RecordRow).ToArray() : owner.Records[kit.RecordRow].MagicInventory;
-        bool Eligible(NativeMagicStock stock) => stock.SpellId != 0 && assets.NativeActions.Any(action => action.Command == 2 && action.ActionId == stock.SpellId && (action.TargetFlags.GetValueOrDefault() & 0x40) != 0) && MagicJunctionPolicy.CanAccess(owner, kit.RecordRow, stock.SpellId);
         int[] enemies = host.Actors.Where(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && (actor.Actor.Conditions & 8) != 0).Select(actor => actor.Actor.Slot).ToArray();
         if (enemies.Length == 0)
         {
@@ -1030,20 +1058,36 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         CaptureProcessParticipants(enemies[0]);
         processClock = host.Tick;
         processRemainder = 0;
-        if (!inventory.Any(Eligible))
+        if (encounter.AngelWingRules?.Tactics is { } tactics)
         {
-            angelWingFallback = true;
-            processTarget = checked((ushort)(1 << enemies[ProcessRandomByte() % enemies.Length]));
+            angelWingPending = PlanAngelWingTactics(tactics);
+            if (AdvanceAngelWingTactics(tactics, recheckTargets: false))
+            {
+                angelWingCast = true;
+                return;
+            }
+            SelectAngelWingFallback(enemies);
             return;
         }
-        int slot = logical ? ProcessRandomByte() % inventory.Length : ProcessRandomByte() & 31;
-        while (!Eligible(inventory[slot]))
+
+        NativeCharacterVitals owner = encounter.Working;
+        (NativeMagicStock[] inventory, bool logical) = NativeBattleAngelWingRules.ReadStock(owner.Records[kit.RecordRow].MagicInventory, owner, kit.RecordRow);
+        byte? selected = encounter.AngelWingRules?.Weapons is { } weapons ? weapons.SelectSpell(kit.Weapon, () => ProcessRandomByte()) :
+            NativeBattleAngelWingRules.SelectStockSpell(inventory, logical, spell => NativeBattleAngelWingRules.IsStockSpellEligible(spell, owner, kit.RecordRow, id => ReadAngelWingSpell((ushort)id)?.TargetFlags ?? 0), () => ProcessRandomByte());
+        if (selected is not byte spellId)
         {
-            slot = (slot + 1) % inventory.Length;
+            SelectAngelWingFallback(enemies);
+            return;
         }
-        SelectProcessAction(2, inventory[slot].SpellId);
+        SelectProcessAction(2, spellId);
         angelWingCast = true;
         processTarget = checked((ushort)(1 << enemies[0]));
+    }
+
+    private void SelectAngelWingFallback(int[] enemies)
+    {
+        angelWingFallback = true;
+        processTarget = checked((ushort)(1 << enemies[ProcessRandomByte() % enemies.Length]));
     }
 
     private void CommitProcessCost(BattleNativeAction action, int target)

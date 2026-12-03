@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -11,6 +12,226 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverEnemyDrawTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Queued_guest_Draw_keeps_the_source_package_rules_after_the_package_changes(bool cast, bool smart)
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7) && Directory.Exists(ff8), "Select both original game installations.");
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("mixed-draw-rules-");
+        try
+        {
+            string mods = Path.Combine(temp.FullName, "Mods");
+            string package = Path.Combine(mods, "Memoria", "Draw fixture");
+            string gameplay = Path.Combine(package, "gameplay");
+            Directory.CreateDirectory(gameplay);
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"mixed-draw-fixture","name":"Mixed Draw fixture","package":"Fixtures","description":{"en":"Test source Draw rules."}}""");
+            string rules = Path.Combine(gameplay, "battle-draw.json");
+            string tuning = Path.Combine(gameplay, "rules.json");
+            File.WriteAllText(rules, """{"schemaVersion":1,"quantity":{"numerator":1,"divisor":1,"maximum":14,"subtractSlotResistance":false,"assignedGuardianForce":0,"assignedGuardianForceBonus":100},"cast":{"randomMask":0,"randomBias":36,"divisor":12}}""");
+            File.WriteAllText(tuning, """{"schemaVersion":1,"tuning":[{"setting":"DrawBonus","value":3}]}""");
+            using GameResourceHost resources = new(ff8!, Path.Combine(temp.FullName, "Application"), watch: false, modsDirectory: mods);
+            Assert.Equal(14, resources.GameplayPolicy.DrawPolicy?.Quantity?.Maximum);
+            Assert.Equal(3, resources.GameplayPolicy.Apply(new()).DrawBonus);
+
+            Ff7Installation installation = Ff7Installation.Discover(ff7!);
+            using Ff7Session original = Ff7Session.NewGame(installation);
+            using GameAssets game = new(ff8!);
+            using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+            SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(scene => scene.FormationId == 303);
+            const byte fire = 1;
+            const short guardHound = 17;
+            List<Ff7EnemyExtensionDelta> enemies = [new() { EnemyId = guardHound, DrawTiers = [new(0, [new(fire, 100)])] }];
+            if (smart)
+            {
+                short soldier = Assert.Single(formation.EnemyRewards, enemy => enemy.EnemyId >= 0 && enemy.EnemyId != guardHound).EnemyId;
+                enemies.Add(new() { EnemyId = soldier, Growth = new() { ["hp"] = [1_000_000, 20_000_000, 0, 0] } });
+            }
+            Ff7EnemyExtensionCatalog catalog = new([new(1, "test.draw", enemies.ToArray())]);
+            original.SetFullCombatEnabled(true);
+            original.ConfigureEnemyExtensions(catalog, enabled: true, partyLevels: smart ? () => [30] : null);
+            original.Host.StartEncounter(new(original.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(303)), 0);
+            Ff7BattleSession host = Assert.IsType<Ff7BattleSession>(original.Battle);
+            NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
+            int row = origin.FindPhysicalRow(0);
+            int drawCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)6) + 20;
+            origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)drawCommand, GuardianForces = 1 } };
+            if (smart)
+            {
+                origin.MagicSystem.AttackModes[row] = MagicAttackMode.SmartMagic;
+            }
+            GameplaySaveComponentDocument baseline = GameplaySaveSessionLoaderTests.Document(game, world: false);
+            GameplaySaveProgression progression = baseline.Progression!;
+            GameplaySaveComponentDocument document = baseline with
+            {
+                Characters = GameplaySaveCharacters.Capture(origin),
+                Progression = progression with
+                {
+                    Collections = progression.Collections with { KnownMagic = [1u, 0u] },
+                    Rules = progression.Rules with { Preferences = new() { DrawOncePerSpell = smart, Tuning = new() { DrawBonus = 2 } } }
+                }
+            };
+            using MemoryStream payload = new();
+            GameplaySaveCodec.Write(payload, document);
+            Ff7SessionSave hostSave = original.Capture();
+            CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = hostSave, Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombat = new(0) };
+            using CrossoverMixedBattle mixed = new(ff8!, source, host, applyGameplayTuning: resources.GameplayPolicy.Apply, originModelOverrides: resources);
+            BindGeometry(mixed);
+            for (int tick = 0; tick < 1000 && host.ReadyPlayer != 0; tick++)
+            {
+                host.Advance();
+            }
+            Assert.Equal(0, host.ReadyPlayer);
+            int donor = Assert.Single(host.Actors, actor => actor.Actor.Slot >= 4 && actor.Identity == guardHound).Actor.Slot;
+            int recipient = smart ? Assert.Single(host.Actors, actor => actor.Actor.Slot >= 4 && actor.Actor.Slot != donor).Actor.Slot : donor;
+            ushort ability = cast ? CrossoverGuestHostActions.DrawCastAbility(donor, fire) : CrossoverGuestHostActions.DrawStockAbility(fire);
+            if (smart)
+            {
+                Assert.Equal(0, mixed.Actions.WorkingStock.GetMagicCount(row, fire));
+                string random = JsonSerializer.Serialize(host.Capture().Random);
+                BattleSmartAttackPreview preview = mixed.Actions.PreviewSmartAttack(recipient);
+                BattleSmartAttackPreview physical = mixed.Actions.PreviewSmartAttack(recipient, forcePhysical: true);
+                Assert.True(preview.Ability == BattleAbility.Draw, $"Smart chose {preview.Name} ({preview.ExpectedDamage:N1}, {preview.KillProbability:P0}); physical deals {physical.ExpectedDamage:N1}, {physical.KillProbability:P0} KO. Draw targeting: {mixed.Actions.AbilityTargetUnsupportedReason(ability, recipient)}");
+                Assert.Equal(fire, preview.ActionId);
+                Assert.Equal(donor, preview.DrawSourceIndex);
+                Assert.Equal(recipient, preview.TargetIndex);
+                Assert.Equal(1, preview.CastCount);
+                Assert.Equal(BattleAbility.Attack, physical.Ability);
+                Assert.Equal(preview, mixed.Actions.PreviewSmartAttack(recipient));
+                Assert.Equal(random, JsonSerializer.Serialize(host.Capture().Random));
+                Assert.True(mixed.Actions.SubmitSmartAttack(preview));
+            }
+            else
+            {
+                Assert.True(host.SubmitGuestMagic(0, recipient, ability));
+            }
+            Assert.Null(mixed.Actions.Invocation);
+            Ff7SessionSave queued = original.Capture();
+            byte[] mixedPayload = mixed.Capture();
+            CrossoverMixedBattleSnapshot saved = JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(mixedPayload)!;
+            Assert.Equal(new CrossoverGuestDrawPolicy(resources.GameplayPolicy.DrawPolicy, 3), saved.Actions!.DrawPolicy);
+
+            File.WriteAllText(rules, """{"schemaVersion":1,"quantity":{"numerator":1,"divisor":5,"maximum":1,"subtractSlotResistance":true},"cast":{"randomMask":0,"randomBias":1,"divisor":12}}""");
+            File.WriteAllText(tuning, """{"schemaVersion":1,"tuning":[{"setting":"DrawBonus","value":6}]}""");
+            using GameResourceHost changedResources = new(ff8!, Path.Combine(temp.FullName, "Replacement"), watch: false, modsDirectory: mods);
+            Assert.Equal(1, changedResources.GameplayPolicy.DrawPolicy?.Quantity?.Maximum);
+            Assert.Equal(6, changedResources.GameplayPolicy.Apply(new()).DrawBonus);
+            using Ff7Session reopened = Ff7Session.Restore(installation, queued);
+            Ff7BattleSession coldHost = Assert.IsType<Ff7BattleSession>(reopened.Battle);
+            CombinedSessionSave pending = source with { Ff7 = queued, MixedBattlePayload = mixedPayload };
+            using CrossoverMixedBattle cold = new(ff8!, pending, coldHost, applyGameplayTuning: changedResources.GameplayPolicy.Apply, originModelOverrides: changedResources);
+            BindGeometry(cold);
+            Assert.Equal(saved.Actions.DrawPolicy, cold.Actions.Capture().DrawPolicy);
+            using Ff7Session reopenedLegacy = Ff7Session.Restore(installation, queued);
+            Ff7BattleSession legacyHost = Assert.IsType<Ff7BattleSession>(reopenedLegacy.Battle);
+            byte[] legacyPayload = JsonSerializer.SerializeToUtf8Bytes(saved with { Actions = saved.Actions with { DrawPolicy = null } });
+            using CrossoverMixedBattle legacy = new(ff8!, pending with { MixedBattlePayload = legacyPayload }, legacyHost, applyGameplayTuning: changedResources.GameplayPolicy.Apply, originModelOverrides: changedResources);
+            Assert.Equal(new CrossoverGuestDrawPolicy(null, 2), legacy.Actions.Capture().DrawPolicy);
+
+            AdvanceToDraw(mixed);
+            AdvanceToDraw(cold);
+            CrossoverGuestFireHostState active = Assert.IsType<CrossoverGuestFireHostState>(cold.Actions.ActiveAbility);
+            Assert.Equal(host.Tick, coldHost.Tick);
+            Assert.Equal(JsonSerializer.Serialize(host.Capture()), JsonSerializer.Serialize(coldHost.Capture()));
+            Assert.Equal(mixed.Capture(), cold.Capture());
+            CrossoverGuestHostActionsSnapshot actions = cold.Actions.Capture();
+            if (cast)
+            {
+                Assert.Equal(17, active.DrawCast!.Quantity);
+                Assert.Equal(donor, active.DrawCast.SourceSlot);
+                Assert.Equal(recipient, active.Invocation.TargetSlot);
+                Assert.Equal(new Ff7BattleDamageRandomScale(0, 36, 12), active.Prepared.Attack.RandomScale);
+                Assert.Equal(0, cold.Actions.WorkingStock.GetMagicCount(row, fire));
+                if (smart)
+                {
+                    Assert.Equal(new CrossoverGuestDrawSource(donor, fire), Assert.Single(actions.ConsumedDrawSources!.Value));
+                    Assert.Empty(actions.CommittedSpells!.Value);
+                }
+            }
+            else
+            {
+                Assert.Equal(17, Assert.Single(actions.CommittedSpells!.Value).DrawQuantity);
+                CrossoverGuestMagicSettlement settlement = new(saved.Roster, actions.Stock, actions.OriginCrtRandom, actions.CrtRandom, actions.CommittedSpells.Value, DrawPolicy: actions.DrawPolicy);
+                Assert.Equal(17, CrossoverBattleVitalsSettlement.RestoreCommittedStock(settlement, origin, [row]).GetMagicCount(row, fire));
+            }
+            for (int tick = 0; tick < 1000 && mixed.Actions.Invocation is not null; tick++)
+            {
+                host.Advance();
+                coldHost.Advance();
+            }
+            Assert.Null(mixed.Actions.Invocation);
+            Assert.Null(cold.Actions.Invocation);
+            Assert.Equal(JsonSerializer.Serialize(host.Capture()), JsonSerializer.Serialize(coldHost.Capture()));
+            Assert.Equal(mixed.Capture(), cold.Capture());
+
+            void BindGeometry(CrossoverMixedBattle battle)
+            {
+                Ff7BattleRenderer renderer = new(archive, formation.LocationId);
+                MethodInfo readVisual = typeof(Ff7Scene).GetMethod("BattleActorVisual", BindingFlags.Static | BindingFlags.NonPublic)!;
+                battle.BindForeignGeometry(slot => renderer.CaptureActorGeometry((Ff7BattleActorVisual)readVisual.Invoke(null, [battle.Host, battle.Host.Actors.Single(actor => actor.Actor.Slot == slot)])!));
+            }
+
+            static void AdvanceToDraw(CrossoverMixedBattle battle)
+            {
+                for (int tick = 0; tick < 1000 && battle.Actions.Invocation is null && battle.Host.GuestAbilityFailure is null; tick++)
+                {
+                    battle.Host.Advance();
+                }
+                Assert.Null(battle.Host.GuestAbilityFailure);
+                Assert.NotNull(battle.Actions.Invocation);
+            }
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Stocked_spell_admission_and_settlement_share_the_source_draw_rules()
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7) && Directory.Exists(ff8), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using GameAssets game = new(ff8!);
+        using BattleAssets assets = new(ff8!);
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(scene => scene.FormationId == 303);
+        Ff7BattleSession host = new(formation, original.Progress, kernel, Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers, 1);
+        CrossoverBattleRoster roster = CrossoverBattleRoster.Create(Guid.NewGuid(), host.Capture(), [new(0, 0, 0)], []);
+        NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
+        int row = origin.FindPhysicalRow(0);
+        NativeBattleExperienceDefinition passives = game.ReadNativeBattleExperienceDefinition();
+        const uint passiveMask = 64;
+        int ability = Enumerable.Range(58, 20).First(id => (passives.ReadCharacterAbilityFlags((uint)id) & passiveMask) != 0);
+        int magic = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
+        origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)magic, Abilities = (uint)ability } };
+        origin = origin.ChangeMagicStock(row, 1, 3, MagicOperationReason.ScriptReward, out _);
+        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, assets, 0);
+        BattleDrawPolicy rules = new() { RequireBattleMagicForSpell = true, StockPreservingPassiveMask = passiveMask };
+        Assert.True(rules.PreservesStock(kit.StatusPassives));
+        CrossoverBattleParticipant target = roster.Participants.First(participant => participant.HostSlot >= 4);
+        CrossoverBattleAbilityId spell = new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, 1);
+        NativeCharacterVitals working = MagicCastingService.BeginEncounter(origin, $"mixed:{roster.EncounterId:N}");
+        Assert.True(CrossoverBattleBridge.QuoteStockedMagic(working, kit, 1, rules, kit.Stats.Magic + 1).FailsMagicRequirement);
+        CrossoverBattleAdmission denied = CrossoverBattleBridge.Prepare(roster, kit, working, 1, spell, target.Combat, rules, kit.Stats.Magic + 1);
+        Assert.Null(denied.Action);
+        Assert.Same(working, denied.Vitals);
+        Assert.Equal(int.MaxValue, CrossoverBattleBridge.QuoteStockedMagic(working, kit, 1, rules, kit.Stats.Magic).Available);
+        CrossoverBattleAdmission admitted = CrossoverBattleBridge.Prepare(roster, kit, working, 1, spell, target.Combat, rules, kit.Stats.Magic);
+        Assert.True(Assert.Single(admitted.Vitals.MagicSystem.Reservations).PreservesStock);
+        NativeCharacterVitals committed = CrossoverBattleBridge.CommitStock(roster, admitted.Vitals, Assert.IsType<CrossoverBattleAction>(admitted.Action));
+        Assert.Equal(3, committed.GetMagicCount(row, 1));
+        CrossoverGuestMagicSettlement settlement = new(roster, CrossoverBattleStockSnapshot.Capture(roster, committed), null, NativeCrtRandomState.FromColdProcess(), [new(1, 1, row)], DrawPolicy: new(rules, 0));
+        Assert.Equal(3, CrossoverBattleVitalsSettlement.RestoreCommittedStock(settlement, origin, [row], passives).GetMagicCount(row, 1));
+        Assert.Throws<InvalidDataException>(() => CrossoverBattleVitalsSettlement.RestoreCommittedStock(settlement with { DrawPolicy = null }, origin, [row], passives));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -253,7 +474,7 @@ public sealed class CrossoverEnemyDrawTests
             Assert.NotNull(actions.QueuedMagicSourceUnavailableReason(CrossoverGuestHostActions.DrawCastAbility(4, 1), 0));
             CrossoverGuestHostActions resumed = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, afterDraw, preferences: preferences);
             Assert.Equal("The enemy is no longer available.", resumed.ExecuteOperation(0xE001, 4, () => throw new InvalidOperationException("An exhausted Draw source must not take another random byte.")));
-            CrossoverGuestMagicSettlement drawn = new(roster, afterDraw.Stock, afterDraw.OriginCrtRandom, afterDraw.CrtRandom, afterDraw.CommittedSpells!.Value);
+            CrossoverGuestMagicSettlement drawn = new(roster, afterDraw.Stock, afterDraw.OriginCrtRandom, afterDraw.CrtRandom, afterDraw.CommittedSpells!.Value, DrawPolicy: afterDraw.DrawPolicy);
             Assert.Equal(100, CrossoverBattleVitalsSettlement.RestoreCommittedStock(drawn, origin, [row]).GetMagicCount(1, 1));
         }
         Assert.Equal("Scan complete.", actions.ExecuteOperation(50, 4, () => throw new InvalidOperationException("Scan must not draw a random byte.")));

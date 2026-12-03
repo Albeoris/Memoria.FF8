@@ -29,6 +29,17 @@ public sealed record AngelWingWeaponPolicy([property: JsonRequired] ImmutableArr
         return Tables.FirstOrDefault(table => table.WeaponId == weapon);
     }
 
+    public bool CanSelectSpell(int? weapon, Func<ushort, BattleNativeAction?> readSpell)
+    {
+        return ForWeapon(weapon) is { } table && table.Spells.All(spell => Supports(readSpell(spell.SpellId)));
+    }
+
+    public byte SelectSpell(int? weapon, Func<int> nextRandomByte)
+    {
+        AngelWingWeaponTable table = ForWeapon(weapon) ?? throw new NotSupportedException("The selected weapon has no Angel Wing spell table.");
+        return table.Select((byte)nextRandomByte());
+    }
+
     public void Validate()
     {
         HashSet<int> weapons = [];

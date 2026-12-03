@@ -87,6 +87,31 @@ public sealed class CrossoverGuestLimitProcessTests
         fixture.ExecuteAngelWingTurns(repetitionStatus, casts);
     }
 
+    [Fact]
+    public void TacticsUsesItsSequenceInsteadOfRepeatingOneSpellUnderTriple()
+    {
+        AngelWingPolicy tactics = new([new([], [AngelWingSpellSlot.Attack]), new([NativeStatusId.Triple], [AngelWingSpellSlot.Attack, AngelWingSpellSlot.Attack])],
+            [AngelWingElement.Fire], 100, 20, false, []);
+        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true, angelWingTactics: tactics);
+        fixture.ExecuteAngelWingTurns(0x40000, expectedCasts: 1);
+    }
+
+    [Fact]
+    public void WeaponBasedAngelWingUsesTheSelectedWeaponTableWithoutSpellStock()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true, weightedAngelWingSpell: "Blizzard");
+        fixture.ExecuteAngelWingTurns(0x40000, spellName: "Blizzard");
+    }
+
+    [Fact]
+    public void TacticalAngelWingRestoresPendingSpellOrderAndRandomCursor()
+    {
+        AngelWingPolicy tactics = new([new([], [AngelWingSpellSlot.Attack, AngelWingSpellSlot.Attack, AngelWingSpellSlot.Attack])],
+            [AngelWingElement.Fire, AngelWingElement.Ice, AngelWingElement.Lightning], 100, 20, false, []);
+        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true, angelWingTactics: tactics, additionalStockedSpells: ["Blizzard", "Thunder"]);
+        fixture.RestoreOrderedAngelWingTurn();
+    }
+
     [Theory]
     [InlineData("Duel", (byte)1, false)]
     [InlineData("Shot", (byte)2, true)]
@@ -122,5 +147,32 @@ public sealed class CrossoverGuestLimitProcessTests
         Ff7BattleActionVitals existing = target with { Statuses = mask };
         Ff7BattleActionReceipt cured = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, existing, stats, existing, action, attack with { StatusChange = 127 }, Random(), sameActor: true);
         Assert.Equal(0u, cured.Target.Statuses & mask);
+    }
+
+    [Fact]
+    public void SourceAngelWingPolicyBlocksProjectedOriginOwnedStatusApplications()
+    {
+        Ff7BattleDamageActor stats = new(10, 10, 10, 10, 10, 0, 0, 10, 10);
+        Ff7BattleActionVitals source = new(100, 100, 10, 10, 0);
+        uint floatStatus = Ff7GuestBattleStatuses.OriginFloat;
+        uint vit0 = NativeBattleParameterRules.DefenseReductionStatus;
+        Ff7BattleActionVitals target = source with { AbsoluteOriginAddStatusImmunities = ((ulong)(floatStatus | vit0) << 16) | Ff7OriginSavedStatusRules.Zombie };
+        Ff7BattleDamageAction spell = new(0x22, 0, 255, HasStatusOperation: true, AddsStatuses: true)
+        {
+            AlwaysHits = true,
+            GuestOriginBattleStatuses = floatStatus,
+            GuestOriginSavedStatuses = Ff7OriginSavedStatusRules.Zombie,
+            GuestOriginStatusAttack = 255,
+            ParameterOperation = new(vit0, NativeBattleParameterRules.DefenseReductionResistanceIndex, 50, 25)
+        };
+        Ff7BattleRng Random() => new(new byte[3988], new(new byte[8]));
+        Ff7BattleActionReceipt blocked = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, source, stats, target, spell, null, Random());
+        Assert.Equal(0u, blocked.AddedOriginBattleStatuses);
+        Assert.Equal(0, blocked.AddedOriginSavedStatuses);
+        Assert.Null(blocked.AddedParameterStatus);
+        Ff7BattleActionReceipt admitted = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, source, stats, source, spell, null, Random());
+        Assert.Equal(floatStatus, admitted.AddedOriginBattleStatuses);
+        Assert.Equal(Ff7OriginSavedStatusRules.Zombie, admitted.AddedOriginSavedStatuses);
+        Assert.Equal(vit0, admitted.AddedParameterStatus?.SourceStatusMask);
     }
 }

@@ -70,9 +70,13 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return OperationAvailable(ability, targetSlot) ? null : "The Draw source is no longer available.";
         }
-        if (kit.Spells.Any(action => action.ActionId == ability) && !angelWingCast && host.GuestMagicPrepaidAbility(ActorSlot) != ability && MagicStock(ability) == 0)
+        if (kit.Spells.Any(action => action.ActionId == ability) && !angelWingCast && host.GuestMagicPrepaidAbility(ActorSlot) != ability)
         {
-            return "The selected spell has no remaining stock.";
+            MagicCastQuote quote = QuoteStockedMagic(ability);
+            if (!quote.Allowed)
+            {
+                return quote.Reason ?? "The selected spell has no remaining stock.";
+            }
         }
         return null;
     }
@@ -107,9 +111,19 @@ internal sealed partial class CrossoverGuestHostActions
 
     private int DrawQuantity(Ff7ResolvedEnemyExtension source, Ff7EnemyDrawSlot slot, BattleActionDefinition spell, int random)
     {
-        int quantity = NativeBattleDrawRules.Quantity(kit.Level, source.Level, kit.Stats.Magic, spell.DrawResist, slot.Resistance, random);
-        return quantity > 0 ? Math.Min(100, quantity + encounter.Preferences.Tuning.DrawBonus) : 0;
+        BattleDrawQuantityRule? rule = encounter.DrawPolicy.Rules?.Quantity;
+        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && encounter.Working.Records[kit.RecordRow].Junction.GuardianForceAssignments.Contains(gf);
+        int quantity = NativeBattleDrawRules.Quantity(kit.Level, source.Level, kit.Stats.Magic, spell.DrawResist, slot.Resistance, random, rule, assignedGuardianForce);
+        return quantity > 0 ? Math.Min(100, quantity + encounter.DrawPolicy.Bonus) : 0;
     }
+
+    private Ff7BattleGuestPhysicalHit ApplyDrawCastScale(Ff7BattleGuestPhysicalHit description)
+    {
+        BattleDrawCastRule scale = encounter.DrawPolicy.Rules?.Cast ?? BattleDrawCastRule.Original;
+        return description with { Attack = description.Attack with { RandomScale = new(scale.RandomMask, scale.RandomBias, scale.Divisor) } };
+    }
+
+    private static bool IsAvailableDrawSource(Ff7BattleAiActor actor) => actor.Slot >= 4 && actor.HitPoints > 0 && (actor.Conditions & 8) != 0;
 
     private bool OperationAvailable(ushort ability, int target)
     {
@@ -117,7 +131,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return ProcessInvocationUnsupportedReason(ReadOriginAbilities().Single(choice => choice.Key == ability)) is null;
         }
-        if (target < 4 || !host.Actors.Any(actor => actor.Actor.Slot == target && actor.Actor.HitPoints > 0 && (actor.Actor.Conditions & 8) != 0))
+        if (target < 4 || !host.Actors.Any(actor => actor.Actor.Slot == target && IsAvailableDrawSource(actor.Actor)))
         {
             return false;
         }
@@ -143,7 +157,7 @@ internal sealed partial class CrossoverGuestHostActions
         if (ability == 50)
         {
             CrossoverBattleActorId targetId = roster.Participants.Single(participant => participant.HostSlot == targetSlot).Combat;
-            CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, 50), targetId);
+            CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, 50), targetId, encounter.DrawPolicy.Rules, StockedSpellResistance(ability));
             if (admission.Action is not { } action)
             {
                 return admission.Reason ?? "Scan is unavailable.";

@@ -66,7 +66,7 @@ public sealed partial class BattleSession
                 bool explicitAttack = selected.Slot == AngelWingSpellSlot.Attack && selected.Targets.Selection is BattleTargetSelection.Explicit;
                 if (explicitAttack && !CanResolveAngelWingTacticCast(actor, selected, ResolveBattleTargets(selected.Targets, sampleRandom: false), policy))
                 {
-                    AngelWingTacticOption? replacement = ReadAngelWingSpellOptions(actor, policy, action, native.TargetFlags!.Value)
+                    AngelWingTacticOption<AngelWingTacticCast>? replacement = ReadAngelWingSpellOptions(actor, policy, action, native.TargetFlags!.Value)
                         .Where(option => option.Scores.Damage > 0).MaxBy(option => option.Scores.Damage);
                     if (replacement is null)
                     {
@@ -217,7 +217,7 @@ public sealed partial class BattleSession
     private bool ValidAngelWingCast(AngelWingTacticCast cast)
     {
         BattleNativeAction native = FindInstalledNativeAction(2, cast.SpellId);
-        return SupportsExpandedAngelWingTacticSpell(native) && Enum.IsDefined(cast.Slot) && byId.ContainsKey(cast.Anchor.ActorId) && cast.Targets.Selection is not BattleTargetSelection.None &&
+        return NativeBattleAngelWingRules.SupportsTacticSpell(native) && Enum.IsDefined(cast.Slot) && byId.ContainsKey(cast.Anchor.ActorId) && cast.Targets.Selection is not BattleTargetSelection.None &&
             (cast.SampledTargets.IsEmpty || cast.Targets.Selection is BattleTargetSelection.RandomOnSide random && cast.SampledTargets.Length == native.HitCount &&
                 cast.SampledTargets.All(target => target.Side == random.Side && byId.ContainsKey(target.ActorId)));
     }

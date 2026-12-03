@@ -16,6 +16,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
     private IReadOnlyList<Ff7GuestFieldVitalsView>? views;
     private readonly Func<GameAssets>? readAssets;
     private NativeCharacterVitals? viewsSource;
+    private (IReadOnlyDictionary<int, string>? Current, IReadOnlyDictionary<int, string>? Original) viewsNames;
     private NativeCharacterVitals? encounterSource;
     private Ff7GuestEncounterRate encounterRate;
     private StatusProjection? statusProjection;
@@ -50,11 +51,13 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
     public IReadOnlyList<Ff7GuestFieldVitalsView> ReadAll()
     {
         NativeCharacterVitals vitals = owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
-        if (views is null || !ReferenceEquals(viewsSource, vitals))
+        GameplaySaveComponentDocument document = owner.Read();
+        var names = (document.Progression?.SceneFacts?.Names, document.Progression?.OriginalResidue?.Names);
+        if (views is null || !ReferenceEquals(viewsSource, vitals) || viewsNames != names)
         {
-            GameplaySaveComponentDocument document = owner.Read();
             views = bindings.Select(binding => ReadGuest(document, vitals, binding)).ToImmutableArray();
             viewsSource = vitals;
+            viewsNames = names;
         }
         return views;
     }

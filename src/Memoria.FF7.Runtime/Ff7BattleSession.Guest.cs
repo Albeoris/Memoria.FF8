@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -27,7 +28,11 @@ public sealed record Ff7BattleGuestPhysicalHit(Ff7BattleDamageActor Source, Ff7B
     public Ff7BattleAttack? StatusRecord { get; init; }
 }
 public sealed record Ff7BattleGuestPreparedContact(Ff7BattleGuestInvocation Invocation, Ff7BattleActionVitals SourceBefore, Ff7BattleActionVitals TargetBefore, Ff7BattleActionReceipt Receipt);
-public sealed record Ff7BattleGuestContactContext(Ff7BattleDamageActor Source, Ff7BattleActionVitals SourceVitals, Ff7BattleDamageActor Target, Ff7BattleActionVitals TargetVitals, Ff7BattleDamageAction Attack, ReadOnlyMemory<byte> RandomKernel);
+public sealed record Ff7BattleGuestContactContext(Ff7BattleDamageActor Source, Ff7BattleActionVitals SourceVitals, Ff7BattleDamageActor Target, Ff7BattleActionVitals TargetVitals, Ff7BattleDamageAction Attack, ReadOnlyMemory<byte> RandomKernel)
+{
+    public Ff7BattleDamageActor? TargetWithParameterStatus { get; init; }
+    public ImmutableArray<byte>? OriginStatusResistances { get; init; }
+}
 public sealed record Ff7BattleGuestAbilityFailure(long Tick, int ActorSlot, ushort Ability, string Reason);
 public sealed record Ff7BattleGuestAttackUpdate(Ff7BattleGuestPhysicalHit? Hit, bool Completed)
 {
@@ -625,7 +630,11 @@ public sealed partial class Ff7BattleSession
         Ff7BattleDamageActor stats = physical ? hit.Source with { BackRow = (source.Actor.Conditions & 0x40) != 0 } : hit.Source;
         Ff7BattleActionVitals sourceVitals = BattleContactVitals(source);
         Ff7BattleActionVitals targetVitals = BattleContactVitals(target);
-        return new(ProjectGuestSourceStatusStats(sourceSlot, stats), sourceVitals, Stats(target), targetVitals, attack, kernel[2].Data);
+        return new(ProjectGuestSourceStatusStats(sourceSlot, stats), sourceVitals, Stats(target), targetVitals, attack, kernel[2].Data)
+        {
+            TargetWithParameterStatus = attack.ParameterOperation is { } parameter && target.ParameterStatus is null ? Stats(target, parameter) : null,
+            OriginStatusResistances = GetGuestProjection(targetSlot)?.OriginStatusResistances
+        };
     }
 
     public Vector3 GuestEffectTargetAnchor(int slot)

@@ -166,5 +166,5 @@ public sealed partial class Ff7BattleSession
     }
 
     private Ff7BattleActionVitals BattleContactVitals(Ff7BattleActorState actor)
-        => new(actor.Actor.HitPoints, actor.Actor.MaxHitPoints, actor.Actor.MagicPoints, actor.Actor.MaxMagicPoints, actor.Actor.Statuses, BattleStatusImmunities(actor)) { OriginSavedStatuses = GetOriginSavedStatuses(actor.Actor.Slot), AbsoluteAddStatusImmunities = GuestAbsoluteAddStatusImmunities(actor.Actor.Slot) };
+        => new(actor.Actor.HitPoints, actor.Actor.MaxHitPoints, actor.Actor.MagicPoints, actor.Actor.MaxMagicPoints, actor.Actor.Statuses, BattleStatusImmunities(actor)) { OriginSavedStatuses = GetOriginSavedStatuses(actor.Actor.Slot), AbsoluteAddStatusImmunities = GuestAbsoluteAddStatusImmunities(actor.Actor.Slot), AbsoluteOriginAddStatusImmunities = GuestAbsoluteOriginAddStatusImmunities(actor.Actor.Slot) };
 }

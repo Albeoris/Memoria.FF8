@@ -113,7 +113,9 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         public int NativeHitCount => action.HitCount;
         public byte NativeTargetFlags => action.TargetFlags!.Value;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null)
+        private readonly CrossoverAngelWingRules? angelWingRules;
+
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -142,6 +144,11 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             origin = origin with { MagicSystem = origin.MagicSystem with { SharedMagicStock = true } };
             fire = Assert.Single(assets.NativeActions, item => item.Command == 2 && item.Name == "Fire");
             origin = origin.ChangeMagicStock(row, fire.ActionId, 4, MagicOperationReason.ScriptReward, out _);
+            foreach (string additionalStockedSpell in additionalStockedSpells ?? [])
+            {
+                ushort additional = Assert.Single(assets.NativeActions, item => item.Command == 2 && item.Name == additionalStockedSpell).ActionId;
+                origin = origin.ChangeMagicStock(row, additional, 4, MagicOperationReason.ScriptReward, out _);
+            }
             BattleNativeAction? spell = assets.NativeActions.SingleOrDefault(item => item.Command == 2 && item.Name == name);
             if (spell is not null)
             {
@@ -161,6 +168,15 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 origin.Records[row] = origin.Records[row] with { Weapon = weapon };
             }
             kit = CrossoverFf8BattleKit.Read(origin, assets, character);
+            if (weightedAngelWingSpell is not null)
+            {
+                ushort spellId = Assert.Single(assets.NativeActions, item => item.Command == 2 && item.Name == weightedAngelWingSpell).ActionId;
+                angelWingRules = new(null, new([new(kit.Weapon, [new(checked((byte)spellId), 256)])]));
+            }
+            else if (angelWingTactics is not null)
+            {
+                angelWingRules = new(angelWingTactics, null);
+            }
             separateLinkedRig = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, WeaponId = kit.Weapon }).LinkedPoseSource is not null;
             learned = GameplaySaveLimitProgress.Capture(game.ReadNewGameLimitProgress()) with { BlueMagicFlags = ushort.MaxValue, DuelFlags = ushort.MaxValue, AngeloFlags = 255 };
             ability = Assert.Single(CrossoverGuestAbilityCatalog.Read(assets, origin, kit, learned, crisis), item => item.Name == name);
@@ -761,7 +777,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             string CaptureNative() => JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(effect.Graphics)) + JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(effect.Memory)) + JsonSerializer.Serialize(effect.Random) + JsonSerializer.Serialize(effect.Source);
         }
 
-        public void ExecuteAngelWingTurns(uint repetitionStatus = 0, int expectedCasts = 1)
+        public void ExecuteAngelWingTurns(uint repetitionStatus = 0, int expectedCasts = 1, string spellName = "Fire")
         {
             if (repetitionStatus != 0)
             {
@@ -770,7 +786,12 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             }
             Ff7BattleCommandOption invocation = Option(0x1304);
             Assert.Null(invocation.UnsupportedReason);
-            int fireStock = provider.WorkingStock.GetMagicCount(row, fire.ActionId);
+            ushort spell = Assert.Single(assets.NativeActions, item => item.Command == 2 && item.Name == spellName).ActionId;
+            int initialStock = provider.WorkingStock.GetMagicCount(row, spell);
+            if (angelWingRules?.Weapons is not null)
+            {
+                Assert.Equal(0, initialStock);
+            }
             Assert.True(host.Submit(0, Ff7BattleCommand.Magic, invocation.Argument, 1));
             bool activated = false;
             bool forced = false;
@@ -787,7 +808,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                     Ff7BattleGuestPhysicalHit query = new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), new(0, 0, 255), 0);
                     Assert.Equal(Ff7GuestBattleStatuses.ToHostStatuses(0x30, 0x4000), host.GuestContactContext(0, 0, query, false).TargetVitals.AbsoluteAddStatusImmunities);
                 }
-                if (host.Action is { Command.GuestAbility: var ability, GuestComposite: { } contacts } && ability == fire.ActionId)
+                if (host.Action is { Command.GuestAbility: var ability, GuestComposite: { } contacts } && ability == spell)
                 {
                     forced = true;
                     forcedInvocations.Add(host.Action.StartedAt);
@@ -808,11 +829,66 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             Assert.True(forcedContact);
             Assert.Equal(expectedCasts, forcedInvocations.Count);
             Assert.Empty(host.Capture().GuestMagicSequences);
-            Assert.Equal(fireStock, provider.WorkingStock.GetMagicCount(row, fire.ActionId));
+            Assert.Equal(initialStock, provider.WorkingStock.GetMagicCount(row, spell));
             provider.AdvanceIdle(host.Tick + 1, 1, null);
             Assert.False(provider.ProcessOwnsReadyTurn);
             Ff7BattleGuestPhysicalHit released = new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), new(0, 0, 255), 0);
             Assert.Equal(0u, host.GuestContactContext(0, 0, released, false).TargetVitals.AbsoluteAddStatusImmunities);
+        }
+
+        public void RestoreOrderedAngelWingTurn()
+        {
+            Ff7BattleCommandOption invocation = Option(0x1304);
+            Assert.True(host.Submit(0, Ff7BattleCommand.Magic, invocation.Argument, 1));
+            ushort? completedFirst = null;
+            for (int tick = 0; tick < 20000; tick++)
+            {
+                host.Advance();
+                Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
+                if (host.Action is { Command.GuestAbility: < 64 and var spell, GuestComposite: { NextContact: > 0 } })
+                {
+                    completedFirst ??= spell;
+                }
+                if (completedFirst.HasValue && provider.ProcessActive && provider.Invocation is null && host.Action is null)
+                {
+                    break;
+                }
+            }
+            Assert.NotNull(completedFirst);
+            Assert.Null(host.Action);
+            Assert.Null(provider.Invocation);
+            CrossoverGuestHostActionsSnapshot guest = RoundTrip(provider.Capture());
+            CrossoverAngelWingTurn turn = Assert.IsType<CrossoverAngelWingTurn>(guest.AngelWingTurn);
+            Assert.NotNull(turn.Current);
+            byte second = turn.Current!.Spell;
+            byte third = Assert.Single(turn.Pending).Spell;
+            Assert.Equal(3, new ushort[] { completedFirst.Value, second, third }.Distinct().Count());
+
+            Ff7BattleSnapshot saved = RoundTrip(host.Capture());
+            CrossoverGunbladeHostSnapshot caster = RoundTrip(attack.Capture());
+            host = Create(saved);
+            Bind(caster, guest);
+            CrossoverGuestHostActionsSnapshot restored = provider.Capture();
+            Assert.Equal(JsonSerializer.Serialize(turn), JsonSerializer.Serialize(restored.AngelWingTurn));
+            Assert.Equal(JsonSerializer.Serialize(guest.LimitSelection), JsonSerializer.Serialize(restored.LimitSelection));
+
+            List<ushort> completed = [];
+            long? lastInvocation = null;
+            for (int tick = 0; tick < 20000; tick++)
+            {
+                host.Advance();
+                Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
+                if (host.Action is { Command.GuestAbility: < 64 and var spell, GuestComposite: { NextContact: > 0 } } action && action.StartedAt != lastInvocation)
+                {
+                    completed.Add(spell);
+                    lastInvocation = action.StartedAt;
+                }
+                if (!provider.ProcessActive && provider.Invocation is null && host.Action is null)
+                {
+                    break;
+                }
+            }
+            Assert.Equal(new ushort[] { second, third }, completed);
         }
 
         private BattleNativeDuelChoice DuelRoute(byte initial, byte desired)
@@ -879,7 +955,8 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 }
                 economy = economy with { Items = items };
             }
-            provider = new(roster, kit, origin, NativeCrtRandomState.FromColdProcess(), attack, host, game, assets, saved, originEconomy: economy, originLimitOptions: nativeProcess ? (ushort)0 : null, originLimitUiRandom: nativeProcess ? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom() : null, preferences: preferences);
+            CrossoverGuestEncounter encounter = new(roster, origin, host, attack.GlobalRandom, NativeCrtRandomState.FromColdProcess(), economy, saved?.EncounterState(), preferences) { AngelWingRules = angelWingRules };
+            provider = new(roster, kit, attack, host, game, assets, encounter, saved?.ActorState(), originLimitOptions: nativeProcess ? (ushort)0 : null, originLimitUiRandom: nativeProcess ? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom() : null);
             provider.BindLimitProgress(learned);
             if (nativeProcess)
             {

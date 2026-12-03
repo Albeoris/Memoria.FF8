@@ -343,6 +343,10 @@ internal sealed partial class Ff7Scene
         if (displayedGuestSmartPreview is { } smart)
         {
             title = smart.CastCount > 1 ? $"{smart.Name} ×{smart.CastCount}" : smart.Name;
+            if (smart.DrawSourceIndex is int source)
+            {
+                title += $" ({battle.Name(source)})";
+            }
         }
         if (action.GroupUses > 0)
         {
@@ -394,7 +398,7 @@ internal sealed partial class Ff7Scene
             {
                 return new(slot, $"{name} (checking…)", Statuses: target.Actor.Statuses);
             }
-            bool matchesPreview = displayedGuestSmartPreview is not { Ability: BattleAbility.Magic } preview || preview.TargetIndex == slot;
+            bool matchesPreview = displayedGuestSmartPreview is not { Ability: BattleAbility.Magic or BattleAbility.Draw } preview || preview.TargetIndex == slot;
             BattleResistanceBadge[]? badges = scans is not null && slot >= 4 && (action.ValidTargets & (1 << slot)) != 0 && matchesPreview
                 ? Ff7ResistanceBadges(profile, scans.GetValueOrDefault(slot), localizeSystemText)
                 : null;
@@ -489,7 +493,7 @@ internal sealed partial class Ff7Scene
         battleResultGuestAbilityPoints = null;
         if (mixedCombat is { } mixed)
         {
-            (ushort abilityPoints, string[] experienceRows) = mixed.PreviewRewards(envelope, result.Reward);
+            (ushort abilityPoints, string[] experienceRows) = mixed.PreviewRewards(result.Reward);
             battleResultGuestAbilityPoints = abilityPoints;
             rows.AddRange(experienceRows);
         }

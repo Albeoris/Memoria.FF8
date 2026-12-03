@@ -20,8 +20,7 @@ public sealed partial class BattleSession
     {
         if (definition.AngelWingWeaponPolicy is { } weighted)
         {
-            return weighted.ForWeapon(actor.WeaponId) is { } table &&
-                table.Spells.All(spell => AngelWingWeaponPolicy.Supports(FindInstalledNativeAction(2, spell.SpellId)));
+            return weighted.CanSelectSpell(actor.WeaponId, spell => FindInstalledNativeAction(2, spell));
         }
         return definition.AngelWingPolicy is not null || CanCastExpandedAngelWingStock(actor);
     }
@@ -153,12 +152,6 @@ public sealed partial class BattleSession
         byte flags = action.TargetFlags!.Value;
         bool bothSides = (flags & 0x30) == 0x20;
         return (bothSides || target.IsPlayer == ((flags & 0x40) == 0)) && MatchesExpandedCompelledTargets(request, target, flags);
-    }
-
-    private static bool SupportsExpandedAngelWingTacticSpell(BattleNativeAction? action)
-    {
-        return action is { Command: 2, KernelSection: 1, TargetFlags: byte flags } && (flags & 0x30) != 0x30 &&
-            (ExpandedBattleActionRules.SupportsPlayerAction(BattleAbility.Magic, action) || action.AttackType is 3 or 32 && ExpandedBattleActionRules.SupportsContacts(action));
     }
 
     private bool BlocksAngelWingStatus(BattleCombatant target, uint incoming, bool battle)

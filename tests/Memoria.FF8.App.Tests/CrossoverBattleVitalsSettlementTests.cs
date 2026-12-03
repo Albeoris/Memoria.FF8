@@ -32,6 +32,44 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Empty(suppressed.ExperienceRows([guest], _ => throw new InvalidOperationException("No name should be read without an award.")));
     }
 
+    [Fact]
+    public void Mixed_reward_preview_uses_guest_junction_edits_admitted_to_the_battle()
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7Root) && Directory.Exists(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using GameAssets game = new(ff8Root!);
+        using Ff7Session session = Ff7Session.NewGame(installation);
+        session.SetFullCombatEnabled(true);
+        session.Host.StartEncounter(new(session.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(303)), 0);
+        Ff7BattleSession host = Assert.IsType<Ff7BattleSession>(session.Battle);
+        NativeCharacterVitals starting = game.ReadNewGameCharacterVitals().AcquireGuardianForce(0);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(starting) };
+        CombinedSessionSave envelope = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture(), MixedCombat = new(0, 0) }, document);
+        CrossoverSuspendedGuestState guests = new(envelope);
+        NativeCharacterVitals edited = guests.ReadFieldVitals(game.ReadNewGameCharacterVitals, game).DeepCopy();
+        int row = edited.FindPhysicalRow(0);
+        Assert.Equal(0, edited.Records[row].Junction.GuardianForces);
+        edited.Records[row] = edited.Records[row] with { Junction = edited.Records[row].Junction with { GuardianForces = 1 } };
+        guests.Commit(guests.Revision, guests.Read() with { Characters = GameplaySaveCharacters.Capture(edited) });
+        Assert.Equal(0, CrossoverSaveAdapter.ReadFf8(envelope).Characters.Records[row].Junction.GuardianForces);
+
+        CombinedSessionSave admitted = guests.Capture(envelope);
+        using CrossoverMixedBattle mixed = new(ff8Root!, admitted, host, originDocument: guests.Read());
+        Ff7BattleReward reward = new(0, 42, 8, []);
+        (ushort ap, string[] rows) = mixed.PreviewRewards(reward);
+        Assert.Equal(4, ap);
+        Assert.Contains($"{GameNames.DefaultName(GameNames.GuardianForceSubject(0))}   +42 EXP", rows);
+
+        CombinedSessionSave saved = admitted with { Ff7 = session.Capture(), MixedBattlePayload = mixed.Capture() };
+        using Ff7Session reopened = Ff7Session.Restore(installation, saved.Ff7!);
+        using CrossoverMixedBattle cold = new(ff8Root!, saved, reopened.Battle!);
+        (ushort restoredAp, string[] restoredRows) = cold.PreviewRewards(reward);
+        Assert.Equal(ap, restoredAp);
+        Assert.Equal(rows, restoredRows);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

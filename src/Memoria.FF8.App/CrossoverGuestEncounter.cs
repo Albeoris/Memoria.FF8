@@ -1,10 +1,26 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
 internal readonly record struct CrossoverGuestDrawSource(int ActorSlot, byte Spell);
+
+internal sealed record CrossoverGuestDrawPolicy([property: JsonRequired] BattleDrawPolicy? Rules, [property: JsonRequired] int Bonus)
+{
+    [JsonIgnore]
+    public int MaximumQuantity => NativeBattleDrawRules.MaximumQuantity(Rules?.Quantity, Bonus);
+
+    public void Validate()
+    {
+        if (Bonus is < 0 or > 100)
+        {
+            throw new InvalidDataException("The saved guest Draw bonus is outside its supported range.");
+        }
+        Rules?.Validate();
+    }
+}
 
 internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnapshot Stock, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom, long NextOrdinal, ImmutableArray<CrossoverGuestCommittedSpell>? CommittedSpells, bool LegacyBattleMaskContinuation, CrossoverGuestAudioState? Audio, CrossoverGuestItemInventory? Items)
 {
@@ -14,6 +30,8 @@ internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnaps
     public CrossoverGuestLimitLearningSettlement? LimitLearning { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte> KnownDrawMagic { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestDrawPolicy? DrawPolicy { get; init; }
 }
 
 /// <summary>Owns the suspended FFVIII state shared by all mapped combatants in one host encounter.</summary>
@@ -33,15 +51,22 @@ internal sealed class CrossoverGuestEncounter
     public CrossoverGuestItemInventory? Items { get; set; }
     public IReadOnlyList<byte>? ItemOrder { get; }
     public GameplayPreferences Preferences { get; }
+    public GameplayTuning Tuning { get; init; }
+    public CrossoverAngelWingRules? AngelWingRules { get; init; }
+    public CrossoverGuestDrawPolicy DrawPolicy { get; }
+    public NativeKnownMagic? OriginKnownMagic { get; init; }
     public ImmutableArray<CrossoverGuestDrawSource> ConsumedDrawSources { get; private set; }
     public ImmutableArray<byte> KnownDrawMagic { get; private set; }
     public byte? OriginBattleSpeed { get; init; }
     public CrossoverGuestLimitLearningSettlement LimitLearning { get; set; }
 
-    public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved, GameplayPreferences? preferences = null)
+    public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved, GameplayPreferences? preferences = null, CrossoverGuestDrawPolicy? openingDrawPolicy = null)
     {
         this.roster = roster;
         Preferences = preferences ?? new();
+        Tuning = Preferences.Tuning;
+        DrawPolicy = saved?.DrawPolicy ?? (saved is null ? openingDrawPolicy : null) ?? new(null, Preferences.Tuning.DrawBonus);
+        DrawPolicy.Validate();
         ConsumedDrawSources = saved?.ConsumedDrawSources ?? [];
         if (ConsumedDrawSources.IsDefault || !Preferences.DrawOncePerSpell && ConsumedDrawSources.Length != 0 || ConsumedDrawSources.Distinct().Count() != ConsumedDrawSources.Length || ConsumedDrawSources.Any(source => source.ActorSlot is < 4 or > 9 || source.Spell is < 1 or > 56 || host.EnemyExtension(source.ActorSlot)?.DrawSlots.Any(slot => slot.MagicId == source.Spell) != true))
         {
@@ -84,7 +109,8 @@ internal sealed class CrossoverGuestEncounter
             throw new InvalidDataException("Mixed combat requires the admitted FFVIII owner for each guest.");
         }
         CommittedSpells = saved?.CommittedSpells ?? (NextOrdinal == 1 ? [] : Enumerable.Range(1, checked((int)(NextOrdinal - 1))).Select(ordinal => new CrossoverGuestCommittedSpell(ordinal, 1, rows.Single())).ToImmutableArray());
-        if (CommittedSpells.IsDefault || CommittedSpells.Length != NextOrdinal - 1 || CommittedSpells.Count(cost => cost.DrawQuantity == 0) > Working.MagicSystem.CommittedActionIds.Length || CommittedSpells.Where((cost, index) => cost is null || cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= Working.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity is < 0 or > 100 || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow)).Any())
+        int maximumDraw = DrawPolicy.MaximumQuantity;
+        if (CommittedSpells.IsDefault || CommittedSpells.Length != NextOrdinal - 1 || CommittedSpells.Where((cost, index) => cost is null || cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= Working.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity < 0 || cost.DrawQuantity > maximumDraw || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow)).Any() || CommittedSpells.Count(cost => cost.DrawQuantity == 0) > Working.MagicSystem.CommittedActionIds.Length)
         {
             throw new InvalidDataException("The guest spell cost ledger contradicts its action ordinals or origin characters.");
         }
@@ -107,6 +133,8 @@ internal sealed class CrossoverGuestEncounter
 
     public bool CanDraw(int sourceSlot, byte spell) => !ConsumedDrawSources.Contains(new(sourceSlot, spell));
 
+    public bool KnowsMagic(byte spell) => KnownDrawMagic.Contains(spell) || OriginKnownMagic?.Contains(spell) == true;
+
     public void ConsumeDrawSource(int sourceSlot, byte spell)
     {
         if (Preferences.DrawOncePerSpell && CanDraw(sourceSlot, spell))
@@ -127,6 +155,7 @@ internal sealed class CrossoverGuestEncounter
     {
         ConsumedDrawSources = ConsumedDrawSources.IsEmpty ? null : ConsumedDrawSources,
         LimitLearning = LimitLearning.HasChanges ? LimitLearning : null,
-        KnownDrawMagic = KnownDrawMagic.IsEmpty ? default : KnownDrawMagic
+        KnownDrawMagic = KnownDrawMagic.IsEmpty ? default : KnownDrawMagic,
+        DrawPolicy = DrawPolicy
     };
 }

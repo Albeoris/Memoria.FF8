@@ -74,11 +74,16 @@ internal sealed class CrossoverSuspendedGuestState
     public PreparedEdit Prepare(long expectedRevision, GameplaySaveComponentDocument replacement, byte[]? encoded = null)
     {
         RequireRevision(expectedRevision);
-        _ = Read();
+        GameplaySaveComponentDocument current = Read();
         replacement.Validate();
         PreparedEdit edit = Fork();
         edit.State.Install(replacement);
-        edit.State.fieldVitals = null;
+        if (!ReferenceEquals(current.Characters, replacement.Characters) || !ReferenceEquals(current.NewGamePlus, replacement.NewGamePlus)
+            || current.CompletedGame?.MaximumCharacterLevel != replacement.CompletedGame?.MaximumCharacterLevel
+            || current.Progression?.Rules.Preferences.Tuning.LevelBasedStatBonuses != replacement.Progression?.Rules.Preferences.Tuning.LevelBasedStatBonuses)
+        {
+            edit.State.fieldVitals = null;
+        }
         if (encoded is not null)
         {
             edit.State.payload = encoded.ToArray();

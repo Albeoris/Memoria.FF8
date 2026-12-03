@@ -6,6 +6,8 @@ public readonly record struct Ff7BattleActionVitals(uint Hp, uint MaxHp, ushort 
 {
     public ushort OriginSavedStatuses { get; init; }
     public uint AbsoluteAddStatusImmunities { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong AbsoluteOriginAddStatusImmunities { get; init; }
 }
 
 public readonly record struct Ff7BattleActionReceipt(Ff7BattleActionVitals Source, Ff7BattleActionVitals Target, Ff7BattleDamageResult Damage, uint AddedStatuses, uint RemovedStatuses)
@@ -148,12 +150,14 @@ public static class Ff7NativeBattleActionResolver
             return receipt;
         }
         uint mask = action.GuestOriginBattleStatuses;
-        if (!action.Healing && (receipt.Target.Statuses & (Death | Petrify | Peerless | Resist)) != 0)
+        uint blockedBattle = (uint)(target.AbsoluteOriginAddStatusImmunities >> 16);
+        if (!action.Healing)
         {
-            mask = 0;
+            mask = (receipt.Target.Statuses & (Death | Petrify | Peerless | Resist)) == 0 ? mask & ~blockedBattle : 0;
         }
         uint changed = 0;
-        foreach (uint bit in new uint[] { Ff7GuestBattleStatuses.OriginAura, Ff7GuestBattleStatuses.OriginFloat, 0x20000, 0x40000 })
+        ReadOnlySpan<uint> originStatusBits = [Ff7GuestBattleStatuses.OriginAura, Ff7GuestBattleStatuses.OriginFloat, 0x20000, 0x40000];
+        foreach (uint bit in originStatusBits)
         {
             if ((mask & bit) == 0 || (originBattleStatuses & bit) != 0 && !action.Healing)
             {
@@ -188,7 +192,7 @@ public static class Ff7NativeBattleActionResolver
             {
                 savedChanged = (ushort)(targetStats.OriginSavedStatuses & Ff7OriginSavedStatusRules.Zombie);
             }
-            else if (!zombiePresent && (receipt.Target.Statuses & (Death | Petrify | Peerless | Resist)) == 0)
+            else if (!zombiePresent && (target.AbsoluteOriginAddStatusImmunities & Ff7OriginSavedStatusRules.Zombie) == 0 && (receipt.Target.Statuses & (Death | Petrify | Peerless | Resist)) == 0)
             {
                 int resistance = originStatusResistances?[6] ?? 100;
                 int attack = action.UsePhysicalStats ? sourceStats.Attack : sourceStats.Magic;
@@ -228,7 +232,7 @@ public static class Ff7NativeBattleActionResolver
             {
                 removedParameter = targetStats.ParameterStatus?.SourceStatusMask == parameter.SourceStatusMask ? parameter.SourceStatusMask : 0;
             }
-            else if (targetStats.ParameterStatus is null && (target.Statuses & (Petrify | Peerless | Resist)) == 0)
+            else if (targetStats.ParameterStatus is null && (blockedBattle & parameter.SourceStatusMask) == 0 && (target.Statuses & (Petrify | Peerless | Resist)) == 0)
             {
                 int resistance = originStatusResistances?[parameter.ResistanceIndex] ?? 100;
                 int attack = action.UsePhysicalStats ? sourceStats.Attack : sourceStats.Magic;

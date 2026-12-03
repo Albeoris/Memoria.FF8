@@ -7,10 +7,10 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverGuestHostActions
 {
-    private readonly Dictionary<(int Target, ushort Ability, int Casts), (Ff7BattleGuestPhysicalHit Hit, Ff7BattleGuestContactContext Context, BattleDamageForecast Forecast)> smartForecasts = [];
+    private readonly Dictionary<(int Target, ushort Ability, int Casts), (Ff7BattleGuestPhysicalHit Hit, Ff7BattleGuestContactContext Context, BattleDamageForecast Forecast, bool CanApplyParameterStatus)> smartForecasts = [];
     private readonly Dictionary<(int Target, bool ForcePhysical), (SmartPreviewInput Input, BattleSmartAttackPreview Preview)> smartPreviews = [];
 
-    private readonly record struct SmartPreviewInput(CrossoverFf8BattleKit Kit, NativeCharacterVitals Working, Ff7BattleGuestContactContext Physical, Ff7BattleAiActor Target, bool MugHasItem, uint SourceStatuses, bool HasVisual, bool TargetReady, CapabilityKey Capability, long CapabilityVersion, bool ProcessActive, CrossoverSelectedActionContinuation? Continuation, ushort? Prepaid);
+    private readonly record struct SmartPreviewInput(CrossoverFf8BattleKit Kit, NativeCharacterVitals Working, Ff7BattleGuestContactContext Physical, Ff7BattleAiActor Target, bool MugHasItem, uint SourceStatuses, bool HasVisual, bool TargetReady, CapabilityKey Capability, long CapabilityVersion, bool ProcessActive, CrossoverSelectedActionContinuation? Continuation, ushort? Prepaid, SmartDrawInput Draw);
 
     public BattleSmartAttackPreview PreviewSmartAttack(int targetSlot, bool forcePhysical = false)
     {
@@ -18,25 +18,30 @@ internal sealed partial class CrossoverGuestHostActions
         Ff7BattleGuestContactContext physicalContext = host.GuestContactContext(ActorSlot, targetSlot, physicalHit, physical: true);
         bool mugHasItem = host.GuestMugHasItem(ActorSlot, targetSlot);
         uint statuses = host.GetGuestOriginBattleStatuses(ActorSlot);
+        MagicAttackMode mode = encounter.Working.MagicSystem.AttackModes[kit.RecordRow];
+        bool hasCommands = !kit.Commands.IsDefaultOrEmpty;
+        bool canStockMagic = hasCommands && kit.Commands.Contains((byte)2);
+        bool canDrawMagic = hasCommands && mode == MagicAttackMode.SmartMagic && !forcePhysical && !mugHasItem && targetSlot >= 4 && kit.Commands.Contains((byte)6);
+        SmartDrawInput draw = canDrawMagic ? ReadSmartDrawInput() : default;
         var key = (targetSlot, forcePhysical);
-        var input = new SmartPreviewInput(kit, encounter.Working, physicalContext, ReadSmartTarget(targetSlot), mugHasItem, statuses, attack.Visual is not null, host.IsActorPresentationReady(targetSlot), AbilityCapabilityKey(0, targetSlot, (ushort)(1 << targetSlot)), capabilityVersion, ProcessActive, selectedContinuation, host.GuestMagicPrepaidAbility(ActorSlot));
+        var input = new SmartPreviewInput(kit, encounter.Working, physicalContext, ReadSmartTarget(targetSlot), mugHasItem, statuses, attack.Visual is not null, host.IsActorPresentationReady(targetSlot), AbilityCapabilityKey(0, targetSlot, (ushort)(1 << targetSlot)), capabilityVersion, ProcessActive, selectedContinuation, host.GuestMagicPrepaidAbility(ActorSlot), draw);
         if (smartPreviews.TryGetValue(key, out var cached) && cached.Input == input)
         {
             return cached.Preview;
         }
 
-        BattleDamageForecast physical = ReadSmartForecast(targetSlot, 0, physicalHit, physicalContext);
+        (BattleDamageForecast physical, _) = ReadSmartForecast(targetSlot, 0, physicalHit, physicalContext);
         List<BattleSmartAttackCandidate> candidates = [];
         StringBuilder revision = new();
-        MagicAttackMode mode = encounter.Working.MagicSystem.AttackModes[kit.RecordRow];
         revision.Append(physicalContext with { RandomKernel = default }).Append('|').Append(mode).Append('|').Append(PlayerAttackTheftLevel);
         bool pendingCapability = false;
-        bool canCast = !forcePhysical && mode == MagicAttackMode.SmartMagic &&
-            !kit.Commands.IsDefaultOrEmpty && kit.Commands[0] is 1 or 12 && kit.Commands.Contains((byte)2) && targetSlot >= 4 &&
+        bool canCast = mode == MagicAttackMode.SmartMagic &&
+            hasCommands && kit.Commands[0] is 1 or 12 && (canStockMagic || draw.Sources != 0) && targetSlot >= 4 &&
             physicalContext.SourceVitals.Hp > 0 && physicalContext.TargetVitals.Hp > 0 &&
-            Ff7GuestBattleStatuses.CanCastMagic(physicalContext.SourceVitals.Statuses) && !mugHasItem;
-        if (canCast && physical.KillProbability <= 0.9)
+            Ff7GuestBattleStatuses.CanCastMagic(physicalContext.SourceVitals.Statuses);
+        if (canCast && BattleSmartAttackSelector.ShouldConsiderMagic(forcePhysical, mugHasItem, physical.KillProbability))
         {
+            IReadOnlyList<Ff7ResolvedEnemyExtension> drawSources = ReadSmartDrawSources(draw.Sources);
             foreach (BattleActionDefinition definition in assets.ActionDefinitions.Where(BattleSession.IsSmartSpell))
             {
                 BattleNativeAction native = definition.NativeAction!;
@@ -44,7 +49,12 @@ internal sealed partial class CrossoverGuestHostActions
                 {
                     continue;
                 }
-                MagicCastQuote quote = MagicCastingService.Quote(encounter.Working, kit.RecordRow, definition.Id, MagicCastContext.Battle, characterId: kit.CharacterId);
+                pendingCapability |= AppendSmartDrawCandidates(definition, targetSlot, drawSources, candidates, revision);
+                if (!canStockMagic)
+                {
+                    continue;
+                }
+                MagicCastQuote quote = QuoteStockedMagic(definition);
                 if (!quote.Allowed || quote.Available <= 0)
                 {
                     continue;
@@ -62,7 +72,8 @@ internal sealed partial class CrossoverGuestHostActions
                 {
                     context = context with { Attack = context.Attack with { DamageScalePercent = context.Attack.DamageScalePercent * 75 / 100 } };
                 }
-                candidates.Add(new(definition, quote.Available, stock, casts, ReadSmartForecast(targetSlot, (ushort)definition.Id, hit, context, casts)));
+                (BattleDamageForecast forecast, bool statusPriority) = ReadSmartForecast(targetSlot, (ushort)definition.Id, hit, context, casts);
+                candidates.Add(new(definition, quote.Available, stock, casts, forecast, CanApplyParameterStatus: statusPriority));
                 revision.Append('|').Append(native).Append('|').Append(quote.Available).Append('|').Append(stock).Append('|').Append(casts).Append('|').Append(context with { RandomKernel = default });
             }
         }
@@ -97,26 +108,43 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return false;
         }
-        return preview.Ability == BattleAbility.Magic
-            ? host.SubmitGuestMagicSequence(ActorSlot, checked((ushort)preview.ActionId), Enumerable.Repeat(checked((ushort)(1 << targetIndex)), preview.CastCount).ToArray())
-            : host.SubmitGuestAttack(ActorSlot, targetIndex);
+        return preview.Ability switch
+        {
+            BattleAbility.Draw when preview.DrawSourceIndex is int source => host.SubmitGuestMagic(ActorSlot, targetIndex, DrawCastAbility(source, checked((byte)preview.ActionId))),
+            BattleAbility.Magic => host.SubmitGuestMagicSequence(ActorSlot, checked((ushort)preview.ActionId), Enumerable.Repeat(checked((ushort)(1 << targetIndex)), preview.CastCount).ToArray()),
+            BattleAbility.Attack => host.SubmitGuestAttack(ActorSlot, targetIndex),
+            _ => false
+        };
     }
 
-    private BattleDamageForecast ReadSmartForecast(int target, ushort ability, Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context, int casts = 1)
+    private (BattleDamageForecast Damage, bool CanApplyParameterStatus) ReadSmartForecast(int target, ushort ability, Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context, int casts = 1)
     {
         var key = (target, ability, casts);
         if (smartForecasts.TryGetValue(key, out var cached) && cached.Hit == hit && cached.Context == context)
         {
-            return cached.Forecast;
+            return (cached.Forecast, cached.CanApplyParameterStatus);
         }
-        BattleDamageForecast forecast = ForecastSmartContact(hit, context, casts);
-        smartForecasts[key] = (hit, context, forecast);
-        return forecast;
+        (BattleDamageForecast forecast, bool statusPriority) = ForecastSmartMagicContact(hit, context, casts);
+        smartForecasts[key] = (hit, context, forecast, statusPriority);
+        return (forecast, statusPriority);
     }
 
     internal static BattleDamageForecast ForecastSmartContact(Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context, int casts = 1)
     {
-        return BattleActionForecaster.FromSamples(Samples(), checked((int)Math.Max(1, context.TargetVitals.Hp)), casts);
+        return ForecastSmartMagicContact(hit, context, casts).Damage;
+    }
+
+    internal static (BattleDamageForecast Damage, bool CanApplyParameterStatus) ForecastSmartMagicContact(Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context, int casts = 1, Func<byte, bool>? drawAdmission = null)
+    {
+        int hitPoints = checked((int)Math.Max(1, context.TargetVitals.Hp));
+        Ff7BattleDamageActor? withReducedStats = context.TargetWithParameterStatus is { } reduced &&
+            (reduced.Defense < context.Target.Defense || reduced.MagicDefense < context.Target.MagicDefense) ? reduced : null;
+        bool statusApplied = false;
+        int simulatedCasts = withReducedStats is null ? 1 : casts;
+        int repeatedCasts = withReducedStats is null ? casts : 1;
+        IReadOnlyList<byte>? resists = context.OriginStatusResistances;
+        BattleDamageForecast forecast = BattleActionForecaster.FromSamples(Samples(), hitPoints, repeatedCasts);
+        return (forecast, statusApplied);
 
         IEnumerable<(int Damage, double Weight)> Samples()
         {
@@ -126,8 +154,27 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 phaseState.Indices.AsSpan().Fill((byte)phase);
                 random.Restore(phaseState);
-                Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(context.Source, context.SourceVitals, context.Target, context.TargetVitals, context.Attack, hit.StatusRecord, random);
-                yield return (receipt.Damage.Damage, 1d);
+                if (drawAdmission is not null && !drawAdmission(random.NextByte()))
+                {
+                    yield return (0, 1d);
+                    continue;
+                }
+
+                Ff7BattleDamageActor target = context.Target;
+                Ff7BattleActionVitals vitals = context.TargetVitals;
+                int damage = 0;
+                for (int cast = 0; cast < simulatedCasts && damage < hitPoints; cast++)
+                {
+                    Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(context.Source, context.SourceVitals, target, vitals, context.Attack, hit.StatusRecord, random, originStatusResistances: resists, originBattleStatuses: target.OriginBattleStatuses, originSourceStatuses: context.SourceVitals.OriginSavedStatuses, originTargetStatuses: vitals.OriginSavedStatuses);
+                    damage += receipt.Damage.Damage;
+                    vitals = receipt.Target;
+                    if (withReducedStats is { } next && receipt.AddedParameterStatus is not null)
+                    {
+                        target = next;
+                        statusApplied = true;
+                    }
+                }
+                yield return (damage, 1d);
             }
         }
     }

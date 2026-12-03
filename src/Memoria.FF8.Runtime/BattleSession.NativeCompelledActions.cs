@@ -321,34 +321,22 @@ public sealed partial class BattleSession
     {
         if (definition.AngelWingWeaponPolicy is { } policy)
         {
-            AngelWingWeaponTable table = policy.ForWeapon(actor.WeaponId) ?? throw new NotSupportedException("The selected weapon has no Angel Wing spell table.");
-            return table.Select((byte)NextRandomByte());
+            return policy.SelectSpell(actor.WeaponId, NextRandomByte);
         }
-        //483D60 scans the stocked spells from RNG & 31. Logical stock calls use their own bounded bank.
         (NativeMagicStock[] inventory, bool logical, NativeCharacterVitals? owner) = NativeAngelWingInventory(actor);
-        bool Eligible(NativeMagicStock stock) => IsNativeAngelWingSpell(actor, stock.SpellId, owner);
-        if (!inventory.Any(Eligible))
-        {
-            return null;
-        }
-        int slot = logical ? NextRandomByte() % inventory.Length : NextRandomByte() & 31;
-        while (!Eligible(inventory[slot]))
-        {
-            slot = (slot + 1) % inventory.Length;
-        }
-        return inventory[slot].SpellId;
+        return NativeBattleAngelWingRules.SelectStockSpell(inventory, logical, spell => IsNativeAngelWingSpell(actor, spell, owner), NextRandomByte);
     }
 
     private static (NativeMagicStock[] Inventory, bool Logical, NativeCharacterVitals? Owner) NativeAngelWingInventory(BattleCombatant actor)
     {
         NativeCharacterVitals? owner = actor.MagicOwner?.Invoke();
-        bool logical = owner is not null && (owner.MagicSystem.SharedMagicStock || owner.MagicSystem.RecordZeroExtension.Length != 0 && actor.MagicRecordId == 0);
-        return (logical ? actor.MagicStocks.Select(stock => new NativeMagicStock((byte)stock.Id, (byte)stock.Count)).ToArray() : actor.NativeMagicInventory, logical, owner);
+        (NativeMagicStock[] inventory, bool logical) = NativeBattleAngelWingRules.ReadStock(actor.NativeMagicInventory, owner, actor.MagicRecordId);
+        return (inventory, logical, owner);
     }
 
     private bool IsNativeAngelWingSpell(BattleCombatant actor, byte spell, NativeCharacterVitals? owner)
     {
-        return spell != 0 && (RequiredNativeSpellFlags(spell) & 0x40) != 0 && (owner is null || actor.MagicRecordId is not int row || MagicJunctionPolicy.CanAccess(owner, row, spell));
+        return NativeBattleAngelWingRules.IsStockSpellEligible(spell, owner, actor.MagicRecordId, RequiredNativeSpellFlags);
     }
 
     private BattleNativeAction? SelectNativeConfuseItem()

@@ -13,13 +13,13 @@ internal sealed record CrossoverGuestAbility(ushort Key, byte Command, string Ca
 
 internal static class CrossoverGuestAbilityCatalog
 {
-    public static IReadOnlyList<CrossoverGuestAbility> Read(BattleAssets assets, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel)
+    public static IReadOnlyList<CrossoverGuestAbility> Read(BattleAssets assets, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
-        return Read(assets.NativeActions, assets.ActionDefinitions, assets.ReadNativeCommand, vitals, kit, limits, crisisLevel);
+        return Read(assets.NativeActions, assets.ActionDefinitions, assets.ReadNativeCommand, vitals, kit, limits, crisisLevel, drawPolicy);
     }
 
-    internal static IReadOnlyList<CrossoverGuestAbility> Read(IReadOnlyList<BattleNativeAction> nativeActions, IReadOnlyList<BattleActionDefinition> actionDefinitions, Func<byte, BattleNativeCommandBinding> readCommand, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel)
+    internal static IReadOnlyList<CrossoverGuestAbility> Read(IReadOnlyList<BattleNativeAction> nativeActions, IReadOnlyList<BattleActionDefinition> actionDefinitions, Func<byte, BattleNativeCommandBinding> readCommand, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(crisisLevel, 4);
         List<CrossoverGuestAbility> choices = [];
@@ -32,7 +32,8 @@ internal static class CrossoverGuestAbilityCatalog
                 {
                     continue;
                 }
-                MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, action.ActionId, MagicCastContext.Battle, characterId: kit.CharacterId);
+                int? resistance = drawPolicy?.RequireBattleMagicForSpell == true ? actionDefinitions.FirstOrDefault(definition => definition.Ability == BattleAbility.Magic && definition.Id == action.ActionId)?.DrawResist : null;
+                MagicCastQuote quote = CrossoverBattleBridge.QuoteStockedMagic(vitals, kit, action.ActionId, drawPolicy, resistance);
                 if (quote.Capacity > 0)
                 {
                     int? capacity = vitals.MagicSystem.InfiniteMagic && !vitals.MagicSystem.UnlimitedMagic ? quote.Capacity : null;

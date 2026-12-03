@@ -5,16 +5,26 @@ public sealed record BattleSmartAttackCandidate(BattleActionDefinition Action, i
 /// <summary>Ranks source-owned Smart Attack choices independently of the battle hosting them.</summary>
 public static class BattleSmartAttackSelector
 {
+    public static bool ShouldConsiderMagic(bool forcePhysical, bool mugHasItem, double physicalKillProbability)
+    {
+        return !forcePhysical && !mugHasItem && !IsReliableKill(physicalKillProbability);
+    }
+
     public static BattleSmartAttackPreview Select(BattleSmartAttackPreview physical, IReadOnlyList<BattleSmartAttackCandidate> candidates)
     {
-        var drawnKill = candidates.Where(candidate => candidate.DrawSourceId is not null && candidate.Forecast.KillProbability > 0.9).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ThenBy(candidate => candidate.DrawSourceIndex).ToArray();
+        if (!ShouldConsiderMagic(physical.ForcePhysical, mugHasItem: false, physical.KillProbability))
+        {
+            return physical;
+        }
+
+        var drawnKill = candidates.Where(candidate => candidate.DrawSourceId is not null && IsReliableKill(candidate.Forecast.KillProbability)).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ThenBy(candidate => candidate.DrawSourceIndex).ToArray();
         if (drawnKill.Length > 0)
         {
             return Preview(physical, drawnKill[0]) with { CastCount = 1 };
         }
         foreach (var group in candidates.Where(candidate => candidate.DrawSourceId is null).GroupBy(candidate => candidate.Action.NativeAction!.Element).OrderByDescending(group => group.Sum(candidate => candidate.Available)).ThenByDescending(group => group.Sum(candidate => candidate.Stock)).ThenBy(group => group.Key))
         {
-            var sufficient = group.Where(candidate => candidate.Forecast.KillProbability > 0.9).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ToArray();
+            var sufficient = group.Where(candidate => IsReliableKill(candidate.Forecast.KillProbability)).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ToArray();
             if (sufficient.Length > 0)
             {
                 return Preview(physical, sufficient[0]);
@@ -31,6 +41,11 @@ public static class BattleSmartAttackSelector
             return Preview(physical, strongest[0]);
         }
         return physical;
+    }
+
+    private static bool IsReliableKill(double probability)
+    {
+        return probability > 0.9;
     }
 
     private static BattleSmartAttackPreview Preview(BattleSmartAttackPreview physical, BattleSmartAttackCandidate chosen)

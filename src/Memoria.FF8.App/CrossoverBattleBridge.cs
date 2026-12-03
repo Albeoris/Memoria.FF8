@@ -380,7 +380,14 @@ internal sealed record CrossoverBattleStockSnapshot(Guid EncounterId, string Ini
 
 internal static class CrossoverBattleBridge
 {
-    public static CrossoverBattleAdmission Prepare(CrossoverBattleRoster roster, CrossoverFf8BattleKit kit, NativeCharacterVitals vitals, long ordinal, CrossoverBattleAbilityId ability, CrossoverBattleActorId targetId)
+    public static MagicCastQuote QuoteStockedMagic(NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, int spell, BattleDrawPolicy? drawPolicy, int? resistance, string? actionId = null)
+    {
+        bool preservesStock = drawPolicy?.PreservesStock(kit.StatusPassives) == true;
+        MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, spell, MagicCastContext.Battle, actionId, kit.CharacterId, preservesStock);
+        return drawPolicy?.ApplyStockedSpellRequirement(quote, kit.Stats.Magic, resistance) ?? quote;
+    }
+
+    public static CrossoverBattleAdmission Prepare(CrossoverBattleRoster roster, CrossoverFf8BattleKit kit, NativeCharacterVitals vitals, long ordinal, CrossoverBattleAbilityId ability, CrossoverBattleActorId targetId, BattleDrawPolicy? drawPolicy = null, int? spellResistance = null)
     {
         ArgumentNullException.ThrowIfNull(roster);
         ArgumentNullException.ThrowIfNull(kit);
@@ -424,12 +431,12 @@ internal static class CrossoverBattleBridge
             {
                 return Denied("This mixed action already owns an active stock reservation.");
             }
-            MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, ability.NativeId, MagicCastContext.Battle, reservation, kit.CharacterId);
+            MagicCastQuote quote = QuoteStockedMagic(vitals, kit, ability.NativeId, drawPolicy, spellResistance, reservation);
             if (!quote.Allowed)
             {
                 return Denied(quote.Reason ?? "The FFVIII guest has no available stock for this spell.");
             }
-            working = MagicCastingService.Reserve(vitals, kit.RecordRow, ability.NativeId, MagicCastContext.Battle, reservation, characterId: kit.CharacterId);
+            working = MagicCastingService.Reserve(vitals, kit.RecordRow, ability.NativeId, MagicCastContext.Battle, reservation, characterId: kit.CharacterId, preservesStock: drawPolicy?.PreservesStock(kit.StatusPassives) == true);
         }
         return new(new(ordinal, guest.Combat, targetId, ability, kit.RecordRow, reservation), action, working, null);
 

@@ -1644,7 +1644,7 @@ public sealed partial class BattleSession
         }
         if (ability == BattleAbility.EnemyAbility && actor.IsPlayer && nativeAction?.Command == 2 &&
             (nativeQueuedCommand != 2 || actionId != nativeAction.ActionId ||
-                (angelWingTactics ? !SupportsExpandedAngelWingTacticSpell(nativeAction) : !MatchesExpandedAngelWingSpell(actor, target, nativeAction, targetRequest)) ||
+                (angelWingTactics ? !NativeBattleAngelWingRules.SupportsTacticSpell(nativeAction) : !MatchesExpandedAngelWingSpell(actor, target, nativeAction, targetRequest)) ||
                 !allowDefeatedTarget && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
         {
             throw new InvalidDataException("Saved expanded Angel Wing spell lacks its installed command or logical recipient.");

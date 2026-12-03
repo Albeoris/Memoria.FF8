@@ -32,8 +32,7 @@ public sealed partial class BattleSession
 
     private BattleNativeSlotsRoll GenerateNativeSlotsRoll(BattleNativeLimitDefinition rules, BattleCombatant actor, byte crisis)
     {
-        NativeBattleRandomState next = random.Draw(out byte levelRoll).Draw(out byte bucketRoll).Draw(out byte spellRoll).Draw(out byte repeatRoll);
-        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(rules, actor.Level, crisis, levelRoll, bucketRoll, spellRoll, repeatRoll, definition.Tuning.Slots, actor.WeaponId);
+        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(rules, actor.Level, crisis, random, out NativeBattleRandomState next, definition.Tuning.Slots, actor.WeaponId);
         _ = FindInstalledNativeAction(16, roll.MagicId);
         random = next;
         return roll;
@@ -154,40 +153,13 @@ public sealed partial class BattleSession
 
     private BattleCombatant SelectSlotsPriorityTarget(BattleNativeAction action, BattleTargetRequest targets, BattleCombatant preferred)
     {
-        bool players = preferred.IsPlayer;
-        bool healing = players && action.AttackType is 3 or 4 or 21 or 25 or 32;
-        bool statuses = action.AttackType is not (3 or 4 or 5 or 6 or 13 or 16 or 21 or 25 or 32) && (action.Statuses0 != 0 || action.Statuses1 != 0);
-        bool damaging = !players && action.AttackType is 2 or 8 or 11 or 15 or 20 or 22 or 26 or 33;
-        if (!healing && !statuses && !damaging)
-        {
-            return preferred;
-        }
-        return Roster(preferred.Side).Where(candidate => candidate.Slot is not null && IsBattleTargetEligible(candidate, targets))
-            .OrderBy(candidate => damaging && ApplySharedMagicTargetDefense(candidate, action, 100, NativeBattleStatusBits(candidate)) < 0 ? 1 : 0)
-            .ThenBy(candidate => statuses ? NativeSlotsStatusPriority(candidate, action, !players) : 0)
-            .ThenBy(candidate => healing ? candidate.CurrentHp : 0)
-            .ThenBy(candidate => candidate == preferred ? 0 : 1)
-            .ThenBy(candidate => candidate.Slot!.Value.Position)
-            .First();
-    }
-
-    private static int NativeSlotsStatusPriority(BattleCombatant candidate, BattleNativeAction action, bool considerImmunity)
-    {
-        if (considerImmunity && action.StatusAttack != 255 && !NativeSlotsHasSusceptibleStatus(candidate, action.Statuses0, action.Statuses1))
-        {
-            return 2;
-        }
-        ushort missingSaved = (ushort)(action.Statuses0 & ~NativeSavedStatusBits(candidate) & 0x7F);
-        uint missingBattle = action.Statuses1 & ~NativeBattleStatusBits(candidate);
-        if (missingSaved == 0 && missingBattle == 0)
-        {
-            return 1;
-        }
-        if (!considerImmunity || action.StatusAttack == 255)
-        {
-            return 0;
-        }
-        return NativeSlotsHasSusceptibleStatus(candidate, missingSaved, missingBattle) ? 0 : 2;
+        bool enemy = !preferred.IsPlayer;
+        IEnumerable<BattleCombatant> candidates = Roster(preferred.Side).Where(candidate => candidate.Slot is not null && IsBattleTargetEligible(candidate, targets));
+        return NativeBattleSlotsRules.SelectPriorityTarget(action, enemy, preferred, candidates,
+            candidate => ApplySharedMagicTargetDefense(candidate, action, 100, NativeBattleStatusBits(candidate)) < 0,
+            candidate => NativeBattleSlotsRules.StatusPriority(action, enemy, NativeSavedStatusBits(candidate), NativeBattleStatusBits(candidate), (saved, battle) => NativeSlotsHasSusceptibleStatus(candidate, saved, battle)),
+            candidate => candidate.CurrentHp,
+            candidate => candidate.Slot!.Value.Position);
     }
 
     private static bool NativeSlotsHasSusceptibleStatus(BattleCombatant candidate, ushort saved, uint battle)

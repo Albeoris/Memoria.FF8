@@ -97,10 +97,10 @@ public sealed partial class BattleSession
             int stock = actor.MagicStocks.FirstOrDefault(stock => stock.Id == spellId)?.Count ?? 0;
             quote = new(actor.IsPlayer && (UnlimitedMagic || freeStock) && stock > 0 ? int.MaxValue : stock, stock, stock > 0);
         }
-        if (quote.Allowed && actor.IsPlayer && actor.Magic > 0 && definition.DrawPolicy?.RequireBattleMagicForSpell == true
-            && definition.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Magic && action.Id == spellId) is { } spell && actor.Magic < spell.DrawResist)
+        if (quote.Allowed && actor.IsPlayer && actor.Magic > 0 && definition.DrawPolicy is { RequireBattleMagicForSpell: true } policy)
         {
-            return quote with { Available = 0, Allowed = false, Reason = "The caster's Magic is below this spell's requirement.", FailsMagicRequirement = true };
+            int? resistance = definition.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Magic && action.Id == spellId)?.DrawResist;
+            return policy.ApplyStockedSpellRequirement(quote, actor.Magic, resistance);
         }
         return quote;
     }
@@ -112,8 +112,7 @@ public sealed partial class BattleSession
 
     private bool HasStockPreservingAbility(BattleCombatant actor)
     {
-        uint mask = definition.DrawPolicy?.StockPreservingPassiveMask ?? 0;
-        return actor.IsPlayer && ((actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0) & mask) != 0;
+        return actor.IsPlayer && definition.DrawPolicy?.PreservesStock(actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0) == true;
     }
 
     private static int MagicCost(BattleCombatant actor, BattleAttackCommand command)

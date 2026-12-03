@@ -924,14 +924,15 @@ public sealed partial class Ff7BattleSession
         Replace(actor with { Actor = actor.Actor with { Conditions = conditions }, Defending = (conditions & 0x20) != 0 });
     }
 
-    private Ff7BattleDamageActor Stats(Ff7BattleActorState actor)
+    private Ff7BattleDamageActor Stats(Ff7BattleActorState actor, Ff7BattleParameterOperation? projectedParameter = null)
     {
         Ff7BattleAiActor native = actor.Actor;
         Ff7BattleDamageActor stats = native.Slot < 3 ? party[native.Slot]!.Value.Actor : Ff7NativeBattleDamage.FromEnemy(Enemy(native.Slot));
         stats = stats with { Level = native.Level ?? stats.Level, Attack = native.Strength ?? stats.Attack, Magic = native.Magic ?? stats.Magic, Dexterity = native.Speed ?? stats.Dexterity, Evade = native.PhysicalEvasion ?? stats.Evade };
         stats = ProjectGuestDefense(actor, stats with { NativeConditions = native.Conditions, Statuses = native.Statuses, Defense = native.Defense, MagicDefense = native.MagicDefense, BackRow = (native.Conditions & 0x40) != 0, Defending = actor.Defending, CurrentHitPoints = native.HitPoints });
-        stats = stats with { OriginSavedStatuses = GetOriginSavedStatuses(native.Slot), OriginBattleStatuses = GetOriginBattleStatuses(native.Slot) };
-        return originStatusStats is null ? actor.ParameterStatus?.Project(stats) ?? stats : originStatusStats(stats with { ParameterStatus = actor.ParameterStatus });
+        Ff7BattleParameterOperation? parameter = projectedParameter ?? actor.ParameterStatus;
+        stats = stats with { OriginSavedStatuses = GetOriginSavedStatuses(native.Slot), OriginBattleStatuses = GetOriginBattleStatuses(native.Slot) | (projectedParameter?.SourceStatusMask ?? 0) };
+        return originStatusStats is null ? parameter?.Project(stats) ?? stats : originStatusStats(stats with { ParameterStatus = parameter });
     }
 
     private void ResetGauge(int slot)

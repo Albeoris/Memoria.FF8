@@ -11,7 +11,7 @@ namespace Memoria.FF8;
 internal sealed record CrossoverBattleSettlementHost(Ff7Session Session, GameplaySaveComponentDocument Origin, Func<GameplaySaveComponentDocument, CombinedSessionSave, Action> PrepareGuest, Action ValidateGuest);
 internal sealed record CrossoverBattleVitalsSettlementResult(CombinedSessionSave Save, Ff7GuestBattleSettlementReceipt Receipt);
 internal sealed record CrossoverGuestItemSettlement(Guid EncounterId, CrossoverGuestItemInventory Inventory, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom);
-internal sealed record CrossoverGuestMagicSettlement(CrossoverBattleRoster Roster, CrossoverBattleStockSnapshot Stock, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom, ImmutableArray<CrossoverGuestCommittedSpell> Costs, bool LegacyBattleMaskContinuation = false);
+internal sealed record CrossoverGuestMagicSettlement(CrossoverBattleRoster Roster, CrossoverBattleStockSnapshot Stock, NativeCrtRandomState? OriginCrtRandom, NativeCrtRandomState CrtRandom, ImmutableArray<CrossoverGuestCommittedSpell> Costs, bool LegacyBattleMaskContinuation = false, CrossoverGuestDrawPolicy? DrawPolicy = null);
 internal sealed record CrossoverGuestCrtSettlement(NativeCrtRandomState? Origin, NativeCrtRandomState Current);
 
 /// <summary>Prepares source progression and commits it with one native encounter result.</summary>
@@ -161,7 +161,8 @@ internal static class CrossoverBattleVitalsSettlement
             {
                 throw new InvalidDataException("Guest magic settlement has a different encounter or original visual RNG owner.");
             }
-            finalStock = RestoreCommittedStock(magic, original, bindings.Select(binding => binding.OriginRow).ToArray());
+            NativeBattleExperienceDefinition? passives = magic.DrawPolicy?.Rules is { StockPreservingPassiveMask: not 0 } ? game.ReadNativeBattleExperienceDefinition() : null;
+            finalStock = RestoreCommittedStock(magic, original, bindings.Select(binding => binding.OriginRow).ToArray(), passives);
         }
         GameplaySaveCharacters characters = document.Characters;
         if (magic is not null)
@@ -314,7 +315,7 @@ internal static class CrossoverBattleVitalsSettlement
         return finalRandom;
     }
 
-    internal static NativeCharacterVitals RestoreCommittedStock(CrossoverGuestMagicSettlement magic, NativeCharacterVitals original, IReadOnlyCollection<int> rows)
+    internal static NativeCharacterVitals RestoreCommittedStock(CrossoverGuestMagicSettlement magic, NativeCharacterVitals original, IReadOnlyCollection<int> rows, NativeBattleExperienceDefinition? passives = null)
     {
         NativeCharacterVitals actual = magic.Stock.Restore(magic.Roster, original);
         if (actual.MagicSystem.Reservations.Length != 0 || magic.Costs.IsDefault || magic.Costs.IsEmpty)
@@ -323,18 +324,30 @@ internal static class CrossoverBattleVitalsSettlement
         }
         string encounter = $"mixed:{magic.Roster.EncounterId:N}";
         NativeCharacterVitals expected = magic.LegacyBattleMaskContinuation ? original with { MagicSystem = original.MagicSystem with { EncounterId = encounter } } : MagicCastingService.BeginEncounter(original, encounter);
+        CrossoverGuestDrawPolicy draw = magic.DrawPolicy ?? new(null, 0);
+        draw.Validate();
+        int maximumDraw = draw.MaximumQuantity;
+        if (draw.Rules is { StockPreservingPassiveMask: not 0 })
+        {
+            if (passives is null || !string.Equals(passives.KernelSha256, original.KernelSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("Guest spell settlement requires the source character ability flags.");
+            }
+            passives.Validate();
+        }
         for (int index = 0; index < magic.Costs.Length; index++)
         {
             CrossoverGuestCommittedSpell cost = magic.Costs[index];
-            if (cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= original.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity is < 0 or > 100 || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow))
+            if (cost is null || cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= original.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity < 0 || cost.DrawQuantity > maximumDraw || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow))
             {
                 throw new InvalidDataException("Guest spell settlement contains a foreign cost occurrence.");
             }
             string action = $"{encounter}:{cost.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
             int character = magic.Roster.Guests.Single(guest => CrossoverGuestRecord.OwnsBattleRow(original, cost.OriginRow, guest.Combat.NativeId)).Combat.NativeId;
+            bool preservesStock = passives is not null && draw.Rules?.PreservesStock(passives.ReadCharacterAbilityFlags(expected.Records[cost.OriginRow].Junction.Abilities)) == true;
             expected = cost.DrawQuantity > 0
                 ? NativeBattleDrawRules.Resolve(expected, cost.OriginRow, cost.Spell, cost.DrawQuantity, false, out _)
-                : MagicCastingService.Commit(MagicCastingService.Reserve(expected, cost.OriginRow, cost.Spell, MagicCastContext.Battle, action, characterId: character), action);
+                : MagicCastingService.Commit(MagicCastingService.Reserve(expected, cost.OriginRow, cost.Spell, MagicCastContext.Battle, action, characterId: character, preservesStock: preservesStock), action);
         }
         if (!actual.Records.SequenceEqual(expected.Records) || JsonSerializer.Serialize(actual.MagicSystem) != JsonSerializer.Serialize(expected.MagicSystem))
         {

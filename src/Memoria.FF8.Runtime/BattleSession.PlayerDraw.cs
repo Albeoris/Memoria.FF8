@@ -207,7 +207,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Prepared Stock Draw requires its selected source on success and no contacts on failure.");
         }
-        if (result is not null && (result.Selection != selection || result.Quantity > Math.Min(100, (definition.DrawPolicy?.MaximumQuantity ?? BattleDrawQuantityRule.Original.Maximum) + definition.Tuning.DrawBonus) || result.Added > result.Quantity || cast && result.Added != 0 || selection >= 64 && (result.Quantity != 0 || result.Added != 0) || selection < 64 && result.Failed != (result.Quantity == 0)))
+        if (result is not null && (result.Selection != selection || result.Quantity > NativeBattleDrawRules.MaximumQuantity(definition.DrawPolicy?.Quantity, definition.Tuning.DrawBonus) || result.Added > result.Quantity || cast && result.Added != 0 || selection >= 64 && (result.Quantity != 0 || result.Added != 0) || selection < 64 && result.Failed != (result.Quantity == 0)))
         {
             throw new InvalidDataException("Saved Draw result contradicts its prepared quantity or acquisition.");
         }

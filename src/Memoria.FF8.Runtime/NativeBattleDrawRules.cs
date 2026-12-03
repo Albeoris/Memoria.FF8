@@ -46,4 +46,9 @@ public static class NativeBattleDrawRules
         rule ??= BattleDrawCastRule.Original;
         return BattleDamageRandomScaling.Scale(damage, random, rule.RandomMask, rule.RandomBias, rule.Divisor);
     }
+
+    public static int MaximumQuantity(BattleDrawQuantityRule? rule, int bonus)
+    {
+        return Math.Min(100, (rule ?? BattleDrawQuantityRule.Original).Maximum + bonus);
+    }
 }
