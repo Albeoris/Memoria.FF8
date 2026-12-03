@@ -47,6 +47,9 @@ public sealed class PrisonGuardianQualificationTests
         }
         if (trained)
         {
+            Assert.True(AutoPlayController.CanTrainCastlePrisonEndurance(before));
+            Assert.Contains(before.GuardianForceAbilities(8), ability => ability is { Ability: 6, Learned: false });
+            Assert.DoesNotContain(before.GuardianForceAbilities(8), ability => ability.Ability == 55);
             Assert.Equal(23, after.Records[1].Junction.MagicJunctions[2]);
             Assert.InRange(ProjectVitality(1), 245, 255);
             Assert.Equal(255, ProjectVitality(0));

@@ -29,6 +29,8 @@ internal sealed partial class AutoPlayRunState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastlePrisonDefenseTraining { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastlePrisonEnduranceTraining { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardTrainingComplete { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardLoadoutPrepared { get; set; }
@@ -279,6 +281,17 @@ internal sealed partial class AutoPlayController
     private bool PrepareCastleWardTraining(GameWorld world)
     {
         int field = world.Events.FieldId;
+        if (run.CastlePrisonDefenseTraining && run.CastleWardTrainingComplete && !run.CastlePrisonEnduranceTraining &&
+            field is 596 or 598 && !world.HasPendingBattle && WantsCastlePrisonGuardian(world, VisitKey()) &&
+            session.InputConfiguration?.CommandSeals == NativeCommandSeal.None && session.State.CharacterVitals is { } enduranceParty &&
+            CanTrainCastlePrisonEndurance(enduranceParty) &&
+            CastlePrisonEnduranceSkills.Any(skill => !enduranceParty.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability)))
+        {
+            run.CastlePrisonEnduranceTraining = true;
+            run.CastleWardTraining = true;
+            run.CastleWardTrainingComplete = false;
+            run.CastleWardLoadoutPrepared = false;
+        }
         if (!run.CastleWardTraining && !run.CastlePrisonDefenseTraining && field is 596 or 598 && !world.HasPendingBattle &&
             WantsCastlePrisonGuardian(world, VisitKey()) && session.State.CharacterVitals is { } prisonParty &&
             prisonParty.GuardianForces[3].HasLearnedAbility(100) && (prisonParty.GuardianForces[5].Flags & 1) != 0 &&
@@ -352,7 +365,7 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        (int Guardian, int Ability)[] skills = run.CastlePrisonDefenseTraining ? CastlePrisonDefenseSkills : run.CastleArmoryTraining ? CastleArmorySkills : CastleWardSkills;
+        (int Guardian, int Ability)[] skills = run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceSkills : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseSkills : run.CastleArmoryTraining ? CastleArmorySkills : CastleWardSkills;
         bool trained = skills.All(skill => vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability));
         if (trained)
         {
@@ -417,8 +430,17 @@ internal sealed partial class AutoPlayController
     private static readonly (int Guardian, int Ability)[] CastleWardSkills = [(3, 16), (6, 13)];
     private static readonly (int Guardian, int Ability)[] CastleArmorySkills = [(3, 100)];
     private static readonly (int Guardian, int Ability)[] CastlePrisonDefenseSkills = [(6, 45), (6, 46), (5, 39)];
+    private static readonly (int Guardian, int Ability)[] CastlePrisonEnduranceSkills = [(5, 40), (6, 1), (6, 39), (6, 40), (6, 60), (8, 6), (8, 54), (8, 55)];
     private static readonly IReadOnlySet<int> CastleWardGuardians = CastleWardSkills.Select(skill => skill.Guardian).ToHashSet();
     private static readonly IReadOnlySet<int> CastlePrisonDefenseGuardians = CastlePrisonDefenseSkills.Select(skill => skill.Guardian).ToHashSet();
+    private static readonly IReadOnlySet<int> CastlePrisonEnduranceGuardians = CastlePrisonEnduranceSkills.Select(skill => skill.Guardian).ToHashSet();
+
+    internal static bool CanTrainCastlePrisonEndurance(NativeCharacterVitals vitals)
+    {
+        var templates = vitals.ResolveGuardianForceTemplates();
+        return CastlePrisonEnduranceSkills.All(skill => (vitals.GuardianForces[skill.Guardian].Flags & 1) != 0 &&
+            (vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability) || templates[skill.Guardian].Any(ability => ability.Ability == skill.Ability && ability.SupportedCondition)));
+    }
 
     private static string? CastleTrainingPortalPassage(GameWorld world, Func<string, bool> available)
     {
