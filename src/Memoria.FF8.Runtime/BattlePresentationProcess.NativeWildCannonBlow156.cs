@@ -24,10 +24,10 @@ public sealed partial class BattlePresentationProcess
         }
         const int recordSize = 48;
         int offset = checked(16 + selector * recordSize);
-        // The native trajectory callback uses literal record offsets from the loaded skeleton pointer.
-        if (skeleton.Bank != 3 || cpu.EnemyCursor is not int end || (long)skeleton.Offset + offset + recordSize > end)
+        // 502170 follows the literal address. 508170 moves the allocation cursor without clearing its vacated bytes.
+        if (skeleton.Bank != 3 || cpu.EnemyCursor is not int end || skeleton.Offset < 0 || skeleton.Offset >= end)
         {
-            throw new NotSupportedException($"Wild Cannon Blow literal anchor {selector} leaves the currently loaded enemy heap.");
+            throw new NotSupportedException($"Wild Cannon Blow literal anchor {selector} requires an active skeleton in the enemy heap.");
         }
         uint address = checked(skeleton.NativePlacementAddress + (uint)offset);
         return NativeBattleModelEnemyHeap.ReadGuest(cpu, staging, skeleton, address, recordSize);

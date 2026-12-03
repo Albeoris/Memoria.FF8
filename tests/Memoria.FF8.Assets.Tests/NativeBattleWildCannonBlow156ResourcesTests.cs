@@ -15,7 +15,7 @@ public sealed class NativeBattleWildCannonBlow156ResourcesTests
         NativeBattleGraphicsResource droma = battle.ReadEnemyNativeGraphicsResource(110);
         Assert.Equal(11, droma.PoseSource!.BoneCount);
         NativeBattleModelDatSource dat = Assert.Single(droma.ModelLoadSources ?? throw new InvalidDataException("Droma has no native DAT source."));
-        NativeBattleModelCpuResources cpu = NativeBattleModelCpuResources.FromColdProcess() with { EnemyCursor = 0, EnemyLinkedSlots = 0, ScratchMaximum = 0 };
+        NativeBattleModelCpuResources cpu = NativeBattleModelCpuResources.FromColdProcess(NativeFieldRuntimeProfile.RemasteredEnImageHash) with { EnemyCursor = 0, EnemyLinkedSlots = 0, ScratchMaximum = 0 };
         NativeBattleFileStaging staging = NativeBattleFileStaging.Unknown();
         (cpu, staging) = NativeBattleModelEnemyHeap.Load(cpu, staging, dat, 0, null, false);
 
@@ -33,8 +33,24 @@ public sealed class NativeBattleWildCannonBlow156ResourcesTests
         Assert.Equal(BinaryPrimitives.ReadInt32LittleEndian(original[44..]), anchor.Matrix.Z);
 
         (cpu, staging) = NativeBattleModelEnemyHeap.Load(cpu, staging, dat, 1, 0, false);
-        Assert.Throws<NotSupportedException>(() => BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(cpu, staging, cpu.Rows[1].Require(12), 15));
+        NativeBattleModelCpuReference clone = cpu.Rows[1].Require(12);
+        Assert.Throws<NotSupportedException>(() => BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(cpu, staging, clone, 15));
         Assert.Throws<ArgumentOutOfRangeException>(() => BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(cpu, staging, cpu.Rows[0].Require(12), 0xF1));
+
+        (cpu, staging) = NativeBattleModelEnemyHeap.Load(cpu, staging, dat, 2, null, false);
+        int guestOffset = clone.Offset + 16 + 15 * 48;
+        int followingOffset = cpu.Rows[2].Require(12).Offset;
+        byte[] beforeCompaction = BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(cpu, staging, clone, 15);
+        Assert.Equal(dat.Bytes.AsSpan(dat.Section(0) + guestOffset - followingOffset, 48).ToArray(), beforeCompaction);
+        NativeBattleModelTextureCache cache = NativeBattleModelTextureCache.FromColdProcess();
+        cache = cache with { Rows = cache.Rows.SetItem(0, new(3, 126, 0, null)).SetItem(1, new(3, 126, 0, null)).SetItem(2, new(3, 126, 0, null)) };
+        cpu = cpu with { Rows = cpu.Rows.SetItem(2, cpu.Rows[2] with { LinkedPhysicalIndex36 = 255 }) };
+        (cpu, staging) = NativeBattleModelEnemyHeap.Release(cpu, staging, cache, 2);
+        Assert.True(guestOffset > cpu.EnemyCursor);
+        byte[] retained = dat.Bytes.AsSpan(dat.Section(1) + guestOffset - followingOffset, 48).ToArray();
+        Assert.False(beforeCompaction.SequenceEqual(retained));
+        NativeBattleModelCpuResources restored = JsonSerializer.Deserialize<NativeBattleModelCpuResources>(JsonSerializer.Serialize(cpu))!;
+        Assert.Equal(retained, BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(restored, staging, restored.Rows[1].Require(12), 15));
     }
 
     [Fact]
