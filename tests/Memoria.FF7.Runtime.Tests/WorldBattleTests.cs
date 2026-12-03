@@ -244,7 +244,26 @@ internal static class WorldBattleTests
             Check(Snapshot(winning) == pending, "Failed special field preparation changed battle, world, or reward owners.");
         }
         winning.ValidateWorldFieldDestination = null;
-        Check(winning.ConfirmBattleVictory() && winning.World is null && winning.Battle is null && winning.Field.Name == "yougan2", "Tagged world victory did not adopt the original field.");
+        Ff7Session.PreparedBattleResult prepared = winning.PrepareBattleResult(winning.Battle!);
+        int checks = 0;
+        int published = 0;
+        try
+        {
+            prepared.Commit(() => published++, () =>
+            {
+                if (++checks == 2)
+                {
+                    throw new IOException("The suspended owner changed during field entry.");
+                }
+            });
+            throw new InvalidOperationException("The joint result accepted an obsolete suspended owner.");
+        }
+        catch (IOException)
+        {
+            Check(published == 0 && Snapshot(winning) == pending, "Late rejection must retain the exact terminal encounter and both unpublished owners.");
+        }
+        prepared.Commit(() => published++);
+        Check(published == 1 && winning.World is null && winning.Battle is null && winning.Field.Name == "yougan2", "Tagged world victory did not adopt the original field exactly once.");
         Check(winning.Host.Process.BattleResult == 17 && victory.AiSaveBank1?[2] == 17 && winning.Progress.CompletedBattles.Count(receipt => receipt.RequestId == victory.RequestId) == 1 && !winning.ConfirmBattleVictory(), $"Tagged world victory lost or duplicated the result. Field result={winning.Host.Process.BattleResult}, native byte={victory.AiSaveBank1?[2]}, receipts={winning.Progress.CompletedBattles.Count(receipt => receipt.RequestId == victory.RequestId)}.");
         using Ff7Session coldField = Ff7Session.Restore(installation, RoundTrip(winning));
         winning.AdvanceTick(false);

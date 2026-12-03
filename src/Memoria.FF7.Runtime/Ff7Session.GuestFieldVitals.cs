@@ -47,7 +47,13 @@ public interface IFf7GuestFieldVitals
 
 public sealed partial class Ff7Session
 {
-    public IFf7GuestFieldVitals? GuestFieldVitals { get; set; }
+    private IFf7GuestFieldVitals? guestFieldVitals;
+    public Func<IReadOnlyList<int>, IFf7GuestFieldVitals?>? CandidateGuestFieldVitals { get; set; }
+    public IFf7GuestFieldVitals? GuestFieldVitals
+    {
+        get => fieldEntryEffects is not null && CandidateGuestFieldVitals is { } resolve ? resolve(Progress.Party) : guestFieldVitals;
+        set => guestFieldVitals = value;
+    }
 
     private Ff7Progress PreserveGuestFieldCharacters(Ff7Progress before, Ff7Progress after)
     {

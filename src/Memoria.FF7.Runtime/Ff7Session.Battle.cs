@@ -244,68 +244,104 @@ public sealed partial class Ff7Session
 
     public bool ConfirmGuestBattleVictory(IReadOnlyList<Ff7BattleGuestVitalsBinding> guests)
     {
-        if (Battle is not { Outcome: Ff7BattleOutcome.Victory, ResultReady: true } battle || !battle.GuestVitalsBindings.SequenceEqual(guests))
-        {
-            return false;
-        }
-        if (World is null)
-        {
-            Host.ValidateBattleResultOwner(battle.RequestId);
-        }
-        Ff7Progress result = battle.ProjectVictory(Progress, FieldGeneration).Progress;
-        if (TryFinishWorldBattle(result, battle))
-        {
-            return true;
-        }
-        int nativeResult = battle.ResolveNativeFieldResult(0);
-        FinishFieldBattle(result, battle, nativeResult);
-        return true;
+        return ConfirmBattleResult(Ff7BattleOutcome.Victory, guests);
     }
 
-    public bool ConfirmBattleEscape()
-    {
-        return ConfirmGuestBattleEscape([]);
-    }
+    public bool ConfirmBattleEscape() => ConfirmGuestBattleEscape([]);
 
     public bool ConfirmGuestBattleEscape(Ff7BattleGuestVitalsBinding binding) => ConfirmGuestBattleEscape([binding]);
 
-    public bool ConfirmGuestBattleEscape(IReadOnlyList<Ff7BattleGuestVitalsBinding> guests)
-    {
-        if (Battle is not { Outcome: Ff7BattleOutcome.Escaped, ResultReady: true } battle || !battle.GuestVitalsBindings.SequenceEqual(guests))
-        {
-            return false;
-        }
-        Ff7Progress result = battle.PublishVitals(Progress) with { BattleEscapes = unchecked((ushort)(Progress.BattleEscapes + 1)) };
-        if (TryFinishWorldBattle(result, battle))
-        {
-            return true;
-        }
-        int nativeResult = battle.ResolveNativeFieldResult(Ff7NativeBattleEscape.FieldResult);
-        FinishFieldBattle(result, battle, nativeResult);
-        return true;
-    }
+    public bool ConfirmGuestBattleEscape(IReadOnlyList<Ff7BattleGuestVitalsBinding> guests) => ConfirmBattleResult(Ff7BattleOutcome.Escaped, guests);
 
-    public bool ConfirmBattleDefeat()
-    {
-        return ConfirmGuestBattleDefeat([]);
-    }
+    public bool ConfirmBattleDefeat() => ConfirmGuestBattleDefeat([]);
 
     public bool ConfirmGuestBattleDefeat(Ff7BattleGuestVitalsBinding binding) => ConfirmGuestBattleDefeat([binding]);
 
-    public bool ConfirmGuestBattleDefeat(IReadOnlyList<Ff7BattleGuestVitalsBinding> guests)
+    public bool ConfirmGuestBattleDefeat(IReadOnlyList<Ff7BattleGuestVitalsBinding> guests) => ConfirmBattleResult(Ff7BattleOutcome.Defeat, guests);
+
+    private bool ConfirmBattleResult(Ff7BattleOutcome outcome, IReadOnlyList<Ff7BattleGuestVitalsBinding> guests)
     {
-        if (Battle is not { Outcome: Ff7BattleOutcome.Defeat, ReturnsAfterDefeat: true, ResultReady: true } battle || !battle.GuestVitalsBindings.SequenceEqual(guests))
+        if (Battle is not { ResultReady: true } battle || battle.Outcome != outcome || outcome == Ff7BattleOutcome.Defeat && !battle.ReturnsAfterDefeat || !battle.GuestVitalsBindings.SequenceEqual(guests))
         {
             return false;
         }
-        Ff7Progress result = battle.PublishVitals(Progress);
-        if (TryFinishWorldBattle(result, battle))
-        {
-            return true;
-        }
-        int nativeResult = battle.ResolveNativeFieldResult(1);
-        FinishFieldBattle(result, battle, nativeResult);
+        PrepareBattleResult(battle).Commit();
         return true;
+    }
+
+    public PreparedBattleResult PrepareBattleResult(Ff7BattleSession battle)
+    {
+        if (!ReferenceEquals(Battle, battle) || !battle.ResultReady || battle.Outcome == Ff7BattleOutcome.Fighting)
+        {
+            throw new InvalidOperationException("The terminal battle does not belong to this session.");
+        }
+        if (World is { } world)
+        {
+            world.ValidateBattleOwner(battle.RequestId);
+        }
+        else
+        {
+            Host.ValidateBattleResultOwner(battle.RequestId);
+        }
+        Ff7Progress result = battle.Outcome switch
+        {
+            Ff7BattleOutcome.Victory => battle.ProjectVictory(Progress, FieldGeneration).Progress,
+            Ff7BattleOutcome.Escaped => battle.PublishVitals(Progress) with { BattleEscapes = unchecked((ushort)(Progress.BattleEscapes + 1)) },
+            Ff7BattleOutcome.Defeat when battle.ReturnsAfterDefeat => battle.PublishVitals(Progress),
+            Ff7BattleOutcome.Defeat => Progress,
+            _ => throw new InvalidOperationException("The battle has no terminal outcome.")
+        };
+        return new PreparedBattleResult(this, battle, result);
+    }
+
+    public sealed class PreparedBattleResult
+    {
+        private readonly Ff7Session session;
+        private readonly Ff7Progress source;
+        private readonly object battleVersion;
+        private bool committed;
+
+        internal PreparedBattleResult(Ff7Session session, Ff7BattleSession battle, Ff7Progress result)
+        {
+            this.session = session;
+            Battle = battle;
+            Progress = result;
+            source = session.Progress;
+            battleVersion = battle.ResultVersion;
+        }
+
+        public Ff7BattleSession Battle { get; }
+        public Ff7Progress Progress { get; }
+
+        public void Commit(Action? publishOwners = null, Action? validateOwners = null)
+        {
+            if (committed || !ReferenceEquals(session.Battle, Battle) || !ReferenceEquals(session.Progress, source) || !ReferenceEquals(Battle.ResultVersion, battleVersion))
+            {
+                throw new InvalidOperationException("The prepared battle result no longer owns this session.");
+            }
+            validateOwners?.Invoke();
+            if (Battle.Outcome != Ff7BattleOutcome.Defeat || Battle.ReturnsAfterDefeat)
+            {
+                if (session.TryFinishWorldBattle(Progress, Battle, Complete, validateOwners))
+                {
+                    return;
+                }
+                int nativeResult = Battle.ResolveNativeFieldResult(Battle.Outcome switch
+                {
+                    Ff7BattleOutcome.Victory => 0,
+                    Ff7BattleOutcome.Escaped => Ff7NativeBattleEscape.FieldResult,
+                    _ => 1
+                });
+                session.FinishFieldBattle(Progress, Battle, nativeResult);
+            }
+            Complete();
+
+            void Complete()
+            {
+                committed = true;
+                publishOwners?.Invoke();
+            }
+        }
     }
 
     private void FinishFieldBattle(Ff7Progress result, Ff7BattleSession battle, int nativeResult)
@@ -321,7 +357,7 @@ public sealed partial class Ff7Session
         FinishBattle(result, battle);
     }
 
-    private bool TryFinishWorldBattle(Ff7Progress result, Ff7BattleSession battle)
+    private bool TryFinishWorldBattle(Ff7Progress result, Ff7BattleSession battle, Action publishOwners, Action? validateOwners)
     {
         if (World is not { PendingBattle: { } occurrence } world)
         {
@@ -336,7 +372,7 @@ public sealed partial class Ff7Session
         {
             FieldVariables exitVariables = new(world.CaptureNativeWorldExit(), new byte[256]);
             battle.ApplyNativeSaveWrites(exitVariables);
-            AdoptWorldField(world, world.ResolveFieldEntry(selector), exitVariables, result, battle.ResolveNativeFieldResult(0), battle);
+            AdoptWorldField(world, world.ResolveFieldEntry(selector), exitVariables, result, battle.ResolveNativeFieldResult(0), battle, publishOwners, validateOwners);
             return true;
         }
         if (occurrence.ReloadsWorld || occurrence.ReturnsToField && battle.Outcome == Ff7BattleOutcome.Escaped)
@@ -344,6 +380,7 @@ public sealed partial class Ff7Session
             Ff7WorldRuntime destination = PrepareWorldBattleReturn(world, occurrence, battle);
             FinishBattle(result, battle);
             World = destination;
+            publishOwners();
             world.Dispose();
             return true;
         }
@@ -352,6 +389,7 @@ public sealed partial class Ff7Session
         world.ResumeWorldBattle(occurrence, variables, battle.Outcome == Ff7BattleOutcome.Escaped);
         world.BeginSceneReveal();
         FinishBattle(result, battle);
+        publishOwners();
         return true;
     }
 

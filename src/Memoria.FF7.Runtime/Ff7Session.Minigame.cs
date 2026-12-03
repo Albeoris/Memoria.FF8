@@ -211,7 +211,7 @@ public sealed partial class Ff7Session
             {
                 uint gauge = unchecked((ushort)variables.ReadWord(FieldBank.Persistent1Word, (byte)(0x74 + actor.StoryCharacter * 2)));
                 short difference = checked((short)((int)Math.Max(1, actor.Hp * gauge / ushort.MaxValue) - actor.Hp));
-                PublishFieldEntryEffect(() => guest.AddHitPoints(actor.StoryCharacter, difference));
+                ApplyFieldGuestEdit(() => guest.AddHitPoints(actor.StoryCharacter, difference));
             }
         }
         Progress = PreserveGuestFieldCharacters(before, after);

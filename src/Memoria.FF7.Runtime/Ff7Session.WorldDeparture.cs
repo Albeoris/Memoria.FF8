@@ -5,7 +5,20 @@ namespace Memoria.FF7.Runtime;
 public sealed partial class Ff7Session
 {
     private List<Action>? fieldEntryEffects;
+    private List<Action>? fieldEntryGuestEdits;
     internal Action<ushort>? ValidateWorldFieldDestination { get; set; }
+
+    private void ApplyFieldGuestEdit(Action edit)
+    {
+        if (fieldEntryGuestEdits is { } edits)
+        {
+            edits.Add(edit);
+        }
+        else
+        {
+            edit();
+        }
+    }
 
     private void PublishFieldEntryEffect(Action effect)
     {
@@ -28,27 +41,29 @@ public sealed partial class Ff7Session
         }
 
         (FieldTransitionCommand entry, byte[] persistent) = source.PrepareFieldDeparture(request);
-        WorldFieldDeparting?.Invoke(request, unchecked((short)(persistent[0] | persistent[1] << 8)));
         AdoptWorldField(source, entry, new FieldVariables(persistent, new byte[256]), Progress);
+        WorldFieldDeparting?.Invoke(request, unchecked((short)(persistent[0] | persistent[1] << 8)));
     }
 
-    private void AdoptWorldField(Ff7WorldRuntime source, FieldTransitionCommand entry, FieldVariables variables, Ff7Progress progress, int? battleResult = null, Ff7BattleSession? battle = null)
+    private void AdoptWorldField(Ff7WorldRuntime source, FieldTransitionCommand entry, FieldVariables variables, Ff7Progress progress, int? battleResult = null, Ff7BattleSession? battle = null, Action? publishOwners = null, Action? validateOwners = null)
     {
         if (entry.Map <= 64)
         {
             throw new NotSupportedException("FFVII world departure requires a field destination.");
         }
         long generation = checked(FieldGeneration + 1);
-        var original = (Field, MapId, models, encounterTables, Host, Machine, Progress);
+        var original = (Field, MapId, models, encounterTables, Host, Machine, Progress, GatewayDeparture, worldPartyMenuPending);
         List<Action> effects = [];
+        List<Action> guestEdits = [];
         fieldEntryEffects = effects;
+        fieldEntryGuestEdits = guestEdits;
         try
         {
             Progress = progress;
             LoadField(entry.Map, variables, prepareHost: PrepareHost);
-            ValidateWorldFieldDestination?.Invoke(entry.Map);
             World = null;
             fieldLoadIncomplete = true;
+            ValidateWorldFieldDestination?.Invoke(entry.Map);
             Machine.Initialize();
             InitializeNativePartyPresentation();
             Host.InitializePlayerMovement(Field.Scripts.Scale);
@@ -61,16 +76,18 @@ public sealed partial class Ff7Session
             Host.Process.Validate();
             Progress.Validate();
             _ = Machine.Capture();
+            validateOwners?.Invoke();
         }
         catch
         {
-            (Field, MapId, models, encounterTables, Host, Machine, Progress) = original;
+            (Field, MapId, models, encounterTables, Host, Machine, Progress, GatewayDeparture, worldPartyMenuPending) = original;
             World = source;
             throw;
         }
         finally
         {
             fieldEntryEffects = null;
+            fieldEntryGuestEdits = null;
             fieldLoadIncomplete = false;
         }
 
@@ -84,7 +101,12 @@ public sealed partial class Ff7Session
         Host.NativeSoundRequested = original.Host.NativeSoundRequested;
         Host.NativeSoundLoopAlreadyPlaying = original.Host.NativeSoundLoopAlreadyPlaying;
         Host.BeginBattleRequest = BeginFieldBattle;
+        publishOwners?.Invoke();
         source.Dispose();
+        foreach (Action edit in guestEdits)
+        {
+            edit();
+        }
         foreach (Action effect in effects)
         {
             effect();

@@ -520,7 +520,7 @@ public sealed partial class Ff7Session : IDisposable
             if (guest is not null)
             {
                 IReadOnlyList<int> characters = recovery.AllCharacters ? guestStoryCharacters! : Progress.Party;
-                PublishFieldEntryEffect(() => guest.RecoverCharacters(characters, recovery.AllCharacters));
+                ApplyFieldGuestEdit(() => guest.RecoverCharacters(characters, recovery.AllCharacters));
             }
             Progress = recovered.Progress;
             byte flags = Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122);
@@ -547,7 +547,7 @@ public sealed partial class Ff7Session : IDisposable
         if (command is FieldHitPointCommand health)
         {
             IReadOnlyList<ReadOnlyMemory<byte>> healthMateriaRecords = Ff7MateriaResources.LoadRecords(installation);
-            Ff7PartyRecoveryResult adjusted = ApplyFieldHitPointAdjustment(Progress, health, healthMateriaRecords, executable.NativeMateriaStatModifiers, GuestFieldVitals, PublishFieldEntryEffect);
+            Ff7PartyRecoveryResult adjusted = ApplyFieldHitPointAdjustment(Progress, health, healthMateriaRecords, executable.NativeMateriaStatModifiers, GuestFieldVitals, ApplyFieldGuestEdit);
             Progress = adjusted.Progress;
             byte flags = Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122);
             Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 122, (byte)((flags & 127) | (adjusted.Underwater ? 128 : 0)));

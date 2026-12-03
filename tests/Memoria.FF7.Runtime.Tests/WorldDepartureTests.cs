@@ -90,6 +90,7 @@ internal static class WorldDepartureTests
             Check(player.X4096 == entry.X * 4096 && player.Y4096 == entry.Y * 4096 && player.Triangle == entry.Triangle, "The unlocked arrival must place the actor at the native X/Y and triangle.");
         }
         Check(audio.Count(command => command.Operation == 0xF1) == 1, "The departure must retire world sound exactly once.");
+        CheckCandidatePartyOwners(installation, departing);
 
         CheckReload(installation, overworld, events, 0x179D, 0x2D);
         CheckReload(installation, overworld, events, 0x2297, 0x33);
@@ -135,6 +136,70 @@ internal static class WorldDepartureTests
         Check(direct.World == replacement && replacement.Process.Initialized && replacement.ReadSpecial(6, -1) == selector, "The reloaded VM must initialize and expose the original selector.");
         Check((replacement.ReadPersistentByte(31) & 3) == 0, "Overworld initialization must release the native world-exit menu bits.");
         Check(JsonSerializer.Serialize(direct.Capture()) == JsonSerializer.Serialize(restored.Capture()), "Cold restore at the unload boundary must publish the same world continuation.");
+    }
+
+    private static void CheckCandidatePartyOwners(Ff7Installation installation, Ff7SessionSave departing)
+    {
+        using Ff7Session session = Ff7Session.Restore(installation, departing);
+        TestGuest previous = new(0);
+        TestGuest added = new(1);
+        session.GuestFieldVitals = previous;
+        session.CandidateGuestFieldVitals = party => party.Contains(1) ? added : previous;
+        bool reject = true;
+        int departures = 0;
+        int observedHp = -1;
+        session.WorldFieldDeparting += (_, _) => departures++;
+        session.PartyChanged += _ => observedHp = added.Hp;
+        session.ValidateWorldFieldDestination = _ =>
+        {
+            Func<FieldCommand, FieldHostReply> execute = session.Host.ExternalCommand!;
+            int hp = session.Progress.Characters.Single(character => character.Id == 1).HitPoints;
+            execute(new FieldPartyCommand(FieldPartyOperation.Replace, 1));
+            execute(new FieldHitPointCommand(1, 7, Subtract: true));
+            execute(new FieldPartyRecovery());
+            execute(new FieldHitPointCommand(1, 4, Subtract: true));
+            Check(session.Progress.Characters.Single(character => character.Id == 1).HitPoints == hp, "Candidate scripts must preserve the replaced native row.");
+            Check(added.Edits == 0 && observedHp == -1, "Candidate edits and party events must wait for acceptance.");
+            if (reject)
+            {
+                throw new IOException("Reject the prepared field.");
+            }
+        };
+        for (int tick = 0; tick < 65 && session.World is not null; tick++)
+        {
+            try
+            {
+                session.AdvanceTick();
+            }
+            catch (IOException) when (reject)
+            {
+                Check(session.World is not null && previous.Edits == 0 && added.Edits == 0 && departures == 0 && observedHp == -1, "A rejected entry must publish neither guest edits nor departure or party notifications.");
+                reject = false;
+            }
+        }
+        Check(!reject && session.World is null && previous.Edits == 0 && added.Edits == 3 && added.Hp == 96 && observedHp == 96 && departures == 1, "The admitted party must receive its ordered HP edits once, before external observation.");
+    }
+
+    private sealed class TestGuest(int character) : IFf7GuestFieldVitals
+    {
+        public int Hp { get; private set; } = 50;
+        public int Edits { get; private set; }
+
+        public Ff7GuestFieldVitalsView Read() => new(character, "Guest", 1, (ushort)Hp, 100);
+
+        public void Recover(bool clearStatuses)
+        {
+            Hp = 100;
+            Edits++;
+        }
+
+        public void AddHitPoints(short amount)
+        {
+            Hp += amount;
+            Edits++;
+        }
+
+        public void SubtractHitPoints(short amount) => AddHitPoints((short)-amount);
     }
 
     private static Ff7SessionSave Cold(Ff7SessionSave save) => JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(save))!;
