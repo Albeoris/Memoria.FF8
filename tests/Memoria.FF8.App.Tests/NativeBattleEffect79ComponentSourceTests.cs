@@ -1,9 +1,45 @@
+using Memoria.FF8.Assets;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeBattleEffect79ComponentSourceTests
 {
+    [Fact]
+    public void Selected_loose_component_draws_its_mounted_griever_body()
+    {
+        string directory = TestResources.GameDirectory;
+        using RemasteredGameDataSource source = ExpandedNativePresentationTests.OpenSelectedLooseBattleResources();
+        ResourceService resources = new(source, "en");
+        using GameAssets assets = new(directory, resources: resources);
+        GameSession session = GameWorld.CreateColdProcess(assets);
+        session.StartNewGame();
+        using GameWorld world = new(session, directory, resources: resources, sharedAssets: assets);
+        BattleSession battle = NativeBattleComponentSourceTests.PrepareComponentSource(world, NativeBattleComponentSourceTests.CreateComponentRequest(79));
+        BattleDiagnosticComponentAdmission admission = GameWorld.ValidateEffectComponentSource(battle, 79);
+        Assert.Equal((byte)8, admission.Command);
+        Assert.Equal((ushort)351, admission.Action);
+        BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.NativeActorIndex == admission.OriginalActorIndex);
+        Assert.Equal(122, caster.ModelId);
+        NativeBattleGraphicsResource model = world.BattleResources.ReadNativeGraphicsResource(battle.GetCombatantDefinition(caster.Id));
+        NativeBattleRawMesh mesh = Assert.Single(model.Geometry!.Value);
+        Assert.True(mesh.Vertices.Length * 16 > NativeBattleEffect79Profile.TransformedLength, "Select a loose battle archive with the high-poly Griever body.");
+        Assert.Contains(mesh.Polygons, face => face.Bytes.Length >= 6 && Enumerable.Range(0, 3).Any(corner => (System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(face.Bytes.AsSpan().Slice(corner * 2)) & 0xFFF) >= NativeBattleEffect79Profile.TransformedLength / 16));
+
+        uint lastRetainedDepth = NativeBattleEffect79Profile.TransformedAddress + NativeBattleEffect79Profile.TransformedLength - 4;
+        for (int callback = 0; callback < 1400; callback++)
+        {
+            battle.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep);
+            if (battle.Presentation!.Memory.Effect79!.ReadDword(lastRetainedDepth) != 0)
+            {
+                return;
+            }
+        }
+        Assert.Fail("The original effect did not draw the current Griever body.");
+    }
+
     [Fact]
     public void Installed_component_retains_original_caster_and_hidden_companion_through_casting()
     {

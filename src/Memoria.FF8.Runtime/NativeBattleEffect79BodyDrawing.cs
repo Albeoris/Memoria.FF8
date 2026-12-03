@@ -7,6 +7,10 @@ public sealed record NativeBattleEffect79BodyDrawingStep(NativeBattleEffectMemor
 
 public static class NativeBattleEffect79BodyDrawing
 {
+    private const int FaceVertexIndexMask = 0xFFF;
+    internal const int BodyRowSize = 16;
+    internal const int MaximumBodyRowLength = (FaceVertexIndexMask + 1) * BodyRowSize;
+
     public static NativeBattleEffect79BodyDrawingStep Draw(NativeBattleEffectMemory memory, NativeBattleEffectArena context, NativeBattleEffectArena temporary168, Func<uint, int, NativeBattleEffectArena> readGeometry, uint geometryAddress, ImmutableArray<NativeBattlePackedMatrix32> bones, uint color, uint mask, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory controls, NativeBattleEffectArena rows, int rowLength, NativeBattleSummonColors constants, byte depthShift = 4, int depthFieldOffset = 0xD0, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
         return Draw(memory, context, temporary168, NativeBattleModelGeometrySource.FromNumericArena(geometryAddress, readGeometry), bones, color, mask, projection, controls, rows, rowLength, constants, depthShift, depthFieldOffset, pilotIdentity);
@@ -16,7 +20,7 @@ public static class NativeBattleEffect79BodyDrawing
     {
         NativeBattleModelGeometryCursor geometryAddress = new(geometrySource);
         Func<NativeBattleModelGeometryCursor, int, NativeBattleEffectArena> readGeometry = static (address, length) => address.Read(length);
-        if (depthShift > 29 || rowLength < 0 || rowLength % 16 != 0 || depthFieldOffset is not (0xC0 or 0xD0))
+        if (depthShift > 29 || rowLength < 0 || rowLength > rows.LogicalLength || rowLength % BodyRowSize != 0 || depthFieldOffset is not (0xC0 or 0xD0))
         {
             throw new InvalidDataException("Effect79 requires its actual strided body workspace and depth shift.");
         }
@@ -65,8 +69,8 @@ public static class NativeBattleEffect79BodyDrawing
                 lighting = lighting with { LightMatrix = new(packed.Bytes.Take(20).ToImmutableArray(), packed.Known.Take(20).ToImmutableArray()), BackColor = new(currentBone.X, currentBone.Y, currentBone.Z) };
                 for (int vertex = 0; vertex < count; vertex++)
                 {
-                    int destination = checked(vertices * 16);
-                    if (destination > rowLength - 16)
+                    int destination = checked(vertices * BodyRowSize);
+                    if (destination > rowLength - BodyRowSize)
                     {
                         throw new InvalidDataException("Effect79 body vertices leave their supplied current row workspace.");
                     }
@@ -98,11 +102,11 @@ public static class NativeBattleEffect79BodyDrawing
             }
             for (int vertex = 0; vertex < vertices; vertex++)
             {
-                temporary168 = Copy(rows, vertex * 16, temporary168, 0x34, 8);
+                temporary168 = Copy(rows, vertex * BodyRowSize, temporary168, 0x34, 8);
                 registers = NativeBattleGeometry.LoadVector(registers, 0, Vector(temporary168, 0x34), NullableWord(temporary168, 0x3A));
                 registers = NativeBattleGeometry.ProjectSingle(registers, projection, controls.Dqa, controls.Dqb);
-                rows = Dword(rows, vertex * 16 + 8, registers.Geometry.Sxy[2] ?? throw new NotSupportedException("Effect79 requires current SXY2."));
-                rows = Dword(rows, vertex * 16 + 12, registers.Geometry.Sz[3] ?? throw new NotSupportedException("Effect79 requires current SZ3."));
+                rows = Dword(rows, vertex * BodyRowSize + 8, registers.Geometry.Sxy[2] ?? throw new NotSupportedException("Effect79 requires current SXY2."));
+                rows = Dword(rows, vertex * BodyRowSize + 12, registers.Geometry.Sz[3] ?? throw new NotSupportedException("Effect79 requires current SZ3."));
             }
             cursor = cursor.Align4();
             int triangles = Short(cursor);
@@ -159,7 +163,7 @@ public static class NativeBattleEffect79BodyDrawing
                         {
                             System.Numerics.Vector3 Point(int corner)
                             {
-                                NativeBattleVector position = Vector(rows, indices[corner] * 16);
+                                NativeBattleVector position = Vector(rows, indices[corner] * BodyRowSize);
                                 return NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(view.ReadMatrix(), position), projection);
                             }
                             primitive = primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 65537 + (int)cursor.PresentationCursor), ResourceGeneration = geometryAddress.Identity }, Point(0), Point(1), Point(2), quad ? Point(3) : default, (byte)indices.Length) { SourceDepths = new(depths[0], depths[1], depths[2], quad ? depths[3] : 0), UseSourceDepths = true } };
@@ -171,14 +175,14 @@ public static class NativeBattleEffect79BodyDrawing
 
                     void ReadCorner(int corner)
                     {
-                        int index = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(corner * 2)) & 0xFFF;
+                        int index = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(corner * 2)) & FaceVertexIndexMask;
                         if (index >= vertices)
                         {
                             throw new InvalidDataException("Effect79 face leaves its current projected object.");
                         }
                         indices[corner] = index;
-                        screens[corner] = Unsigned(rows, index * 16 + 8);
-                        depths[corner] = unchecked((int)Unsigned(rows, index * 16 + 12));
+                        screens[corner] = Unsigned(rows, index * BodyRowSize + 8);
+                        depths[corner] = unchecked((int)Unsigned(rows, index * BodyRowSize + 12));
                     }
                 }
             }

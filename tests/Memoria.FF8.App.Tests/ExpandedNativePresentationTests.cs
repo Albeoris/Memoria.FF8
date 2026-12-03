@@ -70,7 +70,7 @@ public sealed class ExpandedNativePresentationTests
         VerifyScenario(31, HeartbreakScenario, expectedContacts: 1, selectedResources: new ResourceService(source, "en"));
     }
 
-    private static RemasteredGameDataSource OpenSelectedLooseBattleResources()
+    internal static RemasteredGameDataSource OpenSelectedLooseBattleResources()
     {
         string directory = TestResources.GameDirectory;
         string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs", "data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs", "data/magic.fl", "data/magic.fi", "data/magic.fs"];
