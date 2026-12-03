@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Platform.FieldEditing;
 using Memoria.FF8.Resources;
@@ -592,12 +593,32 @@ internal sealed partial class EditorWindow
 
     private void OnClosingEditor(object? sender, WindowClosingEventArgs arguments)
     {
-        if (closing)
+        if (closeAllowed)
         {
             return;
         }
         arguments.Cancel = true;
-        WhenReady(async () =>
+        if (!closeRequested)
+        {
+            closeRequested = true;
+            if (!operationRunning)
+            {
+                Dispatcher.UIThread.Post(StartRequestedClose);
+            }
+        }
+    }
+
+    private void StartRequestedClose()
+    {
+        if (closeRequested && !operationRunning && !closing)
+        {
+            _ = RunAsync(CloseEditorAsync);
+        }
+    }
+
+    private async Task CloseEditorAsync()
+    {
+        try
         {
             if (!await ConfirmDiscardAsync())
             {
@@ -606,12 +627,23 @@ internal sealed partial class EditorWindow
             closing = true;
             frameTimer.Stop();
             lifetime.Cancel();
-            await StopHostAsync();
-            viewport.Dispose();
-            assets?.Dispose();
-            source?.Dispose();
-            lifetime.Dispose();
-            Close();
-        });
+            try
+            {
+                await StopHostAsync();
+            }
+            finally
+            {
+                viewport.Dispose();
+                assets?.Dispose();
+                source?.Dispose();
+                lifetime.Dispose();
+                closeAllowed = true;
+                Close();
+            }
+        }
+        finally
+        {
+            closeRequested = false;
+        }
     }
 }

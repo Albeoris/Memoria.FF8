@@ -17,6 +17,35 @@ public sealed class EditorDesktopTests
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure(() => new EditorApp([])).UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 
     [Fact]
+    public async Task SingleCloseDuringCatalogStartupClosesAfterTheActiveOperation()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(game is not null && Directory.Exists(game), "Set MEMORIA_FF8_GAME_DIR to installed FFVIII resources.");
+        DirectoryInfo configuration = Directory.CreateTempSubdirectory("memoria-field-editor-desktop-tests-");
+        try
+        {
+            using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
+            await session.Dispatch<bool>(async () =>
+            {
+                EditorWindow window = new(new(game, null, "en", null, null, null, null, "en"), new EditorProfiles(configuration.FullName));
+                bool closed = false;
+                List<bool> cancellation = [];
+                window.Closing += (_, arguments) => cancellation.Add(arguments.Cancel);
+                window.Closed += (_, _) => closed = true;
+                window.Opened += (_, _) => window.Close();
+                window.Show();
+                await Until(() => closed);
+                Assert.Equal(new[] { true, false }, cancellation);
+                return true;
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            configuration.Delete();
+        }
+    }
+
+    [Fact]
     public async Task PackagedViewportAuthorsMovementAndQuestionThenTestsTheUnsavedDraft()
     {
         string? game = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -119,10 +148,15 @@ public sealed class EditorDesktopTests
                     Assert.Contains(stage.Edits.SelectMany(edit => edit.Actions), action => action is { Opcode: "PSHN_L", Parameter: 200 });
                     Click(ButtonNamed(window, "Остановить"));
                     await Until(() => !viewport.Playing && !File.Exists(stagedPath) && viewport.FrameSequence > 0 && ButtonNamed(window, "Код").IsEnabled);
+                    window.Close();
+                    Window keepDraft = await WaitForDialog(window, "Несохранённые правки");
+                    Click(ButtonNamed(keepDraft, "Отмена"));
+                    await Until(() => window.IsVisible && ButtonNamed(window, "Код").IsEnabled);
                 }
                 finally
                 {
                     window.Close();
+                    await Until(() => !window.IsVisible || window.OwnedWindows.Any(dialog => dialog.Title == "Несохранённые правки"));
                     if (window.OwnedWindows.FirstOrDefault(dialog => dialog.Title == "Несохранённые правки") is { } discard)
                     {
                         Click(ButtonNamed(discard, "Сбросить черновик"));

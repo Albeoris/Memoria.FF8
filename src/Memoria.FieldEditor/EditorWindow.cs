@@ -77,7 +77,9 @@ internal sealed partial class EditorWindow : Window
     private string? stagedRoot;
     private bool refreshing;
     private bool operationRunning;
+    private bool closeRequested;
     private bool closing;
+    private bool closeAllowed;
     private bool showingCode;
     private bool playing;
     private bool maximizedView;
@@ -261,7 +263,7 @@ internal sealed partial class EditorWindow : Window
 
     private void WhenReady(Func<Task> action)
     {
-        if (!refreshing && !operationRunning && !closing)
+        if (!refreshing && !operationRunning && !closeRequested && !closing)
         {
             _ = RunAsync(action);
         }
@@ -285,7 +287,14 @@ internal sealed partial class EditorWindow : Window
         finally
         {
             operationRunning = false;
-            RefreshToolbar();
+            if (closeRequested)
+            {
+                Dispatcher.UIThread.Post(StartRequestedClose);
+            }
+            else if (!closing)
+            {
+                RefreshToolbar();
+            }
         }
     }
 
@@ -293,7 +302,7 @@ internal sealed partial class EditorWindow : Window
 
     private void RefreshToolbar()
     {
-        bool ready = !operationRunning && !closing;
+        bool ready = !operationRunning && !closeRequested && !closing;
         save.IsEnabled = ready && document is not null;
         undo.IsEnabled = ready && document?.CanUndo == true;
         redo.IsEnabled = ready && document?.CanRedo == true;
