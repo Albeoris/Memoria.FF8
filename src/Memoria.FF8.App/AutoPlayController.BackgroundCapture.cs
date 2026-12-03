@@ -11,6 +11,9 @@ internal sealed partial class AutoPlayController
     private readonly HashSet<string> pendingBundleManifests = new(StringComparer.OrdinalIgnoreCase);
     private bool waitingForCaptureStop;
     private bool backgroundCollectionQueued;
+    private bool waitingForCaptureCapacity;
+    private CaptureClosureAudit? captureClosureAudit;
+    private const long CaptureAuditWorkingHeadroom = 2 * CampaignCollectionWorkingHeadroom;
     private long captureEpoch;
     private ValueTask pendingAdvance;
     private AutoPlayStopBoundary? requestedCaptureStop;
@@ -19,6 +22,9 @@ internal sealed partial class AutoPlayController
     internal bool BackgroundCaptureEnabled { get; set; }
     private bool UseBackgroundCapture => BackgroundCaptureEnabled && campaignStore is not null;
     internal bool CapturePending => backgroundCapture.Count != 0 || !pendingAdvance.IsCompleted;
+    internal bool CaptureAuditPending => captureClosureAudit?.Pending == true;
+    internal double? CaptureAuditMilliseconds => captureClosureAudit?.ElapsedMilliseconds;
+    internal bool CaptureCapacityPending => Volatile.Read(ref waitingForCaptureCapacity);
     internal Action<DiagnosticHostPhase, long>? ObserveCapturePhase { get; init; }
     internal double MaximumSynchronousCaptureMilliseconds { get; private set; }
     internal double MaximumCurrentCheckpointVerificationMilliseconds { get; private set; }
@@ -54,6 +60,7 @@ internal sealed partial class AutoPlayController
         pendingLocationCheckpoint = false;
         long step = run.Steps;
         CaptureCollection collection = PrepareCaptureCollection();
+        CaptureClosureAudit? audit = captureClosureAudit;
         string manifestName = Path.GetFileName(manifest);
         pendingBundleManifests.Add(manifestName);
         if (name.StartsWith("anchor-", StringComparison.Ordinal))
@@ -66,7 +73,7 @@ internal sealed partial class AutoPlayController
         backgroundCapture.Enqueue(() =>
         {
             AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(manifestJson, BeforeSnapshotJsonOptions)!;
-            budget = WriteWithBudgetRetry(store, configuration, collection, available => WriteOwnedBundle(directory, snapshot, manifest, state, available, store, configuration.Ceiling, sha256 =>
+            budget = WriteWithBudgetRetry(store, configuration, collection, audit, available => WriteOwnedBundle(directory, snapshot, manifest, state, available, store, configuration.Ceiling, sha256 =>
             {
                 checksum = sha256;
                 saved.SnapshotIndexSha256 = sha256;
@@ -99,13 +106,14 @@ internal sealed partial class AutoPlayController
     {
         AutoPlayCampaignStore store = campaignStore!;
         CaptureCollection collection = PrepareCaptureCollection();
+        CaptureClosureAudit? audit = captureClosureAudit;
         pendingCheckpointStates.Add(path, state);
         CaptureWriteBudget? budget = null;
         string? sha256 = null;
         double verify = 0;
         backgroundCapture.Enqueue(() =>
         {
-            budget = WriteWithBudgetRetry(store, configuration, collection, available => AutoPlayCheckpointStore.WriteStagedState(state, path, available, configuration.Ceiling, milliseconds => verify = Math.Max(verify, milliseconds)));
+            budget = WriteWithBudgetRetry(store, configuration, collection, audit, available => AutoPlayCheckpointStore.WriteStagedState(state, path, available, configuration.Ceiling, milliseconds => verify = Math.Max(verify, milliseconds)));
             if (identity is not null)
             {
                 sha256 = CheckpointHash(path);
@@ -163,6 +171,7 @@ internal sealed partial class AutoPlayController
         string[] dependencies = CaptureDependencies(run).ToArray();
         var attempt = stagedAttempt;
         CaptureCollection collection = PrepareCaptureCollection();
+        CaptureClosureAudit? audit = captureClosureAudit;
         string? previousSnapshot = run.Snapshot;
         string? previousChecksum = run.SnapshotIndexSha256;
         string? priorInterrupted = run.InterruptedFieldCallbackEntry;
@@ -196,7 +205,7 @@ internal sealed partial class AutoPlayController
                 saved.BattleLossRecoveryManifest = null;
                 collection.Manifests.Remove(recovery);
             }
-            budget = WriteWithBudgetRetry(store, configuration, collection, available => WriteNamedBoundaryBundle(store.Directory, snapshot, manifest, state, available, shared: true, configuration.Ceiling, dependencies, attempt, checksum =>
+            budget = WriteWithBudgetRetry(store, configuration, collection, audit, available => WriteNamedBoundaryBundle(store.Directory, snapshot, manifest, state, available, shared: true, configuration.Ceiling, dependencies, attempt, checksum =>
             {
                 saved.SnapshotIndexSha256 = checksum;
                 return AutoPlayCampaignManifest.Encode(JsonSerializer.SerializeToUtf8Bytes(saved, BeforeSnapshotJsonOptions));
@@ -227,7 +236,7 @@ internal sealed partial class AutoPlayController
         }, _ => { });
     }
 
-    private static CaptureWriteBudget WriteWithBudgetRetry(AutoPlayCampaignStore store, OwnedCaptureConfiguration configuration, CaptureCollection collection, Action<CaptureWriteBudget> write)
+    private CaptureWriteBudget WriteWithBudgetRetry(AutoPlayCampaignStore store, OwnedCaptureConfiguration configuration, CaptureCollection collection, CaptureClosureAudit? audit, Action<CaptureWriteBudget> write)
     {
         CaptureWriteBudget budget = CreateOwnedCaptureBudget(store.Directory, configuration, shared: true);
         try
@@ -236,7 +245,15 @@ internal sealed partial class AutoPlayController
         }
         catch (IOException) when (budget.Exhausted)
         {
-            CollectBackground(store, collection);
+            Volatile.Write(ref waitingForCaptureCapacity, true);
+            try
+            {
+                CollectBackground(store, collection, audit);
+            }
+            finally
+            {
+                Volatile.Write(ref waitingForCaptureCapacity, false);
+            }
             budget = CreateOwnedCaptureBudget(store.Directory, configuration, shared: true);
             write(budget);
         }
@@ -249,18 +266,27 @@ internal sealed partial class AutoPlayController
         {
             return;
         }
-        if (deferWhileHeadroom && campaignWriteBudget is { Remaining: >= CampaignCollectionWorkingHeadroom })
+        AutoPlayCampaignStore store = campaignStore!;
+        if (OperatingSystem.IsWindows() && (captureClosureAudit is null || captureClosureAudit.Consumed) &&
+            campaignWriteBudget is { Remaining: < CaptureAuditWorkingHeadroom })
+        {
+            _ = captureClosureAudit?.Cancel();
+            CaptureCollection plan = PrepareCaptureCollection();
+            captureClosureAudit = new(cancellationToken =>
+                store.MarkProtectedCaptureClosure(ReadExistingCaptureDependencies(store, plan), plan.Manifests, plan.Source, plan.HasPublished, cancellationToken));
+        }
+        CaptureClosureAudit? audit = captureClosureAudit;
+        if (deferWhileHeadroom && (campaignWriteBudget is { Remaining: >= CampaignCollectionWorkingHeadroom } || audit?.Pending == true))
         {
             captureDirty = false;
             campaignCollectionDeferred = true;
             return;
         }
-        AutoPlayCampaignStore store = campaignStore!;
         CaptureCollection collection = PrepareCaptureCollection();
         backgroundCollectionQueued = true;
         captureDirty = false;
         campaignCollectionDeferred = false;
-        backgroundCapture.Enqueue(() => CollectBackground(store, collection), error =>
+        backgroundCapture.Enqueue(() => CollectBackground(store, collection, audit), error =>
         {
             backgroundCollectionQueued = false;
             if (error is not null)
@@ -270,14 +296,74 @@ internal sealed partial class AutoPlayController
         });
     }
 
-    private static void CollectBackground(AutoPlayCampaignStore store, CaptureCollection collection)
+    private static HashSet<string> ReadExistingCaptureDependencies(AutoPlayCampaignStore store, CaptureCollection collection)
     {
         HashSet<string> retained = new(collection.Retained, StringComparer.OrdinalIgnoreCase);
         if (collection.UnpublishedAttempt is { } staged && !File.Exists(Path.Combine(store.Directory, staged)))
         {
             retained.Remove(staged);
         }
-        store.Collect(retained, new(collection.Manifests, StringComparer.OrdinalIgnoreCase), collection.Source, collection.HasPublished);
+        return retained;
+    }
+
+    private static void CollectBackground(AutoPlayCampaignStore store, CaptureCollection collection, CaptureClosureAudit? audit)
+    {
+        using AutoPlayCampaignStore.CaptureClosureProof? proof = audit?.Take();
+        store.Collect(ReadExistingCaptureDependencies(store, collection), new(collection.Manifests, StringComparer.OrdinalIgnoreCase), collection.Source, collection.HasPublished, proof);
+    }
+
+    private sealed class CaptureClosureAudit
+    {
+        private readonly CancellationTokenSource cancellation = new();
+        private readonly long started = Stopwatch.GetTimestamp();
+        private readonly Task<AutoPlayCampaignStore.CaptureClosureProof> verification;
+        private long finished;
+        private int consumed;
+
+        internal CaptureClosureAudit(Func<CancellationToken, AutoPlayCampaignStore.CaptureClosureProof> mark)
+        {
+            verification = Task.Run(() =>
+            {
+                try
+                {
+                    return mark(cancellation.Token);
+                }
+                finally
+                {
+                    Volatile.Write(ref finished, Stopwatch.GetTimestamp());
+                }
+            });
+        }
+
+        internal bool Consumed => Volatile.Read(ref consumed) != 0;
+        internal bool Pending => !verification.IsCompleted;
+        internal double ElapsedMilliseconds
+        {
+            get
+            {
+                long end = Volatile.Read(ref finished);
+                return Stopwatch.GetElapsedTime(started, end == 0 ? Stopwatch.GetTimestamp() : end).TotalMilliseconds;
+            }
+        }
+
+        internal AutoPlayCampaignStore.CaptureClosureProof? Take()
+        {
+            return Interlocked.Exchange(ref consumed, 1) == 0 ? verification.GetAwaiter().GetResult() : null;
+        }
+
+        internal Task Cancel()
+        {
+            cancellation.Cancel();
+            return verification.ContinueWith(completed =>
+            {
+                if (completed.IsCompletedSuccessfully && Interlocked.Exchange(ref consumed, 1) == 0)
+                {
+                    completed.Result.Dispose();
+                }
+                _ = completed.Exception;
+                cancellation.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
     }
 
     private void ObserveSynchronousCapture(long started, DiagnosticHostPhase phase)

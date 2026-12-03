@@ -40,7 +40,7 @@ internal sealed class AutoPlayCaptureQueue
         }
     }
 
-    internal void Close(IDisposable? writerLease)
+    internal void Close(IDisposable? writerLease, Task? audit = null)
     {
         // The last in-flight commit still owns the lease. Unstarted requests were never
         // acknowledged and their old durable checkpoint remains the recovery source.
@@ -51,6 +51,10 @@ internal sealed class AutoPlayCaptureQueue
         active?.Work.Cancel?.Invoke();
         Task? outstanding = active?.Write;
         active = null;
+        if (audit is not null)
+        {
+            outstanding = outstanding is null ? audit : Task.WhenAll(outstanding, audit);
+        }
         if (outstanding is null)
         {
             writerLease?.Dispose();

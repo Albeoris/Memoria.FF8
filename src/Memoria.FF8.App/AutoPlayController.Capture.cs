@@ -52,7 +52,9 @@ internal sealed partial class AutoPlayController
     public void Dispose()
     {
         captureEpoch++;
-        backgroundCapture.Close(campaignStore);
+        Task? audit = captureClosureAudit?.Cancel();
+        captureClosureAudit = null;
+        backgroundCapture.Close(campaignStore, audit);
         pendingCheckpointStates.Clear();
         pendingBundleManifests.Clear();
         campaignStore = null;

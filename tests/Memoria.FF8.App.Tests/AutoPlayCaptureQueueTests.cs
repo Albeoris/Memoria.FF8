@@ -3,6 +3,33 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayCaptureQueueTests
 {
     [Fact]
+    public async Task AReadOnlyAuditDoesNotHoldTheWriterQueueButKeepsItsLeaseThroughAbandonment()
+    {
+        AutoPlayCaptureQueue queue = new();
+        TaskCompletionSource audit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource receipt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.Enqueue(() => { }, error =>
+        {
+            Assert.Null(error);
+            receipt.SetResult();
+        });
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+        while (!receipt.Task.IsCompleted)
+        {
+            await Task.Delay(10, deadline.Token);
+            queue.Poll();
+        }
+        Assert.False(audit.Task.IsCompleted);
+        Assert.Equal(0, queue.Count);
+
+        queue.Close(new TestWriterLease(disposed), audit.Task);
+        Assert.False(disposed.Task.IsCompleted);
+        audit.SetResult();
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task ABlockedWriteLeavesPollingResponsiveAndReceiptsArriveInOrder()
     {
         AutoPlayCaptureQueue queue = new();
@@ -43,5 +70,10 @@ public sealed class AutoPlayCaptureQueueTests
             queue.Poll();
         }
         Assert.Equal([1, 2], receipts);
+    }
+
+    private sealed class TestWriterLease(TaskCompletionSource released) : IDisposable
+    {
+        public void Dispose() => released.SetResult();
     }
 }

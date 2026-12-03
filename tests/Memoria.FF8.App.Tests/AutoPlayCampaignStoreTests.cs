@@ -324,6 +324,35 @@ public sealed class AutoPlayCampaignStoreTests
     }
 
     [Fact]
+    public async Task CampaignAuditIsOptionalWhileAnOrdinaryWriteStillFits()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The verification proof retains Windows read-only file handles.");
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.BackgroundCaptureEnabled = true;
+        controller.StartFromCurrentState();
+        await WaitForCapture(controller);
+
+        controller.MaintainCapture(deferWhileHeadroom: true);
+        Assert.NotNull(controller.CaptureAuditMilliseconds);
+        Assert.False(controller.CapturePending);
+        Assert.False(controller.CaptureCapacityPending);
+        string victory = controller.SaveBundle("battle-return-0001", state with { AppliedBattleResultIds = ["earned-first"] });
+        await WaitForCapture(controller);
+
+        Assert.Null(controller.Error);
+        Assert.Equal(victory, controller.LatestCheckpoint);
+        Assert.False(controller.CaptureCapacityPending);
+        // Strict collection consumes the background proof and releases obsolete handles.
+        controller.MaintainCapture();
+        await WaitForCapture(controller);
+        Assert.Null(controller.Error);
+        Assert.Equal(victory, controller.LatestCheckpoint);
+    }
+
+    [Fact]
     public async Task TheFirstBattleReturnAnchorReportsSchedulingBeforeItsReceipt()
     {
         using CaptureFixture fixture = new();
