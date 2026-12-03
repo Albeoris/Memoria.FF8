@@ -68,10 +68,7 @@ internal sealed partial class AutoPlayController
                 556 => Pick("556:gateway:1"),
                 575 when world.Events.PlayerActor is { Z: 0 } => Pick("575:gateway:2"),
                 575 => Contact(10),
-                578 => Pick("578:gateway:2"),
-                574 => Pick("574:gateway:1"),
-                569 when world.Events.PlayerActor is { X: < 0 } => Pick("569:gateway:2", "569:gateway:3"),
-                _ => UpperHall() ?? RouteTo(556)
+                _ => EastPassage() ?? RouteTo(556)
             };
         }
         if (light && station == 4)
@@ -85,7 +82,15 @@ internal sealed partial class AutoPlayController
         }
         if (hasFloodgateKey && heavy && (flags & 2) == 0)
         {
-            return field == 568 && world.ReadAutoPlayFieldProgramHash(568) == CastleFloodgateProgram ? Contact(8) : RouteTo(568);
+            return field switch
+            {
+                568 when world.ReadAutoPlayFieldProgramHash(568) == CastleFloodgateProgram => Contact(8),
+                575 when world.Events.PlayerActor is { Z: 0 } => Pick("575:gateway:2"),
+                575 => Pick("575:gateway:0"),
+                556 => Pick("556:gateway:0"),
+                585 => Pick("585:gateway:0"),
+                _ => EastPassage() ?? RouteTo(568)
+            };
         }
         if ((flags & 2) != 0 && events.EventMemory.Read(377, 1).Values is not [15])
         {
@@ -96,6 +101,13 @@ internal sealed partial class AutoPlayController
         string? Pick(params string[] targets) => targets.FirstOrDefault(available);
         string? Contact(int actor) => Pick($"{field}:line-action:{actor}", $"{field}:line:{actor}");
         string? RouteTo(int destination) => CastleGatewayToward(world, destination, available, finalApproach: true);
+        string? EastPassage() => field switch
+        {
+            578 => Pick("578:gateway:2"),
+            574 => Pick("574:gateway:1"),
+            569 when world.Events.PlayerActor is { X: < 0 } => Pick("569:gateway:2", "569:gateway:3"),
+            _ => UpperHall()
+        };
         string? UpperHall() => field == 570 ? Pick("570:gateway:6") : CastleUpperHallApproach(world, available);
     }
 
