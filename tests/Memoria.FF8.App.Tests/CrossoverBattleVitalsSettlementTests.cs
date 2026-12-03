@@ -28,8 +28,11 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Empty(suppressed.ExperienceRows([guest], _ => throw new InvalidOperationException("No name should be read without an award.")));
     }
 
-    [Fact]
-    public void Mixed_battle_uses_saved_dress_and_same_style_weapon_across_admission_and_private_restore()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Mixed_battle_uses_saved_dress_and_effective_weapon_across_admission_and_private_restore(bool foreignStyle, bool editedGeometry)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -40,7 +43,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
         int row = installed.FindPhysicalRow(0);
         const byte dress = 1;
-        const byte weapon = 2;
+        byte weapon = foreignStyle ? checked((byte)assets.WeaponDefinitions.First(definition => definition.CharacterId == 2).Id) : (byte)2;
         GameState nativeState = new()
         {
             CharacterVitals = installed,
@@ -50,8 +53,9 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         BattleCombatantDefinition control = Assert.Single(BattlePartyProjection.Create(nativeState, null, LiveMenuCatalog.ReadInstalled(game), assets, [checked((byte)row)]));
         Assert.Equal((int)dress, control.Costume);
         Assert.Equal((int)weapon, control.WeaponId);
-        BattleModel body = assets.LoadPlayer(0, control.Costume);
+        BattleModel body = assets.LoadPlayerForWeapon(0, control.Costume, weapon);
         Assert.NotEqual(assets.LoadPlayer(0).Name, body.Name);
+        IModelOverrideSource? overrides = editedGeometry ? new TestBattleGeometryOverride(body.Name) : null;
         BattleModel nativeWeapon = Assert.IsType<BattleModel>(assets.ResolvePlayerRenderWeapon(0, weapon, body));
 
         GameplaySaveComponentDocument defaults = GameplaySaveSessionLoaderTests.Document(game, world: false);
@@ -77,28 +81,30 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Equal(control.NativeAttack!.RawRecord.ToArray(), projected.Attack.RawRecord.ToArray());
         Assert.Equal(control.Hit, projected.Stats.Hit);
         Assert.Equal(control.NativeAttack.Power, projected.Attack.Power);
-        using CrossoverMixedBattle mixed = new(ff8Root!, source, host);
+        Assert.Equal(control.WeaponProfile, projected.WeaponProfile);
+        Assert.Equal(!foreignStyle, projected.HasGunblade);
+        Assert.Null(projected.AttackLoadoutUnsupportedReason);
+        using CrossoverMixedBattle mixed = new(ff8Root!, source, host, originModelOverrides: overrides);
         mixed.Actions.ReprojectWorkingKit();
         AssertEquipment(mixed);
 
         CombinedSessionSave retained = source with { Ff7 = original.Capture(), MixedBattlePayload = mixed.Capture() };
         using Ff7Session cold = Ff7Session.Restore(installation, retained.Ff7!);
-        using CrossoverMixedBattle restored = new(ff8Root!, retained, cold.Battle!);
+        using CrossoverMixedBattle restored = new(ff8Root!, retained, cold.Battle!, originModelOverrides: overrides);
         AssertEquipment(restored);
 
-        CrossoverGunbladeHostSnapshot oldSnapshot = mixed.Attack.Capture() with { Equipment = null };
+        CrossoverGunbladeHostSnapshot oldSnapshot = mixed.Attack.Capture() with { Equipment = null, UsesEffectiveEquipment = false };
         CrossoverFf8BattleKit legacy = CrossoverFf8BattleKit.Read(installed, assets, 0, row, document, oldSnapshot);
         Assert.Equal((byte)0, legacy.Costume);
         Assert.Equal(installed.GetBattleWeapon(row), legacy.Weapon);
 
-        int foreign = assets.WeaponDefinitions.First(definition => definition.CharacterId == 2).Id;
-        BattleLoadoutOverrides incompatible = new() { Characters = ImmutableSortedDictionary<int, BattleCharacterLoadoutOverride>.Empty.Add(0, new() { WeaponId = foreign, LimitFamilies = [BattleLimitFamily.Shot] }) };
-        CrossoverFf8BattleKit unavailable = CrossoverFf8BattleKit.Read(installed, assets, 0, row, document with { BattleLoadouts = incompatible });
-        Assert.Equal(installed.GetBattleWeapon(row), unavailable.Weapon);
-        Assert.Equal(dress, unavailable.Costume);
-        Assert.NotNull(unavailable.AttackLoadoutUnsupportedReason);
-        Assert.True(unavailable.LoadoutLimitsDisabled);
-        Assert.NotNull(unavailable.LimitLoadoutUnsupportedReason);
+        if (foreignStyle)
+        {
+            CrossoverGunbladeHostSnapshot oldStyle = oldSnapshot with { Equipment = new(dress, installed.GetBattleWeapon(row)) };
+            CrossoverFf8BattleKit retainedLegacy = CrossoverFf8BattleKit.Read(installed, assets, 0, row, document, oldStyle);
+            Assert.Equal(installed.GetBattleWeapon(row), retainedLegacy.Weapon);
+            Assert.NotNull(retainedLegacy.AttackLoadoutUnsupportedReason);
+        }
 
         void AssertEquipment(CrossoverMixedBattle battle)
         {
@@ -108,6 +114,37 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
             Assert.Equal(nativeWeapon.Name, visual.Weapon!.Name);
             Assert.Equal(dress, visual.Model.FileSelector129);
             Assert.Equal(assets.ReadWeaponProfile(weapon).Tier, visual.Model.FileSelector128.GetValueOrDefault());
+            if (editedGeometry)
+            {
+                Assert.NotNull(visual.Body.EditableOverride);
+                Assert.All(visual.Body.Meshes.SelectMany(mesh => mesh.Vertices), vertex => Assert.NotNull(vertex.NativePosition));
+                Assert.NotEqual(body.Meshes.Sum(mesh => mesh.Faces.Count), visual.Body.Meshes.Sum(mesh => mesh.Faces.Count));
+                Assert.NotEmpty(Memoria.FF8.Rendering.CrossoverFf8BattleActorRenderer.CaptureActorGeometry(visual).GuestFaces);
+            }
+        }
+    }
+
+    private sealed class TestBattleGeometryOverride(string selectedBody) : IModelOverrideSource
+    {
+        public FieldModel Apply(string modelId, FieldModel original) => original;
+        public BattleStage Apply(string modelId, BattleStage original) => original;
+        public WorldStaticModel Apply(string modelId, WorldStaticModel original) => original;
+
+        public BattleModel Apply(string modelId, BattleModel original)
+        {
+            if (original.Name != selectedBody)
+            {
+                return original;
+            }
+            EditableModel source = ModelExchange.FromBattle(original);
+            EditableModel edited = source with { Meshes = source.Meshes.Select((mesh, index) => index == 0 ? mesh with { Indices = mesh.Indices.Skip(3).ToArray() } : mesh).ToArray() };
+            ImmutableArray<byte> bytes = NativeBattleModelGeometryWriter.Encode(edited, source).ToImmutableArray();
+            return ModelExchange.ToBattle(edited, original) with
+            {
+                NativeControlMeshes = original.NativeControlMeshes ?? original.Meshes,
+                NativeGeometryBytes = bytes,
+                NativeRenderGeometry = NativeBattleRawGeometryReader.Read(bytes.ToArray(), original.Bones.Count)
+            };
         }
     }
 

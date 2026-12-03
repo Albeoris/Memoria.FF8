@@ -6,6 +6,11 @@ public sealed record BattleResolvedLoadout(int CharacterId, BattleWeaponDefiniti
 
 public sealed partial class BattleAssets
 {
+    public static BattleModel PrepareEditableRenderModel(BattleModel model)
+    {
+        return BattleResourceReader.ReadEditableNativeRenderModel(model);
+    }
+
     public void PreparePlayerLoadout(int costume, BattleResolvedLoadout loadout, bool hasLimitOverride)
     {
         lock (modelResourceGate)

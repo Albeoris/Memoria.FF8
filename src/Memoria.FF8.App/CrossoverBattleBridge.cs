@@ -129,10 +129,42 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
     public uint StatusPassives { get; init; }
     public byte RenzokukenPower { get; init; }
     public CrossoverGuestEquipment? Equipment { get; init; }
+    public bool UsesEffectiveEquipment { get; init; }
+    public BattleWeaponProfile? WeaponProfile { get; init; }
+    public bool HasGunblade => WeaponProfile?.Supports(BattleWeaponCapabilities.Gunblade) ?? NativeGunbladeAttack.HasTrigger(CharacterId);
     public byte Costume => Equipment?.Costume ?? 0;
     public string? AttackLoadoutUnsupportedReason { get; init; }
     public string? LimitLoadoutUnsupportedReason { get; init; }
     public bool LoadoutLimitsDisabled { get; init; }
+    public ImmutableArray<BattleNativeLimitFamilyDefinition> LimitFamilies { get; init; }
+
+    public IReadOnlyList<BattleNativeLimitFamilyDefinition> AssignedLimitFamilies => LoadoutLimitsDisabled ? [] : LimitFamilies.IsDefault
+        ? BattleLimitFamilyRules.NativeFamilies(Limit.CharacterId).Select(family => new BattleNativeLimitFamilyDefinition(family, Limit)).ToArray()
+        : LimitFamilies;
+
+    public BattleNativeLimitDefinition? ReadLimitFamily(BattleLimitFamily family)
+    {
+        return AssignedLimitFamilies.FirstOrDefault(entry => entry.Family == family)?.Definition;
+    }
+
+    public bool HasLimitFamily(BattleLimitFamily family)
+    {
+        BattleWeaponCapabilities required = BattleLimitFamilyRules.RequiredWeapon(family);
+        return ReadLimitFamily(family) is not null && (required == BattleWeaponCapabilities.None || (WeaponProfile?.Supports(required) ?? true));
+    }
+
+    public string? LimitWeaponUnavailable(BattleLimitFamily family)
+    {
+        return HasLimitFamily(family) ? null : BattleLimitFamilyRules.RequiredWeapon(family) switch
+        {
+            BattleWeaponCapabilities.Gunblade => "Requires a gunblade.",
+            BattleWeaponCapabilities.ShotFirearm => "Requires a Shot-compatible firearm.",
+            BattleWeaponCapabilities.MachineGun => "Requires a compatible machine gun.",
+            BattleWeaponCapabilities.PairedBlades => "Requires paired blades.",
+            BattleWeaponCapabilities.ThrowingSpear => "Requires a compatible throwing spear.",
+            _ => null
+        };
+    }
 
     public string? OpeningCombatUnavailableReason()
     {
@@ -223,39 +255,38 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         string? weaponUnsupported = null;
         string? limitUnsupported = null;
         bool limitDisabled = false;
+        ImmutableArray<BattleNativeLimitFamilyDefinition> families = default;
         if (source.BattleLoadouts is { } assignments)
         {
             BattleResolvedLoadout loadout = resources.ResolveBattleLoadout(characterId, weapon, assignments);
             if (loadout.Weapon.Id != weapon)
             {
-                if (loadout.WeaponProfile.ResourceOwner != resources.WeaponDefinitions[weapon].CharacterId)
+                BattleNativeAction attack = resources.ReadPlayerNativeAttackData(vitals, row, loadout.Weapon.Id);
+                if (attack.AttackType is not (1 or 9 or 10))
                 {
-                    weaponUnsupported = "The equipped FFVIII weapon uses a different character's combat style, which mixed battles do not support.";
+                    weaponUnsupported = $"The equipped FFVIII weapon uses attack type {attack.AttackType}, which mixed battles do not support.";
+                }
+                else if (snapshot is { UsesEffectiveEquipment: false } && loadout.WeaponProfile.ResourceOwner != resources.WeaponDefinitions[weapon].CharacterId)
+                {
+                    weaponUnsupported = "This encounter was saved with the original weapon style. The equipped style will enter combat in the next encounter.";
                 }
                 else
                 {
-                    BattleNativeAction attack = resources.ReadPlayerNativeAttackData(vitals, row, loadout.Weapon.Id);
-                    if (attack.AttackType is 1 or 9 or 10)
-                    {
-                        weapon = checked((byte)loadout.Weapon.Id);
-                    }
-                    else
-                    {
-                        weaponUnsupported = $"The equipped FFVIII weapon uses attack type {attack.AttackType}, which mixed battles do not support.";
-                    }
+                    weapon = checked((byte)loadout.Weapon.Id);
                 }
             }
 
             BattleLimitFamily[] native = BattleLimitFamilyRules.NativeFamilies(characterId);
+            families = loadout.Families.ToImmutableArray();
             if (assignments.Get(characterId)?.LimitFamilies is { } configured)
             {
                 limitDisabled = configured.Length == 0;
-                if (!limitDisabled && !configured.SequenceEqual(native))
+                if (snapshot is { UsesEffectiveEquipment: false } && !limitDisabled && !configured.SequenceEqual(native))
                 {
                     limitUnsupported = "The FFVIII save assigns a different Limit configuration, which mixed battles do not support.";
                 }
             }
-            if (!limitDisabled && limitUnsupported is null && weaponUnsupported is not null && native.Any(family => BattleLimitFamilyRules.RequiredWeapon(family) != BattleWeaponCapabilities.None))
+            if (snapshot is { UsesEffectiveEquipment: false } && !limitDisabled && limitUnsupported is null && weaponUnsupported is not null && native.Any(family => BattleLimitFamilyRules.RequiredWeapon(family) != BattleWeaponCapabilities.None))
             {
                 limitUnsupported = weaponUnsupported;
             }
@@ -266,7 +297,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         {
             throw new InvalidDataException("Saved guest equipment differs from the admitted FFVIII loadout.");
         }
-        return ReadKit(vitals, resources, characterId, row, equipment) with { AttackLoadoutUnsupportedReason = weaponUnsupported, LimitLoadoutUnsupportedReason = limitUnsupported, LoadoutLimitsDisabled = limitDisabled || limitUnsupported is not null };
+        return ReadKit(vitals, resources, characterId, row, equipment) with { UsesEffectiveEquipment = snapshot?.UsesEffectiveEquipment ?? true, AttackLoadoutUnsupportedReason = weaponUnsupported, LimitLoadoutUnsupportedReason = limitUnsupported, LoadoutLimitsDisabled = limitDisabled || limitUnsupported is not null, LimitFamilies = families };
     }
 
     public CrossoverFf8BattleKit Reproject(NativeCharacterVitals vitals, BattleAssets resources)
@@ -278,9 +309,11 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         NativeCharacterVitals projected = CrossoverGuestRecord.ProjectIdentity(vitals, RecordRow, CharacterId);
         return ReadKit(projected, resources, CharacterId, RecordRow, Equipment) with
         {
+            UsesEffectiveEquipment = UsesEffectiveEquipment,
             AttackLoadoutUnsupportedReason = AttackLoadoutUnsupportedReason,
             LimitLoadoutUnsupportedReason = LimitLoadoutUnsupportedReason,
-            LoadoutLimitsDisabled = LoadoutLimitsDisabled
+            LoadoutLimitsDisabled = LoadoutLimitsDisabled,
+            LimitFamilies = LimitFamilies
         };
     }
 
@@ -292,12 +325,14 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
             throw new InvalidDataException("Mixed combat requires the admitted guest's exact saved HP.");
         }
         byte weapon = equipment?.Weapon ?? vitals.GetBattleWeapon(row);
+        BattleWeaponProfile profile = resources.ReadWeaponProfile(weapon);
         BattleNativePlayerStatRules rules = resources.ReadPlayerNativeStatRules(vitals, row, weapon);
         ImmutableArray<BattleNativeAction> spells = resources.NativeActions.Where(action => action.Command == 2 && action.KernelSection == 1 && action.ActionId != 0).ToImmutableArray();
-        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row), rules.Level, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), rules.WeaponRecord[2], resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
+        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row), rules.Level, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
         {
             CharacterId = (byte)characterId,
             Equipment = equipment,
+            WeaponProfile = profile,
             StatusPassives = rules.NativeStatusPassiveFlags ?? throw new InvalidDataException("The native character ability passives are missing."),
             RenzokukenPower = rules.CharacterRecord[33]
         };

@@ -64,7 +64,7 @@ internal static class CrossoverGunbladePresentation
             OriginalResource = weapon,
             ApplyActionContacts = current =>
             {
-                if (published || NativeGunbladeAttack.HasTrigger(state.Model.ModelId4) && state.ContactTiming is null)
+                if (published || NativeGunbladeAttack.HasTrigger(weapon.CombatStyleModelId ?? state.Model.ModelId4) && state.ContactTiming is null)
                 {
                     throw new InvalidDataException("Attack AA requires an unpublished contact and any prior gunblade trigger receipt.");
                 }

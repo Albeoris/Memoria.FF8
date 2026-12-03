@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -10,9 +11,10 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverRenzokukenHostTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    public void Original_Renzokuken_returns_one_FFVII_turn_after_cold_timing_and_B7(bool automatic, bool finisher)
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, false, 1)]
+    public void Original_Renzokuken_returns_one_FFVII_turn_after_cold_timing_and_B7(bool automatic, bool finisher, byte guestCharacter)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -28,8 +30,21 @@ public sealed class CrossoverRenzokukenHostTests(ITestOutputHelper output)
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == 300);
         NativeCharacterVitals origin = game.ReadNewGameCharacterVitals();
-        origin = origin.WithSavedHitPoints(origin.FindPhysicalRow(0), 1);
-        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, assets, 0);
+        int row = origin.FindPhysicalRow(guestCharacter);
+        origin = origin.WithSavedHitPoints(row, 1);
+        GameplaySaveComponentDocument? document = null;
+        if (guestCharacter != 0)
+        {
+            document = GameplaySaveSessionLoaderTests.Document(game, world: false) with
+            {
+                Characters = GameplaySaveCharacters.Capture(origin),
+                BattleLoadouts = new() { Characters = ImmutableSortedDictionary<int, BattleCharacterLoadoutOverride>.Empty.Add(guestCharacter, new() { WeaponId = 0, LimitFamilies = [BattleLimitFamily.Renzokuken] }) }
+            };
+        }
+        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, assets, guestCharacter, source: document);
+        Assert.True(kit.HasGunblade);
+        Assert.Equal(BattleLimitFamily.Renzokuken, Assert.Single(kit.AssignedLimitFamilies).Family);
+        Assert.Equal(0, kit.ReadLimitFamily(BattleLimitFamily.Renzokuken)!.CharacterId);
         ushort options = game.ReadNewGameLimitProgress().Options978!.Value;
         if (automatic)
         {
@@ -46,8 +61,9 @@ public sealed class CrossoverRenzokukenHostTests(ITestOutputHelper output)
         _ = selection.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
         Assert.Equal(finisher, plan.Finisher == 0);
         host = Host(request, null);
-        CrossoverBattleRoster roster = CrossoverBattleRoster.Create(Guid.NewGuid(), host.Capture(), [new(0, 0, 0)], []);
-        host.BindGuestVitals(new(roster.EncounterId, new('A', 64), 0, 0, 0, kit.RecordRow, kit.HitPoints, checked((ushort)kit.MaximumHitPoints), 6, 14, 24, 17));
+        CrossoverBattleRoster roster = CrossoverBattleRoster.Create(Guid.NewGuid(), host.Capture(), [new(0, 0, guestCharacter)], []);
+        Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
+        host.BindGuestVitals(new(roster.EncounterId, new('A', 64), 0, 0, guestCharacter, kit.RecordRow, kit.HitPoints, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense));
         CrossoverGunbladeHostAttack attack = Attack(null);
         attack.PrepareStanding(host.VisualPlacement(0));
         CrossoverGuestHostActions actions = Actions(null);
@@ -58,6 +74,7 @@ public sealed class CrossoverRenzokukenHostTests(ITestOutputHelper output)
         }
         Assert.True(actions.LimitReady);
         Assert.Equal(0, host.ReadyPlayer);
+        uint initialTargetHp = host.Actors.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints;
         Assert.True(host.SubmitGuestLimit(0, 4));
         List<long> numeric = [];
         List<long> visible = [];
@@ -114,21 +131,31 @@ public sealed class CrossoverRenzokukenHostTests(ITestOutputHelper output)
         Assert.Null(host.Action?.GuestLimit);
         Assert.Equal(Ff7BattleOutcome.Fighting, host.Outcome);
         Assert.True(host.Actors.Single(actor => actor.Actor.Slot == 5).Actor.HitPoints > 0);
-        Assert.Equal(0u, host.Actors.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints);
-        Assert.Equal(1u, host.Actors.Single(actor => actor.Actor.Slot == 4).Actor.Statuses & 1);
+        Ff7BattleAiActor struck = host.Actors.Single(actor => actor.Actor.Slot == 4).Actor;
+        Assert.True(struck.HitPoints < initialTargetHp);
+        if (guestCharacter == 0)
+        {
+            Assert.Equal(0u, struck.HitPoints);
+            Assert.Equal(1u, struck.Statuses & 1);
+        }
+        Assert.Equal((byte?)guestCharacter, actions.Visual!.Model.ModelId4);
         Assert.Equal((byte)1, actions.Visual!.Model.Sequence);
         Assert.True(actions.PeekSoundRequests().Length >= 2);
         output.WriteLine($"Original formation300 request{request} Renzokuken{plan.Variant}: numeric {string.Join(',', numeric)}, B7 {string.Join(',', visible)}, peak {renderedPackets} source packets, auto {automatic}, cold around two sides of presentation, native first MP KO, turn release and standing.");
 
         Ff7BattleSession Host(long id, Ff7BattleSnapshot? saved) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, id, requestFlags: 4, snapshot: saved, animations: animations);
-        CrossoverGunbladeHostAttack Attack(CrossoverGunbladeHostSnapshot? saved) => new(roster, kit, assets, game, global, () => host.CameraOutput, _ => 128, saved);
+        CrossoverGunbladeHostAttack Attack(CrossoverGunbladeHostSnapshot? saved)
+        {
+            kit = CrossoverFf8BattleKit.Read(origin, assets, guestCharacter, row, document, saved);
+            return new(roster, kit, assets, game, global, () => host.CameraOutput, _ => 128, saved);
+        }
         CrossoverGuestHostActions Actions(CrossoverGuestHostActionsSnapshot? saved) => new(roster, kit, origin, crt, attack, host, game, assets, saved, originLimitOptions: options, originLimitUiRandom: uiRandom);
 
         void Cold()
         {
             host = Host(request, RoundTrip(host.Capture()));
             attack = Attack(RoundTrip(attack.Capture()));
-            actions = Actions(RoundTrip(actions.Capture()));
+            actions = Actions(actions.Capture());
             host.BindGuestAttack(actions);
         }
     }

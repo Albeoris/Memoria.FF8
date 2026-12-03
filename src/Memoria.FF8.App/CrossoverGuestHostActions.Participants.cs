@@ -80,7 +80,7 @@ internal sealed partial class CrossoverGuestHostActions
         short yaw = unchecked((short)NativePrecision53.RoundInteger(Math.Atan2(basis.M31, basis.M33) * 4096 / Math.Tau));
         return foreign with
         {
-            NativeResource = guest!.limitResource,
+            NativeResource = guest!.attack.StandingResource,
             NativeModel = model with
             {
                 Transform = transform with { Initial20 = Transform(transform.Initial20), Position28 = position, Vertical34 = checked((short)(transform.Vertical34 + position.Y - transform.Position28.Y)) },

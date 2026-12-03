@@ -58,7 +58,7 @@ internal sealed partial class CrossoverGunbladeHostAttack
             throw new InvalidDataException("Physical attack particles require the active host target occurrence.");
         }
         NativeBattleModuleResource selected = ReadPhysicalResources().Single(item => item.Id == (byte)particle.PackedParameters);
-        if (selected.WrapperCallback == 0x56F9C0 && (model.ModelId4 != 4 || particle.Placement != 1 || contact || current is { Complete: false }))
+        if (selected.WrapperCallback == 0x56F9C0 && (CombatStyle != 4 || particle.Placement != 1 || contact || current is { Complete: false }))
         {
             throw new InvalidDataException("Rinoa's original projectile requires its original B0 model placement and a free shared module owner.");
         }

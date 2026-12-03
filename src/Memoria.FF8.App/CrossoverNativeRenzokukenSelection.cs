@@ -8,12 +8,13 @@ internal sealed record CrossoverNativeRenzokukenPlan(ushort Variant, byte? Finis
 {
     public static Ff7BattleGuestPhysicalHit ProjectContact(CrossoverFf8BattleKit kit, short timing)
     {
-        if (timing is not (0 or 1 or >= 20 and <= 32) || kit.RenzokukenPower == 0)
+        byte power = kit.ReadLimitFamily(BattleLimitFamily.Renzokuken)?.RenzokukenPower ?? kit.RenzokukenPower;
+        if (timing is not (0 or 1 or >= 20 and <= 32) || power == 0)
         {
             throw new InvalidDataException("The guest Renzokuken contact requires its original trigger timing and character power.");
         }
         // 485160 command251 takes character byte33. The host profile uses the same 20-to-8 conversion as Gunblade.
-        return ProjectPhysicalStrike(kit, kit.RenzokukenPower, timing / 20 + 2, false);
+        return ProjectPhysicalStrike(kit, power, timing / 20 + 2, false);
     }
 
     internal static Ff7BattleGuestPhysicalHit ProjectPhysicalStrike(CrossoverFf8BattleKit kit, byte nativePower, int multiplier, bool critical)

@@ -31,7 +31,7 @@ internal sealed partial class CrossoverGuestHostActions
         encounter.LimitLearning = encounter.LimitLearning.Bind(sourceShotFlags, progress.SpecialMagicFlags);
     }
 
-    private IReadOnlyList<CrossoverGuestAbility> ReadNativeAbilities() => abilityCatalog.Read(encounter.Working, kit, originLimitProgress, limitSelection?.Crisis ?? 0);
+    private IReadOnlyList<CrossoverGuestAbility> ReadNativeAbilities() => ApplyFamilyPresentationAvailability(abilityCatalog.Read(encounter.Working, kit, originLimitProgress, limitSelection?.Crisis ?? 0));
 
     public string? PlayerAttackUnsupportedReason => kit.AttackLoadoutUnsupportedReason;
     public ushort? PlayerAttackTheftLevel => !kit.Commands.IsDefaultOrEmpty && kit.Commands[0] == 12 ? checked((ushort)kit.Level) : null;
@@ -551,7 +551,7 @@ internal sealed partial class CrossoverGuestHostActions
         int[] slots = host.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor.Slot).Order().ToArray();
         ImmutableArray<CrossoverNativeMagicTarget> targets = BindPresentationTargets(slots, (_, index) => contact with { Recipient = index });
         ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(original, target, targets);
-        CrossoverNativeMagicPresentationState state = fireProgram.Begin(source, target, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, contacts: contacts, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement));
+        CrossoverNativeMagicPresentationState state = fireProgram.Begin(source, target, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, contacts: contacts, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(original));
         return fireProgram.BeginPreflight(state, () => ReadAbilityAnchor(placement, target), () => ReadAbilityTransform(placement, target), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix),
             readForeignGeometry is null && encounter.GuestAt(target) is null ? null : () => ReadAbilityForeign(placement, target), readForeignGeometry is null && slots.Any(slot => encounter.GuestAt(slot) is null) ? null : slot => ReadAbilityForeign(placement, slot));
     }

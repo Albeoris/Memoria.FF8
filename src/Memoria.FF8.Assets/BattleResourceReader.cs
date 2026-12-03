@@ -112,6 +112,23 @@ internal static partial class BattleResourceReader
 
     private static TextureSourceAddress TextureAddress(string name, int member, int palette, TimImage tim) => new(new ResourceKey("battle/" + name.ToLowerInvariant()), $"texture/{member}", palette, 0, 0, tim.PixelWidth, tim.Height, tim.PixelWidth, tim.Height);
 
+    public static BattleModel ReadEditableNativeRenderModel(BattleModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (model.EditableOverride is not { } edited || model.NativeGeometryBytes is not { } geometry)
+        {
+            return model;
+        }
+        NativeBattleEffectHeapAllocation pack = model.NativeWeaponTexturePack ?? model.NativeBodyTexturePack ?? throw new InvalidDataException("Editable battle geometry requires its original native texture slots.");
+        byte[] textureBytes = pack.Data.ToArray();
+        using BinaryReader textureReader = Reader(textureBytes);
+        IReadOnlyList<ModelTexture> textures = Textures(textureReader, textureBytes, 0);
+        using BinaryReader geometryReader = Reader(geometry.ToArray());
+        IReadOnlyList<BattleMesh> meshes = Geometry(geometryReader, 0, model.Bones.Count, textures);
+        PixelImage[] images = textures.Select((texture, slot) => edited.Meshes.FirstOrDefault(mesh => mesh.NativeTexture == slot) is { } mapped ? edited.Textures[mapped.Texture] : texture.Image).ToArray();
+        return model with { Meshes = meshes, Textures = images };
+    }
+
     private static IReadOnlyList<BattleMesh> Geometry(BinaryReader reader, int offset, int boneCount, IReadOnlyList<ModelTexture> textures)
     {
         reader.BaseStream.Position = offset;

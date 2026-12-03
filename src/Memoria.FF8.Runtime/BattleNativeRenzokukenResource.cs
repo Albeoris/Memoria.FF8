@@ -7,6 +7,12 @@ public sealed record BattleNativeRenzokukenResource(ushort MagicId, uint Service
 {
     public ImmutableArray<BattleNativeRenzokukenTargetResource> TargetResources { get; init; } = [];
 
+    public NativeBattleGraphicsResource BindGraphicsResource(NativeBattleGraphicsResource original)
+    {
+        NativeBattleGraphicsResource changed = BindGraphicsResource(original.PoseSource ?? throw new NotSupportedException("Embedded native pose requires its original skeleton owner."), original.LinkedPoseSource);
+        return (changed with { Geometry = original.Geometry, LinkedGeometry = original.LinkedGeometry, LinkedGeometryUsesBodySkeleton = original.LinkedGeometryUsesBodySkeleton, LinkedTexturePack = original.LinkedTexturePack, AnimationBankOverrides = original.AnimationBankOverrides }).ApplyAnimationBankOverrides("renzokuken-" + MagicId);
+    }
+
     public NativeBattleGraphicsResource BindGraphicsResource(NativeBattlePoseSource original, NativeBattlePoseSource? originalLinked = null)
     {
         original.Validate();

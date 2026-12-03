@@ -72,7 +72,7 @@ internal static partial class CrossoverNativeRenzokukenEntry
 
     public static (NativeBattleGraphicsModel Model, NativeBattleGraphicsResource Resource) ReplaceSource(NativeBattleGraphicsModel model, NativeBattleGraphicsResource previous, NativeBattleRenzokuken160ActorResource binding)
     {
-        NativeBattleGraphicsResource replacement = binding.Resource.BindGraphicsResource(previous.PoseSource ?? throw new InvalidDataException("The Renzokuken source has no original body skeleton."), previous.LinkedPoseSource);
+        NativeBattleGraphicsResource replacement = binding.Resource.BindGraphicsResource(previous);
         model = NativeBattleSequenceSelections.RetainDecodedPose5022C0(model, previous);
         model = model with { ResourceMagicId = binding.Resource.MagicId, Flags2 = (ushort)((model.Flags2 ?? throw new InvalidDataException("The source resource change has no model WORD2.")) | 8) };
         if (((model.Flags8 ?? throw new InvalidDataException("The source resource change has no model DWORD8.")) & 0x18) == 0)

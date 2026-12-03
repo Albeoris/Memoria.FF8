@@ -61,6 +61,7 @@ internal sealed record CrossoverGunbladeHostSnapshot(Guid EncounterId, Ff7Battle
     public NativeGlobalRandomState? OriginGlobalRandom { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestEquipment? Equipment { get; init; }
+    public bool UsesEffectiveEquipment { get; init; }
     public bool Cancelled { get; init; }
     public long? ReactionTick { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -90,6 +91,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     private readonly BattleModel? weapon;
     private readonly GameAssets game;
     private readonly NativeBattleGraphicsResource resource;
+    private byte CombatStyle => resource.CombatStyleModelId ?? kit.CharacterId;
     private readonly Lazy<NativeBattleGraphicsResource> entryResource;
     private readonly Lazy<NativeBattleGraphicsResource>? victoryResource;
     private readonly string? victoryBank;
@@ -120,19 +122,20 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         sourceOwner = roster.ReadModelOwner(ActorSlot) as BattlePartyModelOwner ?? throw new InvalidDataException("The guest Attack requires its original party actor.");
         sourceRoster = new([sourceOwner]);
         sourceAliases = new(sourceRoster, [(NativeBattleModelSlot.Decode(checked((byte)ActorSlot)), sourceOwner)]);
-        body = assets.LoadPlayer(kit.CharacterId, kit.Costume);
-        weapon = assets.ResolvePlayerRenderWeapon(kit.CharacterId, kit.Weapon, body);
-        resource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, Costume = kit.Costume, WeaponId = kit.Weapon });
+        BattleModel loadedBody = assets.LoadPlayerForWeapon(kit.CharacterId, kit.Costume, kit.Weapon);
+        BattleModel? loadedWeapon = assets.ResolvePlayerRenderWeapon(kit.CharacterId, kit.Weapon, loadedBody);
+        body = BattleAssets.PrepareEditableRenderModel(loadedBody);
+        weapon = loadedWeapon is null ? null : BattleAssets.PrepareEditableRenderModel(loadedWeapon);
+        resource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, Costume = kit.Costume, WeaponId = kit.Weapon, WeaponProfile = kit.WeaponProfile });
         sequences = game.ReadNativeBattleCommandSequences();
         graphicsRules = game.ReadNativeBattleGraphicsRules();
         entryResource = new(resource.BindPartyEntryAnimationBank);
-        byte style = resource.CombatStyleModelId ?? kit.CharacterId;
-        if (graphicsRules.VictoryModelSections?.FirstOrDefault(section => section.Model == style) is { } victory)
+        if (graphicsRules.VictoryModelSections?.FirstOrDefault(section => section.Model == CombatStyle) is { } victory)
         {
             victoryBank = "victory-" + victory.Section;
             victoryResource = new(() => NativeBattleVictoryResources.ReadAnimationBank(assets.ReadNativeBattleFile(766), resource, victory.Section));
         }
-        publicationDuration = NativeGunbladeAttack.HasTrigger(kit.CharacterId) ? graphicsRules.UiPublicationDuration ?? throw new NotSupportedException("The original guest trigger requires its executable UI publication period.") : 0;
+        publicationDuration = kit.HasGunblade ? graphicsRules.UiPublicationDuration ?? throw new NotSupportedException("The original guest trigger requires its executable UI publication period.") : 0;
         state = snapshot ?? new(roster.EncounterId, null, 0, 0, false, false, null, null, globalRandom, NativeBattleAuxiliaryState.Clear(), null, null, 0);
         state = state with { OriginGlobalRandom = state.OriginGlobalRandom ?? globalRandom, IdleTextures = state.IdleTextures is { } savedTextures ? NativeBattleEffectComponentStorage.Restore(savedTextures) : null };
         if (snapshot?.Auxiliary.Head is not null)
@@ -185,6 +188,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     public CrossoverGunbladeHostSnapshot Capture() => state with
     {
         Equipment = kit.Equipment,
+        UsesEffectiveEquipment = kit.UsesEffectiveEquipment,
         IdleTextures = state.IdleTextures is { } textures ? NativeBattleEffectComponentStorage.Capture(textures) : null,
         PhysicalEffects = state.PhysicalEffects is { } effects ? CapturePhysicalEffects(effects) : null
     };
@@ -382,7 +386,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
 
     public bool Supports(Ff7BattleGuestAttackTarget target)
     {
-        if (target.CollisionRadius == 0 || kit.CharacterId == 8 && target.JointCount is not (> 1 and <= 256))
+        if (target.CollisionRadius == 0 || CombatStyle == 8 && target.JointCount is not (> 1 and <= 256))
         {
             return false;
         }
@@ -512,7 +516,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
             {
                 NativeBattleSequenceSound source = new(checked((byte)cue.First), cue.Kind == NativeBattleSequenceCueKind.ActorSound, checked((byte)cue.Second), checked((ushort)cue.Third)) { OverrideOnContact4 = cue.OverrideSoundOnContact4 };
                 // TODO(TD-025): Supply the mixed contact's flags for the sequence's alternate miss sound.
-                NativeBattleModuleSound? sound = NativeBattleSequenceAudio.Resolve505AB0(source, sourceOwner, () => roster.ReadModelOwner(invocation.TargetSlot), _ => kit.CharacterId,
+                NativeBattleModuleSound? sound = NativeBattleSequenceAudio.Resolve505AB0(source, sourceOwner, () => roster.ReadModelOwner(invocation.TargetSlot), _ => resource.SequenceSoundModelId ?? CombatStyle,
                     owner => owner == sourceOwner ? NativeBattlePoseMatrices.ReadBone(current, resource.PoseSource!, 241, 0) : state.EffectTarget ?? throw new InvalidDataException("The guest Attack sound lost its selected host target."),
                     position => readHostPan(Vector3.Transform(new(position.X, position.Y, position.Z), originToHost)), graphicsRules.ActorSounds1120, 0);
                 if (sound is not null)
@@ -531,7 +535,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
             },
             ApplyActionContacts = current =>
             {
-                if (NativeGunbladeAttack.HasTrigger(kit.CharacterId) != (prepared is not null))
+                if (kit.HasGunblade != (prepared is not null))
                 {
                     throw new InvalidDataException("The native physical contact timing contradicts the selected weapon's attack type.");
                 }
@@ -613,7 +617,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     internal static Ff7BattleGuestPhysicalHit ProjectContact(CrossoverFf8BattleKit kit, short timing)
     {
         BattleNativeAction native = kit.Attack;
-        bool gunblade = NativeGunbladeAttack.HasTrigger(kit.CharacterId);
+        bool gunblade = kit.HasGunblade;
         byte accuracy = native.Hit ?? 255;
         byte power = ProjectPhysicalPower(native.Power, gunblade ? timing / 20 + 2 : 2);
         Ff7BattleAttack? status = Ff7GuestBattleStatuses.ToHostStatusRecord(native.Statuses0, native.Statuses1, native.StatusAttack);

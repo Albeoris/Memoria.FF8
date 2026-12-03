@@ -82,10 +82,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         ValidateItemQueue();
         fire = saved?.Fire;
         NativeBattleGraphicsResource sourceResource = attack.StandingResource;
-        fireProgram = new(game, sourceResource, assets, ActorSlot, ReadPresentationOwner, ReadSceneParticipants, ReadPresentationParticipant, ReadPresentationSceneContext, () => host.Actors.Count(actor => actor.Actor.Slot < 3), sourcePrograms: kit.Limit.Command == 5 ? game.ReadNativeRenzokukenResources() : default);
-        limitResource = sourceResource;
+        BindLoadoutFamilyResources();
+        fireProgram = new(game, sourceResource, assets, ActorSlot, ReadPresentationOwner, ReadSceneParticipants, ReadPresentationParticipant, ReadPresentationSceneContext, () => host.Actors.Count(actor => actor.Actor.Slot < 3), sourcePrograms: CanUseLimitFamily(BattleLimitFamily.Renzokuken) ? game.ReadNativeRenzokukenResources() : default)
+        {
+            ResolveActionResource = ReadActionSource
+        };
+        limitResource = ReadLimitFamilyResource(BattleLimitFamily.Renzokuken);
         attack.BindNativeTargetGeometry((placement, slot) => encounter.GuestAt(slot) is null ? null : ReadAbilityForeign(placement, slot));
-        limitProgram = new(game, sourceResource, graphicsRules);
+        limitProgram = new(game, limitResource, graphicsRules);
         limitOptions = originLimitOptions;
         limitUiRandom = limitOptions is null ? null : saved?.LimitUiRandom ?? originLimitUiRandom;
         limitSelection = saved?.LimitSelection ?? CrossoverNativeRenzokukenSelection.Begin(host.RequestId, host.Formation.FormationId);
@@ -257,7 +261,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     {
         get
         {
-            CrossoverFf8BattleActorVisual? visual = LimitVisual ?? (PresentedFire is { } current && attack.Visual is { } caster ? caster with { Model = current.Presentation.Cast.Model, OriginToHost = current.Placement.Matrix, BodyTextures = current.Presentation.BodyTextures, Textures = current.Presentation.Textures } : attack.Visual);
+            CrossoverFf8BattleActorVisual? visual = LimitVisual ?? (PresentedFire is { } current && attack.Visual is { } caster ? CastVisual(caster, current) : attack.Visual);
             int offset = host.RenderActorFloatOffset(ActorSlot);
             return visual is null || offset == 0 ? visual : visual with { OriginToHost = visual.OriginToHost * Matrix4x4.CreateTranslation(0, offset, 0), ShadowGroundOffsetY = offset };
         }
@@ -420,7 +424,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             else
             {
                 ImmutableArray<CrossoverNativeMagicTarget> targets = PresentationTargets(preparedGroup.IsEmpty ? [hit] : preparedGroup, original);
-                program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement));
+                program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(original));
             }
         }
         catch

@@ -97,8 +97,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (graphics.ActorModels.Get(owner).ResourceMagicId is ushort magic)
         {
-            NativeBattleGraphicsResource changed = this.resources.NativeRenzokukenResources.Single(resource => resource.MagicId == magic).BindGraphicsResource(originalResource.PoseSource ?? throw new NotSupportedException("Embedded native pose requires its original skeleton owner."), originalResource.LinkedPoseSource);
-            return (changed with { Geometry = originalResource.Geometry, LinkedGeometry = originalResource.LinkedGeometry, LinkedGeometryUsesBodySkeleton = originalResource.LinkedGeometryUsesBodySkeleton, LinkedTexturePack = originalResource.LinkedTexturePack, AnimationBankOverrides = originalResource.AnimationBankOverrides }).ApplyAnimationBankOverrides("renzokuken-" + magic);
+            return resources.NativeRenzokukenResources.Single(resource => resource.MagicId == magic).BindGraphicsResource(originalResource);
         }
         return model.UsesEntryAnimationBank ? ResolveNativeEntryAnimationResource((BattlePartyModelOwner)owner, originalResource) : originalResource;
     }

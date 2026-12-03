@@ -551,7 +551,7 @@ internal sealed partial class CrossoverGuestHostActions
         ushort geometrySlots = (ushort)slots.Where(slot => hasGeometry || encounter.GuestAt(slot) is not null).Sum(slot => 1 << slot);
         Func<int, BattleModelOwner> readOwner = process ? ReadProcessParticipantOwner : ReadPresentationOwner;
         ImmutableArray<CrossoverNativeMagicParticipant> processBindings = process ? ProcessParticipantBindings : [];
-        return new(ActorSlot, limitResource, fireProgram.CaptureStandingInputs(), source, encounter.CrtRandom, encounter.GlobalRandom, slots, participants, host.Actors.Count(actor => actor.Actor.Slot < 3), geometrySlots, processBindings,
+        return new(ActorSlot, attack.StandingResource, fireProgram.CaptureStandingInputs(), source, encounter.CrtRandom, encounter.GlobalRandom, slots, participants, host.Actors.Count(actor => actor.Actor.Slot < 3), geometrySlots, processBindings,
             CaptureProbeValue(() => CrossoverBattleCamera.CaptureHostPose(host.RenderCameraOutput, placement)), CaptureProbeValue(() => CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix)),
             () => readArenaGeometry is null ? null : CrossoverNativeArena.Read(readArenaGeometry(), placement.Matrix),
             readOwner, slot => ReadAbilityForeign(placement, slot), slot => ReadAbilityAnchor(placement, slot), slot => ReadAbilityTransform(placement, slot),

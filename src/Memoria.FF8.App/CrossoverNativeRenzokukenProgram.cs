@@ -189,7 +189,7 @@ internal sealed partial class CrossoverNativeRenzokukenProgram(GameAssets game, 
         static NativeBattleModuleSound ToSound(NativeBattleRenzokuken160Sound sound) => new(sound.Descriptor, unchecked((uint)sound.First), null) { Pan = checked((byte)sound.Second), RawPan = unchecked((uint)sound.Second) };
     }
 
-    public NativeBattleGraphicsResource BindReplacement(CrossoverNativeRenzokukenEntryState state) => state.Resources.ActorResource.BindGraphicsResource(original.PoseSource!, original.LinkedPoseSource);
+    public NativeBattleGraphicsResource BindReplacement(CrossoverNativeRenzokukenEntryState state) => state.Resources.ActorResource.BindGraphicsResource(original);
 
     public static CrossoverNativeRenzokukenProgramState Capture(CrossoverNativeRenzokukenProgramState source) => source with { Effect = CrossoverNativeRenzokukenEntry.Capture(source.Effect) };
     public static CrossoverNativeRenzokukenProgramState Restore(CrossoverNativeRenzokukenProgramState source) => source with { Effect = CrossoverNativeRenzokukenEntry.Restore(source.Effect) };

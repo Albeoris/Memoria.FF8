@@ -95,39 +95,46 @@ internal static class CrossoverGuestAbilityCatalog
 
     private static void AddLimits(List<CrossoverGuestAbility> choices, IReadOnlyList<BattleNativeAction> nativeActions, Func<byte, BattleNativeCommandBinding> readCommand, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisis)
     {
-        byte command = kit.Limit.Command;
-        if (command == 15 && limits is not null)
+        bool addedRinoaProcess = false;
+        foreach (BattleNativeLimitFamilyDefinition family in kit.AssignedLimitFamilies)
         {
-            limits.Validate();
-            foreach (BattleNativeAction action in nativeActions.Where(action => action.Command == 15 && action.CrisisLevel == crisis && action.ActionId < 16 && (limits.BlueMagicFlags & (1 << action.ActionId)) != 0))
+            byte command = family.Definition.Command;
+            if (kit.LimitWeaponUnavailable(family.Family) is { } unsupported)
             {
-                choices.Add(Choice(action, "Blue Magic", 1));
+                choices.Add(new(Key(command, 0), command, "Limit", readCommand(command).Name, null, 0, unsupported));
+                continue;
             }
-            return;
+            if (family.Family == BattleLimitFamily.BlueMagic && limits is not null)
+            {
+                limits.Validate();
+                foreach (BattleNativeAction action in nativeActions.Where(action => action.Command == 15 && action.CrisisLevel == crisis && action.ActionId < 16 && (limits.BlueMagicFlags & (1 << action.ActionId)) != 0))
+                {
+                    choices.Add(Choice(action, "Blue Magic", 1));
+                }
+                continue;
+            }
+            if (family.Definition.CharacterId is >= 6 and <= 10)
+            {
+                ushort id = NativeBattleLimitRules.GuestActionId(family.Definition.CharacterId);
+                BattleNativeAction action = nativeActions.Single(action => action.Command == command && action.ActionId == id && (action.CrisisLevel is null || action.CrisisLevel == crisis));
+                choices.Add(Choice(action, "Limit", 1));
+                continue;
+            }
+            if (command is 11 or 14 or 16 or 19)
+            {
+                // Combine and Angel Wing share one original command header, then select independently.
+                if (command != 19 || !addedRinoaProcess)
+                {
+                    choices.Add(new(Key(command, 0), command, "Limit", readCommand(command).Name, null, 1, null));
+                    addedRinoaProcess |= command == 19;
+                }
+                continue;
+            }
+            string reason = family.Family == BattleLimitFamily.Renzokuken ? "Renzokuken requires its native trigger and finisher selection process."
+                : family.Family == BattleLimitFamily.BlueMagic ? "Blue Magic requires the saved learned spell flags."
+                : "This Limit requires its native selection process.";
+            choices.Add(Invocation(readCommand(command), "Limit", reason));
         }
-        if (kit.CharacterId is >= 6 and <= 10)
-        {
-            ushort id = NativeBattleLimitRules.GuestActionId(kit.CharacterId);
-            BattleNativeAction action = nativeActions.Single(action => action.Command == command && action.ActionId == id && (action.CrisisLevel is null || action.CrisisLevel == crisis));
-            choices.Add(Choice(action, "Limit", 1));
-            return;
-        }
-        if (command is 11 or 14 or 16 or 19)
-        {
-            choices.Add(new(Key(command, 0), command, "Limit", readCommand(command).Name, null, 1, null));
-            return;
-        }
-        string reason = command switch
-        {
-            5 => "Renzokuken requires its native trigger and finisher selection process.",
-            11 => "Duel requires its native timed move selection process.",
-            14 => "Shot requires its native ammunition selection and firing process.",
-            15 => "Blue Magic requires the saved learned spell flags.",
-            16 => "Slots requires its native spell and repetition selection process.",
-            19 => "Combine and Angel Wing require their saved battle flags and native selection process.",
-            _ => "This Limit requires its native selection process."
-        };
-        choices.Add(Invocation(readCommand(command), "Limit", reason));
     }
 
     private static CrossoverGuestAbility Choice(BattleNativeAction action, string category, int stock)

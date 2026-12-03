@@ -76,11 +76,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         _ => null
     };
     public bool SlotsChoosing => mixedProcessActive && mixedSlots is not null && !mixedSlotsAccepted;
-    public IReadOnlyList<BattleNativeDuelChoice> DuelProcessChoices => mixedDuel is { Phase: BattleNativeDuelPhase.Ready } duel ? NativeBattleDuelRules.Choices(kit.Limit, duel.MoveSetId, originLimitProgress!.DuelFlags, assets.NativeActions) : [];
+    public IReadOnlyList<BattleNativeDuelChoice> DuelProcessChoices => mixedDuel is { Phase: BattleNativeDuelPhase.Ready } duel ? NativeBattleDuelRules.Choices(kit.ReadLimitFamily(BattleLimitFamily.Duel)!, duel.MoveSetId, originLimitProgress!.DuelFlags, assets.NativeActions) : [];
     private bool IsProcessInvocation(ushort ability)
     {
         return (ability >> 8) is 11 or 14 or 16 or 19 &&
-            ProcessAbilities(ReadNativeAbilities()).Any(choice => choice.Key == ability && choice.NativeAction is null && choice.Command is 11 or 14 or 16 or 19);
+            ProcessAbilities(ReadNativeAbilities()).Any(choice => choice.Key == ability && choice.RuleUnsupportedReason is null && choice.NativeAction is null && choice.Command is 11 or 14 or 16 or 19);
     }
 
     public bool StartsLimitSelectionWithoutTarget(ushort ability) => (ability >> 8) is 16 or 19 && IsProcessInvocation(ability);
@@ -108,14 +108,15 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private IReadOnlyList<CrossoverGuestAbility> ProcessAbilities(IReadOnlyList<CrossoverGuestAbility> original)
     {
-        bool processChoices = !kit.LoadoutLimitsDisabled && limitSelection is { Crisis: > 0 } && kit.Limit.Command is 14 or 19;
-        if (!processChoices && processAction is null)
+        bool shotChoices = limitSelection is { Crisis: > 0 } && CanUseLimitFamily(BattleLimitFamily.Shot);
+        bool rinoaChoices = limitSelection is { Crisis: > 0 } && (kit.HasLimitFamily(BattleLimitFamily.Combine) || kit.HasLimitFamily(BattleLimitFamily.AngelWing));
+        if (!shotChoices && !rinoaChoices && processAction is null)
         {
             return original;
         }
 
         List<CrossoverGuestAbility> result = original.ToList();
-        if (processChoices && kit.Limit.Command == 14)
+        if (shotChoices)
         {
             result.RemoveAll(choice => choice.Command == 14);
             foreach (BattleNativeAction shot in assets.NativeActions.Where(action => action.Command == 14 && action.ActionId < 8))
@@ -127,17 +128,17 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                 }
             }
         }
-        if (processChoices && limitSelection is { } rinoa && kit.Limit.Command == 19)
+        if (rinoaChoices && limitSelection is { } rinoa)
         {
             result.RemoveAll(choice => choice.Command == 19);
-            if ((sourceBattleFlags & 0x10) == 0 && originLimitProgress is { } learned)
+            if (kit.ReadLimitFamily(BattleLimitFamily.Combine) is { } combine && (sourceBattleFlags & 0x10) == 0 && originLimitProgress is { } learned)
             {
                 ushort id = NativeBattleLimitRules.AngeloActionId(rinoa.Crisis, (byte)(learned.AngeloFlags >> 4));
-                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, id), 19, "Limit", kit.Limit.InvocationChoices[0].Name, null, 1, null));
+                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, id), 19, "Limit", combine.InvocationChoices[0].Name, null, 1, familyResourceFailures.GetValueOrDefault(BattleLimitFamily.Combine)));
             }
-            if ((sourceBattleFlags & 0x20) != 0)
+            if (kit.ReadLimitFamily(BattleLimitFamily.AngelWing) is { } wing && (sourceBattleFlags & 0x20) != 0)
             {
-                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, 4), 19, "Limit", kit.Limit.InvocationChoices[1].Name, null, 1, null));
+                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, 4), 19, "Limit", wing.InvocationChoices[1].Name, null, 1, familyResourceFailures.GetValueOrDefault(BattleLimitFamily.AngelWing)));
             }
         }
         if (processAction is { } action)
@@ -192,10 +193,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         previousProcessButtons = processButtons;
         if (choice.Command == 11)
         {
-            byte moveSet = NativeBattleDuelRules.InitialMoveSet(kit.Limit, crisis);
-            short timer = NativeBattleDuelRules.Timer(kit.Limit, crisis);
+            BattleNativeLimitDefinition duel = kit.ReadLimitFamily(BattleLimitFamily.Duel)!;
+            byte moveSet = NativeBattleDuelRules.InitialMoveSet(duel, crisis);
+            short timer = NativeBattleDuelRules.Timer(duel, crisis);
             mixedDuel = new(moveSet, ReadMixedLimitTarget(target), timer, timer, BattleNativeDuelPhase.Opening) { Ui = new(BattleTimedInputUiPhase.Opening) };
-            byte opening = NativeBattleDuelRules.ActionId(kit.Limit, moveSet);
+            byte opening = NativeBattleDuelRules.ActionId(duel, moveSet);
             pendingDuelOpening = opening;
             BattleNativeAction first = assets.NativeActions.Single(action => action.Command == 241 && action.ActionId == opening);
             QueueProcessAction(first with { Command = 11, ActionId = 0, AttackType = 0, Power = 0, HitCount = 1, AttackFlags = 3, DamagePresentation = 0, Element = 0, Statuses0 = 0, Statuses1 = 0, CrisisLevel = crisis, Name = choice.Name }, true);
@@ -203,7 +205,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         else if (choice.Command == 14)
         {
             byte id = checked((byte)(ability & 255));
-            short timer = checked((short)(4 * kit.Limit.ShotTimers[crisis - 1]));
+            short timer = checked((short)(4 * kit.ReadLimitFamily(BattleLimitFamily.Shot)!.ShotTimers[crisis - 1]));
             byte ammo = encounter.Items!.Slots.First(stock => stock.ItemId == 101 + id && stock.Count != 0).Count;
             mixedShot = new(id, ReadMixedLimitTarget(target), timer, timer, ammo, BattleNativeShotPhase.Opening) { Ui = new(BattleTimedInputUiPhase.Opening) };
             SelectProcessAction(14, id);
@@ -285,7 +287,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public void RerollProcessSlots()
     {
-        if (!mixedProcessActive || kit.Limit.Command != 16 || mixedSlotsAccepted || mixedSlotsDeal is not null)
+        if (!mixedProcessActive || !kit.HasLimitFamily(BattleLimitFamily.Slot) || mixedSlotsAccepted || mixedSlotsDeal is not null)
         {
             throw new InvalidOperationException("Do over requires the active native Slots selection.");
         }
@@ -300,7 +302,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     private BattleNativeSlotsRoll RollProcessSlots(byte crisis, ref NativeBattleRandomState random)
     {
         NativeBattleRandomState next = random.Draw(out byte level).Draw(out byte bucket).Draw(out byte spell).Draw(out byte repeats);
-        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(kit.Limit, kit.Level, crisis, level, bucket, spell, repeats, encounter.Preferences.Tuning.Slots, kit.Weapon);
+        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(kit.ReadLimitFamily(BattleLimitFamily.Slot)!, kit.Level, crisis, level, bucket, spell, repeats, encounter.Preferences.Tuning.Slots, kit.Weapon);
         _ = SlotsCastAction(roll);
         random = next;
         return roll;
@@ -692,7 +694,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             return processTarget;
         }
         int target = System.Numerics.BitOperations.TrailingZeroCount((uint)processTarget);
-        bool automatic = mixedSlots is not null || angelWingCast || kit.Limit.Command == 19 && action.Command == 19 || mixedDuel is { Phase: BattleNativeDuelPhase.Finisher } && (flags & 0x30) != 0x10;
+        bool automatic = mixedSlots is not null || angelWingCast || action.Command == 19 || mixedDuel is { Phase: BattleNativeDuelPhase.Finisher } && (flags & 0x30) != 0x10;
         if (!automatic)
         {
             return AbilityTargetMask(action, target);
@@ -1051,7 +1053,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
             BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(targetSlot) : ReadPresentationOwner(targetSlot);
             NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
-            CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, targetSlot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement));
+            CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, targetSlot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(action));
             return fireProgram.TryPreflight(state, () => ReadAbilityAnchor(placement, targetSlot), () => ReadAbilityTransform(placement, targetSlot), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix), readForeignGeometry is null && encounter.GuestAt(targetSlot) is null ? null : () => ReadAbilityForeign(placement, targetSlot), out string? reason, readGroupForeign: readForeignGeometry is null ? null : slot => ReadAbilityForeign(placement, slot)) ? null : reason;
         }
         catch (Exception error) when (error is NotSupportedException or InvalidDataException or InvalidOperationException or ArgumentException or OverflowException)
@@ -1092,7 +1094,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(target.Slot) : ReadPresentationOwner(target.Slot);
         NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
-        CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement));
+        CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(action));
         BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
         return new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), new(0, 0, 0), 0), null, presentation, false);
     }

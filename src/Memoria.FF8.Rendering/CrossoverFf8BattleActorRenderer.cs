@@ -14,6 +14,7 @@ public sealed record CrossoverFf8BattleActorVisual(BattleModel Body, BattleModel
     public NativeBattleModelTextureBinding? BodyTextures { get; init; }
     public NativeBattleEffectTextureState? Textures { get; init; }
     public NativeBattleActionMatrix? DetachedWeapon { get; init; }
+    public bool SuppressEquipment { get; init; }
     public NativeBattleShadowSource? ShadowSource { get; init; }
     public bool ShadowSuppressed { get; init; }
     public CrossoverNativeActorColor? NativeColor { get; init; }
@@ -70,7 +71,7 @@ public static class CrossoverFf8BattleActorRenderer
         {
             return null;
         }
-        VisitGeometry(visual, DrawMesh);
+        VisitGeometry(visual, DrawMesh, presentationMeshes: true);
         return bounds.Value;
 
         void DrawMesh(BattleMesh mesh, IReadOnlyList<PixelImage> textures, ImmutableArray<NativeBattleActionMatrix> bones, bool bodyOwner)
@@ -105,7 +106,9 @@ public static class CrossoverFf8BattleActorRenderer
             for (int faceIndex = 0; faceIndex < mesh.Faces.Count; faceIndex++)
             {
                 BattleFace face = mesh.Faces[faceIndex];
-                NativeBattleFaceMaterialView? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: true);
+                BattleModel? geometryOwner = bodyOwner ? visual.Body : visual.Weapon;
+                bool editableGeometry = geometryOwner is { EditableOverride: not null, NativeGeometryBytes: not null };
+                NativeBattleFaceMaterialView? nativeMaterial = editableGeometry ? null : BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: true);
                 bool overrideColor = (visual.NativeColor is not null || (visual.Model.Flags0 & 0x800) != 0) && face.NativePolygon.Length == (face.Vertices.Length == 4 ? 20 : 16);
                 uint? rawColor = overrideColor ? visual.NativeColor?.Color ?? visual.Model.Color40 : null;
                 int blend = (nativeMaterial?.TexturePage ?? face.NativeMaterial?.TexturePage ?? 0) >> 5 & 3;
@@ -241,20 +244,20 @@ public static class CrossoverFf8BattleActorRenderer
         return Vector3.Transform(new(anchor.X, anchor.Y, anchor.Z), visual.OriginToHost);
     }
 
-    internal static void VisitGeometry(CrossoverFf8BattleActorVisual visual, Action<BattleMesh, IReadOnlyList<PixelImage>, ImmutableArray<NativeBattleActionMatrix>, bool> visit)
+    internal static void VisitGeometry(CrossoverFf8BattleActorVisual visual, Action<BattleMesh, IReadOnlyList<PixelImage>, ImmutableArray<NativeBattleActionMatrix>, bool> visit, bool presentationMeshes = false)
     {
         NativeBattleGraphicsModel model = visual.Model;
-        if (model is not { ModelId4: < 11 } || visual.Body.EditableOverride is not null || visual.Weapon?.EditableOverride is not null)
+        if (model is not { ModelId4: < 11 })
         {
-            throw new NotSupportedException("Mixed actor rendering requires original FFVIII party geometry.");
+            throw new NotSupportedException("Mixed actor rendering requires a native FFVIII party geometry owner.");
         }
         NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new InvalidDataException("Mixed actor rendering requires the published native world matrix.");
         NativeBattlePoseSource bodySource = visual.Body.NativePoseSource ?? throw new InvalidDataException("Mixed actor rendering requires the original body skeleton.");
         ImmutableArray<NativeBattleActionMatrix> bodyBones = NativeBattleBodyBoneMatrices.Require(model, bodySource).Select(bone => NativeBattleGfMatrices.Compose56C2F0(world, bone)).ToImmutableArray();
         uint bodyMask = model.SequenceState?.MeshMask124 ?? throw new InvalidDataException("Mixed actor rendering requires the native object mask.");
-        IReadOnlyList<BattleMesh> bodyMeshes = visual.Body.NativeControlMeshes ?? visual.Body.Meshes;
+        IReadOnlyList<BattleMesh> bodyMeshes = ReadMeshes(visual.Body);
         BattleModel? weapon = visual.Weapon;
-        IReadOnlyList<BattleMesh> weaponMeshes = weapon?.NativeControlMeshes ?? weapon?.Meshes ?? [];
+        IReadOnlyList<BattleMesh> weaponMeshes = weapon is null ? [] : ReadMeshes(weapon);
         bool sharedSkeleton = weapon is not null && (weapon.NativeWeaponUsesBodySkeleton ?? throw new InvalidDataException("Mixed actor rendering requires the original weapon skeleton binding."));
         if (sharedSkeleton && (bodyMeshes.Count < 2 || weaponMeshes.Count != 1))
         {
@@ -267,9 +270,13 @@ public static class CrossoverFf8BattleActorRenderer
                 continue;
             }
             bool weaponObject = sharedSkeleton && objectIndex == 1;
+            if (weaponObject && visual.SuppressEquipment)
+            {
+                continue;
+            }
             visit(weaponObject ? weaponMeshes[0] : bodyMeshes[objectIndex], weaponObject ? weapon!.Textures : visual.Body.Textures, bodyBones, !weaponObject);
         }
-        if (weapon is not null && !sharedSkeleton && (visual.DetachedWeapon is not null || (model.Flags0 & 0x200) == 0))
+        if (weapon is not null && !sharedSkeleton && !visual.SuppressEquipment && (visual.DetachedWeapon is not null || (model.Flags0 & 0x200) == 0))
         {
             NativeBattlePoseSource weaponSource = weapon.NativePoseSource ?? throw new InvalidDataException("Mixed actor rendering requires the original linked weapon skeleton.");
             ImmutableArray<NativeBattleActionMatrix> weaponBones = visual.DetachedWeapon is { } detached ? Enumerable.Repeat(detached, weaponSource.BoneCount).ToImmutableArray() : NativeBattlePoseMatrices.LinkedGeometryMatrices502D40(model, weaponSource, Identity);
@@ -277,6 +284,11 @@ public static class CrossoverFf8BattleActorRenderer
             {
                 visit(mesh, weapon.Textures, weaponBones, false);
             }
+        }
+
+        IReadOnlyList<BattleMesh> ReadMeshes(BattleModel source)
+        {
+            return presentationMeshes && source is { EditableOverride: not null, NativeGeometryBytes: not null } ? source.Meshes : source.NativeControlMeshes ?? source.Meshes;
         }
     }
 
