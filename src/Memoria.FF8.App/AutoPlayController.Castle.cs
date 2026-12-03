@@ -309,7 +309,7 @@ internal sealed partial class AutoPlayController
 
     private bool WantsCastlePrisonGuardian(GameWorld world, string visit)
     {
-        return StopBeforeBattleFormation == 441 && WantsCastleResurrection(world, visit) &&
+        return (StopBeforeBattleFormation == 441 || StopBeforeBattleFormation is null && run.CastlePrisonMedicinePrepared) && WantsCastleResurrection(world, visit) &&
             world.ReadAutoPlayFieldProgramHash(572) == AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram;
     }
 

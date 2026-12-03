@@ -367,20 +367,21 @@ internal sealed partial class GameWorld
                 return false;
             }
             int capacity = vitals.GetMagicCapacity(row, spell);
-            return capacity == 2 ? TryMakeRoomForStrategicMagic(vitals, row, active, reserves, ArmoryAttackSpells) || TryConsolidateBio(row) : capacity == 0 &&
+            return capacity == 2 ? TryMakeRoomForStrategicMagic(vitals, row, active, reserves, ArmoryAttackSpells) || TryConsolidatePrisonBio(vitals, reserves, row) : capacity == 0 &&
                 Apply(new(PlayerActionKind.TransferMagic, Math.Min(amount, vitals.GetMagicCount(donor, spell) - 1), Text: FormattableString.Invariant($"{donor}:{spell}:{row}"))).Accepted;
         }
 
-        bool TryConsolidateBio(int row)
-        {
-            // NG-083: The selected prison guardian rejects Bio's Poison status. Preserve the duplicate stock on a reserve.
-            const int bio = 12;
-            int stock = vitals.GetMagicCount(row, bio);
-            int reserve = reserves.FirstOrDefault(candidate => vitals.GetMagicCount(candidate, bio) is > 0 and < 100 &&
-                vitals.GetMagicCount(candidate, bio) + stock <= 100, -1);
-            return stock > 0 && reserve >= 0 && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], bio) &&
-                Apply(new(PlayerActionKind.TransferMagic, stock, Text: FormattableString.Invariant($"{row}:{bio}:{reserve}"))).Accepted;
-        }
+    }
+
+    private bool TryConsolidatePrisonBio(NativeCharacterVitals vitals, int[] reserves, int row, bool allowFreeSlot = false)
+    {
+        // NG-083: The selected prison guardian rejects Bio's Poison status. Preserve the stock on a reserve.
+        const int bio = 12;
+        int stock = vitals.GetMagicCount(row, bio);
+        int reserve = reserves.FirstOrDefault(candidate => (allowFreeSlot || vitals.GetMagicCount(candidate, bio) > 0) &&
+            vitals.GetMagicCapacity(candidate, bio) == 0 && vitals.GetMagicCount(candidate, bio) + stock <= 100, -1);
+        return stock > 0 && reserve >= 0 && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], bio) &&
+            Apply(new(PlayerActionKind.TransferMagic, stock, Text: FormattableString.Invariant($"{row}:{bio}:{reserve}"))).Accepted;
     }
 
     internal bool TryPrepareStrategicChandelierGuardianLoadout(bool preferSpeed = false)

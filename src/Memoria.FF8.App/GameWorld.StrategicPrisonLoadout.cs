@@ -115,6 +115,7 @@ internal sealed partial class GameWorld
         const int demi = 13;
         const int cure = 21;
         const int curaga = 23;
+        const int meltdown = 49;
         if (HasPendingBattle || !Events.CanOpenFieldMenu || session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == true ||
             session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals)
         {
@@ -127,10 +128,10 @@ internal sealed partial class GameWorld
             return false;
         }
         int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active)).ToArray();
-        (int Row, int Spell)[] preparations = afterTraining ? [(rinoa, curaga), (rinoa, demi), (squall, curaga), (rinoa, cure)] : [(rinoa, demi), (rinoa, cure), (squall, curaga)];
+        (int Row, int Spell)[] preparations = afterTraining ? [(rinoa, meltdown), (rinoa, curaga), (rinoa, demi), (squall, curaga), (rinoa, cure)] : [(rinoa, demi), (rinoa, cure), (squall, curaga)];
         foreach ((int row, int spell) in preparations)
         {
-            if (vitals.GetMagicCount(row, spell) != 0)
+            if (vitals.GetMagicCount(row, spell) != 0 || spell == meltdown && active.Any(member => vitals.GetMagicCount(member, meltdown) != 0))
             {
                 continue;
             }
@@ -142,7 +143,8 @@ internal sealed partial class GameWorld
                 continue;
             }
             int capacity = vitals.GetMagicCapacity(row, spell);
-            if (capacity == 2 && TryMakeRoomForStrategicMagic(vitals, row, active, reserves, afterTraining ? PrisonLoadoutSpells : null, allowSplit: true))
+            if (capacity == 2 && (spell == meltdown && TryConsolidatePrisonBio(vitals, reserves, row, allowFreeSlot: true) ||
+                TryMakeRoomForStrategicMagic(vitals, row, active, reserves, afterTraining ? PrisonLoadoutSpells : null, allowSplit: true)))
             {
                 return true;
             }
