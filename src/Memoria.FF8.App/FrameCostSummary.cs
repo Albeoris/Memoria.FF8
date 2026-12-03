@@ -181,6 +181,7 @@ internal sealed class FrameCostSummary(string path)
                 AutoPlayCaptureStateMilliseconds = Ms(phases.AutoPlayCaptureState),
                 AutoPlayFreezeManifestMilliseconds = Ms(phases.AutoPlayFreezeManifest),
                 AutoPlayApplyPreparedRunMilliseconds = Ms(phases.AutoPlayApplyPreparedRun),
+                AutoPlayBattleAdmissionForegroundMilliseconds = Ms(phases.AutoPlayBattleAdmissionForeground),
                 BattlePresentationUpdateMilliseconds = Ms(phases.BattlePresentationUpdate),
                 BattleSceneRenderMilliseconds = Ms(phases.BattleSceneRender),
                 NativeCallbacks = native.Callbacks,

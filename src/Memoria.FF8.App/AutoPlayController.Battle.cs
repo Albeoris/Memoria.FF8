@@ -58,7 +58,7 @@ internal sealed partial class AutoPlayController
         }
     }
 
-    private bool TryPlayBattle(GameWorld world, Action<BattleSession>? advanceBattlePresentation)
+    private async ValueTask<bool> TryPlayBattle(GameWorld world, Action<BattleSession>? advanceBattlePresentation, Func<GameWorld, BattleAtbMode, byte, ValueTask>? prepareBattleEntry)
     {
         if (world.Battle is null && (stopAfterCurrentBattle || world.Events.PendingInteractiveBattle is null && world.Events.PendingMenuBattle is null && session.State.RandomEncounters?.Pending is null))
         {
@@ -88,7 +88,16 @@ internal sealed partial class AutoPlayController
                 RetainCombatRecovery(world, occurrence);
             }
             // The exploration seed also makes the submitted encounter seed reproducible.
-            world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: EffectiveBattleAtbMode, NativeSeed: checked((byte)run.Seed)));
+            byte seed = checked((byte)run.Seed);
+            if (prepareBattleEntry is null)
+            {
+                world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: EffectiveBattleAtbMode, NativeSeed: seed));
+            }
+            else
+            {
+                using IDisposable suspended = idleDeadline.Suspend();
+                await prepareBattleEntry(world, EffectiveBattleAtbMode, seed);
+            }
             ResetIdleDeadline();
             return true;
         }

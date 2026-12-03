@@ -10,6 +10,76 @@ namespace Memoria.FF8.App.Tests;
 public sealed class StrategicWorldRecoveryTests(ITestOutputHelper testLog)
 {
     [Fact]
+    public async Task PreparedWorldBattleAdmissionPreservesItsNativeOwnerAndFirstCallback()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicWorldRecoveryTests.4");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(SceneKind.WorldMap, original.Scene);
+        Assert.Null(original.Battle);
+        byte seed = checked((byte)saved.Seed);
+        BattleAtbMode mode = saved.StrategicBattleAtbMode!.Value;
+
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("world-battle-admission");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+
+        var synchronous = await EnterBattle(prepare: false);
+        var background = await EnterBattle(prepare: true);
+        Assert.Equal(synchronous, background);
+
+        async Task<(int Formation, long SourceFrame, string SourceHash, NativeCrtRandomState? ProcessSeed, NativeCrtRandomState? BattleSeed, long Frame, long? HostCallbacks, long? GraphicsCallback, ushort Flags, byte MusicBank)> EnterBattle(bool prepare)
+        {
+            GameSession session = new(original);
+            using GameWorld world = OpenWorld(session);
+            world.EnsureField();
+            for (int step = 0; step < 300 && session.State.PendingBattleEncounter is null; step++)
+            {
+                WorldMapScene exploration = Assert.IsType<WorldMapScene>(world.WorldScene);
+                world.Apply(exploration.PlanAutoPlayEncounterTraining(completed: false, desertPortal: false));
+            }
+            BattleEncounterOccurrence occurrence = Assert.IsType<BattleEncounterOccurrence>(session.State.PendingBattleEncounter);
+            Assert.Null(occurrence.ScriptedOwner);
+            long worldFrame = session.State.World!.Frame;
+            if (prepare)
+            {
+                GameWorld.AutoPlayBattleAdmission admission = world.CaptureAutoPlayBattleAdmission();
+                GameState suspended = session.State;
+                GameWorld.PreparedBattleEntry entry = await Task.Run(() => world.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), TestContext.Current.CancellationToken);
+                Assert.Same(suspended, session.State);
+                Assert.Null(world.Battle);
+                Assert.Equal(0, entry.Battle.NativeHostCallbacks);
+                Assert.Throws<InvalidOperationException>(() => world.PublishAutoPlayBattleAdmission(admission with { Flags = checked((ushort)(admission.Flags ^ 1)) }, entry));
+                Assert.Same(suspended, session.State);
+                world.PublishAutoPlayBattleAdmission(admission, entry);
+            }
+            else
+            {
+                world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: mode, NativeSeed: seed));
+            }
+
+            BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+            Assert.Equal(occurrence, session.State.PendingBattleEncounter);
+            Assert.Equal(occurrence.Formation, battle.EncounterId);
+            Assert.Equal(mode, battle.Mode);
+            Assert.Equal(worldFrame, session.State.World!.Frame);
+            Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+            Assert.Equal(0, battle.NativeHostCallbacks);
+            battle.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep);
+            world.SynchronizeBattlePresentation();
+            NativeBattleMusicEntryReceipt music = Assert.IsType<NativeBattleMusicEntryReceipt>(world.Events.Scene.NativeBattleMusicEntry);
+            return (occurrence.Formation, occurrence.SourceFrame, occurrence.SourceHash, session.State.CrtRandom, battle.ReadDefinition().NativeCrtRandom, battle.Frame, battle.NativeHostCallbacks, battle.Presentation?.Graphics.Callback, music.Flags, music.Bank);
+        }
+
+        GameWorld OpenWorld(GameSession session) => new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+    }
+
+    [Fact]
     public void RetainedWorldFieldIsCapturedOnceAtItsOriginalBoundary()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicWorldRecoveryTests.3");

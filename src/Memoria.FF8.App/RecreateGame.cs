@@ -208,6 +208,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         SynchronizationContext.SetSynchronizationContext(dialogContext);
         dialogContext.Drain();
         autoPlay?.PollBackgroundCapture();
+        if (autoPlay is { Error: not null } && !autoPlayFailureHeld)
+        {
+            ShowAutoPlayFailure();
+        }
         if (renderedAutoPlayLoad is not null)
         {
             PollRenderedAutoPlayLoad();
@@ -217,6 +221,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 return;
             }
             controls?.FlushCompletedResponses();
+        }
+        if (autoPlayBattleEntryPreparation is not null)
+        {
+            // Draw only the already rendered surface until the worker returns the prepared encounter.
+            controls?.Poll(AllowsPendingAutoPlayBattleControl);
+            fieldAudio?.Update();
+            base.Update(gameTime);
+            return;
         }
         desktopDialogs.PumpPendingEvents();
         localizationWorkbench.Poll();
@@ -1786,6 +1798,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (battleEntryTransition is not null)
         {
             DrawBattleEntry(gameTime);
+            return;
+        }
+        if (autoPlayBattleEntrySurface is { } admissionSurface)
+        {
+            DrawBattleEntrySurface(gameTime, admissionSurface);
             return;
         }
         UpdateLocationWindowTitle();

@@ -582,7 +582,7 @@ internal sealed partial class AutoPlayController : IDisposable
     }
 
     /// <summary>Runs immediately, bounded by wall time only for keeping the graphical host responsive.</summary>
-    public void Advance(int stepBudget = 256, Action<BattleSession>? advanceBattlePresentation = null, Action<float, float>? advanceMoviePresentation = null)
+    public void Advance(int stepBudget = 256, Action<BattleSession>? advanceBattlePresentation = null, Action<float, float>? advanceMoviePresentation = null, Func<GameWorld, BattleAtbMode, byte, ValueTask>? prepareBattleEntry = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(stepBudget, 1);
         PollBackgroundCapture();
@@ -641,7 +641,7 @@ internal sealed partial class AutoPlayController : IDisposable
                         RetainPreparationCheckpoint("after-opening", () => CaptureState());
                     }
                     waitingForDisplay = true;
-                });
+                }, prepareBattleEntry);
                 if (TryStopAtNativeCombatDefeat())
                 {
                     run.Steps++;
@@ -822,7 +822,7 @@ internal sealed partial class AutoPlayController : IDisposable
         return session.PrepareSnapshot();
     }
 
-    private async ValueTask Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation)
+    private async ValueTask Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation, Func<GameWorld, BattleAtbMode, byte, ValueTask>? prepareBattleEntry)
     {
         GameWorld world;
         bool preparesGalleryGuardian;
@@ -857,7 +857,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             ApplyBattlePolicy(world);
         }
-        if (TryPlayBattle(world, advanceBattlePresentation))
+        if (await TryPlayBattle(world, advanceBattlePresentation, prepareBattleEntry))
         {
             return;
         }

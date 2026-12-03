@@ -14,6 +14,7 @@ internal enum DiagnosticHostPhase
     AutoPlayCaptureState,
     AutoPlayFreezeManifest,
     AutoPlayApplyPreparedRun,
+    AutoPlayBattleAdmissionForeground,
     BattlePresentationUpdate,
     Draw,
     BattleSceneRender,
@@ -28,6 +29,7 @@ internal readonly record struct DiagnosticHostFramePhases(long Update, long Batt
     internal long AutoPlayCaptureState { get; init; }
     internal long AutoPlayFreezeManifest { get; init; }
     internal long AutoPlayApplyPreparedRun { get; init; }
+    internal long AutoPlayBattleAdmissionForeground { get; init; }
     internal DiagnosticNativeFramePhases Native { get; init; }
     internal DiagnosticNativeCpuCycles? NativeCpuCycles { get; init; }
 
@@ -176,6 +178,7 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
             DiagnosticHostPhase.AutoPlayCaptureState => current with { AutoPlayCaptureState = current.AutoPlayCaptureState + elapsed },
             DiagnosticHostPhase.AutoPlayFreezeManifest => current with { AutoPlayFreezeManifest = current.AutoPlayFreezeManifest + elapsed },
             DiagnosticHostPhase.AutoPlayApplyPreparedRun => current with { AutoPlayApplyPreparedRun = current.AutoPlayApplyPreparedRun + elapsed },
+            DiagnosticHostPhase.AutoPlayBattleAdmissionForeground => current with { AutoPlayBattleAdmissionForeground = current.AutoPlayBattleAdmissionForeground + elapsed },
             DiagnosticHostPhase.Draw => current with { Draw = current.Draw + elapsed },
             DiagnosticHostPhase.BattleSceneRender => current with { BattleSceneRender = current.BattleSceneRender + elapsed },
             DiagnosticHostPhase.PostPresent => current with { PostPresent = current.PostPresent + elapsed },

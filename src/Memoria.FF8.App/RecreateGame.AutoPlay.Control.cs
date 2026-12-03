@@ -62,6 +62,8 @@ internal sealed partial class RecreateGame
             Status = autoPlay?.Status,
             Running = autoPlay?.Running == true,
             LoadPending = renderedAutoPlayLoad is not null,
+            BattleAdmissionPending = autoPlayBattleEntryPreparation is not null,
+            LastBattleAdmissionPreparationMilliseconds = lastAutoPlayBattleAdmissionMilliseconds,
             LoadSource = renderedAutoPlayLoadSource,
             LoadRequestId = renderedAutoPlayLoadRequestId,
             CapturePending = autoPlay?.CapturePending == true,
@@ -248,5 +250,11 @@ internal sealed partial class RecreateGame
     {
         return request.Command.Equals("status", StringComparison.OrdinalIgnoreCase) ||
             request.Command.Equals("autoplay", StringComparison.OrdinalIgnoreCase) && string.Equals(request.Name, "status", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool AllowsPendingAutoPlayBattleControl(ControlRequest request)
+    {
+        return AllowsPendingRenderedAutoPlayObservation(request) ||
+            request.Command.Equals("autoplay", StringComparison.OrdinalIgnoreCase) && string.Equals(request.Name, "stop", StringComparison.OrdinalIgnoreCase);
     }
 }

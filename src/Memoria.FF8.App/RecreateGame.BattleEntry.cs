@@ -11,6 +11,9 @@ internal sealed partial class RecreateGame
 
     private NativeBattleEntryTransition? battleEntryTransition;
     private Task<PreparedBattlePresentation>? battleEntryPreparation;
+    private Task<PreparedBattlePresentation>? autoPlayBattleEntryPreparation;
+    private Texture2D? autoPlayBattleEntrySurface;
+    private double? lastAutoPlayBattleAdmissionMilliseconds;
     private Texture2D? battleEntryCapture;
     private Texture2D? battleEntryGradient;
     private RenderTarget2D? battleEntryPrevious;
@@ -51,15 +54,47 @@ internal sealed partial class RecreateGame
         }
         // Until completion, only the captured texture is presented. The worker exclusively owns
         // resource preparation; publication, audio callbacks and GPU work remain on the game thread.
-        battleEntryPreparation = Task.Run(() =>
-        {
-            long started = Stopwatch.GetTimestamp();
-            GameWorld.PreparedBattleEntry prepared = world.PrepareCommittedBattleEntry(formation, flags, seed, mode, music);
-            BattleScenePresentation scene = new(world.BattleResources, prepared.Battle.ReadDefinition());
-            EnsureLiveMenuCatalog();
-            return new PreparedBattlePresentation(prepared, scene, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        });
+        GameWorld entryWorld = world;
+        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music)));
         battleEntryTransition = transition;
+    }
+
+    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare)
+    {
+        long start = Stopwatch.GetTimestamp();
+        GameWorld.PreparedBattleEntry entry = prepare();
+        BattleScenePresentation scene = new(entryWorld.BattleResources, entry.Battle.ReadDefinition());
+        EnsureLiveMenuCatalog();
+        return new(entry, scene, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+    }
+
+    private async ValueTask PrepareRenderedAutoPlayBattleEntry(GameWorld entryWorld, BattleAtbMode mode, byte seed)
+    {
+        AutoPlayController owner = autoPlay!;
+        GameWorld.AutoPlayBattleAdmission admission;
+        using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.AutoPlayBattleAdmissionForeground))
+        {
+            admission = entryWorld.CaptureAutoPlayBattleAdmission();
+        }
+        autoPlayBattleEntrySurface = PresentedFieldTexture;
+        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode)));
+        try
+        {
+            PreparedBattlePresentation prepared = await autoPlayBattleEntryPreparation;
+            if (!ReferenceEquals(world, entryWorld) || !ReferenceEquals(autoPlay, owner))
+            {
+                throw new OperationCanceledException("The autoplay battle no longer owns its original scene.");
+            }
+            using DiagnosticHostPhaseTiming.Scope publication = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.AutoPlayBattleAdmissionForeground);
+            entryWorld.PublishAutoPlayBattleAdmission(admission, prepared.Entry);
+            lastAutoPlayBattleAdmissionMilliseconds = prepared.PreparationMilliseconds;
+            EnsureBattleHud(prepared.Entry.Battle, prepared.Scene);
+        }
+        finally
+        {
+            autoPlayBattleEntryPreparation = null;
+            autoPlayBattleEntrySurface = null;
+        }
     }
 
     private void UpdateBattleEntry(GameTime gameTime)
@@ -126,13 +161,18 @@ internal sealed partial class RecreateGame
         {
             RenderBattleEntryCallback(battleEntryTransition.Sample(battleEntryRenderedCounter + 1));
         }
+        DrawBattleEntrySurface(gameTime, battleEntryPrevious!);
+    }
+
+    private void DrawBattleEntrySurface(GameTime gameTime, Texture2D surface)
+    {
         Rectangle bounds = GraphicsDevice.Viewport.Bounds;
-        PixelBounds fit = ViewportLayout.Fit(battleEntryPrevious!.Width, battleEntryPrevious.Height, bounds.Width, bounds.Height);
+        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, bounds.Width, bounds.Height);
         BeginMeasuredFrame();
         GraphicsDevice.Clear(Color.Black);
         text.BeginFrame();
         batch.Begin(samplerState: SamplerState.LinearClamp);
-        batch.Draw(battleEntryPrevious!, new Rectangle(fit.X, fit.Y, fit.Width, fit.Height), Color.White);
+        batch.Draw(surface, new Rectangle(fit.X, fit.Y, fit.Width, fit.Height), Color.White);
         DrawFps(bounds);
         if (authoringExitRequested)
         {
@@ -193,11 +233,12 @@ internal sealed partial class RecreateGame
 
     private void DisposeBattleEntry()
     {
-        if (battleEntryPreparation is not null)
+        Task<PreparedBattlePresentation>? pending = battleEntryPreparation ?? autoPlayBattleEntryPreparation;
+        if (pending is not null)
         {
             try
             {
-                battleEntryPreparation.GetAwaiter().GetResult();
+                pending.GetAwaiter().GetResult();
             }
             catch (Exception exception)
             {

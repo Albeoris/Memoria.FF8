@@ -4,6 +4,32 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    internal readonly record struct AutoPlayBattleAdmission(BattleEncounterOccurrence Occurrence, ushort Flags, bool PublishBattleState);
+
+    internal AutoPlayBattleAdmission CaptureAutoPlayBattleAdmission()
+    {
+        // Keep the same native request/field owner establishment as StartEncounter.
+        ObservePendingBattle();
+        BattleEncounterOccurrence occurrence = session.State.PendingBattleEncounter ?? throw new InvalidOperationException("Autoplay battle entry requires an observed native occurrence.");
+        ushort flags = CaptureBattleEntryFlags();
+        return new(occurrence, flags, Events.PendingMenuBattle is not null || session.State.RandomEncounters?.Pending is not null);
+    }
+
+    internal void PublishAutoPlayBattleAdmission(AutoPlayBattleAdmission admission, PreparedBattleEntry entry)
+    {
+        if (battle is not null || session.State.PendingBattleEncounter != admission.Occurrence ||
+            entry.Battle.EncounterId != admission.Occurrence.Formation || entry.Music?.Native.Receipt.Flags != admission.Flags)
+        {
+            throw new InvalidOperationException("The prepared autoplay battle has lost its suspended encounter owner.");
+        }
+        battle = CommitPreparedBattleEntry(entry);
+        if (admission.PublishBattleState)
+        {
+            PublishBattleSnapshot(battle);
+            CompleteNativeBattleIfReady();
+        }
+    }
+
     internal ushort CaptureBattleEntryFlags()
     {
         if (battle is not null)
