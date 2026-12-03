@@ -473,6 +473,7 @@ public sealed partial class BattleSession
             NativeGil = nativeGil,
             NativeScannedModels = nativeScannedModels,
             StrategicActionUses = strategicActionUses,
+            StrategicSelfBerserk = strategicSelfBerserk,
             ScanKnowledge = scanKnowledge,
             NativeKnownMagic = nativeKnownMagic,
             NativeSupport = nativeSupport,
@@ -1536,6 +1537,11 @@ public sealed partial class BattleSession
         ValidateGuardianSummonOwner();
         RestoreNativeScannedModels(snapshot.NativeScannedModels);
         strategicActionUses = snapshot.StrategicActionUses;
+        if (snapshot.StrategicSelfBerserk?.Any(actor => !byId.TryGetValue(actor, out BattleCombatant? combatant) || !combatant.IsPlayer) == true)
+        {
+            throw new InvalidDataException("Saved voluntary Berserk requires an original player actor.");
+        }
+        strategicSelfBerserk = snapshot.StrategicSelfBerserk;
         RestoreScanKnowledge(snapshot.ScanKnowledge);
         RestoreEncounterAllocation(snapshot.EncounterAllocation, snapshot.LogicalContinuation, snapshot.PresentationContinuation);
         RestoreEncounterNativeEvents(snapshot.EncounterNativeEvents);
@@ -1796,6 +1802,7 @@ public sealed partial class BattleSession
         chocoboRewards = candidate.chocoboRewards;
         nativeScannedModels = candidate.nativeScannedModels;
         strategicActionUses = candidate.strategicActionUses;
+        strategicSelfBerserk = candidate.strategicSelfBerserk;
         scanKnowledge = candidate.scanKnowledge;
         nativeKnownMagic = candidate.nativeKnownMagic;
         random = candidate.random;

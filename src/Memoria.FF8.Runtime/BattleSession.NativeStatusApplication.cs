@@ -34,9 +34,14 @@ public sealed partial class BattleSession
         for (int bit = 0; bit < 7; bit++)
         {
             uint mask = 1u << bit;
-            if ((action.Statuses0 & mask) != 0)
+            if ((action.Statuses0 & mask) != 0 && TryApplyNativeStatus(recipient, bit, mask, false, attack, defense, action.StatusAttack, action.AttackType is 5 or 6))
             {
-                applied |= TryApplyNativeStatus(recipient, bit, mask, false, attack, defense, action.StatusAttack, action.AttackType is 5 or 6);
+                applied = true;
+                if (bit == (int)NativeStatusId.Berserk)
+                {
+                    SetStrategicSelfBerserk(recipient.Id, strategicActionUses is not null && actor == recipient && actor.IsPlayer &&
+                        action is { Command: 2, KernelSection: 1, Power: 0, Statuses0: 0x20, Statuses1: 0 });
+                }
             }
         }
         for (int bit = 0; bit < 32; bit++)

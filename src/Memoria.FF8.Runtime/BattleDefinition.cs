@@ -436,6 +436,8 @@ public sealed record BattleSnapshot
     internal BattleSession.BattleLogicalContinuation? LogicalContinuation { get; init; }
     [JsonIgnore]
     internal ImmutableHashSet<BattleStrategicActionUse>? StrategicActionUses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableHashSet<string>? StrategicSelfBerserk { get; init; }
     [JsonIgnore]
     internal ImmutableArray<BattlePartyOccupancyChange> PartyOccupancyChanges { get; init; } = [];
     [JsonIgnore]

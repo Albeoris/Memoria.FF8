@@ -32,6 +32,7 @@ public sealed partial class BattleSession
     private readonly HashSet<string> strategicAutoPlayMagicOwners = new(StringComparer.Ordinal);
     private readonly HashSet<string> strategicAutoPlayDrawOwners = new(StringComparer.Ordinal);
     private ImmutableHashSet<BattleStrategicActionUse>? strategicActionUses;
+    private ImmutableHashSet<string>? strategicSelfBerserk;
     private bool strategicAutoPlayPrioritizeSurvival;
 
     public static int StrategicAutoPlayActionKey(BattleAbility ability, int action) => ((int)ability << 24) | action;
@@ -1082,7 +1083,12 @@ public sealed partial class BattleSession
         }
         int missingHp = target.MaximumHp - target.CurrentHp;
         bool injured = target.CurrentHp * (urgentOnly ? 5L : 4L) <= target.MaximumHp * (urgentOnly ? 2L : 3L);
-        double score = (BitOperations.PopCount((uint)(removable.Saved & ~EmergencyPetrify)) + BitOperations.PopCount(removable.Battle & ~(EmergencyStop | GradualPetrify))) * target.MaximumHp * 0.2;
+        ushort savedRemedies = removable.Saved;
+        if ((savedRemedies & 0x20) != 0 && ShouldKeepStrategicSelfBerserk(target))
+        {
+            savedRemedies &= unchecked((ushort)~0x20);
+        }
+        double score = (BitOperations.PopCount((uint)(savedRemedies & ~EmergencyPetrify)) + BitOperations.PopCount(removable.Battle & ~(EmergencyStop | GradualPetrify))) * target.MaximumHp * 0.2;
         if (injured && ForecastRecoveryMagic(actor, target, action) is { ExpectedDamage: > 0 } recovery)
         {
             score += Math.Min(missingHp, recovery.ExpectedDamage) * (urgentOnly ? 1.5 : 0.8);
@@ -1133,6 +1139,28 @@ public sealed partial class BattleSession
         }
         return score;
     }
+
+    private void SetStrategicSelfBerserk(string actor, bool enabled)
+    {
+        if (enabled)
+        {
+            strategicSelfBerserk = (strategicSelfBerserk ?? ImmutableHashSet<string>.Empty).Add(actor);
+        }
+        else if (strategicSelfBerserk is not null)
+        {
+            strategicSelfBerserk = strategicSelfBerserk.Remove(actor);
+            if (strategicSelfBerserk.Count == 0)
+            {
+                strategicSelfBerserk = null;
+            }
+        }
+    }
+
+    private bool ShouldKeepStrategicSelfBerserk(BattleCombatant target) =>
+        strategicSelfBerserk?.Contains(target.Id) == true && target.IsBerserk &&
+        allies.Any(ally => ally != target && ally.IsActive && ally.CanAct && !RequiresNativeCompelledCommand(ally) && CanUseStrategicCommand(ally, BattleAbility.Magic, 2) &&
+            definition.ActionDefinitions.Any(action => action is { Ability: BattleAbility.Magic, Allies: true, NativeAction.AttackType: 3 } &&
+                CanUseStrategicResource(ally.Id, action.Ability, action.Id) && GetAvailableMagicCasts(ally.Id, action.Id) > 0));
 
     private double ScoreStrategicOffense(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, BattleNativeAction native, bool fresh = true)
     {

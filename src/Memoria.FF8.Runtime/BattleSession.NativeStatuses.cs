@@ -88,6 +88,10 @@ public sealed partial class BattleSession
             }
         }
         recipient.NativeStatus0 &= (ushort)~savedMask;
+        if ((savedMask & 0x20) != 0)
+        {
+            SetStrategicSelfBerserk(recipient.Id, enabled: false);
+        }
         recipient.NativeStatus1 &= ~battleMask;
         for (int bit = 0; bit < 14; bit++)
         {

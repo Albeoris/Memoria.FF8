@@ -299,6 +299,38 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(true, 0, 0, false)]
+    [InlineData(false, 0, 0, true)]
+    [InlineData(true, 2, 0, true)]
+    [InlineData(true, 4, 0, true)]
+    [InlineData(true, 0, 8, true)]
+    public void StrategicEsunaPreservesUsefulSelfBerserkAndStillCuresHarm(bool voluntary, ushort additionalSaved, uint additionalBattle, bool cure)
+    {
+        BattleSession prepared = Prepare(scanKnown: true, defenseSpells: true, rescueSpells: true, nativeBerserkSupport: true);
+        BattleSession battle = BattleSession.Restore(prepared.Capture() with { StrategicActionUses = ImmutableHashSet<BattleStrategicActionUse>.Empty });
+        Bind(battle);
+        BattleCombatant target = battle.Combatants[0];
+        BattleCombatant caster = voluntary ? target : battle.Combatants[1];
+        BattleNativeAction berserk = NativeAction(2, 41, 1, 108, 2, 0, "Berserk") with { Statuses0 = 0x20, StatusAttack = 255 };
+        typeof(BattleSession).GetMethod("ApplyNativeActionStatuses", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(battle, [caster, target, berserk, false]);
+        Assert.True(target.IsBerserk);
+        target.NativeStatus0 |= additionalSaved;
+        target.NativeStatus1 |= additionalBattle;
+        if ((additionalBattle & 8) != 0)
+        {
+            target.NativeStatusTimers[3] = 120;
+        }
+        BattleSnapshot saved = battle.Capture();
+        Assert.Equal(voluntary, saved.StrategicSelfBerserk?.Contains(target.Id) == true);
+        BattleSession continued = BattleSession.Restore(saved);
+        Bind(continued);
+
+        BattleInput input = continued.PlanStrategicAutoPlayInput(null);
+        Assert.Equal(cure, input is { Ability: BattleAbility.Magic, ActionId: 27, TargetId: "party-0" });
+    }
+
+    [Theory]
     [InlineData(1, 24, false)]
     [InlineData(4, 27, true)]
     public void RevivingAndCuringDangerousStatusesStillPrecedeUrgentProtect(ushort incapacitation, int expectedId, bool emergency)
@@ -403,7 +435,7 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.Equal(expected, input is { Ability: BattleAbility.Magic, ActionId: 30 });
     }
 
-    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false, bool rescueSpells = false)
+    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false, bool rescueSpells = false, bool nativeBerserkSupport = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
         BattleNativeAction scan = NativeAction(2, 50, 1, 40, 12, 0, "Scan");
@@ -412,7 +444,7 @@ public sealed class StrategicBattleResourceLimitsTests
         BattleNativeAction protect = NativeAction(2, 29, 1, 32, 2, 0, "Protect") with { TargetFlags = 0x10, Statuses1 = 0x20, StatusAttack = 255 };
         BattleNativeAction shell = NativeAction(2, 30, 1, 33, 2, 0, "Shell") with { TargetFlags = 0x10, Statuses1 = 0x40, StatusAttack = 255 };
         BattleNativeAction life = NativeAction(2, 24, 1, 27, 5, 0, "Life") with { TargetFlags = 0x11, Statuses0 = 1 };
-        BattleNativeAction esuna = NativeAction(2, 27, 1, 110, 3, 0, "Esuna") with { TargetFlags = 0x10, Statuses0 = 4 };
+        BattleNativeAction esuna = NativeAction(2, 27, 1, 110, 3, 0, "Esuna") with { TargetFlags = 0x10, Statuses0 = nativeBerserkSupport ? (ushort)0x26 : (ushort)4, Statuses1 = nativeBerserkSupport ? 8u : 0u };
         List<BattleCombatantDefinition> combatants =
         [
             Ally("party-0"), Ally("party-1"),
@@ -460,7 +492,8 @@ public sealed class StrategicBattleResourceLimitsTests
                 Id = id, Name = id, IsPlayer = true, Level = 7, Magic = 12, InitialAtb = BattleSession.AtbMaximum, NativeAttack = attack,
                 MaximumHp = defenseSpells ? 2000 : 100, CurrentHp = defenseSpells ? 2000 : 100,
                 Abilities = id == "party-0" || secondDrawer ? [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw] : [BattleAbility.Attack, BattleAbility.Magic],
-                MagicStocks = rescueSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1), new(24, 1), new(27, 1)] :
+                MagicStocks = nativeBerserkSupport ? [new(1, fire), new(50, 3), new(22, 1), new(24, 1), new(27, 1)] :
+                    rescueSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1), new(24, 1), new(27, 1)] :
                     defenseSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1)] : [new(1, fire), new(50, 3)]
             };
         }
