@@ -10,6 +10,7 @@ internal sealed partial class AutoPlayRunState
     public bool CastlePrisonSupportAlternateForest { get; set; }
     public bool CastlePrisonSupportMountedTravel { get; set; }
     public bool CastlePrisonSupportArmorShore { get; set; }
+    public bool CastlePrisonSupportArmorGroundReached { get; set; }
     public bool CastlePrisonSupportArmorReturn { get; set; }
     public int CastlePrisonSupportArmorReturnLeg { get; set; }
     public int CastlePrisonSupportMountedLeg { get; set; }
@@ -241,7 +242,7 @@ internal sealed partial class AutoPlayController
                 }
                 if (leg < CastlePrisonArmorReturnCorridor.Length)
                 {
-                    castlePrisonMountedRoute ??= world.ReadAutoPlayShoreReturnRoute(CastlePrisonArmorReturnCorridor[leg]);
+                    castlePrisonMountedRoute ??= world.ReadAutoPlayShoreFootRoute(CastlePrisonArmorReturnCorridor[leg]);
                     action = world.PlanAutoPlayChocoboForestWalk(castlePrisonMountedRoute, ref castlePrisonMountedWaypoint);
                 }
                 else
@@ -249,8 +250,15 @@ internal sealed partial class AutoPlayController
                     action = world.PlanAutoPlayEncounterTraining(completed: true, desertPortal: true);
                 }
             }
+            else if (!run.CastlePrisonSupportArmorGroundReached && !IsNear((44_928, 67_072)))
+            {
+                castlePrisonMountedRoute ??= world.ReadAutoPlayShoreFootRoute((44_928, 67_072), approach: true);
+                action = world.PlanAutoPlayChocoboForestWalk(castlePrisonMountedRoute, ref castlePrisonMountedWaypoint);
+            }
+
             else
             {
+                run.CastlePrisonSupportArmorGroundReached = true;
                 castlePrisonShoreRoute ??= world.ReadAutoPlayPrisonArmorRoute(seaside: true);
                 action = world.PlanAutoPlayPrisonArmorTraining(castlePrisonShoreRoute, returning: false, ref castlePrisonShoreWaypoint);
             }
@@ -270,6 +278,8 @@ internal sealed partial class AutoPlayController
         if (shoreDismount && session.State.World?.ChocoboDismount is not null)
         {
             run.CastlePrisonSupportArmorShore = true;
+            castlePrisonMountedRoute = null;
+            castlePrisonMountedWaypoint = 0;
         }
 
         if (session.State.World is { } advanced && (advanced.X != previous.X || advanced.Z != previous.Z ||

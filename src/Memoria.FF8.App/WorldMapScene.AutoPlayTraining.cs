@@ -71,19 +71,19 @@ internal sealed partial class WorldMapScene
         return route;
     }
 
-    internal WorldTerrainRoute ReadAutoPlayShoreReturnRoute((int X, int Z) target)
+    internal WorldTerrainRoute ReadAutoPlayShoreFootRoute((int X, int Z) target, bool approach = false)
     {
         if (State.NativeFootRuntime is not { EntityType: 0 or 1 } ||
             assets.LookupNativeGround(State.X, State.Z, replacements, []) is not { Ground: var start })
         {
-            throw new NotSupportedException("The selected shore return requires the original walking world owner.");
+            throw new NotSupportedException("The selected shore route requires the original walking world owner.");
         }
         ushort story = WorldEntryVariables.Read(session.State).StoryWord;
         WorldTerrainRoute route = WorldTerrainNavigationGuide.Plan(assets, State.X, State.Z, (int)start.Height, State.ReplacementMask,
-            story, target.X, target.Z, grid: 64, padding: 1536, maximumNodes: 10_000, simplify: false);
+            story, target.X, target.Z, grid: approach ? 128 : 64, padding: approach ? 3584 : 1536, maximumNodes: approach ? 24_000 : 10_000, simplify: false);
         if (route.Waypoints.Count < 2)
         {
-            throw new NotSupportedException($"Shore return advisory point ({target.X}, {target.Z}): {route.Refusal}");
+            throw new NotSupportedException($"Shore advisory point ({target.X}, {target.Z}): {route.Refusal}");
         }
         return route;
     }
