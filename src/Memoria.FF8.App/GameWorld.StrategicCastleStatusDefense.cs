@@ -115,7 +115,8 @@ internal sealed partial class GameWorld
             }
         }
         return Equip(0, 60, 42) || Equip(0, 60, 0) || Equip(0, 46, 0) || Equip(0, 74, 0) || Equip(0, 40, 0) ||
-            Equip(1, 45, 0) || Equip(1, 46, 0) || Equip(1, 55, 0);
+            Equip(1, 45, 0) || Equip(1, 46, 0) || Equip(1, 55, 0) ||
+            Equip(4, 46, 0) || Equip(4, 46, 49) || Equip(4, 47, 0) || Equip(4, 47, 39);
 
         bool Equip(int row, int ability, int replace)
         {
@@ -134,10 +135,17 @@ internal sealed partial class GameWorld
         }
     }
 
-    internal bool CanTrainStrategicPrisonArmor() => session.State.CharacterVitals is { } vitals &&
-        vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, PrisonArmorSupport]) &&
-        (vitals.Records[PrisonArmorSupport].Junction.GuardianForces & 1 << PrisonArmorGuardian) != 0 && vitals.JunctionAbilitySlots(PrisonArmorSupport) >= 3 &&
-        !HasStrategicPrisonArmor();
+    internal bool CanTrainStrategicPrisonArmor()
+    {
+        if (session.State.CharacterVitals is not { } vitals || HasStrategicPrisonArmor())
+        {
+            return false;
+        }
+        byte[] party = vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().ToArray();
+        return party is [0, 1, PrisonArmorSupport or 4] &&
+            (vitals.Records[party[2]].Junction.GuardianForces & 1 << PrisonArmorGuardian) != 0 &&
+            vitals.JunctionAbilitySlots(party[2]) >= (party[2] == PrisonArmorSupport ? 3 : 2);
+    }
 
     internal bool HasStrategicPrisonArmor() => session.State.CharacterVitals is { } vitals &&
         PrisonArmorLessons.All(lesson => vitals.GuardianForces[PrisonArmorGuardian].HasLearnedAbility(lesson.Ability));

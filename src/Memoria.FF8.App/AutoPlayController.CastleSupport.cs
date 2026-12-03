@@ -9,6 +9,7 @@ internal sealed partial class AutoPlayRunState
     public bool CastlePrisonSupportWorldCourse { get; set; }
     public bool CastlePrisonSupportAlternateForest { get; set; }
     public bool CastlePrisonSupportMountedTravel { get; set; }
+    public bool CastlePrisonSupportArmorShore { get; set; }
     public int CastlePrisonSupportMountedLeg { get; set; }
 }
 
@@ -59,6 +60,11 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
+        if (run.CastlePrisonSupportArmorShore && world.WorldScene.State.NativeFootRuntime is not null && world.TryTeachStrategicPrisonArmor())
+        {
+            return true;
+        }
+
         if (world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true))
         {
             return true;
@@ -130,6 +136,9 @@ internal sealed partial class AutoPlayController
 
     private WorldTerrainRoute? castlePrisonMountedRoute;
     private int castlePrisonMountedWaypoint;
+    private WorldPrisonArmorRoute? castlePrisonShoreRoute;
+    private int? castlePrisonShoreWaypoint;
+    private int castlePrisonArmorDismountAttempts;
 
     // NG-083: These corridor points bound local terrain searches from the ordinary mounted forest exit.
     private static readonly (int X, int Z)[] CastlePrisonMountedCorridor =
@@ -153,12 +162,24 @@ internal sealed partial class AutoPlayController
         }
         run.CastlePrisonSupportMountedTravel = true;
         PlayerAction action;
+        bool shoreDismount = false;
         if (previous.NativeChocoboRuntime is not null)
         {
             if (previous.ChocoboDismount is not null)
             {
                 action = new(PlayerActionKind.Wait);
             }
+            else if (castlePrisonArmorDismountAttempts < 4 && previous.GroundType == 7 &&
+                previous.X is >= 37_000 and <= 37_500 && previous.Z is >= 65_500 and <= 66_200)
+            {
+                if (!releaseConfirm)
+                {
+                    castlePrisonArmorDismountAttempts++;
+                }
+                shoreDismount = true;
+                action = new(releaseConfirm ? PlayerActionKind.Wait : PlayerActionKind.Confirm);
+            }
+
             else
             {
                 int leg = run.CastlePrisonSupportMountedLeg;
@@ -179,6 +200,19 @@ internal sealed partial class AutoPlayController
                 }
             }
         }
+        else if (previous.NativeFootRuntime is not null && (run.CastlePrisonSupportArmorShore ||
+            previous.X is >= 43_800 and <= 48_400 && previous.Z is >= 65_000 and <= 69_000))
+        {
+            run.CastlePrisonSupportArmorShore = true;
+            castlePrisonShoreRoute ??= world.ReadAutoPlayPrisonArmorRoute(seaside: true);
+            action = world.PlanAutoPlayPrisonArmorTraining(castlePrisonShoreRoute, returning: false, ref castlePrisonShoreWaypoint);
+        }
+        else if (previous.NativeFootRuntime is null && previous.NativeRagnarokRuntime is { Transfer: null } &&
+            world.PlanAutoPlayRagnarokFlight(releaseConfirm, (44_288, 67_072, 0)) is { } flight)
+        {
+            action = flight;
+        }
+
         else if (world.PlanAutoPlayCastleRagnarokBoarding(releaseConfirm) is { } boarding)
         {
             action = boarding;
@@ -194,6 +228,11 @@ internal sealed partial class AutoPlayController
         {
             throw new NotSupportedException($"The original mounted travel control was rejected: {result.Detail}");
         }
+        if (shoreDismount && session.State.World?.ChocoboDismount is not null)
+        {
+            run.CastlePrisonSupportArmorShore = true;
+        }
+
         if (session.State.World is { } advanced && (advanced.X != previous.X || advanced.Z != previous.Z ||
             advanced.ChocoboDismount != previous.ChocoboDismount || advanced.NativeRagnarokRuntime?.Transfer != previous.NativeRagnarokRuntime?.Transfer))
         {

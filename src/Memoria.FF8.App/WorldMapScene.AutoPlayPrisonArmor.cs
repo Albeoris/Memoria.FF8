@@ -11,14 +11,14 @@ internal sealed partial class WorldMapScene
     private const byte PrisonArmorPortal = 40;
     private const ushort PrisonArmorFormation = 548;
 
-    internal WorldPrisonArmorRoute ReadAutoPlayPrisonArmorRoute(bool returning = false)
+    internal WorldPrisonArmorRoute ReadAutoPlayPrisonArmorRoute(bool returning = false, bool seaside = false)
     {
         if (State.NativeFootRuntime is not { EntityType: 0 or 1 } foot)
         {
             throw new NotSupportedException("Prison armor training requires a native walking world owner.");
         }
-        const int stride = 512;
-        const int sampleDistance = 128;
+        int stride = seaside ? 128 : 512;
+        int sampleDistance = seaside ? 32 : 128;
         const int maximumPositions = 8192;
         byte disc = session.State.DiscProcess!.SavedDisc204;
         WorldState origin = State;
@@ -27,14 +27,15 @@ internal sealed partial class WorldMapScene
         int radius = NativeWorldTerrain.ProbeRadius(foot.EntityType);
         (int X, int Z) start = (origin.X, origin.Z);
         WorldSpawn spawn = assets.Spawns[PrisonArmorPortal];
+        (int X, int Z) originGrid = seaside ? (44_928, 67_072) : (spawn.X, spawn.Z);
         (int X, int Z) portal = ReadTrainingPortal(PrisonArmorPortal);
         WorldPrisonArmorRoute? fallback = null;
         (int X, int Z)[] directions = [(1, 0), (0, 1), (-1, 0), (0, -1)];
         Dictionary<(int X, int Z), (int X, int Z)> previous = new() { [start] = start };
         Dictionary<(int X, int Z), WorldGroundSelection?> terrain = [];
         Queue<(int X, int Z)> frontier = new();
-        int baseX = spawn.X + stride * (int)Math.Floor((start.X - spawn.X) / (double)stride);
-        int baseZ = spawn.Z + stride * (int)Math.Floor((start.Z - spawn.Z) / (double)stride);
+        int baseX = originGrid.X + stride * (int)Math.Floor((start.X - originGrid.X) / (double)stride);
+        int baseZ = originGrid.Z + stride * (int)Math.Floor((start.Z - originGrid.Z) / (double)stride);
         var nearby = from x in Enumerable.Range(-1, 4)
                      from z in Enumerable.Range(-1, 4)
                      select (X: baseX + x * stride, Z: baseZ + z * stride);
@@ -60,7 +61,7 @@ internal sealed partial class WorldMapScene
             {
                 foreach ((int x, int z) in directions)
                 {
-                    const int trainingDistance = 768;
+                    int trainingDistance = seaside ? 512 : 768;
                     if (!WalkableSegment(point, x, z, trainingDistance))
                     {
                         continue;
@@ -88,7 +89,7 @@ internal sealed partial class WorldMapScene
                 }
             }
         }
-        return fallback ?? throw new NotSupportedException("No native training or castle return route was found for the current walking world owner.");
+        return (!seaside ? fallback : null) ?? throw new NotSupportedException("No native training or castle return route was found for the current walking world owner.");
 
         WorldPrisonArmorRoute BuildRoute((int X, int Z) end, (int X, int Z) destination, bool armor)
         {
