@@ -31,6 +31,8 @@ internal sealed partial class AutoPlayRunState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastlePrisonEnduranceTraining { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastlePrisonArmorTraining { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardTrainingComplete { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardLoadoutPrepared { get; set; }
@@ -40,6 +42,9 @@ internal sealed partial class AutoPlayRunState
 
 internal sealed partial class AutoPlayController
 {
+    private WorldPrisonArmorRoute? castlePrisonArmorRoute;
+    private int? castlePrisonArmorWaypoint;
+    private bool castlePrisonArmorReturning;
     private const byte CastleArmoryKey = 4;
     private const byte CastleArmoryDoor = 8;
     private const string CastleArmoryProgram = "39392FBA7BB53248E6918B4741846196750C0E8D87AE8E9382BAB2FC3A43BF3E";
@@ -105,7 +110,7 @@ internal sealed partial class AutoPlayController
                 569 => CastleRecoveryExit(world, available) ?? (available("569:gateway:5") ? "569:gateway:5" : null),
                 >= 556 and <= 595 => CastleRecoveryExit(world, available),
                 596 when available("596:gateway:0") => "596:gateway:0",
-                598 => CastleTrainingPortalPassage(world, available),
+                598 => CastleTrainingPortalPassage(world, available, run.CastlePrisonArmorTraining),
                 _ => null
             };
         }
@@ -113,7 +118,7 @@ internal sealed partial class AutoPlayController
         {
             return field switch
             {
-                598 => new[] { "598:gateway:0", "598:gateway:1", "598:line:8", "598:line-action:8" }.FirstOrDefault(available),
+                598 => new[] { "598:gateway:0", "598:gateway:1", "598:line:8", "598:line-action:8", "598:line:14", "598:line-action:14" }.FirstOrDefault(available),
                 969 => new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available),
                 _ => null
             };
@@ -281,6 +286,15 @@ internal sealed partial class AutoPlayController
     private bool PrepareCastleWardTraining(GameWorld world)
     {
         int field = world.Events.FieldId;
+        if (run.CastlePrisonEnduranceTraining && run.CastleWardTrainingComplete && !run.CastlePrisonArmorTraining &&
+            field is 596 or 598 && !world.HasPendingBattle && WantsCastlePrisonGuardian(world, VisitKey()) &&
+            session.InputConfiguration?.CommandSeals == NativeCommandSeal.None && world.CanTrainStrategicPrisonArmor())
+        {
+            run.CastlePrisonArmorTraining = true;
+            run.CastleWardTraining = true;
+            run.CastleWardTrainingComplete = false;
+            run.CastleWardLoadoutPrepared = false;
+        }
         if (run.CastlePrisonDefenseTraining && run.CastleWardTrainingComplete && !run.CastlePrisonEnduranceTraining &&
             field is 596 or 598 && !world.HasPendingBattle && WantsCastlePrisonGuardian(world, VisitKey()) &&
             session.InputConfiguration?.CommandSeals == NativeCommandSeal.None && session.State.CharacterVitals is { } enduranceParty &&
@@ -371,6 +385,15 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
+        if (run.CastlePrisonArmorTraining)
+        {
+            if (world.HasStrategicPrisonArmor())
+            {
+                run.CastleWardTrainingComplete = true;
+                return false;
+            }
+            return world.TryTeachStrategicPrisonArmor();
+        }
         (int Guardian, int Ability)[] skills = run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceSkills : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseSkills : run.CastleArmoryTraining ? CastleArmorySkills : CastleWardSkills;
         bool trained = skills.All(skill => vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability));
         if (trained)
@@ -448,10 +471,10 @@ internal sealed partial class AutoPlayController
             (vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability) || templates[skill.Guardian].Any(ability => ability.Ability == skill.Ability && ability.SupportedCondition)));
     }
 
-    private static string? CastleTrainingPortalPassage(GameWorld world, Func<string, bool> available)
+    private static string? CastleTrainingPortalPassage(GameWorld world, Func<string, bool> available, bool armor)
     {
         // NG-083: The desert platform is accessible only after the native return unlocks it.
-        string[] routes = CanUseDesertTrainingPortal(world.Events.EventMemory)
+        string[] routes = armor ? ["598:gateway:6", "598:line:13", "598:line-action:13"] : CanUseDesertTrainingPortal(world.Events.EventMemory)
             ? ["598:gateway:3", "598:line:16", "598:line-action:16"]
             : ["598:gateway:4", "598:line:7", "598:line-action:7"];
         return routes.FirstOrDefault(available) ??
@@ -464,7 +487,22 @@ internal sealed partial class AutoPlayController
     private void FollowCastleWardTrainingWalk(WorldMapScene world, WorldState previous)
     {
         SaveLocationEntry();
-        PlayerActionResult movement = Apply(world.PlanAutoPlayEncounterTraining(run.CastleWardTrainingComplete, CanUseDesertTrainingPortal(session.State.EventMemory)));
+        PlayerAction action;
+        if (run.CastlePrisonArmorTraining)
+        {
+            castlePrisonArmorRoute ??= world.ReadAutoPlayPrisonArmorRoute();
+            if (castlePrisonArmorReturning != run.CastleWardTrainingComplete)
+            {
+                castlePrisonArmorReturning = run.CastleWardTrainingComplete;
+                castlePrisonArmorWaypoint = null;
+            }
+            action = world.PlanAutoPlayPrisonArmorTraining(castlePrisonArmorRoute, castlePrisonArmorReturning, ref castlePrisonArmorWaypoint);
+        }
+        else
+        {
+            action = world.PlanAutoPlayEncounterTraining(run.CastleWardTrainingComplete, CanUseDesertTrainingPortal(session.State.EventMemory));
+        }
+        PlayerActionResult movement = Apply(action);
         if (!movement.Accepted || movement.FramesAdvanced == 0)
         {
             throw new NotSupportedException($"The native training walk rejected ordinary movement: {movement.Detail}");

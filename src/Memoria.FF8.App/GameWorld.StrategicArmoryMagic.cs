@@ -60,15 +60,15 @@ internal sealed partial class GameWorld
         int slots = vitals.JunctionAbilitySlots(irvine);
         IReadOnlySet<int> learned = vitals.JunctionLearnedAbilities(irvine);
         int supportPassive = preparePrisonDefense && learned.Contains(speedPassive) ? speedPassive : magicPassive;
-        if (slots >= 2 && learned.Contains(hpPassive) && learned.Contains(supportPassive))
+        bool armorPrepared = preparePrisonDefense && slots >= 3 && learned.Contains(46) && learned.Contains(47);
+        (int Slot, int Ability)[] supportPassives = armorPrepared ? [(0, 47), (1, supportPassive), (2, 46)] :
+            slots >= 2 && learned.Contains(hpPassive) && learned.Contains(supportPassive) ? [(0, hpPassive), (1, supportPassive)] : [];
+        foreach ((int slot, int passive) in supportPassives)
         {
-            foreach ((int slot, int passive) in new[] { (0, hpPassive), (1, supportPassive) })
+            if (slot < slots && learned.Contains(passive) && (byte)(vitals.Records[irvine].Junction.Abilities >> (slot * 8)) != passive &&
+                Apply(new(PlayerActionKind.SetJunctionAbility, irvine, Text: FormattableString.Invariant($"{passive}"), Quantity: slot)).Accepted)
             {
-                if ((byte)(vitals.Records[irvine].Junction.Abilities >> (slot * 8)) != passive &&
-                    Apply(new(PlayerActionKind.SetJunctionAbility, irvine, Text: FormattableString.Invariant($"{passive}"), Quantity: slot)).Accepted)
-                {
-                    return true;
-                }
+                return true;
             }
         }
 

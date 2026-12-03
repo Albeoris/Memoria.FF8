@@ -5,6 +5,38 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    private const int PrisonArmorSupport = 2;
+    private const int PrisonArmorGuardian = 0;
+    private static readonly (int Item, int Ability)[] PrisonArmorLessons = [(81, 46), (82, 47)];
+
+    internal bool CanTrainStrategicPrisonArmor() => session.State.CharacterVitals is { } vitals &&
+        vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, PrisonArmorSupport]) &&
+        (vitals.Records[PrisonArmorSupport].Junction.GuardianForces & 1 << PrisonArmorGuardian) != 0 && vitals.JunctionAbilitySlots(PrisonArmorSupport) >= 3 &&
+        !HasStrategicPrisonArmor();
+
+    internal bool HasStrategicPrisonArmor() => session.State.CharacterVitals is { } vitals &&
+        PrisonArmorLessons.All(lesson => vitals.GuardianForces[PrisonArmorGuardian].HasLearnedAbility(lesson.Ability));
+
+    internal bool TryTeachStrategicPrisonArmor()
+    {
+        if (HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None || !CanTrainStrategicPrisonArmor() ||
+            session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||
+            (session.State.Scene == SceneKind.WorldMap ? WorldScene?.CurrentDialogue is not null : !Events.CanOpenFieldMenu))
+        {
+            return false;
+        }
+        foreach ((int item, int ability) in PrisonArmorLessons)
+        {
+            if (!vitals.GuardianForces[PrisonArmorGuardian].HasLearnedAbility(ability) && economy.Items.Any(stock => stock.ItemId == item && stock.Count > 0) &&
+                FieldItemCatalog.FieldItem(item) is { SupportsGuardianForceUse: true, Type: 17 } metadata && metadata.Power == ability &&
+                Apply(new(PlayerActionKind.UseFieldItem, item, Quantity: 16 + PrisonArmorGuardian)).Accepted)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     internal bool TryPrepareStrategicPrisonHealth()
     {
         const int squall = 0;
