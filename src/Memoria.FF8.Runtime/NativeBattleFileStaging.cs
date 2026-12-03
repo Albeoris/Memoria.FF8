@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -10,6 +11,8 @@ namespace Memoria.FF8.Runtime;
 public sealed partial record NativeBattleFileStaging : INativeBattleStorageNode
 {
     public const uint Address = 0x199B018;
+    private static readonly ConditionalWeakTable<NativeBattleFileStaging, object> ValidatedSnapshots = new();
+    private static readonly object SnapshotValidation = new();
     private NativeBattleFileStagingWorkingOwner? owner;
     private readonly bool snapshot;
     private ImmutableArray<NativeBattleEffectMemoryRegion> knownRanges;
@@ -33,6 +36,10 @@ public sealed partial record NativeBattleFileStaging : INativeBattleStorageNode
         retainedUnknownRanges = data.RetainedUnknownRanges;
         retainedExecutionReferences = data.ExecutionReferences;
         ValidateData(data);
+        if (snapshot)
+        {
+            ValidatedSnapshots.Add(this, SnapshotValidation);
+        }
     }
 
     private NativeBattleFileStaging(NativeBattleFileStagingWorkingOwner owner)
@@ -91,7 +98,9 @@ public sealed partial record NativeBattleFileStaging : INativeBattleStorageNode
             transaction.RequireActive();
             return;
         }
-        if (owner is null)
+        // A frozen instance was verified during construction. A record copy can
+        // change its initializer values and does not inherit that instance proof.
+        if (owner is null && (!snapshot || !ValidatedSnapshots.TryGetValue(this, out _)))
         {
             ValidateData(ImportData());
         }
