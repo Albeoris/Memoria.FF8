@@ -194,6 +194,83 @@ public sealed class AutoPlayCampaignStoreTests
     }
 
     [Fact]
+    public async Task BackgroundCaptureReclaimsAndPublishesAnOrderedStopUnderTheSameBudget()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130, X = 17 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.BackgroundCaptureEnabled = true;
+        controller.StartFromCurrentState();
+        Assert.Null(controller.LatestCheckpoint);
+        await WaitForCapture(controller);
+        string previous = controller.LatestCheckpoint!;
+        string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+
+        string orphan = Path.Combine(fixture.Blocks, new string('d', 64) + ".br");
+        File.WriteAllBytes(orphan, new byte[256 * 1024]);
+        long stored = Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+        fixture.Grant(stored + 1, 40_000_000);
+
+        GameState victory = state with { AppliedBattleResultIds = ["earned-first"] };
+        controller.SaveBundle("battle-return-0001", victory);
+        string stopped = controller.SaveBundle("stopped-0002", victory with { X = 33 });
+        Assert.Equal(previous, controller.LatestCheckpoint);
+        Assert.True(controller.Running);
+        await WaitForCapture(controller);
+
+        Assert.Null(controller.Error);
+        Assert.False(controller.Running);
+        Assert.Equal(stopped, controller.ReproductionPath);
+        Assert.Equal(stopped, AutoPlayCampaignStore.ReadManifest(alias).Path);
+        Assert.False(File.Exists(orphan));
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(stopped).Json, AutoPlayController.JsonOptions)!;
+        GameState resumed = AutoPlayCheckpointStore.Load(Path.Combine(fixture.Store, saved.Snapshot!));
+        Assert.Equal(33, resumed.X);
+        Assert.Equal(["earned-first"], resumed.AppliedBattleResultIds);
+        Assert.InRange(controller.MaximumSynchronousCaptureMilliseconds, 0, 1999);
+        Assert.InRange(controller.MaximumCurrentCheckpointVerificationMilliseconds, 0, 1999);
+    }
+
+    [Fact]
+    public async Task BackgroundCaptureRejectionLeavesThePreviousAliasAndCheckpointIntact()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.BackgroundCaptureEnabled = true;
+        controller.StartFromCurrentState();
+        await WaitForCapture(controller);
+        string previous = controller.LatestCheckpoint!;
+        string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        byte[] intact = File.ReadAllBytes(alias);
+        long stored = Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+        fixture.Grant(stored + 1, 40_000_000);
+
+        string rejected = controller.SaveBundle("battle-return-0001", state with { AppliedBattleResultIds = ["earned-first"] });
+        await WaitForCapture(controller);
+
+        Assert.NotNull(controller.Error);
+        Assert.False(controller.Running);
+        Assert.Equal(previous, controller.ReproductionPath);
+        Assert.Equal(intact, File.ReadAllBytes(alias));
+        Assert.True(File.Exists(previous));
+        Assert.False(File.Exists(rejected));
+        Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
+    }
+
+    private static async Task WaitForCapture(AutoPlayController controller)
+    {
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
+        while (controller.CapturePending)
+        {
+            await Task.Delay(10, deadline.Token);
+            controller.PollBackgroundCapture();
+        }
+    }
+
+    [Fact]
     public void SameStoreResumeStillVerifiesColdTerminalRootsBeforeDeletion()
     {
         using CaptureFixture fixture = new();

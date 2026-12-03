@@ -51,7 +51,10 @@ internal sealed partial class AutoPlayController
 
     public void Dispose()
     {
-        campaignStore?.Dispose();
+        captureEpoch++;
+        backgroundCapture.Close(campaignStore);
+        pendingCheckpointStates.Clear();
+        pendingBundleManifests.Clear();
         campaignStore = null;
     }
 
@@ -157,10 +160,7 @@ internal sealed partial class AutoPlayController
 
     private CaptureWriteBudget ReadOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration, string? additionalDestination = null)
     {
-        // A reusable store's local ceiling is independent of the aggregate owner grant.
-        long local = campaignStore is null ? configuration.Ceiling : RemainingCaptureBytes(directory, configuration.Ceiling);
-        string grant = campaignStore is null ? configuration.Ceiling.ToString(CultureInfo.InvariantCulture) : configuration.Grant;
-        CaptureWriteBudget budget = new(LimitFailureCaptureBytes(additionalDestination ?? directory, local, configuration.Root, grant, allowOwnerDirectory: additionalDestination is not null));
+        CaptureWriteBudget budget = CreateOwnedCaptureBudget(directory, configuration, campaignStore is not null, additionalDestination);
         if (campaignStore is not null && additionalDestination is null)
         {
             campaignWriteBudget = budget;
@@ -168,27 +168,53 @@ internal sealed partial class AutoPlayController
         return budget;
     }
 
+    private static CaptureWriteBudget CreateOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration, bool shared, string? additionalDestination = null)
+    {
+        // A reusable store's local ceiling is independent of the aggregate owner grant.
+        long local = shared ? RemainingCaptureBytes(directory, configuration.Ceiling) : configuration.Ceiling;
+        string grant = shared ? configuration.Grant : configuration.Ceiling.ToString(CultureInfo.InvariantCulture);
+        return new(LimitFailureCaptureBytes(additionalDestination ?? directory, local, configuration.Root, grant, allowOwnerDirectory: additionalDestination is not null));
+    }
+
     internal void SaveOwnedBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget)
     {
-        string stage = Path.Combine(directory, ".bundle-" + Guid.NewGuid().ToString("N"));
-        string statePath = Path.Combine(directory, snapshot);
-        string latestName = CaptureAlias;
-        bool statePublished = false;
-        bool manifestPublished = false;
-        List<string> publishedBlocks = [];
         string? previousSnapshot = run.Snapshot;
         string? previousIndexSha256 = run.SnapshotIndexSha256;
-        Directory.CreateDirectory(stage);
         try
         {
             run.Snapshot = snapshot;
             RetireClosedSearchSnapshots(run);
-            run.SnapshotIndexSha256 = null;
-            string stagedSnapshot = Path.Combine(stage, snapshot);
-            if (campaignStore is not null)
+            WriteOwnedBundle(directory, snapshot, manifest, state, budget, campaignStore, ReadOwnedCaptureConfiguration()?.Ceiling, checksum =>
             {
-                AutoPlayCheckpointStore.StageState(state, stagedSnapshot, directory, budget, ReadOwnedCaptureConfiguration()!.Value.Ceiling);
-                run.SnapshotIndexSha256 = AutoPlayCheckpointStore.IndexSha256(stagedSnapshot);
+                run.SnapshotIndexSha256 = checksum;
+                return SerializeOwnedManifest();
+            });
+        }
+        catch
+        {
+            run.Snapshot = previousSnapshot;
+            run.SnapshotIndexSha256 = previousIndexSha256;
+            throw;
+        }
+    }
+
+    private static void WriteOwnedBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget, AutoPlayCampaignStore? store, long? ceiling, Func<string?, byte[]> encodeManifest, Action<double>? recordVerification = null)
+    {
+        string stage = Path.Combine(directory, ".bundle-" + Guid.NewGuid().ToString("N"));
+        string statePath = Path.Combine(directory, snapshot);
+        string latestName = store?.Alias ?? "latest.run.json";
+        bool statePublished = false;
+        bool manifestPublished = false;
+        List<string> publishedBlocks = [];
+        Directory.CreateDirectory(stage);
+        try
+        {
+            string? snapshotChecksum = null;
+            string stagedSnapshot = Path.Combine(stage, snapshot);
+            if (store is not null)
+            {
+                AutoPlayCheckpointStore.StageState(state, stagedSnapshot, directory, budget, ceiling!.Value, recordVerification);
+                snapshotChecksum = AutoPlayCheckpointStore.IndexSha256(stagedSnapshot);
             }
             else
             {
@@ -197,8 +223,8 @@ internal sealed partial class AutoPlayController
                 new GameSession(state).SaveCompactSnapshot(bounded);
                 file.Flush(true);
             }
-            byte[] content = SerializeOwnedManifest();
-            byte[] aliasContent = campaignStore?.CreateAliasReference(Path.GetFileName(manifest), content) ?? content;
+            byte[] content = encodeManifest(snapshotChecksum);
+            byte[] aliasContent = store?.CreateAliasReference(Path.GetFileName(manifest), content) ?? content;
             budget.Reserve((long)content.Length + aliasContent.Length);
             string stagedManifest = Path.Combine(stage, Path.GetFileName(manifest));
             string stagedLatest = Path.Combine(stage, latestName);
@@ -213,8 +239,6 @@ internal sealed partial class AutoPlayController
         }
         catch
         {
-            run.Snapshot = previousSnapshot;
-            run.SnapshotIndexSha256 = previousIndexSha256;
             if (manifestPublished)
             {
                 File.Delete(manifest);
@@ -306,14 +330,38 @@ internal sealed partial class AutoPlayController
 
         try
         {
-            CaptureWriteBudget budget = ReadFailureCaptureBudget(directory);
-            RequireNamedBoundaryBudget(budget);
             GameState before = CaptureState(world);
             if (before.PendingBattleEncounter != occurrence)
             {
                 throw new InvalidDataException("The pending battle no longer matches its native recovery checkpoint.");
             }
-            string manifest = SaveNamedBoundaryBundle(directory, $"before-battle-{run.Steps:D10}", before, budget, interrupted: false);
+            string name = $"before-battle-{run.Steps:D10}";
+            string manifest;
+            if (UseBackgroundCapture)
+            {
+                manifest = QueueNamedBoundary(name, before, ReadOwnedCaptureConfiguration()!.Value, interrupted: false, (path, error) =>
+                {
+                    if (error is not null)
+                    {
+                        if (battleRecovery?.Path == path)
+                        {
+                            ReleaseCombatRecovery();
+                        }
+                        if (ReproductionPath == path)
+                        {
+                            ReproductionPath = latestBundleManifest;
+                            Status += " The pending encounter checkpoint could not be saved.";
+                        }
+                        RecordRecentAction($"Pending battle checkpoint unavailable: {error.Message}");
+                    }
+                });
+            }
+            else
+            {
+                CaptureWriteBudget budget = ReadFailureCaptureBudget(directory);
+                RequireNamedBoundaryBudget(budget);
+                manifest = SaveNamedBoundaryBundle(directory, name, before, budget, interrupted: false);
+            }
             battleRecovery = (occurrence.OccurrenceId, manifest);
             string snapshot = Path.GetFileName(manifest)[..^".run.json".Length] + ".json";
             combatRecoveryRoots = new(CaptureDependencies(run).Where(path => path != run.Snapshot).ToArray(), snapshot);
@@ -330,15 +378,33 @@ internal sealed partial class AutoPlayController
         string directory = runDirectory!;
         try
         {
-            CaptureWriteBudget budget = ReadFailureCaptureBudget(directory);
-            RequireNamedBoundaryBudget(budget);
             GameState terminal = CaptureFailureState(null);
             if (ReadFreshCombatDefeat(terminal) is null || HasInterruptedFieldCallback(terminal.EventState) || HasInterruptedFieldCallback(terminal.DepartingFieldState))
             {
                 throw new InvalidDataException("The tactical snapshot does not contain the completed native combat loss boundary.");
             }
             run.BattleLossRecoveryManifest = Path.GetFileName(recovery);
-            CombatLossCheckpoint = SaveNamedBoundaryBundle(directory, $"failure-battle-loss-{run.Steps:D10}", terminal, budget, interrupted: false);
+            string name = $"failure-battle-loss-{run.Steps:D10}";
+            if (UseBackgroundCapture)
+            {
+                QueueNamedBoundary(name, terminal, ReadOwnedCaptureConfiguration()!.Value, interrupted: false, (path, error) =>
+                {
+                    if (error is null)
+                    {
+                        CombatLossCheckpoint = path;
+                    }
+                    else
+                    {
+                        Status += $" The exact loss could not be saved: {error.Message}";
+                    }
+                });
+            }
+            else
+            {
+                CaptureWriteBudget budget = ReadFailureCaptureBudget(directory);
+                RequireNamedBoundaryBudget(budget);
+                CombatLossCheckpoint = SaveNamedBoundaryBundle(directory, name, terminal, budget, interrupted: false);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
         {
@@ -411,7 +477,10 @@ internal sealed partial class AutoPlayController
         try
         {
             string manifest = SaveBundle($"anchor-{milestone}-{run.Steps:D10}", snapshot);
-            preparationCaptureRoots.Add(Path.GetFileName(manifest), bundleCaptureRoots!);
+            if (!UseBackgroundCapture)
+            {
+                preparationCaptureRoots.Add(Path.GetFileName(manifest), bundleCaptureRoots!);
+            }
         }
         catch
         {
@@ -447,7 +516,7 @@ internal sealed partial class AutoPlayController
 
     private void SaveLocationEntry()
     {
-        if (pendingLocationCheckpoint)
+        if (pendingLocationCheckpoint && (!UseBackgroundCapture || backgroundCapture.Count == 0))
         {
             SaveBundle($"entry-{run.Steps:D10}", CaptureState());
         }
@@ -469,7 +538,7 @@ internal sealed partial class AutoPlayController
         if (stagedAttempt is { } staged && CaptureDependencies(run).Contains(staged.Name, StringComparer.OrdinalIgnoreCase))
         {
             string path = Path.Combine(runDirectory!, staged.Name);
-            if (!File.Exists(path))
+            if (!pendingCheckpointStates.ContainsKey(path) && !File.Exists(path))
             {
                 SaveGame(path, staged.State);
             }
@@ -489,6 +558,43 @@ internal sealed partial class AutoPlayController
         }
 
         using IDisposable suspended = idleDeadline.Suspend();
+        if (UseBackgroundCapture)
+        {
+            if (duringBattle)
+            {
+                Status += ReproductionPath is null ? " No durable checkpoint is available." : " Resume from the last saved checkpoint before the battle.";
+            }
+            else
+            {
+                try
+                {
+                    GameState failure = CaptureFailureState(exception);
+                    bool interrupted = HasInterruptedFieldCallback(failure.EventState) || HasInterruptedFieldCallback(failure.DepartingFieldState);
+                    QueueNamedBoundary($"failure-{run.Steps:D10}", failure, ReadOwnedCaptureConfiguration()!.Value, interrupted, (manifest, error) =>
+                    {
+                        if (error is not null)
+                        {
+                            Status += $" Exact failure snapshot unavailable. Location checkpoint: {ReproductionPath ?? "unavailable"}. Capture error: {error.Message}";
+                        }
+                        else if (interrupted)
+                        {
+                            DiagnosticFailurePath = manifest;
+                            Status += " The exact snapshot records an interrupted field callback. Resume from the location checkpoint.";
+                        }
+                        else
+                        {
+                            ReproductionPath = manifest;
+                        }
+                    });
+                }
+                catch (Exception captureError)
+                {
+                    Status += $" Exact failure snapshot unavailable. Location checkpoint: {ReproductionPath ?? "unavailable"}. Capture error: {captureError.Message}";
+                }
+            }
+            QueueFailureDiagnostic(directory, FailureDiagnosticText(exception), ReadOwnedCaptureConfiguration()!.Value);
+            return;
+        }
         CaptureWriteBudget? budget = null;
         if (duringBattle)
         {
@@ -518,9 +624,7 @@ internal sealed partial class AutoPlayController
 
         try
         {
-            const int maximumDiagnosticText = 8192;
-            string text = Status + Environment.NewLine + Error;
-            string details = string.Join(Environment.NewLine, text[..Math.Min(text.Length, maximumDiagnosticText)], JsonSerializer.Serialize((exception as EventScriptException)?.FaultContext, BeforeSnapshotJsonOptions), JsonSerializer.Serialize(run.RecentActions, BeforeSnapshotJsonOptions));
+            string details = FailureDiagnosticText(exception);
             budget ??= ReadFailureCaptureBudget(directory);
             if (Encoding.UTF8.GetByteCount(details) <= budget.Remaining)
             {
@@ -531,6 +635,13 @@ internal sealed partial class AutoPlayController
         {
             // The reproduction path still points to the last successfully published bundle.
         }
+    }
+
+    private string FailureDiagnosticText(Exception exception)
+    {
+        const int maximumDiagnosticText = 8192;
+        string text = Status + Environment.NewLine + Error;
+        return string.Join(Environment.NewLine, text[..Math.Min(text.Length, maximumDiagnosticText)], JsonSerializer.Serialize((exception as EventScriptException)?.FaultContext, BeforeSnapshotJsonOptions), JsonSerializer.Serialize(run.RecentActions, BeforeSnapshotJsonOptions));
     }
 
     private CaptureWriteBudget ReadFailureCaptureBudget(string directory, string? additionalDestination = null)
@@ -622,6 +733,30 @@ internal sealed partial class AutoPlayController
         string manifest = Path.ChangeExtension(snapshot, ".run.json");
         string? previousSnapshot = run.Snapshot;
         string? previousIndexSha256 = run.SnapshotIndexSha256;
+        string? previousInterrupted = run.InterruptedFieldCallbackEntry;
+        try
+        {
+            return WriteNamedBoundaryBundle(directory, snapshot, manifest, state, budget, campaignStore is not null, ReadOwnedCaptureConfiguration()?.Ceiling, CaptureDependencies(run), stagedAttempt, checksum =>
+            {
+                run.Snapshot = snapshot;
+                run.SnapshotIndexSha256 = checksum;
+                if (interrupted)
+                {
+                    run.InterruptedFieldCallbackEntry = Path.GetFileName(latestBundleManifest) ?? CaptureAlias;
+                }
+                return SerializeOwnedManifest();
+            });
+        }
+        finally
+        {
+            run.Snapshot = previousSnapshot;
+            run.SnapshotIndexSha256 = previousIndexSha256;
+            run.InterruptedFieldCallbackEntry = previousInterrupted;
+        }
+    }
+
+    private static string WriteNamedBoundaryBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget, bool shared, long? ceiling, IEnumerable<string> dependencies, (string Name, GameState State)? attempt, Func<string?, byte[]> encodeManifest, Action<double>? recordVerification = null)
+    {
         string staging = Path.Combine(directory, ".failure-" + Guid.NewGuid().ToString("N"));
         List<string> files = [];
         List<string> publishedBlocks = [];
@@ -639,7 +774,7 @@ internal sealed partial class AutoPlayController
         Directory.CreateDirectory(staging);
         try
         {
-            foreach (string reference in CaptureDependencies(run))
+            foreach (string reference in dependencies)
             {
                 if (reference != Path.GetFileName(reference))
                 {
@@ -649,41 +784,28 @@ internal sealed partial class AutoPlayController
                 {
                     continue;
                 }
-                if (stagedAttempt is not { } staged || reference != staged.Name)
+                if (attempt is not { } staged || reference != staged.Name)
                 {
                     throw new InvalidDataException($"Automatic exploration checkpoint dependency '{reference}' is missing");
                 }
-                long? ownedCeiling = ReadOwnedCaptureConfiguration()?.Ceiling;
-                AutoPlayCheckpointStore.StageState(staged.State, Path.Combine(staging, reference), directory, budget, ownedCeiling ?? AutoPlayCheckpointStore.MaxBlockBytes);
+                AutoPlayCheckpointStore.StageState(staged.State, Path.Combine(staging, reference), directory, budget, ceiling ?? AutoPlayCheckpointStore.MaxBlockBytes, recordVerification);
                 files.Add(reference);
             }
 
-            run.Snapshot = snapshot;
-            run.SnapshotIndexSha256 = null;
-            if (interrupted)
-            {
-                run.InterruptedFieldCallbackEntry = Path.GetFileName(latestBundleManifest) ?? CaptureAlias;
-            }
-            if (campaignStore is not null)
+            string? snapshotChecksum = null;
+            if (shared)
             {
                 string stagedSnapshot = Path.Combine(staging, snapshot);
-                AutoPlayCheckpointStore.StageState(state, stagedSnapshot, directory, budget, ReadOwnedCaptureConfiguration()!.Value.Ceiling);
-                run.SnapshotIndexSha256 = AutoPlayCheckpointStore.IndexSha256(stagedSnapshot);
+                AutoPlayCheckpointStore.StageState(state, stagedSnapshot, directory, budget, ceiling!.Value, recordVerification);
+                snapshotChecksum = AutoPlayCheckpointStore.IndexSha256(stagedSnapshot);
                 files.Add(snapshot);
             }
             else
             {
                 StageFile(snapshot, stream => new GameSession(state).SaveCompactSnapshot(stream));
             }
-            if (campaignStore is not null)
-            {
-                byte[] content = SerializeOwnedManifest();
-                StageFile(manifest, stream => stream.Write(content));
-            }
-            else
-            {
-                StageFile(manifest, stream => JsonSerializer.Serialize(stream, run, BeforeSnapshotJsonOptions));
-            }
+            byte[] content = encodeManifest(snapshotChecksum);
+            StageFile(manifest, stream => stream.Write(content));
             AutoPlayCheckpointStore.PublishStagedBlocks(staging, directory, publishedBlocks);
             foreach (string file in files)
             {
@@ -706,9 +828,6 @@ internal sealed partial class AutoPlayController
         }
         finally
         {
-            run.Snapshot = previousSnapshot;
-            run.SnapshotIndexSha256 = previousIndexSha256;
-            run.InterruptedFieldCallbackEntry = null;
             try
             {
                 Directory.Delete(staging, recursive: true);
@@ -800,6 +919,11 @@ internal sealed partial class AutoPlayController
             return;
         }
         RetireClosedSearchSnapshots(run);
+        if (UseBackgroundCapture)
+        {
+            MaintainBackgroundCapture(deferWhileHeadroom);
+            return;
+        }
         if (deferWhileHeadroom && campaignStore is not null && campaignWriteBudget is { Remaining: >= CampaignCollectionWorkingHeadroom })
         {
             // Staging continues to reserve real bytes against both ceilings. The last charged
@@ -811,43 +935,12 @@ internal sealed partial class AutoPlayController
         }
         using IDisposable suspended = idleDeadline.Suspend();
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Capture.Maintain");
-        HashSet<string> retained = new(CaptureDependencies(run), StringComparer.OrdinalIgnoreCase);
-        HashSet<string> standalone = new(StringComparer.OrdinalIgnoreCase);
-        void KeepStandalone(CaptureRootSet? roots)
+        CaptureCollection collection = PrepareCaptureCollection();
+        HashSet<string> retained = collection.Retained;
+        HashSet<string> manifests = collection.Manifests;
+        if (collection.UnpublishedAttempt is { } staged && !File.Exists(Path.Combine(runDirectory, staged)))
         {
-            if (roots is null)
-            {
-                return;
-            }
-            retained.UnionWith(roots.Dependencies);
-            if (roots.Snapshot is not null)
-            {
-                standalone.Add(roots.Snapshot);
-            }
-        }
-        if (run.Snapshot is not null)
-        {
-            standalone.Add(run.Snapshot);
-        }
-        KeepStandalone(bundleCaptureRoots);
-        HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase) { CaptureAlias };
-        if (battleRecovery is { } recovery)
-        {
-            manifests.Add(Path.GetFileName(recovery.Path));
-            KeepStandalone(combatRecoveryRoots);
-        }
-        foreach ((string manifest, CaptureRootSet roots) in preparationCaptureRoots)
-        {
-            manifests.Add(manifest);
-            KeepStandalone(roots);
-        }
-        if (latestBundleManifest is not null)
-        {
-            manifests.Add(Path.GetFileName(latestBundleManifest));
-        }
-        if (stagedAttempt is { } staged && !File.Exists(Path.Combine(runDirectory, staged.Name)))
-        {
-            retained.Remove(staged.Name);
+            retained.Remove(staged);
         }
         foreach (string reference in retained)
         {
@@ -856,7 +949,7 @@ internal sealed partial class AutoPlayController
                 throw new InvalidDataException("Automatic exploration checkpoint dependency is missing or outside its run directory.");
             }
         }
-        foreach (string reference in campaignStore is null ? retained.Except(standalone, StringComparer.OrdinalIgnoreCase) : Enumerable.Empty<string>())
+        foreach (string reference in campaignStore is null ? retained.Except(collection.Standalone, StringComparer.OrdinalIgnoreCase) : Enumerable.Empty<string>())
         {
             string path = Path.Combine(runDirectory, reference);
             if (!AutoPlayCheckpointStore.IsStored(path))
@@ -897,5 +990,47 @@ internal sealed partial class AutoPlayController
         captureDirty = false;
         campaignCollectionDeferred = false;
         campaignWriteBudget = null;
+    }
+
+    private sealed record CaptureCollection(HashSet<string> Retained, HashSet<string> Standalone, HashSet<string> Manifests, string? UnpublishedAttempt, string? Source, bool HasPublished);
+
+    private CaptureCollection PrepareCaptureCollection()
+    {
+        HashSet<string> retained = new(CaptureDependencies(run), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> standalone = new(StringComparer.OrdinalIgnoreCase);
+        void KeepStandalone(CaptureRootSet? roots)
+        {
+            if (roots is null)
+            {
+                return;
+            }
+            retained.UnionWith(roots.Dependencies);
+            if (roots.Snapshot is not null)
+            {
+                standalone.Add(roots.Snapshot);
+            }
+        }
+        if (run.Snapshot is not null)
+        {
+            standalone.Add(run.Snapshot);
+        }
+        KeepStandalone(bundleCaptureRoots);
+        HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase) { CaptureAlias };
+        manifests.UnionWith(pendingBundleManifests);
+        if (battleRecovery is { } recovery)
+        {
+            manifests.Add(Path.GetFileName(recovery.Path));
+            KeepStandalone(combatRecoveryRoots);
+        }
+        foreach ((string manifest, CaptureRootSet roots) in preparationCaptureRoots)
+        {
+            manifests.Add(manifest);
+            KeepStandalone(roots);
+        }
+        if (latestBundleManifest is not null)
+        {
+            manifests.Add(Path.GetFileName(latestBundleManifest));
+        }
+        return new(retained, standalone, manifests, stagedAttempt?.Name, campaignSource, latestBundleManifest is not null);
     }
 }

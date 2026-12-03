@@ -71,7 +71,7 @@ internal sealed class AutoPlayInputSearch
 
 internal sealed partial class AutoPlayController
 {
-    private void DriveInputSearchBoundary(ScriptedInputMetadata? input, bool allowControlled, DialogueState? dialogue = null, string? dialogueKey = null, GameState? preparedCheckpoint = null, int? preferredSelection = null)
+    private async ValueTask DriveInputSearchBoundary(ScriptedInputMetadata? input, bool allowControlled, DialogueState? dialogue = null, string? dialogueKey = null, GameState? preparedCheckpoint = null, int? preferredSelection = null)
     {
         if (input is not null && (!input.ObservedQueriesProven || !HasNeutralScriptedInput(session.State.FieldButtonInput, session.State.FieldId, getWorld().Events.Frame)))
         {
@@ -99,14 +99,29 @@ internal sealed partial class AutoPlayController
             throw new InvalidDataException("The prepared input checkpoint no longer matches its exact native callback boundary.");
         }
         string program = native.EventState?.GetProperty("ProgramHash").GetString() ?? throw new InvalidDataException("An input search checkpoint requires the actual native program hash.");
-        SaveGame(Path.Combine(runDirectory!, checkpoint), native);
+        string checkpointPath = Path.Combine(runDirectory!, checkpoint);
+        string checkpointSha256;
+        if (UseBackgroundCapture)
+        {
+            TaskCompletionSource<string> identity = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            QueueOwnedCheckpoint(checkpointPath, native, ReadOwnedCaptureConfiguration()!.Value, identity);
+            using (idleDeadline.Suspend())
+            {
+                checkpointSha256 = await identity.Task;
+            }
+        }
+        else
+        {
+            SaveGame(checkpointPath, native);
+            checkpointSha256 = CheckpointHash(checkpointPath);
+        }
         AutoPlayInputSearchFrame frame = new()
         {
             Id = Path.GetFileNameWithoutExtension(checkpoint),
             ParentId = parent?.Id,
             ParentTrial = parent?.ActiveTrial,
             Checkpoint = checkpoint,
-            Sha256 = CheckpointHash(Path.Combine(runDirectory!, checkpoint)),
+            Sha256 = checkpointSha256,
             FieldId = native.FieldId,
             ProgramHash = program,
             Key = key,
@@ -156,7 +171,7 @@ internal sealed partial class AutoPlayController
         ExecuteInputSearchTrial(frame);
     }
 
-    private void BeginPlannedInputSearchReplay(AutoPlayChoiceCoverage choice, int selection, GameState checkpoint, ScriptedInputMetadata? input = null, bool allowControlled = false)
+    private async ValueTask BeginPlannedInputSearchReplay(AutoPlayChoiceCoverage choice, int selection, GameState checkpoint, ScriptedInputMetadata? input = null, bool allowControlled = false)
     {
         if (run.InputSearch is { Closed: false })
         {
@@ -180,7 +195,7 @@ internal sealed partial class AutoPlayController
                 throw new NotSupportedException("A planned global input alternative no longer matches its original observed physical domain.");
             }
             ResetIdleDeadline();
-            DriveInputSearchBoundary(current, allowControlled, preparedCheckpoint: checkpoint, preferredSelection: selection);
+            await DriveInputSearchBoundary(current, allowControlled, preparedCheckpoint: checkpoint, preferredSelection: selection);
             return;
         }
         DialogueState dialogue = world.CurrentDialogue ?? throw new NotSupportedException("A planned dialogue replay requires its actual saved native choice.");
@@ -190,7 +205,7 @@ internal sealed partial class AutoPlayController
             throw new NotSupportedException("A planned dialogue replay no longer matches its original native owner and visible range.");
         }
         ResetIdleDeadline();
-        DriveInputSearchBoundary(null, false, dialogue, key, preferredSelection: selection);
+        await DriveInputSearchBoundary(null, false, dialogue, key, preferredSelection: selection);
     }
 
     internal static DialogueState? SnapshotInputSearchDialogue(DialogueState? dialogue)
@@ -379,7 +394,7 @@ internal sealed partial class AutoPlayController
         }
     }
 
-    private bool RecoverNativeInputSearchLoss()
+    private async ValueTask<bool> RecoverNativeInputSearchLoss()
     {
         NativeGameOverReceipt? receipt = session.State.NativeGameOver;
         if (receipt is null)
@@ -403,7 +418,7 @@ internal sealed partial class AutoPlayController
         AutoPlayInputSearchFrame? next = SelectInputSearchRecoveryFrame(search, frame);
         if (next is not null)
         {
-            RestoreInputSearchFrame(next);
+            await RestoreInputSearchFrame(next);
             ExecuteInputSearchTrial(next, includeNeutral: NextInputSearchSelection(next, includeNeutral: false) is null);
             return true;
         }
@@ -450,12 +465,13 @@ internal sealed partial class AutoPlayController
         };
     }
 
-    private void RestoreInputSearchFrame(AutoPlayInputSearchFrame frame)
+    private async ValueTask RestoreInputSearchFrame(AutoPlayInputSearchFrame frame)
     {
         GameState checkpoint;
         using (idleDeadline.Suspend())
         {
-            checkpoint = ValidateInputSearchCheckpoint(frame, runDirectory!);
+            string directory = runDirectory!;
+            checkpoint = await ReadCaptureInBackground(() => ValidateInputSearchCheckpoint(frame, directory));
         }
         restore(checkpoint);
         GameWorld world = getWorld();

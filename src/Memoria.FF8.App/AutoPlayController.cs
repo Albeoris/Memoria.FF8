@@ -320,6 +320,11 @@ internal sealed partial class AutoPlayController : IDisposable
 
     public void SaveAndStop(AutoPlayStopBoundary boundary = AutoPlayStopBoundary.AfterCurrentBattle)
     {
+        if (!pendingAdvance.IsCompleted)
+        {
+            requestedCaptureStop = boundary;
+            return;
+        }
         if (Running && TryStopAtNativeCombatDefeat())
         {
             return;
@@ -342,7 +347,18 @@ internal sealed partial class AutoPlayController : IDisposable
 
     private void SaveCompletedStop()
     {
-        ReproductionPath = SaveBundle($"stopped-{run.Steps:D10}", CaptureState());
+        if (waitingForCaptureStop)
+        {
+            return;
+        }
+        string manifest = SaveBundle($"stopped-{run.Steps:D10}", CaptureState());
+        if (UseBackgroundCapture)
+        {
+            waitingForCaptureStop = true;
+            Status = StatusText("saving-stop", "Saving the final checkpoint before stopping.");
+            return;
+        }
+        ReproductionPath = manifest;
         Stop();
         MaintainCapture();
     }
@@ -532,12 +548,34 @@ internal sealed partial class AutoPlayController : IDisposable
     public void Advance(int stepBudget = 256, Action<BattleSession>? advanceBattlePresentation = null, Action<float, float>? advanceMoviePresentation = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(stepBudget, 1);
-        if (!Running || Paused)
+        PollBackgroundCapture();
+        if (!pendingAdvance.IsCompleted || !Running || Paused || CaptureBackpressure)
         {
+            if (!pendingAdvance.IsCompleted || CaptureBackpressure)
+            {
+                ResetIdleDeadline();
+            }
             return;
         }
+        pendingAdvance.GetAwaiter().GetResult();
+        pendingAdvance = default;
+        if (requestedCaptureStop is { } stopBoundary)
+        {
+            requestedCaptureStop = null;
+            SaveAndStop(stopBoundary);
+            if (!Running || waitingForCaptureStop)
+            {
+                return;
+            }
+        }
         bool waitingForDisplay = false;
-        Memoria.AutoPlay.AutoPlayScheduler.Advance(stepBudget, () => Running && !Paused && !waitingForDisplay, () =>
+        Memoria.AutoPlay.AutoPlayScheduler.Advance(stepBudget, () => Running && !Paused && !waitingForDisplay && !CaptureBackpressure && pendingAdvance.IsCompleted, () =>
+        {
+            pendingAdvance.GetAwaiter().GetResult();
+            pendingAdvance = AdvanceStep();
+        });
+
+        async ValueTask AdvanceStep()
         {
             try
             {
@@ -549,7 +587,7 @@ internal sealed partial class AutoPlayController : IDisposable
                     return;
                 }
                 CheckIdleDeadline();
-                Tick(advanceBattlePresentation is null ? null : active =>
+                await Tick(advanceBattlePresentation is null ? null : active =>
                 {
                     advanceBattlePresentation(active);
                     waitingForDisplay = true;
@@ -589,7 +627,7 @@ internal sealed partial class AutoPlayController : IDisposable
                     }
                     return;
                 }
-                RecoverNativeInputSearchLoss();
+                await RecoverNativeInputSearchLoss();
                 run.Steps++;
                 if (Running && EnteredLocation(location, session.State))
                 {
@@ -612,7 +650,7 @@ internal sealed partial class AutoPlayController : IDisposable
             {
                 try
                 {
-                    DeferUnavailableWorldEntry(exception.Request, exception.Receipt);
+                    await DeferUnavailableWorldEntry(exception.Request, exception.Receipt);
                     run.Steps++;
                 }
                 catch (Exception failure)
@@ -624,13 +662,17 @@ internal sealed partial class AutoPlayController : IDisposable
             {
                 try
                 {
-                    DeferParticipantAction(exception.Request);
+                    await DeferParticipantAction(exception.Request);
                     run.Steps++;
                 }
                 catch (Exception failure)
                 {
                     Fail(failure);
                 }
+            }
+            catch (OperationCanceledException) when (!Running)
+            {
+                // Disposal or a failed writer can cancel an outstanding recovery read.
             }
             catch (Exception exception)
             {
@@ -652,7 +694,7 @@ internal sealed partial class AutoPlayController : IDisposable
                 }
                 watchedWorlds.Clear();
             }
-        });
+        }
     }
 
     internal static int ProgressScore(AutoPlayRunState state)
@@ -692,6 +734,23 @@ internal sealed partial class AutoPlayController : IDisposable
 
     internal GameState CaptureState(GameWorld? currentWorld = null)
     {
+        if (!UseBackgroundCapture)
+        {
+            return CaptureNativeState(currentWorld);
+        }
+        long start = Stopwatch.GetTimestamp();
+        try
+        {
+            return CaptureNativeState(currentWorld);
+        }
+        finally
+        {
+            ObserveSynchronousCapture(start);
+        }
+    }
+
+    private GameState CaptureNativeState(GameWorld? currentWorld)
+    {
         RequireDurableAutoPlayState(session.State);
         using IDisposable suspended = idleDeadline.Suspend();
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Snapshot.Capture");
@@ -723,7 +782,7 @@ internal sealed partial class AutoPlayController : IDisposable
         return session.PrepareSnapshot();
     }
 
-    private void Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation)
+    private async ValueTask Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation)
     {
         GameWorld world;
         bool preparesGalleryGuardian;
@@ -836,7 +895,7 @@ internal sealed partial class AutoPlayController : IDisposable
             SaveGame(Path.Combine(runDirectory!, direct.TrainRetryCheckpoint), CaptureState());
             world.Events.AutoPlayTrainRetryPending = true;
         }
-        if (RecoverNativeInputSearchLoss())
+        if (await RecoverNativeInputSearchLoss())
         {
             return;
         }
@@ -912,7 +971,14 @@ internal sealed partial class AutoPlayController : IDisposable
         if (session.State.FieldId == 76 && IsEnding(session.State))
         {
             run.ReachedEnding = true;
-            ReproductionPath = SaveBundle($"ending-{run.Steps:D10}", CaptureState());
+            string manifest = SaveBundle($"ending-{run.Steps:D10}", CaptureState());
+            if (UseBackgroundCapture)
+            {
+                waitingForCaptureStop = true;
+                Status = StatusText("saving-ending", "Saving the ending checkpoint.");
+                return;
+            }
+            ReproductionPath = manifest;
             Running = false;
             Status = StatusText("ending", "Ending reached. Inspect coverage for conditional or unreachable events.");
             return;
@@ -984,7 +1050,7 @@ internal sealed partial class AutoPlayController : IDisposable
                 AdvanceInputFrame(world);
                 return;
             }
-            HandleDialogue(dialogue);
+            await HandleDialogue(dialogue);
             return;
         }
         if (session.State.Scene == SceneKind.Field && world.Events.HasConfirmableAutomaticDialogue)
@@ -1016,10 +1082,10 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (session.State.Scene == SceneKind.WorldMap)
         {
-            ExploreWorld(world);
+            await ExploreWorld(world);
             return;
         }
-        if (world.Events.PlayerActor is null && run.ActiveField != session.State.FieldId && TryBacktrackNativeUnavailable(world))
+        if (world.Events.PlayerActor is null && run.ActiveField != session.State.FieldId && await TryBacktrackNativeUnavailable(world))
         {
             return;
         }
@@ -1070,22 +1136,22 @@ internal sealed partial class AutoPlayController : IDisposable
             run.ObserveContactInput = false;
             if (observedInput.ObservedQueriesProven)
             {
-                DriveScriptedInput(observedInput, world.Events.IsUserControlEnabled);
+                await DriveScriptedInput(observedInput, world.Events.IsUserControlEnabled);
             }
             else
             {
-                DriveWhenQueried(observedInput, world.Events.IsUserControlEnabled, run.ActiveObjectId >= 0 ? run.ActiveObjectId : null);
+                await DriveWhenQueried(observedInput, world.Events.IsUserControlEnabled, run.ActiveObjectId >= 0 ? run.ActiveObjectId : null);
             }
             return;
         }
         if (world.Events.IsUserControlEnabled && run.ActiveField == session.State.FieldId && world.Events.HasPendingAutoPlayInteraction(run.ActiveObjectId) && world.Events.DiscoverScriptedInput(run.ActiveObjectId) is { Masks.Count: > 0 } controlledInput)
         {
-            DriveWhenQueried(controlledInput, true, run.ActiveObjectId);
+            await DriveWhenQueried(controlledInput, true, run.ActiveObjectId);
             return;
         }
         if (!world.Events.IsUserControlEnabled && world.Events.DiscoverScriptedInput() is { Masks.Count: > 0 } input)
         {
-            DriveWhenQueried(input, false, null);
+            await DriveWhenQueried(input, false, null);
             return;
         }
         bool fadeBlocksMovement = world.Events.FieldFade?.Physical.Mode == 4;
@@ -1143,7 +1209,7 @@ internal sealed partial class AutoPlayController : IDisposable
         RefreshParticipantPolicies(world);
         InspectSurveyVisit(navigation);
         RefreshWalkingSearchRevision(run, navigation);
-        if (FinishChoices(recordedLocalReturn))
+        if (await FinishChoices(recordedLocalReturn))
         {
             return;
         }
@@ -1683,11 +1749,11 @@ internal sealed partial class AutoPlayController : IDisposable
         }
     }
 
-    private void DriveWhenQueried(ScriptedInputMetadata input, bool allowControlled, int? objectId)
+    private async ValueTask DriveWhenQueried(ScriptedInputMetadata input, bool allowControlled, int? objectId)
     {
         if (ProbeScriptedInput(input, allowControlled, objectId, out GameState? preparedCheckpoint) is { } current)
         {
-            DriveScriptedInput(current, allowControlled, prepared: true, preparedCheckpoint);
+            await DriveScriptedInput(current, allowControlled, prepared: true, preparedCheckpoint);
         }
         else if (run.ActiveEvent is not null && run.ActiveField == session.State.FieldId && objectId == run.ActiveObjectId && getWorld().Events.HasAutoPlayHeldContact(run.ActiveObjectId))
         {
@@ -1879,7 +1945,7 @@ internal sealed partial class AutoPlayController : IDisposable
         return driven;
     }
 
-    private void DriveScriptedInput(ScriptedInputMetadata input, bool allowControlled, bool prepared = false, GameState? preparedCheckpoint = null)
+    private async ValueTask DriveScriptedInput(ScriptedInputMetadata input, bool allowControlled, bool prepared = false, GameState? preparedCheckpoint = null)
     {
         if (input.ObservedQueriesProven && run.ActiveTravelRoute is null && run.InputSearch is null or { Closed: true } && TryDriveNativeRepeatedPress(input, allowControlled))
         {
@@ -1887,7 +1953,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (!prepared && input.ObservedQueriesProven && run.ActiveTravelRoute is null)
         {
-            DriveWhenQueried(input, allowControlled, allowControlled && run.ActiveObjectId >= 0 ? run.ActiveObjectId : null);
+            await DriveWhenQueried(input, allowControlled, allowControlled && run.ActiveObjectId >= 0 ? run.ActiveObjectId : null);
             return;
         }
         if (!prepared && !PrepareScriptedInput(allowControlled))
@@ -1908,7 +1974,7 @@ internal sealed partial class AutoPlayController : IDisposable
                 PulseScriptedInput(confirm, input, allowControlled, prepared: true);
                 return;
             }
-            DriveInputSearchBoundary(input, allowControlled, preparedCheckpoint: preparedCheckpoint);
+            await DriveInputSearchBoundary(input, allowControlled, preparedCheckpoint: preparedCheckpoint);
             return;
         }
         int attempt = run.ScriptedInputs.GetValueOrDefault(input.Fingerprint);
@@ -2042,7 +2108,7 @@ internal sealed partial class AutoPlayController : IDisposable
 
     private const int WorldWalkingSearchRevision = 7;
 
-    private void ExploreWorld(GameWorld world)
+    private async ValueTask ExploreWorld(GameWorld world)
     {
         WorldState current = session.State.World ?? throw new InvalidDataException("Automatic world exploration requires its current world owner.");
         int waitFrames = WorldControlWaitFrames(current);
@@ -2107,7 +2173,7 @@ internal sealed partial class AutoPlayController : IDisposable
         RefreshUnavailable(world);
         InspectSurveyVisit(navigation);
         RefreshWalkingSearchRevision(run, navigation, WorldWalkingSearchRevision);
-        if (FinishChoices())
+        if (await FinishChoices())
         {
             return;
         }
@@ -2341,7 +2407,7 @@ internal sealed partial class AutoPlayController : IDisposable
         return null;
     }
 
-    private void HandleDialogue(DialogueState dialogue)
+    private async ValueTask HandleDialogue(DialogueState dialogue)
     {
         if (session.State.Scene == SceneKind.WorldMap && dialogue.CanConfirm && dialogue.FirstChoice is null && !dialogue.IsNamePrompt && NeedsWorldConfirmRelease(session.State.WorldProcess?.InputHistory))
         {
@@ -2451,7 +2517,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (run.InputSearch is { Closed: false } && run.ActiveTravelRoute is null)
         {
-            DriveInputSearchBoundary(null, false, dialogue, key);
+            await DriveInputSearchBoundary(null, false, dialogue, key);
             return;
         }
         planner.ObserveChoice(key, last - first + 1, first);
@@ -2581,7 +2647,7 @@ internal sealed partial class AutoPlayController : IDisposable
         Apply(cancel ? new(PlayerActionKind.Cancel) : new(PlayerActionKind.Choose, selection));
     }
 
-    private bool FinishChoices(bool controlReturnRecorded = false)
+    private async ValueTask<bool> FinishChoices(bool controlReturnRecorded = false)
     {
         AutoPlayInputSearch? returningInputSearch = run.InputSearch is { Closed: false } search ? search : null;
         CompleteInputSearchAtControlReturn(run);
@@ -2632,7 +2698,7 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             if (next.Kind == AutoPlayChoiceStepKind.Replay && next.Checkpoint is not null && next.Selection is int selection)
             {
-                GameState choiceCheckpoint = ReadCheckpoint(Path.Combine(runDirectory!, next.Checkpoint));
+                GameState choiceCheckpoint = await ReadCheckpointForStep(Path.Combine(runDirectory!, next.Checkpoint));
                 if (EarlierProgressReason(choiceCheckpoint, session.State) is string reason)
                 {
                     DeferChoiceReplay(choice, reason);
@@ -2662,20 +2728,20 @@ internal sealed partial class AutoPlayController : IDisposable
                         int? source = allowControlled && run.ActiveField == session.State.FieldId && run.ActiveObjectId >= 0 ? run.ActiveObjectId : null;
                         ScriptedInputMetadata current = ProbeScriptedInput(input, allowControlled, source, out GameState? preparedCheckpoint) ?? throw new NotSupportedException("The legacy scripted input checkpoint has no observed native query domain; no old alternative was pressed or completed.");
                         string replacement = $"input:{session.State.FieldId}:{current.Fingerprint}";
-                        DriveScriptedInput(current, allowControlled, prepared: true, preparedCheckpoint);
+                        await DriveScriptedInput(current, allowControlled, prepared: true, preparedCheckpoint);
                         choice.SupersededInputDomain = replacement;
                         return true;
                     }
-                    BeginPlannedInputSearchReplay(choice, selection, choiceCheckpoint, input, allowControlled);
+                    await BeginPlannedInputSearchReplay(choice, selection, choiceCheckpoint, input, allowControlled);
                 }
                 else
                 {
-                    BeginPlannedInputSearchReplay(choice, selection, choiceCheckpoint);
+                    await BeginPlannedInputSearchReplay(choice, selection, choiceCheckpoint);
                 }
                 return true;
             }
         }
-        GameState primary = ReadCheckpoint(Path.Combine(runDirectory!, run.PrimaryContinuation));
+        GameState primary = await ReadCheckpointForStep(Path.Combine(runDirectory!, run.PrimaryContinuation));
         restore(primary);
         ClearPrimaryContinuation(primary);
         return true;
@@ -2905,7 +2971,7 @@ internal sealed partial class AutoPlayController : IDisposable
         return actualProgramHash != receipt.ProgramHash ? "changed-program:" + actualProgramHash : readPersistent(receipt.Reads) ?? throw new NotSupportedException("Destination eligibility dependencies cannot be read exactly from their persistent native owners.");
     }
 
-    private bool TryBacktrackNativeUnavailable(GameWorld world)
+    private async ValueTask<bool> TryBacktrackNativeUnavailable(GameWorld world)
     {
         NativePlayerAbsenceReceipt? receipt = world.Events.InspectNativePlayerAbsence();
         if (receipt is null)
@@ -2926,7 +2992,7 @@ internal sealed partial class AutoPlayController : IDisposable
         run.ActiveAbsenceGuardKey = guardKey;
         GameState unavailable = CaptureState();
         string destinationVisit = VisitKey();
-        GameState before = ReadCheckpoint(Path.Combine(runDirectory!, beforeCheckpoint));
+        GameState before = await ReadCheckpointForStep(Path.Combine(runDirectory!, beforeCheckpoint));
         try
         {
             restore(before);
@@ -3111,6 +3177,11 @@ internal sealed partial class AutoPlayController : IDisposable
         if (ReadOwnedCaptureConfiguration() is { } owned)
         {
             RequireDurableAutoPlayState(state, checkCurrentBattle: false);
+            if (UseBackgroundCapture)
+            {
+                QueueOwnedBundle(name, snapshot, manifest, state, owned);
+                return manifest;
+            }
             using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Snapshot.Write");
             CaptureWriteBudget budget = ReadOwnedCaptureBudget(runDirectory!, owned);
             try
@@ -3135,22 +3206,26 @@ internal sealed partial class AutoPlayController : IDisposable
             AtomicWrite(manifest, content);
             AtomicWrite(Path.Combine(runDirectory!, "latest.run.json"), content);
         }
-        CaptureRootSet roots = FreezeCaptureRoots(run);
+        PublishBundleReceipt(name, manifest, state, FreezeCaptureRoots(run), run.Steps);
+        pendingLocationCheckpoint = false;
+        captureDirty = true;
+        return manifest;
+    }
+
+    private void PublishBundleReceipt(string name, string manifest, GameState state, CaptureRootSet roots, long step)
+    {
         latestBundleManifest = manifest;
         bundleCaptureRoots = roots;
-        latestBattleSource = state.PendingBattleEncounter is { } encounter ? (encounter.OccurrenceId, run.Steps, ReadBattleRecoveryFrame(state)) : null;
+        latestBattleSource = state.PendingBattleEncounter is { } encounter ? (encounter.OccurrenceId, step, ReadBattleRecoveryFrame(state)) : null;
         RetainFireCavernRecovery(name, manifest, state, roots);
         // Only a published forward entry that preserves the earned result prefix supersedes the launch source.
-        if (campaignSource is not null && run.ForwardOnlyDialogue && run.Steps > campaignSourceStep &&
+        if (campaignSource is not null && run.ForwardOnlyDialogue && step > campaignSourceStep &&
             (name.StartsWith("entry-", StringComparison.Ordinal) || name.StartsWith("battle-return-", StringComparison.Ordinal)) &&
             state.AppliedBattleResultIds.Take(campaignSourceResults.Length).SequenceEqual(campaignSourceResults))
         {
             campaignSource = null;
             campaignSourceResults = [];
         }
-        pendingLocationCheckpoint = false;
-        captureDirty = true;
-        return manifest;
     }
 
     private void Fail(Exception exception)
@@ -3176,7 +3251,12 @@ internal sealed partial class AutoPlayController : IDisposable
     private GameState ReadCheckpoint(string path)
     {
         using IDisposable suspended = idleDeadline.Suspend();
-        return stagedAttempt is { } staged && Path.GetFileName(path) == staged.Name ? staged.State : AutoPlayCheckpointStore.Load(path);
+        string name = Path.GetFileName(path);
+        if (stagedAttempt is { } staged && name == staged.Name)
+        {
+            return staged.State;
+        }
+        return pendingCheckpointStates.TryGetValue(path, out GameState? pending) ? pending : AutoPlayCheckpointStore.Load(path);
     }
 
     private void SaveGame(string path, GameState state, bool standalone = false)
@@ -3187,6 +3267,11 @@ internal sealed partial class AutoPlayController : IDisposable
         captureDirty = true;
         if (!standalone && ReadOwnedCaptureConfiguration() is { } owned)
         {
+            if (UseBackgroundCapture)
+            {
+                QueueOwnedCheckpoint(path, state, owned);
+                return;
+            }
             CaptureWriteBudget budget = ReadOwnedCaptureBudget(runDirectory!, owned);
             using MemoryStream compact = new();
             using Stream bounded = new CaptureWriteBudget(owned.Ceiling).Limit(compact);

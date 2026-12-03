@@ -21,7 +21,7 @@ internal sealed partial class AutoPlayController
         }
     }
 
-    private void DeferUnavailableWorldEntry(NativeWorldTransitionRequest request, AutoPlayWorldAbsenceReceipt receipt)
+    private async ValueTask DeferUnavailableWorldEntry(NativeWorldTransitionRequest request, AutoPlayWorldAbsenceReceipt receipt)
     {
         ValidateNativeBacktrack(run);
         string visit = run.ActiveVisit!;
@@ -33,7 +33,7 @@ internal sealed partial class AutoPlayController
             throw new NotSupportedException("The unavailable world request lacks its exact active native source and packet provenance.");
         }
         GameState diagnostic = CaptureState();
-        GameState before = ReadCheckpoint(Path.Combine(runDirectory!, checkpoint));
+        GameState before = await ReadCheckpointForStep(Path.Combine(runDirectory!, checkpoint));
         try
         {
             restore(before);

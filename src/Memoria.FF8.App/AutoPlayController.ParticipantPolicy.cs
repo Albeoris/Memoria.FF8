@@ -48,7 +48,7 @@ internal sealed partial class AutoPlayController
         planner.RefreshParticipantChoice(choice.Key, scopeKey, deferred);
     }
 
-    private void DeferParticipantAction(NativePartyActionRequest request)
+    private async ValueTask DeferParticipantAction(NativePartyActionRequest request)
     {
         if (run.ActiveVisit is not string visit || run.ActiveEvent is not string eventId || run.ActiveTargetId is not string target || run.ActiveBeforeCheckpoint is not string beforeEvent || run.ActiveConditionSignature is not string signature || run.ActiveSelections is null || request.FieldId != run.ActiveField || request.CallerObjectId != run.ActiveObjectId || request.PhysicalCodeObjectId == request.ReceiverObjectId || !run.VisitGuards.TryGetValue(run.ActiveNavigationKey ?? visit, out AutoPlayVisitGuard? sourceGuard))
         {
@@ -71,7 +71,9 @@ internal sealed partial class AutoPlayController
         AutoPlayChoiceSelection[] selections = run.ActiveSelections.ToArray();
         ScriptedInputMetadata[] selectedInputs = selections.Where(selection => run.ScriptedChoiceInputs.ContainsKey(selection.Key)).Select(selection => run.ScriptedChoiceInputs[selection.Key]).ToArray();
         string checkpoint = choice?.BeforeCheckpoint ?? beforeEvent;
-        restore(ReadCheckpoint(Path.Combine(runDirectory!, checkpoint)));
+        GameState beforeEventState = await ReadCheckpointForStep(Path.Combine(runDirectory!, beforeEvent));
+        GameState selected = checkpoint == beforeEvent ? beforeEventState : await ReadCheckpointForStep(Path.Combine(runDirectory!, checkpoint));
+        restore(selected);
         GameWorld source = getWorld();
         source.EnsureField();
         AutoPlayParticipantPolicyGuard guard;
@@ -82,20 +84,20 @@ internal sealed partial class AutoPlayController
             {
                 throw new NotSupportedException("The actual participant binding changed between the reached request and its authentic pre-choice checkpoint.");
             }
-            restore(ReadCheckpoint(Path.Combine(runDirectory!, beforeEvent)));
+            restore(beforeEventState);
             GameWorld entry = getWorld();
             entry.EnsureField();
             if (entry.ReadAutoPlayParticipantPolicyFingerprint(guard) != guard.Fingerprint || entry.ReadAutoPlayConditions(eventId, run.ActiveObjectId).Fingerprint != signature)
             {
                 throw new NotSupportedException("Participant-policy inputs changed before the choice; the source event cannot be suppressed under its entry guards.");
             }
-            restore(ReadCheckpoint(Path.Combine(runDirectory!, checkpoint)));
+            restore(selected);
             getWorld().EnsureField();
         }
         catch
         {
             // Diagnostic callbacks are never resumed; retain the authentic pre-event owner on refusal.
-            restore(ReadCheckpoint(Path.Combine(runDirectory!, beforeEvent)));
+            restore(beforeEventState);
             throw;
         }
         bool added = planner.DeferParticipantAction(visit, eventId, new(target, signature, guard, selections, request, choice?.Key, choice?.FirstOption ?? 0, choice?.OptionCount ?? 0));
@@ -132,7 +134,7 @@ internal sealed partial class AutoPlayController
             if (next.Kind == AutoPlayChoiceStepKind.RestoreContinuation)
             {
                 planner.FinishChoice(choice.Key);
-                if (run.PrimaryContinuation is null || !FinishChoices())
+                if (run.PrimaryContinuation is null || !await FinishChoices())
                 {
                     throw new NotSupportedException("A completed alternative has no authenticated canonical continuation.");
                 }
@@ -140,7 +142,7 @@ internal sealed partial class AutoPlayController
             }
             planner.FinishPolicyDeferredChoice(choice.Key);
         }
-        restore(ReadCheckpoint(Path.Combine(runDirectory!, beforeEvent)));
+        restore(beforeEventState);
         getWorld().EnsureField();
         ClearParticipantPolicyAttempt();
         RefreshParticipantPolicies(getWorld());

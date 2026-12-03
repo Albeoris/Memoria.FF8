@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -220,6 +221,17 @@ internal static class AutoPlayCheckpointStore
 
     internal static void WriteStaged(Stream compactSource, string destination, CaptureWriteBudget budget, long maxBlockBytes)
     {
+        using (compactSource)
+        {
+            WriteStaged(destination, (stagedIndex, directory) => Stage(compactSource, stagedIndex, directory, budget, maxBlockBytes));
+        }
+    }
+
+    internal static void WriteStagedState(GameState state, string destination, CaptureWriteBudget budget, long maxBlockBytes, Action<double>? recordVerification = null) =>
+        WriteStaged(destination, (stagedIndex, directory) => StageState(state, stagedIndex, directory, budget, maxBlockBytes, recordVerification));
+
+    private static void WriteStaged(string destination, Action<string, string> stage)
+    {
         string directory = Path.GetDirectoryName(Path.GetFullPath(destination))!;
         string staging = Path.Combine(directory, ".checkpoint-write-" + Guid.NewGuid().ToString("N"));
         string stagedIndex = Path.Combine(staging, Path.GetFileName(destination));
@@ -227,10 +239,7 @@ internal static class AutoPlayCheckpointStore
         Directory.CreateDirectory(staging);
         try
         {
-            using (compactSource)
-            {
-                Stage(compactSource, stagedIndex, directory, budget, maxBlockBytes);
-            }
+            stage(stagedIndex, directory);
             PublishStagedBlocks(staging, directory, published);
             AutoPlayController.CommitCheckpointFile(stagedIndex, destination);
         }
@@ -279,14 +288,18 @@ internal static class AutoPlayCheckpointStore
         StagePayload(payload.CopyTo, destination, retainedDirectory, budget, maxBlockBytes);
     }
 
-    internal static void StageState(GameState state, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes)
+    internal static void StageState(GameState state, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes, Action<double>? recordVerification = null)
     {
-        StagePayload(new GameSession(state).WriteSnapshotPayload, destination, retainedDirectory, budget, maxBlockBytes);
-        using IndexedPayload payload = new(destination, ReadIndex(destination), retainedDirectory);
+        StagePayload(new GameSession(state).WriteSnapshotPayload, destination, retainedDirectory, budget, maxBlockBytes, verifyReusedBlocks: false);
+        long start = recordVerification is null ? 0 : Stopwatch.GetTimestamp();
+        using IndexedPayload payload = new(destination, ReadIndex(destination), retainedDirectory, measureVerification: recordVerification is not null);
+        long indexTicks = start == 0 ? 0 : Stopwatch.GetTimestamp() - start;
         _ = GameSession.Load(payload);
+        payload.CopyTo(Stream.Null);
+        recordVerification?.Invoke((indexTicks + payload.VerificationTicks) * 1000d / Stopwatch.Frequency);
     }
 
-    private static void StagePayload(Action<Stream> write, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes)
+    private static void StagePayload(Action<Stream> write, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes, bool verifyReusedBlocks = true)
     {
         string retainedBlocks = Path.Combine(retainedDirectory, BlockDirectoryName);
         long remainingBlockBytes = maxBlockBytes;
@@ -310,12 +323,18 @@ internal static class AutoPlayCheckpointStore
             string staged = Path.Combine(stagingBlocks, name);
             if (File.Exists(retained))
             {
-                ReadBlock(retained, block);
+                if (verifyReusedBlocks)
+                {
+                    ReadBlock(retained, block);
+                }
                 return;
             }
             if (File.Exists(staged))
             {
-                ReadBlock(staged, block);
+                if (verifyReusedBlocks)
+                {
+                    ReadBlock(staged, block);
+                }
                 return;
             }
             compressedBytes.SetLength(0);
@@ -324,11 +343,11 @@ internal static class AutoPlayCheckpointStore
             {
                 compressed.Write(buffer, 0, block.Length);
             }
+            budget.Reserve(compressedBytes.Length);
             if (compressedBytes.Length > remainingBlockBytes)
             {
                 throw new IOException("The failure dependency exceeds the remaining indexed checkpoint block budget.");
             }
-            budget.Reserve(compressedBytes.Length);
             remainingBlockBytes -= compressedBytes.Length;
             Directory.CreateDirectory(stagingBlocks);
             using FileStream file = new(staged, FileMode.CreateNew, FileAccess.Write);
@@ -525,6 +544,8 @@ internal static class AutoPlayCheckpointStore
 
     public static GameState Load(string path) => ReadStream(path, GameSession.Load);
 
+    internal static GameState Load(string path, Action<double> recordVerification) => ReadStream(path, GameSession.Load, recordVerification);
+
     public static GameState Load(string path, Func<NativeLimitProgress> initializeLegacyAngelo) =>
         ReadStream(path, stream => GameSession.Load(stream, initializeLegacyAngelo));
 
@@ -535,25 +556,30 @@ internal static class AutoPlayCheckpointStore
         ReadProjection<Dictionary<string, JsonElement>>(path);
     }
 
-    private static T ReadStream<T>(string path, Func<Stream, T> read)
+    private static T ReadStream<T>(string path, Func<Stream, T> read, Action<double>? recordVerification = null)
     {
         if (!IsStored(path))
         {
             using FileStream file = File.OpenRead(path);
             return read(file);
         }
-        using IndexedPayload stream = new(path, ReadIndex(path));
+        long start = recordVerification is null ? 0 : Stopwatch.GetTimestamp();
+        using IndexedPayload stream = new(path, ReadIndex(path), measureVerification: recordVerification is not null);
+        long indexTicks = start == 0 ? 0 : Stopwatch.GetTimestamp() - start;
         T result = read(stream);
         stream.CopyTo(Stream.Null);
+        recordVerification?.Invoke((indexTicks + stream.VerificationTicks) * 1000d / Stopwatch.Frequency);
         return result;
     }
 
     // SnapshotStorage probes the compact header and rewinds for plain JSON backups.
-    private sealed class IndexedPayload(string path, Index index, string? retainedDirectory = null) : Stream
+    private sealed class IndexedPayload(string path, Index index, string? retainedDirectory = null, bool measureVerification = false) : Stream
     {
         private int blockIndex;
         private ReadOnlyMemory<byte> block;
         private long position;
+
+        internal long VerificationTicks { get; private set; }
 
         public override bool CanRead => true;
         public override bool CanSeek => true;
@@ -578,7 +604,12 @@ internal static class AutoPlayCheckpointStore
                     return 0;
                 }
                 Block next = index.Blocks[blockIndex++];
+                long started = measureVerification ? Stopwatch.GetTimestamp() : 0;
                 block = ReadIndexedBlock(path, next, retainedDirectory);
+                if (measureVerification)
+                {
+                    VerificationTicks += Stopwatch.GetTimestamp() - started;
+                }
             }
             int count = Math.Min(buffer.Length, block.Length);
             block.Span[..count].CopyTo(buffer);
