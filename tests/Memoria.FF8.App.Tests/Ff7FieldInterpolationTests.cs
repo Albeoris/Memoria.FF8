@@ -8,6 +8,18 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff7FieldInterpolationTests
 {
     [Theory]
+    [InlineData(-1)]
+    [InlineData(29)]
+    public void FullMovementLoopWrapsThroughZeroAfterAHeldGesture(int lastFrame)
+    {
+        Ff7Actor previous = new() { Slot = 1, Entity = 2, Model = 1, FirstAnimationFrame = 39, LastAnimationFrame = lastFrame, AnimationLoop = true, AnimationFrame16 = 29 * 16 };
+        Ff7Actor current = previous with { AnimationFrame16 = 0 };
+
+        Assert.Equal(29 * 16 + 8, Ff7ActorPresentation.Interpolate(previous, current, 0.5f, 30).AnimationFrame16);
+        Assert.Equal(0, Ff7ActorPresentation.Interpolate(previous, current, 1, 30).AnimationFrame16);
+    }
+
+    [Theory]
     [InlineData(150)]
     [InlineData(200)]
     public void AcceleratedMovementAndFollowCameraShareOnePresentationFraction(int movementPercent)

@@ -42,7 +42,10 @@ internal sealed partial class Ff7ModelAppearance
                 float phase = MapAnimationPhase(frame, clip.Frames.Count, animation.Frames.Count, loop);
                 _ = nativeTarget.PoseInterpolated(0, phase, phase, 0, loop: loop);
             }
-            return;
+            if (!nativeClipsForFieldLoopsOnly)
+            {
+                return;
+            }
         }
         for (int frame = 0; frame < clip.Frames.Count; frame++)
         {
@@ -91,6 +94,7 @@ internal sealed partial class Ff7ModelAppearance
         Ff7SemanticRetargeter retarget = new(target, descriptor, original, calibration.Transform, bindings, feet);
         Dictionary<string, string> native = new(StringComparer.OrdinalIgnoreCase);
         List<string> loops = ["aaff.a", "aaga.a"];
+        bool seiferLocomotion = !worldModel && anatomy.Character == CharacterId.Seifer && Path.GetFileName(descriptor.Hrc).Equals("acgd.hrc", StringComparison.OrdinalIgnoreCase);
         if (character == 0 && target.Animations.Count >= 3)
         {
             native["acfe.a"] = catalog.GetAnimation(entry.Id, 0).Id;
@@ -104,10 +108,18 @@ internal sealed partial class Ff7ModelAppearance
                 loops.Add(walk);
             }
         }
+        else if (seiferLocomotion)
+        {
+            // Seifer's native movement bank animates the coat controls along with his stride.
+            native["adcc.a"] = catalog.GetAnimation(entry.Id, 1).Id;
+            native["adcd.a"] = catalog.GetAnimation(entry.Id, 2).Id;
+            loops.AddRange(["adcc.a", "adcd.a"]);
+        }
         return new(assets, catalog, entry.Id, Path.GetFileName(descriptor.Hrc), calibration.Transform, native, retarget, loops, holdUnmappedAnimations: true)
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
             calibrationDescriptorScale = float.Parse(descriptor.Scale, System.Globalization.CultureInfo.InvariantCulture),
+            nativeClipsForFieldLoopsOnly = seiferLocomotion,
             ProfileId = GeneralFieldProfileVersion + "/" + character + "/" + catalog.GetSource(entry.Id).RigId
         };
     }

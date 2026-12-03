@@ -57,7 +57,11 @@ public readonly record struct Ff7WorldVertex(Vector3 Position, Vector2 Uv, Vecto
     public Vector3? Normal { get; init; }
     public int AppearanceVertexIndex { get; init; } = -1;
 }
-public sealed record Ff7AppearanceTriangle(Ff7WorldVertex A, Ff7WorldVertex B, Ff7WorldVertex C, TriangleMaterial Material);
+public sealed record Ff7AppearanceTriangle(Ff7WorldVertex A, Ff7WorldVertex B, Ff7WorldVertex C, TriangleMaterial Material)
+{
+    // Both triangles of a single-sided quad use the same original face winding.
+    public (Vector3 A, Vector3 B, Vector3 C)? FrontFace { get; init; }
+}
 public interface IFf7ActorAppearance
 {
     bool SupportsPartVisibility => false;
@@ -233,9 +237,20 @@ public sealed partial class Ff7FieldRenderer
             }
             foreach (Ff7AppearanceTriangle triangle in replacement)
             {
+                if (triangle.FrontFace is { } face)
+                {
+                    Vector3 first = Project(face.A, selectedCamera, frame.CameraOffsetPixels);
+                    Vector3 second = Project(face.B, selectedCamera, frame.CameraOffsetPixels);
+                    Vector3 third = Project(face.C, selectedCamera, frame.CameraOffsetPixels);
+                    // The imported MCH face keeps FFVIII's projected front winding.
+                    if (first.Z > 0 && second.Z > 0 && third.Z > 0 && Cross(new(second.X - first.X, second.Y - first.Y), new(third.X - first.X, third.Y - first.Y)) < 0)
+                    {
+                        continue;
+                    }
+                }
                 TriangleVertex Vertex(Ff7WorldVertex vertex)
                 {
-                    Vector3 point = Project(vertex.Position, frame.CameraOverride ?? field.Cameras[frame.CameraIndex], frame.CameraOffsetPixels);
+                    Vector3 point = Project(vertex.Position, selectedCamera, frame.CameraOffsetPixels);
                     uint original = Argb(vertex.Color);
                     if (actor.ModelEffects?.VertexColor is { } effectColor)
                     {

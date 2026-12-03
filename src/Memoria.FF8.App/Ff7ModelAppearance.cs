@@ -19,6 +19,7 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
     private readonly Matrix4x4 targetToFf7;
     private float? calibrationDescriptorScale;
     private float? nativeTranslationScale;
+    private bool nativeClipsForFieldLoopsOnly;
     private readonly IReadOnlyDictionary<string, string> clips;
     private readonly FieldModel geometry;
     private readonly Ff7SemanticRetargeter? retargeter;
@@ -122,7 +123,8 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain, string SourceRig), Vector3[]>? actorPoses = holdUnmappedAnimations ? compatiblePoses.GetValue(original, _ => []) : null;
         try
         {
-            if (clips.TryGetValue(originalName, out string? targetIdentity))
+            bool useNativeClip = !nativeClipsForFieldLoopsOnly || actor.PoseDomain == Ff7ActorPoseDomain.Field && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
+            if (useNativeClip && clips.TryGetValue(originalName, out string? targetIdentity))
             {
                 if (!loadedClips.TryGetValue(targetIdentity, out FieldModel? selected))
                 {
@@ -220,21 +222,25 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
                 return new(vertices[index], uv, face.VertexColors?[corner] ?? Vector4.One) { AppearanceVertexIndex = index };
             }
             TriangleMaterial material = new(image, face.SemiTransparent ? TriangleBlend.HalfAdd : TriangleBlend.Replace, TriangleDepthComparison.LessEqual, true, Sampler: TriangleSampler.PointClamp) { PreserveTargetAlpha = false };
-            AddTriangle(Vertex(0), Vertex(1), Vertex(2), material);
+            Ff7WorldVertex a = Vertex(0);
+            Ff7WorldVertex b = Vertex(1);
+            Ff7WorldVertex c = Vertex(2);
+            var frontFace = (a.Position, b.Position, c.Position);
+            AddTriangle(a, b, c, material, frontFace);
             if (face.Quad)
             {
-                AddTriangle(Vertex(1), Vertex(3), Vertex(2), material);
+                AddTriangle(b, Vertex(3), c, material, frontFace);
             }
         }
         // Preserve the target field appearance: MCH geometry has no normal channel and its textures/vertex colors already own its shading.
-        void AddTriangle(Ff7WorldVertex a, Ff7WorldVertex b, Ff7WorldVertex c, TriangleMaterial material)
+        void AddTriangle(Ff7WorldVertex a, Ff7WorldVertex b, Ff7WorldVertex c, TriangleMaterial material, (Vector3 A, Vector3 B, Vector3 C) frontFace)
         {
             Vector3 normal = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
             if (normal.LengthSquared() == 0)
             {
                 return;
             }
-            output.Add(new(a, b, c, material));
+            output.Add(new(a, b, c, material) { FrontFace = frontFace });
         }
         triangles = output.AsReadOnly();
         return true;

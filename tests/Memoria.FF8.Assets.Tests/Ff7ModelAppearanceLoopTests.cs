@@ -1,4 +1,6 @@
 using System.Numerics;
+using Albeoris.Games.FF8.Jsm.Core;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Rendering;
 
@@ -6,6 +8,49 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff7ModelAppearanceLoopTests
 {
+    [Theory]
+    [InlineData(1, "adcc.a")]
+    [InlineData(2, "adcd.a")]
+    public void SeiferUsesNativeCoatMotionAcrossTheBarretLocomotionLoop(int slot, string clipName)
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(ff7) || string.IsNullOrWhiteSpace(ff8), "Explicit FFVII and FFVIII installations are required.");
+        using GameAssets assets = new(ff8!);
+        Ff7Installation installation = Ff7Installation.Discover(ff7!);
+        PcFieldModelDescriptor descriptor = Ff7FieldResources.Load(installation, "md1stin").Models.Models[1];
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        Ff7FieldModelResources original = Ff7FieldModelResources.Load(archive, descriptor);
+        Ff7ModelAppearance appearance = Ff7ModelAppearance.CreateFieldCharacter(assets, (int)CharacterId.Seifer, descriptor, original);
+        Ff8FieldAnatomy anatomy = Ff8FieldAnatomy.Profiles.Single(item => item.Character == CharacterId.Seifer);
+        FieldModel target = assets.LoadFieldModelSource(assets.GetFieldModelSource("test3", 2));
+        Ff7FieldAnatomy source = Ff7FieldAnatomy.Resolve(original.Hierarchy);
+        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, descriptor, original, [anatomy.LeftLeg[^1], anatomy.RightLeg[^1]], anatomy.LeftArm[^1], anatomy.RightArm[^1], source.Feet, source.Hands).Transform;
+        int sourceFrames = original.Animations[clipName].Frames.Count;
+        int targetFrames = target.Animations[slot].Frames.Count;
+        Ff7ActorVisual actor = new(2, 1, 0, 0, 0, 0, slot, 0) { PartyCharacter = 1, AnimationLoop = true, FirstAnimationFrame = 39, LastAnimationFrame = sourceFrames - 1 };
+
+        foreach (int phase16 in new[] { 0, 7 * 16, sourceFrames * 16 - 8 })
+        {
+            float phase = phase16 / 16f * targetFrames / sourceFrames;
+            Vector3[] expected = target.PoseInterpolated(slot, phase, phase, 0, loop: true);
+            Assert.True(appearance.TrySampleVertices(actor with { AnimationFrame16 = phase16 }, descriptor, original, out var submitted));
+            Assert.Equal(expected.Length, submitted.Count);
+            for (int vertex = 0; vertex < expected.Length; vertex++)
+            {
+                Assert.InRange(Vector3.Distance(Vector3.Transform(expected[vertex], calibration), submitted[vertex]), 0, 0.002f);
+            }
+        }
+
+        Ff7ActorVisual held = actor with { AnimationFrame16 = 8 * 16, FirstAnimationFrame = 4, LastAnimationFrame = 8, AnimationLoop = false };
+        Assert.True(appearance.TrySampleVertices(held, descriptor, original, out var endpoint));
+        Assert.True(appearance.TrySampleVertices(held with { AnimationFrame16 = held.AnimationFrame16 + 8 }, descriptor, original, out var heldEndpoint));
+        Assert.Equal(endpoint, heldEndpoint);
+        Assert.True(appearance.TryCreate(actor, descriptor, original, out var triangles));
+        Assert.NotEmpty(triangles);
+        Assert.All(triangles, triangle => Assert.NotNull(triangle.FrontFace));
+    }
+
     [Fact]
     public void InstalledReplacementFollowsEachDescriptorScale()
     {

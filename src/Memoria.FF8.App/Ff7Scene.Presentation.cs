@@ -154,8 +154,9 @@ internal static class Ff7ActorPresentation
         int phase = current.AnimationFrame16;
         if (previous.AnimationEpoch == current.AnimationEpoch && previous.Animation == current.Animation && previous.FirstAnimationFrame == current.FirstAnimationFrame && previous.LastAnimationFrame == current.LastAnimationFrame && previous.AnimationLoop == current.AnimationLoop)
         {
-            int first = current.FirstAnimationFrame * 16;
             int end = Math.Min(animationFrames, current.LastAnimationFrame < 0 ? animationFrames : current.LastAnimationFrame + 1) * 16;
+            // A full native loop restarts at zero. The first frame can still describe a preceding scripted action.
+            int first = end == animationFrames * 16 ? 0 : current.FirstAnimationFrame * 16;
             if (current.AnimationLoop && end > first && phase < previous.AnimationFrame16)
             {
                 phase += end - first;
