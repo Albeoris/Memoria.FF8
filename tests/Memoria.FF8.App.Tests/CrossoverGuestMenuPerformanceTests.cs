@@ -18,6 +18,8 @@ public sealed class CrossoverGuestMenuPerformanceTests
     {
         Field,
         Entry,
+        Intro,
+        TeammateTurn,
         Menu,
         Ability,
         Targets,
@@ -144,15 +146,22 @@ public sealed class CrossoverGuestMenuPerformanceTests
             switch (stage)
             {
                 case Stage.Entry:
+                    next = expectedGuest is null ? Stage.Menu : Stage.Intro;
+                    break;
+                case Stage.Intro when battle.ReadyPlayer is int:
+                    next = Stage.TeammateTurn;
+                    break;
+                case Stage.TeammateTurn when battle.ReadyPlayer == expectedGuest:
+                    readyAt = end;
                     next = Stage.Menu;
                     break;
-                case Stage.Menu:
-                    if (expectedGuest is not null && previousReadyPlayer != battle.ReadyPlayer)
+                case Stage.TeammateTurn:
+                    if (previousReadyPlayer != battle.ReadyPlayer)
                     {
                         previousReadyPlayer = battle.ReadyPlayer;
                         TestContext.Current.TestOutputHelper!.WriteLine($"Ready slot {previousReadyPlayer} at host tick {battle.Tick}; guest slots {string.Join(",", battle.GuestVitalsBindings.Select(binding => binding.HostSlot))}.");
                     }
-                    if (expectedGuest is int expected && battle.ReadyPlayer is int other && other != expected)
+                    if (battle.ReadyPlayer is int other)
                     {
                         IReadOnlyList<Ff7BattleCommandOption> optionsForTeammate = battle.Commands(other);
                         Ff7BattleCommandOption? teammateCommand = optionsForTeammate.FirstOrDefault(option => option.Command == Ff7BattleCommand.Defend && option.ValidTargets != 0 && option.UnsupportedReason is null)
@@ -163,8 +172,9 @@ public sealed class CrossoverGuestMenuPerformanceTests
                             ushort targetMask = (ushort)(candidates & -candidates);
                             Assert.True(battle.Submit(other, teammateCommand.Command, teammateCommand.Argument, targetMask));
                         }
-                        break;
                     }
+                    break;
+                case Stage.Menu:
                     if (readyAt == 0 && battle.ReadyPlayer is int ready && battle.GuestVitalsBindings.Any(binding => binding.HostSlot == ready))
                     {
                         readyAt = end;
@@ -254,7 +264,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
             {
                 long currentAllocated = GC.GetTotalAllocatedBytes();
                 TestContext.Current.TestOutputHelper!.WriteLine($"{stage} → {next}: {Stopwatch.GetElapsedTime(stageStart, end).TotalMilliseconds:F2} ms, native tick {battle.Tick}, process allocations {(currentAllocated - allocated) / 1048576d:F2} MiB.");
-                if (stage == Stage.Menu)
+                if (stage == Stage.Intro || stage == Stage.Menu && expectedGuest is null)
                 {
                     long introAllocations = currentAllocated - allocated;
                     Assert.True(introAllocations < 256L * 1024 * 1024, $"The cold battle intro allocated {introAllocations / 1048576d:F2} MiB before the first guest command.");
