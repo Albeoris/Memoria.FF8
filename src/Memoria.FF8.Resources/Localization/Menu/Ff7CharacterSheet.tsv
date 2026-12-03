@@ -1,0 +1,92 @@
+id	en	fr	de	it	es	ja	ru
+ff7.sheet.choose-character.help	Choose a party member to view their status.	Choisissez un membre de l’équipe pour consulter son état.	Wähle ein Gruppenmitglied, um seinen Status anzusehen.	Scegli un membro del gruppo per consultarne lo stato.	Elige a un miembro del grupo para consultar su estado.	ステータスを確認するメンバーを選んでください。	Выберите участника отряда, чтобы посмотреть его статус.
+ff7.sheet.no-eligible-member	No current party member can use this FFVII command.	Aucun membre de l’équipe actuelle ne peut utiliser cette commande de FFVII.	Kein Mitglied der aktuellen Gruppe kann diesen FFVII-Befehl verwenden.	Nessun membro del gruppo attuale può usare questo comando di FFVII.	Ningún miembro del grupo actual puede usar este comando de FFVII.	現在のパーティには、このFFVIIコマンドを使えるメンバーがいません。	Ни один участник текущего отряда не может использовать эту команду FFVII.
+ff7.sheet.no-party	No party members.	L’équipe est vide.	Keine Gruppenmitglieder.	Il gruppo è vuoto.	El grupo está vacío.	パーティにメンバーがいません。	Отряд пуст.
+ff7.sheet.level	Lv {0}	Niv. {0}	St. {0}	Liv. {0}	Nv. {0}	Lv {0}	Ур. {0}
+ff7.sheet.hp	HP {0}	PV {0}	HP {0}	HP {0}	PV {0}	HP {0}	ОЗ {0}
+ff7.sheet.mp	MP {0}	PM {0}	MP {0}	MP {0}	PM {0}	MP {0}	ОМ {0}
+ff7.sheet.exp	EXP {0}	EXP {0}	EP {0}	ESP {0}	EXP {0}	EXP {0}	Опыт {0}
+ff7.sheet.attributes	Attributes	Caractéristiques	Attribute	Attributi	Atributos	能力値	Характеристики
+ff7.sheet.combat	Combat	Combat	Kampf	Combattimento	Combate	バトル	Бой
+ff7.sheet.equipment	Equipment	Équipement	Ausrüstung	Equipaggiamento	Equipo	装備	Снаряжение
+ff7.sheet.materia	Materia	Matérias	Substanzen	Materie	Materias	マテリア	Материя
+ff7.sheet.status	Status	État	Status	Stato	Estado	ステータス	Статус
+ff7.sheet.commands	Commands	Commandes	Befehle	Comandi	Comandos	コマンド	Команды
+ff7.sheet.materia-grants	Materia grants	Capacités des matérias	Fähigkeiten durch Substanzen	Abilità conferite dalle materie	Habilidades de las materias	マテリアで得られるアビリティ	Способности от материи
+ff7.sheet.granted-spells	Spells	Sorts	Zauber	Incantesimi	Hechizos	魔法	Заклинания
+ff7.sheet.granted-summons	Summons	Invocations	Beschwörungen	Invocazioni	Invocaciones	召喚	Призывы
+ff7.sheet.limit-techniques	Limit techniques	Techniques de Limite	Limit-Techniken	Tecniche Limite	Técnicas de Límite	リミット技	Приёмы лимита
+ff7.sheet.unsupported-effects	Special battle effects are not reflected for {0}.	Les effets spéciaux en combat de {0} ne sont pas pris en compte.	Spezielle Kampfeffekte von {0} sind nicht berücksichtigt.	Gli effetti speciali in battaglia di {0} non sono conteggiati.	Los efectos especiales en combate de {0} no se tienen en cuenta.	{0}のバトル中の特殊効果は反映されていません。	Особые боевые эффекты следующих предметов не учтены — {0}.
+ff7.sheet.str	Strength	Force	Stärke	Forza	Fuerza	力	Сила
+ff7.sheet.vit	Vitality	Vitalité	Vitalität	Vitalità	Vitalidad	体力	Живучесть
+ff7.sheet.mag	Magic	Magie	Magie	Magia	Magia	魔力	Магия
+ff7.sheet.spr	Spirit	Esprit	Willenskraft	Spirito	Espíritu	精神	Дух
+ff7.sheet.dex	Dexterity	Dextérité	Geschick	Destrezza	Destreza	素早さ	Ловкость
+ff7.sheet.speed	Speed	Vitesse	Tempo	Velocità	Velocidad	早さ	Скорость
+ff7.sheet.luck	Luck	Chance	Glück	Fortuna	Suerte	運	Удача
+ff7.sheet.attack	Attack	Attaque	Angriff	Attacco	Ataque	攻撃力	Атака
+ff7.sheet.attack-percent	Attack %	Attaque %	Angriff %	Attacco %	Ataque %	攻撃％	Атака %
+ff7.sheet.defense	Defense	Défense	Abwehr	Difesa	Defensa	防御力	Защита
+ff7.sheet.defense-percent	Defense %	Défense %	Abwehr %	Difesa %	Defensa %	防御％	Защита %
+ff7.sheet.magic-attack	Magic attack	Attaque magique	Magieangriff	Attacco magico	Ataque mágico	魔法攻撃力	Магическая атака
+ff7.sheet.magic-defense	Magic defense	Défense magique	Magieabwehr	Difesa magica	Defensa mágica	魔法防御力	Магическая защита
+ff7.sheet.magic-defense-percent	Magic defense %	Déf. magique %	Magieabwehr %	Difesa magica %	Defensa mágica %	魔法防御％	Маг. защита %
+ff7.sheet.attack-elements	Attack elements	Éléments d’attaque	Angriffselemente	Elementi d’attacco	Elementos de ataque	攻撃属性	Стихии атаки
+ff7.sheet.evasion	Evasion %	Esquive %	Ausweichen %	Elusione %	Evasión %	回避％	Уклонение %
+ff7.sheet.hit	Hit %	Précision %	Treffer %	Precisione %	Acierto %	命中％	Меткость %
+ff7.sheet.weapon	Weapon	Arme	Waffe	Arma	Arma	武器	Оружие
+ff7.sheet.armor	Armor	Armure	Rüstung	Armatura	Armadura	防具	Броня
+ff7.sheet.accessory	Accessory	Accessoire	Accessoire	Accessorio	Accesorio	アクセサリ	Аксессуар
+ff7.sheet.none	None	Aucun	Keins	Nessuno	Ninguno	なし	Нет
+ff7.sheet.weapon-slots	Weapon slots	Empl. d’arme	Waffenplätze	Slot arma	Ranuras de arma	武器の穴	Слоты оружия
+ff7.sheet.armor-slots	Armor slots	Empl. d’armure	Rüstungsplätze	Slot armatura	Ranuras de armadura	防具の穴	Слоты брони
+ff7.sheet.weapon-links	Linked pairs (weapon)	Paires liées (arme)	Platzpaare (Waffe)	Coppie collegate (arma)	Pares enlazados (arma)	連結穴の組数（武器）	Связанные пары (оружие)
+ff7.sheet.armor-links	Linked pairs (armor)	Paires liées (armure)	Platzpaare (Rüstung)	Coppie collegate (armatura)	Pares enlazados (armadura)	連結穴の組数（防具）	Связанные пары (броня)
+ff7.sheet.weapon-growth	Weapon AP growth	Gain de PA (arme)	AP-Zuwachs (Waffe)	Crescita AP (arma)	Crecimiento de AP (arma)	武器のAP成長率	Прирост AP (оружие)
+ff7.sheet.armor-growth	Armor AP growth	Gain de PA (armure)	AP-Zuwachs (Rüstung)	Crescita AP (armatura)	Crecimiento de AP (armadura)	防具のAP成長率	Прирост AP (броня)
+ff7.sheet.weapon-slot	Weapon slot {0}	Empl. d’arme {0}	Waffenplatz {0}	Slot arma {0}	Ranura de arma {0}	武器の穴 {0}	Слот оружия {0}
+ff7.sheet.armor-slot	Armor slot {0}	Empl. d’armure {0}	Rüstungsplatz {0}	Slot armatura {0}	Ranura de armadura {0}	防具の穴 {0}	Слот брони {0}
+ff7.sheet.max-hp	Max HP	PV max	Max. HP	HP max	PV máx.	最大HP	Макс. ОЗ
+ff7.sheet.max-mp	Max MP	PM max	Max. MP	MP max	PM máx.	最大MP	Макс. ОМ
+ff7.sheet.current-hp	Current HP	PV actuels	Aktuelle HP	HP attuali	PV actuales	現在のHP	Текущие ОЗ
+ff7.sheet.current-mp	Current MP	PM actuels	Aktuelle MP	MP attuali	PM actuales	現在のMP	Текущие ОМ
+ff7.sheet.row	Battle row	Rang de combat	Kampfreihe	Fila di battaglia	Fila de combate	隊列	Боевой ряд
+ff7.sheet.front	Front	Avant	Vorne	Davanti	Delante	前列	Передний
+ff7.sheet.back	Back	Arrière	Hinten	Dietro	Detrás	後列	Задний
+ff7.sheet.limit-level	Limit level	Niveau de Limite	Limit-Stufe	Livello Limite	Nivel de Límite	リミットレベル	Уровень лимита
+ff7.sheet.limit-gauge	Limit gauge	Jauge de Limite	Limit-Leiste	Indicatore Limite	Barra de Límite	リミットゲージ	Шкала лимита
+ff7.sheet.exp-to-next	Next level in	Prochain niveau dans	Nächste Stufe in	Al prossimo livello	Para el próximo nivel	次のレベルまで	До следующего уровня
+ff7.sheet.condition	Condition	Altération	Zustand	Condizione	Condición	状態	Состояние
+ff7.sheet.normal	Normal	Normal	Normal	Normale	Normal	正常	Норма
+ff7.sheet.sadness	Sadness	Tristesse	Trauer	Tristezza	Tristeza	かなしい	Печаль
+ff7.sheet.fury	Fury	Fureur	Wut	Furia	Furia	いかり	Ярость
+ff7.sheet.ko	KO	K.O.	K. o.	K.O.	K. O.	戦闘不能	Нокаут
+ff7.sheet.equipped-commands	Battle commands	Commandes de combat	Kampfbefehle	Comandi di battaglia	Comandos de combate	バトルコマンド	Боевые команды
+ff7.equip.preview	Review equipment	Vérifier l’équipement	Ausrüstung prüfen	Controlla equipaggiamento	Revisar equipo	装備の確認	Проверка снаряжения
+ff7.equip.preview.help	Review the changes before equipping.	Vérifiez les changements avant d’équiper l’objet.	Prüfe die Änderungen vor dem Anlegen.	Controlla le modifiche prima di equipaggiare l’oggetto.	Revisa los cambios antes de equipar el objeto.	装備する前に変更内容を確認してください。	Проверьте изменения перед экипировкой.
+ff7.equip.preview.unavailable	No comparison available for this choice.	Aucune comparaison n’est disponible pour ce choix.	Für diese Auswahl ist kein Vergleich verfügbar.	Non è disponibile un confronto per questa scelta.	No hay una comparación disponible para esta opción.	この選択肢は比較できません。	Для этого варианта сравнение недоступно.
+ff7.equip.preview.no-changes	No displayed values change.	Aucune valeur affichée ne change.	Keine angezeigten Werte ändern sich.	Nessun valore visualizzato cambia.	No cambia ningún valor mostrado.	表示される数値に変更はありません。	Отображаемые значения не изменятся.
+ff7.equip.preview.returned-materia	Returns {0} to stock ({1} AP).	Remet {0} dans la réserve ({1} PA).	Legt {0} zurück in den Vorrat ({1} AP).	Riporta {0} nella riserva ({1} AP).	Devuelve {0} a la reserva ({1} AP).	{0}をストックに戻します（{1} AP）。	Возвращает {0} в запас ({1} AP).
+ff7.equip.before	Before	Avant	Vorher	Prima	Antes	変更前	До
+ff7.equip.after	After	Après	Nachher	Dopo	Después	変更後	После
+ff7.equip.confirm	Equip	Équiper	Anlegen	Equipaggia	Equipar	装備する	Экипировать
+ff7.equip.confirm-remove	Remove	Retirer	Ablegen	Rimuovi	Quitar	外す	Снять
+ff7.equip.cancel	Cancel	Annuler	Abbrechen	Annulla	Cancelar	キャンセル	Отмена
+ff7.equip.guest	FFVIII guests use their own equipment rules.	Les invités de FFVIII suivent leurs propres règles d’équipement.	Für Gäste aus FFVIII gelten eigene Ausrüstungsregeln.	Gli ospiti di FFVIII seguono regole di equipaggiamento proprie.	Los invitados de FFVIII tienen sus propias reglas de equipo.	FFVIIIのゲストには専用の装備ルールが適用されます。	Для гостей из FFVIII действуют свои правила экипировки.
+ff7.equip.select-slot	Choose a slot and equip gear from inventory.	Choisissez un emplacement et équipez un objet de l’inventaire.	Wähle einen Platz und lege einen Gegenstand aus dem Inventar an.	Scegli uno slot ed equipaggia un oggetto dall’inventario.	Elige una ranura y equipa un objeto del inventario.	装備箇所を選び、所持品から装備してください。	Выберите слот и экипируйте предмет из инвентаря.
+ff7.equip.choose-character.help	Choose a party member.	Choisissez un membre de l’équipe.	Wähle ein Gruppenmitglied.	Scegli un membro del gruppo.	Elige a un miembro del grupo.	パーティメンバーを選んでください。	Выберите участника отряда.
+ff7.equip.choose-gear.help	Choose gear from inventory.	Choisissez un équipement dans l’inventaire.	Wähle Ausrüstung aus dem Inventar.	Scegli un equipaggiamento dall’inventario.	Elige equipo del inventario.	所持品から装備を選んでください。	Выберите снаряжение из инвентаря.
+ff7.equip.no-compatible-gear	No compatible gear	Aucun équipement compatible	Keine passende Ausrüstung	Nessun equipaggiamento compatibile	No hay equipo compatible	装備できる品がありません	Нет подходящего снаряжения
+ff7.equip.no-compatible-gear.help	This character has no compatible gear in inventory for this slot.	L’inventaire ne contient aucun équipement compatible avec cet emplacement pour ce personnage.	Für diesen Platz hat der Charakter keine passende Ausrüstung im Inventar.	Nell’inventario non c’è un equipaggiamento adatto a questo slot per il personaggio.	No hay equipo compatible en el inventario para esta ranura del personaje.	このキャラクターがこの箇所に装備できる品は所持品にありません。	В инвентаре нет подходящего снаряжения для этого слота персонажа.
+ff7.equip.remove-accessory	Remove accessory	Retirer l’accessoire	Accessoire ablegen	Rimuovi accessorio	Quitar accesorio	アクセサリを外す	Снять аксессуар
+ff7.equip.remove-accessory.help	Return the equipped accessory to inventory.	Remettez l’accessoire équipé dans l’inventaire.	Lege das ausgerüstete Accessoire zurück ins Inventar.	Riponi l’accessorio equipaggiato nell’inventario.	Devuelve el accesorio equipado al inventario.	装備中のアクセサリを所持品に戻します。	Верните экипированный аксессуар в инвентарь.
+ff7.equip.gear-unavailable	Unavailable	Indisponible	Nicht verfügbar	Non disponibile	No disponible	利用不可	Недоступно
+ff7.equip.empty-slot	None	Aucun	Keins	Nessuno	Ninguno	なし	Нет
+ff7.equip.description-unavailable	Equipment description unavailable.	La description de l’équipement est indisponible.	Die Ausrüstungsbeschreibung ist nicht verfügbar.	La descrizione dell’equipaggiamento non è disponibile.	La descripción del equipo no está disponible.	装備の説明を表示できません。	Описание снаряжения недоступно.
+ff7.equip.none-equipped	No gear equipped.	Aucun équipement porté.	Keine Ausrüstung angelegt.	Nessun equipaggiamento indossato.	No hay equipo equipado.	何も装備していません。	Снаряжение не экипировано.
+ff7.equip.restriction.no-removable-gear	There is no removable gear in this slot.	Aucun équipement ne peut être retiré de cet emplacement.	An diesem Platz gibt es keine Ausrüstung zum Ablegen.	Non c’è un equipaggiamento rimovibile in questo slot.	No hay equipo que se pueda quitar de esta ranura.	この箇所から外せる装備はありません。	В этом слоте нет снаряжения, которое можно снять.
+ff7.equip.restriction.accessory-removal	Accessory removal is currently unavailable.	Il est actuellement impossible de retirer l’accessoire.	Das Accessoire kann derzeit nicht abgelegt werden.	Al momento non puoi rimuovere l’accessorio.	Ahora mismo no puedes quitar el accesorio.	現在はアクセサリを外せません。	Сейчас нельзя снять аксессуар.
+ff7.equip.restriction.already-equipped	This gear is already equipped.	Cet objet est déjà équipé.	Dieser Gegenstand ist bereits angelegt.	Questo oggetto è già equipaggiato.	Este objeto ya está equipado.	この品はすでに装備しています。	Этот предмет уже экипирован.
+ff7.equip.restriction.accessory-effects	FFVII accessory affinity, status or special effects are unavailable in battle.	Les effets d’affinité, d’état ou les effets spéciaux des accessoires de FFVII sont indisponibles en combat.	Affinitäten, Statuseffekte und Spezialeffekte von FFVII-Accessoires sind im Kampf nicht verfügbar.	Gli effetti di affinità, di stato e speciali degli accessori di FFVII non sono disponibili in battaglia.	Las afinidades, los efectos de estado y los efectos especiales de los accesorios de FFVII no están disponibles en combate.	FFVIIのアクセサリの属性・状態・特殊効果はバトルで利用できません。	Эффекты аксессуаров FFVII, связанные со стихиями или статусами, а также особые эффекты недоступны в бою.
+ff7.equip.restriction.materia-capacity	Make room in materia inventory for the displaced materia.	Libérez de la place dans l’inventaire des matérias pour celles qui seront retirées.	Schaffe im Substanzinventar Platz für die Substanzen, die dabei entfernt werden.	Fai spazio nell’inventario delle materie per quelle che verranno rimosse.	Haz espacio en el inventario de materias para las que se van a quitar.	外れるマテリアを戻せるよう、マテリアの所持枠を空けてください。	Освободите место в запасе материи, чтобы вернуть снятую материю.
+ff7.equip.restriction.inventory-capacity	Make room in item inventory for the equipped gear.	Libérez de la place dans l’inventaire d’objets pour l’équipement porté.	Schaffe im Gegenstandsinventar Platz für die angelegte Ausrüstung.	Fai spazio nell’inventario degli oggetti per l’equipaggiamento attuale.	Haz espacio en el inventario de objetos para el equipo actual.	現在の装備を戻せるよう、アイテムの所持枠を空けてください。	Освободите место в инвентаре, чтобы вернуть текущее снаряжение.

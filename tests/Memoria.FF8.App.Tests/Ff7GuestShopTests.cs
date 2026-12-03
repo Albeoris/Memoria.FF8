@@ -1,11 +1,9 @@
 using System.Collections.Immutable;
-using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
-using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Memoria.FF8.App.Tests;
@@ -276,15 +274,7 @@ public sealed class Ff7GuestShopTests
             Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion), .. extraMappings ?? []],
             MixedCombat = new(0)
         }, document);
-        Ff7ProfileTestResources.Configure(scene, ff8Root);
-        scene.ConfigureCharacterIdentity(ff8Root);
-        scene.ConfigureSharedDialogueDefaults(batch, ff8Root, Path.Combine(TestResources.ArtifactDirectory, Guid.NewGuid().ToString("N")));
-        scene.Continue(source);
-        Ff7Session session = scene.Session!;
-        FieldHostRequest request = new(1L << 40, session.Host.Process.Actors.First().Entity, 6, 0, new FieldMenuCommand(9, 0));
-        Assert.True(session.Host.Execute(request).Completed);
-        scene.Update(new GameTime(), default);
-        MenuController ff7 = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
+        MenuController ff7 = Ff7ProfileTestResources.OpenFieldMenu(scene, batch, ff8Root, source);
         Choose(ff7, "main", "switch-party-menu");
         return Assert.IsType<MenuController>(scene.ActivePlayerMenu);
     }

@@ -3,6 +3,7 @@ using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
@@ -107,6 +108,19 @@ public sealed class CrossoverGameplayProfileTests
 
 internal static class Ff7ProfileTestResources
 {
+    internal static MenuController OpenFieldMenu(Ff7Scene scene, SpriteBatch batch, string gameDirectory, CombinedSessionSave source)
+    {
+        Configure(scene, gameDirectory);
+        scene.ConfigureCharacterIdentity(gameDirectory);
+        scene.ConfigureSharedDialogueDefaults(batch, gameDirectory, Path.Combine(TestResources.ArtifactDirectory, Guid.NewGuid().ToString("N")));
+        scene.Continue(source);
+        Ff7Session session = scene.Session!;
+        FieldHostRequest request = new(1L << 40, session.Host.Process.Actors.First().Entity, 6, 0, new FieldMenuCommand(9, 0));
+        Assert.True(session.Host.Execute(request).Completed);
+        scene.Update(new GameTime(), default);
+        return Assert.IsType<MenuController>(scene.ActivePlayerMenu);
+    }
+
     internal static void Configure(Ff7Scene scene, string gameDirectory)
     {
         string root = Path.Combine(TestResources.ArtifactDirectory, Guid.NewGuid().ToString("N"));

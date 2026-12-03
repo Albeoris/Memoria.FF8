@@ -15,8 +15,10 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7FieldMenuActionsTests
 {
-    [Fact]
-    public void StatusUsesResidentAndGuestVitalsFromTheMenuProjection()
+    [Theory]
+    [InlineData(MenuPresentation.Classic, 960, 720)]
+    [InlineData(MenuPresentation.Vector, 1280, 720)]
+    public void StatusUsesResidentAndGuestVitalsFromTheMenuProjection(MenuPresentation presentation, int width, int height)
     {
         MenuData data = new();
         MenuCharacter resident = new() { Id = "ff7-character/0", Name = "Cloud", InParty = true, Level = 7, CurrentHp = 98, MaximumHp = 384, Experience = 800 };
@@ -25,19 +27,87 @@ public sealed class Ff7FieldMenuActionsTests
         data.Characters.Add(resident);
         data.Characters.Add(new() { Id = "ff7-character/1", Name = "Squall", InParty = true, Level = 9, CurrentHp = 325, MaximumHp = 325, Experience = 1650 });
         data.Characters.Add(new() { Id = "ff7-character/2", Name = "Tifa" });
-        MenuController menu = new(() => data);
-        Ff7Scene.RegisterStatusMenu(menu);
+        MenuController menu = new(() => data) { Presentation = presentation };
+        bool sheetAvailable = true;
+        Ff7Scene.RegisterStatusMenu(menu, member => !sheetAvailable ? null : new Ff7CharacterSheet(member,
+        [
+            new("attributes", "Attributes", [new("str", "Strength", member == resident ? "18" : "34")]),
+            new("combat", "Combat", member == resident ? [new("attack", "Attack", "35")] : [new("hit", "Hit %", "255")]),
+            new("equipment", "Equipment", [new("weapon", "Weapon", member == resident ? "Buster Sword" : "Revolver")])
+        ]));
         menu.Open("ff7-status");
 
         Assert.Equal(new[] { "Cloud   Lv 7", "Squall   Lv 9" }, menu.Entries.Select(entry => entry.Label));
         Assert.Equal(new[] { "HP 98/384", "MP 10/32", "EXP 800" }, menu.CurrentScreen.Details(menu));
+        UiView view = menu.BuildView();
+        view.Resize(width, height);
+        view.ToDesignPoint(0, 0);
+        UiElement[] elements = MenuElements(view.Root).ToArray();
+        UiLabel[] residentLabels = elements.OfType<UiLabel>().ToArray();
+        UiLabel attack = Assert.Single(residentLabels, label => label.Text == "Attack");
+        UiLabel attributes = Assert.Single(residentLabels, label => label.Text == "Attributes");
+        UiLabel combat = Assert.Single(residentLabels, label => label.Text == "Combat");
+        UiScrollPanel scroll = Assert.Single(elements.OfType<UiScrollPanel>(), pane => pane.Id == "ff7-sheet-scroll");
+        UiElement page = Assert.Single(elements, element => element.Id == "ff7-character-sheet");
+        Assert.True(scroll.Bounds.Right >= page.Bounds.X + 0.9f * page.Bounds.Width);
+        Assert.True(attributes.Bounds.Right <= combat.Bounds.X);
+        Assert.True(scroll.Bounds.Contains(attack.Bounds.X, attack.Bounds.Y));
+        Assert.Contains(residentLabels, label => label.Text == "35");
+        Assert.Contains(residentLabels, label => label.Text == "Buster Sword");
         menu.SelectEntry("ff7-status", "ff7-character/1");
         Assert.Equal(new[] { "HP 325/325", "EXP 1650" }, menu.CurrentScreen.Details(menu));
+        string[] guestText = MenuLabels(menu);
+        Assert.Contains("Hit %", guestText);
+        Assert.Contains("Revolver", guestText);
+        Assert.DoesNotContain("Buster Sword", guestText);
+        Assert.DoesNotContain(guestText, text => text.Contains("MP ", StringComparison.Ordinal));
 
         resident.MaximumHp = null;
         resident.Stats.Remove("Max MP");
         menu.SelectEntry("ff7-status", "ff7-character/0");
         Assert.Equal(new[] { "HP 98", "MP 10", "EXP 800" }, menu.CurrentScreen.Details(menu));
+
+        menu.ConnectLocalizationText((key, original) => key switch
+        {
+            "ff7.sheet.level" => "Niv. {0}",
+            "ff7.sheet.hp" => "PV {0}",
+            "ff7.sheet.mp" => "PM {0}",
+            _ => original
+        }, () => "fr");
+        Assert.StartsWith("Cloud   Niv. 7", menu.Entries[0].Label);
+        Assert.Equal(new[] { "PV 98", "PM 10", "EXP 800" }, menu.CurrentScreen.Details(menu));
+        Assert.Contains(MenuLabels(menu), text => text.Contains("PV 98   ·   PM 10", StringComparison.Ordinal));
+
+        sheetAvailable = false;
+        menu.InvalidateLiveData();
+        Assert.Contains(menu.SystemText("status.stats.unavailable", "Character stats unavailable."), MenuLabels(menu));
+        Assert.DoesNotContain("Buster Sword", MenuLabels(menu));
+    }
+
+    [Fact]
+    public void EquipmentComparisonMatchesSectionsByIdAndRetainsNotesFromBothItems()
+    {
+        MenuCharacter character = new() { Id = "ff7-character/0", Name = "Cloud" };
+        Ff7CharacterSheet before = new(character, [new("a", "Stats", [new("attack", "Attack", "10")]), new("b", "Stats", [new("defense", "Defense", "40")])])
+        {
+            Notes = ["Old item effect", "Shared item effect"]
+        };
+        Ff7CharacterSheet after = new(character, [new("a", "Stats", [new("attack", "Attack", "11")]), new("b", "Stats", [new("defense", "Defense", "50")])])
+        {
+            Notes = ["New item effect", "Shared item effect"]
+        };
+        MenuController menu = new();
+        menu.Register(new() { Id = "ff7-equip-choice", Title = "Equip", Help = "", BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7CharacterSheet(before, comparison: true, preview: after)) });
+        menu.Open("ff7-equip-choice");
+
+        string[] labels = MenuLabels(menu);
+        Assert.Contains("Attack", labels);
+        Assert.Contains("Defense", labels);
+        Assert.Contains("40", labels);
+        Assert.Contains("50", labels);
+        Assert.Contains("Old item effect", labels);
+        Assert.Contains("New item effect", labels);
+        Assert.Single(labels, label => label == "Shared item effect");
     }
 
     [Fact]
@@ -159,6 +229,20 @@ public sealed class Ff7FieldMenuActionsTests
         }
     }
 
+    private static string[] MenuLabels(MenuController menu) => MenuElements(menu.BuildView().Root).OfType<UiLabel>().Select(label => label.Text).ToArray();
+
+    private static IEnumerable<UiElement> MenuElements(UiElement element)
+    {
+        yield return element;
+        foreach (UiElement child in element.Children)
+        {
+            foreach (UiElement descendant in MenuElements(child))
+            {
+                yield return descendant;
+            }
+        }
+    }
+
     private sealed class PointerProbe : UiElement
     {
         public int Hovers { get; private set; }
@@ -272,6 +356,23 @@ public sealed class Ff7FieldMenuActionsTests
         Choose("ff7-equip", "ff7-character/0");
         Choose("ff7-equip-character", "Weapon");
         Choose("ff7-equip-choice", "129");
+        Assert.Equal("ff7-equip-review", menu.ScreenId);
+        string[] comparison = MenuLabels(menu);
+        Assert.Contains("Before", comparison);
+        Assert.Contains("After", comparison);
+        Assert.Contains("Attack", comparison);
+        int beforeAttack = session.ReadMenuCharacterStats(0)!.Attack;
+        int afterAttack = session.PreviewMenuEquipment(0, Ff7EquipmentSlot.Weapon, 129)!.Stats.Attack;
+        Assert.NotEqual(beforeAttack, afterAttack);
+        Assert.Contains(MenuController.Number(beforeAttack), comparison);
+        Assert.Contains(MenuController.Number(afterAttack), comparison);
+        Assert.Equal(0, Resident().NativeRecord[28]);
+        Assert.Contains(scene.Session!.Progress.Inventory, item => item.ItemId == 129);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("ff7-equip-choice", menu.ScreenId);
+        Assert.Equal(0, Resident().NativeRecord[28]);
+        Choose("ff7-equip-choice", "129");
+        Choose("ff7-equip-review", "equip");
         Assert.Equal(1, Resident().NativeRecord[28]);
         Assert.Contains(scene.Session!.Progress.Inventory, item => item.ItemId == 128);
         Assert.DoesNotContain(scene.Session.Progress.Inventory, item => item.ItemId == 129);

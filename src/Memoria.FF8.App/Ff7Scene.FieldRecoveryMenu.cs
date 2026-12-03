@@ -99,9 +99,8 @@ internal sealed partial class Ff7Scene
             string help = usable
                 ? magic ? BattleSpellName(nativeRecoveryId) : menuText!.ItemNames[nativeRecoveryId]
                 : "Cannot use this on this party member.";
-            string hp = FormatNativeMenuVital(character.CurrentHp, character.MaximumHp);
-            string label = $"{character.Name}   HP {hp}";
-            if (character.MagicPointsReadout is { } mp)
+            string label = $"{character.Name}   {menu.Ff7SheetHitPoints(character)}";
+            if (menu.Ff7SheetMagicPoints(character) is { } mp)
             {
                 label += $"   {mp}";
             }

@@ -18,7 +18,7 @@ public sealed partial class Ff7BattleSession
     {
         if (option.Command == Ff7BattleCommand.Attack && party[slot] is { } stats)
         {
-            return (stats.Attack.IgnoreNativeAffinity || stats.AttackElements == ushort.MaxValue ? (ushort)0 : stats.AttackElements, 0);
+            return (Ff7NativeBattlePlayerStats.EffectiveAttackElements(stats.AttackElements, stats.Attack.IgnoreNativeAffinity), 0);
         }
         if (option.Command is not (Ff7BattleCommand.Magic or Ff7BattleCommand.Summon))
         {

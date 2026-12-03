@@ -12,7 +12,7 @@ public sealed partial class Ff7Session
 
     private void PublishNativeMenuPartyStatistics(Ff7Progress candidate, int? changedCharacterId = null, byte materiaFlags = 0)
     {
-        Ff7PartyRecoveryResult published = Ff7NativePartyRecovery.Publish(candidate, Ff7MateriaResources.LoadRecords(installation), executable.NativeMateriaStatModifiers, GuestFieldVitals?.StoryCharacters);
+        Ff7PartyRecoveryResult published = PrepareNativeMenuPartyStatistics(candidate);
         Ff7Progress adjusted = published.Progress;
         if (changedCharacterId is int characterId)
         {
@@ -39,5 +39,10 @@ public sealed partial class Ff7Session
             }
         }
         Progress = adjusted;
+    }
+
+    private Ff7PartyRecoveryResult PrepareNativeMenuPartyStatistics(Ff7Progress candidate)
+    {
+        return Ff7NativePartyRecovery.Publish(candidate, Ff7MateriaResources.ReadRecords(MenuKernel()), executable.NativeMateriaStatModifiers, GuestFieldVitals?.StoryCharacters);
     }
 }

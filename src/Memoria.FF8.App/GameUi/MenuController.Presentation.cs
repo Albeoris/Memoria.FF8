@@ -39,11 +39,13 @@ public sealed partial class MenuController
 
     public UiTheme CreateTheme()
     {
-        if (PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation) || _readPreferences is null && !IsFixtureContext && !IsDemo)
+        if (PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation) || _readPreferences is null && !IsFixtureContext && !IsDemo && !UsesFf7CharacterSheetTheme)
         {
             return PresentationProvider.CreateTheme(TextScale);
         }
-        return menuTheme.Resolve(FontPreferences, Presentation, 16 * TextScale);
+        UiPreferences preferences = FontPreferences;
+        UiAppearanceStyle? appearance = UsesFf7CharacterSheetTheme && preferences.AppearanceDraft is null && preferences.SelectedAppearancePresetId == UiPreferences.GraphiteId ? UiAppearanceStyle.Midnight : null;
+        return menuTheme.Resolve(preferences, Presentation, 16 * TextScale, appearance: appearance);
     }
     internal UiThickness ClassicRootPadding => new(ScreenId == "magazine" ? 0 : IsOriginalMenuPage ? 18 : 20);
 

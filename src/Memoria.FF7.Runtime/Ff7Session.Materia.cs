@@ -1,7 +1,5 @@
 using System.Buffers.Binary;
 using Memoria.FF7.Events;
-using Memoria.FF7.Formats;
-using Memoria.FF7.Resources;
 
 namespace Memoria.FF7.Runtime;
 
@@ -15,10 +13,16 @@ public sealed partial class Ff7Session
         {
             return [];
         }
+        return EquippedMateria(character);
+    }
+
+    private IReadOnlyList<Ff7EquippedMateriaSlot> EquippedMateria(Ff7CharacterState character)
+    {
         ReadOnlySpan<byte> record = character.NativeRecord;
-        battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
-        ReadOnlySpan<byte> weapon = battleKernel[5].Data.Span.Slice(record[28] * 44 + 0x1C, 8);
-        ReadOnlySpan<byte> armor = battleKernel[6].Data.Span.Slice(record[29] * 36 + 9, 8);
+        var weaponLayout = EquipmentLayout(Ff7EquipmentSlot.Weapon);
+        var armorLayout = EquipmentLayout(Ff7EquipmentSlot.Armor);
+        ReadOnlySpan<byte> weapon = EquipmentRecords(weaponLayout.Section, weaponLayout.Stride, weaponLayout.Count).Slice(record[weaponLayout.CharacterOffset] * weaponLayout.Stride + weaponLayout.KernelMateriaOffset, 8);
+        ReadOnlySpan<byte> armor = EquipmentRecords(armorLayout.Section, armorLayout.Stride, armorLayout.Count).Slice(record[armorLayout.CharacterOffset] * armorLayout.Stride + armorLayout.KernelMateriaOffset, 8);
         List<Ff7EquippedMateriaSlot> slots = [];
         for (int slot = 0; slot < 16; slot++)
         {

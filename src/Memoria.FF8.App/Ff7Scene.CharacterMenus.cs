@@ -6,13 +6,13 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
+    private const string NativeMenuCharacterPrefix = "ff7-character/";
     private int selectedNativeMenuCharacter;
 
     private void RegisterNativeCharacterMenus(MenuController menu)
     {
-        RegisterStatusMenu(menu);
+        RegisterStatusMenu(menu, character => ReadCharacterSheet(character));
         AddCharacterMenu("ff7-magic", "Magic", "View spell costs or choose a recovery spell.", (_, character) => ReadNativeFieldMagic(character));
-        AddCharacterMenu("ff7-equip", "Equip", "Choose a slot and equip gear from inventory.", ReadNativeEquipment);
         RegisterNativeEquipmentMenu(menu);
         AddCharacterMenu("ff7-order", "Order", "Choose the first party member.", ReadNativeOrder, includeGuests: true);
         AddCharacterMenu("ff7-limit", "Limit", "View learned Limits or change the active Limit level.", ReadNativeLimit, includeFlashbackAliases: false);
@@ -71,48 +71,42 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    internal static void RegisterStatusMenu(MenuController menu)
+    internal static void RegisterStatusMenu(MenuController menu, Func<MenuCharacter, Ff7CharacterSheet?> readSheet)
     {
         menu.Register(new()
         {
             Id = "ff7-status",
             Title = "Status",
+            TitleText = controller => controller.SystemText("ff7.sheet.status", "Status"),
             Help = "Choose a party member to view their status.",
+            HelpText = controller => controller.SystemText("ff7.sheet.choose-character.help", "Choose a party member to view their status."),
+            BuildContent = (controller, panel) =>
+            {
+                MenuCharacter? selected = SelectedNativeMenuMember(controller);
+                Ff7CharacterSheet? sheet = selected is null ? null : readSheet(selected);
+                panel.Children.Add(controller.BuildFf7CharacterSheet(sheet));
+            },
             Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
             {
-                string experience = $"EXP {MenuController.Number(character.Experience)}";
-                string help = character.Stats.TryGetValue("MP", out int mp) ? $"MP {mp}   {experience}" : experience;
-                return new MenuEntry(character.Id, $"{character.Name}   Lv {character.Level}", help);
+                string help = string.Join("   ", new[] { controller.Ff7SheetMagicPoints(character), controller.Ff7SheetExperience(character) }.OfType<string>());
+                return new MenuEntry(character.Id, controller.Ff7SheetCharacterName(character), help.Length > 0 ? help : controller.CurrentScreen.Help);
             }).ToArray(),
             Details = controller =>
             {
-                string? selectedId = controller.SelectedEntry?.Id;
-                MenuCharacter? character = controller.Data.Characters.FirstOrDefault(candidate => candidate.Id == selectedId);
+                MenuCharacter? character = SelectedNativeMenuMember(controller);
                 if (character is null)
                 {
                     return [];
                 }
-                List<string> details = [$"HP {FormatNativeMenuVital(character.CurrentHp, character.MaximumHp)}"];
-                if (character.MagicPointsReadout is { } mp)
-                {
-                    details.Add(mp);
-                }
-                if (character.Experience is long experience)
-                {
-                    details.Add($"EXP {experience}");
-                }
-                return details;
+                return controller.Ff7SheetReadouts(character, readSheet(character)?.MaximumHp);
             }
         });
     }
 
-    private static string FormatNativeMenuVital(int? current, int? maximum)
+    private static MenuCharacter? SelectedNativeMenuMember(MenuController controller)
     {
-        if (current is not int value)
-        {
-            return "Unavailable";
-        }
-        return maximum is int limit ? $"{value}/{limit}" : value.ToString(CultureInfo.CurrentCulture);
+        string? selected = controller.SelectedEntry?.Id;
+        return controller.Data.Characters.FirstOrDefault(character => character.Id == selected && character.InParty);
     }
 
     private IReadOnlyList<MenuEntry> ReadNativeOrder(MenuController menu, Ff7CharacterState _)
@@ -140,13 +134,25 @@ internal sealed partial class Ff7Scene
         return mapping is not null && envelope.Ff8Payload is { Length: > 0 } && envelope.Mappings.Any(candidate => candidate.StoryCharacter != selectedNativeMenuCharacter && Session!.Progress.Party.Contains(candidate.StoryCharacter) && candidate.AppearanceCharacter == mapping.AppearanceCharacter);
     }
 
-    private static int NativeMenuCharacterId(string id) => int.Parse(id.AsSpan("ff7-character/".Length), CultureInfo.InvariantCulture);
+    private static int NativeMenuCharacterId(string id) => int.Parse(id.AsSpan(NativeMenuCharacterPrefix.Length), CultureInfo.InvariantCulture);
 
     private bool ApplyNativeCharacterMenuAction(MenuAction action)
     {
         if (action.Kind == "ff7-character-menu-select")
         {
-            selectedNativeMenuCharacter = NativeMenuCharacterId(action.SubjectId);
+            if (!action.SubjectId.StartsWith(NativeMenuCharacterPrefix, StringComparison.Ordinal) ||
+                !int.TryParse(action.SubjectId.AsSpan(NativeMenuCharacterPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int story))
+            {
+                playerMenu!.SetActionSound(MenuSound.Error);
+                return true;
+            }
+            if (action.Value.StartsWith("ff7-equip", StringComparison.Ordinal) &&
+                (action.Value != "ff7-equip-character" || playerMenu!.ScreenId != "ff7-equip" || !CanEditNativeEquipment(story)))
+            {
+                playerMenu!.SetActionSound(MenuSound.Error);
+                return true;
+            }
+            selectedNativeMenuCharacter = story;
             playerMenu!.Push(action.Value);
             return true;
         }

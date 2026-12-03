@@ -4,6 +4,8 @@ namespace Memoria.FF7.Runtime;
 
 public static class Ff7NativeMateriaInventory
 {
+    internal static int GrowthMultiplier(int growthRate) => growthRate switch { 0 => 0, 2 => 2, 3 => 3, _ => 1 };
+
     internal static int ReadLevel(ReadOnlySpan<byte> materia, uint abilityPoints)
     {
         for (int index = 3; index >= 0; index--)

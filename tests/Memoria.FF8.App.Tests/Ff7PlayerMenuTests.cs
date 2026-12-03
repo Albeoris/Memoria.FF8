@@ -231,7 +231,7 @@ public sealed class Ff7PlayerMenuTests
             value => new(UiImageKind.CharacterPortrait, value.PortraitCharacter), guests.ReadAll());
         MenuController menu = new(() => data);
         menu.Register(new() { Id = "main", Title = "Final Fantasy VII", Help = "Select a command.", Entries = _ => [new("status", "Status", "", "ff7-status")] });
-        Ff7Scene.RegisterStatusMenu(menu);
+        Ff7Scene.RegisterStatusMenu(menu, member => new Ff7CharacterSheet(member, []));
         menu.Open();
         menu.SelectEntry("main", "status");
         menu.Navigate(MenuInput.Confirm);

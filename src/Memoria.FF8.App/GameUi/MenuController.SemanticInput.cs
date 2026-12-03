@@ -2,8 +2,8 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    internal bool UsesMenuPaneFocus => UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard || IsBattleLoadoutEditor;
-    internal bool UsesMenuTabNavigation => UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard;
+    internal bool UsesMenuPaneFocus => IsFf7CharacterSheetScreen || UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard || IsBattleLoadoutEditor;
+    internal bool UsesMenuTabNavigation => IsFf7CharacterSheetScreen || UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard;
 
     internal void HandleMenuWheel(int x, int y, int delta)
     {
@@ -26,6 +26,10 @@ public sealed partial class MenuController
         else if (IsBattleLoadoutEditor)
         {
             HandleBattleLoadoutWheel(x, y, delta);
+        }
+        else if (IsFf7CharacterSheetScreen)
+        {
+            HandleFf7CharacterSheetWheel(x, y, delta);
         }
         else if (UsesSettingsWorkspace)
         {

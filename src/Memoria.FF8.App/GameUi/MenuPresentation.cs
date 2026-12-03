@@ -15,11 +15,11 @@ internal sealed class MenuTheme(Func<int, int, string>? listPageLabel = null)
     private string? activeFont;
     private UiAppearanceStyle? activeStyle;
 
-    public UiTheme Resolve(UiPreferences preferences, MenuPresentation? presentation = null, float fontSize = 16, byte backgroundAlpha = 255)
+    public UiTheme Resolve(UiPreferences preferences, MenuPresentation? presentation = null, float fontSize = 16, byte backgroundAlpha = 255, UiAppearanceStyle? appearance = null)
     {
         MenuPresentation mode = presentation ?? preferences.MenuPresentation;
         string family = preferences.GetUiFontFamily(mode);
-        UiAppearanceStyle? style = mode == MenuPresentation.Vector ? null : preferences.ActiveAppearanceStyle;
+        UiAppearanceStyle? style = mode == MenuPresentation.Vector ? null : appearance ?? preferences.ActiveAppearanceStyle;
         if (mode != activeMode || activeFont != family || !ReferenceEquals(activeStyle, style))
         {
             sizes.Clear();
@@ -29,19 +29,19 @@ internal sealed class MenuTheme(Func<int, int, string>? listPageLabel = null)
         }
         if (!sizes.TryGetValue((fontSize, backgroundAlpha), out UiTheme? theme))
         {
-            theme = Create(preferences, mode, fontSize, backgroundAlpha, listPageLabel);
+            theme = Create(preferences, mode, fontSize, backgroundAlpha, listPageLabel, style);
             sizes[(fontSize, backgroundAlpha)] = theme;
         }
         return theme;
     }
 
-    internal static UiTheme Create(UiPreferences preferences, MenuPresentation? presentation = null, float fontSize = 16, byte backgroundAlpha = 255, Func<int, int, string>? listPageLabel = null)
+    internal static UiTheme Create(UiPreferences preferences, MenuPresentation? presentation = null, float fontSize = 16, byte backgroundAlpha = 255, Func<int, int, string>? listPageLabel = null, UiAppearanceStyle? appearance = null)
     {
         MenuPresentation mode = presentation ?? preferences.MenuPresentation;
         string family = preferences.GetUiFontFamily(mode);
         return mode == MenuPresentation.Vector
             ? new VectorUiTheme { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel }
-            : new UiTheme(preferences.ActiveAppearanceStyle) { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel };
+            : new UiTheme(appearance ?? preferences.ActiveAppearanceStyle) { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel };
     }
 }
 

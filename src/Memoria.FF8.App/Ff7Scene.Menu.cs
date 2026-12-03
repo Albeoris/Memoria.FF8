@@ -53,12 +53,12 @@ internal sealed partial class Ff7Scene
             Entries = controller =>
             [
                 new("items", "Item", "View inventory and use available recovery items.", "ff7-items"),
-                new("magic", "Magic", "View spells granted by equipped materia and cast recovery magic.", "ff7-magic"),
-                new("materia", "Materia", "Equip and link materia in the current party.", "ff7-materia"),
-                new("equip", "Equip", "Choose weapons, armor or accessories.", "ff7-equip"),
+                ResidentCommand(controller, "magic", "Magic", "View spells granted by equipped materia and cast recovery magic."),
+                ResidentCommand(controller, "materia", "Materia", "Equip and link materia in the current party."),
+                ResidentCommand(controller, "equip", "Equip", "Choose weapons, armor or accessories."),
                 new("status", "Status", "View the current party.", "ff7-status"),
                 new("order", "Order", "Change the party order or battle row.", "ff7-order"),
-                new("limit", "Limit", "View learned Limits or change the active level.", "ff7-limit"),
+                ResidentCommand(controller, "limit", "Limit", "View learned Limits or change the active level."),
                 new("config", "Config", "Configure controls, presentation, saves and gameplay rules.", "config"),
                 new("mods", "Mods", "Configure FFVII enemy integration and installed packages.", "ff7-enemy-integration"),
                 new("phs", "PHS", CanUsePlayerMenuPhs ? "Exchange active and reserve party members." : "PHS is unavailable at this location.", "ff7-phs", Enabled: CanUsePlayerMenuPhs),
@@ -76,6 +76,16 @@ internal sealed partial class Ff7Scene
         RegisterStoryPartyMenu(playerMenu);
         RegisterNativeSaveMenu(playerMenu);
         RegisterPlayerCombatSettings(playerMenu);
+    }
+
+    private MenuEntry ResidentCommand(MenuController menu, string id, string title, string help)
+    {
+        bool available = menu.Data.Characters.Where(character => character.InParty).Select(character => NativeMenuCharacterId(character.Id))
+            .Any(story => !IsGuestStoryCharacter(story) && (id != "limit" || !Ff7NativeCharacterIdentity.IsFlashbackAlias(story)));
+        return new(id, title, help, "ff7-" + id, Enabled: available)
+        {
+            DisabledReason = available ? null : menu.SystemText("ff7.sheet.no-eligible-member", "No current party member can use this FFVII command.")
+        };
     }
 
     private void ConnectMenuLanguage(MenuController menu)
@@ -517,7 +527,7 @@ internal sealed partial class Ff7Scene
         menu.PrepareViewport(bounds.Width, bounds.Height);
         UiView view = menu.BuildView();
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(dialogueCanvas!, SharedTheme());
+        view.Draw(dialogueCanvas!, menu.UsesFf7CharacterSheetTheme ? menu.CreateTheme() : SharedTheme());
     }
 
     private void DisposePlayerMenu()

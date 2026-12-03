@@ -175,7 +175,7 @@ public static class Ff7DebugVictory
                 continue;
             }
             int rate = slot < 8 ? weaponRate : armorRate;
-            int multiplier = rate switch { 0 => 0, 2 => 2, 3 => 3, _ => 1 };
+            int multiplier = Ff7NativeMateriaInventory.GrowthMultiplier(rate);
             uint updatedAp = unchecked(oldAp + (ushort)ap * (uint)multiplier) & 0xFFFFFF;
             if (id >= kernel[8].Data.Length / 20)
             {

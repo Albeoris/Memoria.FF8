@@ -60,8 +60,7 @@ internal sealed partial class Ff7Scene
         {
             return guestPlayerMenu;
         }
-        guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("The guest menu requires the selected FFVIII installation."), resources: OriginGameplayResources?.Resources, modelOverrides: OriginGameplayResources);
-        guestMenuCatalog ??= LiveMenuCatalog.ReadInstalled(guestMenuAssets);
+        EnsureGuestMenuCatalog();
         guestPlayerMenu = new(ReadGuestMenuData, ApplyGuestMenuAction) { ShowMainScreenTitle = true };
         guestPlayerMenu.ConnectPreferences(() => PresentationPreferences, ApplyGuestMenuAction);
         ConnectMenuLanguage(guestPlayerMenu);
@@ -69,6 +68,12 @@ internal sealed partial class Ff7Scene
         RegisterGuestMainMenu(guestPlayerMenu);
         guestPlayerMenu.ScreenOpened += VisitGuestMenuScreen;
         return guestPlayerMenu;
+    }
+
+    private LiveMenuCatalog EnsureGuestMenuCatalog()
+    {
+        guestMenuAssets ??= new(identityFf8Directory ?? throw new InvalidOperationException("The guest menu requires the selected FFVIII installation."), resources: OriginGameplayResources?.Resources, modelOverrides: OriginGameplayResources);
+        return guestMenuCatalog ??= LiveMenuCatalog.ReadInstalled(guestMenuAssets);
     }
 
     private MenuData ReadGuestMenuData()

@@ -12,10 +12,16 @@ public enum Ff7EquipmentSlot
     Accessory
 }
 
-public sealed record Ff7EquipmentChoice(int? ItemId, int Quantity, string? UnavailableReason);
+public sealed record Ff7EquipmentChoice(int? ItemId, int Quantity, string? UnavailableReason)
+{
+    public string? UnavailableReasonKey { get; init; }
+}
 
 public sealed partial class Ff7Session
 {
+    private sealed record MenuEquipmentChange(Ff7Progress Progress, int CharacterRecordId, byte MateriaFlags, IReadOnlyList<Ff7MateriaState> ReturnedMateria);
+    private readonly record struct MenuEquipmentRestriction(string Key, string Fallback);
+
     public int? EquippedMenuItem(Ff7CharacterState character, Ff7EquipmentSlot slot)
     {
         var layout = EquipmentLayout(slot);
@@ -43,33 +49,49 @@ public sealed partial class Ff7Session
         List<Ff7EquipmentChoice> choices = [];
         if (slot == Ff7EquipmentSlot.Accessory && equipped.HasValue)
         {
-            choices.Add(new(null, 0, EquipmentChangeRestriction(character, slot, equipped, null)));
+            AddChoice(null);
         }
         foreach (Ff7InventorySlot item in Progress.Inventory)
         {
             if (item.Quantity > 0 && IsCompatibleEquipment(characterId, slot, item.ItemId))
             {
-                choices.Add(new(item.ItemId, item.Quantity, EquipmentChangeRestriction(character, slot, equipped, item)));
+                AddChoice(item);
             }
         }
         return choices.AsReadOnly();
+
+        void AddChoice(Ff7InventorySlot? incoming)
+        {
+            MenuEquipmentRestriction? restriction = EquipmentChangeRestriction(character, slot, equipped, incoming);
+            choices.Add(new(incoming?.ItemId, incoming?.Quantity ?? 0, restriction?.Fallback) { UnavailableReasonKey = restriction?.Key });
+        }
     }
 
     public bool TryEquipMenuItem(int characterId, Ff7EquipmentSlot slot, int? itemId)
     {
-        if (!CanUsePlayerMenu || FindNativeEquipmentCharacter(characterId) is not { } character)
+        if (PrepareMenuEquipmentChange(characterId, slot, itemId) is not { } change)
         {
             return false;
+        }
+        PublishNativeMenuPartyStatistics(change.Progress, change.CharacterRecordId, change.MateriaFlags);
+        return true;
+    }
+
+    private MenuEquipmentChange? PrepareMenuEquipmentChange(int characterId, Ff7EquipmentSlot slot, int? itemId)
+    {
+        if (!CanUsePlayerMenu || FindNativeEquipmentCharacter(characterId) is not { } character)
+        {
+            return null;
         }
         Ff7InventorySlot? incoming = itemId is int selected ? Progress.Inventory.SingleOrDefault(item => item.ItemId == selected && item.Quantity > 0) : null;
         if (itemId.HasValue && (incoming is null || !IsCompatibleEquipment(characterId, slot, itemId.Value)))
         {
-            return false;
+            return null;
         }
         int? equipped = EquippedMenuItem(character, slot);
         if (EquipmentChangeRestriction(character, slot, equipped, incoming) is not null)
         {
-            return false;
+            return null;
         }
 
         Ff7InventorySlot[] inventory = Ff7NativeInventory.Normalize(Progress.Inventory);
@@ -88,6 +110,7 @@ public sealed partial class Ff7Session
         byte[] record = character.NativeRecord.ToArray();
         record[layout.CharacterOffset] = incoming is null ? byte.MaxValue : (byte)(incoming.ItemId - layout.FirstItemId);
         Ff7MateriaState[] materia = Progress.Materia;
+        List<Ff7MateriaState> returnedMateria = [];
         byte materiaFlags = 0;
         if (incoming is not null)
         {
@@ -99,6 +122,7 @@ public sealed partial class Ff7Session
                     throw new InvalidDataException("Equipped FFVII materia references an absent original kernel record.");
                 }
                 materia = Ff7NativeMateriaInventory.Acquire(materia, id, encoded >> 8);
+                returnedMateria.Add(new(id, encoded >> 8));
                 BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(offset), uint.MaxValue);
                 if (executable.NativeMateriaClasses[materiaTypes[id] & 15] == 10)
                 {
@@ -117,29 +141,28 @@ public sealed partial class Ff7Session
             Materia = materia
         };
         candidate.Validate();
-        PublishNativeMenuPartyStatistics(candidate, character.Id, materiaFlags);
-        return true;
+        return new(candidate, character.Id, materiaFlags, returnedMateria.AsReadOnly());
     }
 
-    private string? EquipmentChangeRestriction(Ff7CharacterState character, Ff7EquipmentSlot slot, int? equipped, Ff7InventorySlot? incoming)
+    private MenuEquipmentRestriction? EquipmentChangeRestriction(Ff7CharacterState character, Ff7EquipmentSlot slot, int? equipped, Ff7InventorySlot? incoming)
     {
         if (incoming is null)
         {
             if (slot != Ff7EquipmentSlot.Accessory || !equipped.HasValue)
             {
-                return "There is no removable gear in this slot.";
+                return new("ff7.equip.restriction.no-removable-gear", "There is no removable gear in this slot.");
             }
             byte flags = World?.ReadPersistentByte(512 + 0x6F) ?? Machine.Variables.ReadByte(FieldBank.Persistent2Byte, 0x6F);
             if ((flags & 1) != 0)
             {
-                return "Accessory removal is currently unavailable.";
+                return new("ff7.equip.restriction.accessory-removal", "Accessory removal is currently unavailable.");
             }
         }
         else
         {
             if (incoming.ItemId == equipped)
             {
-                return "This gear is already equipped.";
+                return new("ff7.equip.restriction.already-equipped", "This gear is already equipped.");
             }
             if (slot == Ff7EquipmentSlot.Accessory)
             {
@@ -147,12 +170,12 @@ public sealed partial class Ff7Session
                 ReadOnlySpan<byte> accessory = EquipmentRecords(layout.Section, layout.Stride, layout.Count).Slice((incoming.ItemId - layout.FirstItemId) * layout.Stride, layout.Stride);
                 if (!Ff7NativeBattlePlayerStats.IsStatOnlyAccessory(accessory))
                 {
-                    return "FFVII accessory affinity, status or special effects are unavailable in battle.";
+                    return new("ff7.equip.restriction.accessory-effects", "FFVII accessory affinity, status or special effects are unavailable in battle.");
                 }
             }
             if (Progress.Materia.Length + DisplacedMateria(character, slot, incoming.ItemId).Count > 200)
             {
-                return "Make room in materia inventory for the displaced materia.";
+                return new("ff7.equip.restriction.materia-capacity", "Make room in materia inventory for the displaced materia.");
             }
         }
         if (equipped is int returned)
@@ -160,7 +183,7 @@ public sealed partial class Ff7Session
             Ff7InventorySlot? stack = Progress.Inventory.SingleOrDefault(item => item.ItemId == returned);
             if (stack?.Quantity >= 99 || stack is null && Progress.Inventory.Length == Ff7NativeInventory.SlotCount && incoming?.Quantity != 1)
             {
-                return "Make room in item inventory for the equipped gear.";
+                return new("ff7.equip.restriction.inventory-capacity", "Make room in item inventory for the equipped gear.");
             }
         }
         return null;
@@ -208,19 +231,24 @@ public sealed partial class Ff7Session
 
     private ReadOnlySpan<byte> EquipmentRecords(int section, int stride, int count)
     {
-        battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
-        if (battleKernel.Count <= section || battleKernel[section].Data.Length != stride * count)
+        IReadOnlyList<KernelSection> kernel = MenuKernel();
+        if (kernel.Count <= section || kernel[section].Data.Length != stride * count)
         {
             throw new InvalidDataException("FFVII Equip requires the original equipment kernel records.");
         }
-        return battleKernel[section].Data.Span;
+        return kernel[section].Data.Span;
     }
 
-    private static (int CharacterOffset, int FirstItemId, int Section, int Stride, int Count, int CompatibilityOffset, int CharacterMateriaOffset, int KernelMateriaOffset) EquipmentLayout(Ff7EquipmentSlot slot) => slot switch
+    private IReadOnlyList<KernelSection> MenuKernel()
     {
-        Ff7EquipmentSlot.Weapon => (28, 128, 5, 44, 128, 14, 64, 28),
-        Ff7EquipmentSlot.Armor => (29, 256, 6, 36, 32, 18, 96, 9),
-        Ff7EquipmentSlot.Accessory => (30, 288, 7, 16, 32, 12, 0, 0),
+        return battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+    }
+
+    private static (int CharacterOffset, int FirstItemId, int Section, int Stride, int Count, int CompatibilityOffset, int CharacterMateriaOffset, int KernelMateriaOffset, int KernelGrowthOffset) EquipmentLayout(Ff7EquipmentSlot slot) => slot switch
+    {
+        Ff7EquipmentSlot.Weapon => (28, 128, 5, 44, 128, 14, 64, 28, 6),
+        Ff7EquipmentSlot.Armor => (29, 256, 6, 36, 32, 18, 96, 9, 17),
+        Ff7EquipmentSlot.Accessory => (30, 288, 7, 16, 32, 12, 0, 0, -1),
         _ => throw new ArgumentOutOfRangeException(nameof(slot))
     };
 }

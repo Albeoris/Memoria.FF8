@@ -417,7 +417,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (NavigateNativeSwitch(input))
+        if (NavigateNativeSwitch(input) || NavigateFf7CharacterSheet(input))
         {
             return;
         }
