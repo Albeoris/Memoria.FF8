@@ -189,6 +189,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
         if (fieldEditor is not null && UpdateFieldEditor(gameTime.ElapsedGameTime))
         {
+            PauseChocoboJourneyInput();
             return;
         }
         physicalInput.BeginFrame();
