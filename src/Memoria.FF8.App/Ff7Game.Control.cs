@@ -15,7 +15,7 @@ internal sealed partial class Ff7Game
 
     private void RestoreStandalone(CombinedSessionSave saved)
     {
-        saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved);
+        saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(CrossoverSaveAdapter.NormalizeMappings(saved));
         if (saved.Mappings.Length > 0)
         {
             controlAppearanceAssets ??= new Memoria.FF8.Assets.GameAssets(launchOptions!.GameDirectory);

@@ -29,6 +29,70 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
     public void World_switch_mapping_owns_saved_gear_and_junctions_without_changing_a_restored_native_battle(int characterId) => RunOpeningBattle(useLimit: false, useWorldSwitch: true, characterId);
 
     [Fact]
+    public void ReassigningSquallInTheWorldEditorRestoresCloudAndRebindsBarret()
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using GameAssets game = new(ff8Root!);
+        using Ff7Session initial = Ff7Session.NewGame(installation);
+        initial.Host.Execute(new(1L << 59, 0, 7, 0, new FieldPartyCommand(FieldPartyOperation.Replace, 0, 1, 255)));
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, false);
+        CombinedSessionSave outgoing = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff7 = initial.Capture(),
+            Mappings = CharacterMappingAssociations.Assign([], 0, 0),
+            CharacterNameOverrides = new() { [0] = "Leon" }
+        }, document);
+        using GpuTestDevice device = new();
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, outgoing, audioEnabled: false);
+        Ff7ProfileTestResources.Configure(scene, ff8Root!);
+        scene.ConfigureCharacterIdentity(ff8Root!);
+        scene.Continue(outgoing);
+        Assert.Equal(0, Assert.Single(scene.Session!.GuestFieldVitals!.StoryCharacters));
+
+        using SpriteBatch batch = new(device.Device);
+        using Texture2D pixel = new(device.Device, 1, 1);
+        using SystemTextRenderer text = new(device.Device);
+        using MonoGameUiCanvas canvas = new(device.Device, batch, pixel, text, ff8Root!);
+        using CrossoverMappingMenu menu = new(device.Device, installation, ff8Root!, outgoing.Mappings, default, default, text, canvas, () => new UiTheme(), SessionGame.Ff8, document.Characters.Records, document.Characters.ExtendedRosterEnabled);
+        CharacterAppearanceMapping[]? confirmed = null;
+        menu.Confirmed += selected => confirmed = selected;
+        menu.Apply(MenuInput.Right);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Left);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Confirm);
+        CharacterAppearanceMapping[] reassigned = Assert.IsType<CharacterAppearanceMapping[]>(confirmed);
+        Assert.Equal(1, Assert.Single(reassigned).StoryCharacter);
+
+        CombinedSessionSave away = CrossoverSaveAdapter.WithMappings(scene.Capture(), reassigned);
+        WorldSwitch transaction = new(away);
+        transaction.ToFf8(new(true), away.Ff7!, (_, _) => { });
+        using MemoryStream save = new();
+        CombinedSessionCodec.Write(save, transaction.State);
+        save.Position = 0;
+        WorldSwitch returning = new(Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(save)));
+        returning.ToFf7(new(true), away.Ff8Payload!, CrossoverSaveAdapter.Ff8Codec, () => throw new InvalidOperationException("The away world must resume its retained session."), _ => { });
+        CombinedSessionSave resumed = returning.State;
+        scene.Continue(resumed);
+
+        Assert.Null(resumed.CharacterNameOverrides);
+        Assert.Equal(new Ff7MixedCombatBinding(1, 0), Assert.Single(scene.Capture().GetMixedCombatBindings()));
+        Assert.Equal(1, Assert.Single(scene.Session!.GuestFieldVitals!.StoryCharacters));
+        Ff7CharacterPresentationIdentity identity = Ff7CharacterPresentationIdentity.FromSave(resumed);
+        Assert.Equal(new Ff7CharacterDisplayIdentity("Cloud", "Cloud", SessionGame.Ff7, 0, false), identity.Resolve(0, "Cloud"));
+        Assert.Equal(SessionGame.Ff8, identity.Resolve(1, "Barret").PortraitGame);
+        Assert.Equal(away.Ff8Payload, resumed.Ff8Payload);
+        Assert.Equal(away.Ff7!.Progress.Party, resumed.Ff7!.Progress.Party);
+    }
+
+    [Fact]
     public void World_switch_rejects_missing_guest_record_and_allows_clearing_the_saved_mapping()
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");

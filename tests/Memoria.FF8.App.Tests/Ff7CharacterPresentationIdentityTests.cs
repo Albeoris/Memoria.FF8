@@ -67,14 +67,69 @@ public sealed class Ff7CharacterPresentationIdentityTests
         CombinedSessionSave cold = CombinedSessionCodec.Read(bytes);
         Assert.Equal(original.Ff8Payload, cold.Ff8Payload);
         Assert.Equal("Cloud", cold.CharacterNameOverrides![0]);
-        Ff7CharacterPresentationIdentity changedMapping = new([Mapping(0, 4)], cold.CharacterNameOverrides);
-        Assert.Equal("Cloud", changedMapping.Resolve(0, "Cloud").Name);
+        CombinedSessionSave replaced = CrossoverSaveAdapter.WithMappings(cold, [Mapping(0, 4)]);
+        Ff7CharacterPresentationIdentity changedMapping = new(replaced.Mappings, replaced.CharacterNameOverrides);
+        Assert.Null(replaced.CharacterNameOverrides);
+        Assert.Equal("Rinoa", changedMapping.Resolve(0, "Cloud").Name);
         Assert.Equal("Rinoa", changedMapping.Resolve(0, "Cloud").DefaultName);
         Ff7CharacterPresentationIdentity dynamic = new([Mapping(0, 4)]);
         Assert.Equal("Rinoa", dynamic.Resolve(0, "Cloud").Name);
         CombinedSessionSave legacy = JsonSerializer.Deserialize<CombinedSessionSave>(JsonSerializer.Serialize(original))!;
         Assert.Null(legacy.CharacterNameOverrides);
         legacy.Validate();
+    }
+
+    [Fact]
+    public void ReassignmentFreesTheOldStoryIdentityAndRetainsOtherGuestsNames()
+    {
+        CombinedSessionSave original = new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff8Payload = [1, 2, 3],
+            Ff8PayloadFormat = "opaque-fixture",
+            Mappings = [Mapping(0, 0), Mapping(2, 4)],
+            CharacterNameOverrides = new() { [0] = "Leon", [1] = "Former guest", [2] = "Julia" }
+        };
+        CombinedSessionSave reassigned = CrossoverSaveAdapter.WithMappings(original, CharacterMappingAssociations.Assign(original.Mappings, 1, 0));
+        using MemoryStream bytes = new();
+        CombinedSessionCodec.Write(bytes, reassigned);
+        bytes.Position = 0;
+        CombinedSessionSave cold = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(bytes));
+        Assert.Equal(original.Ff8Payload, cold.Ff8Payload);
+        Assert.Equal(new[] { Mapping(1, 0), Mapping(2, 4) }, cold.Mappings);
+        Assert.Equal("Julia", Assert.Single(cold.CharacterNameOverrides!).Value);
+
+        Ff7CharacterPresentationIdentity names = new(cold.Mappings, cold.CharacterNameOverrides);
+        Assert.Equal(new("Neo", "Cloud", SessionGame.Ff7, 0, false), names.Resolve(0, "Neo"));
+        Assert.Equal(new("Squall", "Squall", SessionGame.Ff8, 0, true), names.Resolve(1, "Barret"));
+        Assert.Equal("Julia", names.Resolve(2, "Tifa").Name);
+
+        CombinedSessionSave cleared = CrossoverSaveAdapter.WithMappings(cold, []);
+        Assert.Empty(cleared.Mappings);
+        Assert.Null(cleared.CharacterNameOverrides);
+        Assert.False(new Ff7CharacterPresentationIdentity(cleared.Mappings, cleared.CharacterNameOverrides).Resolve(2, "Tifa").PresentationOwned);
+        Assert.Equal("Neo", new Ff7CharacterPresentationIdentity([], original.CharacterNameOverrides).Resolve(0, "Neo").Name);
+    }
+
+    [Fact]
+    public void LoadingOldSharedMappingsUsesTheLastOwnerAndDiscardsOrphanedPresentationNames()
+    {
+        CombinedSessionSave original = new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff8Payload = [1],
+            Ff8PayloadFormat = "opaque-fixture",
+            Mappings = [Mapping(0, 0), Mapping(1, 0)],
+            CharacterNameOverrides = new() { [0] = "Leon", [1] = "Leon II" }
+        };
+        using MemoryStream bytes = new();
+        CombinedSessionCodec.Write(bytes, original);
+        bytes.Position = 0;
+        CombinedSessionSave cold = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(bytes));
+
+        Assert.Equal(Mapping(1, 0), Assert.Single(cold.Mappings));
+        Assert.Equal("Leon II", Assert.Single(cold.CharacterNameOverrides!).Value);
+        Assert.Equal(2, original.Mappings.Length);
     }
 
     [Fact]

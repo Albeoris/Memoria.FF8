@@ -2,7 +2,10 @@ using Memoria.FF7.Events;
 
 ﻿namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7GuestFieldVitalsView(int StoryCharacter, string Name, int Level, ushort Hp, ushort MaximumHp);
+public sealed record Ff7GuestFieldVitalsView(int StoryCharacter, string Name, int Level, ushort Hp, ushort MaximumHp)
+{
+    public uint? Experience { get; init; }
+}
 
 public interface IFf7GuestFieldVitals
 {

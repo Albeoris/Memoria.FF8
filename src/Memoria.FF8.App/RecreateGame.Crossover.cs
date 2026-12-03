@@ -17,7 +17,6 @@ internal sealed partial class RecreateGame
     internal Ff7Scene? ActiveFf7Scene => ff7Scene;
     private GameAssets? crossoverAssets;
     private CrossoverMappingMenu? crossoverSetup;
-    private CharacterAppearanceMapping[]? pendingCrossoverMappings;
     private CombinedSessionSave? pendingMixedOriginResume;
     private bool InFf7 => crossover?.ActiveGame == SessionGame.Ff7;
 
@@ -82,6 +81,11 @@ internal sealed partial class RecreateGame
 
     private void OpenCrossoverSetup(CombinedSessionSave? outgoing)
     {
+        OpenCrossoverSetup(outgoing, null);
+    }
+
+    private void OpenCrossoverSetup(CombinedSessionSave? outgoing, CharacterAppearanceMapping[]? setupMappings)
+    {
         SessionGame destination = InFf7 ? SessionGame.Ff8 : SessionGame.Ff7;
         string? reason;
         if (InFf7)
@@ -101,7 +105,7 @@ internal sealed partial class RecreateGame
         NativeCharacterVitals? live = destination == SessionGame.Ff7 ? session.State.CharacterVitals as NativeCharacterVitals : null;
         bool? configuredRoster = resourceHost?.GameplayPolicy.ExtendedRosterEnabled;
         bool extendedRosterEnabled = destination == SessionGame.Ff8 ? configuredRoster ?? suspended?.ExtendedRosterEnabled ?? false : live?.ExtendedRosterEnabled == true && configuredRoster != false;
-        CharacterAppearanceMapping[] currentMappings = outgoing?.Mappings ?? pendingCrossoverMappings ?? crossover?.Mappings ?? [];
+        CharacterAppearanceMapping[] currentMappings = setupMappings ?? outgoing?.Mappings ?? crossover?.Mappings ?? [];
         if (!extendedRosterEnabled)
         {
             currentMappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(currentMappings);
@@ -115,12 +119,11 @@ internal sealed partial class RecreateGame
             {
                 if (destination == SessionGame.Ff8)
                 {
-                    SwitchToFf8((outgoing ?? throw new InvalidOperationException("The outgoing FFVII continuation is absent.")) with { Mappings = mappings });
+                    SwitchToFf8(CrossoverSaveAdapter.WithMappings(outgoing ?? throw new InvalidOperationException("The outgoing FFVII continuation is absent."), mappings));
                 }
                 else
                 {
-                    pendingCrossoverMappings = mappings;
-                    SwitchToFf7();
+                    SwitchToFf7(mappings);
                 }
                 CloseCrossoverSetup();
             }
@@ -138,7 +141,6 @@ internal sealed partial class RecreateGame
     {
         crossoverSetup?.Dispose();
         crossoverSetup = null;
-        pendingCrossoverMappings = null;
         ff7Scene?.SuppressInitialPresses();
         ff7Scene?.SetFocusPaused(worldTransfer is not null || focusPaused || updateSave.Paused);
         keyboard.SuppressHeldUiInput();
@@ -217,7 +219,7 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void SwitchToFf7()
+    private void SwitchToFf7(CharacterAppearanceMapping[] mappings)
     {
         string? reason = Ff8WorldSwitchUnavailable();
         if (reason is not null)
@@ -227,7 +229,11 @@ internal sealed partial class RecreateGame
         byte[] payload = CaptureFf8Payload();
         SynchronizeExtendedRosterCrossover();
         CombinedSessionSave current = crossover ?? new CombinedSessionSave { ActiveGame = SessionGame.Ff8, Ff8Payload = payload, Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec };
-        current = current with { Mappings = pendingCrossoverMappings ?? current.Mappings, TurnBasedBattle = null };
+        if (session.State.CharacterVitals is { ExtendedRosterEnabled: false })
+        {
+            mappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(mappings);
+        }
+        current = CrossoverSaveAdapter.WithMappings(current, mappings) with { TurnBasedBattle = null };
         WorldSwitch transaction = new(current);
         transaction.ToFf7(new(true), payload, CrossoverSaveAdapter.Ff8Codec, () =>
         {
@@ -296,10 +302,6 @@ internal sealed partial class RecreateGame
         if (crossover is { ActiveGame: SessionGame.Ff8 } saved)
         {
             crossover = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved, extendedRosterEnabled: false);
-        }
-        if (pendingCrossoverMappings is { } pending)
-        {
-            pendingCrossoverMappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(pending);
         }
     }
 

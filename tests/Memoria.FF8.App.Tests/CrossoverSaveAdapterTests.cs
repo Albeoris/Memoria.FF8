@@ -270,6 +270,50 @@ public sealed class CrossoverSaveAdapterTests
     }
 
     [Fact]
+    public void MixedSettlementHistoryKeepsItsDistinctDurableAndLegacyHostOwners()
+    {
+        Ff7SessionSave host = Ff7Fixture();
+        string hash = new('A', 64);
+        Ff7BattleReceipt[] victories = Enumerable.Range(1, 32).Select(request => new Ff7BattleReceipt(2, request, (ushort)request, new(1, 2, 3, []))).ToArray();
+        Ff7FieldBattleResultReceipt field = new(1, 33, 40, Ff7BattleOutcome.Defeat);
+        Ff7WorldBattleResultReceipt world = new(2, 34, 41, Ff7BattleOutcome.Escaped);
+        Ff7GuestBattleSettlementReceipt Guest(long generation, long request, int formation, Ff7BattleOutcome outcome = Ff7BattleOutcome.Victory)
+            => new(Guid.NewGuid(), generation, request, formation, 0, 0, hash, hash, 100, hash) { Outcome = outcome };
+
+        Ff7GuestBattleSettlementReceipt[] guests =
+        [
+            .. victories.Select(result => Guest(result.FieldGeneration, result.RequestId, result.Formation)).Reverse(),
+            Guest(field.FieldGeneration, field.RequestId, field.Formation, field.Outcome),
+            Guest(world.FieldGeneration, world.RequestId, world.Formation, world.Outcome),
+            Guest(1, 35, 42, Ff7BattleOutcome.Escaped)
+        ];
+        CombinedSessionSave envelope = new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff8Payload = [1],
+            Ff8PayloadFormat = "opaque-fixture",
+            Ff7 = host with
+            {
+                FieldGeneration = 2,
+                Progress = host.Progress with { CompletedBattles = victories, FieldBattleResults = [field], WorldBattleResults = [world] }
+            },
+            GuestBattleSettlements = guests
+        };
+        using MemoryStream bytes = new();
+        CombinedSessionCodec.Write(bytes, envelope);
+        bytes.Position = 0;
+        CombinedSessionSave restored = CombinedSessionCodec.Read(bytes);
+        Assert.Equal(guests, restored.GuestBattleSettlements);
+        Assert.Single(restored.Ff7!.Progress.FieldBattleResults!);
+
+        Assert.Throws<InvalidDataException>(() => (envelope with { GuestBattleSettlements = [guests[0] with { FormationId = 0 }] }).Validate());
+        Assert.Throws<InvalidDataException>(() => (envelope with { GuestBattleSettlements = [guests[^3] with { Outcome = Ff7BattleOutcome.Escaped }] }).Validate());
+        Assert.Throws<InvalidDataException>(() => (envelope with { GuestBattleSettlements = [guests[^2] with { FormationId = 0 }] }).Validate());
+        Assert.Throws<InvalidDataException>(() => (envelope with { GuestBattleSettlements = [guests[0], guests[1] with { EncounterId = guests[0].EncounterId }] }).Validate());
+        Assert.Throws<InvalidDataException>(() => (envelope with { GuestBattleSettlements = [guests[0], guests[0] with { EncounterId = Guid.NewGuid() }] }).Validate());
+    }
+
+    [Fact]
     public void Unknown_FF8_execution_contract_is_rejected_before_any_game_is_replaced()
     {
         CombinedSessionSave combined = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = [1, 2, 3], Ff8PayloadFormat = "unsupported" };

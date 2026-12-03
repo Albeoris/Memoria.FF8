@@ -46,14 +46,15 @@ internal sealed class Ff7CharacterPresentationIdentity
         ArgumentOutOfRangeException.ThrowIfGreaterThan(storyCharacter, 8);
         CharacterAppearanceMapping? mapping = mappings.GetValueOrDefault(storyCharacter);
         string defaultName = NativeDefaultNames[storyCharacter];
-        if (mapping is not null)
+        if (mapping is null)
         {
-            int subject = GameNames.CharacterSubject(mapping.AppearanceCharacter);
-            defaultName = ff8Names.TryGetValue(subject, out string? selected) && !string.IsNullOrWhiteSpace(selected) ? selected : GameNames.DefaultName(subject);
+            return new(nativeName, defaultName, SessionGame.Ff7, storyCharacter, false);
         }
+        int subject = GameNames.CharacterSubject(mapping.AppearanceCharacter);
+        defaultName = ff8Names.TryGetValue(subject, out string? selected) && !string.IsNullOrWhiteSpace(selected) ? selected : GameNames.DefaultName(subject);
         bool nativeDefault = nativeName == NativeDefaultNames[storyCharacter];
-        string name = overrides.GetValueOrDefault(storyCharacter) ?? (mapping is not null && nativeDefault ? defaultName : nativeName);
-        return new(name, defaultName, mapping?.AppearanceGame ?? SessionGame.Ff7, mapping?.AppearanceCharacter ?? storyCharacter, mapping is not null || overrides.ContainsKey(storyCharacter));
+        string name = overrides.GetValueOrDefault(storyCharacter) ?? (nativeDefault ? defaultName : nativeName);
+        return new(name, defaultName, mapping.AppearanceGame, mapping.AppearanceCharacter, true);
     }
 
     internal static CombinedSessionSave AcceptPresentationName(CombinedSessionSave save, int storyCharacter, string name, bool edited)

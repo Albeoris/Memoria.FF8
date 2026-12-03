@@ -290,7 +290,7 @@ public sealed record CombinedSessionSave
         {
             throw new InvalidDataException("A mixed action payload requires its active native host battle and matching explicit bindings.");
         }
-        if (GuestBattleSettlements is { } settlements && (Ff7 is null || Ff8Payload is not { Length: > 0 } || settlements.Any(receipt => receipt is null || !receipt.IsValid || !ValidGuestSettlementHost(receipt)) || settlements.Select(receipt => receipt.EncounterId).Distinct().Count() != settlements.Length || settlements.Select(receipt => (receipt.FieldGeneration, receipt.RequestId)).Distinct().Count() != settlements.Length))
+        if (GuestBattleSettlements is { } settlements && (Ff7 is null || Ff8Payload is not { Length: > 0 } || !ValidGuestSettlementHistory(Ff7, settlements)))
         {
             throw new InvalidDataException("Combined guest settlements require unique encounter identities and matching committed host battle results.");
         }
@@ -325,34 +325,61 @@ public sealed record CombinedSessionSave
         return restored;
     }
 
-    private bool ValidGuestSettlementHost(Ff7GuestBattleSettlementReceipt receipt)
+    private static bool ValidGuestSettlementHistory(Ff7SessionSave host, Ff7GuestBattleSettlementReceipt[] settlements)
     {
-        if (receipt.Outcome == Ff7BattleOutcome.Victory)
+        HashSet<(long Generation, long Request, ushort Formation)>? victories = null;
+        Dictionary<(long Generation, long Request), Ff7FieldBattleResultReceipt>? fieldResults = null;
+        HashSet<(long Generation, long Request, int Formation, Ff7BattleOutcome Outcome)>? worldResults = null;
+        HashSet<Guid> encounters = [];
+        HashSet<(long Generation, long Request)> requests = [];
+        foreach (Ff7GuestBattleSettlementReceipt receipt in settlements)
         {
-            return Ff7!.Progress.CompletedBattles.Any(host => host.FieldGeneration == receipt.FieldGeneration && host.RequestId == receipt.RequestId && host.Formation == receipt.FormationId);
+            if (receipt is null || !receipt.IsValid || !encounters.Add(receipt.EncounterId) || !requests.Add((receipt.FieldGeneration, receipt.RequestId)))
+            {
+                return false;
+            }
+            if (receipt.Outcome == Ff7BattleOutcome.Victory)
+            {
+                victories ??= host.Progress.CompletedBattles.Select(result => (result.FieldGeneration, result.RequestId, result.Formation)).ToHashSet();
+                if (!victories.Contains((receipt.FieldGeneration, receipt.RequestId, checked((ushort)receipt.FormationId))))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (receipt.Outcome is not (Ff7BattleOutcome.Escaped or Ff7BattleOutcome.Defeat))
+            {
+                return false;
+            }
+            fieldResults ??= (host.Progress.FieldBattleResults ?? []).ToDictionary(result => (result.FieldGeneration, result.RequestId));
+            if (fieldResults.TryGetValue((receipt.FieldGeneration, receipt.RequestId), out Ff7FieldBattleResultReceipt? field))
+            {
+                if (field.Formation != receipt.FormationId || field.Outcome != receipt.Outcome)
+                {
+                    return false;
+                }
+                continue;
+            }
+            worldResults ??= host.Progress.WorldBattleResults.Select(result => (result.FieldGeneration, result.RequestId, result.Formation, result.Outcome)).ToHashSet();
+            if (!worldResults.Contains((receipt.FieldGeneration, receipt.RequestId, receipt.FormationId, receipt.Outcome)) && !ValidLegacyGuestSettlementHost(host, receipt))
+            {
+                return false;
+            }
         }
-        if (receipt.Outcome is not (Ff7BattleOutcome.Escaped or Ff7BattleOutcome.Defeat))
-        {
-            return false;
-        }
-        Ff7FieldBattleResultReceipt? field = Ff7!.Progress.FieldBattleResults?.SingleOrDefault(host => host.FieldGeneration == receipt.FieldGeneration && host.RequestId == receipt.RequestId);
-        if (field is not null)
-        {
-            return field.Formation == receipt.FormationId && field.Outcome == receipt.Outcome;
-        }
-        if (Ff7!.Progress.WorldBattleResults.Any(host => host.FieldGeneration == receipt.FieldGeneration && host.RequestId == receipt.RequestId && host.Formation == receipt.FormationId && host.Outcome == receipt.Outcome))
+        return true;
+    }
+
+    private static bool ValidLegacyGuestSettlementHost(Ff7SessionSave host, Ff7GuestBattleSettlementReceipt receipt)
+    {
+        if (host.FieldGeneration > receipt.FieldGeneration)
         {
             return true;
         }
-        if (Ff7!.FieldGeneration > receipt.FieldGeneration)
+        if (host.FieldGeneration == receipt.FieldGeneration && host.Process.Receipts.Any(result => result.Request.Id == receipt.RequestId && result.Request.Command is FieldBattleCommand command && command.Formation == receipt.FormationId && result.Reply.Completed))
         {
             return true;
         }
-        if (Ff7!.FieldGeneration == receipt.FieldGeneration && Ff7.Process.Receipts.Any(host => host.Request.Id == receipt.RequestId && host.Request.Command is FieldBattleCommand command && command.Formation == receipt.FormationId && host.Reply.Completed))
-        {
-            return true;
-        }
-        if (receipt.Outcome != Ff7BattleOutcome.Defeat || Ff7.FieldGeneration != receipt.FieldGeneration || Ff7.Battle is not { Outcome: Ff7BattleOutcome.Defeat } battle || battle.RequestId != receipt.RequestId || battle.FormationId != receipt.FormationId)
+        if (receipt.Outcome != Ff7BattleOutcome.Defeat || host.FieldGeneration != receipt.FieldGeneration || host.Battle is not { Outcome: Ff7BattleOutcome.Defeat } battle || battle.RequestId != receipt.RequestId || battle.FormationId != receipt.FormationId)
         {
             return false;
         }

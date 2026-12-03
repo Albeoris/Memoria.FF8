@@ -15,7 +15,7 @@ internal static class CrossoverSaveAdapter
 
     internal static CombinedSessionSave? ReadEnvelope(Stream source)
     {
-        return CombinedSessionCodec.HasSignature(source) ? CombinedSessionCodec.Read(source) : null;
+        return CombinedSessionCodec.HasSignature(source) ? NormalizeMappings(CombinedSessionCodec.Read(source)) : null;
     }
 
     internal static GameplaySaveComponentDocument ReadFf8(CombinedSessionSave save)
@@ -38,6 +38,35 @@ internal static class CrossoverSaveAdapter
         using MemoryStream destination = new();
         GameplaySaveCodec.Write(destination, document);
         return save with { Ff8Payload = destination.ToArray(), Ff8PayloadFormat = Ff8Codec };
+    }
+
+    internal static CombinedSessionSave WithMappings(CombinedSessionSave save, CharacterAppearanceMapping[] mappings)
+    {
+        Dictionary<int, string>? names = save.CharacterNameOverrides;
+        bool KeepName(int story)
+        {
+            CharacterAppearanceMapping? previous = save.Mappings.SingleOrDefault(mapping => mapping.StoryCharacter == story);
+            return previous is not null && mappings.Any(mapping => mapping.StoryCharacter == story && mapping.AppearanceCharacter == previous.AppearanceCharacter);
+        }
+        if (names?.Keys.Any(story => !KeepName(story)) == true)
+        {
+            names = names.Where(pair => KeepName(pair.Key)).ToDictionary();
+            if (names.Count == 0)
+            {
+                names = null;
+            }
+        }
+        return save.Mappings.SequenceEqual(mappings) && ReferenceEquals(save.CharacterNameOverrides, names) ? save : save with { Mappings = mappings, CharacterNameOverrides = names };
+    }
+
+    internal static CombinedSessionSave NormalizeMappings(CombinedSessionSave save)
+    {
+        CharacterAppearanceMapping[] mappings = save.Mappings;
+        if (mappings.Select(mapping => mapping.AppearanceCharacter).Distinct().Count() != mappings.Length)
+        {
+            mappings = CharacterMappingAssociations.Normalize(mappings);
+        }
+        return WithMappings(save, mappings);
     }
 
     internal static GameplaySaveComponentDocument ReadFf8ForResume(CombinedSessionSave save)
@@ -67,7 +96,7 @@ internal static class CrossoverSaveAdapter
         }
         if (hasExtendedMappings)
         {
-            save = save with { Mappings = WithoutExtendedRosterMappings(save.Mappings) };
+            save = WithMappings(save, WithoutExtendedRosterMappings(save.Mappings));
         }
         if (hasExtendedCombatBindings)
         {

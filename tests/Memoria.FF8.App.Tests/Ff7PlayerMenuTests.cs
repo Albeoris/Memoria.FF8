@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Memoria.FF7.Runtime;
 using Memoria.FF7.Resources;
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
@@ -92,6 +94,57 @@ public sealed class Ff7PlayerMenuTests
         Assert.True(new MenuData().ShowSeeDRank);
         Assert.DoesNotContain("item-use", menu.SupportedActions);
         Assert.Equal(before, JsonSerializer.Serialize(progress));
+    }
+
+    [Fact]
+    public void MappedGuestsKeepPresentationNamesAndUseOriginVitals()
+    {
+        Ff7Progress progress = new() { InitialKernelData = [1], Characters = [new(0, "Cloud", 6, 100, 314, 54, new byte[132]), new(1, "Custom", 7, 120, 400, 30, new byte[132])], Party = [0, 1, 255], Inventory = [], Materia = [] };
+        CharacterAppearanceMapping[] mappings =
+        [
+            new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion),
+            new(SessionGame.Ff7, 1, SessionGame.Ff8, 1, Ff7ModelAppearance.GeneralFieldProfileVersion)
+        ];
+        Ff7CharacterPresentationIdentity identity = new(mappings, new Dictionary<int, string> { [0] = "Leon" });
+        MenuData menu = Ff7PlayerMenuProjection.Create(progress, progress.Party, identity, new Dictionary<int, string>(), new Dictionary<int, string>(), "field", TimeSpan.Zero, false,
+            value => new(UiImageKind.CharacterPortrait, value.PortraitCharacter), [new(0, "Squall", 13, 790, 1000), new(1, "Zell", 14, 890, 1100)]);
+
+        Assert.Equal(new[] { "Leon", "Custom" }, menu.Characters.Select(character => character.Name));
+        Assert.Equal(new int?[] { 13, 14 }, menu.Characters.Select(character => character.Level));
+        Assert.Equal(new int?[] { 790, 890 }, menu.Characters.Select(character => character.CurrentHp));
+    }
+
+    [Fact]
+    public void NativeStatusPageShowsSavedGuestExperienceAndNativeMpOnly()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select installed original FFVIII resources.");
+        using GameAssets assets = new(root!);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false) with { Characters = GameplaySaveCharacters.Capture(vitals) };
+        NativeCharacterVital[] characters = document.Characters.Records.ToArray();
+        characters[0] = characters[0] with { Experience = 123456 };
+        document = document with { Characters = document.Characters with { Records = characters } };
+        using MemoryStream payload = new();
+        GameplaySaveCodec.Write(payload, document);
+        CombinedSessionSave envelope = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombatBindings = [new(0, 0)] };
+        using CrossoverGuestFieldVitals guests = new(root!, () => envelope, _ => throw new InvalidOperationException("Reading the status page must not change the save."));
+        Ff7Progress progress = new() { InitialKernelData = [1], Characters = [new(0, "Cloud", 6, 100, 314, 54, new byte[132]), new(1, "Barret", 7, 120, 400, 30, new byte[132])], Party = [0, 1, 255], Inventory = [], Materia = [] };
+        Ff7CharacterPresentationIdentity identity = new([new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)], new Dictionary<int, string> { [0] = "Leon" });
+        MenuData data = Ff7PlayerMenuProjection.Create(progress, progress.Party, identity, new Dictionary<int, string>(), new Dictionary<int, string>(), "field", TimeSpan.Zero, false,
+            value => new(UiImageKind.CharacterPortrait, value.PortraitCharacter), guests.ReadAll());
+        MenuController menu = new(() => data);
+        menu.Register(new() { Id = "main", Title = "Final Fantasy VII", Help = "Select a command.", Entries = _ => [new("status", "Status", "", "ff7-status")] });
+        Ff7Scene.RegisterStatusMenu(menu);
+        menu.Open();
+        menu.SelectEntry("main", "status");
+        menu.Navigate(MenuInput.Confirm);
+
+        Assert.Equal("ff7-status", menu.ScreenId);
+        Assert.Equal(123456L, data.Characters[0].Experience);
+        Assert.StartsWith("Leon   Lv", menu.Entries[0].Label);
+        Assert.Equal("EXP 123456", menu.Entries[0].Help);
+        Assert.Equal("MP 30   EXP 120", menu.Entries[1].Help);
     }
 
     [Fact]

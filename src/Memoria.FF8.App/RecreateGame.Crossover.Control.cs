@@ -81,9 +81,9 @@ internal sealed partial class RecreateGame
                 return new { Tick = ff7Scene.Session?.Host.Process.Tick, ff7Scene.Error };
             case "world-switch":
                 CombinedSessionSave? outgoing = InFf7 ? ff7Scene!.Capture() : null;
+                CharacterAppearanceMapping[]? mappings = null;
                 if (request.Name is string appearance)
                 {
-                    CharacterAppearanceMapping[] mappings;
                     if (appearance == "Original")
                     {
                         mappings = [];
@@ -97,16 +97,8 @@ internal sealed partial class RecreateGame
                         }
                         mappings = CharacterMappingAssociations.Assign(outgoing?.Mappings ?? crossover?.Mappings ?? [], 0, target);
                     }
-                    if (outgoing is not null)
-                    {
-                        outgoing = outgoing with { Mappings = mappings };
-                    }
-                    else
-                    {
-                        pendingCrossoverMappings = mappings;
-                    }
                 }
-                OpenCrossoverSetup(outgoing);
+                OpenCrossoverSetup(outgoing, mappings);
                 return new { ActiveGame = InFf7 ? "FFVII" : "FFVIII", Open = true };
             case "world-snapshot":
                 string path = Path.GetFullPath(request.Path ?? throw new ArgumentException("Snapshot requires Path."));

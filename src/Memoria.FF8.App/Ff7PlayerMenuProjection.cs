@@ -19,18 +19,21 @@ internal static class Ff7PlayerMenuProjection
         foreach (Ff7CharacterState character in ordered)
         {
             Ff7CharacterDisplayIdentity identity = identities.Resolve(character.Id, character.Name);
-            MenuCharacter display = new() { Id = "ff7-character/" + character.Id, Name = identity.Name, InParty = party.Contains(character.Id), Level = character.Level, CurrentHp = character.HitPoints, HpDisplay = character.HitPoints.ToString(System.Globalization.CultureInfo.InvariantCulture), Experience = checked((int)character.Experience), Portrait = portrait(identity) };
-            display.Stats["MP"] = character.MagicPoints;
+            MenuCharacter display = new() { Id = "ff7-character/" + character.Id, Name = identity.Name, InParty = party.Contains(character.Id), Level = character.Level, CurrentHp = character.HitPoints, HpDisplay = character.HitPoints.ToString(System.Globalization.CultureInfo.InvariantCulture), Portrait = portrait(identity) };
             ushort maximumHp = BinaryPrimitives.ReadUInt16LittleEndian(character.NativeRecord.AsSpan(56));
             display.MaximumHp = maximumHp is 0 or ushort.MaxValue ? null : maximumHp;
             if (guests?.SingleOrDefault(guest => guest.StoryCharacter == character.Id) is { } guest)
             {
-                display.Name = guest.Name;
                 display.Level = guest.Level;
                 display.CurrentHp = guest.Hp;
                 display.HpDisplay = guest.Hp.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 display.MaximumHp = guest.MaximumHp;
-                display.Stats["MP"] = 0;
+                display.Experience = guest.Experience;
+            }
+            else
+            {
+                display.Stats["MP"] = character.MagicPoints;
+                display.Experience = checked((int)character.Experience);
             }
             data.Characters.Add(display);
         }

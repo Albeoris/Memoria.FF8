@@ -25,7 +25,7 @@ internal static partial class Program
         if (options.CrossoverStatePath is string statePath)
         {
             using FileStream stream = File.OpenRead(statePath);
-            envelope = CombinedSessionCodec.Read(stream);
+            envelope = CrossoverSaveAdapter.NormalizeMappings(CombinedSessionCodec.Read(stream));
         }
         if (envelope?.Ff8Payload is { Length: > 0 })
         {
@@ -51,6 +51,7 @@ internal static partial class Program
     private static PreparedCrossover PrepareCombined(LaunchOptions options, CombinedSessionSave envelope)
     {
         envelope.Validate();
+        envelope = CrossoverSaveAdapter.NormalizeMappings(envelope);
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8ForResume(envelope);
         BattleDifficulty difficulty = document.Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal;
         using GameResourceHost selected = new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, startupDifficulty: difficulty);

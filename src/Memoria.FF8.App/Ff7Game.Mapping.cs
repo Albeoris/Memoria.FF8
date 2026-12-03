@@ -23,7 +23,7 @@ internal sealed partial class Ff7Game
         {
             try
             {
-                RequestCrossover(saved with { ActiveGame = SessionGame.Ff8, Mappings = mappings });
+                RequestCrossover(CrossoverSaveAdapter.WithMappings(saved, mappings) with { ActiveGame = SessionGame.Ff8 });
                 CloseWorldSwitchMapping();
             }
             catch (Exception failure) when (failure is IOException or InvalidDataException or InvalidOperationException or NotSupportedException)

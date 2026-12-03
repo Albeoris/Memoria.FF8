@@ -73,7 +73,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposa
         foreach (Ff7MixedCombatBinding binding in affected)
         {
             int row = ReadGuestRow(vitals, binding.OriginCharacter);
-            NativeCharacterVital saved = vitals.Records[row];
+            NativeCharacterVital saved = rows[row];
             ushort maximum = CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter);
             ushort hp = maximum;
             if (amount is short delta)
@@ -97,7 +97,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposa
         int row = ReadGuestRow(vitals, binding.OriginCharacter);
         NativeCharacterVital saved = vitals.Records[row];
         int level = NativeStatDefinitions.Level(saved.Experience, vitals.Definitions.Characters[binding.OriginCharacter], vitals.MaximumCharacterLevel);
-        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), level, saved.HitPoints.Minimum, CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter));
+        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), level, saved.HitPoints.Minimum, CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter)) { Experience = saved.Experience };
     }
 
     internal static string ReadGuestName(GameplaySaveComponentDocument document, int character)

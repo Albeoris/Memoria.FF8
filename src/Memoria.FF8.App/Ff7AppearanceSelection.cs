@@ -14,8 +14,7 @@ internal static class Ff7AppearanceSelection
         {
             return null;
         }
-        CharacterMappingAssociations.Validate(mappings);
-        return new Selection(mappings, installation, assets ?? throw new InvalidOperationException("A mapped character requires the primary game resources."));
+        return new Selection(CharacterMappingAssociations.Normalize(mappings), installation, assets ?? throw new InvalidOperationException("A mapped character requires the primary game resources."));
     }
 
     private sealed class Selection(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets assets) : IFf7ActorAppearance

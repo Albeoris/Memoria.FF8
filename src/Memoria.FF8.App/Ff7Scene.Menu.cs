@@ -69,12 +69,29 @@ internal sealed partial class Ff7Scene
         });
         RegisterEnemyIntegrationMenu(playerMenu);
         RegisterNativeFieldRecoveryMenus(playerMenu);
-        playerMenu.Register(new() { Id = "ff7-status", Title = "Status", Help = "Current party.", Entries = menu => menu.Data.Characters.Where(character => character.InParty).Select(character => new MenuEntry(character.Id, $"{character.Name}   Lv {character.Level}   HP {character.CurrentHp}", $"MP {character.Stats["MP"]}   EXP {character.Experience}")).ToArray(), Details = menu => [menu.SelectedEntry?.Help ?? ""] });
+        RegisterStatusMenu(playerMenu);
         RegisterMateriaMenus(playerMenu);
         RegisterNativeCharacterMenus(playerMenu);
         RegisterStoryPartyMenu(playerMenu);
         RegisterNativeSaveMenu(playerMenu);
         RegisterPlayerCombatSettings(playerMenu);
+    }
+
+    internal static void RegisterStatusMenu(MenuController menu)
+    {
+        menu.Register(new()
+        {
+            Id = "ff7-status",
+            Title = "Status",
+            Help = "Current party.",
+            Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
+            {
+                string experience = $"EXP {MenuController.Number(character.Experience)}";
+                string details = character.Stats.TryGetValue("MP", out int mp) ? $"MP {mp}   {experience}" : experience;
+                return new MenuEntry(character.Id, $"{character.Name}   Lv {character.Level}   HP {character.CurrentHp}", details);
+            }).ToArray(),
+            Details = controller => [controller.SelectedEntry?.Help ?? ""]
+        });
     }
 
     private void ConnectMenuControls(MenuController menu)

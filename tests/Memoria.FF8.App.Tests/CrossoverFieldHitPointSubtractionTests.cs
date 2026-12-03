@@ -16,7 +16,7 @@ public sealed class CrossoverFieldHitPointSubtractionTests
         NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals();
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(vitals) };
         NativeCharacterVital[] rows = document.Characters.Records.ToArray();
-        rows[0] = rows[0] with { HitPoints = new(1, 1) };
+        rows[0] = rows[0] with { HitPoints = new(1, 1), Status = 0x10, BonusSources = null };
         document = document with { Characters = document.Characters with { Records = rows } };
         string untouched = JsonSerializer.Serialize(rows[1]);
         using MemoryStream payload = new();
@@ -49,6 +49,7 @@ public sealed class CrossoverFieldHitPointSubtractionTests
         Assert.Equal((ushort)32769, guest.Read().Hp);
         GameplaySaveComponentDocument updated = CrossoverSaveAdapter.ReadFf8(envelope);
         Assert.Equal((ushort)32769, updated.Characters.Records[0].HitPoints.Minimum);
+        Assert.Equal(JsonSerializer.Serialize(rows[0] with { HitPoints = new(32769, 32769) }), JsonSerializer.Serialize(updated.Characters.Records[0]));
         Assert.Equal(untouched, JsonSerializer.Serialize(updated.Characters.Records[1]));
         Assert.Equal(original, payload.ToArray());
     }

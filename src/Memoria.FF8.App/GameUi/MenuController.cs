@@ -1585,6 +1585,7 @@ public sealed partial class MenuController
     }
 
     public static string Number(int? value) => value?.ToString() ?? "?";
+    public static string Number(long? value) => value?.ToString() ?? "?";
     public static string Hp(MenuCharacter character) => $"{character.HpDisplay ?? Number(character.CurrentHp)} / {Number(character.MaximumHp)}";
 
 }

@@ -7,7 +7,7 @@ internal sealed partial class Ff7Scene
 {
     public void SetAppearance(CharacterAppearanceMapping[] mappings, IFf7ActorAppearance? selected)
     {
-        CombinedSessionSave prepared = Capture() with { Mappings = mappings };
+        CombinedSessionSave prepared = CrossoverSaveAdapter.WithMappings(Capture(), CharacterMappingAssociations.Normalize(mappings));
         prepared.Validate();
         OriginGameplayProfile? profile = PrepareOriginGameplayProfile(prepared);
         envelope = prepared;
