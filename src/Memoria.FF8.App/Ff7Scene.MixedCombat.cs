@@ -11,6 +11,7 @@ internal sealed partial class Ff7Scene
     private CrossoverMixedBattle? mixedCombat;
     private readonly string guestEffectCacheDirectory;
     private CrossoverEffectResourceCache guestEffectResources;
+    private CrossoverMixedBattleResources? mixedBattleResources;
     private CrossoverGuestCapabilityPreparation? guestCapabilityPreparation;
     private CrossoverGuestFieldVitals? mixedFieldVitals;
     private CrossoverSuspendedGuestState? settlingGuestState;
@@ -67,6 +68,10 @@ internal sealed partial class Ff7Scene
 
     private void ReplaceOriginGameplayProfile(OriginGameplayProfile? prepared)
     {
+        if (prepared is null)
+        {
+            ReleaseMixedBattleResources();
+        }
         if (!ReferenceEquals(prepared, originGameplayProfile))
         {
             OriginGameplayProfile? previous = originGameplayProfile;
@@ -80,9 +85,16 @@ internal sealed partial class Ff7Scene
 
     private void ReplaceGuestEffectResources()
     {
+        ReleaseMixedBattleResources();
         DisposeGuestCapabilityPreparation();
         guestEffectResources.Dispose();
         guestEffectResources = new(guestEffectCacheDirectory);
+    }
+
+    private void ReleaseMixedBattleResources()
+    {
+        mixedBattleResources?.Dispose();
+        mixedBattleResources = null;
     }
 
     private void PrepareGuestEffectResources()
@@ -218,24 +230,34 @@ internal sealed partial class Ff7Scene
         }
         CombinedSessionSave source = CaptureNativeSession();
         string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
-        CrossoverMixedBattle mixed = new(directory, source, battle, ReadOriginStatusStatModifiers, previousFormation, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originModelOverrides: OriginGameplayResources, originDocument: suspendedGuests.Read(), publishTargetScan: session.RecordTargetScan);
-        mixed.BindForeignGeometry(slot =>
+        GameplaySaveComponentDocument document = suspendedGuests.Read();
+        mixedBattleResources ??= new(directory, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), OriginGameplayResources);
+        CrossoverMixedBattle mixed = new(mixedBattleResources.Acquire(), source, battle, ReadOriginStatusStatModifiers, previousFormation, tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originDocument: document, publishTargetScan: session.RecordTargetScan);
+        try
         {
-            if (mixed.GuestAt(slot) is { } guest)
+            mixed.BindForeignGeometry(slot =>
             {
-                return CrossoverFf8BattleActorRenderer.CaptureActorPoseGeometry(guest.Visual ?? throw new InvalidDataException("The mapped ally has no loaded battle pose."));
-            }
-            Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == slot);
-            return BattleRenderer(battle).CaptureActorPoseGeometry(BattleActorVisual(battle, actor));
-        });
-        mixed.BindArena(() => BattleRenderer(battle).CaptureArenaGeometry(), material =>
+                if (mixed.GuestAt(slot) is { } guest)
+                {
+                    return CrossoverFf8BattleActorRenderer.CaptureActorPoseGeometry(guest.Visual ?? throw new InvalidDataException("The mapped ally has no loaded battle pose."));
+                }
+                Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == slot);
+                return BattleRenderer(battle).CaptureActorPoseGeometry(BattleActorVisual(battle, actor));
+            });
+            mixed.BindArena(() => BattleRenderer(battle).CaptureArenaGeometry(), material =>
+            {
+                _ = BattleRenderer(battle);
+                return arenaSurfaceCapture!.Resolve(material);
+            });
+            guestCapabilityPreparation ??= mixed.OpenCapabilityPreparation(directory);
+            mixed.EnableCapabilityPreparation(guestCapabilityPreparation, guestEffectResources);
+            previousFormation?.Dispose();
+        }
+        catch
         {
-            _ = BattleRenderer(battle);
-            return arenaSurfaceCapture!.Resolve(material);
-        });
-        guestCapabilityPreparation ??= mixed.OpenCapabilityPreparation(directory);
-        mixed.EnableCapabilityPreparation(guestCapabilityPreparation, guestEffectResources);
-        previousFormation?.Dispose();
+            mixed.Dispose();
+            throw;
+        }
         mixedCombat = mixed;
         RestoreOpenedGuestEnemyScan(battle, mixed.GuestScan);
     }

@@ -42,7 +42,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
 {
     private readonly GameAssets game;
     private readonly BattleAssets assets;
-    private readonly IResourceSource? originalReader;
+    private readonly CrossoverMixedBattleResources.Lease resources;
     private readonly CrossoverBattleRoster roster;
     private readonly Ff7BattleGuestVitalsBinding[] vitals;
     private readonly CrossoverGuestEncounter encounter;
@@ -60,12 +60,17 @@ internal sealed class CrossoverMixedBattle : IDisposable
     public CrossoverGuestHostActions? ActiveGuest => Guests.SingleOrDefault(guest => guest.Invocation is not null) ?? Guests.FirstOrDefault(guest => guest.HasProcessBackground);
 
     public CrossoverMixedBattle(string directory, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<IResourceSource>? openOriginalReader = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, IModelOverrideSource? originModelOverrides = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null)
+        : this(OpenStandaloneResources(directory, openOriginalReader, originModelOverrides), source, host, readStatusStatModifiers, previousFormation, applyGameplayTuning, originDocument, publishTargetScan)
     {
+    }
+
+    internal CrossoverMixedBattle(CrossoverMixedBattleResources.Lease resources, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null)
+    {
+        this.resources = resources;
         try
         {
-            originalReader = openOriginalReader?.Invoke();
-            game = new(directory, resources: originalReader is null ? null : new ResourceService(originalReader), modelOverrides: originModelOverrides);
-            assets = game.Resources.GetSource<ClassicGameDataSource>() is { } classic ? new(directory, new(classic), originModelOverrides) : new(directory, modelOverrides: originModelOverrides);
+            game = resources.Game;
+            assets = resources.OpenBattleAssets();
             Host = host;
             IReadOnlyList<Ff7MixedCombatBinding> bindings = source.GetMixedCombatBindings();
             if (bindings.Count == 0)
@@ -180,7 +185,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             statusStatModifiers = StatusStatRules.Resolve(capturedStatusStats ?? []);
             rewardTuning = capturedRewardTuning ?? applyGameplayTuning?.Invoke(savedTuning) ?? savedTuning;
             rewardTuning.Validate();
-            rewardGrowth = capturedRewardGrowth ?? new((originModelOverrides as GameResourceHost)?.GuardianRules.GrowthBonus);
+            rewardGrowth = capturedRewardGrowth ?? new((resources.ModelOverrides as GameResourceHost)?.GuardianRules.GrowthBonus);
             rewardGrowth.Rule?.Validate();
             GuestScan?.Validate(host);
             host.BindOriginStatusStats(stats => CrossoverStatusStatProjection.Apply(statusStatModifiers, stats));
@@ -223,10 +228,15 @@ internal sealed class CrossoverMixedBattle : IDisposable
         catch
         {
             assets?.Dispose();
-            game?.Dispose();
-            originalReader?.Dispose();
+            resources.Dispose();
             throw;
         }
+    }
+
+    private static CrossoverMixedBattleResources.Lease OpenStandaloneResources(string directory, Func<IResourceSource>? openOriginalReader, IModelOverrideSource? modelOverrides)
+    {
+        using CrossoverMixedBattleResources resources = new(directory, openOriginalReader, modelOverrides);
+        return resources.Acquire();
     }
 
     internal bool Precedes(Ff7BattleSession battle) => Host.Outcome == Ff7BattleOutcome.Victory && Host.RequestId == battle.RequestId && Host.Formation.NextBattleId == battle.Formation.FormationId;
@@ -395,7 +405,6 @@ internal sealed class CrossoverMixedBattle : IDisposable
             capabilityPreparation?.Dispose();
         }
         assets.Dispose();
-        game.Dispose();
-        originalReader?.Dispose();
+        resources.Dispose();
     }
 }
