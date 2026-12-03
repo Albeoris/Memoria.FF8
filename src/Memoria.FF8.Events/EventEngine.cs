@@ -101,7 +101,7 @@ public sealed partial class EventEngine
     public NativeFieldRuntimeProfile? NativeRuntimeProfile { get; private set; }
     public event Action<ScriptCommand>? CommandExecuted;
 
-    private void LoadFieldCore(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, System.Text.Json.JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null)
+    private void LoadFieldCore(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, System.Text.Json.JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null, PreparedFieldRestore? preparedRestore = null)
     {
         if (program is not null && !restoringCheckpoint)
         {
@@ -121,7 +121,7 @@ public sealed partial class EventEngine
         }
         ValidateFieldLoadReasonLoad(fieldLoadReason);
         ValidatePreviousFieldLoad(previousFieldId);
-        ValidatePreviousWorldEntityLoad(fieldId, jsm, worldEntityAllocationContext);
+        ValidatePreviousWorldEntityLoad(fieldId, jsm, worldEntityAllocationContext, preparedRestore);
         ValidateNativeMusicFieldLoad(nativeRuntimeProfile);
         NativeEventMemory? battleCounterMirrors = PrepareNativeBattleCounterMirrors(nativeRuntimeProfile, restoringCheckpoint);
         JsmProgram next = JsmProgram.Read(jsm);

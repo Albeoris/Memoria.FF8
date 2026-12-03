@@ -1,10 +1,11 @@
+using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private sealed record RenderedAutoPlaySource(AutoPlayController.PreparedResume? Resume, GameState? Snapshot);
+    private sealed record RenderedAutoPlaySource(AutoPlayController.PreparedResume? Resume, GameState? Snapshot, EventEngine.PreparedFieldRestore? FieldRestore = null);
     private sealed record RenderedAutoPlayLoad(AutoPlayController Controller, Task<RenderedAutoPlaySource> Preparation, TaskCompletionSource<object> Receipt, string? SnapshotPath);
 
     private RenderedAutoPlayLoad? renderedAutoPlayLoad;
@@ -63,6 +64,7 @@ internal sealed partial class RecreateGame
             Running = autoPlay?.Running == true,
             LoadPending = renderedAutoPlayLoad is not null,
             BattleAdmissionPending = autoPlayBattleEntryPreparation is not null,
+            FieldRestorePending = autoPlay?.FieldRestorePending == true,
             LastBattleAdmissionPreparationMilliseconds = lastAutoPlayBattleAdmissionMilliseconds,
             LoadSource = renderedAutoPlayLoadSource,
             LoadRequestId = renderedAutoPlayLoadRequestId,
@@ -147,6 +149,7 @@ internal sealed partial class RecreateGame
             PlayMovies = true,
             BackgroundCaptureEnabled = true,
             ObserveCapturePhase = frameCosts is null ? null : diagnosticHostPhaseTiming.Record,
+            AdoptPreparedFieldRestore = RestorePreparedAutoPlayField,
             StrategicCombat = options.StrategicCombat,
             ForwardOnlyDialogue = options.AutoPlayForwardOnlyDialogue,
             StoryGoalHints = options.StrategicCombat ? AutoPlayGoalHints.Load(options.AutoPlayGoalHintsPath) : null,
@@ -167,7 +170,7 @@ internal sealed partial class RecreateGame
             }
             GameState? standalone = snapshotPath is null ? null : AutoPlayCheckpointStore.Load(snapshotPath, controller.ObserveCheckpointVerification);
             controller.PrepareStartCapture(snapshotPath);
-            return new RenderedAutoPlaySource(null, standalone);
+            return new RenderedAutoPlaySource(null, standalone, standalone is null ? null : controller.PrepareFieldRestore(standalone));
         });
         TaskCompletionSource<object> receipt = new(TaskCreationOptions.RunContinuationsAsynchronously);
         renderedAutoPlayLoad = new(controller, preparation, receipt, snapshotPath);
@@ -197,7 +200,14 @@ internal sealed partial class RecreateGame
                 }
                 else if (prepared.Snapshot is { } snapshot)
                 {
-                    RestorePlayerState(snapshot);
+                    if (prepared.FieldRestore is { } field)
+                    {
+                        RestorePreparedAutoPlayField(snapshot, field);
+                    }
+                    else
+                    {
+                        RestorePlayerState(snapshot);
+                    }
                     autoPlay.StartFromCurrentState(pending.SnapshotPath, captureSessionPrepared: true);
                 }
                 else

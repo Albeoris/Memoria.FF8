@@ -73,7 +73,7 @@ internal sealed partial class AutoPlayController
         string checkpoint = choice?.BeforeCheckpoint ?? beforeEvent;
         GameState beforeEventState = await ReadCheckpointForStep(Path.Combine(runDirectory!, beforeEvent));
         GameState selected = checkpoint == beforeEvent ? beforeEventState : await ReadCheckpointForStep(Path.Combine(runDirectory!, checkpoint));
-        restore(selected);
+        await restore(selected, null);
         GameWorld source = getWorld();
         source.EnsureField();
         AutoPlayParticipantPolicyGuard guard;
@@ -84,20 +84,20 @@ internal sealed partial class AutoPlayController
             {
                 throw new NotSupportedException("The actual participant binding changed between the reached request and its authentic pre-choice checkpoint.");
             }
-            restore(beforeEventState);
+            await restore(beforeEventState, null);
             GameWorld entry = getWorld();
             entry.EnsureField();
             if (entry.ReadAutoPlayParticipantPolicyFingerprint(guard) != guard.Fingerprint || entry.ReadAutoPlayConditions(eventId, run.ActiveObjectId).Fingerprint != signature)
             {
                 throw new NotSupportedException("Participant-policy inputs changed before the choice; the source event cannot be suppressed under its entry guards.");
             }
-            restore(selected);
+            await restore(selected, null);
             getWorld().EnsureField();
         }
         catch
         {
             // Diagnostic callbacks are never resumed; retain the authentic pre-event owner on refusal.
-            restore(beforeEventState);
+            await restore(beforeEventState, null);
             throw;
         }
         bool added = planner.DeferParticipantAction(visit, eventId, new(target, signature, guard, selections, request, choice?.Key, choice?.FirstOption ?? 0, choice?.OptionCount ?? 0));
@@ -142,7 +142,7 @@ internal sealed partial class AutoPlayController
             }
             planner.FinishPolicyDeferredChoice(choice.Key);
         }
-        restore(beforeEventState);
+        await restore(beforeEventState, null);
         getWorld().EnsureField();
         ClearParticipantPolicyAttempt();
         RefreshParticipantPolicies(getWorld());

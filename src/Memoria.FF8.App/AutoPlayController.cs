@@ -109,7 +109,9 @@ internal sealed partial class AutoPlayController : IDisposable
     private GameSession session;
     private readonly Func<GameWorld> getWorld;
     private readonly Func<GameSession> createColdProcess;
-    private readonly Action<GameState> restore;
+    private readonly Func<GameState, EventEngine.PreparedFieldRestore?, ValueTask> restore;
+    internal Action<GameState, EventEngine.PreparedFieldRestore>? AdoptPreparedFieldRestore { get; init; }
+    internal bool FieldRestorePending { get; private set; }
     private readonly string outputDirectory;
     private readonly TimeProvider time;
     private readonly AutoPlayIdleDeadline idleDeadline;
@@ -161,7 +163,7 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             return world;
         };
-        this.restore = state =>
+        this.restore = async (state, prepared) =>
         {
             if ((StrategicCombatEnabled ? true : requestedBattlePolicy ?? run.FullBattlePlaythroughOverride) is bool fullCombat)
             {
@@ -172,6 +174,23 @@ internal sealed partial class AutoPlayController : IDisposable
                 state = state with { RandomEncounters = EnableStrategicRandomEncounters(state.RandomEncounters) };
             }
             using IDisposable suspended = idleDeadline.Suspend();
+            if (advancing && prepared is null && ReadFieldRestoreSource(state) is JsonElement fieldSource)
+            {
+                long epoch = captureEpoch;
+                FieldRestorePending = true;
+                try
+                {
+                    prepared = await Task.Run(() => EventEngine.PrepareFieldRestore(fieldSource));
+                    if (epoch != captureEpoch || !Running)
+                    {
+                        throw new OperationCanceledException("The automatic field recovery session has closed.");
+                    }
+                }
+                finally
+                {
+                    FieldRestorePending = false;
+                }
+            }
             using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Restore");
             GameWorld? current = advancing ? this.getWorld() : null;
             if (advancing && run.SurveyBaseline is not null)
@@ -180,18 +199,42 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             ResetSurveySegment();
             string? boundary = null;
-            if (current is not null && current.TryRestoreAutoPlayFieldSnapshot(state, out boundary))
+            if (current is not null && current.TryRestoreAutoPlayFieldSnapshot(state, out boundary, prepared))
             {
                 performance.Count("Restore.CachedField");
                 return;
             }
             performance.Count("Restore.NewHost:" + boundary);
-            restore(state);
+            if (prepared is not null && AdoptPreparedFieldRestore is { } adopt)
+            {
+                adopt(state, prepared);
+            }
+            else
+            {
+                restore(state);
+            }
         };
         this.outputDirectory = Path.GetFullPath(outputDirectory);
         this.time = time ?? TimeProvider.System;
         ResetIdleDeadline();
     }
+
+    private JsonElement? ReadFieldRestoreSource(GameState state)
+    {
+        if (AdoptPreparedFieldRestore is null)
+        {
+            return null;
+        }
+        return state.Scene switch
+        {
+            SceneKind.Field when state.DepartingFieldState is null => state.EventState,
+            SceneKind.WorldMap => state.DepartingFieldState ?? state.EventState,
+            _ => null
+        };
+    }
+
+    internal EventEngine.PreparedFieldRestore? PrepareFieldRestore(GameState state) =>
+        ReadFieldRestoreSource(state) is JsonElement source ? EventEngine.PrepareFieldRestore(source) : null;
 
     public bool Running { get; private set; }
     internal void BindSession(GameSession replacement)
@@ -235,7 +278,7 @@ internal sealed partial class AutoPlayController : IDisposable
     {
         GameSession cold = createColdProcess();
         cold.StartNewGame();
-        restore(cold.State);
+        restore(cold.State, null).GetAwaiter().GetResult();
         StartRun(cold.State, StatusText("starting", "Starting New Game; seed 1."), captureSessionPrepared: captureSessionPrepared);
     }
 
@@ -394,7 +437,7 @@ internal sealed partial class AutoPlayController : IDisposable
         Fail(exception);
     }
 
-    internal sealed record PreparedResume(string Manifest, GameState State);
+    internal sealed record PreparedResume(string Manifest, GameState State, EventEngine.PreparedFieldRestore? FieldRestore);
 
     public void ResumeFrom(string manifest)
     {
@@ -548,7 +591,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             run.SurveyInvalidationUnknown = true;
         }
-        return new(manifest, restoredState);
+        return new(manifest, restoredState, PrepareFieldRestore(restoredState));
     }
 
     internal void CompleteResume(PreparedResume prepared)
@@ -556,7 +599,7 @@ internal sealed partial class AutoPlayController : IDisposable
         using (performance.Measure("Resume.GameThreadRestore"))
         {
             RecoverNativeTravelArrival(run, prepared.State);
-            restore(prepared.State);
+            restore(prepared.State, prepared.FieldRestore).GetAwaiter().GetResult();
         }
         stopAfterCurrentBattle = false;
         run.Error = null;
@@ -1818,7 +1861,8 @@ internal sealed partial class AutoPlayController : IDisposable
 
     private async ValueTask DriveWhenQueried(ScriptedInputMetadata input, bool allowControlled, int? objectId)
     {
-        if (ProbeScriptedInput(input, allowControlled, objectId, out GameState? preparedCheckpoint) is { } current)
+        var (current, preparedCheckpoint) = await ProbeScriptedInput(input, allowControlled, objectId);
+        if (current is not null)
         {
             await DriveScriptedInput(current, allowControlled, prepared: true, preparedCheckpoint);
         }
@@ -1835,17 +1879,16 @@ internal sealed partial class AutoPlayController : IDisposable
         return current is null ? expected is null : expected is not null && current.Channel == expected.Channel && current.MessageId == expected.MessageId && current.Text == expected.Text && current.X == expected.X && current.Y == expected.Y && current.FirstChoice == expected.FirstChoice && current.LastChoice == expected.LastChoice && current.InitialChoice == expected.InitialChoice && current.CancelChoice == expected.CancelChoice && current.IsNamePrompt == expected.IsNamePrompt && current.ObjectId == expected.ObjectId && current.ScriptId == expected.ScriptId && current.Operation == expected.Operation && current.CanConfirm == expected.CanConfirm && current.NativeWindow?.Version == expected.NativeWindow?.Version;
     }
 
-    private ScriptedInputMetadata? ProbeScriptedInput(ScriptedInputMetadata input, bool allowControlled, int? objectId, out GameState? preparedCheckpoint)
+    private async ValueTask<(ScriptedInputMetadata? Input, GameState? State)> ProbeScriptedInput(ScriptedInputMetadata input, bool allowControlled, int? objectId)
     {
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Input.Probe");
-        preparedCheckpoint = null;
         GameWorld world = getWorld();
         int field = session.State.FieldId;
         Apply(new(PlayerActionKind.FieldButtons, 0));
         if (!HasNeutralScriptedInput(session.State.FieldButtonInput, field, world.Events.Frame))
         {
             AdvanceInputFrame(world);
-            return null;
+            return default;
         }
         GameState checkpoint = CaptureState();
         bool controlled = world.Events.IsUserControlEnabled;
@@ -1907,7 +1950,7 @@ internal sealed partial class AutoPlayController : IDisposable
         if (matchedQuery is not null && HasMatchedQueryOwner())
         {
             // Replay only the proven neutral prefix so the actual query's before-state owns its choice checkpoint.
-            restore(checkpoint);
+            await restore(checkpoint, null);
             world = getWorld();
             world.EnsureField();
             queried = false;
@@ -1936,10 +1979,9 @@ internal sealed partial class AutoPlayController : IDisposable
             {
                 throw new NotSupportedException($"The observed native input query has no supported metadata at its exact replayed before-callback checkpoint: field {field}, query {matchedQuery.ObjectId}/{matchedQuery.ScriptId}/{matchedQuery.Operation}/{matchedQuery.Name}, sampled masks [{string.Join(",", observedQueries.Select(query => query.Mask))}], replay frame {world.Events.Frame}/{queryBeforeFrame}, owner {HasProbeOwner()}, reconstructed queries {current?.Queries.Count ?? 0}, physical alternatives {current?.Masks.Count ?? 0}.");
             }
-            preparedCheckpoint = callbacks == 1 ? checkpoint : CaptureState();
-            return current;
+            return (current, callbacks == 1 ? checkpoint : CaptureState());
         }
-        return null;
+        return default;
     }
 
     internal static bool HasNeutralScriptedInput(NativeFieldButtonInput? input, int field, long frame)
@@ -2771,7 +2813,7 @@ internal sealed partial class AutoPlayController : IDisposable
                     DeferChoiceReplay(choice, reason);
                     continue;
                 }
-                restore(choiceCheckpoint);
+                await restore(choiceCheckpoint, null);
                 RestoreInputSearchContext(choice.BeforeContext ?? new() { Field = choiceCheckpoint.FieldId, ObjectId = -1 }, choice.BeforeSelections);
                 run.SceneChoices.Clear();
                 run.ActiveTravelGoal = null;
@@ -2782,7 +2824,7 @@ internal sealed partial class AutoPlayController : IDisposable
                     ScriptedInputMetadata input = RestoreScriptedChoiceInput(choice);
                     if (recoveringLegacyMetadata && !input.ObservedQueriesProven)
                     {
-                        restore(choiceCheckpoint);
+                        await restore(choiceCheckpoint, null);
                         getWorld().EnsureField();
                     }
                     bool allowControlled = getWorld().Events.IsUserControlEnabled;
@@ -2793,7 +2835,11 @@ internal sealed partial class AutoPlayController : IDisposable
                             throw new NotSupportedException("The legacy scripted input checkpoint lost its native owner before its query domain could be observed.");
                         }
                         int? source = allowControlled && run.ActiveField == session.State.FieldId && run.ActiveObjectId >= 0 ? run.ActiveObjectId : null;
-                        ScriptedInputMetadata current = ProbeScriptedInput(input, allowControlled, source, out GameState? preparedCheckpoint) ?? throw new NotSupportedException("The legacy scripted input checkpoint has no observed native query domain; no old alternative was pressed or completed.");
+                        var (current, preparedCheckpoint) = await ProbeScriptedInput(input, allowControlled, source);
+                        if (current is null)
+                        {
+                            throw new NotSupportedException("The legacy scripted input checkpoint has no observed native query domain; no old alternative was pressed or completed.");
+                        }
                         string replacement = $"input:{session.State.FieldId}:{current.Fingerprint}";
                         await DriveScriptedInput(current, allowControlled, prepared: true, preparedCheckpoint);
                         choice.SupersededInputDomain = replacement;
@@ -2809,7 +2855,7 @@ internal sealed partial class AutoPlayController : IDisposable
             }
         }
         GameState primary = await ReadCheckpointForStep(Path.Combine(runDirectory!, run.PrimaryContinuation));
-        restore(primary);
+        await restore(primary, null);
         ClearPrimaryContinuation(primary);
         return true;
     }
@@ -3062,7 +3108,7 @@ internal sealed partial class AutoPlayController : IDisposable
         GameState before = await ReadCheckpointForStep(Path.Combine(runDirectory!, beforeCheckpoint));
         try
         {
-            restore(before);
+            await restore(before, null);
             GameWorld source = getWorld();
             source.EnsureField();
             if (session.State.Scene != SceneKind.Field || session.State.FieldId != run.ActiveField || VisitKey() != sourceVisit || !source.Events.CanAcceptMovementInput || run.Coverage.Visits.Single(visit => visit.Visit.Key == sourceVisit).Events.Single(item => item.Event.Id == eventId).Event.ConditionSignature != sourceSignature)
@@ -3077,7 +3123,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         catch
         {
-            restore(unavailable);
+            await restore(unavailable, null);
             throw;
         }
         planner.MarkUnavailable(sourceVisit, eventId, new(sourceSignature, destinationVisit, guardKey, receipt.Fingerprint, run.ActiveTargetId));

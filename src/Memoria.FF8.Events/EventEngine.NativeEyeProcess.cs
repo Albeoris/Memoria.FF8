@@ -155,7 +155,7 @@ public sealed partial class EventEngine
         return Scene.CreateEyeProcessCheckpointProjection(detached);
     }
 
-    private NativeFieldEyeProcess? ValidateNativeEyeProcessCheckpoint(Checkpoint saved)
+    private static NativeFieldEyeProcess? ValidateNativeEyeProcessCheckpoint(Checkpoint saved)
     {
         if (saved.Scene.NativeEyeProcess is { } process)
         {

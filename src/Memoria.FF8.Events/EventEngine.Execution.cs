@@ -11,15 +11,34 @@ public sealed partial class EventEngine
         RestoreCore(snapshot);
     }
 
+    public void Restore(JsonElement snapshot, PreparedFieldRestore? prepared)
+    {
+        RestoreCore(snapshot, prepared: prepared);
+    }
+
     /// <summary>Restores a dormant field allocation while the current service retains all shared process owners.</summary>
     public void RestoreFieldState(JsonElement snapshot)
     {
         RestoreCore(snapshot, restoreSharedState: false);
     }
 
+    public void RestoreFieldState(JsonElement snapshot, PreparedFieldRestore? prepared)
+    {
+        RestoreCore(snapshot, restoreSharedState: false, prepared);
+    }
+
     public void LoadField(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival = null, int? previousFieldId = null, NativeFieldRuntimeProfile? nativeRuntimeProfile = null, JsonElement? worldEntityAllocationContext = null, ushort? inheritedPlaceId = null, bool restoringCheckpoint = false, byte? fieldLoadReason = null)
     {
-        LoadFieldCore(fieldId, jsm, fieldMessages, arrival, previousFieldId, nativeRuntimeProfile, worldEntityAllocationContext, inheritedPlaceId, restoringCheckpoint, fieldLoadReason);
+        LoadField(fieldId, jsm, fieldMessages, arrival, previousFieldId, nativeRuntimeProfile, worldEntityAllocationContext, inheritedPlaceId, restoringCheckpoint, fieldLoadReason, preparedRestore: null);
+    }
+
+    public void LoadField(int fieldId, byte[] jsm, IReadOnlyList<string> fieldMessages, FieldTransition? arrival, int? previousFieldId, NativeFieldRuntimeProfile? nativeRuntimeProfile, JsonElement? worldEntityAllocationContext, ushort? inheritedPlaceId, bool restoringCheckpoint, byte? fieldLoadReason, PreparedFieldRestore? preparedRestore)
+    {
+        if (preparedRestore is not null && (!restoringCheckpoint || worldEntityAllocationContext is not JsonElement source || !preparedRestore.Matches(source)))
+        {
+            throw new InvalidOperationException("The prepared field checkpoint does not match the allocation source.");
+        }
+        LoadFieldCore(fieldId, jsm, fieldMessages, arrival, previousFieldId, nativeRuntimeProfile, worldEntityAllocationContext, inheritedPlaceId, restoringCheckpoint, fieldLoadReason, preparedRestore);
         if (!restoringCheckpoint)
         {
             OperationCompleted?.Invoke();

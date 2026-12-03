@@ -225,9 +225,9 @@ internal sealed partial class RecreateGame : GamePresentationHost
             }
             controls?.FlushCompletedResponses();
         }
-        if (autoPlayBattleEntryPreparation is not null)
+        if (autoPlayBattleEntryPreparation is not null || autoPlay?.FieldRestorePending == true)
         {
-            // Draw only the already rendered surface until the worker returns the prepared encounter.
+            // Draw only the already rendered surface while the next native owner is prepared.
             controls?.Poll(AllowsPendingAutoPlayBattleControl);
             fieldAudio?.Update();
             base.Update(gameTime);
@@ -696,6 +696,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private GameWorld CreateWorld()
     {
         GameWorld next = AllocatePlayerWorld(session, movieClock);
+        next.PendingFieldRestore = incomingAutoPlayFieldRestore;
+        incomingAutoPlayFieldRestore = null;
         next.PrepareSavedBattleLoadouts();
         ConfigureWorldPresentation(next);
         return next;
@@ -1303,6 +1305,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
         Console.WriteLine($"scene={state.Scene} field={state.FieldId}:{state.FieldName} movie={state.MovieIndex}");
     }
 
+    private EventEngine.PreparedFieldRestore? incomingAutoPlayFieldRestore;
+
+    private void RestorePreparedAutoPlayField(GameState state, EventEngine.PreparedFieldRestore prepared)
+    {
+        RestorePlayerState(state);
+        incomingAutoPlayFieldRestore = prepared;
+    }
+
     private void RestorePlayerState(GameState state)
     {
         ReplacePlayerSession(new GameSession(ChocoboWorldSettings.Migrate(state, resourceHost!.Resources.Source.Edition)));
@@ -1326,6 +1336,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         fieldAudio?.StopAll();
         world?.Dispose();
         world = preparedWorld;
+        incomingAutoPlayFieldRestore = null;
         movieClock.Dispose();
         session.StateChanged -= LogSessionState;
         session.CaptureAchievementOwner = null;
@@ -1431,7 +1442,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private object DispatchControl(ControlRequest request)
     {
-        if (autoPlayFieldFrame is not null && !AllowsPendingAutoPlayBattleControl(request) && !request.Command.Equals("capture", StringComparison.OrdinalIgnoreCase))
+        if ((autoPlayFieldFrame is not null || autoPlay?.FieldRestorePending == true) && !AllowsPendingAutoPlayBattleControl(request) && !request.Command.Equals("capture", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The automatic field action is still running. Wait for its current movement to finish.");
         }
@@ -1808,9 +1819,9 @@ internal sealed partial class RecreateGame : GamePresentationHost
             DrawBattleEntry(gameTime);
             return;
         }
-        if (autoPlayBattleEntrySurface is { } admissionSurface)
+        if ((autoPlayBattleEntrySurface ?? (autoPlay?.FieldRestorePending == true ? PresentedFieldTexture : null)) is { } suspendedSurface)
         {
-            DrawBattleEntrySurface(gameTime, admissionSurface);
+            DrawBattleEntrySurface(gameTime, suspendedSurface);
             return;
         }
         UpdateLocationWindowTitle();

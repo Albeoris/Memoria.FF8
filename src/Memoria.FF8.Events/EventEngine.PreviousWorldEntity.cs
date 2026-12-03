@@ -5,7 +5,7 @@ namespace Memoria.FF8.Events;
 
 public sealed partial class EventEngine
 {
-    private void ValidatePreviousWorldEntityLoad(int fieldId, byte[] jsm, JsonElement? allocationContext)
+    private void ValidatePreviousWorldEntityLoad(int fieldId, byte[] jsm, JsonElement? allocationContext, PreparedFieldRestore? preparedRestore)
     {
         if (services.WorldConfiguration is not { } configuration)
         {
@@ -18,8 +18,8 @@ public sealed partial class EventEngine
         }
         if (allocationContext is JsonElement context)
         {
-            bool authentic = services is Memoria.FF8.Runtime.GameSession session && (session.State.EventState is JsonElement current && JsonElement.DeepEquals(current, context) || session.State.DepartingFieldState is JsonElement departing && JsonElement.DeepEquals(departing, context));
-            Checkpoint saved = context.Deserialize<Checkpoint>(CheckpointOptions) ?? throw new InvalidDataException("Empty native field allocation restore context.");
+            bool authentic = services is Memoria.FF8.Runtime.GameSession session && (session.State.EventState is JsonElement current && (current.Equals(context) || JsonElement.DeepEquals(current, context)) || session.State.DepartingFieldState is JsonElement departing && (departing.Equals(context) || JsonElement.DeepEquals(departing, context)));
+            Checkpoint saved = preparedRestore?.Read(context) ?? DecodeFieldCheckpoint(context);
             if (!authentic || saved.Version != 1 || saved.FieldId != fieldId || saved.ProgramHash != Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(jsm)))
             {
                 throw new InvalidDataException("Native field allocation restore context does not match its saved original VM and program.");

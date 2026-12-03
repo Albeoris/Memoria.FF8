@@ -74,10 +74,60 @@ public sealed partial class EventEngine
         return JsonSerializer.SerializeToElement(snapshot with { FieldCallbackInterrupted = FieldCallbackInterrupted, InputAxisCameraIndex = inputAxisCameraIndex, NativeDialogueMaskVersion = NativeRuntimeProfile is { IsVerified: true } ? 1 : null }, CheckpointOptions);
     }
 
-    /// <summary>Restores a captured VM after LoadField has supplied exactly the same field's bytes and messages.</summary>
-    private void RestoreCore(JsonElement snapshot, bool restoreSharedState = true)
+    /// <summary>Decodes a detached field checkpoint before it is assigned to a live event engine.</summary>
+    public static PreparedFieldRestore PrepareFieldRestore(JsonElement snapshot)
     {
-        Checkpoint saved = snapshot.Deserialize<Checkpoint>(CheckpointOptions) ?? throw new InvalidDataException("Empty event checkpoint.");
+        Checkpoint saved = DecodeFieldCheckpoint(snapshot);
+        if (saved.FieldCallbackInterrupted)
+        {
+            throw new NotSupportedException("The field snapshot records an interrupted native callback. Resume from a completed callback or location entry.");
+        }
+        return new(snapshot, saved, ValidateNativeEyeProcessCheckpoint(saved));
+    }
+
+    private static Checkpoint DecodeFieldCheckpoint(JsonElement snapshot) =>
+        snapshot.Deserialize<Checkpoint>(CheckpointOptions) ?? throw new InvalidDataException("Empty event checkpoint.");
+
+    /// <summary>A one-use decoded checkpoint bound to the exact source document.</summary>
+    public sealed class PreparedFieldRestore
+    {
+        private readonly JsonElement snapshot;
+        private Checkpoint? checkpoint;
+        private NativeFieldEyeProcess? eye;
+
+        internal PreparedFieldRestore(JsonElement snapshot, Checkpoint checkpoint, NativeFieldEyeProcess? eye)
+        {
+            this.snapshot = snapshot;
+            this.checkpoint = checkpoint;
+            this.eye = eye;
+        }
+
+        public bool Matches(JsonElement source) => checkpoint is not null && snapshot.Equals(source);
+
+        internal Checkpoint Read(JsonElement source)
+        {
+            if (!Matches(source))
+            {
+                throw new InvalidOperationException("The prepared field checkpoint does not match the live restore source or was already accepted.");
+            }
+            return checkpoint!;
+        }
+
+        internal (Checkpoint Checkpoint, NativeFieldEyeProcess? Eye) Accept(JsonElement source)
+        {
+            Checkpoint saved = Read(source);
+            NativeFieldEyeProcess? ownedEye = eye;
+            checkpoint = null;
+            eye = null;
+            return (saved, ownedEye);
+        }
+    }
+
+    /// <summary>Restores a captured VM after LoadField has supplied exactly the same field's bytes and messages.</summary>
+    private void RestoreCore(JsonElement snapshot, bool restoreSharedState = true, PreparedFieldRestore? prepared = null)
+    {
+        var detached = prepared?.Accept(snapshot);
+        Checkpoint saved = detached?.Checkpoint ?? DecodeFieldCheckpoint(snapshot);
         if (saved.FieldCallbackInterrupted)
         {
             throw new NotSupportedException("The field snapshot records an interrupted native callback. Resume from a completed callback or location entry.");
@@ -352,7 +402,7 @@ public sealed partial class EventEngine
         ValidateSoundStopCheckpoint(saved);
         ValidateSoundVolumeTransitionCheckpoint(saved);
         ValidateSoundVolumeCheckpoint(saved);
-        NativeFieldEyeProcess? restoredEyeProcess = ValidateNativeEyeProcessCheckpoint(saved);
+        NativeFieldEyeProcess? restoredEyeProcess = detached is { } preparedState ? preparedState.Eye : ValidateNativeEyeProcessCheckpoint(saved);
         ValidateSoundPositionCheckpoint(saved);
         ValidateAllSoundPositionCheckpoint(saved);
         ValidateVibrationCheckpoint(saved);
@@ -846,9 +896,9 @@ public sealed partial class EventEngine
         FieldCallbackInterrupted = false;
     }
 
-    private sealed record FiberCheckpoint(int ObjectId, int ScriptId, int Priority, long Sequence, bool Initialization, int Position, bool Complete, bool Started, [property: JsonRequired] bool NativeResultFrameEntered, NativeScalarValue[] Stack, string[] StackExpressions, Dictionary<int, NativeScalarValue> Results, WaitReason WaitReason, long WaitUntil, long? RequestSequence, int DialogueChannel, int BackgroundId, int SoundResourceId = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte? NativeDoorSlot = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte? NativeActorSlot = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeMoveOperation = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeMoveTarget = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDoorRequestWaitState? NativeDoorRequestWait = null, [property: JsonRequired] bool NativeDoorDefaultFrame = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeScalarValue[]? NativeDoorSavedResults = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeShadeOperation = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativePartyRequestPointer? NativePartyRequestPointer = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeGlobalJumpFrame[]? NativeGlobalJumps = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDialogueConsumer? NativeDialogueConsumer = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] sbyte? NativeDefaultReturnAliasDepth = null);
-    private sealed record BackgroundCheckpoint(int Id, int First, int Last, int Speed, bool Complete, int NativeVersion = 0, int Counter = 0, int Position = -1, bool Active = false, bool Loop = false, short? NativeFlag404 = null);
-    private sealed record Checkpoint(int Version, int FieldId, string ProgramHash, long Frame, double AccumulatedSeconds, int PreparedMovie, long Sequence, bool DefaultsStarted, bool TransitionRequested, bool UserControlEnabled, int BackgroundFps, int NameEntity, ActorState[] Actors, FiberCheckpoint[] Fibers, DialogueState[] Dialogues, int? CurrentDialogueChannel, Dictionary<int, int> BackgroundStates, BackgroundCheckpoint[] BackgroundAnimations, [property: JsonRequired] NativeEventMemory EventMemory, SceneEventState Scene, int AxisStart = 0, int AxisTarget = 0, int AxisDuration = 0, int AxisElapsed = 0, int InputAxisDirection = 0, bool MovieProgressExpected = false, MoviePlaybackState? CurrentMoviePlayback = null, FieldTransition? PendingArrival = null, EventFault? LastFault = null, PartyJoinState? PartyJoin = null, PartySplitState? PartySplit = null, NativeWorldControlState? WorldControls = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeExamTimerState? ExamTimer = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCharacterVitals? CharacterVitals = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCharacterAppearance? CharacterAppearance = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardInventory? CardInventory = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSeeDState? SeeD = null, [property: JsonRequired] NativeMessageVariables? MessageVariables = null, [property: JsonRequired] NativeEconomy? Economy = null, [property: JsonRequired] NativeGlobalSoundProcess? GlobalSoundProcess = null, [property: JsonRequired] NativeSalaryPresentation? SalaryPresentation = null, [property: JsonRequired] NativeFieldShake? FieldShake = null, [property: JsonRequired] NativeInputConfiguration? InputConfiguration = null, [property: JsonRequired] NativeFieldButtonInput? FieldButtonInput = null, [property: JsonRequired] NativeShotAvailabilityState? ShotAvailability = null, [property: JsonRequired] NativePartyMenuState? PartyMenu = null, [property: JsonRequired] NativeEventRandomState? EventRandom = null, [property: JsonRequired] NativeFieldLocation? NativeFieldLocation = null, [property: JsonRequired] NativeVibrationProcessState? VibrationProcess = null, [property: JsonRequired] NativeFieldFadeState? FieldFade = null, [property: JsonRequired] NativeShopHistory? ShopHistory = null, [property: JsonRequired] NativeMenuRandomState? MenuRandom = null, [property: JsonRequired] NativeWeaponRecipes? WeaponRecipes = null, [property: JsonRequired] NativeWorldEntryMemory? WorldEntryMemory = null, [property: JsonRequired] NativeDiscProcessState? DiscProcess = null, [property: JsonRequired] NativeMovieSource? MovieSource = null, [property: JsonRequired] bool? UserControlSequenceDisabled = null, [property: JsonRequired] NativeFieldBarsState? FieldBars = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeFieldRequestPacket? FieldRequestPacket = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeGameOverReceipt? NativeGameOver = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSavedBattleFlags? SavedBattleFlags = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NativeFieldDebugRequested = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeLimitProgress? LimitProgress = null)
+    internal sealed record FiberCheckpoint(int ObjectId, int ScriptId, int Priority, long Sequence, bool Initialization, int Position, bool Complete, bool Started, [property: JsonRequired] bool NativeResultFrameEntered, NativeScalarValue[] Stack, string[] StackExpressions, Dictionary<int, NativeScalarValue> Results, WaitReason WaitReason, long WaitUntil, long? RequestSequence, int DialogueChannel, int BackgroundId, int SoundResourceId = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte? NativeDoorSlot = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte? NativeActorSlot = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeMoveOperation = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeMoveTarget = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDoorRequestWaitState? NativeDoorRequestWait = null, [property: JsonRequired] bool NativeDoorDefaultFrame = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeScalarValue[]? NativeDoorSavedResults = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeShadeOperation = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativePartyRequestPointer? NativePartyRequestPointer = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeGlobalJumpFrame[]? NativeGlobalJumps = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDialogueConsumer? NativeDialogueConsumer = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] sbyte? NativeDefaultReturnAliasDepth = null);
+    internal sealed record BackgroundCheckpoint(int Id, int First, int Last, int Speed, bool Complete, int NativeVersion = 0, int Counter = 0, int Position = -1, bool Active = false, bool Loop = false, short? NativeFlag404 = null);
+    internal sealed record Checkpoint(int Version, int FieldId, string ProgramHash, long Frame, double AccumulatedSeconds, int PreparedMovie, long Sequence, bool DefaultsStarted, bool TransitionRequested, bool UserControlEnabled, int BackgroundFps, int NameEntity, ActorState[] Actors, FiberCheckpoint[] Fibers, DialogueState[] Dialogues, int? CurrentDialogueChannel, Dictionary<int, int> BackgroundStates, BackgroundCheckpoint[] BackgroundAnimations, [property: JsonRequired] NativeEventMemory EventMemory, SceneEventState Scene, int AxisStart = 0, int AxisTarget = 0, int AxisDuration = 0, int AxisElapsed = 0, int InputAxisDirection = 0, bool MovieProgressExpected = false, MoviePlaybackState? CurrentMoviePlayback = null, FieldTransition? PendingArrival = null, EventFault? LastFault = null, PartyJoinState? PartyJoin = null, PartySplitState? PartySplit = null, NativeWorldControlState? WorldControls = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeExamTimerState? ExamTimer = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCharacterVitals? CharacterVitals = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCharacterAppearance? CharacterAppearance = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardInventory? CardInventory = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSeeDState? SeeD = null, [property: JsonRequired] NativeMessageVariables? MessageVariables = null, [property: JsonRequired] NativeEconomy? Economy = null, [property: JsonRequired] NativeGlobalSoundProcess? GlobalSoundProcess = null, [property: JsonRequired] NativeSalaryPresentation? SalaryPresentation = null, [property: JsonRequired] NativeFieldShake? FieldShake = null, [property: JsonRequired] NativeInputConfiguration? InputConfiguration = null, [property: JsonRequired] NativeFieldButtonInput? FieldButtonInput = null, [property: JsonRequired] NativeShotAvailabilityState? ShotAvailability = null, [property: JsonRequired] NativePartyMenuState? PartyMenu = null, [property: JsonRequired] NativeEventRandomState? EventRandom = null, [property: JsonRequired] NativeFieldLocation? NativeFieldLocation = null, [property: JsonRequired] NativeVibrationProcessState? VibrationProcess = null, [property: JsonRequired] NativeFieldFadeState? FieldFade = null, [property: JsonRequired] NativeShopHistory? ShopHistory = null, [property: JsonRequired] NativeMenuRandomState? MenuRandom = null, [property: JsonRequired] NativeWeaponRecipes? WeaponRecipes = null, [property: JsonRequired] NativeWorldEntryMemory? WorldEntryMemory = null, [property: JsonRequired] NativeDiscProcessState? DiscProcess = null, [property: JsonRequired] NativeMovieSource? MovieSource = null, [property: JsonRequired] bool? UserControlSequenceDisabled = null, [property: JsonRequired] NativeFieldBarsState? FieldBars = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeFieldRequestPacket? FieldRequestPacket = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeGameOverReceipt? NativeGameOver = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSavedBattleFlags? SavedBattleFlags = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NativeFieldDebugRequested = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeLimitProgress? LimitProgress = null)
     {
         [JsonIgnore]
         public IReadOnlyDictionary<int, int> Variables => EventMemory.KnownValues;

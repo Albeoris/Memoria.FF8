@@ -321,6 +321,7 @@ internal sealed partial class GameWorld : IDisposable
     internal static bool HasWorldPlaceArrival(SceneEventState departingScene, GameState state) => departingScene.WorldTransitionRequest is not null && state.DepartingWorldState is not null;
 
     internal DiagnosticHostPhaseTiming? HostPhaseTiming { get; set; }
+    internal EventEngine.PreparedFieldRestore? PendingFieldRestore { get; set; }
 
     public WorldMapScene? WorldScene => worldScene;
     public DialogueState? CurrentDialogue => session.State.Scene == SceneKind.WorldMap ? worldScene?.CurrentDialogue : Events.CurrentDialogue;
@@ -402,7 +403,7 @@ internal sealed partial class GameWorld : IDisposable
         return true;
     }
 
-    private void LoadField(int fieldId, FieldTransition? arrival, System.Text.Json.JsonElement? snapshot, bool restoreDeparting = false)
+    private void LoadField(int fieldId, FieldTransition? arrival, System.Text.Json.JsonElement? snapshot, bool restoreDeparting = false, EventEngine.PreparedFieldRestore? preparedRestore = null)
     {
         using DiagnosticHostPhaseTiming.Scope timing = HostPhaseTiming?.Measure(DiagnosticHostPhase.FieldAllocation) ?? default;
         ClearSceneInspection();
@@ -411,10 +412,18 @@ internal sealed partial class GameWorld : IDisposable
         {
             throw new NotSupportedException("Restoring a dormant field cannot supply the unknown current world event/menu random, vibration, fade or shop owners from its earlier snapshot.");
         }
+        if (PendingFieldRestore is { } pending)
+        {
+            PendingFieldRestore = null;
+            if (snapshot is System.Text.Json.JsonElement source && pending.Matches(source))
+            {
+                preparedRestore = pending;
+            }
+        }
         IDisposable lease = assets.PinField(fieldId, out FieldAssets next);
         try
         {
-            LoadPinnedField(next, lease, arrival, snapshot, restoreDeparting);
+            LoadPinnedField(next, lease, arrival, snapshot, restoreDeparting, preparedRestore);
         }
         finally
         {
@@ -425,7 +434,7 @@ internal sealed partial class GameWorld : IDisposable
         }
     }
 
-    private void LoadPinnedField(FieldAssets next, IDisposable lease, FieldTransition? arrival, System.Text.Json.JsonElement? snapshot, bool restoreDeparting)
+    private void LoadPinnedField(FieldAssets next, IDisposable lease, FieldTransition? arrival, System.Text.Json.JsonElement? snapshot, bool restoreDeparting, EventEngine.PreparedFieldRestore? preparedRestore)
     {
         Events.ReadNativeFieldRegistrationResources = () => next.NativeRegistration;
         Events.ResolveFieldSoundEffectTable = () =>
@@ -511,7 +520,7 @@ internal sealed partial class GameWorld : IDisposable
             NativeBattleAbandonment abandoned = session.State.AbandonedNativeBattles is { Length: > 0 } history ? history[^1] : throw new InvalidDataException("Fresh defeat allocation lost its actual result1 writer.");
             Events.BindNativeFreshDefeatOutcome(abandoned);
         }
-        Events.LoadField(next.Id, next.Jsm, next.Messages, arrival, previousFieldId: snapshot is null ? session.State.PreviousFieldId : null, nativeRuntimeProfile: SelectFieldRuntimeProfile(snapshot), worldEntityAllocationContext: snapshot, inheritedPlaceId: inheritedPlaceId, restoringCheckpoint: snapshot is not null, fieldLoadReason: loadContext?.Reason);
+        Events.LoadField(next.Id, next.Jsm, next.Messages, arrival, previousFieldId: snapshot is null ? session.State.PreviousFieldId : null, nativeRuntimeProfile: SelectFieldRuntimeProfile(snapshot), worldEntityAllocationContext: snapshot, inheritedPlaceId: inheritedPlaceId, restoringCheckpoint: snapshot is not null, fieldLoadReason: loadContext?.Reason, preparedRestore: preparedRestore);
         if (next.Information is FieldInformation information)
         {
             Events.InfGateways = information.Gateways.Select((gateway, index) => (Gateway: gateway, Index: index)).Where(item => item.Gateway.Defined || item.Gateway.DestinationField < 72).Select(item => CreateInfGateway(item.Gateway, item.Index)).ToArray();
@@ -525,11 +534,11 @@ internal sealed partial class GameWorld : IDisposable
             }
             else if (restoreDeparting)
             {
-                Events.RestoreFieldState(saved);
+                Events.RestoreFieldState(saved, preparedRestore);
             }
             else
             {
-                Events.Restore(saved);
+                Events.Restore(saved, preparedRestore);
             }
             Events.CompleteNativeFieldParticleMigration();
         }

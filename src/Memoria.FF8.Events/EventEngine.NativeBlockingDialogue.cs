@@ -4,7 +4,7 @@ namespace Memoria.FF8.Events;
 
 public sealed partial class EventEngine
 {
-    private sealed record NativeDialogueConsumer(int Version, int Operation, int OperandCount, int Channel, bool ConfirmationReceived = false, bool Closing = false, int? PendingSelection = null);
+    internal sealed record NativeDialogueConsumer(int Version, int Operation, int OperandCount, int Channel, bool ConfirmationReceived = false, bool Closing = false, int? PendingSelection = null);
 
     /// <summary>Checks presentation readiness for a dialogue window that the script allows the player to confirm.</summary>
     public bool CanReceiveDialogueInput(DialogueState dialogue)

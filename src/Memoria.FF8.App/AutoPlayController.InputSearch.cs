@@ -473,7 +473,7 @@ internal sealed partial class AutoPlayController
             string directory = runDirectory!;
             checkpoint = await ReadCaptureInBackground(() => ValidateInputSearchCheckpoint(frame, directory));
         }
-        restore(checkpoint);
+        await restore(checkpoint, null);
         GameWorld world = getWorld();
         world.EnsureField();
         if (frame.Input is { } observed)

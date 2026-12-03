@@ -14,7 +14,7 @@ internal sealed partial class GameWorld
         return TryRestoreAutoPlayFieldSnapshot(state, out _);
     }
 
-    internal bool TryRestoreAutoPlayFieldSnapshot(GameState state, out string? boundary)
+    internal bool TryRestoreAutoPlayFieldSnapshot(GameState state, out string? boundary, EventEngine.PreparedFieldRestore? prepared = null)
     {
         boundary = GetAutoPlayRestoreBoundary(state);
         if (boundary is not null)
@@ -22,10 +22,14 @@ internal sealed partial class GameWorld
             return false;
         }
         JsonElement snapshot = state.EventState!.Value;
+        if (prepared is not null && !prepared.Matches(snapshot))
+        {
+            throw new InvalidOperationException("The prepared field checkpoint does not match the rollback source.");
+        }
         // Use the same allocation and restore path as a cold host. GameAssets owns
         // the cached immutable field resource; LoadField resets VM preparations.
         session.Restore(state);
-        LoadField(state.FieldId, state.FieldArrival, snapshot);
+        LoadField(state.FieldId, state.FieldArrival, snapshot, preparedRestore: prepared);
         session.SetDepartingFieldState(null);
         Events.ClearDiagnosticHistory();
         return true;

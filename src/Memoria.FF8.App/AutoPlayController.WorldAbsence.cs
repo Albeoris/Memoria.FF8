@@ -36,7 +36,7 @@ internal sealed partial class AutoPlayController
         GameState before = await ReadCheckpointForStep(Path.Combine(runDirectory!, checkpoint));
         try
         {
-            restore(before);
+            await restore(before, null);
             GameWorld source = getWorld();
             source.EnsureField();
             if (session.State.Scene != SceneKind.Field || session.State.FieldId != run.ActiveField || VisitKey() != visit || !source.Events.CanAcceptMovementInput)
@@ -51,7 +51,7 @@ internal sealed partial class AutoPlayController
         }
         catch
         {
-            restore(diagnostic);
+            await restore(diagnostic, null);
             throw;
         }
         string guardKey = "world:" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(receipt, JsonOptions)));
