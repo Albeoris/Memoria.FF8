@@ -74,6 +74,8 @@ internal static class WorldRuntimeTests
         Ff7WorldEntity afterDiagonal = original.Process.Entities.Single(value => value.Model == original.ControlledModel);
         Check(afterDiagonal.X == afterCardinal.X + 45 && afterDiagonal.Z == afterCardinal.Z + 45, "Native diagonal input must preserve its authored45/45 displacement.");
         Check(JsonSerializer.Serialize(original.Process) == JsonSerializer.Serialize(restored.Process), "Physical diagonal movement must preserve cold native terrain/collision continuation.");
+        CheckPresentation(original);
+        CheckPresentation(restored);
         Ff7WorldProcess ready = restored.Process;
         CheckControlOptions(original, restored, ready);
         CheckAnimationRestart(restored, ready);
@@ -170,6 +172,16 @@ internal static class WorldRuntimeTests
             desired -= 4096;
         }
         Check(after.Direction == ((before.Direction * 3 + desired) >> 2 & 4095), "Every native model scheduler callback must smooth its body toward facing once, including idle controlled models.");
+    }
+
+    internal static void CheckPresentation(Ff7WorldRuntime world)
+    {
+        Ff7WorldProcess state = world.Process;
+        Ff7WorldPresentationSample expected = Ff7WorldPresentationSample.FromProcess(state, world.PresentationArea);
+        Ff7WorldPresentationSample sample = world.CapturePresentation();
+        Check(sample.Models.SequenceEqual(expected.Models) && sample.SkyZones.SequenceEqual(expected.SkyZones) && sample.Effects.SequenceEqual(expected.Effects) && sample.MarshSegments.SequenceEqual(expected.MarshSegments) && sample.SnowLayers.SequenceEqual(expected.SnowLayers), "The live draw sample must match the ordered save-backed projection.");
+        Check(sample with { Models = expected.Models, SkyZones = expected.SkyZones, Effects = expected.Effects, MarshSegments = expected.MarshSegments, SnowLayers = expected.SnowLayers } == expected, "The live draw sample must match the saved camera, pose timing and visual controls.");
+        Check(world.PresentationFadeAlpha == state.FadeDisplayedAlpha && world.PresentationWhiteFade == state.WhiteFadeDisplayed && world.PresentationDialogue == state.Dialogue && world.PresentationWindow == state.Window, "World overlays must read the same live fade and dialogue owners.");
     }
 
     private static void CheckControlOptions(Ff7WorldRuntime original, Ff7WorldRuntime restored, Ff7WorldProcess ready)

@@ -494,11 +494,11 @@ internal sealed partial class Ff7Scene : IDisposable
                     {
                         DrawDialogues(batch, bounds);
                     }
-                    Ff7WorldProcess? worldProcess = displayedBattle is null ? Session.World?.Process : null;
-                    int worldFade = worldProcess?.FadeDisplayedAlpha ?? 0;
+                    Ff7WorldRuntime? world = displayedBattle is null ? Session.World : null;
+                    int worldFade = world?.PresentationFadeAlpha ?? 0;
                     if (worldFade > 0)
                     {
-                        Color fadeColor = worldProcess?.WhiteFadeDisplayed == true ? new(worldFade, worldFade, worldFade) : Color.Black * (worldFade / 255f);
+                        Color fadeColor = world?.PresentationWhiteFade == true ? new(worldFade, worldFade, worldFade) : Color.Black * (worldFade / 255f);
                         batch.Draw(pixel, windowBounds, fadeColor);
                     }
                 }

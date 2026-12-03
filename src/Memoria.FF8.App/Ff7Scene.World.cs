@@ -20,7 +20,7 @@ internal sealed partial class Ff7Scene
 
     private void CommitWorldPresentation(Ff7WorldRuntime world)
     {
-        worldHistory.Commit(WorldHistoryState(world), () => WorldRenderFrame(world.Process, world.PresentationArea));
+        worldHistory.Commit(WorldHistoryState(world), () => WorldRenderFrame(world.CapturePresentation()));
     }
 
     private void ResetWorldPresentation()
@@ -30,67 +30,44 @@ internal sealed partial class Ff7Scene
         worldHistory.Reset();
     }
 
-    private static int? WorldRiderModel(Ff7WorldProcess state, Ff7WorldEntity entity)
-    {
-        if (state.Chocobo is not { RiderModel: int rider } chocobo || chocobo.Model != entity.Model)
-        {
-            return null;
-        }
-        if (entity.AttachedModel is int attached && attached != rider)
-        {
-            throw new InvalidDataException("The mounted Chocobo and retained rider attachment disagree.");
-        }
-        return rider;
-    }
-
     internal static Ff7WorldRenderFrame WorldRenderFrame(Ff7WorldProcess state, int? resourceArea = null)
     {
-        Ff7WorldCameraState camera = state.Camera ?? new();
-        Ff7WorldEffectsState? effects = state.Effects;
-        Ff7WorldEffectParticle[] particles = effects?.DisplayParticles ?? effects?.Particles ?? [];
-        byte[]? widths = effects?.DisplayWidths ?? effects?.Widths;
-        byte[]? heights = effects?.DisplayHeights ?? effects?.Heights;
-        HashSet<int> detached = state.Vm.Models.Where(model => model.Detached).Select(model => model.Model).ToHashSet();
-        Ff7WorldEntity? controlled = state.Entities.SingleOrDefault(entity => entity.Model == state.ControlledModel);
-        Ff7WorldMarsh marsh = state.Marsh;
-        Ff7WorldMarshSegment[] marshSegments = marsh.Initialized && marsh.Points is { Length: 48 } && controlled is { X: >= 0x30000 and < 0x40000, Z: >= 0x1C000 and < 0x2C000 }
-            ? Enumerable.Range(0, 12).Select(index =>
-            {
-                Ff7WorldMarshPoint point = marsh.Points[(marsh.Head + 3 + index * 4) % 48];
-                return new Ff7WorldMarshSegment(index, new(point.X + 0x34000, unchecked((short)point.Height), point.Z + 0x20000), point.Direction & 4095);
-            }).ToArray()
-            : [];
-        return new(state.ControlledModel, state.Initialized, state.MainState, state.ViewMode, state.RadarMode, state.WorldMapState, state.PresentationCounter, state.Sky?.CloudPhase ?? 0,
+        return WorldRenderFrame(Ff7WorldPresentationSample.FromProcess(state, resourceArea));
+    }
+
+    internal static Ff7WorldRenderFrame WorldRenderFrame(Ff7WorldPresentationSample state)
+    {
+        Ff7WorldCameraState camera = state.Camera;
+        return new(state.ControlledModel, state.Initialized, state.MainState, state.ViewMode, state.RadarMode, state.WorldMapState, state.Counter, state.CloudPhase,
             new(camera.Heading, camera.Pitch, camera.Distance, camera.GroundHeight, camera.Roll, camera.Focal),
-            state.Entities.Where(entity => !detached.Contains(entity.Model) && entity.Model != state.Chocobo?.RiderModel).Select(entity => new Ff7WorldVisual(entity.Model, new(entity.X, entity.Y, entity.Z), (entity.Direction + entity.TurnOffset) & 4095, entity.PoseAnimation, entity.PoseFrame, entity.Flags)
+            [.. state.Models.Select(entity => new Ff7WorldVisual(entity.Model, entity.Position, entity.Direction, entity.Animation, entity.Frame, entity.Flags)
             {
                 GroundHeight = entity.GroundHeight,
                 Terrain = entity.Terrain,
-                NativeAnimation = entity.Animation,
+                NativeAnimation = entity.NativeAnimation,
                 Elevation = entity.Elevation,
-                RiderModel = WorldRiderModel(state, entity),
-                PresentationEpoch = entity.PresentationEpoch,
-                PresentationAnimationEpoch = entity.PresentationAnimationEpoch,
-                TiltX = entity.TiltX,
-                TiltY = entity.TiltY,
-                TiltZ = entity.TiltZ
-            }).ToArray(),
-            state.Lights.Select(light => new Memoria.FF7.Resources.Ff7WorldSkyZone(light.Index, light.X, light.Z, light.Enabled, light.Radius, light.Radius2, new(light.Red, light.Green, light.Blue), new(light.Red2, light.Green2, light.Blue2))).ToArray())
+                RiderModel = entity.RiderModel,
+                PresentationEpoch = entity.PositionEpoch,
+                PresentationAnimationEpoch = entity.AnimationEpoch,
+                TiltX = entity.Tilt.X,
+                TiltY = entity.Tilt.Y,
+                TiltZ = entity.Tilt.Z
+            })], state.SkyZones)
         {
-            BridgeDeformation = state.Input?.Bridge?.Deformation,
-            ResourceArea = resourceArea,
+            BridgeDeformation = state.BridgeDeformation,
+            ResourceArea = state.ResourceArea,
             ChocoboTint = state.ChocoboTint,
             MeteorVisible = state.MeteorVisible,
-            MarshSegments = marshSegments,
-            SnowLayers = (state.Snow?.Layers ?? []).Where(layer => layer.Displayed).Select(layer => new Ff7WorldSnowLayer(layer.Layer, layer.DisplayedBrightness, layer.DisplayedU, layer.DisplayedV)).ToArray(),
-            HighwindPropellerFrame = state.Vehicle?.HighwindPropellerPoseFrame ?? state.Vehicle?.HighwindPropellerFrame ?? 0,
-            Effects = particles.Select(particle => new Ff7WorldEffectVisual(particle.Id, new(particle.X, particle.Y, particle.Z), particle.Sprite, particle.Angle, particle.GroundAligned, widths![particle.Sprite], heights![particle.Sprite], new((particle.Color >> 16 & 255) / 255f, (particle.Color >> 8 & 255) / 255f, (particle.Color & 255) / 255f, (particle.Color >> 24) / 255f))).ToArray(),
-            CurvatureThreshold = 5000 - ((state.Vehicle?.FlightProgress ?? 0) * 2500 >> 8),
-            HeightSmoothVelocity = state.Input?.HeightSmoothVelocity ?? 0,
+            MarshSegments = [.. state.MarshSegments.Select(segment => new Ff7WorldMarshSegment(segment.Index, segment.Position, segment.Direction))],
+            SnowLayers = [.. state.SnowLayers.Select(layer => new Ff7WorldSnowLayer(layer.Layer, layer.DisplayedBrightness, layer.DisplayedU, layer.DisplayedV))],
+            HighwindPropellerFrame = state.HighwindPropellerFrame,
+            Effects = [.. state.Effects.Select(particle => new Ff7WorldEffectVisual(particle.Id, particle.Position, particle.Sprite, particle.Angle, particle.GroundAligned, particle.Width, particle.Height, particle.Color))],
+            CurvatureThreshold = state.CurvatureThreshold,
+            HeightSmoothVelocity = state.HeightSmoothVelocity,
             ApproachBubble = state.ApproachBubble is { } bubble ? new(new(bubble.X, bubble.Y, bubble.Z), bubble.Age) : null,
             SubmarineTint = state.SubmarineTint,
-            ShakeX = state.ScreenShake?.X ?? 0,
-            ShakeY = state.ScreenShake?.Y ?? 0
+            ShakeX = state.ShakeX,
+            ShakeY = state.ShakeY
         };
     }
 
@@ -102,7 +79,7 @@ internal sealed partial class Ff7Scene
             worldPresentationOwner = world;
         }
         float fraction = PresentationFraction(PresentationPreferences.WorldFps);
-        var (previous, current) = worldHistory.Sample(WorldHistoryState(world), fraction, () => WorldRenderFrame(world.Process, world.PresentationArea));
+        var (previous, current) = worldHistory.Sample(WorldHistoryState(world), fraction, () => WorldRenderFrame(world.CapturePresentation()));
         Ff7WorldRenderFrame frame = previous is null ? current : Ff7WorldRenderInterpolation.Interpolate(previous, current, fraction);
         worldPresentation!.Render(triangles, bounds.Width, bounds.Height, frame);
     }

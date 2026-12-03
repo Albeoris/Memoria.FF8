@@ -100,6 +100,18 @@ public sealed partial class WorldMachine
 
     public bool IsModelAttached(int model) => models.Any(entity => entity.Model == model && !entity.Detached);
 
+    public bool IsModelDetached(int model)
+    {
+        foreach (Entity entity in models)
+        {
+            if (entity.Model == model)
+            {
+                return entity.Detached;
+            }
+        }
+        return false;
+    }
+
     public void SetModelScriptEnabled(int model, bool enabled)
     {
         models.Single(entity => entity.Model == model).Disabled = !enabled;

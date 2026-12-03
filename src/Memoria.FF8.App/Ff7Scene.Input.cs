@@ -17,8 +17,8 @@ internal sealed partial class Ff7Scene
     private bool runHeld;
 
     private long DialogueGeneration => Session!.World is null ? Session.FieldGeneration : ~Session.FieldGeneration;
-    private IReadOnlyList<Ff7Dialogue> ActiveDialogues => Session!.World?.Process.Dialogues ?? Session.Host.Process.Dialogues;
-    private IReadOnlyList<Ff7Window> ActiveWindows => Session!.World?.Process.Windows ?? Session.Host.Process.Windows;
+    private IReadOnlyList<Ff7Dialogue> ActiveDialogues => Session!.World is { } world ? world.PresentationDialogue is { } dialogue ? [dialogue] : [] : Session.Host.Process.Dialogues;
+    private IReadOnlyList<Ff7Window> ActiveWindows => Session!.World is { } world ? world.PresentationWindow is { } window ? [window] : [] : Session.Host.Process.Windows;
 
     private bool CanConfirmDialogue(long requestId)
     {

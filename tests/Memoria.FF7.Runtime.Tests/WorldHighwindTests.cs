@@ -49,6 +49,8 @@ internal static class WorldHighwindTests
         }
         Check(takeoff == 22 && world.Process.Vehicle is { FlightState: 0, FlightProgress: 242, FlightVelocity: 0 }, "Native multiplier2 uses the actual triangular transition242 endpoint without inventing a256 snap.");
         Check(world.Process.Camera!.Focal == 211 && world.Process.Entities.Single(entity => entity.Model == 3).Y > aircraft.Y, "Takeoff applies native projection and aircraft height without requiring forward movement.");
+        WorldRuntimeTests.CheckPresentation(world);
+        WorldRuntimeTests.CheckPresentation(cold);
         int x = world.Process.Entities.Single(entity => entity.Model == 3).X;
         int z = world.Process.Entities.Single(entity => entity.Model == 3).Z;
         SetButtons(world, cold, 0x20);
