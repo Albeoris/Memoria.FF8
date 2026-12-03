@@ -498,6 +498,49 @@ public sealed class StrategicCastleRetreatTests
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
     }
 
+    [Fact]
+    public void CastleWorldTrainingLoadoutConvergesBeforeReturningInside()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-castle-ward-loadout");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        world.EnsureField();
+        using AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("Menu preparation should not restore a choice."), output)
+        {
+            StrategicCombat = true,
+            StopBeforeBattleFormation = 441
+        };
+        const System.Reflection.BindingFlags privateInstance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        Type type = typeof(AutoPlayController);
+        type.GetField("run", privateInstance)!.SetValue(controller, saved);
+        type.GetField("planner", privateInstance)!.SetValue(controller, new AutoPlayPlanner(saved.Coverage));
+        type.GetField("runDirectory", privateInstance)!.SetValue(controller, output);
+        var tick = type.GetMethod("Tick", privateInstance)!;
+        long startFrame = world.Events.Frame;
+        for (int step = 0; step < 128 && world.Events.Frame == startFrame; step++)
+        {
+            tick.Invoke(controller, [null, null]);
+            saved.Steps++;
+        }
+        Assert.True(saved.CastleWardLoadoutPrepared);
+        Assert.True(world.Events.Frame > startFrame);
+        NativeCharacterVitals after = session.State.CharacterVitals!;
+        Assert.NotEqual(0, after.Records[0].Junction.GuardianForces & 1 << 5);
+        Assert.Equal(23, after.Records[0].Junction.MagicJunctions[0]);
+        Assert.True(after.GetMagicMaximumHitPoints(0) > original.CharacterVitals!.GetMagicMaximumHitPoints(0));
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+    }
+
     private static void PlayCastleRoute(string fixture, int source, bool? trainingComplete, int destination)
     {
         string manifest = TestResources.FixturePath(fixture);
