@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.FF7.Formats;
 using Memoria.FF8.Rendering;
 
 namespace Memoria.FF8.GameUi;
@@ -31,6 +32,7 @@ internal sealed class Ff7TargetScanModel
         const int height = TargetScanScreen.ModelHeight;
         float distance = Math.Max(2, radius * 8);
         float focal = height * 0.46f * distance / radius;
+        BattleCameraBasis camera = BattleCameraBasis.Create(new(new(0, 0, distance), Vector3.Zero));
         Matrix4x4 rotation = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
         renderer.Begin(width, height, Vector4.Zero, clearDepth: 0);
         try
@@ -47,7 +49,7 @@ internal sealed class Ff7TargetScanModel
                 CameraSpaceVertex Vertex(Vector3 point, int index)
                 {
                     Vector3 position = Vector3.Transform(point - center, rotation);
-                    return new(new(position.X, position.Y, distance - position.Z), geometryMaterial.Uv[index], geometryMaterial.Colors[index]);
+                    return new(camera.Transform(position), geometryMaterial.Uv[index], geometryMaterial.Colors[index]);
                 }
             }
         }
