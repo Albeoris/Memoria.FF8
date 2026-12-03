@@ -266,13 +266,14 @@ public sealed partial class BattleSession
         }
         BattleCombatant target = GetActor(confirmed.TargetId);
         BattleSmartAttackPreview now = SelectSmartAttack(actor, target, confirmed.ForcePhysical, command.MagicReservationId);
-        bool same = now.TargetSlot == confirmed.TargetSlot && target.IsAlive && target.IsActive && !target.Untargetable && now.Ability == confirmed.Ability && now.Ability is BattleAbility.Magic or BattleAbility.Draw && now.ActionId == confirmed.ActionId && now.CastCount == confirmed.CastCount && now.DrawSourceId == confirmed.DrawSourceId && now.DrawSourceIndex == confirmed.DrawSourceIndex && now.DrawSourceSlot == confirmed.DrawSourceSlot;
+        bool targetAvailable = IsEligibleDrawOpponent(actor, target);
+        bool same = now.TargetSlot == confirmed.TargetSlot && targetAvailable && now.Ability == confirmed.Ability && now.Ability is BattleAbility.Magic or BattleAbility.Draw && now.ActionId == confirmed.ActionId && now.CastCount == confirmed.CastCount && now.DrawSourceId == confirmed.DrawSourceId && now.DrawSourceIndex == confirmed.DrawSourceIndex && now.DrawSourceSlot == confirmed.DrawSourceSlot;
         if (same)
         {
             return command;
         }
         ReleaseMagicReservation(command.MagicReservationId);
-        BattleCombatant physicalTarget = target.IsActive && target.IsAlive && !target.Untargetable ? target : combatants.FirstOrDefault(candidate => candidate.IsActive && candidate.IsAlive && !candidate.IsPlayer && !candidate.Untargetable) ?? target;
+        BattleCombatant physicalTarget = targetAvailable ? target : enemies.FirstOrDefault(candidate => IsEligibleDrawOpponent(actor, candidate)) ?? target;
         byte physical = PhysicalCommand(actor);
         return new(actor.Id, physicalTarget.Id, SelectBattleTarget(physicalTarget)) { NativeQueuedCommand = physical, NativeAction = physical == 12 ? FindNativeCommandAction(actor, 12, 0) : null };
     }

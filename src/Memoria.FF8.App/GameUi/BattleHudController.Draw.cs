@@ -19,7 +19,7 @@ public sealed partial class BattleHudController
 
     private static bool IsDrawSource(BattleCombatant actor)
     {
-        return actor.IsActive && actor.IsAlive && !actor.IsPlayer && !actor.Untargetable && actor.NativeDrawSlots.Any(slot => slot.Id != 0);
+        return !actor.IsPlayer && BattleSession.IsAvailableDrawSource(actor) && actor.NativeDrawSlots.Any(slot => slot.Id != 0);
     }
 
     private int DrawStockCapacity(int id)

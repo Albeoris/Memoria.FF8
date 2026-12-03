@@ -250,6 +250,23 @@ public sealed class BattleHudDrawTests
     }
 
     [Fact]
+    public void EjectedEnemyIsRemovedFromDrawStockAndCastChoices()
+    {
+        BattleSession battle = Create(false);
+        BattleHudController hud = CreateHud(battle);
+        hud.Choose(0);
+        Assert.True(hud.DrawStockAvailable);
+        Assert.True(hud.DrawCastAvailable);
+        BattleCombatant donor = battle.Combatants.Single(actor => actor.Id == "source");
+        donor.NativeStatus1 |= 0x10000;
+        Assert.True(donor.IsActive);
+        Assert.True(donor.IsAlive);
+        Assert.False(hud.DrawStockAvailable);
+        Assert.False(hud.DrawCastAvailable);
+        Assert.Empty(hud.ActionChoices);
+    }
+
+    [Fact]
     public void DeadSourcesUnavailableSpellsAcquiredGuardiansAndImpossibleDrawsAreHidden()
     {
         BattleDefinition definition = Create(false, true).Capture().Definition;

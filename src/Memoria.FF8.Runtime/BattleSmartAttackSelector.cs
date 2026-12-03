@@ -17,28 +17,25 @@ public static class BattleSmartAttackSelector
             return physical;
         }
 
-        var drawnKill = candidates.Where(candidate => candidate.DrawSourceId is not null && IsReliableKill(candidate.Forecast.KillProbability)).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ThenBy(candidate => candidate.DrawSourceIndex).ToArray();
-        if (drawnKill.Length > 0)
+        if (candidates.Where(candidate => candidate.DrawSourceId is not null && IsReliableKill(candidate.Forecast.KillProbability)).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ThenBy(candidate => candidate.DrawSourceIndex).FirstOrDefault() is { } drawnKill)
         {
-            return Preview(physical, drawnKill[0]) with { CastCount = 1 };
+            return Preview(physical, drawnKill) with { CastCount = 1 };
         }
-        foreach (var group in candidates.Where(candidate => candidate.DrawSourceId is null).GroupBy(candidate => candidate.Action.NativeAction!.Element).OrderByDescending(group => group.Sum(candidate => candidate.Available)).ThenByDescending(group => group.Sum(candidate => candidate.Stock)).ThenBy(group => group.Key))
+        foreach (var group in candidates.Where(candidate => candidate.DrawSourceId is null).GroupBy(candidate => candidate.Action.NativeAction!.Element).OrderByDescending(group => group.Sum(candidate => (long)candidate.Available)).ThenByDescending(group => group.Sum(candidate => candidate.Stock)).ThenBy(group => group.Key))
         {
-            var sufficient = group.Where(candidate => IsReliableKill(candidate.Forecast.KillProbability)).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ToArray();
-            if (sufficient.Length > 0)
+            if (group.Where(candidate => IsReliableKill(candidate.Forecast.KillProbability)).OrderBy(candidate => candidate.Forecast.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).FirstOrDefault() is { } sufficient)
             {
-                return Preview(physical, sufficient[0]);
+                return Preview(physical, sufficient);
             }
         }
-        var parameterStatus = candidates.Where(candidate => candidate.CanApplyParameterStatus).OrderByDescending(candidate => candidate.DrawSourceId is not null).ThenBy(candidate => candidate.DrawSourceIndex).ToArray();
-        if (parameterStatus.Length > 0)
+        if (candidates.Where(candidate => candidate.CanApplyParameterStatus).OrderByDescending(candidate => candidate.DrawSourceId is not null).ThenBy(candidate => candidate.DrawSourceIndex).FirstOrDefault() is { } parameterStatus)
         {
-            return Preview(physical, parameterStatus[0]);
+            return Preview(physical, parameterStatus);
         }
-        var strongest = candidates.OrderByDescending(candidate => candidate.Forecast.ExpectedDamage).ThenByDescending(candidate => candidate.DrawSourceId is not null).ThenByDescending(candidate => candidate.Available).ThenBy(candidate => candidate.Action.Id).ThenBy(candidate => candidate.DrawSourceIndex).ToArray();
-        if (strongest.Length > 0 && strongest[0].Forecast.ExpectedDamage > 0 && strongest[0].Forecast.ExpectedDamage > physical.ExpectedDamage)
+        BattleSmartAttackCandidate? strongest = candidates.OrderByDescending(candidate => candidate.Forecast.ExpectedDamage).ThenByDescending(candidate => candidate.DrawSourceId is not null).ThenByDescending(candidate => candidate.Available).ThenBy(candidate => candidate.Action.Id).ThenBy(candidate => candidate.DrawSourceIndex).FirstOrDefault();
+        if (strongest is { Forecast.ExpectedDamage: > 0 } && strongest.Forecast.ExpectedDamage > physical.ExpectedDamage)
         {
-            return Preview(physical, strongest[0]);
+            return Preview(physical, strongest);
         }
         return physical;
     }

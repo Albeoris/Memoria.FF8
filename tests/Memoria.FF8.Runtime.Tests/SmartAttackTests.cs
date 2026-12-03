@@ -51,6 +51,18 @@ public sealed class SmartAttackTests
     }
 
     [Fact]
+    public void ElementFamilyRanksMultipleUnlimitedSpellsWithoutOverflow()
+    {
+        BattleDefinition definition = Create([Spell(1, 20, 1), Spell(2, 40, 1), Spell(4, 80, 2)], [new(1, 40), new(2, 40), new(4, 100)]).ReadDefinition();
+        NativeCharacterVitals vitals = definition.MagicVitals!;
+        definition = definition with { MagicVitals = vitals with { MagicSystem = vitals.MagicSystem with { UnlimitedMagic = true } } };
+        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        Assert.Equal(int.MaxValue, battle.GetAvailableMagicCasts("party", 1));
+        Assert.Equal(int.MaxValue, battle.GetAvailableMagicCasts("party", 2));
+        Assert.Equal(1, battle.PreviewSmartAttack("party", "enemy").ActionId);
+    }
+
+    [Fact]
     public void NoReliableKillChoosesStrongestPositiveSpellAndAbsorptionLoses()
     {
         BattleSession battle = Create([Spell(1, 20, 1), Spell(2, 40, 2)], [new(1, 100), new(2, 10)], enemyHp: 60_000, defenses: [1000, 800, 800, 800, 800, 800, 800, 800]);

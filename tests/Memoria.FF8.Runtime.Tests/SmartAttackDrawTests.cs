@@ -82,6 +82,16 @@ public sealed class SmartAttackDrawTests
     }
 
     [Fact]
+    public void GuaranteedDrawFailureCannotSelectMeltdownForItsStatus()
+    {
+        BattleNativeAction meltdown = Spell(49, 1) with { AttackType = 2, Statuses1 = 0x1000000, StatusAttack = 255 };
+        BattleSession battle = Create([meltdown, Spell(2, 80)], [new(2, 100)], known: [49], sourceSlots: [new(49, 255), new(0, 0), new(0, 0), new(0, 0)]);
+        BattleSmartAttackPreview preview = battle.PreviewSmartAttack("party", "enemy");
+        Assert.Equal(BattleAbility.Magic, preview.Ability);
+        Assert.Equal(2, preview.ActionId);
+    }
+
+    [Fact]
     public void UnrevealedSpellAndUnknownKnowledgeBankCannotBecomeDrawCandidates()
     {
         BattleSession hidden = Create([Spell(1, 40)], [], known: []);
@@ -193,6 +203,36 @@ public sealed class SmartAttackDrawTests
         Assert.Equal(BattleAbility.Attack, changed.Ability);
         Assert.Throws<InvalidOperationException>(() => battle.QueueSmartAttack(original));
         Assert.Empty(battle.QueuedActions);
+    }
+
+    [Fact]
+    public void EjectedDrawDonorInvalidatesCachedPreviewAndRejectsDirectDraw()
+    {
+        BattleSession battle = Create([Spell(1, 40)], []);
+        BattleSmartAttackPreview original = battle.PreviewSmartAttack("party", "enemy");
+        Assert.Equal(BattleAbility.Draw, original.Ability);
+        BattleCombatant source = battle.Combatants.Single(actor => actor.Id == "source");
+        source.NativeStatus1 |= 0x10000;
+        Assert.True(source.IsActive);
+        Assert.True(source.IsAlive);
+        BattleSmartAttackPreview changed = battle.PreviewSmartAttack("party", "enemy");
+        Assert.NotEqual(original.Revision, changed.Revision);
+        Assert.Equal(BattleAbility.Attack, changed.Ability);
+        Assert.Throws<InvalidOperationException>(() => battle.QueueSmartAttack(original));
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction("party", "source", BattleAbility.Draw, 1));
+        Assert.Empty(battle.QueuedActions);
+    }
+
+    [Fact]
+    public void QueuedSmartDrawFallsBackToLivingEnemyAfterRecipientIsEjected()
+    {
+        BattleSession battle = Create([Spell(1, 40)], [], hosted: true);
+        battle.QueueSmartAttack("party", "enemy");
+        battle.Combatants.Single(actor => actor.Id == "enemy").NativeStatus1 |= 0x10000;
+        StepDraw(battle);
+        Assert.Equal(BattleAbility.Attack, battle.ActiveAction!.Ability);
+        Assert.Equal("source", battle.ActiveAction.TargetId);
+        Assert.Null(battle.ActiveAction.NativeDraw);
     }
 
     [Fact]
