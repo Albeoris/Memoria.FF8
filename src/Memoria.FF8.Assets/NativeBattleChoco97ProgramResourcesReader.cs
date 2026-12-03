@@ -23,7 +23,11 @@ public static class NativeBattleChoco97ProgramResourcesReader
 
     public static NativeBattleChoco97ProgramResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleChoco97ProgramResources Read(IGameNativeMemorySource memory)
+    {
         return new(new(0x168F8BC, memory.Read(0x168F8BC, 0x2884).ToImmutableArray()));
     }
 }
@@ -33,7 +37,7 @@ public sealed partial class GameAssets
     private NativeBattleChoco97ProgramResources? nativeChoco97Program;
     private ImmutableArray<NativeBattleChoco97LoadedProgramResources> nativeChoco97LoadedPrograms;
 
-    public NativeBattleChoco97ProgramResources ReadNativeChoco97ProgramResources() => nativeChoco97Program ??= NativeBattleChoco97ProgramResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleChoco97ProgramResources ReadNativeChoco97ProgramResources() => nativeChoco97Program ??= NativeBattleChoco97ProgramResourcesReader.Read(ReadNativeMemory());
 
     public ImmutableArray<NativeBattleChoco97LoadedProgramResources> ReadNativeChoco97LoadedProgramResources()
     {

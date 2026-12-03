@@ -8,10 +8,12 @@ public static class NativeBattleChoco97ModelResourcesReader
 {
     public static NativeBattleChoco97ModelResources Read(byte[] executable)
     {
-        return Read(new NativeExecutableMemory(executable), 0x168354C, 0x1688434, 0x152BB58);
+        return Read(new NativeExecutableMemory(executable));
     }
 
-    internal static NativeBattleChoco97ModelResources Read(NativeExecutableMemory memory, uint address, uint timAddress, uint programAddress)
+    internal static NativeBattleChoco97ModelResources Read(IGameNativeMemorySource memory) => Read(memory, 0x168354C, 0x1688434, 0x152BB58);
+
+    internal static NativeBattleChoco97ModelResources Read(IGameNativeMemorySource memory, uint address, uint timAddress, uint programAddress)
     {
         ImmutableArray<byte> bytes = memory.Read(address, 0x4EE8).ToImmutableArray();
         int[] offsets = [0x18, 0x688, 0x39FC, 0x4EDC, 0x4EE8];
@@ -43,5 +45,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleChoco97ModelResources? nativeChoco97Model;
 
-    public NativeBattleChoco97ModelResources ReadNativeChoco97ModelResources() => nativeChoco97Model ??= NativeBattleChoco97ModelResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleChoco97ModelResources ReadNativeChoco97ModelResources() => nativeChoco97Model ??= NativeBattleChoco97ModelResourcesReader.Read(ReadNativeMemory());
 }

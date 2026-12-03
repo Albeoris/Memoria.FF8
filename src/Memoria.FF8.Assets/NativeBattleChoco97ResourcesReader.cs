@@ -12,9 +12,9 @@ public sealed partial class GameAssets
     {
         if (nativeChoco97Resources is null)
         {
-            NativeExecutableMemory memory = new(GameDataResources.ReadNativeExecutable(resources));
+            IGameNativeMemorySource memory = ReadNativeMemory();
             ImmutableArray<byte> vibrationData = memory.Read(0x1683420, 0x12C).ToImmutableArray();
-            NativeVibrationBank vibration = new(NativeFieldRuntimeProfile.FF8EnExecutableHash, [BinaryPrimitives.ReadInt32LittleEndian(vibrationData.AsSpan()), BinaryPrimitives.ReadInt32LittleEndian(vibrationData.AsSpan().Slice(4))], vibrationData);
+            NativeVibrationBank vibration = new(memory.SourceHash, [BinaryPrimitives.ReadInt32LittleEndian(vibrationData.AsSpan()), BinaryPrimitives.ReadInt32LittleEndian(vibrationData.AsSpan().Slice(4))], vibrationData);
             vibration.Validate();
             nativeChoco97Resources = new(ReadNativeChoco97IoResources(), ReadNativeChoco97NodeResources(), ReadNativeChoco97ProgramResources().ProgramSource, ReadNativeChoco97ModelResources(), ReadNativeChoco97CameraResources(), ReadNativeChoco97SpriteResources(), new(0x1683420, vibration), Sound(0x152B5BC), Sound(0x152B5C0), Sound(0x152B5C4));
 

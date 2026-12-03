@@ -8,7 +8,11 @@ public static class NativeBattleChoco97NodeResourcesReader
 {
     public static ImmutableArray<NativeBattleChoco97NodeResource> Read(byte[] executable, NativeBattleChoco97IoResources io)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), io);
+    }
+
+    internal static ImmutableArray<NativeBattleChoco97NodeResource> Read(IGameNativeMemorySource memory, NativeBattleChoco97IoResources io)
+    {
         NativeBattleEffectFileAsset[] loaded = io.Files.Where(file => file.FileId == 448).ToArray();
         if (loaded.Length != 1 || loaded[0].Data.IsDefault || loaded[0].Data.Length != NativeBattleChoco97Nodes.LoadedLength)
         {
@@ -65,7 +69,7 @@ public sealed partial class GameAssets
     {
         if (nativeChoco97Nodes.IsDefault)
         {
-            nativeChoco97Nodes = NativeBattleChoco97NodeResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), ReadNativeChoco97IoResources());
+            nativeChoco97Nodes = NativeBattleChoco97NodeResourcesReader.Read(ReadNativeMemory(), ReadNativeChoco97IoResources());
         }
         return nativeChoco97Nodes;
     }
