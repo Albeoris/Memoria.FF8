@@ -263,6 +263,11 @@ internal sealed partial class Ff7Scene : IDisposable
                 return;
             }
             UpdateAutoSave(gameTime.ElapsedGameTime, Session);
+            ObserveBattleEntry();
+            if (UpdateBattleEntry(gameTime.ElapsedGameTime))
+            {
+                return;
+            }
             if (Session.Battle is { } battle)
             {
                 UpdateBattle(gameTime, battle);
@@ -340,10 +345,6 @@ internal sealed partial class Ff7Scene : IDisposable
                     ApplyLogicalInput();
                     AdvanceFieldTick();
                 }
-                if (Session.Battle is { } startedBattle)
-                {
-                    EnsureMixedBattle(startedBattle);
-                }
                 RememberReportCheckpoint();
                 UpdateAudio();
                 if (IsShopMenuPresentation || IsStoryPlayerMenuPending || Session.Battle is not null || Session.Highway is not null || Session.ChocoboRace is not null || Session.Snowboard is not null || Session.Condor is not null || Session.Submarine is not null)
@@ -366,6 +367,17 @@ internal sealed partial class Ff7Scene : IDisposable
         {
             return;
         }
+        ObserveBattleEntry();
+        if (battleEntry is { } entry && error is null && !debugMenu)
+        {
+            RunGuarded(() => entry.Draw(device, batch, bounds, captureBounds => DrawScene(batch, captureBounds, battleEntrySource: true)));
+            return;
+        }
+        DrawScene(batch, bounds);
+    }
+
+    private void DrawScene(SpriteBatch batch, Rectangle bounds, bool battleEntrySource = false)
+    {
         if (IsEndingPresentationActive)
         {
             RunGuarded(() => DrawEndingPresentation(batch, bounds));
@@ -382,6 +394,7 @@ internal sealed partial class Ff7Scene : IDisposable
         Memoria.FF8.Runtime.PixelBounds fit = Memoria.FF8.Runtime.ViewportLayout.Fit(320, 240, bounds.Width, bounds.Height);
         bounds = new Rectangle(bounds.X + fit.X, bounds.Y + fit.Y, fit.Width, fit.Height);
         Rectangle sceneBounds = bounds;
+        Ff7BattleSession? displayedBattle = battleEntrySource ? null : Session?.Battle;
         bool bufferingMovie = IsMovieBuffering;
         // The player menu clears the entire viewport. Keep initial field setup and active story presentations on their normal draw path.
         bool fieldCoveredByMenu = IsPlayerMenuOpen && renderer is not null && Session is { World: null, Battle: null, Highway: null, ChocoboRace: null, Snowboard: null, Condor: null, Submarine: null } fieldSession && renderedGeneration == fieldSession.FieldGeneration && Ff7Session.CanOpenFieldPlayerMenu(fieldSession.Host.Process);
@@ -391,7 +404,7 @@ internal sealed partial class Ff7Scene : IDisposable
             Rectangle renderBounds = new(0, 0, target.Width, target.Height);
             RunGuarded(() =>
             {
-                if (Session.Battle is { } battle)
+                if (displayedBattle is { } battle)
                 {
                     RenderBattle(battle, renderBounds);
                 }
@@ -435,7 +448,7 @@ internal sealed partial class Ff7Scene : IDisposable
                 {
                     batch.Draw(pixel, windowBounds, Color.Black);
                 }
-                if (Session.World is null && Session.Battle is null && Session.Highway is null && Session.ChocoboRace is null && Session.Snowboard is null && Session.Condor is null && Session.Submarine is null)
+                if (Session.World is null && displayedBattle is null && Session.Highway is null && Session.ChocoboRace is null && Session.Snowboard is null && Session.Condor is null && Session.Submarine is null)
                 {
                     DrawMovie(batch, bounds);
                 }
@@ -454,9 +467,14 @@ internal sealed partial class Ff7Scene : IDisposable
                 }
                 if (error is null)
                 {
-                    if (Session.Battle is { } battle)
+                    if (displayedBattle is { } battle)
                     {
                         DrawBattle(batch, windowBounds, sceneBounds, battle);
+                        int battleFade = battle.ResultReady ? BattleResultsExitAlpha : battle.ExitFadeAlpha;
+                        if (battleFade > 0)
+                        {
+                            batch.Draw(pixel, windowBounds, Color.Black * (battleFade / 255f));
+                        }
                     }
                     else if (Session.Highway is { } highway)
                     {
@@ -474,7 +492,7 @@ internal sealed partial class Ff7Scene : IDisposable
                     {
                         DrawDialogues(batch, bounds);
                     }
-                    Ff7WorldProcess? worldProcess = Session.World?.Process;
+                    Ff7WorldProcess? worldProcess = displayedBattle is null ? Session.World?.Process : null;
                     int worldFade = worldProcess?.FadeDisplayedAlpha ?? 0;
                     if (worldFade > 0)
                     {
@@ -494,7 +512,7 @@ internal sealed partial class Ff7Scene : IDisposable
             {
                 DrawDebugMenu(batch, windowBounds);
             }
-            if (!debugMenu && dialogueCanvas is not null && noticeWindow.Text is { } notice)
+            if (!battleEntrySource && !debugMenu && dialogueCanvas is not null && noticeWindow.Text is { } notice)
             {
                 noticeWindow.Draw(dialogueCanvas, SharedTheme(), windowBounds.Width, windowBounds.Height, notice);
             }
@@ -537,6 +555,8 @@ internal sealed partial class Ff7Scene : IDisposable
         preparedMovieSource = null;
         preparedMovieIdentity = null;
         Session = session;
+        ResetBattleEntry();
+        battleEntryObserved = session.Battle is not null;
         envelope = saved;
         retainedBattleAtbMode = retainedMode;
         ReplaceOriginGameplayProfile(profile);
@@ -956,6 +976,7 @@ internal sealed partial class Ff7Scene : IDisposable
 
     public void Dispose()
     {
+        ResetBattleEntry();
         ReleaseChocoboVisuals();
         ReleaseSnowboardPresentation();
         ResetAutoPlay();

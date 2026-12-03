@@ -17,10 +17,10 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
     private int controlledModel = -1;
     private bool movementEnabled = true;
     private int controlLock;
-    private int mainState = -15;
-    private int fadeAlpha = 255;
+    private int mainState;
+    private int fadeAlpha;
     private int fadeRate;
-    private int fadeDisplayedAlpha = 255;
+    private int fadeDisplayedAlpha;
     private bool faulted;
     private bool initialized;
     private long tick;
@@ -56,6 +56,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
             throw new ArgumentException("FFVII world entry requires valid persistent variables, party and entry selector.");
         }
         persistent = sharedPersistent;
+        BeginSceneReveal();
         RestorePreviousWorldFormation();
         this.entrySelector = entrySelector;
         this.entryModule = entryModule;
@@ -94,6 +95,16 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
     public int ControlledModel => controlledModel;
     public int PresentationArea => ResolveAudioArea(Resources.World, entrySelector, persistent);
     public bool MovementEnabled => movementEnabled;
+
+    internal void BeginSceneReveal()
+    {
+        mainState = -15;
+        fadeAlpha = byte.MaxValue;
+        fadeDisplayedAlpha = byte.MaxValue;
+        fadeRate = 0;
+        whiteFadeDisplayed = false;
+        whiteFadeCallbacks = 0;
+    }
     public long PresentationTick => tick;
     public long PresentationRestoreEpoch { get; private set; }
     public long PresentationCameraEpoch { get; private set; }

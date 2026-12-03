@@ -27,6 +27,7 @@ internal sealed partial class Ff7Scene
     {
         CompleteMovieBeforeFieldTick();
         Session!.AdvanceTick(advanceClock: false);
+        ObserveBattleEntry();
         CommitScenePresentation();
     }
 

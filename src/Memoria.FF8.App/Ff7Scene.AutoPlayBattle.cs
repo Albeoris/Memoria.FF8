@@ -38,30 +38,7 @@ internal sealed partial class Ff7Scene
                     return true;
                 }
             }
-            if (!TrySettleMixedBattle(battle))
-            {
-                if (battle.Outcome == Ff7BattleOutcome.Victory)
-                {
-                    session.ConfirmBattleVictory();
-                }
-                else if (battle.Outcome == Ff7BattleOutcome.Escaped)
-                {
-                    session.ConfirmBattleEscape();
-                }
-                else
-                {
-                    session.ConfirmBattleDefeat();
-                }
-            }
-            tickRemainder = 0;
-            restoredNativeBattle = null;
-            ResetBattlePresentation();
-            sharedInput.SuppressHeldUiInput();
-            if (Session is not null && autoPlay is null)
-            {
-                ApplyAutoPlayCommand("start", continueAttempt: true);
-            }
-            autoPlay?.ResetIdleDeadline();
+            ConfirmPresentedBattleResult(session, battle);
             return true;
         }
         if (CurrentBattleAtbMode == BattleAtbMode.TurnBased && battle.ReadyPlayer is null)

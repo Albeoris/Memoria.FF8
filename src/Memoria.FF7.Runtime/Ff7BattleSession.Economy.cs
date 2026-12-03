@@ -8,6 +8,15 @@ public sealed record Ff7BattleStolenAssets(ushort Gil = 0, ushort Item = ushort.
 
 public sealed partial class Ff7BattleSession
 {
+    public byte ExitFadeAlpha
+    {
+        get
+        {
+            int passes = state.Economy?.TerminalPasses ?? 0;
+            return passes == 16 ? byte.MaxValue : (byte)(Math.Max(0, passes - 1) * 16);
+        }
+    }
+
     private bool EconomyTerminalReady => state.Economy is { TerminalPasses: 16 } economy && economy.Queues.Take(2).All(queue => queue.Read == queue.Write) && economy.RegisteredReturns.All(item => item is null) && economy.AcquisitionRead == economy.AcquisitionWrite;
 
     private void AdvanceTerminalEconomyPresentation()

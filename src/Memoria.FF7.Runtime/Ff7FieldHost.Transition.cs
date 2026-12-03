@@ -9,6 +9,11 @@ public sealed partial class Ff7FieldHost
 
     private static Ff7FadeProcess CreateEntryFade() => new(1, 256, 16, 0, 0, 0, false, EntryCurve: true);
 
+    internal void BeginBattleReturnFade()
+    {
+        Process = Process with { FadeState = CreateEntryFade() with { QuadColorArgb = 0xFF000000 } };
+    }
+
     public Ff7FieldProcess CreateNextFieldProcess(ushort? previousMap = null)
     {
         int current = ReadNativeMusicPlaybackTrack();

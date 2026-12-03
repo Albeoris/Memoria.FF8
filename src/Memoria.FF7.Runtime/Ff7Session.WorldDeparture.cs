@@ -98,6 +98,10 @@ public sealed partial class Ff7Session
             if (battleResult is int result)
             {
                 host.SetEntryBattleResult(result);
+                if (battle is not null)
+                {
+                    host.BeginBattleReturnFade();
+                }
             }
             host.BeginBattleRequest = _ => throw new NotSupportedException("FFVII world departure cannot prepare a field initializer that starts a battle.");
             host.SubmitNativeAudio(new(0xF1));

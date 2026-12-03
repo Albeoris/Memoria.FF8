@@ -62,6 +62,10 @@ internal sealed partial class Ff7Scene
     {
         Ff7Session session = Session!;
         EnsureMixedBattle(battle);
+        if (AdvanceBattleResultsExit(gameTime, session, battle))
+        {
+            return;
+        }
         if (TryAdvanceAutoPlayBattle(gameTime, battle))
         {
             return;
@@ -104,33 +108,7 @@ internal sealed partial class Ff7Scene
             }
             if (semanticInput.Confirm)
             {
-                if (!TrySettleMixedBattle(battle))
-                {
-                    if (battle.Outcome == Ff7BattleOutcome.Victory)
-                    {
-                        session.ConfirmBattleVictory();
-                    }
-                    else if (battle.Outcome == Ff7BattleOutcome.Escaped)
-                    {
-                        session.ConfirmBattleEscape();
-                    }
-                    else if (battle.ReturnsAfterDefeat)
-                    {
-                        session.ConfirmBattleDefeat();
-                    }
-                    else
-                    {
-                        StopAudio();
-                        autoPlay = null;
-                        Session = null;
-                        session.Dispose();
-                        titleSelection = 1;
-                    }
-                }
-                tickRemainder = 0;
-                restoredNativeBattle = null;
-                ResetBattlePresentation();
-                sharedInput.SuppressHeldUiInput();
+                ConfirmPresentedBattleResult(session, battle);
             }
             return;
         }
@@ -926,6 +904,7 @@ internal sealed partial class Ff7Scene
 
     private void ResetBattlePresentation()
     {
+        battleResultsExitTicks = 0;
         battleRenderer = null;
         displayedEnemyScan = null;
         dismissedEnemyScan = null;

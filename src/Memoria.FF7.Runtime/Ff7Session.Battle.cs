@@ -317,6 +317,7 @@ public sealed partial class Ff7Session
         }
         battle.PublishNativeSaveWrites(Machine.Variables);
         Host.PublishBattleResult(battle.RequestId, nativeResult);
+        Host.BeginBattleReturnFade();
         FinishBattle(result, battle);
     }
 
@@ -349,6 +350,7 @@ public sealed partial class Ff7Session
         FieldVariables variables = world.PrepareBattleVariables(occurrence);
         battle.PublishNativeSaveWrites(variables);
         world.ResumeWorldBattle(occurrence, variables, battle.Outcome == Ff7BattleOutcome.Escaped);
+        world.BeginSceneReveal();
         FinishBattle(result, battle);
         return true;
     }
