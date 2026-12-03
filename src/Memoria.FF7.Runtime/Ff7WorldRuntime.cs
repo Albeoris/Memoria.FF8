@@ -151,6 +151,18 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
             };
         }
     }
+    internal bool CanOpenPlayerMenu()
+    {
+        EnsureHealthy();
+        return AllowsPlayerMenu(mainState, fadeRate, fadeDisplayedAlpha, movementEnabled, controlledModel, dialogue)
+            && entities.TryGetValue(controlledModel, out Ff7WorldEntity? entity) && (entity.Terrain & 31) != 14;
+    }
+
+    internal static bool AllowsPlayerMenu(int mainState, int fadeRate, int fadeDisplayedAlpha, bool movementEnabled, int controlledModel, Ff7Dialogue? dialogue)
+    {
+        return mainState == 1 && fadeRate == 0 && fadeDisplayedAlpha == 0 && movementEnabled && controlledModel is 0 or 1 or 2 or 6 && dialogue is not { Completed: false };
+    }
+
     public bool CanSave => !faulted && pendingWorldBattle is null && mainState == 1 && fadeRate == 0 && fadeDisplayedAlpha == 0 && movementEnabled && controlledModel is 0 or 1 or 2 or 6 && entities.TryGetValue(controlledModel, out Ff7WorldEntity? entity) && entity.TerrainResolved && (entity.Terrain & 31) != 14 && dialogue is not { Completed: false } && (persistent[29] & 2) != 0 && (persistent[31] & 2) == 0;
 
     public byte ReadPersistentByte(int address)

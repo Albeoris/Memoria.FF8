@@ -8,6 +8,57 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7AutoPlayFieldRecoveryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HealthyPartyPollsWithoutAllocatingOrRebuildingGuestViews(bool includeGuests)
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(directory is not null, "Select the original FFVII installation.");
+        Ff7Installation installation = Ff7Installation.Discover(directory);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        Ff7SessionSave saved = original.Capture();
+        int[] party = [9, 1, 2];
+        byte[] variables = saved.Vm.PersistentVariables.ToArray();
+        variables[0x109] = 9;
+        variables[0x10A] = 1;
+        variables[0x10B] = 2;
+        Ff7CharacterState[] characters = saved.Progress.Characters.Select(character =>
+        {
+            byte[] record = character.NativeRecord.ToArray();
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), 300);
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(56), 400);
+            return character with { HitPoints = 300, NativeRecord = record };
+        }).ToArray();
+        Ff7Progress progress = saved.Progress with { Party = party, Characters = characters };
+        using Ff7Session session = Ff7Session.Restore(installation, saved with { Progress = progress, Vm = saved.Vm with { PersistentVariables = variables }, Process = saved.Process with { MenuDisabled = false, PlayerLocked = false } });
+        Assert.True(session.CanUsePlayerMenu);
+        CountingGuests? guests = includeGuests ? new() : null;
+        session.GuestFieldVitals = guests;
+        for (int warm = 0; warm < 4096; warm++)
+        {
+            Assert.False(Ff7Scene.TryApplyAutoPlayFieldRecovery(session));
+        }
+
+        const int count = 1024;
+        int readsBefore = guests?.ReadCount ?? 0;
+        Ff7Progress before = session.Progress;
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        bool changed = false;
+        for (int poll = 0; poll < count; poll++)
+        {
+            changed |= Ff7Scene.TryApplyAutoPlayFieldRecovery(session);
+        }
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert.False(changed);
+        Assert.Same(before, session.Progress);
+        Assert.Equal(0, allocated);
+        if (guests is not null)
+        {
+            Assert.Equal(count, guests.ReadCount - readsBefore);
+        }
+    }
+
     [Fact]
     public void KnockedOutYoungCloudCanBrowseLifeButCannotSpendItOnHimself()
     {
@@ -132,5 +183,24 @@ public sealed class Ff7AutoPlayFieldRecoveryTests
         Assert.False(Ff7Scene.TryApplyAutoPlayFieldRecovery(cold));
         Assert.Equal(0, owner.Revision);
         Assert.Equal(bytes, File.ReadAllBytes(path!));
+    }
+
+    private sealed class CountingGuests : IFf7GuestFieldRecovery
+    {
+        private readonly Ff7GuestFieldVitalsView[] views = [new(1, "First guest", 10, 390, 400), new(2, "Second guest", 10, 390, 400)];
+        public int ReadCount { get; private set; }
+        public IReadOnlyList<int> StoryCharacters { get; } = [1, 2];
+
+        public Ff7GuestFieldVitalsView Read() => throw new InvalidOperationException("The recovery probe has multiple guests.");
+
+        public IReadOnlyList<Ff7GuestFieldVitalsView> ReadAll()
+        {
+            ReadCount++;
+            return views;
+        }
+
+        public void Recover(bool clearStatuses) => throw new InvalidOperationException("A healthy guest does not require recovery.");
+        public void AddHitPoints(short amount) => throw new InvalidOperationException("A healthy guest does not require recovery.");
+        public void SetFieldHitPoints(int storyCharacter, ushort hitPoints) => throw new InvalidOperationException("A healthy guest does not require recovery.");
     }
 }

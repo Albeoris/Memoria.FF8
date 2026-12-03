@@ -13,12 +13,26 @@ public sealed partial class Ff7Session
     }
 
     public bool CanUsePlayerMenu => Battle is null && !HasPendingTick && !tickTailInProgress && (World is { } world
-        ? CanOpenWorldPlayerMenu(world.Process)
+        ? world.CanOpenPlayerMenu()
         : Host.PendingStoryPlayerMenu is not null || CanOpenFieldPlayerMenu(Host.Process));
 
     public static bool CanOpenFieldPlayerMenu(Ff7FieldProcess process) => !process.MenuDisabled && !process.PlayerLocked && process.GlobalCommand == Ff7GlobalCommand.None && process.Transition is null && process.Movie is not { Playing: true } && process.Dialogues.All(dialogue => dialogue.Completed);
 
-    public static bool CanOpenWorldPlayerMenu(Ff7WorldProcess process) => process.MainState == 1 && process.FadeRate == 0 && process.FadeDisplayedAlpha == 0 && process.MovementEnabled && process.ControlledModel is 0 or 1 or 2 or 6 && process.Entities.Any(entity => entity.Model == process.ControlledModel && (entity.Terrain & 31) != 14) && process.Dialogue is not { Completed: false };
+    public static bool CanOpenWorldPlayerMenu(Ff7WorldProcess process)
+    {
+        if (!Ff7WorldRuntime.AllowsPlayerMenu(process.MainState, process.FadeRate, process.FadeDisplayedAlpha, process.MovementEnabled, process.ControlledModel, process.Dialogue))
+        {
+            return false;
+        }
+        foreach (Ff7WorldEntity entity in process.Entities)
+        {
+            if (entity.Model == process.ControlledModel && (entity.Terrain & 31) != 14)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public bool CanUseMenuPhs
     {

@@ -9,6 +9,8 @@ public readonly record struct Ff7FieldMagicOption(Ff7BattleSpell Spell, ushort V
     public bool CanTarget(int characterId) => (uint)characterId <= 10 && (ValidTargets & (1 << characterId)) != 0;
 }
 
+public readonly record struct Ff7FieldRecoveryVitals(int Identity, int HitPoints, int MaximumHitPoints, bool IsGuest);
+
 /// <summary>Resolves single-target recovery from the native field Item and Magic menus.</summary>
 public static class Ff7NativeFieldRecovery
 {
@@ -194,17 +196,66 @@ public static class Ff7NativeFieldRecovery
         return ReadTarget(progress, identity, guests?.StoryCharacters, guests as IFf7GuestFieldRecovery) is { } target ? (target.HitPoints, target.MaxHp) : null;
     }
 
+    /// <summary>Writes active, recoverable party rows in native slot order and returns the count.</summary>
+    public static int ReadPartyHitPoints(Ff7Progress progress, IFf7GuestFieldVitals? guests, Span<Ff7FieldRecoveryVitals> destination)
+    {
+        if (destination.Length < progress.Party.Length)
+        {
+            throw new ArgumentException("FFVII field recovery requires room for each party slot.", nameof(destination));
+        }
+        IReadOnlyList<int>? guestIdentities = guests?.StoryCharacters;
+        IFf7GuestFieldRecovery? guestRecovery = guests as IFf7GuestFieldRecovery;
+        IReadOnlyList<Ff7GuestFieldVitalsView>? guestViews = null;
+        int count = 0;
+        foreach (int identity in progress.Party)
+        {
+            if (ReadTarget(progress, identity, guestIdentities, guestRecovery, ref guestViews) is { } target)
+            {
+                destination[count++] = new(identity, target.HitPoints, target.MaxHp, IsGuest: target.Resident is null);
+            }
+        }
+        return count;
+    }
+
     private static Target? ReadTarget(Ff7Progress progress, int identity, IReadOnlyCollection<int>? guests, IFf7GuestFieldRecovery? guestRecovery)
     {
-        if (Resident(progress, identity, guests) is { } resident)
+        IReadOnlyList<Ff7GuestFieldVitalsView>? guestViews = null;
+        return ReadTarget(progress, identity, guests, guestRecovery, ref guestViews);
+    }
+
+    private static Target? ReadTarget(Ff7Progress progress, int identity, IReadOnlyCollection<int>? guests, IFf7GuestFieldRecovery? guestRecovery, ref IReadOnlyList<Ff7GuestFieldVitalsView>? guestViews)
+    {
+        if (identity == 255)
         {
-            return Target.From(resident);
+            return null;
         }
-        if (guests?.Contains(identity) == true && progress.Party.Contains(identity) && guestRecovery?.ReadAll().SingleOrDefault(guest => guest.StoryCharacter == identity) is { } guest)
+        if (guests?.Contains(identity) != true)
+        {
+            return Ff7NativeCharacterIdentity.ActiveRecord(progress, identity) is { } resident ? Target.From(resident) : null;
+        }
+        if (guestRecovery is not null && Array.IndexOf(progress.Party, identity) >= 0 && FindGuest(guestViews ??= guestRecovery.ReadAll(), identity) is { } guest)
         {
             return new(null, guest.Hp, guest.MaximumHp, 0, 0);
         }
         return null;
+    }
+
+    private static Ff7GuestFieldVitalsView? FindGuest(IReadOnlyList<Ff7GuestFieldVitalsView> views, int identity)
+    {
+        Ff7GuestFieldVitalsView? match = null;
+        for (int index = 0; index < views.Count; index++)
+        {
+            Ff7GuestFieldVitalsView guest = views[index];
+            if (guest.StoryCharacter == identity)
+            {
+                if (match is not null)
+                {
+                    throw new InvalidOperationException("FFVII party identity resolves to more than one guest recovery row.");
+                }
+                match = guest;
+            }
+        }
+        return match;
     }
 
     private static (int Hp, int Mp) ItemVitals(Target target, int itemId)

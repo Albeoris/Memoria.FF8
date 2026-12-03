@@ -18,16 +18,37 @@ public static class Ff7NativeCharacterIdentity
 
     public static bool IsPartyMember(IReadOnlyList<int> party, int recordId)
     {
-        return party.Any(identity => identity != 255 && RecordId(identity) == recordId);
+        for (int slot = 0; slot < party.Count; slot++)
+        {
+            int identity = party[slot];
+            if (identity != 255 && RecordId(identity) == recordId)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static Ff7CharacterState? ActiveRecord(Ff7Progress progress, int identity)
     {
-        if (identity == 255 || !progress.Party.Contains(identity))
+        if (identity == 255 || Array.IndexOf(progress.Party, identity) < 0)
         {
             return null;
         }
+
         int recordId = RecordId(identity);
-        return progress.Characters.Single(character => character.Id == recordId);
+        Ff7CharacterState? match = null;
+        foreach (Ff7CharacterState character in progress.Characters)
+        {
+            if (character.Id == recordId)
+            {
+                if (match is not null)
+                {
+                    throw new InvalidOperationException("FFVII party identity resolves to more than one character record.");
+                }
+                match = character;
+            }
+        }
+        return match ?? throw new InvalidOperationException("FFVII party identity has no active character record.");
     }
 }
