@@ -15,6 +15,11 @@ public sealed class NativeBattleEffect287ResourceTests
         using GameAssets game = Open();
         NativeBattleEffect287Resources resources = game.ReadNativeEffect287Resources();
         resources.Validate();
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(FirstTimAddress, 168480), resources.MainTim.Data.ToArray());
+        Assert.Equal(selected.Read(SecondTimAddress, 16928), resources.SecondaryTim.Data.ToArray());
+        Assert.Equal(selected.Read(CameraAddress, 668), resources.Camera.Data.ToArray());
+        Assert.Equal(NativeBattleEffectFileDirectoryReader.Read(selected, [360])[0].Name, resources.ReadFile(360).Name);
         Assert.Equal(168480, resources.MainTim.Data.Length);
         Assert.Equal(16928, resources.SecondaryTim.Data.Length);
         Assert.Equal(668, resources.Camera.Data.Length);
