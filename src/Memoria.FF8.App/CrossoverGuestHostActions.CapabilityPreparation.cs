@@ -29,7 +29,7 @@ internal sealed partial class CrossoverGuestHostActions
     private RetainedDuelProbe? retainedDuelProbe;
     public object CapabilityPreparationState { get; private set; } = new();
 
-    internal readonly record struct CapabilityActor(int Identity, uint Statuses, ushort Origin, uint OriginBattle, bool Present, bool Alive, bool Targetable, bool PresentationReady, byte? GuestWeapon);
+    internal readonly record struct CapabilityActor(int Identity, uint Statuses, ushort Origin, uint OriginBattle, bool Present, bool Alive, bool Targetable, bool PresentationReady, byte? GuestWeapon, byte? GuestCostume);
     private readonly record struct MenuProbe(BattleNativeAction Action, ushort Ability, int Target, ushort Targets);
     private readonly record struct ProcessCapabilityInput(int SlotsMagic, int DuelMoveSet, ImmutableArray<CrossoverNativeMagicParticipant> Bindings, NativeBattleEffectPresentation? RetainedEffect, bool? RetainedServiceComplete);
 
@@ -108,7 +108,8 @@ internal sealed partial class CrossoverGuestHostActions
         foreach (Ff7BattleActorState actor in host.Actors)
         {
             int slot = actor.Actor.Slot;
-            actors[slot] = new(actor.Identity, actor.Actor.Statuses, host.GetOriginSavedStatuses(slot), host.GetOriginBattleStatuses(slot), true, actor.Actor.HitPoints != 0, (actor.Actor.Conditions & 8) != 0, host.IsActorPresentationReady(slot), encounter.GuestAt(slot)?.kit.Weapon);
+            CrossoverFf8BattleKit? guestKit = encounter.GuestAt(slot)?.kit;
+            actors[slot] = new(actor.Identity, actor.Actor.Statuses, host.GetOriginSavedStatuses(slot), host.GetOriginBattleStatuses(slot), true, actor.Actor.HitPoints != 0, (actor.Actor.Conditions & 8) != 0, host.IsActorPresentationReady(slot), guestKit?.Weapon, guestKit?.Costume);
         }
     }
 

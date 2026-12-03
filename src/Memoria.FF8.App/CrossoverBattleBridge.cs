@@ -121,11 +121,18 @@ internal sealed record CrossoverBattleRoster(int Version, Guid EncounterId, long
     public CrossoverBattleParticipant GuestAt(int hostSlot) => Guests.Single(actor => actor.HostSlot == hostSlot);
 }
 
+internal sealed record CrossoverGuestEquipment(byte Costume, byte Weapon);
+
 internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, int MaximumHitPoints, int Level, byte Weapon, BattlePlayerStats Stats, NativeBattleStatusAllocation Statuses, BattleNativeAction Attack, BattleNativeLimitDefinition Limit, byte FinisherFlags, ImmutableArray<byte> Commands, ImmutableArray<BattleNativeAction> Spells)
 {
     public byte CharacterId { get; init; }
     public uint StatusPassives { get; init; }
     public byte RenzokukenPower { get; init; }
+    public CrossoverGuestEquipment? Equipment { get; init; }
+    public byte Costume => Equipment?.Costume ?? 0;
+    public string? AttackLoadoutUnsupportedReason { get; init; }
+    public string? LimitLoadoutUnsupportedReason { get; init; }
+    public bool LoadoutLimitsDisabled { get; init; }
 
     public string? OpeningCombatUnavailableReason()
     {
@@ -160,7 +167,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         NativeCharacterVitals vitals = source.RestoreCharacterVitals(origin.ReadNewGameCharacterVitals());
         foreach (int characterId in destination.Mappings.Select(mapping => mapping.AppearanceCharacter).Distinct())
         {
-            CrossoverFf8BattleKit kit = Read(vitals, battle, characterId);
+            CrossoverFf8BattleKit kit = Read(vitals, battle, characterId, source: source);
             if (kit.OpeningCombatUnavailableReason() is { } unsupported)
             {
                 throw new NotSupportedException(unsupported);
@@ -168,7 +175,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         }
     }
 
-    public static CrossoverFf8BattleKit Read(NativeCharacterVitals vitals, BattleAssets resources, int characterId, int? admittedRow = null)
+    public static CrossoverFf8BattleKit Read(NativeCharacterVitals vitals, BattleAssets resources, int characterId, int? admittedRow = null, GameplaySaveComponentDocument? source = null, CrossoverGunbladeHostSnapshot? snapshot = null)
     {
         ArgumentNullException.ThrowIfNull(vitals);
         ArgumentNullException.ThrowIfNull(resources);
@@ -192,17 +199,105 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
             }
         }
         vitals = CrossoverGuestRecord.ProjectIdentity(vitals, row, characterId);
+        // Old private encounter checkpoints retain the equipment they already had when admitted.
+        if (source is null || snapshot is { Equipment: null })
+        {
+            return ReadKit(vitals, resources, characterId, row, null);
+        }
+
+        // The native battle body table has two costume selectors for each character.
+        byte costume = source.Progression?.Collections.Dresses is { } dresses && row < dresses.Length && dresses[row] <= 1 ? dresses[row] : (byte)0;
+        if (costume != 0)
+        {
+            try
+            {
+                _ = resources.LoadPlayer(characterId, costume);
+            }
+            catch (Exception error) when (error is NotSupportedException or FileNotFoundException)
+            {
+                costume = 0;
+            }
+        }
+
+        byte weapon = vitals.GetBattleWeapon(row);
+        string? weaponUnsupported = null;
+        string? limitUnsupported = null;
+        bool limitDisabled = false;
+        if (source.BattleLoadouts is { } assignments)
+        {
+            BattleResolvedLoadout loadout = resources.ResolveBattleLoadout(characterId, weapon, assignments);
+            if (loadout.Weapon.Id != weapon)
+            {
+                if (loadout.WeaponProfile.ResourceOwner != resources.WeaponDefinitions[weapon].CharacterId)
+                {
+                    weaponUnsupported = "The equipped FFVIII weapon uses a different character's combat style, which mixed battles do not support.";
+                }
+                else
+                {
+                    BattleNativeAction attack = resources.ReadPlayerNativeAttackData(vitals, row, loadout.Weapon.Id);
+                    if (attack.AttackType is 1 or 9 or 10)
+                    {
+                        weapon = checked((byte)loadout.Weapon.Id);
+                    }
+                    else
+                    {
+                        weaponUnsupported = $"The equipped FFVIII weapon uses attack type {attack.AttackType}, which mixed battles do not support.";
+                    }
+                }
+            }
+
+            BattleLimitFamily[] native = BattleLimitFamilyRules.NativeFamilies(characterId);
+            if (assignments.Get(characterId)?.LimitFamilies is { } configured)
+            {
+                limitDisabled = configured.Length == 0;
+                if (!limitDisabled && !configured.SequenceEqual(native))
+                {
+                    limitUnsupported = "The FFVIII save assigns a different Limit configuration, which mixed battles do not support.";
+                }
+            }
+            if (!limitDisabled && limitUnsupported is null && weaponUnsupported is not null && native.Any(family => BattleLimitFamilyRules.RequiredWeapon(family) != BattleWeaponCapabilities.None))
+            {
+                limitUnsupported = weaponUnsupported;
+            }
+        }
+
+        CrossoverGuestEquipment equipment = new(costume, weapon);
+        if (snapshot?.Equipment is { } retained && retained != equipment)
+        {
+            throw new InvalidDataException("Saved guest equipment differs from the admitted FFVIII loadout.");
+        }
+        return ReadKit(vitals, resources, characterId, row, equipment) with { AttackLoadoutUnsupportedReason = weaponUnsupported, LimitLoadoutUnsupportedReason = limitUnsupported, LoadoutLimitsDisabled = limitDisabled || limitUnsupported is not null };
+    }
+
+    public CrossoverFf8BattleKit Reproject(NativeCharacterVitals vitals, BattleAssets resources)
+    {
+        if (!CrossoverGuestRecord.OwnsBattleRow(vitals, RecordRow, CharacterId))
+        {
+            throw new InvalidDataException("The suspended FFVIII record differs from the admitted battle guest.");
+        }
+        NativeCharacterVitals projected = CrossoverGuestRecord.ProjectIdentity(vitals, RecordRow, CharacterId);
+        return ReadKit(projected, resources, CharacterId, RecordRow, Equipment) with
+        {
+            AttackLoadoutUnsupportedReason = AttackLoadoutUnsupportedReason,
+            LimitLoadoutUnsupportedReason = LimitLoadoutUnsupportedReason,
+            LoadoutLimitsDisabled = LoadoutLimitsDisabled
+        };
+    }
+
+    private static CrossoverFf8BattleKit ReadKit(NativeCharacterVitals vitals, BattleAssets resources, int characterId, int row, CrossoverGuestEquipment? equipment)
+    {
         NativeCharacterVital saved = vitals.Records[row];
         if (saved.HitPoints.Minimum != saved.HitPoints.Maximum)
         {
             throw new InvalidDataException("Mixed combat requires the admitted guest's exact saved HP.");
         }
-        BattleNativePlayerStatRules rules = resources.ReadPlayerNativeStatRules(vitals, row);
+        byte weapon = equipment?.Weapon ?? vitals.GetBattleWeapon(row);
+        BattleNativePlayerStatRules rules = resources.ReadPlayerNativeStatRules(vitals, row, weapon);
         ImmutableArray<BattleNativeAction> spells = resources.NativeActions.Where(action => action.Command == 2 && action.KernelSection == 1 && action.ActionId != 0).ToImmutableArray();
-        byte weapon = vitals.GetBattleWeapon(row);
-        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row), rules.Level, weapon, resources.ReadPlayerStats(vitals, row), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row), resources.ReadNativeLimitDefinition(characterId), rules.WeaponRecord[2], resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
+        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row), rules.Level, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), rules.WeaponRecord[2], resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
         {
             CharacterId = (byte)characterId,
+            Equipment = equipment,
             StatusPassives = rules.NativeStatusPassiveFlags ?? throw new InvalidDataException("The native character ability passives are missing."),
             RenzokukenPower = rules.CharacterRecord[33]
         };

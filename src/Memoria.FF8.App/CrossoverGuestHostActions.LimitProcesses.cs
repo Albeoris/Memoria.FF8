@@ -108,14 +108,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private IReadOnlyList<CrossoverGuestAbility> ProcessAbilities(IReadOnlyList<CrossoverGuestAbility> original)
     {
-        bool processChoices = limitSelection is { Crisis: > 0 } && kit.Limit.Command is 14 or 19;
+        bool processChoices = !kit.LoadoutLimitsDisabled && limitSelection is { Crisis: > 0 } && kit.Limit.Command is 14 or 19;
         if (!processChoices && processAction is null)
         {
             return original;
         }
 
         List<CrossoverGuestAbility> result = original.ToList();
-        if (limitSelection is { Crisis: > 0 } && kit.Limit.Command == 14)
+        if (processChoices && kit.Limit.Command == 14)
         {
             result.RemoveAll(choice => choice.Command == 14);
             foreach (BattleNativeAction shot in assets.NativeActions.Where(action => action.Command == 14 && action.ActionId < 8))
@@ -127,7 +127,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                 }
             }
         }
-        if (limitSelection is { Crisis: > 0 } rinoa && kit.Limit.Command == 19)
+        if (processChoices && limitSelection is { } rinoa && kit.Limit.Command == 19)
         {
             result.RemoveAll(choice => choice.Command == 19);
             if ((sourceBattleFlags & 0x10) == 0 && originLimitProgress is { } learned)

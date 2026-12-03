@@ -33,7 +33,8 @@ internal sealed partial class CrossoverGuestHostActions
 
     private IReadOnlyList<CrossoverGuestAbility> ReadNativeAbilities() => abilityCatalog.Read(encounter.Working, kit, originLimitProgress, limitSelection?.Crisis ?? 0);
 
-    public string? PlayerAttackUnsupportedReason => !kit.Commands.IsDefaultOrEmpty && kit.Commands[0] == 12 ? "Mug requires an FFVII enemy item theft operation that mixed battles do not support." : null;
+    public string? PlayerAttackUnsupportedReason => kit.AttackLoadoutUnsupportedReason;
+    public ushort? PlayerAttackTheftLevel => !kit.Commands.IsDefaultOrEmpty && kit.Commands[0] == 12 ? checked((ushort)kit.Level) : null;
 
     internal IReadOnlyList<BattleNativeCommandBinding> ReadEquippedBattleCommands()
     {

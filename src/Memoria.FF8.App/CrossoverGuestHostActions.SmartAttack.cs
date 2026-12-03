@@ -16,7 +16,7 @@ internal sealed partial class CrossoverGuestHostActions
         BattleDamageForecast physical = ReadSmartForecast(targetSlot, 0, physicalHit, physicalContext);
         List<BattleSmartAttackCandidate> candidates = [];
         StringBuilder revision = new();
-        revision.Append(physicalContext with { RandomKernel = default }).Append('|').Append(encounter.Working.MagicSystem.AttackModes[kit.RecordRow]);
+        revision.Append(physicalContext with { RandomKernel = default }).Append('|').Append(encounter.Working.MagicSystem.AttackModes[kit.RecordRow]).Append('|').Append(PlayerAttackTheftLevel);
         bool canCast = !forcePhysical && encounter.Working.MagicSystem.AttackModes[kit.RecordRow] == MagicAttackMode.SmartMagic &&
             !kit.Commands.IsDefaultOrEmpty && kit.Commands[0] is 1 or 12 && kit.Commands.Contains((byte)2) && targetSlot >= 4 &&
             physicalContext.SourceVitals.Hp > 0 && physicalContext.TargetVitals.Hp > 0 &&
@@ -45,7 +45,8 @@ internal sealed partial class CrossoverGuestHostActions
             }
         }
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(revision.ToString())));
-        BattleSmartAttackPreview preview = new(ActorSlot.ToString(), targetSlot.ToString(), BattleAbility.Attack, 0, kit.Attack.Name ?? "Attack", 1, forcePhysical, hash, targetSlot, physical.ExpectedDamage, physical.KillProbability);
+        string physicalName = PlayerAttackTheftLevel.HasValue ? assets.ReadNativeCommand(12).Name : kit.Attack.Name ?? "Attack";
+        BattleSmartAttackPreview preview = new(ActorSlot.ToString(), targetSlot.ToString(), BattleAbility.Attack, 0, physicalName, 1, forcePhysical, hash, targetSlot, physical.ExpectedDamage, physical.KillProbability);
         return BattleSmartAttackSelector.Select(preview, candidates);
     }
 

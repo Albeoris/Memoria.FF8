@@ -12,9 +12,10 @@ internal sealed partial class CrossoverGuestHostActions
 
     public void BindArena(Func<Ff7BattleArenaGeometry> geometry, Func<INativeBattleForeignMaterial, NativeBattleForeignRenderMaterial>? materialResolver = null)
     {
-        if (Invocation is not null)
+        ArgumentNullException.ThrowIfNull(geometry);
+        if (readArenaGeometry is not null)
         {
-            throw new InvalidOperationException("Arena services must bind before the host starts an action.");
+            throw new InvalidOperationException("The guest already has a host arena owner.");
         }
         readArenaGeometry = geometry;
         compositor.ForeignMaterialResolver = materialResolver;

@@ -175,8 +175,8 @@ internal sealed class CrossoverMixedBattle : IDisposable
             {
                 Ff7BattleGuestVitalsBinding binding = vitals[index];
                 host.BindGuestVitals(binding);
-                CrossoverFf8BattleKit kit = openingGuests?[index].Kit ?? CrossoverFf8BattleKit.Read(origin, assets, binding.OriginCharacter, binding.OriginRow);
                 savedActors.TryGetValue(binding.HostSlot, out var saved);
+                CrossoverFf8BattleKit kit = openingGuests?[index].Kit ?? CrossoverFf8BattleKit.Read(origin, assets, binding.OriginCharacter, binding.OriginRow, document, saved.Attack);
                 CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, originRandom, () => host.RenderCameraOutput, position => ReadPhysicalSoundPan(host.RenderCameraOutput, position), saved.Attack, host.GuestEffectTargetAnchor, host.GuestEffectTargetBone) { GunbladeMode = encounter.Preferences.GunbladeMode };
                 attack.GlobalRandom = encounter.GlobalRandom;
                 attack.PrepareStanding(host.VisualPlacement(binding.HostSlot));

@@ -108,7 +108,7 @@ internal static class CrossoverBattleVitalsSettlement
     private static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit) ReadBinding(Guid encounter, CrossoverBattleParticipant guest, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
     {
         int character = guest.Combat.NativeId;
-        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(vitals, assets, character);
+        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(vitals, assets, character, source: document);
         Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
         ushort initialHp = Math.Min(kit.HitPoints, projection.MaximumHp);
         Ff7BattleGuestVitalsBinding binding = new(encounter, sourceHash, guest.HostSlot, guest.Story.NativeId, character, kit.RecordRow, initialHp, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense)

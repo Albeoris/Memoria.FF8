@@ -113,7 +113,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         // A fresh encounter resets spell-use masks and reservations, leaving the admitted stock and junctions intact.
         if (!useOpeningKit)
         {
-            this.kit = CrossoverFf8BattleKit.Read(encounter.Working, assets, kit.CharacterId, kit.RecordRow);
+            this.kit = kit.Reproject(encounter.Working, assets);
             attack.ReprojectKit(this.kit);
         }
         Ff7BattleGuestProjection currentProjection = Projection(this.kit);
@@ -139,7 +139,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
 
     internal void ReprojectWorkingKit()
     {
-        kit = CrossoverFf8BattleKit.Read(encounter.Working, assets, kit.CharacterId, kit.RecordRow);
+        kit = kit.Reproject(encounter.Working, assets);
         attack.ReprojectKit(kit);
         host.ReprojectGuestVitals(ActorSlot, Projection(kit));
     }
@@ -490,7 +490,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 }
                 if (attack.LastTriggerSound)
                 {
-                    NativeBattleGraphicsResource source = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, WeaponId = kit.Weapon });
+                    NativeBattleGraphicsResource source = attack.StandingResource;
                     NativeBattleVector point = NativeBattlePoseMatrices.ReadBone(visual.Model, source.PoseSource!, 241, 0);
                     byte pan = CrossoverNativeSpriteRenderer.Camera(host.CameraOutput, visual.OriginToHost).ReadPan(point);
                     NativeBattleModuleSound sound = NativeBattleTriggerAudio.Resolve501640(kit.CharacterId, point, pan, graphicsRules.ActorSounds1120);

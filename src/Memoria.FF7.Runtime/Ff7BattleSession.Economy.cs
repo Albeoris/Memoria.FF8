@@ -94,6 +94,21 @@ public sealed partial class Ff7BattleSession
         }
     }
 
+    private string? GuestPlayerTheftUnavailableReason(IFf7BattleGuestAttack guest, int targetSlot)
+    {
+        if (!guest.PlayerAttackTheftLevel.HasValue || targetSlot < 4)
+        {
+            return null;
+        }
+        if (systemMessages is null)
+        {
+            return "Mug requires the original FFVII battle system messages.";
+        }
+        return !Actor(targetSlot).PlayerTheftConsumed && Enemy(targetSlot).Rewards.Items.Any(slot => (slot.Rate & 0xC0) == 0x80 && slot.ItemId is < -1 or >= 320)
+            ? "This enemy's steal table includes an item outside the supported FFVII battle inventory."
+            : null;
+    }
+
     internal void ApplyPlayerTheftResult(int sourceSlot, int targetSlot, Ff7PlayerTheftResult result)
     {
         if (sourceSlot is < 0 or >= 3 || targetSlot < 4)

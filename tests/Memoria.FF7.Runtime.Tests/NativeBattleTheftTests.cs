@@ -24,7 +24,7 @@ internal static class NativeBattleTheftTests
         Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
         Ff7BattleSystemMessages messages = Ff7BattleSystemMessages.Load(installation);
         SceneFormation gruntFormation = formations.Single(formation => formation.FormationId == 420);
-        CheckPlayerTheftDelivery(new(gruntFormation, progress, kernel, executable.NativeMateriaStatModifiers, messages));
+        CheckPlayerTheftDelivery(new(gruntFormation, progress, kernel, executable.NativeMateriaStatModifiers, messages), formations.Single(formation => formation.FormationId == 421));
         Fixture? selected = null;
         foreach (int id in new[] { 516, 517, 518, 519 })
         {
@@ -112,7 +112,7 @@ internal static class NativeBattleTheftTests
         }
     }
 
-    private static void CheckPlayerTheftDelivery(Fixture fixture)
+    private static void CheckPlayerTheftDelivery(Fixture fixture, SceneFormation successorFormation)
     {
         int[] enemies = fixture.Start.Actors.Where(actor => actor.Identity == 0x39).Select(actor => actor.Actor.Slot).ToArray();
         int target = enemies[0];
@@ -150,6 +150,8 @@ internal static class NativeBattleTheftTests
                 Check(normal.Capture().Indices[0] == suppressed.Capture().Indices[0] + 1, "An enemy with its theft flag set must skip the complete item-drop RNG pass.");
                 Check(JsonSerializer.Serialize(live.PreviewVictory()) == JsonSerializer.Serialize(cold.PreviewVictory()), "Cold theft ownership changed the victory preview.");
                 Check(settled.Actors.Single(actor => actor.Actor.Slot == target).PlayerTheftConsumed, "Victory lost its physical enemy theft owner.");
+                Ff7BattleSnapshot successor = fixture.CreateSuccessor(successorFormation, settled).Capture();
+                Check(successor.Actors.All(actor => !actor.PlayerTheftConsumed) && successor.Inventory.Single(item => item.ItemId == 14).Quantity == 1, "A new formation must keep credited inventory but allocate fresh stealable enemies, including reused slots.");
             }
         }
     }
@@ -382,6 +384,11 @@ internal static class NativeBattleTheftTests
         public Ff7BattleRng CreateRandom(Ff7BattleRngState state)
         {
             return new(kernel[2].Data.Span, state);
+        }
+
+        public Ff7BattleSession CreateSuccessor(SceneFormation formation, Ff7BattleSnapshot previous)
+        {
+            return new(formation, progress, kernel, modifiers, 1, previousFormation: previous, systemMessages: Messages);
         }
     }
 

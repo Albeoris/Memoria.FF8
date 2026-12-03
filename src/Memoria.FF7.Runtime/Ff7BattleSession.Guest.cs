@@ -49,6 +49,7 @@ public interface IFf7BattleGuestAttack
     long HostTick { get; }
     bool ContactPublished { get; }
     string? PlayerAttackUnsupportedReason => null;
+    ushort? PlayerAttackTheftLevel => null;
     bool Supports(Ff7BattleGuestAttackTarget target);
     void Begin(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target);
     Ff7BattleGuestAttackUpdate Advance(long hostTick);
@@ -167,7 +168,7 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
-        if (!SupportsGuestAbility(guest, ability, DescribeGuestTarget(targetSlot)) || GuestAbilityRequiresMagic(guest, ability) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(slot).Actor.Statuses))
+        if (ability == 0 && GuestPlayerTheftUnavailableReason(guest, targetSlot) is not null || !SupportsGuestAbility(guest, ability, DescribeGuestTarget(targetSlot)) || GuestAbilityRequiresMagic(guest, ability) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(slot).Actor.Statuses))
         {
             return false;
         }
@@ -184,6 +185,7 @@ public sealed partial class Ff7BattleSession
             return false;
         }
         IFf7BattleGuestAttack guest = RequireGuestAttack(command);
+        bool playerTheft = command is { CommandId: (byte)Ff7BattleCommand.Attack, CompelledAttack: false } && guest.PlayerAttackTheftLevel.HasValue;
         if (command is { CommandId: (byte)Ff7BattleCommand.Attack, CompelledAttack: false } && guest is not IFf7BattleGuestProcess { ProcessActive: true } && guest.PlayerAttackUnsupportedReason is { } attackUnavailable)
         {
             RejectGuestAbility(command, attackUnavailable);
@@ -206,6 +208,12 @@ public sealed partial class Ff7BattleSession
         }
         command = command with { TargetMask = RedirectNativeSuccessorTargets(command.TargetMask, Mask(state.Actors.Where(actor => (actor.Actor.Conditions & 8) != 0))) };
         Ff7BattleGuestInvocation invocation = GuestInvocation(command, Tick);
+        playerTheft &= invocation.TargetSlot >= 4;
+        if (playerTheft && GuestPlayerTheftUnavailableReason(guest, invocation.TargetSlot) is { } theftUnavailable)
+        {
+            RejectGuestAbility(command, theftUnavailable);
+            return true;
+        }
         if (command.GuestPresentationConfirmed)
         {
             DispatchConfirmedGuestMagic(command, guest, invocation);
@@ -317,7 +325,7 @@ public sealed partial class Ff7BattleSession
             }
         }
         guest.Begin(invocation, VisualPlacement(command.ActorSlot), targetDescription);
-        state = state with { Action = new(command, Tick, -1), GuestAttackUsed = true };
+        state = state with { Action = new(command, Tick, -1) { GuestPlayerTheft = playerTheft }, GuestAttackUsed = true };
         return true;
     }
 
@@ -525,7 +533,16 @@ public sealed partial class Ff7BattleSession
         Replace(source);
         Ff7BattleActionVitals sourceVitals = GuestItemVitals(source);
         Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
-        Ff7BattleActionReceipt result = Ff7NativeBattleActionResolver.ResolveGuestContact(ProjectGuestSourceStatusStats(command.ActorSlot, hit.Source with { BackRow = (source.Actor.Conditions & 0x40) != 0 }), sourceVitals, Stats(target), targetVitals, attack, hit.StatusRecord, random, sameActor: command.ActorSlot == targetSlot, originStatusResistances: GetGuestProjection(targetSlot)?.OriginStatusResistances);
+        bool playerTheft = targetSlot >= 4 && state.Action?.GuestPlayerTheft == true;
+        Ff7BattleDamageActor targetStats = Stats(target);
+        Ff7BattleActionReceipt result = Ff7NativeBattleActionResolver.ResolveGuestContact(ProjectGuestSourceStatusStats(command.ActorSlot, hit.Source with { BackRow = (source.Actor.Conditions & 0x40) != 0 }), sourceVitals, targetStats, targetVitals, attack, hit.StatusRecord, random, sameActor: command.ActorSlot == targetSlot, originStatusResistances: GetGuestProjection(targetSlot)?.OriginStatusResistances, requestPlayerTheft: playerTheft);
+        if (result.PlayerTheftAdmitted)
+        {
+            ushort sourceLevel = RequireGuestAttack(command).PlayerAttackTheftLevel ?? throw new InvalidDataException("A saved Mug attack requires its current FFVIII character level.");
+            Ff7PlayerTheftResult theft = Ff7NativePlayerTheft.Resolve(Enemy(targetSlot).Rewards.Items, target.PlayerTheftConsumed, sourceLevel, targetStats.Level, sneakGlove: false, random.NextByte);
+            ApplyPlayerTheftResult(command.ActorSlot, targetSlot, theft);
+            target = Actor(targetSlot);
+        }
         PublishHit(command, target, attack, result);
         if (!result.Damage.Missed)
         {

@@ -38,6 +38,9 @@ public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long S
     public bool ElectromagStarted { get; init; }
     public bool GuestPresentationOnly { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GuestPlayerTheft { get; init; }
+
     public ushort GuestAppliedTargets { get; init; }
     public int? FacingYaw { get; init; }
     public Ff7BattleReactionState? TargetReactions { get; init; }
@@ -965,6 +968,10 @@ public sealed partial class Ff7BattleSession
         if (snapshot.Action is { GuestAttackTargetCue: byte cue } guest && (cue != 4 || guest.Applied || guest.GuestLimit is not null || !guest.Command.GuestAttack || guest.Command.GuestAbility != 0 || guest.Command.CommandId != (byte)Ff7BattleCommand.Attack))
         {
             throw new InvalidDataException("FFVII battle snapshot has an unowned guest Attack target cue.");
+        }
+        if (snapshot.Action is { GuestPlayerTheft: true } theft && (theft.Command is not { GuestAttack: true, GuestAbility: 0, CommandId: (byte)Ff7BattleCommand.Attack } || (theft.Command.TargetMask & 0x3F0) != theft.Command.TargetMask || !System.Numerics.BitOperations.IsPow2(theft.Command.TargetMask)))
+        {
+            throw new InvalidDataException("FFVII battle snapshot has an unowned guest Mug contact.");
         }
         snapshot.Queue.Validate();
         ValidatePendingGuestDispatch(snapshot);

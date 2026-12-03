@@ -11,10 +11,13 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverGuestStatusHostTests
 {
-    [Fact]
-    public void Equipped_Mug_keeps_its_label_and_declines_manual_and_retained_Attack_without_spending()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Equipped_Mug_keeps_its_label_and_credits_the_host_after_cold_contact(bool smartAttack)
     {
-        using Fixture fixture = new(mug: true);
+        const ushort replacedItem = 42;
+        using Fixture fixture = new(mug: true, additionalItems: ["Potion"], formationId: 420);
         fixture.Ready(0);
         Ff7BattleSession host = fixture.Host;
         CrossoverGuestHostActions guest = fixture.Providers[0];
@@ -23,31 +26,72 @@ public sealed class CrossoverGuestStatusHostTests
         Ff7BattleCommandOption mug = Assert.Single(entry.Options);
         Assert.Equal(native.Name, entry.Name);
         Assert.Equal(native.Name, mug.DisplayName);
-        Assert.Equal((ushort)0, mug.ValidTargets);
-        Assert.Contains("FFVII enemy item theft", mug.UnsupportedReason);
-        Assert.Equal(mug.UnsupportedReason, host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Attack, 0, 4));
-        string before = JsonSerializer.Serialize(host.Capture());
-        Assert.False(host.Submit(0, Ff7BattleCommand.Attack, 0, 1 << 4));
-        Assert.False(host.SubmitGuestAttack(0, 4));
-        Assert.False(guest.SubmitSmartAttack(guest.PreviewSmartAttack(4, forcePhysical: true)));
-        Assert.Equal(before, JsonSerializer.Serialize(host.Capture()));
-
-        Ff7BattleSnapshot queued = host.Capture();
-        int sourceIndex = Array.FindIndex(queued.Actors, actor => actor.Actor.Slot == 0);
-        queued.Actors[sourceIndex] = queued.Actors[sourceIndex] with { AwaitingTurn = false };
-        queued = queued with { Queue = Ff7BattleCommandQueue.StageReady(queued.Queue, 0, (byte)Ff7BattleCommand.Attack, targetMask: 1 << 4, guestAttack: true) };
-        fixture.RestoreQueuedBoundary(queued);
-        for (int tick = 0; tick < 200 && fixture.Host.GuestAbilityFailure is null; tick++)
+        Assert.NotEqual(0, mug.ValidTargets & (1 << 4));
+        Assert.Null(mug.UnsupportedReason);
+        Assert.Null(host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Attack, 0, 4));
+        Assert.Equal((ushort)100, guest.PlayerAttackTheftLevel);
+        ushort potion = fixture.Item("Potion");
+        int potionStock = guest.ItemStock(potion);
+        Assert.True(potionStock > 0);
+        Assert.DoesNotContain(host.Capture().Inventory, item => item.ItemId == replacedItem);
+        uint beforeHp = fixture.Hp(4);
+        if (smartAttack)
+        {
+            BattleSmartAttackPreview preview = guest.PreviewSmartAttack(4, forcePhysical: true);
+            Assert.Equal(BattleAbility.Attack, preview.Ability);
+            Assert.True(guest.SubmitSmartAttack(preview));
+        }
+        else
+        {
+            Assert.True(host.Submit(0, Ff7BattleCommand.Attack, 0, 1 << 4));
+        }
+        fixture.RestoreQueuedBoundary();
+        for (int tick = 0; tick < 200 && fixture.Host.Action is null; tick++)
         {
             fixture.Host.Advance(waitForCommand: true);
         }
-        Assert.Equal(mug.UnsupportedReason, fixture.Host.GuestAbilityFailure?.Reason);
-        Assert.Equal(0, fixture.Host.ReadyPlayer);
-        Assert.Null(fixture.Host.Action);
-        Assert.Null(fixture.Host.LastHit);
-        Assert.Equal(queued.Inventory, fixture.Host.Capture().Inventory);
+        Assert.True(fixture.Host.Action is { GuestPlayerTheft: true, Applied: false });
+        fixture.RestoreQueuedBoundary();
+        Assert.Equal(1, fixture.Complete(0, 1));
+        Assert.False(fixture.Host.Actors.Single(actor => actor.Actor.Slot == 0).AwaitingTurn);
+        for (int tick = 0; tick < 200 && !fixture.Host.Capture().Inventory.Any(item => item.ItemId == replacedItem); tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+        }
+        Ff7BattleSnapshot settled = fixture.Host.Capture();
+        Assert.True(fixture.Hp(4) < beforeHp);
+        Assert.True(settled.Actors.Single(actor => actor.Actor.Slot == 4).PlayerTheftConsumed);
+        Assert.False(settled.Actors.Single(actor => actor.Actor.Slot == 6).PlayerTheftConsumed);
+        Assert.Equal(1, Assert.Single(settled.Inventory, item => item.ItemId == replacedItem).Quantity);
+        Assert.Equal(potionStock, fixture.Providers[0].ItemStock(potion));
+    }
 
+    [Fact]
+    public void Failed_Mug_preserves_physical_damage_without_credit_or_drop_exclusion()
+    {
+        using Fixture fixture = new(mug: true, formationId: 420, mugLevel: 1, mugEnemyLevel: 75);
+        fixture.Ready(0);
+        Ff7BattleSession host = fixture.Host;
+        Ff7InventorySlot[] stock = host.Capture().Inventory;
+        Assert.Equal((ushort)1, fixture.Providers[0].PlayerAttackTheftLevel);
+        Assert.Equal((ushort)75, host.EnemyExtension(4)!.Level);
+        Assert.True(host.SubmitGuestAttack(0, 4));
+        Assert.Equal(1, fixture.Complete(0, 1));
+
+        Ff7BattleSnapshot settled = host.Capture();
+        Assert.False(host.LastHit!.Damage.Missed);
+        Assert.True(host.LastHit.Damage.Damage > 0);
+        Assert.False(settled.Actors.Single(actor => actor.Actor.Slot == 4).PlayerTheftConsumed);
+        Assert.Equal(stock, settled.Inventory);
+    }
+
+    [Fact]
+    public void Compelled_Attack_does_not_inherit_the_guests_equipped_Mug()
+    {
+        using Fixture fixture = new(mug: true, formationId: 420);
+        fixture.Ready(0);
         Ff7BattleSnapshot compelled = fixture.Host.Capture();
+        int sourceIndex = Array.FindIndex(compelled.Actors, actor => actor.Actor.Slot == 0);
         compelled.Actors[sourceIndex] = compelled.Actors[sourceIndex] with { AwaitingTurn = false };
         compelled = compelled with { Queue = Ff7BattleCommandQueue.StageReady(compelled.Queue, 0, (byte)Ff7BattleCommand.Attack, guestAttack: true, compelledAttack: true) };
         fixture.RestoreQueuedBoundary(compelled);
@@ -55,6 +99,7 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Equal(0, fixture.Host.LastHit!.Source);
         Assert.True(fixture.Host.LastHit.Target >= 4);
         Assert.Equal(compelled.Inventory, fixture.Host.Capture().Inventory);
+        Assert.DoesNotContain(fixture.Host.Actors, actor => actor.PlayerTheftConsumed);
     }
 
     [Fact]
@@ -343,7 +388,7 @@ public sealed class CrossoverGuestStatusHostTests
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -365,7 +410,7 @@ public sealed class CrossoverGuestStatusHostTests
                 Assert.True(passive >= 0);
                 int row = origin.FindPhysicalRow(0);
                 NativeCharacterVital character = origin.Records[row];
-                origin.Records[row] = character with { Junction = character.Junction with { Abilities = checked((uint)(58 + passive)) } };
+                origin.Records[row] = character with { Experience = NativeStatDefinitions.ExperienceForLevel(mugLevel, origin.Definitions.Characters[0]), Junction = character.Junction with { Abilities = checked((uint)(58 + passive)) } };
             }
             if (economical != 0)
             {
@@ -419,7 +464,9 @@ public sealed class CrossoverGuestStatusHostTests
             Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
             IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
             Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
-            Ff7BattleSession initial = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, animations: animations);
+            Ff7BattleSystemMessages? messages = mug ? Ff7BattleSystemMessages.Load(installation) : null;
+            Ff7EnemyExtensionCatalog? extensions = mug ? new([new(1, "mug-test", [new() { EnemyId = 0x39, ScaleLevel = true, ItemReplacements = [new(1, "steal", 14, 42)] }])]) : null;
+            Ff7BattleSession initial = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, animations: animations, enemyExtensions: extensions, enemyExtensionPartyLevels: mug ? [mugEnemyLevel] : null, systemMessages: messages);
             roster = CrossoverBattleRoster.Create(Guid.NewGuid(), initial.Capture(), Enumerable.Range(0, guestCount).Select(slot => new CrossoverBattleBinding(slot, slot, slot)).ToArray(), []);
             for (int slot = 0; slot < guestCount; slot++)
             {
@@ -429,8 +476,8 @@ public sealed class CrossoverGuestStatusHostTests
             }
             Ff7BattleSnapshot state = initial.Capture();
             state = state with { Actors = state.Actors.Select(actor => actor.Actor.Slot >= 4 ? actor with { Actor = actor.Actor with { Statuses = 0x400 }, Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, 0x400) } : actor).ToArray() };
-            Host = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: state, animations: animations);
-            restoreHost = saved => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: saved, animations: animations);
+            Host = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: state, animations: animations, systemMessages: messages);
+            restoreHost = saved => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: saved, animations: animations, systemMessages: messages);
             encounter = new(roster, origin, Host, game.ReadNewGameGlobalRandom(), NativeCrtRandomState.FromColdProcess(), economy, null);
             Providers = new CrossoverGuestHostActions[guestCount];
             renderer = new(archive, formation.LocationId);

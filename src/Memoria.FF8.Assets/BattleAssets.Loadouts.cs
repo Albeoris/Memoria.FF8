@@ -58,9 +58,14 @@ public sealed partial class BattleAssets
     public BattleResolvedLoadout ResolveBattleLoadout(GameState state, int characterId, int nativeWeaponId)
     {
         ArgumentNullException.ThrowIfNull(state);
-        state.BattleLoadouts?.Validate();
-        BattleCharacterLoadoutOverride? assignment = state.BattleLoadouts?.Get(characterId);
-        int weaponId = state.BattleLoadouts?.ResolveWeaponId(characterId) ?? nativeWeaponId;
+        return ResolveBattleLoadout(characterId, nativeWeaponId, state.BattleLoadouts);
+    }
+
+    public BattleResolvedLoadout ResolveBattleLoadout(int characterId, int nativeWeaponId, BattleLoadoutOverrides? overrides)
+    {
+        overrides?.Validate();
+        BattleCharacterLoadoutOverride? assignment = overrides?.Get(characterId);
+        int weaponId = overrides?.ResolveWeaponId(characterId) ?? nativeWeaponId;
         BattleWeaponProfile profile = ReadWeaponProfile(weaponId);
         BattleLimitFamily[] families = assignment?.LimitFamilies ?? BattleLimitFamilyRules.NativeFamilies(characterId);
         return new(characterId, WeaponDefinitions[weaponId], profile, families.Select(ReadNativeLimitFamily).ToArray());

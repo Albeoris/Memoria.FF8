@@ -262,7 +262,7 @@ public sealed partial class Ff7BattleSession
             if (guestAttack is not null)
             {
                 string? attackReason = guestAttack.PlayerAttackUnsupportedReason;
-                ushort targets = attackReason is null ? Mask(state.Actors.Where(target => target.Actor.Slot >= 4 && IsAlive(target) && (target.Actor.Conditions & 8) != 0 && guestAttack.Supports(DescribeGuestTarget(target.Actor.Slot)))) : (ushort)0;
+                ushort targets = attackReason is null ? Mask(state.Actors.Where(target => target.Actor.Slot >= 4 && IsAlive(target) && (target.Actor.Conditions & 8) != 0 && guestAttack.Supports(DescribeGuestTarget(target.Actor.Slot)) && GuestPlayerTheftUnavailableReason(guestAttack, target.Actor.Slot) is null)) : (ushort)0;
                 guest.Insert(0, new(Ff7BattleCommand.Attack, 0, targets, true, true) { UnsupportedReason = attackReason });
                 if (guestAttack is not IFf7BattleGuestAbilities && guestAttack is IFf7BattleGuestLimit { LimitReady: true } limit)
                 {
@@ -1128,7 +1128,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleRng candidate = new(kernel[2].Data.Span, random.Capture());
         bool completed = progress.CompletedBattles.Any(receipt => receipt.FieldGeneration == fieldGeneration && receipt.RequestId == RequestId);
         Ff7Progress resultProgress = completed ? progress : PublishVitals(progress);
-        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasPlayerTheftConsumedDrop);
+        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasPlayerTheftConsumedDrop, occurrenceReward: ReadRewardForOccurrence);
     }
 
     public Ff7BattleReward PreviewVictory()
@@ -1142,7 +1142,7 @@ public sealed partial class Ff7BattleSession
             return new(0, 0, 0, []);
         }
         Ff7BattleRng preview = new(kernel[2].Data.Span, random.Capture());
-        return Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward, HasPlayerTheftConsumedDrop);
+        return Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward, HasPlayerTheftConsumedDrop, ReadRewardForOccurrence);
     }
 
     private bool IsBossBattle => animations is not null && state.Actors.Any(actor => actor.Actor.Slot >= 4 && Ff7BattleActorDeath.IsBossKind(animations.DeathType(ActorModel(actor.Actor.Slot))));
@@ -1163,6 +1163,11 @@ public sealed partial class Ff7BattleSession
     {
         SceneBattleEnemy enemy = Data.Enemies.Single(candidate => ReferenceEquals(candidate.Placement, instance));
         return Actor(enemy.FormationSlot + 4).PlayerTheftConsumed;
+    }
+
+    private SceneEnemyReward ReadRewardForOccurrence(SceneEnemyInstance instance)
+    {
+        return Data.Enemies.Single(candidate => ReferenceEquals(candidate.Placement, instance)).Rewards;
     }
 
     private bool IsDefeated(SceneEnemyInstance instance)

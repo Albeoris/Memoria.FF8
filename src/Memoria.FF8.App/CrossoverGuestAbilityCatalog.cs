@@ -63,7 +63,14 @@ internal static class CrossoverGuestAbilityCatalog
         }
         if (crisisLevel != 0)
         {
-            AddLimits(choices, nativeActions, readCommand, kit, limits, crisisLevel);
+            if (kit.LimitLoadoutUnsupportedReason is { } unsupported)
+            {
+                choices.Add(new(Key(5, 0), 5, "Limit", "Limit", null, 0, unsupported));
+            }
+            else if (!kit.LoadoutLimitsDisabled)
+            {
+                AddLimits(choices, nativeActions, readCommand, kit, limits, crisisLevel);
+            }
         }
         return choices;
     }

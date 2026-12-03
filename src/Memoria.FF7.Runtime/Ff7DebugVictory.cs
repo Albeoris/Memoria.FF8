@@ -16,7 +16,7 @@ public static class Ff7DebugVictory
         return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters).Progress;
     }
 
-    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null)
+    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null)
     {
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(formation);
@@ -41,7 +41,7 @@ public static class Ff7DebugVictory
         {
             throw new InvalidDataException("FFVII victory requires its original growth and equipment kernel sections.");
         }
-        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop);
+        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward);
         Ff7NativeGrowth growth = new(KernelGrowthTables.Read(kernel[2].Data.Span));
         List<Ff7MateriaState> materia = [.. progress.Materia];
         Dictionary<int, Ff7CharacterState> changed = [];
@@ -106,7 +106,7 @@ public static class Ff7DebugVictory
         return new(result, reward, characterGrowth, materiaGrowth, items);
     }
 
-    public static Ff7BattleReward ResolveRewards(SceneFormation formation, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null)
+    public static Ff7BattleReward ResolveRewards(SceneFormation formation, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null)
     {
         ulong experience = 0;
         ulong gil = 0;
@@ -114,7 +114,7 @@ public static class Ff7DebugVictory
         List<Ff7RewardItem> items = [];
         foreach (SceneEnemyInstance instance in formation.Enemies.Where(enemy => enemy.EnemyId != -1 && (defeated is null || defeated(enemy))))
         {
-            SceneEnemyReward enemy = formation.EnemyRewards.Single(enemy => enemy.EnemyId == instance.EnemyId);
+            SceneEnemyReward enemy = occurrenceReward?.Invoke(instance) ?? formation.EnemyRewards.Single(enemy => enemy.EnemyId == instance.EnemyId);
             experience += experienceReward?.Invoke(instance) ?? enemy.Experience;
             gil += gilReward?.Invoke(instance) ?? enemy.Gil;
             ap = unchecked(ap + enemy.AbilityPoints);

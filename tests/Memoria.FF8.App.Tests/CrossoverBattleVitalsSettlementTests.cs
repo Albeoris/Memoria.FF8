@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -25,6 +26,89 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.False(pager.MoveNext(rows.Length));
         CrossoverGuestBattleRewards suppressed = new(new(new Dictionary<byte, ushort>(), new Dictionary<byte, ushort>()), 0);
         Assert.Empty(suppressed.ExperienceRows([guest], _ => throw new InvalidOperationException("No name should be read without an award.")));
+    }
+
+    [Fact]
+    public void Mixed_battle_uses_saved_dress_and_same_style_weapon_across_admission_and_private_restore()
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using GameAssets game = new(ff8Root!);
+        using BattleAssets assets = new(ff8Root!);
+        NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
+        int row = installed.FindPhysicalRow(0);
+        const byte dress = 1;
+        const byte weapon = 2;
+        GameState nativeState = new()
+        {
+            CharacterVitals = installed,
+            CharacterAppearance = game.ReadNewGameCharacterAppearance().SetDressAtRow(checked((byte)row), dress),
+            BattleLoadouts = new() { Characters = ImmutableSortedDictionary<int, BattleCharacterLoadoutOverride>.Empty.Add(0, new() { WeaponId = weapon }) }
+        };
+        BattleCombatantDefinition control = Assert.Single(BattlePartyProjection.Create(nativeState, null, LiveMenuCatalog.ReadInstalled(game), assets, [checked((byte)row)]));
+        Assert.Equal((int)dress, control.Costume);
+        Assert.Equal((int)weapon, control.WeaponId);
+        BattleModel body = assets.LoadPlayer(0, control.Costume);
+        Assert.NotEqual(assets.LoadPlayer(0).Name, body.Name);
+        BattleModel nativeWeapon = Assert.IsType<BattleModel>(assets.ResolvePlayerRenderWeapon(0, weapon, body));
+
+        GameplaySaveComponentDocument defaults = GameplaySaveSessionLoaderTests.Document(game, world: false);
+        GameplaySaveProgression progression = defaults.Progression!;
+        GameplaySaveComponentDocument document = defaults with
+        {
+            Characters = GameplaySaveCharacters.Capture(installed),
+            BattleLoadouts = nativeState.BattleLoadouts,
+            Progression = progression with { Collections = progression.Collections with { Dresses = nativeState.CharacterAppearance!.Records.Select(appearance => appearance.Dress).ToArray() } }
+        };
+        using MemoryStream payload = new();
+        GameplaySaveCodec.Write(payload, document);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        original.SetRandomEncountersEnabled(false);
+        original.SetFullCombatEnabled(true);
+        for (int tick = 0; tick < 4500 && original.Battle is null; tick++)
+        {
+            StepOpening(original, tick);
+        }
+        Ff7BattleSession host = Assert.IsType<Ff7BattleSession>(original.Battle);
+        CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = original.Capture(), Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombat = new(0, 0) };
+        CrossoverFf8BattleKit projected = CrossoverFf8BattleKit.Read(installed, assets, 0, source: document);
+        Assert.Equal(control.NativeAttack!.RawRecord.ToArray(), projected.Attack.RawRecord.ToArray());
+        Assert.Equal(control.Hit, projected.Stats.Hit);
+        Assert.Equal(control.NativeAttack.Power, projected.Attack.Power);
+        using CrossoverMixedBattle mixed = new(ff8Root!, source, host);
+        mixed.Actions.ReprojectWorkingKit();
+        AssertEquipment(mixed);
+
+        CombinedSessionSave retained = source with { Ff7 = original.Capture(), MixedBattlePayload = mixed.Capture() };
+        using Ff7Session cold = Ff7Session.Restore(installation, retained.Ff7!);
+        using CrossoverMixedBattle restored = new(ff8Root!, retained, cold.Battle!);
+        AssertEquipment(restored);
+
+        CrossoverGunbladeHostSnapshot oldSnapshot = mixed.Attack.Capture() with { Equipment = null };
+        CrossoverFf8BattleKit legacy = CrossoverFf8BattleKit.Read(installed, assets, 0, row, document, oldSnapshot);
+        Assert.Equal((byte)0, legacy.Costume);
+        Assert.Equal(installed.GetBattleWeapon(row), legacy.Weapon);
+
+        int foreign = assets.WeaponDefinitions.First(definition => definition.CharacterId == 2).Id;
+        BattleLoadoutOverrides incompatible = new() { Characters = ImmutableSortedDictionary<int, BattleCharacterLoadoutOverride>.Empty.Add(0, new() { WeaponId = foreign, LimitFamilies = [BattleLimitFamily.Shot] }) };
+        CrossoverFf8BattleKit unavailable = CrossoverFf8BattleKit.Read(installed, assets, 0, row, document with { BattleLoadouts = incompatible });
+        Assert.Equal(installed.GetBattleWeapon(row), unavailable.Weapon);
+        Assert.Equal(dress, unavailable.Costume);
+        Assert.NotNull(unavailable.AttackLoadoutUnsupportedReason);
+        Assert.True(unavailable.LoadoutLimitsDisabled);
+        Assert.NotNull(unavailable.LimitLoadoutUnsupportedReason);
+
+        void AssertEquipment(CrossoverMixedBattle battle)
+        {
+            Assert.Equal(new CrossoverGuestEquipment(dress, weapon), battle.Attack.Capture().Equipment);
+            var visual = Assert.IsType<Memoria.FF8.Rendering.CrossoverFf8BattleActorVisual>(battle.Attack.Visual);
+            Assert.Equal(body.Name, visual.Body.Name);
+            Assert.Equal(nativeWeapon.Name, visual.Weapon!.Name);
+            Assert.Equal(dress, visual.Model.FileSelector129);
+            Assert.Equal(assets.ReadWeaponProfile(weapon).Tier, visual.Model.FileSelector128.GetValueOrDefault());
+        }
     }
 
     [Fact]

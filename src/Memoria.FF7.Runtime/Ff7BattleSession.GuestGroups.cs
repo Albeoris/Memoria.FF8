@@ -54,7 +54,7 @@ public sealed partial class Ff7BattleSession
         }
         if (command == Ff7BattleCommand.Attack)
         {
-            return guest.PlayerAttackUnsupportedReason ?? (guest.Supports(target) ? null : "The original attack cannot reach this target.");
+            return guest.PlayerAttackUnsupportedReason ?? GuestPlayerTheftUnavailableReason(guest, targetSlot) ?? (guest.Supports(target) ? null : "The original attack cannot reach this target.");
         }
         if (guest is IFf7BattleGuestAbilities catalog)
         {

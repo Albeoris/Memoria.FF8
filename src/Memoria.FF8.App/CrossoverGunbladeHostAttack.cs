@@ -59,6 +59,8 @@ internal sealed record CrossoverGunbladeHostPlacement(Ff7BattlePosition Anchor, 
 internal sealed record CrossoverGunbladeHostSnapshot(Guid EncounterId, Ff7BattleGuestInvocation? Invocation, long HostTick, long Subticks, bool HalfSubtick, bool PendingPress, CrossoverGunbladeHostPlacement? Placement, CrossoverGunbladePresentationState? Presentation, NativeGlobalRandomState GlobalRandom, NativeBattleAuxiliaryState Auxiliary, short? Sine, short? Cosine, int AdjustedDistance)
 {
     public NativeGlobalRandomState? OriginGlobalRandom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestEquipment? Equipment { get; init; }
     public bool Cancelled { get; init; }
     public long? ReactionTick { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -118,9 +120,9 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         sourceOwner = roster.ReadModelOwner(ActorSlot) as BattlePartyModelOwner ?? throw new InvalidDataException("The guest Attack requires its original party actor.");
         sourceRoster = new([sourceOwner]);
         sourceAliases = new(sourceRoster, [(NativeBattleModelSlot.Decode(checked((byte)ActorSlot)), sourceOwner)]);
-        body = assets.LoadPlayer(kit.CharacterId);
+        body = assets.LoadPlayer(kit.CharacterId, kit.Costume);
         weapon = assets.ResolvePlayerRenderWeapon(kit.CharacterId, kit.Weapon, body);
-        resource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, WeaponId = kit.Weapon });
+        resource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, Costume = kit.Costume, WeaponId = kit.Weapon });
         sequences = game.ReadNativeBattleCommandSequences();
         graphicsRules = game.ReadNativeBattleGraphicsRules();
         entryResource = new(resource.BindPartyEntryAnimationBank);
@@ -182,12 +184,13 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
 
     public CrossoverGunbladeHostSnapshot Capture() => state with
     {
+        Equipment = kit.Equipment,
         IdleTextures = state.IdleTextures is { } textures ? NativeBattleEffectComponentStorage.Capture(textures) : null,
         PhysicalEffects = state.PhysicalEffects is { } effects ? CapturePhysicalEffects(effects) : null
     };
     public void ReprojectKit(CrossoverFf8BattleKit current)
     {
-        if (current.CharacterId != kit.CharacterId || current.RecordRow != kit.RecordRow || current.Weapon != kit.Weapon || current.Attack.AttackType != kit.Attack.AttackType)
+        if (current.CharacterId != kit.CharacterId || current.RecordRow != kit.RecordRow || current.Weapon != kit.Weapon || current.Costume != kit.Costume || current.Attack.AttackType != kit.Attack.AttackType)
         {
             throw new InvalidDataException("The updated guest kit contradicts the loaded character or weapon.");
         }

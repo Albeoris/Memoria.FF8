@@ -24,7 +24,7 @@ internal sealed partial class CrossoverGuestHostActions
     private CrossoverNativeRenzokukenSelection? limitSelection;
     private CrossoverGuestRenzokukenHostState? limit;
 
-    public bool LimitReady => kit.Limit.Command == 5 && limitOptions is ushort options && ((options & 1) == 0 || limitUiRandom is not null) && limitSelection is { Crisis: > 0 } selected && SelectsSupported(selected);
+    public bool LimitReady => !kit.LoadoutLimitsDisabled && kit.Limit.Command == 5 && limitOptions is ushort options && ((options & 1) == 0 || limitUiRandom is not null) && limitSelection is { Crisis: > 0 } selected && SelectsSupported(selected);
     public int PublishedContacts => limit?.Program.Trigger.Consumed ?? 0;
     public SceneCameraPlacement? LeasedCamera => limit is { } current ? current.Camera?.ForHost(current.Placement)
         : PresentedFire is { Presentation.RenderCamera: { } pose } active ? CrossoverBattleCamera.ForHost(pose, active.Presentation.RenderProjection, active.Placement) : null;
@@ -33,6 +33,10 @@ internal sealed partial class CrossoverGuestHostActions
 
     public string? LimitTargetUnsupportedReason(Ff7BattleGuestAttackTarget target, bool prioritize = false)
     {
+        if (kit.LoadoutLimitsDisabled)
+        {
+            return kit.LimitLoadoutUnsupportedReason ?? "No Limit family is assigned in the suspended FFVIII save.";
+        }
         if (!attack.Supports(target) || limitSelection is not { Crisis: > 0 } selection)
         {
             return "The original Limit source or selected target is not ready.";
