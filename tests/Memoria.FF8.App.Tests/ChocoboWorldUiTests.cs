@@ -138,8 +138,10 @@ public sealed class ChocoboWorldUiTests
                 UiTheme theme = menus.CreateTheme();
                 view.Draw(canvas, theme);
                 UiLabel help = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), label => label.Text.Contains("MEMORIA_FF8_CHOCOBO_WORLD_EXE", StringComparison.Ordinal));
-                UiSize measured = canvas.MeasureText(help.Text, help.FontSize, help.Bounds.Width, theme.FontFamily);
-                Assert.True(measured.Height <= help.Bounds.Height + 0.01f, $"{presentation} {screen} {width}x{height}: {measured.Height} > {help.Bounds.Height}");
+                float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+                UiSize measured = canvas.MeasureText(help.Text, help.FontSize * scale, help.Bounds.Width * scale, theme.FontFamily);
+                float heightInPixels = help.Bounds.Height * scale;
+                Assert.True(measured.Height <= heightInPixels + 0.01f, $"{presentation} {screen} {width}x{height}: {measured.Height} > {heightInPixels}");
             }
         }
     }
