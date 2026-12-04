@@ -116,22 +116,22 @@ public sealed partial class MenuController
 
     private string? EditableWorkshopFamily(ModPackage package)
     {
-        if (package.IsBundled || package.Official is not null || guardianEditorName is null)
+        if (package.IsBundled || package.Official is not null)
         {
             return null;
         }
-        if (package.HasLighting)
+        if (package.HasLighting && lightingAuthoringAction is not null)
         {
             return "lighting";
         }
-        if (package.HasFieldScene3D)
+        if (package.HasFieldScene3D && Scene3DAction is not null)
         {
             return "scene";
         }
-        if (package.HasLocalization)
+        if (package.HasLocalization && OpenWorkshopLocalization is not null)
         {
             return "localization";
         }
-        return package.Format == ModFormat.Memoria && File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)) ? "gf" : null;
+        return readGuardianEditor is not null && GuardianEditorEditionSupported && package.Format == ModFormat.Memoria && File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)) ? "gf" : null;
     }
 }

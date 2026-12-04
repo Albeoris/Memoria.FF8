@@ -329,7 +329,14 @@ public sealed partial class MenuController
                 }
                 foreach (ModPackage package in projects)
                 {
-                    bool enabled = menus.workshopFamily != "gf" || menus.GuardianEditorEditionSupported && package.Status != ModEffectiveStatus.IncompatibleEdition;
+                    bool enabled = menus.workshopFamily switch
+                    {
+                        "gf" => menus.readGuardianEditor is not null && menus.GuardianEditorEditionSupported && package.Status != ModEffectiveStatus.IncompatibleEdition,
+                        "lighting" => menus.lightingAuthoringAction is not null,
+                        "scene" => menus.Scene3DAction is not null,
+                        "localization" => menus.OpenWorkshopLocalization is not null,
+                        _ => false
+                    };
                     string id = "workshop-project-" + package.Id;
                     content.Children.Add(menus.WorkshopRow(id, package.Name, package.RootDirectory, () => menus.OpenWorkshopProject(menus.workshopFamily, package), enabled, focus: TrackFocus));
                 }

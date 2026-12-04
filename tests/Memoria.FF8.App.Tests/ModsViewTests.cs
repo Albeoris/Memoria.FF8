@@ -237,6 +237,21 @@ public sealed class ModsViewTests : IDisposable
     }
 
     [Fact]
+    public void WorkshopCanBeBrowsedBeforeGameplayEditorsAreConnected()
+    {
+        using ModRuntime runtime = Runtime();
+        MenuController menu = Menu(runtime);
+        menu.Navigate(MenuInput.PageRight);
+        Assert.Equal("mods-create", menu.ScreenId);
+        UiView workspace = Arrange(menu);
+        Assert.True(Element(workspace, "workshop-family-gf").Enabled);
+        Assert.False(menu.Entries.Single(entry => entry.Id == "mods-create-new").Enabled);
+        Assert.False(menu.Entries.Single(entry => entry.Id == "mods-lighting-create").Enabled);
+        menu.Navigate(MenuInput.PageLeft);
+        Assert.Equal("mods", menu.ScreenId);
+    }
+
+    [Fact]
     public void RepresentativeBrowserStatesRenderWithBothThemesAndEnlargedText()
     {
         string? output = Environment.GetEnvironmentVariable("MEMORIA_MODS_PREVIEW_OUTPUT");
