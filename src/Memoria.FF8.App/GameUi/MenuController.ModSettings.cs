@@ -190,7 +190,7 @@ public sealed partial class MenuController
 
     private void ApplyModSetting(int index, int value, bool expandable = false)
     {
-        if (modService is null || modSettingsPackageId is null)
+        if (modService is null || modSettingsPackageId is null || RejectCatalogMutation())
         {
             return;
         }
@@ -329,7 +329,7 @@ public sealed partial class MenuController
         }
         if (action.Kind == "mod-compatibility-retry")
         {
-            if (modSettingsPackageId is { } packageId)
+            if (modSettingsPackageId is { } packageId && !RejectCatalogMutation())
             {
                 modLibrary?.RetryCompatibility(packageId);
             }

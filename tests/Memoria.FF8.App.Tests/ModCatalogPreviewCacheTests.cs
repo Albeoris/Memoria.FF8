@@ -78,13 +78,37 @@ public sealed class ModCatalogPreviewCacheTests
         await Cleanup(root);
     }
 
-    private static async Task<ModCatalogPreviewCache.Decoded> Wait(ModCatalogPreviewCache cache)
+    [Fact]
+    public async Task MissingArtworkReportsCompletionSoAnotherVisibleImageCanLoad()
+    {
+        string root = TemporaryRoot();
+        using HttpClient client = new(new Handler((request, _) => Task.FromResult(request.RequestUri!.AbsolutePath == "/missing"
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png(12, 8)) })));
+        using (ModCatalogPreviewCache cache = new(root, client))
+        {
+            cache.Request("https://example.invalid/missing");
+            ModCatalogPreviewCache.Result missing = await WaitResult(cache);
+            Assert.Equal("https://example.invalid/missing", missing.Url);
+            Assert.Null(missing.Image);
+
+            cache.Request("https://example.invalid/visible");
+            ModCatalogPreviewCache.Decoded visible = await Wait(cache);
+            Assert.Equal("https://example.invalid/visible", visible.Url);
+        }
+        await Cleanup(root);
+    }
+
+    private static async Task<ModCatalogPreviewCache.Decoded> Wait(ModCatalogPreviewCache cache) =>
+        Assert.IsType<ModCatalogPreviewCache.Decoded>((await WaitResult(cache)).Image);
+
+    private static async Task<ModCatalogPreviewCache.Result> WaitResult(ModCatalogPreviewCache cache)
     {
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         while (true)
         {
-            ModCatalogPreviewCache.Decoded? ready = cache.TakeCompleted();
+            ModCatalogPreviewCache.Result? ready = cache.TakeResult();
             if (ready != null)
             {
                 return ready;

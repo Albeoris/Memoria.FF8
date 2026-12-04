@@ -44,7 +44,8 @@ public sealed partial class MenuController
         {
             RestorePlayerSettingsSelection();
         }
-        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen ? 0 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
+        bool modWorkspace = IsModDestination(ScreenId) || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mods-search" or "mods-catalog-search" or "mods-preview" or "mods-library-details" or "mod-settings";
+        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel();
         root.Children.Add(anchored);
         anchored.Children.Add(IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
@@ -56,10 +57,15 @@ public sealed partial class MenuController
         {
             anchored.Children.Add(tutorialMessage);
         }
-        bool useModViewport = UsesSettingsWorkspace || ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings";
+        bool useModViewport = UsesSettingsWorkspace || modWorkspace;
         UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
-        _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
-        _view.Resize(UsesSettingsWorkspace ? junctionViewportWidth : _view.DesignWidth, UsesSettingsWorkspace ? junctionViewportHeight : _view.DesignHeight);
+        _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = modWorkspace ? Math.Min(1280, junctionViewportWidth) : useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = modWorkspace ? Math.Min(720, junctionViewportHeight) : useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
+        _view.Resize(useModViewport ? junctionViewportWidth : _view.DesignWidth, useModViewport ? junctionViewportHeight : _view.DesignHeight);
+        if (IsCatalogOverlayScreen)
+        {
+            RestoreCatalogOverlayFocus(_view);
+            return _view;
+        }
         if (settingsWorkspace is not null)
         {
             UiView settingsView = _view;
@@ -87,8 +93,15 @@ public sealed partial class MenuController
         }
         if (ScreenId == "mod-settings" && modSettingsEditor is { } editor)
         {
-            UiElement? selected = editor.NavigationControls.FirstOrDefault(element => element.Enabled && element.Id == SelectedEntry?.Id);
-            _view.Focus(selected ?? editor.NavigationControls.FirstOrDefault(element => element.Enabled));
+            UiElement? selected = editor.NavigationControls.FirstOrDefault(element => element.Id == SelectedEntry?.Id);
+            if (selected is { Enabled: false } && selected.Id == focusedModSettingsId)
+            {
+                editor.Scroll.EnsureVisible(selected);
+            }
+            else
+            {
+                _view.Focus(selected is { Enabled: true } ? selected : editor.NavigationControls.FirstOrDefault(element => element.Enabled));
+            }
             return _view;
         }
         var focusables = FocusableDescendants(root).ToArray();
@@ -101,7 +114,14 @@ public sealed partial class MenuController
                 ?? focusables.FirstOrDefault(element => element.Id == "preview-back"));
             return _view;
         }
-        _view.Focus(ScreenId is "mods" or "mods-catalog" or "mods-downloads" ? focusables.FirstOrDefault(element => element.Id == modFocusedControlId) ?? focusables.FirstOrDefault(element => element.Id == "commands") : ScreenId == "mods-create" ? focusables.FirstOrDefault(element => element.Id == createModsFocusedControlId && element.Enabled) ?? focusables.FirstOrDefault(element => element.Enabled) : IsSelectingCharacter ? focusables.FirstOrDefault(element => element.Id == selectedCharacterId) : focusables.OfType<UiList>().FirstOrDefault(list => list.Id == commandListId) ?? focusables.FirstOrDefault(element => element.Id == SelectedEntry?.Id) ?? focusables.FirstOrDefault());
+        if (IsModDestination(ScreenId))
+        {
+            UiElement[] available = focusables.Where(element => element.Visible && element.Enabled && !element.Bounds.IsEmpty).ToArray();
+            string preferred = ScreenId == "mods-create" ? createModsFocusedControlId : modFocusedControlId;
+            _view.Focus(available.FirstOrDefault(element => element.Id == preferred) ?? available.FirstOrDefault(element => element.Id == "commands") ?? available.FirstOrDefault());
+            return _view;
+        }
+        _view.Focus(IsSelectingCharacter ? focusables.FirstOrDefault(element => element.Id == selectedCharacterId) : focusables.OfType<UiList>().FirstOrDefault(list => list.Id == commandListId) ?? focusables.FirstOrDefault(element => element.Id == SelectedEntry?.Id) ?? focusables.FirstOrDefault());
         return _view;
     }
 

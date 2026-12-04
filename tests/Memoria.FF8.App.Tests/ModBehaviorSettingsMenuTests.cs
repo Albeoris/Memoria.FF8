@@ -142,6 +142,8 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.True(runtime.CommitPending());
         MenuController menu = Menu(runtime, ModRuntime.MemoriaPackageId);
         menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("mod-settings", menu.BuildView().FocusedElement?.Id);
+        menu.Navigate(MenuInput.Confirm);
         string toggleId = Assert.Single(menu.Entries, entry => entry.Label == "Meltdown").Id;
         Assert.Equal(toggleId, menu.SelectedEntry?.Id);
         Assert.False(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
@@ -198,7 +200,8 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.True(runtime.PreparePending(force: true));
         Assert.True(runtime.CommitPending());
         MenuController menu = Menu(runtime, ModRuntime.MemoriaPackageId);
-        Assert.False(Element(menu, "mod-selected-toggle").Visible);
+        Assert.True(Element(menu, "mod-settings").Visible);
+        menu.Navigate(MenuInput.Confirm);
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("mod-settings", menu.ScreenId);
         Assert.Equal(new[] { "Field", "Battle", "Party", "Items", "FFVII" }, menu.Entries.Where(entry => entry.Action?.Kind == "mod-settings-category").Select(entry => entry.Label));
@@ -409,6 +412,8 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         PublishDescriptorSettings();
         MenuController menu = Menu(runtime, ModRuntime.MemoriaPackageId);
         menu.ConnectLocalizationText((_, original) => original, () => runtime.LocalizationPrimaryTarget ?? "fr");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("mod-settings", menu.BuildView().FocusedElement?.Id);
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("mod-settings", menu.ScreenId);
         AssertLanguage("French description");

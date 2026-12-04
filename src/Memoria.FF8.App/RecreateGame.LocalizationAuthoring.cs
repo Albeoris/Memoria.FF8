@@ -29,7 +29,7 @@ internal sealed partial class RecreateGame
         public string? FontFamily { get; init; }
         public float? MaximumWidth { get; init; }
     }
-    private sealed record AuthoringSelection(ModPackage Package, LocalizationProject Project, LocalizationCatalog Catalog, IReadOnlyDictionary<string, LocalizationRecord> Rows, string InputIdentity, LocalizationInputRevision? Inputs);
+    private sealed record AuthoringSelection(ModPackage Package, LocalizationProject Project, LocalizationCatalog Catalog, IReadOnlyDictionary<string, LocalizationRecord> Rows, string InputIdentity, LocalizationInputRevision? Inputs, bool External = false);
     private readonly LocalizationWorkbenchController localizationWorkbench = new();
     private readonly List<AuthoringHit> authoringHits = [];
     private readonly Dictionary<int, DialogueState> observedAuthoringDialogues = [];
@@ -77,10 +77,21 @@ internal sealed partial class RecreateGame
     private void ConnectLocalizationWorkbench()
     {
         gameMenus!.ConnectLocalizationWorkbench(AuthoringEntries, AuthoringAction);
+        gameMenus.OpenWorkshopLocalization = OpenWorkshopTranslation;
         gameMenus.ReadNativeFontProfiles = () => nativeTextFont?.AvailableProfileIds ?? ["Auto"];
         InitializeAuthoringWorkspace();
         authoringTextInput = new(localizationWorkbench.TextInput);
-        gameMenus.Register(new MenuScreenDefinition { Id = "localization-catalog", Title = "Localization · Canonical catalog", Help = "Inspect exact rows without picking workbench chrome. Reference data remains read-only.", TitleText = _ => AuthoringHostText("catalog.title", "Localization · Canonical catalog"), HelpText = _ => AuthoringHostText("catalog.help", "Inspect exact rows without picking workbench chrome. Reference data remains read-only."), Entries = _ => AuthoringCatalogEntries(), GalleryEligible = false });
+        gameMenus.Register(new MenuScreenDefinition
+        {
+            Id = "localization-catalog",
+            Title = "Localization · Canonical catalog",
+            Help = "Inspect exact rows without picking workbench chrome. Reference data remains read-only.",
+            TitleText = _ => AuthoringHostText("catalog.title", "Localization · Canonical catalog"),
+            HelpText = _ => AuthoringHostText("catalog.help", "Inspect exact rows without picking workbench chrome. Reference data remains read-only."),
+            Entries = _ => AuthoringCatalogEntries(),
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildWorkshopCommandPage(c.CurrentScreen.Title, authoringSelection?.Package.Name, c.Entries)),
+            GalleryEligible = false
+        });
         gameMenus.Register(new MenuScreenDefinition { Id = "localization-shortcuts", Title = "Localization · Editor shortcuts", Help = "Choose a command, release the current key, then press its new shortcut. Escape cancels capture.", TitleText = _ => AuthoringHostText("shortcuts.title", "Localization · Editor shortcuts"), HelpText = _ => AuthoringHostText("shortcuts.help", "Choose a command, release the current key, then press its new shortcut. Escape cancels capture."), Entries = _ => AuthoringShortcutEntries(), GalleryEligible = false });
         localizationWorkbench.ObservationText = AuthoringObservationText;
         localizationWorkbench.CompatibilityRevision = () => $"{uiPreferences.TextFontMode}:{uiPreferences.TextLayoutMode}:{nativeTextFont?.Revision}";
@@ -110,6 +121,10 @@ internal sealed partial class RecreateGame
                 resourceHost!.Mods.Refresh();
                 ReloadAuthoringSelection();
             }
+            if (result.Status is LocalizationCommitStatus.Saved or LocalizationCommitStatus.Unchanged)
+            {
+                ReturnToWorkshopTranslationRows();
+            }
             gameMenus?.InvalidateLiveData();
         };
         localizationWorkbench.Cancelled = () =>
@@ -121,6 +136,7 @@ internal sealed partial class RecreateGame
             drainUiButtons = true;
             gameMenus?.InvalidateLiveData();
             SynchronizeUiMoviePause();
+            ReturnToWorkshopTranslationRows();
         };
         localizationWorkbench.Disabled = DisableLocalizationWorkbench;
         localizationWorkbench.SelectProjectRequested = () =>
@@ -139,7 +155,11 @@ internal sealed partial class RecreateGame
                 OpenLocalizationProjectMenu();
             }
         };
-        localizationWorkbench.DisableCancelled += () => authoringChooseProjectRequested = false;
+        localizationWorkbench.DisableCancelled += () =>
+        {
+            authoringChooseProjectRequested = false;
+            pendingWorkshopTranslationPath = null;
+        };
         localizationWorkbench.OpenObservation = occurrence =>
         {
             if (observedAuthoringBindings.TryGetValue(occurrence.Id, out LocalizationTextBinding? binding))
@@ -178,15 +198,16 @@ internal sealed partial class RecreateGame
             new("authoring-toggle", FormatAuthoringHostText("toggle.state", "{0}: {1}", LocalizeUiText(SystemTextCatalog.Key("localization.workbench.toggle"), "Translation authoring mode"), AuthoringHostText(localizationWorkbench.Enabled ? "state.on" : "state.off", localizationWorkbench.Enabled ? "On" : "Off")), AuthoringHostText("toggle.help", "Authoring starts Off after every application launch."), Action: new("localization-workbench", "toggle")),
             new("authoring-preview", FormatAuthoringHostText("preview.state", "Preview selected mod: {0}", AuthoringHostText(localizationWorkbench.PreviewSelectedMod ? "state.on" : "state.off", localizationWorkbench.PreviewSelectedMod ? "On" : "Off")), AuthoringHostText("preview.help", "Temporary preview does not enable a package or reorder the saved stack."), Action: new("localization-workbench", "preview")),
             new("authoring-shortcuts", AuthoringHostText("shortcuts.label", "Editor shortcuts"), AuthoringHostText("shortcuts.entry.help", "Rebind editor commands, including native page break and Pick text / Navigate."), "localization-shortcuts"),
-            new("authoring-fonts", AuthoringHostText("fonts.label", "Text presentation"), AuthoringHostText("fonts.help", "Choose system/native fonts and layout under Config → Interface → Text and fonts."), "config-text")
+            new("authoring-fonts", AuthoringHostText("fonts.label", "Text presentation"), AuthoringHostText("fonts.help", "Choose system/native fonts and layout under Config → Interface → Text and fonts."), "config-text"),
+            new("authoring-order", LocalizeAuthored("workshop.localization.order", "Translation order"), LocalizeAuthored("workshop.localization.order.help", "Choose the active translations and their priority."), Action: new("localization-stack-open"))
         ];
         foreach (ModPackage package in resourceHost!.Mods.Catalog.Packages.Where(package => package.HasLocalization))
         {
             entries.Add(new("authoring-project-" + package.Id, FormatAuthoringHostText("project.label", "{0}{1}", package.Name, authoringSelection?.Package.Id == package.Id ? " ✓" : ""), FormatAuthoringHostText("project.details", "{0} · {1}", package.RootDirectory, AuthoringHostText("package.status." + package.Status, package.Status.ToString())), Action: new("localization-workbench", "select:" + package.Id)));
         }
-        if (entries.Count == 4)
+        if (entries.Count == 5)
         {
-            entries.Add(new("authoring-create", AuthoringHostText("create.label", "Create a localization project"), AuthoringHostText("create.help", "Create a project first; disabled projects can be edited."), "localization-new"));
+            entries.Add(new("authoring-create", AuthoringHostText("create.label", "Create a localization project"), AuthoringHostText("create.help", "Create a project first; disabled projects can be edited."), Action: new("localization-new")));
         }
         entries.AddRange(AuthoringProjectActions());
         if (authoringNotice.Length != 0)
@@ -255,6 +276,7 @@ internal sealed partial class RecreateGame
                 return;
             }
             ModPackage package = resourceHost!.Mods.Catalog.Packages.Single(package => package.Id == action[7..]);
+            workshopTranslationPath = null;
             StartAuthoringSelection(package);
         }
     }
@@ -269,11 +291,11 @@ internal sealed partial class RecreateGame
     {
         if (authoringSelection is { } selected)
         {
-            StartAuthoringSelection(selected.Package);
+            StartAuthoringSelection(selected.Package, enableWhenReady: workshopTranslationPath is not null ? false : null, external: selected.External);
         }
     }
 
-    private void StartAuthoringSelection(ModPackage package, bool? enableWhenReady = null)
+    private void StartAuthoringSelection(ModPackage package, bool? enableWhenReady = null, bool external = false)
     {
         authoringOperation++;
         authoringSelectionOperation = authoringOperation;
@@ -294,6 +316,10 @@ internal sealed partial class RecreateGame
         }
         authoringSelectionTask = Task.Run(() =>
         {
+            if (external)
+            {
+                return ReadExternalTranslation(package);
+            }
             LocalizationPreparation prepared = LocalizationRuntime.PrepareAuthoringProject(candidate, package.Id, descriptor, authoringCancellation.Token, watchForPublication: true,
                 nativeCatalog: () => LocalizationSourceExporter.Read(options.GameDirectory, descriptor.Language, authoringCancellation.Token),
                 keyCatalog: () => LocalizationSourceExporter.Read(options.GameDirectory, descriptor.Language, authoringCancellation.Token, includeFingerprints: false));
@@ -315,7 +341,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        resourceHost.SetAuthoringLocalizationPreview(localizationWorkbench.Enabled && localizationWorkbench.PreviewSelectedMod ? authoringSelection?.Catalog : null);
+        resourceHost.SetAuthoringLocalizationPreview(localizationWorkbench.Enabled && localizationWorkbench.PreviewSelectedMod && authoringSelection?.External != true ? authoringSelection?.Catalog : null);
         gameMenus?.InvalidateLiveData();
     }
 
@@ -338,7 +364,14 @@ internal sealed partial class RecreateGame
         PublishAuthoringPreview();
         drainUiButtons = true;
         SynchronizeUiMoviePause();
-        if (authoringChooseProjectRequested || localizationMenuReturn is not null)
+        bool returnedToRows = ReturnToWorkshopTranslationRows(restoreAuthoringMode: false);
+        if (pendingWorkshopTranslationPath is { } path)
+        {
+            pendingWorkshopTranslationPath = null;
+            OpenWorkshopTranslation(path);
+            return;
+        }
+        if (!returnedToRows && (authoringChooseProjectRequested || localizationMenuReturn is not null))
         {
             authoringChooseProjectRequested = false;
             OpenLocalizationProjectMenu();
@@ -497,7 +530,10 @@ internal sealed partial class RecreateGame
                 authoringSelection?.Inputs?.Dispose();
                 authoringSelection = selected;
                 authoringStore = new(selected.Package.RootDirectory);
-                authoringRememberedProject = selected.Package.Id;
+                if (!selected.External)
+                {
+                    authoringRememberedProject = selected.Package.Id;
+                }
                 localizationWorkbench.SelectedProjectId = selected.Project.Manifest.ProjectId;
                 localizationWorkbench.InvalidateJournal();
                 localizationWorkbench.SetJournalLanguages(AuthoringLanguages(new LocalizationRecord()));
@@ -516,6 +552,7 @@ internal sealed partial class RecreateGame
             {
                 authoringNotice = exception.Message;
             }
+            gameMenus?.InvalidateLiveData();
         }
         if (authoringReplayTask is { IsCompleted: true } replayTask)
         {
@@ -557,6 +594,7 @@ internal sealed partial class RecreateGame
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OperationCanceledException)
             {
                 authoringNotice = exception.Message;
+                ReturnToWorkshopTranslationRows();
             }
         }
     }
@@ -643,7 +681,7 @@ internal sealed partial class RecreateGame
         return (current, proposed);
     }
 
-    private bool UpdateLocalizationAuthoring(TimeSpan elapsed)
+    private bool UpdateLocalizationAuthoring(TimeSpan elapsed, InputFrame input = default)
     {
         PollAuthoringTerms();
         PollLocalizationAuthoring();
@@ -662,7 +700,7 @@ internal sealed partial class RecreateGame
         if (resourceHost is not null && resourceHost.Mods.Catalog.Generation != observedAuthoringCatalogGeneration)
         {
             observedAuthoringCatalogGeneration = resourceHost.Mods.Catalog.Generation;
-            if (localizationWorkbench.Enabled && authoringSelection is { } selected && authoringSelectionTask is null && AuthoringInputIdentity(resourceHost.Mods.Catalog, selected.Package.Id) != selected.InputIdentity)
+            if (localizationWorkbench.Enabled && authoringSelection is { External: false } selected && authoringSelectionTask is null && AuthoringInputIdentity(resourceHost.Mods.Catalog, selected.Package.Id) != selected.InputIdentity)
             {
                 StartAuthoringSelection(selected.Package);
             }
@@ -749,6 +787,11 @@ internal sealed partial class RecreateGame
             {
                 localizationWorkbench.HandleCommand(command.Command, command.Shift, command.Control);
             }
+        }
+        if (keyboard.LastInputDevice == ControlDevice.Controller && localizationWorkbench.IsEditing)
+        {
+            int direction = input.MenuHorizontal != 0 ? input.MenuHorizontal : input.MenuVertical;
+            localizationWorkbench.HandleControllerInput(direction, input.Confirm || keyboard.UiConfirmRequested, input.Cancel || keyboard.UiCancelRequested);
         }
         MouseState mouse = physicalInput.ReadMouse();
         bool pressed = physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed;

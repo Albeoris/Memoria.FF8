@@ -12,14 +12,14 @@ public sealed class ModsViewTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-mods-view-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void PackageRowSelectsWithoutChangingSettingsAndOnlyCheckboxToggles()
+    public void PackageRowOpensCardAndOnlyExplicitActionChangesSettings()
     {
         AddPackages(3);
         using ModRuntime runtime = Runtime();
         MenuController menu = Menu(runtime);
         UiView view = Arrange(menu);
         UiElement table = Element(view, "commands");
-        float y = table.Bounds.Y + 28 + RowHeight(table) * 1.5f;
+        float y = table.Bounds.Y + RowHeight(table) * 1.5f;
         table.Pointer(table.Bounds.X + 90, y);
         Assert.Equal("Demaster/Package02", menu.SelectedEntry?.Id);
         Assert.False(runtime.IsReloadPending);
@@ -27,13 +27,15 @@ public sealed class ModsViewTests : IDisposable
         Assert.Contains("Package02", menu.CurrentScreen.Details(menu));
 
         table.Pointer(table.Bounds.X + 15, y);
+        Assert.False(runtime.IsReloadPending);
+        Element(Arrange(menu), "mod-selected-toggle").Key(UiKey.Confirm);
         Assert.True(runtime.IsReloadPending);
         Assert.False(runtime.View.Packages.Single(package => package.Package.Id == "Demaster/Package02").Package.RequestedEnabled);
         Assert.Equal("Demaster/Package02", menu.SelectedEntry?.Id);
     }
 
     [Fact]
-    public void IncompatibleRowCanBeInspectedWhileItsCheckboxCannotChangePreference()
+    public void IncompatibleRowCanBeInspectedAndItsStateActionIsDisabled()
     {
         Write("Tonberry/Incompatible/mod.ini", "enabled = 0\n");
         Write("Tonberry/Incompatible/hashmap/test.csv", "unused");
@@ -45,6 +47,7 @@ public sealed class ModsViewTests : IDisposable
         Assert.Contains("In use: Incompatible edition", menu.CurrentScreen.Details(menu));
         table.Pointer(table.Bounds.X + 15, table.Bounds.Y + 45);
         Assert.False(runtime.IsReloadPending);
+        Assert.False(Element(Arrange(menu), "mod-selected-toggle").Enabled);
         Assert.False(Assert.Single(runtime.View.Packages).Package.RequestedEnabled);
         Assert.Contains("enabled = 0", File.ReadAllText(Path.Combine(root, "Mods/Tonberry/Incompatible/mod.ini")));
     }
@@ -98,7 +101,7 @@ public sealed class ModsViewTests : IDisposable
         MenuController menu = Menu(runtime);
         UiView view = Arrange(menu);
         UiElement table = Element(view, "commands");
-        table.Pointer(table.Bounds.X + 90, table.Bounds.Y + 28 + RowHeight(table) * (PackageIndex(menu, "Demaster/Package02") + 0.5f));
+        table.Pointer(table.Bounds.X + 90, table.Bounds.Y + RowHeight(table) * (PackageIndex(menu, "Demaster/Package02") + 0.5f));
         Assert.Contains("Package02", menu.CurrentScreen.Details(menu));
         view = Arrange(menu);
         view.Focus(Element(view, "mod-search"));
@@ -131,7 +134,7 @@ public sealed class ModsViewTests : IDisposable
     }
 
     [Fact]
-    public void DiagnosticBannerKeepsAtLeastTwelveRowsAtDesktopHeight()
+    public void DiagnosticActionLeavesRoomForADesktopPage()
     {
         AddPackages(27);
         using ModRuntime runtime = Runtime();
@@ -139,7 +142,7 @@ public sealed class ModsViewTests : IDisposable
         MenuController menu = Menu(runtime);
         UiView view = Arrange(menu, 2048, 788);
         Element(view, "commands").Key(UiKey.PageDown);
-        Assert.InRange(PackageIndex(menu, menu.SelectedEntry!.Id), 12, 26);
+        Assert.InRange(PackageIndex(menu, menu.SelectedEntry!.Id), 9, 26);
     }
 
     [Theory]
@@ -158,7 +161,7 @@ public sealed class ModsViewTests : IDisposable
         UiView view = Arrange(menu, width, height);
         string? selected = menu.SelectedEntry?.Id;
         UiElement table = Element(view, "commands");
-        UiElement inspector = Element(view, "mod-inspector");
+        UiElement inspector = Element(view, "installed-mod-description");
         UiElement search = Element(view, "mod-search");
         Assert.True(search.Bounds.Bottom <= table.Bounds.Y);
         if (inspector.Visible)
@@ -182,6 +185,55 @@ public sealed class ModsViewTests : IDisposable
         Assert.Equal(selected, menu.SelectedEntry?.Id);
         Assert.True(Element(view, "commands").Bounds.Height >= 62);
         Assert.True(runtime.IsReloadPending);
+    }
+
+    [Theory]
+    [InlineData(640, 448)]
+    [InlineData(1280, 720)]
+    [InlineData(2048, 788)]
+    public void InstalledWorkspaceKeepsThreeQuartersOfTheWindowForBrowsing(int width, int height)
+    {
+        AddPackages(12);
+        using ModRuntime runtime = Runtime();
+        foreach (MenuPresentation theme in new[] { MenuPresentation.Classic, MenuPresentation.Vector })
+        {
+            foreach (string scale in new[] { "100%", "150%" })
+            {
+                MenuController menu = Menu(runtime);
+                menu.Presentation = theme;
+                menu.Data.Settings["Text scale"] = scale;
+                UiView view = Arrange(menu, width, height);
+                using Bitmap bitmap = new(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+                using BattlePreviewCanvas canvas = new(bitmap, root);
+                view.Draw(canvas, menu.CreateTheme());
+                UiElement tabs = Element(view, "mod-workspace-tabs");
+                UiElement list = Element(view, "commands");
+                UiElement card = Element(view, "installed-mod-description");
+                UiRect rootBounds = view.Root.Bounds;
+                float workHeight = list.Bounds.Bottom - Element(view, "mod-search").Bounds.Y;
+                if (Element(view, "mod-next").Visible)
+                {
+                    workHeight = Element(view, "mod-next").Bounds.Bottom - Element(view, "mod-search").Bounds.Y;
+                }
+                if (card.Visible)
+                {
+                    UiStack content = Assert.IsType<UiStack>(Assert.Single(card.Children));
+                    Assert.True(content.Children[0].Bounds.Bottom <= content.Children[^1].Bounds.Y);
+                }
+                float workWidth = list.Bounds.Width + (card.Visible ? card.Bounds.Width : 0);
+                Assert.True(tabs.Bounds.Bottom <= Element(view, "mod-search").Bounds.Y);
+                Assert.True(workWidth * workHeight >= rootBounds.Width * rootBounds.Height * 0.75f, $"{width}×{height}, {theme}, {scale}: {workWidth * workHeight / (rootBounds.Width * rootBounds.Height):P1}");
+                if (width == 640)
+                {
+                    menu.Navigate(MenuInput.Confirm);
+                    view = Arrange(menu, width, height);
+                    Assert.True(Element(view, "installed-back").Visible);
+                    Assert.False(Element(view, "commands").Visible);
+                    menu.Navigate(MenuInput.Cancel);
+                    Assert.Equal("commands", Arrange(menu, width, height).FocusedElement?.Id);
+                }
+            }
+        }
     }
 
     [Fact]
@@ -303,14 +355,15 @@ public sealed class ModsViewTests : IDisposable
 
     private static UiView Arrange(MenuController menu, int width = 960, int height = 672)
     {
+        menu.PrepareViewport(width, height);
         UiView view = menu.BuildView();
         view.Resize(width, height);
         return view;
     }
 
-    private static float RowHeight(UiElement table) => table.Bounds.Width < 800 ? 48 : 34;
+    private static float RowHeight(UiElement table) => 59;
 
-    private static MenuEntry[] PackageEntries(MenuController menu) => menu.Entries.Where(entry => entry.Action?.Kind == "mod-toggle").ToArray();
+    private static MenuEntry[] PackageEntries(MenuController menu) => menu.Entries.Where(entry => entry.Action?.Kind == "mod-open-card").ToArray();
 
     private static int PackageIndex(MenuController menu, string id) => Array.FindIndex(PackageEntries(menu), entry => entry.Id == id);
 

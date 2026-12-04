@@ -83,18 +83,29 @@ public sealed class FieldLightingPackageStore
     }
 
     /// <summary>Creates a disabled package with metadata and a component marker, without scene files or implicit lights.</summary>
-    public static FieldLightingPackageStore Create(string modsRoot, string name)
+    public static FieldLightingPackageStore Create(string modsRoot, string name, Guid? packageKey = null)
     {
-        return CreateCore(modsRoot, name, null);
+        return CreateCore(modsRoot, name, null, packageKey ?? Guid.NewGuid());
     }
 
-    public static FieldLightingPackageStore CreateWritableCopy(string modsRoot, ModPackage source, string name)
+    public static FieldLightingPackageStore CreateWritableCopy(string modsRoot, ModPackage source, string name, Guid? packageKey = null)
     {
         _ = OpenReadOnly(source);
-        return CreateCore(modsRoot, name, source.RootDirectory);
+        return CreateCore(modsRoot, name, source.RootDirectory, packageKey ?? Guid.NewGuid());
     }
 
-    private static FieldLightingPackageStore CreateCore(string modsRoot, string name, string? sourceRoot)
+    public static string PlannedPackageDirectory(string modsRoot, string name, Guid packageKey)
+    {
+        string slug = string.Concat(name.Trim().ToLowerInvariant().Select(character => char.IsAsciiLetterOrDigit(character) ? character : '-')).Trim('-');
+        while (slug.Contains("--", StringComparison.Ordinal))
+        {
+            slug = slug.Replace("--", "-", StringComparison.Ordinal);
+        }
+        slug = slug.Length == 0 ? "lighting" : slug[..Math.Min(slug.Length, 48)].TrimEnd('-');
+        return Path.Combine(Path.GetFullPath(modsRoot), "Memoria", slug + "-" + packageKey.ToString("N")[..8]);
+    }
+
+    private static FieldLightingPackageStore CreateCore(string modsRoot, string name, string? sourceRoot, Guid packageKey)
     {
         name = name.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || name.Any(char.IsControl))
@@ -104,14 +115,8 @@ public sealed class FieldLightingPackageStore
         string directory = Path.GetFullPath(modsRoot);
         RejectLinks(directory);
         Directory.CreateDirectory(directory);
-        string slug = string.Concat(name.ToLowerInvariant().Select(character => char.IsAsciiLetterOrDigit(character) ? character : '-')).Trim('-');
-        while (slug.Contains("--", StringComparison.Ordinal))
-        {
-            slug = slug.Replace("--", "-", StringComparison.Ordinal);
-        }
-        slug = slug.Length == 0 ? "lighting" : slug[..Math.Min(slug.Length, 48)].TrimEnd('-');
-        string id = slug + "-" + Guid.NewGuid().ToString("N")[..8];
-        string destination = Path.Combine(directory, "Memoria", id);
+        string destination = PlannedPackageDirectory(directory, name, packageKey);
+        string id = Path.GetFileName(destination);
         string staging = Path.Combine(directory, ".lighting-create-" + Guid.NewGuid().ToString("N"));
         RejectLinks(destination);
         try

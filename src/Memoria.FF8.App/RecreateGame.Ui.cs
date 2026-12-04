@@ -122,7 +122,7 @@ internal sealed partial class RecreateGame
             gameMenus.ConnectMods(resourceHost.Mods);
             gameMenus.ConnectModLibrary(resourceHost.ModLibrary);
             ConnectLanguagePicker();
-            gameMenus.ConnectCatalogClipboard(authoringClipboard.Paste, authoringClipboard.Copy);
+            gameMenus.ConnectModSearchClipboard(authoringClipboard.Paste, authoringClipboard.Copy);
             ModPreviewResourcesProfile previewProfile = CatalogPreviewPresentation.CreateProfile(options.GameDirectory, options.ModelSourceDirectory, resourceHost.Resources.ResourceLanguage) with
             {
                 Ff7GameDirectory = options.Ff7GameDirectory,
@@ -842,10 +842,6 @@ internal sealed partial class RecreateGame
         }
         bool searchOwnedInput = gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
         bool searchOwnershipChanged = false;
-        if (gameMenus.IsCatalogSearchEditing && keyboard.UiTextEditRequested is { } edit)
-        {
-            gameMenus.EditCatalogSearch(edit.Command, edit.Extend);
-        }
         int settingsModalVersion = gameMenus.SettingsModalVersion;
         bool SettingsModalChanged() => gameMenus.SettingsModalVersion != settingsModalVersion;
         void CompleteMenuDispatch(string previousScreen)
@@ -875,8 +871,8 @@ internal sealed partial class RecreateGame
             gameMenus.Navigate(command);
             CompleteMenuDispatch(previousScreen);
         }
-        bool openMenu = keyboard.GameMenuRequested && (gameMenus.IsOpen || !ControllerGameplayInput.WorldOwnsMenu(session.State));
-        if (openMenu && (gameMenus.IsSettingsModalOpen || gameMenus.IsModSearchEditing || gameMenus.ScreenId is "mods-preview" or "mods-library-details" or "mods-actions" or "mods-diagnostics" or "gf-mod-review"))
+        bool openMenu = keyboard.GameMenuRequested && !ModWorkspaceInput.Handles(gameMenus) && (gameMenus.IsOpen || !ControllerGameplayInput.WorldOwnsMenu(session.State));
+        if (openMenu && (gameMenus.IsSettingsModalOpen || gameMenus.IsModSearchEditing || gameMenus.IsScene3DCanvasScreen || gameMenus.ScreenId is Scene3DExitScreen or "mods-preview" or "mods-library-details" or "mods-actions" or "mods-diagnostics" or "gf-mod-review"))
         {
             DispatchMenuInput(MenuInput.Cancel);
             return true;
@@ -888,7 +884,7 @@ internal sealed partial class RecreateGame
         }
         if (keyboard.DebugRoomRequested && !gameMenus.IsNamePrompt && !gameMenus.IsSettingsModalOpen)
         {
-            if (gameMenus.IsDebugRoomOpen || gameMenus.IsSelectingCharacter || gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor)
+            if (gameMenus.IsDebugRoomOpen || gameMenus.IsSelectingCharacter || gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor || gameMenus.IsScene3DCanvasScreen || gameMenus.ScreenId == Scene3DExitScreen)
             {
                 DispatchMenuInput(MenuInput.Cancel);
                 drainUiButtons |= !gameMenus.IsOpen;
@@ -960,55 +956,65 @@ internal sealed partial class RecreateGame
         }
         bool wasTypingName = gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
         gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
-        if (keyboard.UiSwitchColumnRequested && gameMenus.IsGuardianAbilityEditor)
+        string startingScreen = gameMenus.ScreenId;
+        bool workspaceInput = ModWorkspaceInput.TryDispatch(gameMenus, keyboard, input, sliderInputFrame);
+        if (workspaceInput)
         {
-            DispatchMenuInput(MenuInput.SwitchColumn);
+            CompleteMenuDispatch(startingScreen);
+            searchOwnershipChanged |= startingScreen != gameMenus.ScreenId;
         }
-        if (keyboard.UiPaneFocus != 0 && gameMenus.UsesMenuPaneFocus)
+        else
         {
-            DispatchMenuInput(keyboard.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
-        }
-        if (input.MenuVertical < 0)
-        {
-            DispatchMenuInput(MenuInput.Up);
-        }
-        if (input.MenuVertical > 0)
-        {
-            DispatchMenuInput(MenuInput.Down);
-        }
-        if (!searchOwnershipChanged && !SettingsModalChanged())
-        {
-            string previousScreen = gameMenus.ScreenId;
-            gameMenus.NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, sliderInputFrame);
-            CompleteMenuDispatch(previousScreen);
-        }
-        if (input.MenuPage != 0)
-        {
-            DispatchMenuInput(input.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
-        }
-        if (keyboard.UiCharacterPage < 0)
-        {
-            DispatchMenuInput(MenuInput.PageLeft);
-        }
-        if (keyboard.UiCharacterPage > 0)
-        {
-            DispatchMenuInput(MenuInput.PageRight);
-        }
-        if (keyboard.UiDetailRequested)
-        {
-            DispatchMenuInput(MenuInput.Alternate);
-        }
-        if (input.Confirm || keyboard.UiConfirmRequested)
-        {
-            DispatchMenuInput(MenuInput.Confirm);
-            if (saveMenu.IsOpen || chocoboJourneyActive || windowCloseDecision is not null)
+            if (keyboard.UiSwitchColumnRequested && gameMenus.IsGuardianAbilityEditor)
             {
-                return true;
+                DispatchMenuInput(MenuInput.SwitchColumn);
             }
-        }
-        if (input.Cancel || keyboard.UiCancelRequested)
-        {
-            DispatchMenuInput(MenuInput.Cancel);
+            if (keyboard.UiPaneFocus != 0 && gameMenus.UsesMenuPaneFocus)
+            {
+                DispatchMenuInput(keyboard.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
+            }
+            if (input.MenuVertical < 0)
+            {
+                DispatchMenuInput(MenuInput.Up);
+            }
+            if (input.MenuVertical > 0)
+            {
+                DispatchMenuInput(MenuInput.Down);
+            }
+            if (!searchOwnershipChanged && !SettingsModalChanged())
+            {
+                string previousScreen = gameMenus.ScreenId;
+                gameMenus.NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, sliderInputFrame);
+                CompleteMenuDispatch(previousScreen);
+            }
+            if (input.MenuPage != 0)
+            {
+                DispatchMenuInput(input.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
+            }
+            if (keyboard.UiCharacterPage < 0)
+            {
+                DispatchMenuInput(MenuInput.PageLeft);
+            }
+            if (keyboard.UiCharacterPage > 0)
+            {
+                DispatchMenuInput(MenuInput.PageRight);
+            }
+            if (keyboard.UiDetailRequested)
+            {
+                DispatchMenuInput(MenuInput.Alternate);
+            }
+            if (input.Confirm || keyboard.UiConfirmRequested)
+            {
+                DispatchMenuInput(MenuInput.Confirm);
+                if (saveMenu.IsOpen || chocoboJourneyActive || windowCloseDecision is not null)
+                {
+                    return true;
+                }
+            }
+            if (input.Cancel || keyboard.UiCancelRequested)
+            {
+                DispatchMenuInput(MenuInput.Cancel);
+            }
         }
         if (gameMenus.IsOpen)
         {
@@ -1019,7 +1025,7 @@ internal sealed partial class RecreateGame
             gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
             UiView view = gameMenus.BuildView();
             view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
-            if ((keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
+            if (!workspaceInput && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
             {
                 if (gameMenus.UsesMenuTabNavigation)
                 {

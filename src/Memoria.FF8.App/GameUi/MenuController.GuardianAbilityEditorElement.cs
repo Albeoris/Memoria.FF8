@@ -42,6 +42,7 @@ public sealed partial class MenuController
             float actionWidth = 83 * scale;
             float primaryWidth = 112 * scale;
             float right = x + width;
+            bool compact = width < 690 * scale;
             Button("actions", menus.SystemText("ui.drawself.button.actions", "Actions"), new(right - actionWidth, top, actionWidth, buttonHeight), menus.GuardianOpenActions);
             float titleRight = right - actionWidth - gap;
             if (!previewing)
@@ -52,14 +53,22 @@ public sealed partial class MenuController
                 titleRight -= actionWidth + gap;
             }
             string title = previewing ? menus.SystemText("ui.drawself.title.preview.read.only", "Preview · Read-only") : menus.FormatSystemText("ui.drawself.title.unsaved.template", "{0}{1}", menus.GuardianTargetTitle(), (menus.guardianDraft.Dirty ? menus.SystemText("ui.drawself.title.unsaved", " · Unsaved") : ""));
-            Text(title, new(x + backWidth + gap, top, Math.Max(0, titleRight - x - backWidth - gap), buttonHeight), theme.Foreground);
+            if (compact)
+            {
+                top += buttonHeight + gap / 2;
+                Text(title, new(x, top, width, buttonHeight), theme.Foreground);
+            }
+            else
+            {
+                Text(title, new(x + backWidth + gap, top, Math.Max(0, titleRight - x - backWidth - gap), buttonHeight), theme.Foreground);
+            }
             top += buttonHeight + gap;
 
-            float catalogWidth = previewing ? 0 : width * 0.30f;
+            float catalogWidth = previewing ? 0 : width * (compact ? 0.43f : 0.30f);
             float gfX = x + catalogWidth + (previewing ? 0 : gap);
             float gfWidth = Math.Max(0, width - catalogWidth - (previewing ? 0 : gap));
-            float paneHeaderHeight = 80 * scale;
-            float footerHeight = 115 * scale;
+            float paneHeaderHeight = (compact ? 72 : 80) * scale;
+            float footerHeight = (previewing && compact ? 90 : 115) * scale;
             float bodyTop = top + paneHeaderHeight;
             float footerTop = Math.Max(bodyTop + rowHeight, Bounds.Bottom - footerHeight);
             int visible = Math.Max(1, (int)((footerTop - bodyTop) / rowHeight));
@@ -77,8 +86,8 @@ public sealed partial class MenuController
             if (!previewing)
             {
                 Text(menus.FormatSystemText("ui.drawself.canvas.available.abilities.results", "Available abilities \u00B7 {0} results", catalog.Length), new(x, top, catalogWidth - gap, 23 * scale), PaneColor("catalog"));
-                float categoryWidth = Math.Min(110 * scale, catalogWidth * 0.40f);
-                float clearWidth = 43 * scale;
+                float categoryWidth = Math.Min(110 * scale, catalogWidth * 0.36f);
+                float clearWidth = Math.Min(43 * scale, catalogWidth * 0.19f);
                 Button("search", menus.guardianSearchEditing ? menus.guardianSearch.Insert(Math.Clamp(menus.guardianSearchCaret, 0, menus.guardianSearch.Length), "|") : menus.guardianSearch.Length == 0 ? menus.SystemText("ui.drawself.button.search.abilities", "Search abilities…") : menus.guardianSearch,
                     new(x, top + 24 * scale, Math.Max(0, catalogWidth - categoryWidth - clearWidth - gap * 3), 26 * scale), menus.GuardianStartSearch);
                 Button("clear-search", menus.SystemText("ui.drawself.button.clear", "Clear"), new(x + catalogWidth - categoryWidth - clearWidth - gap * 2, top + 24 * scale, clearWidth, 26 * scale), menus.GuardianClearSearch, enabled: menus.guardianSearch.Length > 0);

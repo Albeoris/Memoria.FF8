@@ -1,0 +1,40 @@
+id	en	fr	de	it	es	ja	ru
+mods.catalog-workspace.actions	Actions						Действия
+mods.catalog-workspace.author	Author: {0}						Автор: {0}
+mods.catalog-workspace.back	Back						Назад
+mods.catalog-workspace.back-to-list	Back to list						К списку
+mods.catalog-workspace.cancel-job	Cancel job?						Отменить задание?
+mods.catalog-workspace.cancel-job-description	Stop this job and discard its unfinished transfer.						Задание остановится. Незавершённая загрузка будет удалена.
+mods.catalog-workspace.category	Category						Категория
+mods.catalog-workspace.choose-compare	Compare {0} with…						Сравнить {0} с…
+mods.catalog-workspace.clear-button	Clear						Сбросить
+mods.catalog-workspace.compare-download-description	Download and check this release, then open the comparison. The checked archive will be available in Downloads.						Скачать и проверить этот выпуск, затем открыть сравнение. Проверенный архив останется в «Загрузках».
+mods.catalog-workspace.compare-original	Compare with original						Сравнить с оригиналом
+mods.catalog-workspace.compare-two	Compare two mods…						Сравнить два мода…
+mods.catalog-workspace.components	Components						Компоненты
+mods.catalog-workspace.components-description	Manage Memoria components and their settings.						Управление компонентами и настройками Memoria.
+mods.catalog-workspace.delete-archive	Delete archive						Удалить архив
+mods.catalog-workspace.delete-download	Delete downloaded archive…						Удалить скачанный архив…
+mods.catalog-workspace.delete-download-description	Remove the downloaded archive and its verification data. The installed mod stays in the game.						Архив и данные его проверки будут удалены. Установленный мод останется в игре.
+mods.catalog-workspace.disable	Disable						Отключить
+mods.catalog-workspace.download-and-compare	Download and compare						Скачать и сравнить
+mods.catalog-workspace.download-count	{0} active · {1} in history						Активных: {0} · В истории: {1}
+mods.catalog-workspace.download-only	Download without installing						Скачать без установки
+mods.catalog-workspace.enable	Enable						Включить
+mods.catalog-workspace.filter-button	Filters						Фильтры
+mods.catalog-workspace.filters	Filters & sort						Фильтры и сортировка
+mods.catalog-workspace.keep	Go back						Вернуться
+mods.catalog-workspace.open-card	Open mod						Открыть мод
+mods.catalog-workspace.page	{0}–{1} of {2}						{0}–{1} из {2}
+mods.catalog-workspace.remove-mod	Remove mod						Удалить мод
+mods.catalog-workspace.sort	Sort by						Сортировка
+mods.catalog-workspace.sort-author	Author						По автору
+mods.catalog-workspace.sort-az	Name (A–Z)						По названию (А–Я)
+mods.catalog-workspace.sort-za	Name (Z–A)						По названию (Я–А)
+mods.catalog-workspace.source-saved	Saved						Из кеша
+mods.catalog-workspace.source-unavailable	Unavailable						Недоступен
+mods.catalog-workspace.status	Status						Состояние
+mods.catalog-workspace.stop-job	Cancel job						Отменить задание
+mods.catalog-workspace.uninstall	Remove installed mod…						Удалить установленный мод…
+mods.catalog-workspace.uninstall-description	Schedule removal of this package from the game.						Этот пакет будет удалён из игры при применении изменений.
+mods.catalog-workspace.version-mismatch	The package version differs						Версия пакета отличается

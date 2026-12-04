@@ -7,7 +7,7 @@ using SkiaSharp;
 
 namespace Memoria.FF8.GameUi;
 
-/// <summary>A single, cancellable selected-preview worker. All transport, cache and decoding work stays off the owner thread.</summary>
+/// <summary>A single, cancellable catalog artwork worker. All transport, cache and decoding work stays off the owner thread.</summary>
 internal sealed class ModCatalogPreviewCache : IDisposable
 {
     internal const int MaximumResponseBytes = 8 * 1024 * 1024;
@@ -15,15 +15,17 @@ internal sealed class ModCatalogPreviewCache : IDisposable
     internal const long MaximumCacheBytes = 16 * 1024 * 1024;
     private const int MaximumDisplayDimension = 512;
     internal sealed record Decoded(string Url, int Width, int Height, byte[] Pixels);
+    internal sealed record Result(string Url, Decoded? Image);
+    private sealed record PreviewRequest(string Url);
     private readonly string directory;
     private readonly HttpClient client;
     private readonly bool ownsClient;
-    private readonly Channel<string> requests = Channel.CreateBounded<string>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private readonly Channel<PreviewRequest> requests = Channel.CreateBounded<PreviewRequest>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private readonly CancellationTokenSource lifetime = new();
     private readonly Task worker;
     private CancellationTokenSource? active;
-    private string? selected;
-    private Decoded? completed;
+    private PreviewRequest? selected;
+    private Result? completed;
 
     internal ModCatalogPreviewCache(string directory, HttpClient? client = null)
     {
@@ -37,10 +39,12 @@ internal sealed class ModCatalogPreviewCache : IDisposable
 
     internal void Request(string url)
     {
-        if (Interlocked.Exchange(ref selected, url) == url)
+        if (Volatile.Read(ref selected)?.Url == url)
         {
             return;
         }
+        PreviewRequest request = new(url);
+        Volatile.Write(ref selected, request);
         try
         {
             Volatile.Read(ref active)?.Cancel();
@@ -51,36 +55,40 @@ internal sealed class ModCatalogPreviewCache : IDisposable
         }
         if (IsAllowedUrl(url))
         {
-            requests.Writer.TryWrite(url);
+            requests.Writer.TryWrite(request);
         }
     }
 
-    internal Decoded? TakeCompleted() => Interlocked.Exchange(ref completed, null);
+    internal Result? TakeResult() => Interlocked.Exchange(ref completed, null);
 
     private async Task RunAsync()
     {
         try
         {
-            await foreach (string url in requests.Reader.ReadAllAsync(lifetime.Token))
+            await foreach (PreviewRequest request in requests.Reader.ReadAllAsync(lifetime.Token))
             {
-                if (url != Volatile.Read(ref selected))
-                {
-                    continue;
-                }
                 using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 Volatile.Write(ref active, cancellation);
-                cancellation.CancelAfter(TimeSpan.FromSeconds(25));
                 try
                 {
-                    Decoded image = await LoadAsync(url, cancellation.Token);
-                    if (url == Volatile.Read(ref selected) && !cancellation.IsCancellationRequested)
+                    if (!ReferenceEquals(request, Volatile.Read(ref selected)))
                     {
-                        Interlocked.Exchange(ref completed, image);
+                        continue;
                     }
-                }
-                catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidDataException or NotSupportedException or ArgumentException)
-                {
-                    // Previews are optional. Failure leaves the stable catalog placeholder visible.
+                    cancellation.CancelAfter(TimeSpan.FromSeconds(25));
+                    Decoded? image = null;
+                    try
+                    {
+                        image = await LoadAsync(request.Url, cancellation.Token);
+                    }
+                    catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidDataException or NotSupportedException or ArgumentException)
+                    {
+                        // Artwork is optional. Report completion so the next visible image can load.
+                    }
+                    if (ReferenceEquals(request, Volatile.Read(ref selected)) && !lifetime.IsCancellationRequested)
+                    {
+                        Interlocked.Exchange(ref completed, new Result(request.Url, cancellation.IsCancellationRequested ? null : image));
+                    }
                 }
                 finally
                 {

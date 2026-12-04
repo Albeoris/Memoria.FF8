@@ -2,8 +2,8 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    internal bool UsesMenuPaneFocus => IsFf7CharacterSheetScreen || UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard || IsBattleLoadoutEditor;
-    internal bool UsesMenuTabNavigation => IsFf7CharacterSheetScreen || UsesSettingsWorkspace || IsGuardianAbilityEditor || IsModManager || IsJunctionDashboard;
+    internal bool UsesMenuPaneFocus => IsFf7CharacterSheetScreen || UsesSettingsWorkspace || IsGuardianAbilityEditor || IsWorkshopScrollableScreen || IsModManager || IsJunctionDashboard || IsBattleLoadoutEditor;
+    internal bool UsesMenuTabNavigation => IsFf7CharacterSheetScreen || UsesSettingsWorkspace || IsGuardianAbilityEditor || IsWorkshopScrollableScreen || IsModManager || IsJunctionDashboard;
 
     internal void HandleMenuWheel(int x, int y, int delta)
     {
@@ -11,9 +11,17 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (ScreenId is "mods" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings")
+        if (IsCatalogOverlayScreen)
+        {
+            HandleCatalogWorkspaceWheel(x, y, delta);
+        }
+        else if (ScreenId is "mods" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings")
         {
             HandleModsWheel(x, y, delta);
+        }
+        else if (HandleWorkshopWheel(x, y, delta))
+        {
+            return;
         }
         else if (IsGuardianAbilityEditor)
         {

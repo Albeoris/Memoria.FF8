@@ -9,6 +9,9 @@ internal sealed partial class RecreateGame
     private Task<(LocalizationRowSnapshot Current, LocalizationRecoveredDraft Draft)>? authoringRecoveryTask;
     private Task<LocalizationCommitResult>? authoringRoleTask;
     private long authoringRecoveryOperation;
+    private const int AuthoringCatalogPageSize = 32;
+    private int authoringCatalogPage;
+    private string? authoringCatalogCategory;
 
     private IEnumerable<MenuEntry> AuthoringProjectActions()
     {
@@ -30,11 +33,36 @@ internal sealed partial class RecreateGame
 
     private IReadOnlyList<MenuEntry> AuthoringCatalogEntries()
     {
+        if (authoringSelectionTask is not null || workshopTranslationPath is not null && (authoringSelection is null || !MenuController.SameWorkshopPackagePath(authoringSelection.Package.RootDirectory, workshopTranslationPath)))
+        {
+            return [new("notice", authoringNotice, "", Enabled: false), new("back", LocalizeAuthored("common.back", "Back"), "", Action: new("menu-back"))];
+        }
         if (authoringSelection is not { } selected)
         {
             return [new("select-project", AuthoringHostText("choose.project", "Choose an editing mod"), "", "localization-workbench")];
         }
-        return selected.Project.Entries.Select(row => new MenuEntry(row.Key, row.Key, row.Target ?? row.Source ?? LocalizeUiText(SystemTextCatalog.Key("localization.workbench.no.text"), "No text available"), Action: new("localization-workbench", "row:" + row.Key))).ToArray();
+        IEnumerable<LocalizationRecord> filtered = selected.Project.Entries;
+        if (authoringCatalogCategory is not null)
+        {
+            filtered = filtered.Where(row => row.Category == authoringCatalogCategory);
+        }
+        int total = filtered.Count();
+        int lastPage = Math.Max(0, (total - 1) / AuthoringCatalogPageSize);
+        authoringCatalogPage = Math.Clamp(authoringCatalogPage, 0, lastPage);
+        return
+        [
+            new("category", FormatAuthored("workshop.localization.category", "Category: {0}", authoringCatalogCategory ?? LocalizeAuthored("workshop.localization.categories.all", "All")), FormatAuthored("workshop.localization.page", "Page {0} of {1} · {2} rows", authoringCatalogPage + 1, lastPage + 1, total), Action: new("localization-workbench", "catalog-category")),
+            new("previous", LocalizeAuthored("workshop.localization.page.back", "Previous page"), "", Action: new("localization-workbench", "catalog-previous"), Enabled: authoringCatalogPage > 0),
+            new("next", LocalizeAuthored("workshop.localization.page.next", "Next page"), "", Action: new("localization-workbench", "catalog-next"), Enabled: authoringCatalogPage < lastPage),
+            new("back", LocalizeAuthored("common.back", "Back"), "", Action: new("menu-back")),
+            .. filtered.Skip(authoringCatalogPage * AuthoringCatalogPageSize).Take(AuthoringCatalogPageSize).Select(row => new MenuEntry(row.Key, row.Key, SummarizeAuthoringRow(row), Action: new("localization-workbench", "row:" + row.Key)))
+        ];
+    }
+
+    private string SummarizeAuthoringRow(LocalizationRecord row)
+    {
+        string text = row.Target ?? row.Source ?? LocalizeUiText(SystemTextCatalog.Key("localization.workbench.no.text"), "No text available");
+        return text.Length <= 180 ? text : text[..180] + "…";
     }
 
     private bool HandleAuthoringProjectAction(string action)
@@ -47,8 +75,33 @@ internal sealed partial class RecreateGame
         {
             return action.StartsWith("recover:", StringComparison.Ordinal) || action.StartsWith("source-reference:", StringComparison.Ordinal);
         }
+        switch (action)
+        {
+            case "catalog-category":
+                string?[] categories = [null, .. selected.Project.Entries.Select(row => row.Category).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+                authoringCatalogCategory = categories[(Array.IndexOf(categories, authoringCatalogCategory) + 1) % categories.Length];
+                authoringCatalogPage = 0;
+                return true;
+            case "catalog-previous":
+                authoringCatalogPage--;
+                return true;
+            case "catalog-next":
+                authoringCatalogPage++;
+                return true;
+        }
         if (action.StartsWith("row:", StringComparison.Ordinal) && selected.Rows.TryGetValue(action[4..], out LocalizationRecord? row))
         {
+            if (localizationWorkbench.IsEditing)
+            {
+                localizationWorkbench.RequestDisable();
+                return true;
+            }
+            workshopTranslationRowReturn = CaptureDebugToolMenu();
+            workshopTranslationPreviousEnabled = localizationWorkbench.Enabled;
+            workshopTranslationPreviousPicking = localizationWorkbench.PickText;
+            localizationWorkbench.Enabled = true;
+            localizationWorkbench.PickText = false;
+            authoringKeyboard.Reset(physicalInput.ReadKeyboard());
             OpenAuthoringBinding(new(new(row.Key, row.Source ?? "", row.Target ?? row.Source ?? "", row.Target ?? row.Source ?? "") { Category = row.Category, File = row.File, PackageId = selected.Package.Id, ProjectId = selected.Project.Manifest.ProjectId }, default, Detached: true));
             gameMenus?.Close();
             return true;

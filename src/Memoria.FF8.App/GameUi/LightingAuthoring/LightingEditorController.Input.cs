@@ -241,7 +241,15 @@ public sealed partial class LightingEditorController
         }
         if (clicked)
         {
-            BuildAccessibleControlsView().Pointer(mouse.X, mouse.Y, true);
+            UiView controls = BuildAccessibleControlsView();
+            var point = controls.ToDesignPoint(mouse.X, mouse.Y);
+            if (lightingInspector is not null && !lightingInspector.Bounds.Contains(point.X, point.Y) && !DiscardConfirmation && !ShortcutsVisible && !ColorPickerVisible && LightAt(pointer) is { } light)
+            {
+                Select(light.Id);
+                SetAccessiblePage(1);
+                return;
+            }
+            controls.Pointer(mouse.X, mouse.Y, true);
             accessibleView?.Pointer(mouse.X, mouse.Y, false);
         }
         int wheel = mouse.ScrollWheelValue - oldMouse.ScrollWheelValue;
@@ -371,7 +379,11 @@ public sealed partial class LightingEditorController
         }
         if (DiscardConfirmation)
         {
-            if (Hit(LightingEditorLayout.Discard))
+            if (Hit(LightingEditorLayout.SaveAndExit))
+            {
+                SaveAndClose();
+            }
+            else if (Hit(LightingEditorLayout.Discard))
             {
                 DiscardAndClose();
             }
@@ -532,21 +544,7 @@ public sealed partial class LightingEditorController
         {
             if (!PickingPivot)
             {
-                FieldLight? nearest = null;
-                float distanceSquared = 12 * 12;
-                foreach (FieldLight light in Draft.Lights.Reverse())
-                {
-                    if (light.IsSunlight || project(light.Position) is not { } marker)
-                    {
-                        continue;
-                    }
-                    float distance = Vector2.DistanceSquared(marker, position);
-                    if (distance < distanceSquared)
-                    {
-                        nearest = light;
-                        distanceSquared = distance;
-                    }
-                }
+                FieldLight? nearest = LightAt(position);
                 if (nearest is not null)
                 {
                     Select(nearest.Id);
@@ -569,6 +567,26 @@ public sealed partial class LightingEditorController
                 }
             }
         }
+    }
+
+    private FieldLight? LightAt(Vector2 position)
+    {
+        FieldLight? nearest = null;
+        float distanceSquared = 12 * 12;
+        foreach (FieldLight light in Draft.Lights.Reverse())
+        {
+            if (light.IsSunlight || project(light.Position) is not { } marker)
+            {
+                continue;
+            }
+            float distance = Vector2.DistanceSquared(marker, position);
+            if (distance < distanceSquared)
+            {
+                nearest = light;
+                distanceSquared = distance;
+            }
+        }
+        return nearest;
     }
 
     private void HandleShortcutPointer(Vector2 position)

@@ -26,7 +26,8 @@ public sealed partial class MenuController
             Title = "Mods · Localization stack",
             Help = "Select several translation packages. The list runs from LOW priority at the TOP to HIGH priority at the BOTTOM. Changes apply only after confirmation.",
             Entries = _ => LocalizationStackEntries(),
-            Details = _ => LocalizationStackDetails()
+            Details = _ => LocalizationStackDetails(),
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildWorkshopCommandPage(c.WorkshopText("localization.order", "Translation order"), c.CurrentScreen.Help, c.Entries, c.CurrentScreen.Details(c).Take(4)))
         });
     }
 

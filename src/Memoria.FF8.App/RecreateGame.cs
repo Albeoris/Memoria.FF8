@@ -436,9 +436,9 @@ internal sealed partial class RecreateGame : GamePresentationHost
         UpdateMenuPresentationHotkey(keys, wasCapturing || capturing || DuelOwnsInput);
         capturingControls = capturing;
         keyboard.RecoveryNavigationEnabled = gameMenus is { IsOpen: true, IsControlsScreen: true };
-        bool typingName = gameMenus?.IsTypingName == true || modelBrowser?.SearchFocused == true || textureBrowser?.SearchFocused == true || gameMenus?.IsGuardianSearchEditing == true || gameMenus?.IsModSearchEditing == true;
+        bool typingName = gameMenus?.IsTypingName == true || gameMenus?.IsLocalizationTextEditing == true || modelBrowser?.SearchFocused == true || textureBrowser?.SearchFocused == true || gameMenus?.IsGuardianSearchEditing == true || gameMenus?.IsModSearchEditing == true;
         keyboard.GuardianEditorEnabled = gameMenus?.IsGuardianAbilityEditor == true;
-        keyboard.ModsManagerEnabled = gameMenus?.IsModManager == true;
+        keyboard.ModsManagerEnabled = gameMenus is not null && (gameMenus.IsModManager || ModWorkspaceInput.Handles(gameMenus));
         bool namingNavigation = gameMenus?.IsEditingName == true;
         if (keyboard.TextEntryEnabled != typingName || keyboard.NamingNavigationEnabled != namingNavigation)
         {
@@ -564,7 +564,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         UpdateAutoSaveRequest(gameTime.ElapsedGameTime);
         UpdateNativeFontPresentation();
-        if (UpdateLocalizationAuthoring(gameTime.ElapsedGameTime))
+        if (UpdateLocalizationAuthoring(gameTime.ElapsedGameTime, input))
         {
             fieldAudio?.Update();
             base.Update(gameTime);

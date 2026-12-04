@@ -33,6 +33,15 @@ public sealed partial class LightingEditorController
             return;
         }
         DrawReceiverGuides(canvas);
+        if (controllerPickPoint is { } point)
+        {
+            canvas.Line(point.X - 10, point.Y, point.X + 10, point.Y, AccentColor, 3);
+            canvas.Line(point.X, point.Y - 10, point.X, point.Y + 10, AccentColor, 3);
+        }
+        if (AccessibleControlsOpen)
+        {
+            return;
+        }
         Panel(canvas, LightingEditorLayout.Header);
         Panel(canvas, LightingEditorLayout.Sources);
         Panel(canvas, LightingEditorLayout.Properties);
@@ -362,9 +371,10 @@ public sealed partial class LightingEditorController
     private void DrawDiscardDialog(IUiCanvas canvas, UiTheme theme)
     {
         canvas.Fill(new(0, 0, DesignWidth, DesignHeight), new UiColor(0, 0, 0, 170));
-        Panel(canvas, new(408, 270, 460, 172));
+        Panel(canvas, new(382, 270, 515, 172));
         canvas.Text(T("lighting.editor.discard-unsaved-lighting-changes", "Discard unsaved lighting changes?"), 21, new(432, 291, 412, 46), theme.Foreground);
         canvas.Text(T("lighting.editor.previous-saves-remain-closing-this-scene-editor", "Previous saves remain. Closing this scene editor keeps authoring enabled."), 14, new(432, 337, 412, 34), theme.Muted);
+        Button(canvas, theme, LightingEditorLayout.SaveAndExit, T("mods.workspace.save-exit", "Save and exit"));
         Button(canvas, theme, LightingEditorLayout.Discard, T("lighting.editor.discard-changes", "Discard changes"));
         Button(canvas, theme, LightingEditorLayout.Continue, T("lighting.editor.continue-editing", "Continue editing"), true);
     }

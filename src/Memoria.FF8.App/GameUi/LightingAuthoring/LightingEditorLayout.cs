@@ -25,8 +25,9 @@ internal static class LightingEditorLayout
     internal static UiRect Cancel => new(1122, 25, 132, 30);
     internal static UiRect Enabled => new(972, 156, 126, 26);
     internal static UiRect Primary => new(1106, 156, 148, 26);
-    internal static UiRect Discard => new(435, 380, 195, 34);
-    internal static UiRect Continue => new(646, 380, 195, 34);
+    internal static UiRect Discard => new(728, 380, 155, 44);
+    internal static UiRect SaveAndExit => new(562, 380, 155, 44);
+    internal static UiRect Continue => new(396, 380, 155, 44);
     internal static UiRect Defaults => new(372, 608, 160, 32);
     internal static UiRect SettingsClose => new(760, 608, 140, 32);
     internal static UiRect CancelEdit => new(852, 610, 96, 28);

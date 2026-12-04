@@ -156,7 +156,6 @@ public sealed partial class MenuController
 
         public override void Arrange(UiRect bounds)
         {
-            bounds = UiSettingsWorkspace.CenteredBounds(bounds);
             Bounds = bounds;
             float scale = menus.TextScale;
             float x = bounds.X + 14;

@@ -5,11 +5,19 @@ namespace Memoria.FF8.GameUi;
 public sealed partial class MenuController
 {
     internal bool IsCatalogSearchEditing => IsOpen && (ScreenId == "mods-catalog-search" || ScreenId == "mods-catalog" && catalogSearchEditing);
-    internal bool IsModSearchEditing => IsCatalogSearchEditing || IsOpen && ScreenId == "mods-search";
-    internal bool IsModManager => IsOpen && ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-preview" or "mod-settings";
+    internal bool IsModSearchEditing => IsCatalogSearchEditing || IsOpen && (ScreenId == "mods-search" || ScreenId == "mods" && installedSearchEditing);
+    internal bool IsModManager => IsOpen && (IsModDestination(ScreenId) || IsCatalogOverlayScreen || ScreenId is "mods-preview" or "mod-settings");
 
     private bool NavigateModManager(MenuInput input)
     {
+        if (input is MenuInput.PageLeft or MenuInput.PageRight && ChangeModSearchAlphabet(input == MenuInput.PageLeft ? -1 : 1))
+        {
+            return true;
+        }
+        if (NavigateCatalogOverlay(input) || NavigateWorkshopCommand(input))
+        {
+            return true;
+        }
         if (ScreenId == "mod-settings")
         {
             return NavigateModSettings(input);
@@ -39,12 +47,13 @@ public sealed partial class MenuController
             }
             return true;
         }
-        if (ScreenId == "mods-catalog" && catalogSearchEditing)
+        if (ScreenId == "mods-catalog" && catalogSearchEditing || ScreenId == "mods" && installedSearchEditing)
         {
             if (input is MenuInput.Cancel or MenuInput.Confirm or MenuInput.Tab or MenuInput.ReverseTab)
             {
                 catalogSearchEditing = false;
-                modFocusedControlId = input == MenuInput.ReverseTab ? "library-refresh" : input == MenuInput.Tab ? "library-category" : "commands";
+                installedSearchEditing = false;
+                modFocusedControlId = input == MenuInput.Tab ? ScreenId == "mods" ? "mod-filter" : "library-filters" : "commands";
                 _view = null;
             }
             return true;
@@ -58,8 +67,16 @@ public sealed partial class MenuController
         {
             return false;
         }
+        if (ScreenId == "mods" && input == MenuInput.Cancel && modInspectorOpen)
+        {
+            modInspectorOpen = false;
+            modFocusedControlId = "commands";
+            _view = null;
+            return true;
+        }
         if (IsLibraryScreen && input == MenuInput.Cancel && catalogNarrow && catalogInspectorOpen)
         {
+            CancelPendingCatalogComparison();
             catalogInspectorOpen = false;
             modFocusedControlId = "commands";
             _view = null;
@@ -70,20 +87,20 @@ public sealed partial class MenuController
             SwitchModTab(input == MenuInput.PageLeft ? -1 : 1);
             return true;
         }
-        if (input == MenuInput.Actions)
+        if (input is MenuInput.Actions or MenuInput.Alternate)
         {
             if (IsLibraryScreen)
             {
-                OpenLibraryDetails();
+                OpenCatalogActions();
             }
             else
             {
-                Push("mods-actions");
+                OpenInstalledActions();
             }
             return true;
         }
         UiView view = BuildView();
-        if (input is MenuInput.FocusLeft or MenuInput.FocusRight or MenuInput.Alternate)
+        if (input is MenuInput.FocusLeft or MenuInput.FocusRight)
         {
             string target = input == MenuInput.FocusLeft ? "commands" : "mod-inspector";
             bool showInspector = target == "mod-inspector";
@@ -97,10 +114,14 @@ public sealed partial class MenuController
             {
                 target = "installed-mod-description";
             }
+            if (!showInspector)
+            {
+                CancelPendingCatalogComparison();
+            }
             if (IsLibraryScreen)
             {
                 catalogInspectorOpen = showInspector;
-                target = showInspector ? "library-primary" : "commands";
+                target = showInspector ? "library-description" : "commands";
                 modFocusedControlId = target;
                 _view = null;
                 view = BuildView();
@@ -157,13 +178,6 @@ public sealed partial class MenuController
         string[] destinations = modLibrary is null ? ["mods", "mods-create"] : ["mods", "mods-catalog", "mods-downloads", "mods-create"];
         int index = Math.Max(0, Array.IndexOf(destinations, ScreenId));
         string destination = destinations[(index + direction + destinations.Length) % destinations.Length];
-        if (_history.TryPeek(out string? previous) && previous == destination)
-        {
-            Back();
-        }
-        else
-        {
-            Push(destination);
-        }
+        OpenModDestination(destination);
     }
 }

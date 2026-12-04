@@ -14,6 +14,7 @@ public sealed partial class MenuController
             Title = "Localization",
             Help = "Choose the editing project. Authoring does not change package priority or enable state.",
             Entries = _ => entries(),
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildWorkshopCommandPage(c.CurrentScreen.Title, null, c.Entries)),
             GalleryEligible = false
         });
     }

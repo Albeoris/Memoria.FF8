@@ -307,7 +307,7 @@ internal sealed partial class Ff7Scene
             OpenNativePlayerMenu(storySession, time.ElapsedGameTime);
             return true;
         }
-        if ((sharedInput.GameMenuRequested || pendingPlayerMenuRequest) && ActivePlayerMenu?.IsCapturingControls != true)
+        if ((sharedInput.GameMenuRequested || pendingPlayerMenuRequest) && ActivePlayerMenu?.IsCapturingControls != true && !(ActivePlayerMenu is { } workspace && ModWorkspaceInput.Handles(workspace)))
         {
             pendingPlayerMenuRequest = false;
             if (ActivePlayerMenu is { } openMenu)
@@ -428,59 +428,52 @@ internal sealed partial class Ff7Scene
             {
                 menu.PrepareViewport(device.Viewport.Width, device.Viewport.Height);
             }
-            if (sharedInput.UiTextEditRequested is { } edit)
+            string startingScreen = menu.ScreenId;
+            if (!ModWorkspaceInput.TryDispatch(menu, sharedInput, semanticInput, sliderInputFrame))
             {
-                if (menu.IsCatalogSearchEditing)
+                if (menu.UsesMenuPaneFocus && sharedInput.UiPaneFocus != 0)
                 {
-                    menu.EditCatalogSearch(edit.Command, edit.Extend);
+                    Navigate(sharedInput.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
                 }
-                else if (menu.IsModSearchEditing && edit.Command == UiEditCommand.Backspace)
+                if (menu.UsesMenuTabNavigation && (sharedInput.UiTabRequested || sharedInput.UiReverseTabRequested))
                 {
-                    menu.EnterModSearchCharacter('\b');
+                    Navigate(sharedInput.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
+                }
+                if (menu.IsEditingName && sharedInput.UiTabRequested)
+                {
+                    Navigate(MenuInput.Tab);
+                }
+                if (menu.UsesMenuPaneFocus && sharedInput.UiDetailRequested)
+                {
+                    Navigate(MenuInput.Alternate);
+                }
+                if (semanticInput.MenuVertical != 0)
+                {
+                    Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
+                }
+                if (CanDispatch())
+                {
+                    menu.NavigateHorizontal(semanticInput.MenuHorizontal, sharedInput.MenuHorizontalPressed, sharedInput.MenuHorizontalHeld, sharedInput.SampleTime, sliderInputFrame);
+                    SuppressInputOnOwnershipChange();
+                }
+                if (semanticInput.MenuPage != 0)
+                {
+                    Navigate(semanticInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
+                }
+                if ((ReferenceEquals(menu, guestPlayerMenu) || menu.IsModManager) && sharedInput.UiCharacterPage != 0)
+                {
+                    Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
+                }
+                if (semanticInput.Confirm)
+                {
+                    Navigate(MenuInput.Confirm);
+                }
+                if (semanticInput.Cancel)
+                {
+                    Navigate(MenuInput.Cancel);
                 }
             }
-            if (menu.UsesMenuPaneFocus && sharedInput.UiPaneFocus != 0)
-            {
-                Navigate(sharedInput.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
-            }
-            if (menu.UsesMenuTabNavigation && (sharedInput.UiTabRequested || sharedInput.UiReverseTabRequested))
-            {
-                Navigate(sharedInput.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
-            }
-            if (menu.IsEditingName && sharedInput.UiTabRequested)
-            {
-                Navigate(MenuInput.Tab);
-            }
-            if (menu.UsesMenuPaneFocus && sharedInput.UiDetailRequested)
-            {
-                Navigate(MenuInput.Alternate);
-            }
-            if (semanticInput.MenuVertical != 0)
-            {
-                Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
-            }
-            if (CanDispatch())
-            {
-                menu.NavigateHorizontal(semanticInput.MenuHorizontal, sharedInput.MenuHorizontalPressed, sharedInput.MenuHorizontalHeld, sharedInput.SampleTime, sliderInputFrame);
-                SuppressInputOnOwnershipChange();
-            }
-            if (semanticInput.MenuPage != 0)
-            {
-                Navigate(semanticInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
-            }
-            if ((ReferenceEquals(menu, guestPlayerMenu) || menu.IsModManager) && sharedInput.UiCharacterPage != 0)
-            {
-                Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
-            }
-            if (semanticInput.Confirm)
-            {
-                Navigate(MenuInput.Confirm);
-            }
-            if (semanticInput.Cancel)
-            {
-                Navigate(MenuInput.Cancel);
-            }
-            if (device is not null && CanDispatch())
+            if (device is not null && menu.ScreenId == startingScreen && CanDispatch())
             {
                 UiView view = menu.BuildView();
                 view.Resize(device.Viewport.Width, device.Viewport.Height);

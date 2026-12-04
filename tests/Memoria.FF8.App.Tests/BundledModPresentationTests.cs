@@ -44,7 +44,7 @@ public sealed class BundledModPresentationTests : IDisposable
         view.Draw(canvas, menu.CreateTheme());
 
         var crest = Assert.Single(canvas.Images, image => image.Source.Kind == UiImageKind.SilverCrest);
-        UiRect name = Assert.Single(canvas.Texts, text => text.Text == "BuiltIn").Bounds;
+        UiRect name = canvas.Texts.First(text => text.Text == "BuiltIn" && text.Bounds.X > crest.Bounds.Right).Bounds;
         Assert.True(crest.Bounds.Right < name.X);
         Assert.Equal(crest.Bounds.Width, crest.Bounds.Height);
         float renderScale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
@@ -76,7 +76,7 @@ public sealed class BundledModPresentationTests : IDisposable
         return menu;
     }
 
-    private static string[] PackageIds(MenuController menu) => menu.Entries.Where(entry => entry.Action?.Kind == "mod-toggle").Select(entry => entry.Id).ToArray();
+    private static string[] PackageIds(MenuController menu) => menu.Entries.Where(entry => entry.Action?.Kind == "mod-open-card").Select(entry => entry.Id).ToArray();
 
     public void Dispose()
     {

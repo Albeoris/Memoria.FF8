@@ -1,104 +1,442 @@
+﻿using Memoria.FF8.Mods;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private string createModsFocusedControlId = "mods-create-new";
+    private static readonly string[] WorkshopFamilies = ["lighting", "scene", "gf", "localization", "assets", "field"];
+    private string workshopFamily = "lighting";
+    private string createModsFocusedControlId = "workshop-family-lighting";
+    private readonly Dictionary<string, float> workshopScrollOffsets = new(StringComparer.Ordinal);
+    internal Func<bool>? WorkshopSceneAvailable { get; set; }
+    internal Action<string>? OpenWorkshopLocalization { get; set; }
+
+    private bool IsWorkshopHome => ScreenId == "mods-create";
+    internal bool IsWorkshopAuthoringScreen => IsWorkshopHome || IsGuardianAbilityWorkspace || IsScene3DCanvasScreen || ScreenId is "workshop-field-editor" or "workshop-package" or "workshop-package-characters" or "lighting-create" or "lighting-authoring" or "lighting-shortcuts" or "field-scene-3d" or "field-scene-3d-close" or "localization-workbench" or "localization-catalog" or "localization-review" or "localization-stack" or "localization-new" or "localization-patch" or "localization-convert" or "localization-datasets" or "localization-text";
+    private bool IsWorkshopScrollableScreen => IsWorkshopHome || IsScene3DCanvasScreen || IsLocalizationTextEditing || ScreenId is "workshop-field-editor" or "workshop-package" or "field-scene-3d-close" or "localization-workbench" or "localization-catalog" or "localization-review" or "localization-stack" or "localization-new" or "localization-patch" or "localization-convert" or "localization-datasets" or "mods-gf-packages";
+
+    internal static bool SameWorkshopPackagePath(string first, string second)
+    {
+        return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(first)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(second)), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private string WorkshopText(string id, string fallback) => SystemText("workshop." + id, fallback);
+
+    private (string Title, string Description) WorkshopFamilyText(string family) => family switch
+    {
+        "lighting" => (WorkshopText("lighting.title", "Lighting"), WorkshopText("lighting.description", "Light sources and field shadows")),
+        "scene" => (WorkshopText("scene.title", "3D scenes"), WorkshopText("scene.description", "Geometry, cameras and animation")),
+        "gf" => (WorkshopText("gf.title", "GF abilities"), WorkshopText("gf.description", "Abilities and learning order")),
+        "localization" => (WorkshopText("localization.title", "Translations"), WorkshopText("localization.description", "Translations, patches and priority")),
+        "assets" => (WorkshopText("assets.title", "Models and textures"), WorkshopText("assets.description", "Exchange resources with editors")),
+        _ => (WorkshopText("field.title", "Field events"), WorkshopText("field.description", "Actors, dialogue and scripts"))
+    };
+
+    private static string WorkshopFamilyForEntry(string entry) => entry switch
+    {
+        "mods-lighting-create" or "mods-lighting-edit" => "lighting",
+        "mods-scene3d-create" or "mods-scene3d-edit" or "workshop-scene-export" => "scene",
+        "mods-create-new" or "mods-edit-existing" or "mods-edit-playthrough" => "gf",
+        "workshop-models" or "workshop-textures" => "assets",
+        "workshop-field" => "field",
+        _ => "localization"
+    };
+
+    private void RegisterModWorkshop()
+    {
+        RegisterWorkshopPackageForm();
+        Register(new()
+        {
+            Id = "mods-create",
+            Title = "Workshop",
+            TitleText = _ => WorkshopText("title", "Workshop"),
+            Help = "Choose what you want to make or edit.",
+            HelpText = _ => WorkshopText("help", "Choose what you want to make or edit."),
+            Entries = _ => CreateModEntries(),
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildCreateModsPage())
+        });
+        Register(new()
+        {
+            Id = "workshop-field-editor",
+            Title = "Field editor",
+            TitleText = _ => WorkshopText("field.editor", "Field editor"),
+            Help = "Edit actors, dialogue and field scripts in the launcher tool.",
+            Entries = _ => [new("back", SystemText("common.back", "Back"), "", Action: new("menu-back"))],
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildWorkshopCommandPage(
+                c.WorkshopText("field.editor", "Field editor"),
+                c.WorkshopText("field.path", "Launcher → Tools → Field Editor"),
+                c.Entries,
+                [
+                    c.WorkshopText("field.handoff", "Choose a Classic installation, the destination mod package and the field in the launcher. Save the field contribution to that package and return to it in Installed Mods."),
+                    c.WorkshopText("field.shortcuts", "Ctrl+O opens a field. Ctrl+S saves the contribution. F5 starts a test and Shift+F5 stops it.")
+                ])),
+            GalleryEligible = false
+        });
+    }
+
+    private UiElement BuildCreateModsPage()
+    {
+        if (Entries.Any(entry => entry.Id == createModsFocusedControlId && entry.Id != "mods-installed-tab"))
+        {
+            workshopFamily = WorkshopFamilyForEntry(createModsFocusedControlId);
+        }
+        return new CreateModsElement(this);
+    }
+
+    private void SelectWorkshopFamily(string family)
+    {
+        workshopFamily = family;
+        createModsFocusedControlId = "workshop-family-" + family;
+        _view = null;
+    }
+
+    internal void OpenModWorkshop(string? contributionType = null, string? packageId = null)
+    {
+        string? family = contributionType?.ToLowerInvariant() switch
+        {
+            "lighting" or "light" => "lighting",
+            "scene" or "scene3d" or "field-scene-3d" or "fieldscene3d" => "scene",
+            "gf" or "guardian" or "guardian-abilities" => "gf",
+            "localization" or "translation" => "localization",
+            "assets" or "texture" or "model" => "assets",
+            "field" => "field",
+            _ => null
+        };
+        if (family is not null)
+        {
+            SelectWorkshopFamily(family);
+        }
+        if (!IsWorkshopHome)
+        {
+            OpenModDestination("mods-create");
+        }
+        if (family is not null && packageId is not null && modService?.InstalledPackages.FirstOrDefault(package => package.Id == packageId) is { } package)
+        {
+            OpenWorkshopProject(family, package);
+        }
+    }
+
+    private bool NavigateWorkshopCommand(MenuInput input)
+    {
+        if (IsScene3DCanvasScreen && input is MenuInput.FocusLeft or MenuInput.FocusRight or MenuInput.Actions)
+        {
+            UiView current = BuildView();
+            string paneId = input == MenuInput.FocusRight ? "scene3d-inspector" : "scene3d-navigation";
+            UiScrollPanel? pane = WorkshopScrolls(current.Root).FirstOrDefault(candidate => candidate.Id == paneId);
+            if (pane is not null && FocusableDescendants(pane).FirstOrDefault(element => element.Enabled && element.Visible) is { } sceneControl)
+            {
+                current.Focus(sceneControl);
+            }
+            return true;
+        }
+        if (IsWorkshopScrollableScreen && input == MenuInput.ReverseTab)
+        {
+            UiView current = BuildView();
+            UiElement[] controls = FocusableDescendants(current.Root).Where(element => element.Visible && element.Enabled && !element.Bounds.IsEmpty).ToArray();
+            if (controls.Length > 0)
+            {
+                int index = Array.IndexOf(controls, current.FocusedElement);
+                current.Focus(controls[(index + controls.Length - 1) % controls.Length]);
+            }
+            return true;
+        }
+        if (!IsWorkshopHome || input is not (MenuInput.FocusLeft or MenuInput.FocusRight or MenuInput.Alternate or MenuInput.Actions))
+        {
+            return false;
+        }
+        UiView view = BuildView();
+        bool left = input == MenuInput.FocusLeft || input == MenuInput.Alternate && view.FocusedElement?.Id?.StartsWith("workshop-family-", StringComparison.Ordinal) != true;
+        string? id = left ? "workshop-family-" + workshopFamily : WorkshopEntries().FirstOrDefault(entry => entry.Enabled)?.Id;
+        if (FocusableDescendants(view.Root).FirstOrDefault(element => element.Id == id && element.Enabled) is { } target)
+        {
+            view.Focus(target);
+        }
+        return true;
+    }
+
+    private bool HandleWorkshopWheel(int x, int y, int delta)
+    {
+        if (!IsWorkshopScrollableScreen)
+        {
+            return false;
+        }
+        UiView view = BuildView();
+        (float pointX, float pointY) = view.ToDesignPoint(x, y);
+        foreach (UiScrollPanel scroll in WorkshopScrolls(view.Root))
+        {
+            if (scroll.Bounds.Contains(pointX, pointY))
+            {
+                scroll.ScrollBy(-delta / 120f * 52 * TextScale);
+                break;
+            }
+        }
+        return true;
+    }
+
+    private static IEnumerable<UiScrollPanel> WorkshopScrolls(UiElement element)
+    {
+        if (element is UiScrollPanel scroll)
+        {
+            yield return scroll;
+        }
+        foreach (UiElement child in element.Children)
+        {
+            foreach (UiScrollPanel pane in WorkshopScrolls(child))
+            {
+                yield return pane;
+            }
+        }
+    }
+
+    private IEnumerable<MenuEntry> WorkshopEntries() => Entries.Where(entry => entry.Id != "mods-installed-tab" && WorkshopFamilyForEntry(entry.Id) == workshopFamily);
+
+    private IEnumerable<ModPackage> WorkshopProjects() => modService?.InstalledPackages
+        .Where(package => !package.IsBundled && package.Official is null && (workshopFamily switch
+        {
+            "lighting" => package.HasLighting,
+            "scene" => package.HasFieldScene3D,
+            "gf" => package.Format == ModFormat.Memoria && File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)),
+            "localization" => package.HasLocalization,
+            _ => false
+        }))
+        .OrderBy(package => package.Name, StringComparer.CurrentCultureIgnoreCase) ?? Enumerable.Empty<ModPackage>();
+
+    private void OpenWorkshopProject(string family, ModPackage package)
+    {
+        switch (family)
+        {
+            case "lighting" when lightingAuthoringAction is not null && package.HasLighting:
+                Push("lighting-authoring");
+                lightingAuthoringAction("select:" + package.Id);
+                break;
+            case "scene" when Scene3DAction is not null && package.HasFieldScene3D:
+                Push("field-scene-3d");
+                Scene3DAction("package:" + package.Id);
+                break;
+            case "gf" when GuardianEditorEditionSupported && readGuardianEditor is not null && package.Status != ModEffectiveStatus.IncompatibleEdition:
+                Execute(new("gf-editor-target", package.Id));
+                break;
+            case "localization" when OpenWorkshopLocalization is not null && package.HasLocalization:
+                OpenWorkshopLocalization(package.RootDirectory);
+                break;
+        }
+    }
+
+    internal UiElement BuildWorkshopCommandPage(string title, string? subtitle, IReadOnlyList<MenuEntry> entries, IEnumerable<string>? details = null)
+    {
+        UiStack rows = WorkshopStack();
+        rows.Children.Add(WorkshopLabel(title, 24));
+        if (!string.IsNullOrEmpty(subtitle))
+        {
+            rows.Children.Add(WorkshopLabel(subtitle, 16, true));
+        }
+        if (details is not null)
+        {
+            foreach (string line in details.Where(line => line.Length > 0))
+            {
+                rows.Children.Add(WorkshopLabel(line, 16, true));
+            }
+        }
+        for (int index = 0; index < entries.Count; index++)
+        {
+            int command = index;
+            MenuEntry entry = entries[index];
+            rows.Children.Add(WorkshopRow(entry.Id, entry.Label, entry.Help, () => Activate(command), entry.Enabled, false, TrackWorkshopPageFocus));
+        }
+        return WorkshopScroll("workshop-page", rows);
+    }
+
+    private void TrackWorkshopPageFocus(string id)
+    {
+        int index = Entries.ToList().FindIndex(entry => entry.Id == id);
+        if (index >= 0)
+        {
+            _selections[ScreenId] = index;
+        }
+    }
+
+    private UiStack WorkshopStack() => new() { Padding = new(12), Gap = 6 * TextScale, UseMeasuredSizes = true };
+
+    private UiLabel WorkshopLabel(string text, float size, bool muted = false) => new() { Text = text, FontSize = size * TextScale, Muted = muted, TextFlow = UiTextFlow.Wrap };
+
+    private UiElement WorkshopRow(string id, string title, string description, Action action, bool enabled = true, bool selected = false, Action<string>? focus = null)
+    {
+        return new WorkshopCommand(this, title, description, action, selected)
+        {
+            Id = id,
+            Enabled = enabled,
+            Focusable = true,
+            FocusChanged = focused =>
+            {
+                if (focused)
+                {
+                    focus?.Invoke(id);
+                }
+            }
+        };
+    }
+
+    private UiScrollPanel WorkshopScroll(string id, UiStack content, string? remember = null)
+    {
+        UiScrollPanel scroll = new() { Id = id, Focusable = false, MeasureContent = true };
+        scroll.Children.Add(content);
+        if (remember is not null)
+        {
+            scroll.OffsetChanged = offset => workshopScrollOffsets[remember] = offset;
+        }
+        return scroll;
+    }
+
     private sealed class CreateModsElement : UiElement
     {
         private readonly MenuController menus;
-        private readonly UiButton installed;
-        private readonly UiButton create;
-        private readonly List<UiButton> libraryTabs = [];
-        private readonly List<UiButton> actions = [];
+        private readonly ModWorkspaceTabs tabs;
+        private readonly UiScrollPanel rail;
+        private readonly UiScrollPanel commands;
+        private readonly string commandOffsetKey;
+        private bool restoreOffsets = true;
 
         public CreateModsElement(MenuController menus)
         {
             this.menus = menus;
-            installed = new UiButton { Id = "mods-installed-tab", Text = menus.SystemText("mods.installed", "Installed Mods"), DrawBackground = false, TextInset = 10, Click = menus.SwitchModTab };
-            create = new UiButton { Id = "mods-create-tab", Text = menus.SystemText("mods.create", "Create Mods"), DrawBackground = false, TextInset = 10, Click = () => { } };
-            Children.Add(installed);
-            Children.Add(create);
-            if (menus.modLibrary is not null)
+            tabs = new(menus, "mods-create");
+            Children.Add(tabs);
+
+            UiStack families = menus.WorkshopStack();
+            foreach (string family in WorkshopFamilies)
             {
-                foreach ((string id, string label, string screen) in new[] { ("mods-catalog-tab", "Catalog", "mods-catalog"), ("mods-downloads-tab", "Downloads", "mods-downloads") })
+                (string title, string description) = menus.WorkshopFamilyText(family);
+                families.Children.Add(menus.WorkshopRow("workshop-family-" + family, title, description, () => menus.SelectWorkshopFamily(family), selected: family == menus.workshopFamily, focus: TrackFocus));
+            }
+            rail = menus.WorkshopScroll("workshop-families", families, "families");
+            Children.Add(rail);
+
+            UiStack content = menus.WorkshopStack();
+            content.Children.Add(menus.WorkshopLabel(menus.WorkshopFamilyText(menus.workshopFamily).Title, 24));
+            foreach (MenuEntry entry in menus.WorkshopEntries())
+            {
+                content.Children.Add(menus.WorkshopRow(entry.Id, entry.Label, entry.DisabledReason ?? entry.Help, () => menus.Activate(menus.Entries.ToList().FindIndex(item => item.Id == entry.Id)), entry.Enabled, focus: TrackFocus));
+            }
+            if (menus.workshopFamily is "lighting" or "scene" or "gf" or "localization")
+            {
+                content.Children.Add(menus.WorkshopLabel(menus.WorkshopText("projects", "My projects"), 20));
+                ModPackage[] projects = menus.WorkshopProjects().ToArray();
+                if (projects.Length == 0)
                 {
-                    UiButton tab = new() { Id = id, Text = label, DrawBackground = false, TextInset = 10, Click = () => menus.Push(screen) };
-                    libraryTabs.Add(tab);
-                    Children.Add(tab);
+                    content.Children.Add(menus.WorkshopLabel(menus.WorkshopText("projects.empty", "Your local packages will appear here."), 16, true));
+                }
+                foreach (ModPackage package in projects)
+                {
+                    bool enabled = menus.workshopFamily != "gf" || menus.GuardianEditorEditionSupported && package.Status != ModEffectiveStatus.IncompatibleEdition;
+                    string id = "workshop-project-" + package.Id;
+                    content.Children.Add(menus.WorkshopRow(id, package.Name, package.RootDirectory, () => menus.OpenWorkshopProject(menus.workshopFamily, package), enabled, focus: TrackFocus));
                 }
             }
-            IReadOnlyList<MenuEntry> entries = menus.LocalizeSystemEntries(menus.CreateModEntries());
-            for (int index = 1; index < entries.Count; index++)
-            {
-                int command = index;
-                MenuEntry entry = entries[index];
-                UiButton action = new() { Id = entry.Id, Text = entry.Label, Enabled = entry.Enabled, TextInset = 14, Click = () => menus.Activate(command) };
-                actions.Add(action);
-                Children.Add(action);
-            }
-            foreach (UiElement child in Children)
-            {
-                child.FocusChanged = focused =>
-                {
-                    if (focused)
-                    {
-                        menus.createModsFocusedControlId = child.Id!;
-                        int index = menus.Entries.ToList().FindIndex(entry => entry.Id == child.Id);
-                        if (index >= 0)
-                        {
-                            menus._selections["mods-create"] = index;
-                        }
-                    }
-                };
-            }
+            commandOffsetKey = "commands:" + menus.workshopFamily;
+            commands = menus.WorkshopScroll("workshop-commands", content, commandOffsetKey);
+            Children.Add(commands);
         }
 
         public override void Arrange(UiRect bounds)
         {
             Bounds = bounds;
-            float unit = menus.TextScale;
-            float x = bounds.X + 14;
-            float top = bounds.Y + 10 + 36 * unit + 8;
-            installed.FontSize = 17 * unit;
-            create.FontSize = 17 * unit;
-            installed.Arrange(new UiRect(x, top, 165 * unit, 36 * unit));
-            create.Arrange(new UiRect(installed.Bounds.Right + 8, top, 140 * unit, 36 * unit));
-            if (libraryTabs.Count > 0)
+            float top = bounds.Y;
+            float tabsHeight = tabs.Measure(new(bounds.Width, float.PositiveInfinity)).Height;
+            tabs.Arrange(new(bounds.X, top, bounds.Width, tabsHeight));
+            top += tabsHeight;
+            float railWidth = bounds.Width * (bounds.Width < 980 ? 0.32f : 0.27f);
+            float height = Math.Max(0, bounds.Bottom - top);
+            rail.Arrange(new(bounds.X, top, railWidth, height));
+            commands.Arrange(new(bounds.X + railWidth, top, Math.Max(0, bounds.Width - railWidth), height));
+            if (restoreOffsets)
             {
-                float tabWidth = Math.Min(155 * unit, (bounds.Width - 52) / 4);
-                int ordinal = 0;
-                foreach (UiButton tab in new[] { installed, libraryTabs[0], libraryTabs[1], create })
-                {
-                    tab.FontSize = 17 * unit;
-                    tab.Arrange(new(x + ordinal++ * (tabWidth + 8), top, tabWidth, 36 * unit));
-                }
-            }
-            top += 130 * unit;
-            float actionWidth = Math.Max(0, (bounds.Width - 42) / 2);
-            for (int index = 0; index < actions.Count; index++)
-            {
-                UiButton action = actions[index];
-                action.FontSize = 18 * unit;
-                action.Arrange(new UiRect(x + index % 2 * (actionWidth + 14), top + index / 2 * 54 * unit, actionWidth, 44 * unit));
+                restoreOffsets = false;
+                rail.Offset = menus.workshopScrollOffsets.GetValueOrDefault("families");
+                commands.Offset = menus.workshopScrollOffsets.GetValueOrDefault(commandOffsetKey);
             }
         }
 
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
-            canvas.Fill(Bounds, new UiColor(21, 31, 46));
-            float unit = menus.TextScale;
-            float x = Bounds.X + 14;
-            float width = Math.Max(0, Bounds.Width - 28);
-            canvas.Text(menus.SystemText("main.mods", "Mods"), 25 * unit, new UiRect(x, Bounds.Y + 10, width, 36 * unit), theme.Foreground);
-            canvas.Fill(new UiRect(create.Bounds.X, create.Bounds.Bottom - 3, create.Bounds.Width, 3), theme.Foreground);
-            float top = create.Bounds.Bottom + 24 * unit;
-            canvas.Text(menus.SystemText("mods.authoringtitle.lighting", "Lighting, gameplay and localization"), 23 * unit, new UiRect(x, top, width, 32 * unit), theme.Foreground);
-            canvas.Text(menus.SystemText("mods.authoringhelp.lighting", "Create scene lighting, GF ability contributions or translation projects."), 17 * unit, new UiRect(x, top + 38 * unit, width, 40 * unit), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
-            string availability = !menus.GuardianEditorEditionSupported ? "GF ability authoring requires the supported Classic edition." : menus.readGuardianEditor?.Invoke().Current is null ? "Edit this playthrough: load a game first." : "Package editing keeps activation unchanged. Local changes belong to this playthrough.";
-            float bottom = actions[^1].Bounds.Bottom + 14 * unit;
-            canvas.Text(availability, 17 * unit, new UiRect(x, bottom, width, Math.Max(0, Bounds.Bottom - bottom)), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
+            theme.Panel(canvas, Bounds);
+            canvas.Fill(rail.Bounds, theme.BorderDark);
         }
+
+        private void TrackFocus(string id)
+        {
+            menus.createModsFocusedControlId = id;
+            menus.TrackWorkshopPageFocus(id);
+        }
+    }
+
+    private sealed class WorkshopCommand : UiElement
+    {
+        private readonly MenuController menus;
+        private readonly Action action;
+        private readonly bool selected;
+        private readonly UiLabel titleLabel;
+        private readonly UiLabel descriptionLabel;
+
+        public WorkshopCommand(MenuController menus, string title, string description, Action action, bool selected)
+        {
+            this.menus = menus;
+            this.action = action;
+            this.selected = selected;
+            titleLabel = menus.WorkshopLabel(title, 18);
+            descriptionLabel = menus.WorkshopLabel(description, 15, true);
+            descriptionLabel.Visible = description.Length > 0;
+            Children.Add(titleLabel);
+            Children.Add(descriptionLabel);
+        }
+
+        public override UiSize Measure(UiSize available)
+        {
+            float inset = 24 * menus.TextScale;
+            UiSize textSpace = new(Math.Max(0, available.Width - inset), float.PositiveInfinity);
+            float height = titleLabel.Measure(textSpace).Height + (descriptionLabel.Visible ? descriptionLabel.Measure(textSpace).Height : 0);
+            return new(available.Width, height + 12 * menus.TextScale);
+        }
+
+        public override void Arrange(UiRect bounds)
+        {
+            Bounds = bounds;
+            float inset = 12 * menus.TextScale;
+            float width = Math.Max(0, bounds.Width - inset * 2);
+            float titleHeight = titleLabel.Measure(new(width, float.PositiveInfinity)).Height;
+            float top = bounds.Y + 6 * menus.TextScale;
+            titleLabel.Arrange(new(bounds.X + inset, top, width, titleHeight));
+            descriptionLabel.Arrange(new(bounds.X + inset, top + titleHeight, width, Math.Max(0, bounds.Bottom - top - titleHeight)));
+        }
+
+        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
+        {
+            if (IsFocused || selected)
+            {
+                theme.Selection(canvas, Bounds);
+            }
+            canvas.Line(Bounds.X, Bounds.Bottom - 1, Bounds.Right, Bounds.Bottom - 1, theme.BorderLight, 1);
+            titleLabel.Enabled = Enabled;
+        }
+
+        public override bool Key(UiKey key)
+        {
+            if (!Enabled || key != UiKey.Confirm)
+            {
+                return false;
+            }
+            action();
+            return true;
+        }
+
+        public override void Pointer(float x, float y)
+        {
+            if (Enabled && Bounds.Contains(x, y))
+            {
+                action();
+            }
+        }
+
+        public override UiElement? HitTest(float x, float y) => Visible && Enabled && Bounds.Contains(x, y) ? this : null;
     }
 }

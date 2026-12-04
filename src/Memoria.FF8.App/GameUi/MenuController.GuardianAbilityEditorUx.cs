@@ -63,7 +63,11 @@ public sealed partial class MenuController
             Id = "mods-gf-packages",
             Title = "GF Abilities · Edit existing mod",
             Help = "Compatible GF packages can be edited while disabled.",
-            Entries = _ => modService?.InstalledPackages.Where(package => package.Format == ModFormat.Memoria && File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath))).Select(package => new MenuEntry(package.Id, package.Name + " · " + package.Status, SystemText("ui.registerguardianeditorpages.entry.help.edit.this.package.s.gf.contribution.save.offers", "Edit this package's GF contribution. Save offers a copy when needed."), Action: new("gf-editor-target", package.Id), Enabled: package.Status != ModEffectiveStatus.IncompatibleEdition)).ToArray() ?? []
+            Entries = _ => [
+                .. modService?.InstalledPackages.Where(package => package.Format == ModFormat.Memoria && File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath))).Select(package => new MenuEntry(package.Id, package.Name + " · " + package.Status, SystemText("ui.registerguardianeditorpages.entry.help.edit.this.package.s.gf.contribution.save.offers", "Edit this package's GF contribution. Save offers a copy when needed."), Action: new("gf-editor-target", package.Id), Enabled: package.Status != ModEffectiveStatus.IncompatibleEdition)) ?? [],
+                new("back", SystemText("common.back", "Back"), "", Action: new("menu-back"))
+            ],
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildWorkshopCommandPage(c.CurrentScreen.Title, c.CurrentScreen.Help, c.Entries))
         });
         Register(new()
         {

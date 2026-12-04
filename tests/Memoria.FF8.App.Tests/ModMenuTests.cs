@@ -17,7 +17,7 @@ public sealed class ModMenuTests : IDisposable
         Publish(runtime);
         MenuController menu = Menu(runtime);
         string active = "有効";
-        menu.ConnectLocalizationText((key, original) => key == SystemTextCatalog.Key("mods.state.active") ? active : key == SystemTextCatalog.Key("mods.installed") ? "インストール済み" : original);
+        menu.ConnectLocalizationText((key, original) => key == SystemTextCatalog.Key("mods.state.active") ? active : key == SystemTextCatalog.Key("mods.library.installed") ? "インストール済み" : original);
         menu.Open("mods");
         Assert.Equal("有効", Assert.Single(menu.Entries, row => row.Id == "Demaster/example").Help);
         UiView view = menu.BuildView()!;
@@ -110,7 +110,7 @@ public sealed class ModMenuTests : IDisposable
         Assert.Equal("Incompatible edition", package.Help);
         menu.SelectEntry("mods", "Tonberry/incompatible", allowDisabled: true);
         menu.Navigate(MenuInput.Confirm);
-        Assert.Contains("incompatible", menu.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(menu.CurrentScreen.Details(menu), line => line.Contains("Incompatible edition", StringComparison.OrdinalIgnoreCase));
         Assert.Contains("enabled = 0", File.ReadAllText(Path.Combine(root, "Mods/Tonberry/incompatible/mod.ini")));
         Assert.False(runtime.IsReloadPending);
     }
@@ -219,7 +219,7 @@ public sealed class ModMenuTests : IDisposable
         menu.Execute(new MenuAction("mod-filter"));
         Assert.Contains(menu.Entries, entry => entry.Id == "Demaster/beta");
         menu.Execute(new MenuAction("mod-filter"));
-        Assert.DoesNotContain(menu.Entries, entry => entry.Action?.Kind == "mod-toggle");
+        Assert.DoesNotContain(menu.Entries, entry => entry.Action?.Kind == "mod-open-card");
         Assert.True(runtime.AutoEnableNewMods);
         Assert.False(runtime.IsReloadPending);
         Assert.Contains(menu.Entries, entry => entry.Id == "mod-refresh");

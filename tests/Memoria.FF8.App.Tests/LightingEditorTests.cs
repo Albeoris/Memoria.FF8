@@ -662,6 +662,54 @@ public sealed class LightingEditorTests
         return element.Id == id ? element : element.Children.Select(child => Find(child, id)).FirstOrDefault(child => child is not null);
     }
 
+    [Fact]
+    public void ControllerCanEditAnIntensityAndSaveFromTheExitDialog()
+    {
+        FieldLightingScene? written = null;
+        LightingEditorController editor = Create(scene =>
+        {
+            written = scene;
+            return null;
+        });
+        KeyboardInput keyboard = new();
+        var zero = Microsoft.Xna.Framework.Vector2.Zero;
+        GamePadState neutral = new(zero, zero, 0, 0, []);
+        keyboard.Read(default, neutral, true);
+        editor.OpenAccessibleControls();
+
+        void Press(Buttons button)
+        {
+            var input = keyboard.Read(default, new GamePadState(zero, zero, 0, 0, button), true);
+            editor.DispatchControllerInput(keyboard, input);
+            keyboard.Read(default, neutral, true);
+        }
+
+        void Focus(string id)
+        {
+            UiView view = editor.BuildView();
+            Assert.True(view.Focus(Find(view.Root, id)));
+        }
+
+        Focus("lighting-add-light");
+        Press(Buttons.A);
+        Assert.Single(editor.Draft.Lights);
+        Press(Buttons.RightShoulder);
+        Focus("lighting-property-Intensity");
+        float original = editor.Selected!.Intensity;
+        Press(Buttons.DPadRight);
+        Assert.True(editor.Selected.Intensity > original);
+        Assert.Null(written);
+        Focus("lighting-exit");
+        Press(Buttons.A);
+        Assert.True(editor.DiscardConfirmation);
+        Assert.Equal("lighting-keep-editing", editor.BuildView().FocusedElement?.Id);
+        Focus("lighting-save-and-exit");
+        Press(Buttons.A);
+        Assert.True(editor.IsClosed);
+        Assert.Equal(editor.Selected.Intensity, Assert.Single(written!.Lights).Intensity);
+
+    }
+
     private static LightingEditorController Create(Func<FieldLightingScene, string?>? save = null, Action? close = null)
     {
         LightingEditorController editor = new(FieldLightingScene.Empty("light_fixture_a"), "Authored lights", Vector3.Zero, 100, save ?? (_ => null), close ?? (() => { }));

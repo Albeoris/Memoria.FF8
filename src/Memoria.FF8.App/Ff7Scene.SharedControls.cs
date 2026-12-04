@@ -1,3 +1,4 @@
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF7.Runtime;
 using Microsoft.Xna.Framework.Input;
@@ -78,7 +79,7 @@ internal sealed partial class Ff7Scene
         var menu = ActivePlayerMenu;
         sharedInput.TextEntryEnabled = error is null && (namingMenus?.IsTypingName == true || menu?.IsTypingName == true || menu?.IsModSearchEditing == true);
         sharedInput.NamingNavigationEnabled = error is null && (namingMenus?.IsOpen == true || menu?.IsEditingName == true);
-        sharedInput.ModsManagerEnabled = menu?.IsModManager == true;
+        sharedInput.ModsManagerEnabled = menu is not null && (menu.IsModManager || ModWorkspaceInput.Handles(menu));
         semanticInput = sharedInput.Read(keys, pad, acceptsInput);
         if (sharedInput.PauseRequested && !ScriptedStartPrompt && ActivePlayerMenu?.IsCapturingControls != true)
         {

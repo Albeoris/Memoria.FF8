@@ -26,9 +26,10 @@ public sealed partial class MenuController
     private CancellationTokenSource? localizationCancellation;
     private Task<LocalizationProject>? localizationPreparation;
     private Task? localizationWriting;
+    private string? localizationWrittenPath;
     private volatile string localizationProgress = "";
     private string localizationDrawnProgress = "";
-    internal bool IsLocalizationTextEditing => IsOpen && ScreenId == "localization-text";
+    internal bool IsLocalizationTextEditing => IsOpen && ScreenId is "localization-text" or "workshop-package-characters";
 
     private void RefreshLocalizationView()
     {
@@ -47,13 +48,26 @@ public sealed partial class MenuController
     internal void ConnectLocalizationAuthoring(LocalizationAuthoringServices services)
     {
         localizationAuthoring = services;
-        Register(new() { Id = "mods-create", Title = "Mods · Create Mods", Help = "Create gameplay mods or translation projects.", HelpText = c => c.SystemText("mods.create.help.localization", "Create gameplay mods or translation projects."), Entries = _ => CreateModEntries(), BuildContent = (c, panel) => panel.Children.Add(c.BuildCreateModsPage()) });
-        Register(new() { Id = "localization-new", Title = "New localization", Help = "Base game language determines exported rows and keys. References are ordered reading columns. Target accepts a custom translation name.", Entries = _ => LocalizationOptions(), Details = _ => LocalizationOptionsDetails() });
-        Register(new() { Id = "localization-convert", Title = "Convert localization", Help = "Convert an existing project into a new package. No installed game is required.", Entries = _ => LocalizationOptions(), Details = _ => LocalizationOptionsDetails() });
-        Register(new() { Id = "localization-patch", Title = "New localization patch", Help = "Choose a base project. The patch keeps its Target and row identities, with empty translations for your changes.", Entries = _ => LocalizationOptions(), Details = _ => LocalizationOptionsDetails() });
-        Register(new() { Id = "localization-datasets", Title = "Localization · Languages", Help = "Only successfully probed datasets are available. Confirm toggles references or selects the requested language.", Entries = _ => LocalizationDatasets() });
-        Register(new() { Id = "localization-text", Title = "Localization · Text entry", Help = "Type using the keyboard, or select characters with the controller. Target is a nonempty custom identifier, for example ru (Literary edition).", Columns = 8, Entries = _ => LocalizationTextEntries(), Details = _ => [LocalizationTextValue()] });
-        Register(new() { Id = "localization-review", Title = "Localization · Review and progress", Help = "Review the exact destination, languages, categories and text/resource gaps before creating the disabled package.", Entries = _ => LocalizationReviewEntries(), Details = _ => LocalizationReviewDetails() });
+        RegisterModWorkshop();
+        RegisterLocalizationWorkshopPage("localization-new", "New localization", "Base game language determines exported rows and keys. References are ordered reading columns. Target accepts a custom translation name.", LocalizationOptions, LocalizationOptionsDetails);
+        RegisterLocalizationWorkshopPage("localization-convert", "Convert localization", "Convert an existing project into a new package. No installed game is required.", LocalizationOptions, LocalizationOptionsDetails);
+        RegisterLocalizationWorkshopPage("localization-patch", "New localization patch", "Choose a base project. The patch keeps its Target and row identities, with empty translations for your changes.", LocalizationOptions, LocalizationOptionsDetails);
+        RegisterLocalizationWorkshopPage("localization-datasets", "Localization · Languages", "Only successfully probed datasets are available. Confirm toggles references or selects the requested language.", LocalizationDatasets);
+        Register(new() { Id = "localization-text", Title = "Localization · Text entry", Help = "Type using the keyboard, or select characters with the controller. Target is a nonempty custom identifier, for example ru (Literary edition).", Columns = 8, Entries = _ => LocalizationTextEntries(), Details = _ => [LocalizationTextValue()], BuildContent = (c, panel) => panel.Children.Add(c.BuildModCharacterPage(c.LocalizationTextValue(), "workshop-characters")) });
+        RegisterLocalizationWorkshopPage("localization-review", "Localization · Review and progress", "Review the exact destination, languages, categories and text/resource gaps before creating the disabled package.", LocalizationReviewEntries, LocalizationReviewDetails);
+    }
+
+    private void RegisterLocalizationWorkshopPage(string id, string title, string help, Func<IReadOnlyList<MenuEntry>> entries, Func<IReadOnlyList<string>>? details = null)
+    {
+        Register(new()
+        {
+            Id = id,
+            Title = title,
+            Help = help,
+            Entries = _ => entries(),
+            Details = _ => details?.Invoke() ?? [],
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildWorkshopCommandPage(c.CurrentScreen.Title, null, c.Entries, c.CurrentScreen.Details(c)))
+        });
     }
 
     private IReadOnlyList<MenuEntry> LocalizationOptions()
@@ -109,6 +123,11 @@ public sealed partial class MenuController
 
     public bool EnterLocalizationCharacter(char character)
     {
+        if (IsOpen && ScreenId == "workshop-package-characters")
+        {
+            EnterWorkshopNameCharacter(character);
+            return true;
+        }
         if (!IsOpen || ScreenId != "localization-text")
         {
             return false;
@@ -162,6 +181,7 @@ public sealed partial class MenuController
             case "localization-new":
             case "localization-convert":
             case "localization-patch":
+                localizationWrittenPath = null;
                 localizationConverting = action.Kind == "localization-convert";
                 localizationPatching = action.Kind == "localization-patch";
                 if (!localizationConverting && !localizationPatching && localizationScriptBase.Length == 0)
@@ -254,6 +274,12 @@ public sealed partial class MenuController
             case "localization-preview":
                 BeginLocalizationPreview();
                 break;
+            case "localization-workshop-open":
+                if (localizationWrittenPath is { } writtenPath)
+                {
+                    OpenWorkshopLocalization?.Invoke(writtenPath);
+                }
+                break;
             case "localization-write":
                 LocalizationProject project = localizationPreview ?? throw new InvalidOperationException("Prepare a project preview first.");
                 string destination = localizationDestination;
@@ -327,6 +353,7 @@ public sealed partial class MenuController
         bool convert = localizationConverting;
         bool patch = localizationPatching;
         string packageName = localizationPackage;
+        localizationWrittenPath = null;
         localizationPreview = null;
         localizationCancellation = new();
         CancellationToken token = localizationCancellation.Token;
@@ -358,8 +385,9 @@ public sealed partial class MenuController
                 Task operation = localizationWriting;
                 localizationWriting = null;
                 operation.GetAwaiter().GetResult();
-                localizationProgress = "Created disabled package: " + localizationDestination;
+                localizationWrittenPath = localizationDestination;
                 localizationAuthoring?.Refresh?.Invoke();
+                localizationProgress = FormatSystemText("workshop.localization.written", "Project saved to {0}.", localizationWrittenPath);
             }
         }
         catch (OperationCanceledException)
@@ -387,6 +415,14 @@ public sealed partial class MenuController
         {
             return [new("cancel", SystemText("ui.localizationreviewentries.entry.label.cancel.operation", "Cancel operation"), SystemText("ui.localizationreviewentries.entry.help.cancel.extraction.or.writing.no.partial.package.is", "Cancel extraction or writing; no partial package is published."), Action: new("localization-cancel"))];
         }
+        if (localizationWrittenPath is not null)
+        {
+            return
+            [
+                new("open-project", WorkshopText("localization.edit", "Open text editor"), WorkshopText("localization.edit.help", "Open the saved project and choose a row to edit."), Action: new("localization-workshop-open"), Enabled: OpenWorkshopLocalization is not null),
+                new("back", SystemText("common.back", "Back"), "", Action: new("menu-back"))
+            ];
+        }
         return [new("write", SystemText("ui.localizationreviewentries.entry.label.write.package", "Write package"), SystemText("ui.localizationreviewentries.entry.help.create.this.reviewed.project.as.a.new.disabled", "Create this reviewed project as a new disabled package."), Action: new("localization-write"), Enabled: localizationPreview is not null), new("back", SystemText("ui.localizationreviewentries.entry.label.back", "Back"), SystemText("ui.localizationreviewentries.entry.help.return.to.the.preserved.project.options", "Return to the preserved project options."), Action: new("menu-back"))];
     }
 
@@ -394,6 +430,12 @@ public sealed partial class MenuController
     {
         PollLocalizationOperation();
         List<string> details = [localizationProgress, SystemText("ui.localizationreviewdetails.details.destination", "Destination: ") + localizationDestination, SystemText("ui.localizationreviewdetails.details.format", "Format: ") + localizationFormat + SystemText("ui.localizationreviewdetails.details.layout", " · Layout: ") + localizationLayout];
+        if (localizationWrittenPath is { } written)
+        {
+            bool installed = modService?.InstalledPackages.Any(package => SameWorkshopPackagePath(package.RootDirectory, written)) == true;
+            details.Add(installed ? WorkshopText("localization.disabled", "Disabled in Installed Mods. Open the text editor or apply a translation order when ready.")
+                : WorkshopText("localization.external", "Saved outside the installed package list. You can edit rows in this copy."));
+        }
         if (localizationPreview is { } project)
         {
             details.Add(SystemText("ui.localizationoptions.entry.label.base.game.language", "Base game language: ") + project.Manifest.FieldScriptBaseLanguage);

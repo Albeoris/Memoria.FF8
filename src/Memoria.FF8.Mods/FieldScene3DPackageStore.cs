@@ -22,17 +22,22 @@ public sealed class FieldScene3DPackageStore
 
     public bool RequiresCopy => Package.IsBundled || Package.Official is not null || (File.GetAttributes(Resolve(FieldSceneDocuments.ComponentPath)) & FileAttributes.ReadOnly) != 0;
 
-    public static FieldScene3DPackageStore Create(string modsRoot, string name, FieldScene3DPackageStore? copy = null)
+    public static string PlannedPackageDirectory(string modsRoot, Guid packageKey)
+    {
+        return Path.Combine(Path.GetFullPath(modsRoot), "Memoria", "field-scene-" + packageKey.ToString("N")[..12]);
+    }
+
+    public static FieldScene3DPackageStore Create(string modsRoot, string name, FieldScene3DPackageStore? copy = null, Guid? packageKey = null)
     {
         name = name.Trim();
         if (name.Length is < 1 or > 128 || name.Any(char.IsControl))
         {
             throw new InvalidDataException("Enter a readable mod name of 1–128 characters.");
         }
-        string id = "field-scene-" + Guid.NewGuid().ToString("N")[..12];
-        string parent = Path.Combine(Path.GetFullPath(modsRoot), "Memoria");
-        string destination = Path.Combine(parent, id);
-        string staging = Path.Combine(Path.GetDirectoryName(parent)!, "." + id + ".tmp");
+        string destination = PlannedPackageDirectory(modsRoot, packageKey ?? Guid.NewGuid());
+        string id = Path.GetFileName(destination);
+        string parent = Path.GetDirectoryName(destination)!;
+        string staging = Path.Combine(Path.GetFullPath(modsRoot), "." + id + "-" + Guid.NewGuid().ToString("N") + ".tmp");
         FieldLightingPackageStore.RejectLinks(destination);
         try
         {

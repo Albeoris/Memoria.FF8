@@ -80,8 +80,7 @@ public sealed partial class MenuController
             ModLibraryInstallation? installation = ManagedMod(entry);
             ModLibraryJob? job = EntryJob(entry);
             ModPackageReplacement? replacement = ReplacementFor(entry);
-            BehaviorModSetting? toggle = modSettings.FirstOrDefault(setting => setting.Behavior == "component" && (setting.Parameter == component.SettingsKey
-                || OfficialModCatalog.SameComponent(setting.Descriptor?.Id, component.Id) || OfficialModCatalog.SameComponent(component.Id, OfficialModCatalog.GirlNextDoor.Id) && setting.Parameter == OfficialModCatalog.LegacyGirlNextDoorSettingsKey));
+            BehaviorModSetting? toggle = FindOfficialComponentSetting(component);
             NativeModDescriptor? installed = InstalledOfficialDescriptor(component);
             bool hasToggle = toggle is not null || installed is not null;
             if (hasToggle && job is null && installation is not ({ Pending: true } or { Available: false } or { Version.Length: 0 } or { LastChangeError: not null }) && replacement is null)
@@ -168,6 +167,10 @@ public sealed partial class MenuController
         {
             return false;
         }
+        if ((action.Kind is "official-batch" or "official-confirm" || action.Kind == "official-setting" && action.Value is not ("preview" or "transfer")) && RejectCatalogMutation())
+        {
+            return true;
+        }
         if (action.Kind == "official-batch")
         {
             RemoteModEntry[] entries = OfficialBatch(action.SubjectId == "updates");
@@ -229,7 +232,7 @@ public sealed partial class MenuController
         }
         else if (action.Value == "install" && EntryJob(selected) is { CanInstall: true } installJob)
         {
-            modLibrary.Install(installJob.Id, installJob.VersionWarning is not null);
+            ConfirmCheckedInstall(installJob);
         }
         else if (action.Value == "update" && ReplacementFor(selected) == ModPackageReplacement.Update)
         {
@@ -246,7 +249,7 @@ public sealed partial class MenuController
         }
         else if (action.Value == "uninstall" && ManagedMod(selected) is { CanUninstall: true, Pending: false })
         {
-            modLibrary.Uninstall(selected);
+            ConfirmManagedUninstall(selected);
         }
         else if (action.Value == "cancel-enable")
         {

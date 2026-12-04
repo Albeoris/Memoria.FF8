@@ -328,6 +328,14 @@ public sealed partial class LightingEditorController
         }
     }
 
+    private void SaveAndClose()
+    {
+        if (DiscardConfirmation && Save())
+        {
+            CompleteClose();
+        }
+    }
+
     public void ContinueEditing()
     {
         DiscardConfirmation = false;

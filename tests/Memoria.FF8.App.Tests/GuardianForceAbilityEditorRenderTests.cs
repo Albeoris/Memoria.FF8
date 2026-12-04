@@ -95,6 +95,7 @@ public sealed class GuardianForceAbilityEditorRenderTests
         MenuController menu = CreateMenu(29, textScale);
         menu.Open("gf-ability-targets");
         menu.Execute(new("gf-editor-target", "new"));
+        menu.PrepareViewport(width, height);
         using Bitmap bitmap = new(width, height);
         using BattlePreviewCanvas renderer = new(bitmap, Path.Combine(Path.GetTempPath(), "unconfigured-game-resources"));
         renderer.BeginFrame(TimeSpan.Zero);

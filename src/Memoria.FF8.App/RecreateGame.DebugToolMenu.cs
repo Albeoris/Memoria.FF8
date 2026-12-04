@@ -8,7 +8,9 @@ internal sealed partial class RecreateGame
 
     private DebugToolMenuReturn? CaptureDebugToolMenu()
     {
-        return gameMenus?.IsDebugRoomOpen == true ? new(gameMenus.CaptureNavigation(), gameMenus.IsDemo, gameMenus.IsFixtureContext) : null;
+        return gameMenus is { IsOpen: true } menus && (menus.IsDebugRoomOpen || menus.IsWorkshopAuthoringScreen)
+            ? new(menus.CaptureNavigation(), menus.IsDemo, menus.IsFixtureContext)
+            : null;
     }
 
     private void RestoreDebugToolMenu(DebugToolMenuReturn? destination)

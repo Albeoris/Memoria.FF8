@@ -76,6 +76,7 @@ internal sealed class KeyboardInput
     public bool GameMenuRequested { get; private set; }
     public bool PauseRequested { get; private set; }
     public bool UiTabRequested { get; private set; }
+    public bool UiModSearchRequested { get; private set; }
     public bool UiReverseTabRequested { get; private set; }
     public bool UiSwitchColumnRequested { get; private set; }
     public int UiPaneFocus { get; private set; }
@@ -291,6 +292,7 @@ internal sealed class KeyboardInput
         UiDetailRequested = Pressed(ControlAction.Card);
         UiConfirmRequested = Pressed(ControlAction.Confirm);
         UiCancelRequested = Pressed(ControlAction.Cancel);
+        UiModSearchRequested = ModsManagerEnabled && !TextEntryEnabled && RecoveryPressed(Keys.F) && (current.IsKeyDown(Keys.LeftControl) || current.IsKeyDown(Keys.RightControl));
         UiTextEditRequested = null;
         if (TextEntryEnabled && active)
         {

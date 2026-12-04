@@ -8,24 +8,25 @@ namespace Memoria.FF8.GameUi;
 
 internal sealed partial class MonoGameUiCanvas
 {
+    private const int ModPreviewSlots = 24;
     private readonly ModCatalogPreviewCache modPreviews = new(Path.Combine(ApplicationPaths.Current.Cache, "mod-previews"));
     private readonly Dictionary<string, (Texture2D Texture, long Used)> modPreviewTextures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> modPreviewFailures = new(StringComparer.Ordinal);
+    private readonly List<string> modPreviewDemands = [];
     private long modPreviewUse;
-    private string? selectedModPreview;
-    private bool modPreviewDemanded;
 
     public bool ModPreview(string url, UiRect bounds)
     {
-        modPreviewDemanded = true;
-        selectedModPreview = url;
-        if (!ModCatalogPreviewCache.IsAllowedUrl(url) || bounds.IsEmpty)
+        if (bounds.IsEmpty || !ModCatalogPreviewCache.IsAllowedUrl(url))
         {
-            modPreviews.Request("");
             return false;
+        }
+        if (modPreviewDemands.Count < ModPreviewSlots && !modPreviewDemands.Contains(url, StringComparer.Ordinal))
+        {
+            modPreviewDemands.Add(url);
         }
         if (!modPreviewTextures.TryGetValue(url, out var cached))
         {
-            modPreviews.Request(url);
             return false;
         }
         modPreviewTextures[url] = (cached.Texture, ++modPreviewUse);
@@ -44,23 +45,38 @@ internal sealed partial class MonoGameUiCanvas
 
     private void PumpModPreview()
     {
-        if (!modPreviewDemanded)
+        long now = Environment.TickCount64;
+        if (modPreviews.TakeResult() is { } result && modPreviewDemands.Contains(result.Url, StringComparer.Ordinal))
         {
-            selectedModPreview = null;
-            modPreviews.Request("");
+            if (result.Image is { } ready)
+            {
+                if (!modPreviewTextures.ContainsKey(ready.Url))
+                {
+                    UploadModPreview(ready);
+                }
+            }
+            else
+            {
+                if (modPreviewFailures.Count >= ModPreviewSlots)
+                {
+                    modPreviewFailures.Remove(modPreviewFailures.MinBy(item => item.Value).Key);
+                }
+                modPreviewFailures[result.Url] = now + 60_000;
+            }
         }
-        modPreviewDemanded = false;
-        ModCatalogPreviewCache.Decoded? ready = modPreviews.TakeCompleted();
-        if (ready == null || ready.Url != selectedModPreview || modPreviewTextures.ContainsKey(ready.Url))
-        {
-            return;
-        }
+        string? next = modPreviewDemands.FirstOrDefault(url => !modPreviewTextures.ContainsKey(url) && modPreviewFailures.GetValueOrDefault(url) <= now);
+        modPreviews.Request(next ?? "");
+        modPreviewDemands.Clear();
+    }
+
+    private void UploadModPreview(ModCatalogPreviewCache.Decoded ready)
+    {
         // Worker output is capped at 512 x 512 RGBA; create at most one texture per frame.
         Texture2D texture = new(device, ready.Width, ready.Height);
         try
         {
             texture.SetData(ready.Pixels);
-            while (modPreviewTextures.Count >= 4)
+            while (modPreviewTextures.Count >= ModPreviewSlots)
             {
                 string oldest = modPreviewTextures.MinBy(pair => pair.Value.Used).Key;
                 modPreviewTextures[oldest].Texture.Dispose();

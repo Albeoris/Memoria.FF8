@@ -420,7 +420,12 @@ internal sealed partial class RecreateGame
             return;
         }
         var surface = PresentedFieldTexture;
-        var design = new Microsoft.Xna.Framework.Rectangle(bounds.X + (int)(bounds.Width * 0.505f), bounds.Y + (int)(bounds.Height * 0.41f), (int)(bounds.Width * 0.46f), (int)(bounds.Height * 0.42f));
+        var canvas = gameMenus.GetScene3DWorkshopCanvas();
+        if (canvas.IsEmpty)
+        {
+            return;
+        }
+        var design = new Microsoft.Xna.Framework.Rectangle(bounds.X + (int)canvas.X, bounds.Y + (int)canvas.Y, Math.Max(1, (int)canvas.Width), Math.Max(1, (int)canvas.Height));
         var fit = Runtime.ViewportLayout.Fit(surface.Width, surface.Height, design.Width, design.Height);
         batch.Draw(surface, new Microsoft.Xna.Framework.Rectangle(design.X + fit.X, design.Y + fit.Y, fit.Width, fit.Height), Microsoft.Xna.Framework.Color.White);
     }

@@ -2,13 +2,13 @@
 
 The launcher also provides **Mods > Installed / Catalog** with search, category counts, component toggles, details, downloads and transfer controls. Select a mod in the left list to read its scrollable description on the right; drag the divider to resize the columns. **Download missing components** queues compatible missing official components. Unavailable downloads show their reason; engine-delivered components are excluded from this action. You can keep the launcher open during play and manage packages for the running game. Each manager displays its own transfers and reads the shared installed packages. Advanced configuration and load order use the in-game manager.
 
-Open **Mods** from the game menu. **Installed**, **Catalog**, **Downloads** and **Create** keep local configuration, online discovery, transfer progress and authoring separate.
+Open **Mods** from the game menu. **Installed** shows local packages and their current state. **Catalog** lists available releases, **Downloads** tracks transfers, and **Workshop** opens projects for lighting, 3D field scenes, Guardian Force abilities and translations.
 
 Set **Mods > Install mods in** in the launcher to choose the destination for new installations and verified updates. The in-game manager reads the same setting. A destination change leaves installed mods available where they are. An accepted update can move the managed package to the chosen destination and carries its existing settings with it. If the destination is busy or a file already occupies it, the manager keeps the source and reports what blocked the move.
 
 The Junction catalog is available for browsing independently of installed mods. Opening Catalog refreshes an old or missing saved catalog in the background. Refresh failures preserve the last good list. Installed mods work without a connection or catalog cache. Edition labels supplied by Junction describe its original client; Memoria checks packages for its own supported Classic English target.
 
-Select a catalog row to read its details, then choose **Download & check**. This downloads a pinned release and checks its identity, archive and supported layout. It does not install it. A successfully checked package offers **Install**, with the resulting plan and enablement consequence in Details. You can install during play. The running game discovers changes from either manager automatically. Open **Installed** to enable or disable a package. Select **Update** when the catalog offers a newer compatible release or **Reinstall** to check and install the current release again. Downloads shows the progress of the selected operation.
+Select a catalog row to read the description and see its artwork when available. Choose **Install** to download, check and apply that specific release. A version warning pauses installation for your decision. The card shows progress while you continue browsing. In **Actions**, you can download and check a release for later, compare two catalog descriptions, or compare the checked package with the original game. Open **Installed** to enable or disable a package. **Update** and **Reinstall** are available for eligible managed packages.
 
 New installations follow **Automatically enable new mods**. Updates preserve explicit enablement, priority and valid existing option overrides. Resource validation can restore the previous managed installation if an update fails. The manager reports preparation failures. If the running scene has already loaded data that must be reopened, finish the current battle or interaction and close the menu where a quick save is available. The game can then restore the scene with the new resources in the same process.
 
@@ -41,11 +41,11 @@ Both the launcher and the in-game manager provide separate actions for downloade
 
 Managed uninstall verifies file ownership and preserves migrated originals and locally modified payloads. A failed verification explains why removal could not proceed. Native component preferences stay in the central settings file.
 
-For manually installed packages, **Mods > Installed > Delete** in the launcher permanently removes the selected package after confirmation. For a local IROJ, this removes the selected archive and preserves its sidecar settings and surrounding files. Bundled components and managed installations are protected from this action.
+For manually installed packages, choose **Delete local mod** in the in-game package actions or **Mods > Installed > Delete** in the launcher. Confirm the named package to remove it. For a local IROJ, this removes the selected archive and preserves its sidecar settings and surrounding files. Bundled components and managed installations are protected from this action.
 
 ## Previewing changes
 
-Choose **Preview changes** on an installed Memoria, Junction or Demaster package, or on a catalog release after the download is checked. In the game, individual Memoria components are listed under **Settings** on the Memoria catalog row. The comparison uses the selected game's original resources on the left and the selected package on the right. It leaves installations, mod settings and saves alone.
+Choose **Preview changes** on an installed Memoria, Junction or Demaster package, or on a catalog release after the download is checked. In the game, individual Memoria components are listed under **Components** on the Memoria catalog row. The comparison uses the selected game's original resources on the left and the selected package on the right. It leaves installations, mod settings and saves alone.
 
 When the preview opens, the tree selects the first change and expands its path. Selecting a folder keeps the current comparison visible. Use the disclosure arrow to open or close a folder. Folder counts show how many package files they contain. Expand a supported atlas to compare individual images and see the number of images in that atlas. Select **Expand comparison** to give both sides more space. World map comparisons apply the package's world resources together and move both views to the same position. Selecting a supported model texture shows the model with its original materials on the left and the package's replacements on the right. Use the shared orientation and pose controls to compare the same view on both sides. The **Use item** button previews the package's image action inside the comparison.
 
@@ -59,9 +59,9 @@ For a localization package, choose **Play from the beginning** and expand the co
 
 ## Controls and storage
 
-Use Up and Down to select a row and Confirm to open its inspector. Left, Right and the page bindings change list pages. Shoulder or tab-switch bindings change destinations. Tab, Shift+Tab and pane-focus actions move between controls. Back returns from the inspector to the list in a narrow window.
+Use Up and Down to select a row. Confirm opens its card. The card has explicit actions for installing or changing the package. Page Up and Page Down page through the list. Shoulder buttons switch sections. Tab, Shift+Tab and the pane-focus bindings move between controls. Back returns to the list in a narrow window. The Card binding (default S on the keyboard or X on an Xbox controller) opens actions for the current package.
 
-Select the catalog search field to type directly. Use the arrow keys, Home and End to move the caret. Backspace and Delete remove characters, and Enter or Escape leaves the field. With a controller, Search opens a character grid with English, Symbols and Cyrillic pages. Choose **Done** to return to the catalog.
+Select Search or press Ctrl+F on Installed or Catalog to type directly. Use the arrow keys, Home and End to move the caret. Backspace and Delete remove characters, and Enter or Escape leaves the field. With a controller, Search opens a character grid with English, Symbols and Cyrillic pages. Choose **Done** to return to the catalog.
 
 Open **Expand details** to read the full description, requirements, release notes or download errors. Scroll with Up and Down, the page bindings or the mouse wheel. Back returns to the selected package. If the preview image is unavailable, the package details are still available.
 

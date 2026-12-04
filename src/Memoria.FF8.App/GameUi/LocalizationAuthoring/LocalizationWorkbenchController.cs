@@ -16,7 +16,8 @@ public enum LocalizationSearchMode { Substring, Wildcard, Regex }
 /// <summary>Presentation and input ownership for the authoring overlay; commits are delegated to its editing session.</summary>
 public sealed class LocalizationWorkbenchController : IDisposable
 {
-    private readonly List<(UiRect Bounds, Action Click)> buttons = [];
+    private readonly List<(string Id, UiRect Bounds, Action Click)> buttons = [];
+    private string? controllerButtonId;
     private IReadOnlyList<LocalizationWorkbenchLanguage> languages = [];
     private IReadOnlyList<LocalizationWorkbenchLanguage> journalLanguages = [];
     private bool disposed;
@@ -327,6 +328,8 @@ public sealed class LocalizationWorkbenchController : IDisposable
         journalFocus = false;
         CompletionItems = [];
         confirmArmed = false;
+        editorButtonCount = 0;
+        controllerButtonId = null;
     }
     private string TargetView()
     {
@@ -552,10 +555,18 @@ public sealed class LocalizationWorkbenchController : IDisposable
         }
         if (command == UiEditCommand.Cancel)
         {
-            if (Session!.Mode == LocalizationSessionMode.Preview)
+            if (DisableRequested)
+            {
+                CancelDisable();
+            }
+            else if (Session!.Mode == LocalizationSessionMode.Preview)
             {
                 Session!.ReturnToEdit();
                 PreviewChanged?.Invoke(null);
+            }
+            else if (Session.IsDirty || Session.Conflict is not null)
+            {
+                RequestDisable();
             }
             else
             {
@@ -579,6 +590,41 @@ public sealed class LocalizationWorkbenchController : IDisposable
         }
         Editor.Command(command, shift, control);
         return true;
+    }
+
+    public void HandleControllerInput(int direction, bool confirm, bool cancel)
+    {
+        if (!IsEditing || Session!.Mode == LocalizationSessionMode.Saving)
+        {
+            return;
+        }
+        if (cancel)
+        {
+            HandleCommand(UiEditCommand.Cancel);
+            if (DisableRequested)
+            {
+                controllerButtonId = "cancel.disable";
+            }
+            return;
+        }
+        if (editorButtonCount == 0 || direction == 0 && !confirm)
+        {
+            return;
+        }
+        int index = buttons.FindIndex(0, editorButtonCount, button => button.Id == controllerButtonId);
+        if (index < 0)
+        {
+            index = Math.Max(0, buttons.FindIndex(0, editorButtonCount, button => button.Id == "preview"));
+        }
+        if (direction != 0)
+        {
+            index = (index + Math.Sign(direction) + editorButtonCount) % editorButtonCount;
+        }
+        controllerButtonId = buttons[index].Id;
+        if (confirm)
+        {
+            buttons[index].Click();
+        }
     }
     public bool PageBreakSupported { get; set; }
     private void ShowCompletion()
@@ -906,6 +952,7 @@ public sealed class LocalizationWorkbenchController : IDisposable
     public void Draw(IUiCanvas canvas, UiRect viewport, UiTheme theme)
     {
         buttons.Clear();
+        editorButtonCount = 0;
         controlHits.Clear();
         if (!Enabled)
         {
@@ -941,10 +988,10 @@ public sealed class LocalizationWorkbenchController : IDisposable
             {
                 return;
             }
-            canvas.Fill(area.Inset(1), theme.BorderDark);
+            canvas.Fill(area.Inset(1), id == controllerButtonId ? theme.Highlight : theme.BorderDark);
             string caption = T(id, fallback);
             Label(caption, area.Inset(4), wrap: wrap);
-            buttons.Add((area, click));
+            buttons.Add((id, area, click));
             controlHits.Add(new(id, caption, ToOutput(area)));
         }
 

@@ -10,6 +10,7 @@ internal sealed partial class RecreateGame
 {
     private const string Scene3DPackageScreen = "field-scene-3d";
     private const string Scene3DEditorScreen = "field-scene-3d-edit";
+    private const string Scene3DExitScreen = "field-scene-3d-close";
     private FieldScene3DPackageStore? scene3DStore;
     private DebugToolMenuReturn? scene3DMenuReturn;
     private FieldSceneDraft? scene3DSaved;
@@ -25,6 +26,7 @@ internal sealed partial class RecreateGame
     private TimeSpan scene3DFrozenTime;
     private float? scene3DPreviewSeconds;
     private string scene3DNotice = "";
+    private string? scene3DExportedReferencePath;
     private bool CanEditScene3D => CanInteractWithCurrentField && lightingEditor is null && fieldGpu is not null;
     private bool Scene3DDirty => scene3DDraft is not null && !ReferenceEquals(scene3DDraft, scene3DSaved?.Prepared);
     private string Scene3DLightingSource => lightingAuthoringEnabled && lightingStore is not null
@@ -34,6 +36,12 @@ internal sealed partial class RecreateGame
     private void ConnectScene3DAuthoring()
     {
         gameMenus!.Scene3DAction = RunScene3DAction;
+        gameMenus.WorkshopSceneAvailable = () => CanEditScene3D;
+        gameMenus.Scene3DWorkshopContext = () => FormatAuthored("workshop.scene.canvas.context", "{0} · camera {1} · {2}{3}",
+            world?.Field?.Name ?? "",
+            world?.Events.Scene.CameraIndex ?? 0,
+            scene3DStore?.Package.Name ?? "",
+            Scene3DDirty ? LocalizeAuthored("workshop.scene.canvas.unsaved", " · Unsaved") : "");
         gameMenus.Register(new MenuScreenDefinition
         {
             Id = Scene3DPackageScreen,
@@ -41,6 +49,22 @@ internal sealed partial class RecreateGame
             Help = LocalizeAuthored("scene3d.text.package-help", "Export the current field to Blender or select a writable mod to import a scene."),
             Entries = _ => Scene3DPackageEntries(),
             Details = _ => [scene3DNotice],
+            GalleryEligible = false
+        });
+        gameMenus.Register(new MenuScreenDefinition
+        {
+            Id = Scene3DExitScreen,
+            Title = "Close scene editor",
+            TitleText = _ => LocalizeAuthored("scene3d.text.close-scene-editor", "Close scene editor"),
+            Help = "The current field has unsaved changes.",
+            HelpText = _ => LocalizeAuthored("workshop.scene.exit.help", "The current field has unsaved changes."),
+            Entries = _ =>
+            [
+                new("continue", LocalizeAuthored("workshop.scene.exit.continue", "Continue editing"), "", Action: new("menu-back")),
+                Scene3DEntry("save-and-close", LocalizeAuthored("workshop.scene.exit.save", "Save and exit"), LocalizeAuthored("scene3d.text.publish-the-current-field-to-the-selected", "Publish the current field to the selected package.")),
+                Scene3DEntry("discard-and-close", LocalizeAuthored("scene3d.text.discard-changes", "Discard changes"), LocalizeAuthored("scene3d.text.resume-gameplay", "Resume gameplay."))
+            ],
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildWorkshopCommandPage(c.CurrentScreen.Title, c.CurrentScreen.Help, c.Entries, [scene3DNotice])),
             GalleryEligible = false
         });
         gameMenus.Register(new MenuScreenDefinition
@@ -80,18 +104,61 @@ internal sealed partial class RecreateGame
 
     private IReadOnlyList<MenuEntry> Scene3DPackageEntries()
     {
+        ModPackage? selected = scene3DStore?.Package;
+        string fieldHelp = CanEditScene3D && world?.Field is { } current
+            ? FormatAuthored("workshop.scene.field", "Field: {0} · camera {1}", current.Name, world.Events.Scene.CameraIndex)
+            : LocalizeAuthored("workshop.scene.field.unavailable", "Enter a stable FFVIII field with GPU rendering to open the editor or export a reference.");
         List<MenuEntry> entries =
         [
-            Scene3DEntry("export", LocalizeAuthored("scene3d.text.export-native-reference-to-blender", "Export native reference to Blender"), LocalizeAuthored("scene3d.text.export-the-current-field-cameras-walkmesh-and", "Export the current field, cameras, walkmesh and reference material to a folder."), CanEditScene3D),
+            Scene3DEntry("edit", FormatAuthored("scene3d.text.open-editor-shortcut", "Open scene editor ({0})", scene3DShortcut), fieldHelp, CanEditScene3D && CanOpenSelectedScene3DPackage()),
+            Scene3DEntry("export", LocalizeAuthored("scene3d.text.export-native-reference-to-blender", "Export native reference to Blender"), fieldHelp, CanEditScene3D),
             Scene3DEntry("create", LocalizeAuthored("scene3d.text.create-3d-field-scene-mod", "Create 3D field scene mod"), LocalizeAuthored("scene3d.text.create-a-disabled-writable-scene-package", "Create a disabled writable scene package.")),
-            Scene3DEntry("edit", FormatAuthored("scene3d.text.open-editor-shortcut", "Open scene editor ({0})", scene3DShortcut), scene3DStore?.Package.Name ?? LocalizeAuthored("scene3d.text.select-a-scene-package-below", "Select a scene package below."), CanEditScene3D && scene3DStore is not null),
             Scene3DEntry("shortcut", LocalizeAuthored("scene3d.text.rebind-scene-editor-shortcut", "Rebind scene editor shortcut"), LocalizeAuthored("scene3d.text.release-the-keys-then-press-a-new", "Release the keys, then press a new shortcut."))
         ];
-        foreach (ModPackage package in resourceHost!.Mods.InstalledPackages.Where(package => package.HasFieldScene3D))
+        if (scene3DExportedReferencePath is { } reference)
         {
-            entries.Add(Scene3DEntry("package:" + package.Id, package.Name, package.IsBundled || package.Official is not null ? LocalizeAuthored("scene3d.text.package-copy", "Make and select a writable copy.") : LocalizeAuthored("scene3d.text.package-select", "Select this writable scene package.")));
+            entries.Add(Scene3DEntry("export-folder", LocalizeAuthored("workshop.scene.export.folder", "Open reference folder"), reference));
+        }
+        foreach (ModPackage package in resourceHost!.Mods.InstalledPackages.Where(package => package.HasFieldScene3D).OrderByDescending(package => package.Id == selected?.Id))
+        {
+            bool protectedPackage = WorkshopPackageIsProtected(package, FieldSceneDocuments.ComponentPath);
+            string label = package.Id == selected?.Id ? FormatAuthored("lighting.host.selected-package-entry", "Selected · {0}", package.Name) : package.Name;
+            if (protectedPackage)
+            {
+                label = FormatAuthored("workshop.package.protected", "{0} · protected", label);
+            }
+            entries.Add(Scene3DEntry("package:" + package.Id, label, package.RootDirectory));
         }
         return entries;
+    }
+
+    private bool CanOpenSelectedScene3DPackage()
+    {
+        try
+        {
+            return scene3DStore is { RequiresCopy: false };
+        }
+        catch (Exception exception) when (IsModelBrowserError(exception))
+        {
+            scene3DNotice = exception.Message;
+            return false;
+        }
+    }
+
+    private static bool WorkshopPackageIsProtected(ModPackage package, string componentPath)
+    {
+        if (package.IsBundled || package.Official is not null)
+        {
+            return true;
+        }
+        try
+        {
+            return (File.GetAttributes(Path.Combine(package.RootDirectory, componentPath)) & FileAttributes.ReadOnly) != 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     private FieldSceneView? Scene3DView => scene3DDraft?.Document.Views.FirstOrDefault(view => view.Id == scene3DSelectedView);
@@ -133,7 +200,7 @@ internal sealed partial class RecreateGame
             Scene3DEntry("capture-states", LocalizeAuthored("scene3d.text.bind-current-native-states", "Bind current native states"), LocalizeAuthored("scene3d.text.apply-this-view-only-when-the-captured", "Apply this view only when the captured background states match."), view is not null),
             Scene3DEntry("cover-states", LocalizeAuthored("scene3d.text.cover-all-native-background-states", "Cover all native background states"), LocalizeAuthored("scene3d.text.review-all-tile-states-before-claiming-them", "Review all tile states before claiming them for this replacement."), view?.Background == FieldSceneBackgroundMode.Replace),
             Scene3DEntry("compare", scene3DCompare ? LocalizeAuthored("scene3d.text.show-custom-scene", "Show custom scene") : LocalizeAuthored("scene3d.text.compare-native-field", "Compare native field"), LocalizeAuthored("scene3d.text.toggle-the-complete-native-presentation", "Toggle the complete native presentation.")),
-            Scene3DEntry("lighting", LocalizeAuthored("scene3d.text.edit-active-field-lighting", "Edit active field lighting"), LocalizeAuthored("scene3d.text.switch-to-the-selected-lighting-editor-and", "Switch to the selected lighting editor and keep the scene draft."), lightingAuthoringEnabled && lightingStore is not null),
+            Scene3DEntry("lighting", LocalizeAuthored("scene3d.text.edit-active-field-lighting", "Edit active field lighting"), lightingStore is { } lighting ? FormatAuthored("workshop.scene.lighting", "Open {0}. Closing the light editor returns to this scene draft.", lighting.Package.Name) : LocalizeAuthored("scene3d.text.switch-to-the-selected-lighting-editor-and", "Switch to the selected lighting editor and keep the scene draft."), lightingAuthoringEnabled && lightingStore is not null),
             Scene3DEntry("undo", LocalizeAuthored("scene3d.text.undo", "Undo"), LocalizeAuthored("scene3d.text.undo-the-most-recent-draft-edit", "Undo the most recent draft edit."), scene3DUndo.Count != 0),
             Scene3DEntry("redo", LocalizeAuthored("scene3d.text.redo", "Redo"), LocalizeAuthored("scene3d.text.restore-the-most-recently-undone-edit", "Restore the most recently undone edit."), scene3DRedo.Count != 0),
             Scene3DEntry("save", LocalizeAuthored("scene3d.text.save-scene", "Save scene"), LocalizeAuthored("scene3d.text.publish-the-current-field-to-the-selected", "Publish the current field to the selected package."), Scene3DDirty && !scene3DDialogOpen),
@@ -154,10 +221,16 @@ internal sealed partial class RecreateGame
             {
                 ModPackage package = resourceHost!.Mods.InstalledPackages.Single(package => package.Id == action[8..] && package.HasFieldScene3D);
                 FieldScene3DPackageStore store = new(package);
-                scene3DStore = store.RequiresCopy ? FieldScene3DPackageStore.Create(resourceHost.Mods.PrimaryModsDirectory, package.Name + " (copy)", store) : store;
-                resourceHost.Mods.Refresh();
-                SaveScene3DPreferences();
-                scene3DNotice = FormatAuthored("scene3d.text.selected-package", "Selected {0}", scene3DStore.Package.Name);
+                if (store.RequiresCopy)
+                {
+                    PrepareScene3DPackage(store);
+                }
+                else
+                {
+                    scene3DStore = store;
+                    SaveScene3DPreferences();
+                    scene3DNotice = FormatAuthored("scene3d.text.selected-package", "Selected {0}", store.Package.Name);
+                }
             }
             else if (action.StartsWith("step:", StringComparison.Ordinal))
             {
@@ -172,22 +245,7 @@ internal sealed partial class RecreateGame
                 switch (action)
                 {
                     case "create":
-                        CreateScene3DPackage(world?.Field is { } current && CanEditScene3D ? "3D scene · " + current.Name : "My 3D field scenes");
-                        if (CanEditScene3D)
-                        {
-                            OpenScene3DEditor();
-                        }
-                        else if (gameMenus?.ScreenId != Scene3DPackageScreen)
-                        {
-                            if (gameMenus?.IsDebugRoomOpen == true)
-                            {
-                                gameMenus.Push(Scene3DPackageScreen);
-                            }
-                            else
-                            {
-                                gameMenus!.Open(Scene3DPackageScreen, true);
-                            }
-                        }
+                        PrepareScene3DPackage();
                         break;
                     case "shortcut":
                         scene3DBindingShortcut = true;
@@ -199,6 +257,12 @@ internal sealed partial class RecreateGame
                         break;
                     case "export":
                         await ExportScene3DWithDialog();
+                        break;
+                    case "export-folder":
+                        if (scene3DExportedReferencePath is { } folder && Directory.Exists(folder))
+                        {
+                            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+                        }
                         break;
                     case "import":
                     case "reimport":
@@ -291,10 +355,21 @@ internal sealed partial class RecreateGame
                             scene3DPreviewFullScreen = false;
                             break;
                         }
-                        if (!Scene3DDirty || await ConfirmScene3DAsync(LocalizeAuthored("scene3d.text.discard-the-unsaved-changes-to-this-field", "Discard the unsaved changes to this field?"), LocalizeAuthored("scene3d.text.close-scene-editor", "Close scene editor"), LocalizeAuthored("scene3d.text.discard-changes", "Discard changes")))
+                        if (Scene3DDirty)
+                        {
+                            gameMenus!.Push(Scene3DExitScreen);
+                        }
+                        else
                         {
                             CloseScene3DEditor();
                         }
+                        break;
+                    case "save-and-close" when gameMenus?.ScreenId == Scene3DExitScreen:
+                        SaveScene3DDraft();
+                        CloseScene3DEditor();
+                        break;
+                    case "discard-and-close" when gameMenus?.ScreenId == Scene3DExitScreen:
+                        CloseScene3DEditor();
                         break;
                 }
             }
@@ -309,12 +384,34 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void CreateScene3DPackage(string name)
+    private void PrepareScene3DPackage(FieldScene3DPackageStore? source = null)
     {
-        scene3DStore = FieldScene3DPackageStore.Create(resourceHost!.Mods.PrimaryModsDirectory, name);
+        string name = source is not null ? FormatAuthored("workshop.package.copy.name", "{0} (copy)", source.Package.Name)
+            : world?.Field is { } current && CanEditScene3D ? FormatAuthored("workshop.scene.default.field", "3D scene · {0}", current.Name)
+            : LocalizeAuthored("workshop.scene.default", "My 3D field scenes");
+        string modsRoot = resourceHost!.Mods.PrimaryModsDirectory;
+        Guid packageKey = Guid.NewGuid();
+        gameMenus!.OpenWorkshopPackageForm(name, _ => FieldScene3DPackageStore.PlannedPackageDirectory(modsRoot, packageKey), Scene3DPackageScreen, value =>
+        {
+            try
+            {
+                CreateScene3DPackage(value, source, packageKey);
+                return true;
+            }
+            catch (Exception exception) when (IsModelBrowserError(exception))
+            {
+                gameMenus.ReportLightingMessage(exception.Message);
+                return false;
+            }
+        }, source?.Package.RootDirectory);
+    }
+
+    private void CreateScene3DPackage(string name, FieldScene3DPackageStore? source = null, Guid? packageKey = null)
+    {
+        scene3DStore = FieldScene3DPackageStore.Create(resourceHost!.Mods.PrimaryModsDirectory, name, source, packageKey);
         resourceHost.Mods.Refresh();
         SaveScene3DPreferences();
-        scene3DNotice = FormatAuthored("scene3d.text.selected-package", "Selected {0}", scene3DStore.Package.Name);
+        scene3DNotice = FormatAuthored("workshop.scene.written", "Saved to {0}. The package is disabled for normal play.", scene3DStore.Package.RootDirectory);
     }
 
     private void OpenScene3DEditor()
@@ -325,9 +422,7 @@ internal sealed partial class RecreateGame
         }
         if (scene3DStore.RequiresCopy)
         {
-            scene3DStore = FieldScene3DPackageStore.Create(resourceHost!.Mods.PrimaryModsDirectory, scene3DStore.Package.Name + " (copy)", scene3DStore);
-            resourceHost.Mods.Refresh();
-            SaveScene3DPreferences();
+            throw new InvalidOperationException(LocalizeAuthored("workshop.scene.copy.required", "Create a working copy on the 3D scene project page before opening this editor."));
         }
         FieldSceneDraft saved = scene3DStore.Open(current.Name);
         if (!world.BeginLightingEdit())
@@ -413,7 +508,13 @@ internal sealed partial class RecreateGame
         }
         if (path is not null && ReferenceEquals(owner, world) && ReferenceEquals(current, owner.Field))
         {
-            scene3DNotice = FormatAuthored("scene3d.text.exported-reference", "Exported {0}", ExportCurrentScene3D(Path.Combine(path, current.Name + "-reference")));
+            string destination = Path.Combine(path, current.Name + "-reference");
+            scene3DNotice = FormatAuthored("scene3d.text.exported-reference", "Exported {0}", ExportCurrentScene3D(destination));
+            scene3DExportedReferencePath = destination;
+            if (gameMenus?.ScreenId == "mods-create")
+            {
+                gameMenus.Push(Scene3DPackageScreen);
+            }
         }
     }
 

@@ -13,7 +13,6 @@ public sealed partial class MenuController
     private string? selectedModId;
     private string? diagnosticModId;
     private int modSelectedOrdinal;
-    private string modFocusedControlId = "commands";
     private int modPageSize = 1;
     private bool modInspectorOpen;
     private UiScrollPanel? installedModInspectorScroll;
@@ -59,8 +58,9 @@ public sealed partial class MenuController
             Title = "Mods · Search",
             Help = "Type a package name or ID. Confirm/Back finishes text entry; changes are kept.",
             Columns = 8,
-            Entries = _ => [.. "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_.".Select((letter, index) => new MenuEntry("letter-" + index, letter.ToString(), SystemText("ui.connectmods.entry.help.add.to.package.search", "Add to package search."), Action: new MenuAction("mod-search-letter", Value: letter.ToString()))), new("delete", SystemText("ui.connectmods.entry.label.delete", "Delete"), SystemText("ui.connectmods.entry.help.remove.the.last.search.character", "Remove the last search character."), Action: new("mod-search-delete")), new("clear", SystemText("ui.connectmods.entry.label.clear", "Clear"), SystemText("ui.connectmods.entry.help.show.all.package.names", "Show all package names."), Action: new("mod-search-clear")), new("done", SystemText("ui.connectmods.entry.label.done", "Done"), SystemText("ui.connectmods.entry.help.return.to.the.package.list", "Return to the package list."), Action: new("menu-back"))],
-            Details = _ => [FormatSystemText("ui.connectmods.details.search.mods.template", "Search mods: {0}\u2502", modSearch), SystemText("ui.connectmods.details.matches.package.names.and.ids", "Matches package names and IDs.")]
+            Entries = _ => InstalledSearchEntries(),
+            Details = _ => [FormatSystemText("ui.connectmods.details.search.mods.template", "Search mods: {0}\u2502", modSearch), SystemText("ui.connectmods.details.matches.package.names.and.ids", "Matches package names and IDs.")],
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildModCharacterPage(c.modSearch + "│", "mod-search-characters"))
         });
         Register(new MenuScreenDefinition
         {
@@ -75,8 +75,17 @@ public sealed partial class MenuController
         });
         Register(new MenuScreenDefinition
         {
+            Id = "mods-installed-filters",
+            Title = SystemText("mods.workspace.filters", "Filters"),
+            Help = "",
+            Entries = _ => ModActions().Where(entry => entry.Id is "status" or "format" or "clear").ToArray()
+        });
+        Register(new MenuScreenDefinition
+        {
             Id = "mods-actions", Title = "Mods · Actions", Help = "Package and manager actions.",
-            Entries = _ => ModActions()
+            TitleText = _ => (SelectedModView?.Package.Name ?? SystemText("mods.library.installed", "Installed")) + " · " + SystemText("mods.list.actions", "Actions"),
+            Entries = _ => ModActions(),
+            Details = _ => ModDetails()
         });
         Register(new MenuScreenDefinition
         {
@@ -94,21 +103,22 @@ public sealed partial class MenuController
 
     private IReadOnlyList<MenuEntry> ModActions()
     {
+        ModPackageView? selected = SelectedModView;
         List<MenuEntry> actions =
         [
-            new("selection", SystemText("ui.modactions.entry.label.enable.disable.selected.mod", "Enable / Disable selected mod"), SystemText("ui.modactions.entry.help.save.the.selected.package.s.requested.setting", "Save the selected package's requested setting."), Action: new("mod-selected-toggle")),
+            new("selection", selected?.Package.RequestedEnabled == true ? SystemText("ui.arrange.text.disable", "Disable") : SystemText("ui.arrange.text.enable", "Enable"), SystemText("ui.modactions.entry.help.save.the.selected.package.s.requested.setting", "Save the selected package's requested setting."), Action: new("mod-selected-toggle"), Enabled: selected is { CanToggle: true } && modService?.GetPackageLockReason(selected.Package.Id) is null),
             new("inspect", SystemText("ui.modactions.entry.label.package.details", "Package details"), SystemText("ui.modactions.entry.help.inspect.the.retained.selection", "Inspect the retained selection."), Action: new("mod-inspect")),
             new("search", SystemText("ui.modactions.entry.label.search.mods", "Search mods"), SystemText("ui.modactions.entry.help.search.names.and.ids", "Search names and IDs."), Destination: "mods-search"),
-            new("status", FormatSystemText("ui.modactions.entry.label.status.template", "Status: {0}", ModFilters[modFilter]), SystemText("ui.modactions.entry.help.change.requested.state.filter", "Change requested-state filter."), Action: new("mod-filter")),
-            new("format", FormatSystemText("ui.modactions.entry.label.format.template", "Format: {0}", ModFormats[modFormat]), SystemText("ui.modactions.entry.help.change.package.format.filter", "Change package format filter."), Action: new("mod-format")),
+            new("status", FormatSystemText("ui.modactions.entry.label.status.template", "Status: {0}", ModFilterLabels()[modFilter]), SystemText("ui.modactions.entry.help.change.requested.state.filter", "Change requested-state filter."), Action: new("mod-filter")),
+            new("format", FormatSystemText("ui.modactions.entry.label.format.template", "Format: {0}", ModFormatLabels()[modFormat]), SystemText("ui.modactions.entry.help.change.package.format.filter", "Change package format filter."), Action: new("mod-format")),
             new("clear", SystemText("ui.modactions.entry.label.clear.filters", "Clear filters"), SystemText("ui.modactions.entry.help.clear.search.status.and.format", "Clear search, status and format."), Action: new("mod-clear")),
             new("refresh", SystemText("ui.modactions.entry.label.refresh", "Refresh"), SystemText("ui.modactions.entry.help.rescan.packages", "Rescan packages."), Action: new("mod-refresh")),
             new("create", SystemText("ui.modactions.entry.label.create.mods", "Create Mods"), SystemText("ui.modactions.entry.help.open.authoring.tools", "Open authoring tools."), Destination: "mods-create"),
             new("diagnostics", SystemText("ui.modactions.entry.label.view.diagnostics", "View diagnostics"), SystemText("ui.modactions.entry.help.inspect.all.current.problems", "Inspect all current problems."), Destination: "mods-diagnostics"),
-            new("policy", SystemText("ui.modactions.entry.label.automatically.enable.new.mods", "Automatically enable new mods"), SystemText("ui.modactions.entry.help.explicit.choices.are.kept.turning.off.preserves.existing", "Explicit choices are kept. Turning off preserves existing packages."), Action: new("mod-auto")),
+            new("policy", (modService?.View.AutoEnableNewMods == true ? "☑ " : "☐ ") + SystemText("ui.modactions.entry.label.automatically.enable.new.mods", "Automatically enable new mods"), SystemText("ui.modactions.entry.help.explicit.choices.are.kept.turning.off.preserves.existing", "Explicit choices are kept. Turning off preserves existing packages."), Action: new("mod-auto")),
             new("controls", SystemText("ui.modactions.entry.label.controls", "Controls"), SystemText("ui.modactions.entry.help.view.configured.bindings", "View configured bindings."), Destination: "config-controls")
         ];
-        if (SelectedModView is { } selected && IsMemoriaSettingsPackage(selected.Package))
+        if (selected is null || IsMemoriaSettingsPackage(selected.Package))
         {
             actions.RemoveAt(0);
         }
@@ -122,7 +132,7 @@ public sealed partial class MenuController
         }
         if (modLibrary is not null)
         {
-            if (SelectedModView is { } view && InstalledCatalogEntry(view.Package) is { } entry)
+            if (selected is { } view && OwnedCatalogEntry(view.Package) is { } entry)
             {
                 if (EntryJob(entry) is { CanInstall: true } job)
                 {
@@ -140,14 +150,42 @@ public sealed partial class MenuController
             actions.Add(new("catalog", "Catalog", "Browse the saved catalog and check packages.", Destination: "mods-catalog"));
             actions.Add(new("downloads", "Downloads", "Review transfers and install checked packages.", Destination: "mods-downloads"));
         }
-        return actions;
+        ModPackage? package = selected?.Package;
+        if (package is not null)
+        {
+            if (modService?.CanDeleteLocalPackage(package) == true)
+            {
+                actions.Add(new("delete-local", SystemText("mods.package.confirm-delete", "Delete local mod"), package.Name, Action: new("mod-delete-request")));
+            }
+            if (EditableWorkshopFamily(package) is { } family)
+            {
+                actions.Add(new("edit-project", SystemText("mods.workspace.edit-project", "Edit in workshop"), package.Name, Action: new("mod-workshop-project", package.Id, Value: family)));
+            }
+            if (InstalledCatalogEntry(package) is not null)
+            {
+                actions.Add(new("compare-cards", SystemText("mods.workspace.compare", "Compare mods"), package.Name, Action: new("mod-compare-installed")));
+            }
+        }
+        if (selected is null)
+        {
+            actions.RemoveAll(entry => entry.Id == "inspect");
+        }
+        if (readLocalizationStack is not null)
+        {
+            actions.Add(new("translation-stack", WorkshopText("localization.order", "Translation order"), "", Action: new("localization-stack-open")));
+        }
+        return actions.OrderByDescending(entry => entry.Id == "inspect").ToArray();
+    }
+
+    private RemoteModEntry? OwnedCatalogEntry(ModPackage package)
+    {
+        ModLibraryInstallation? receipt = modLibrarySnapshot?.Installations.FirstOrDefault(item => item.PackageId == package.Id);
+        return receipt is null ? null : OrdinaryCatalogEntries.FirstOrDefault(entry => entry.SourceId == receipt.SourceId && entry.Id == receipt.Id) ?? receipt.Entry;
     }
 
     private RemoteModEntry? InstalledCatalogEntry(ModPackage package)
     {
-        return OrdinaryCatalogEntries.FirstOrDefault(entry => ManagedMod(entry)?.PackageId == package.Id &&
-            (entry.Official is { } official ? MatchesOfficialComponent(package, official) : package.JunctionMetadata?.Id == entry.Id))
-            ?? modLibrarySnapshot?.Installations.FirstOrDefault(item => item.PackageId == package.Id)?.Entry;
+        return OwnedCatalogEntry(package) ?? OrdinaryCatalogEntries.FirstOrDefault(entry => entry.Official is { } official ? MatchesOfficialComponent(package, official) : package.JunctionMetadata?.Id == entry.Id);
     }
 
     private bool HasModReview => modService!.View.Diagnostics.Any(diagnostic => diagnostic.Code == "Memoria.GuardianForceReview");
@@ -162,10 +200,6 @@ public sealed partial class MenuController
         }
         RefreshLibraryView();
         PollModPreview();
-        if (ScreenId == "mods")
-        {
-            RestoreModSelection();
-        }
     }
 
     private void ConfirmLocalModDeletion(ModPackage package)
@@ -206,7 +240,7 @@ public sealed partial class MenuController
             entries.Insert(1, new("catalog-tab", "Catalog", "Browse the saved catalog.", Destination: "mods-catalog"));
             entries.Insert(2, new("downloads-tab", "Downloads", "Review pending downloads and installations.", Destination: "mods-downloads"));
         }
-        entries.AddRange(FilteredModViews().Select(view => new MenuEntry(view.Package.Id, view.Package.Name, ModStatusText(view), Action: new(IsMemoriaSettingsPackage(view.Package) ? "mod-settings-open" : "mod-toggle", view.Package.Id))));
+        entries.AddRange(FilteredModViews().Select(view => new MenuEntry(view.Package.Id, view.Package.Name, ModStatusText(view), Action: new("mod-open-card", view.Package.Id))));
         if (HasModReview)
         {
             entries.Add(new("gf-review", SystemText("ui.modentries.entry.label.review.gf.changes.pending", "Review GF changes · Pending"), SystemText("ui.modentries.entry.help.review.pending.gameplay.consequences", "Review pending gameplay consequences."), Destination: "gf-mod-review"));
@@ -222,7 +256,7 @@ public sealed partial class MenuController
             ModPackage group = new(ModRuntime.MemoriaPackageId, ModRuntime.MemoriaPackageId, ModFormat.Memoria, null, false, ModEffectiveStatus.Disabled, "");
             packages = packages.Prepend(new(group, null, "", null, false, false));
         }
-        return packages.Where(view => (view.Package.Name.Contains(modSearch, StringComparison.OrdinalIgnoreCase) || view.Package.Id.Contains(modSearch, StringComparison.OrdinalIgnoreCase)) && (modFilter switch
+        return packages.Where(view => MatchesInstalledSearch(view.Package) && (modFilter switch
         {
             1 => view.Package.RequestedEnabled,
             2 => !view.Package.RequestedEnabled,
@@ -323,13 +357,26 @@ public sealed partial class MenuController
         {
             return true;
         }
+        if (IsOpen && ScreenId == "mods" && installedSearchEditing)
+        {
+            if (character == '\b')
+            {
+                installedSearchEditor.Command(UiEditCommand.Backspace);
+            }
+            else if (!char.IsControl(character) && modSearch.Length - installedSearchEditor.SelectionLength < 100)
+            {
+                installedSearchEditor.Insert(character.ToString());
+            }
+            return true;
+        }
         if (!IsOpen || ScreenId != "mods-search")
         {
             return false;
         }
         if (character == '\b')
         {
-            modSearch = modSearch.Length == 0 ? "" : modSearch[..^1];
+            int[] characters = System.Globalization.StringInfo.ParseCombiningCharacters(modSearch);
+            modSearch = characters.Length == 0 ? "" : modSearch[..characters[^1]];
         }
         else if (!char.IsControl(character) && modSearch.Length < 100)
         {
@@ -346,6 +393,11 @@ public sealed partial class MenuController
         if (view is not null)
         {
             details.Add(view.Package.Name);
+            string description = InstalledDescription(view.Package, InstalledCatalogEntry(view.Package));
+            if (description.Length > 0)
+            {
+                details.Add(description);
+            }
             string format = view.Package.Format.ToString();
             if (!string.Equals(view.Package.Name, format, StringComparison.OrdinalIgnoreCase))
             {
@@ -360,7 +412,7 @@ public sealed partial class MenuController
                 details.Add(FormatSystemText("ui.moddetails.details.enabled.in.settings.template", "Enabled in settings: {0}", view.Package.RequestedEnabled ? SystemText("ui.moddetails.details.on", "On") : SystemText("ui.moddetails.details.off", "Off")));
             }
             details.Add(FormatSystemText("ui.moddetails.details.in.use.template", "In use: {0}", ModStatusText(view)));
-            if (InstalledCatalogEntry(view.Package) is { } entry && ManagedMod(entry) is { } managed)
+            if (OwnedCatalogEntry(view.Package) is { } entry && ManagedMod(entry) is { } managed)
             {
                 if (managed.Pending)
                 {
@@ -466,9 +518,7 @@ public sealed partial class MenuController
                 }
                 return true;
             case "mod-catalog-alphabet":
-                catalogAlphabet = (catalogAlphabet + 1) % NamePages.Length;
-                _view = null;
-                return true;
+                return ChangeModSearchAlphabet(1);
             case "mod-catalog-delete":
                 EnterCatalogSearchCharacter('\b');
                 return true;
@@ -508,14 +558,34 @@ public sealed partial class MenuController
                 modFormat = (modFormat + 1) % ModFormats.Length;
                 RestoreModSelection(true);
                 return true;
+            case "mod-workshop-project":
+                Back();
+                OpenModWorkshop(action.Value, action.SubjectId);
+                return true;
+            case "mod-delete-request":
+                if (SelectedModView is { } localView)
+                {
+                    Back();
+                    ConfirmLocalModDeletion(localView.Package);
+                }
+                return true;
+            case "mod-compare-installed":
+                if (SelectedModView is { } installed && InstalledCatalogEntry(installed.Package) is { } first)
+                {
+                    Back();
+                    StartCatalogCardComparison(first);
+                }
+                return true;
+            case "mod-open-card":
+                SelectMod(action.SubjectId);
+                OpenInstalledCard();
+                return true;
             case "mod-inspect":
                 if (ScreenId == "mods-actions")
                 {
                     Back();
                 }
-                modInspectorOpen = true;
-                modFocusedControlId = "mod-inspector";
-                _view = null;
+                OpenInstalledCard();
                 return true;
             case "mod-selected-toggle":
                 if (selectedModId is not null)
@@ -531,19 +601,21 @@ public sealed partial class MenuController
         }
         if (action.Kind is "mod-package-install" or "mod-package-replace" or "mod-package-uninstall")
         {
-            if (modLibrary is not null && SelectedModView is { } view && InstalledCatalogEntry(view.Package) is { } entry)
+            if (modLibrary is not null && SelectedModView is { } view && OwnedCatalogEntry(view.Package) is { } entry)
             {
                 if (action.Kind == "mod-package-install" && EntryJob(entry) is { CanInstall: true } job)
                 {
-                    modLibrary.Install(job.Id, job.VersionWarning is not null);
+                    Back();
+                    ConfirmCheckedInstall(job);
                 }
                 else if (action.Kind == "mod-package-replace" && EntryJob(entry) is null && ReplacementFor(entry) is { } replacement && replacement.ToString() == action.Value)
                 {
-                    modLibrary.QueueReplacement(entry, replacement);
+                    modLibrary.QueueReplacementAndInstall(entry, replacement);
                 }
                 else if (action.Kind == "mod-package-uninstall" && ManagedMod(entry) is { CanUninstall: true, Pending: false })
                 {
-                    modLibrary.Uninstall(entry);
+                    Back();
+                    ConfirmManagedUninstall(entry);
                 }
             }
             return true;

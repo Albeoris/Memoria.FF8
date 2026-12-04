@@ -104,7 +104,7 @@ public sealed class LightingMenuTests
             UiView view = menu.BuildView();
             UiElement button = Descendants(view.Root).Single(element => element.Id == "mods-lighting-create");
             view.Pointer(button.Bounds.X + button.Bounds.Width / 2, button.Bounds.Y + button.Bounds.Height / 2, true);
-            Assert.Equal("lighting-create", menu.ScreenId);
+            Assert.Equal("workshop-package", menu.ScreenId);
             menu.Open("mods-create", true);
             menu.SelectEntry("mods-create", "mods-lighting-edit");
             Assert.Equal("mods-lighting-edit", menu.BuildView().FocusedElement!.Id);
@@ -135,8 +135,9 @@ public sealed class LightingMenuTests
             Assert.True(menu.Entries.Single(entry => entry.Id == "mods-lighting-edit").Enabled);
             UiView view = menu.BuildView();
             view.Resize(1280, 720);
-            UiElement panel = Descendants(view.Root).Single(element => element.Children.Any(child => child.Id == "mods-lighting-create"));
-            UiButton[] actions = panel.Children.OfType<UiButton>().Where(button => button.Id is not ("mods-installed-tab" or "mods-create-tab")).ToArray();
+            UiElement panel = Descendants(view.Root).Single(element => element.Id == "workshop-commands");
+            UiElement[] actions = Descendants(panel).Where(element => element.Id is "mods-lighting-create" or "mods-lighting-edit").ToArray();
+            Assert.Equal(2, actions.Length);
             Assert.All(actions, action =>
             {
                 Assert.True(action.Bounds.X >= panel.Bounds.X && action.Bounds.Right <= panel.Bounds.Right, action.Id + " lies outside its panel horizontally.");
@@ -144,7 +145,7 @@ public sealed class LightingMenuTests
             });
             menu.SelectEntry("mods-create", "mods-lighting-create");
             menu.Navigate(MenuInput.Confirm);
-            Assert.Equal("lighting-create", menu.ScreenId);
+            Assert.Equal("workshop-package", menu.ScreenId);
         }
         finally
         {
@@ -157,7 +158,17 @@ public sealed class LightingMenuTests
         var source = GuardianForceAbilityEditorTests.Source();
         MenuController menu = new();
         menu.ConnectGuardianForceEditor(() => new(source, null, [], [], []), id => "GF" + id, id => "Ability" + id, id => "Description" + id, action => action.ToString(), (_, _, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), (_, _, _) => throw new InvalidOperationException());
-        menu.ConnectLightingAuthoring(() => [new("create", "Create lighting mod", "", Destination: "lighting-create")], _ => { }, create, "Mods");
+        menu.ConnectLightingAuthoring(() => [new("create", "Create lighting mod", "", Destination: "lighting-create")], action =>
+        {
+            if (action == "new")
+            {
+                menu.OpenWorkshopPackageForm("My field lighting", _ => "Mods", "lighting-authoring", name =>
+                {
+                    create(name);
+                    return true;
+                });
+            }
+        }, create, "Mods");
         return menu;
     }
 

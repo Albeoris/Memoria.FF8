@@ -15,6 +15,8 @@ public sealed partial class LightingEditorController
     private float accessibleOffset;
     private int accessiblePage;
     private float accessibleScale;
+    private UiSize accessibleViewport;
+    private UiPanel? lightingInspector;
     internal bool AccessibleControlsOpen { get; private set; }
     internal string DraftStatus => IsDirty ? T("lighting.editor.draft-state.unsaved", "Unsaved") : T("lighting.editor.draft-state.saved", "Saved");
 
@@ -50,13 +52,17 @@ public sealed partial class LightingEditorController
 
     internal UiView BuildAccessibleControlsView()
     {
-        if (accessibleView is { } current && accessibleScale == TextScale)
+        UiSize viewport = new(view.ViewportWidth, view.ViewportHeight);
+        if (accessibleView is { } current && accessibleScale == TextScale && accessibleViewport == viewport)
         {
             return current;
         }
         accessibleScale = TextScale;
+        accessibleViewport = viewport;
         UiAnchorPanel root = new();
-        UiPanel panel = new() { Padding = 12, CaptionHeight = 0, Anchors = new UiAnchors(0.10f, 0.035f, 0.90f, 0.965f) };
+        bool compact = viewport.Width < 840 * MathF.Sqrt(Math.Max(1, TextScale));
+        UiPanel panel = new() { Id = "lighting-inspector", Padding = 8, CaptionHeight = 0, Anchors = new UiAnchors(compact ? 0.01f : 0.59f, 0.012f, 0.99f, 0.988f) };
+        lightingInspector = panel;
         root.Children.Add(panel);
         UiGrid body = new() { Gap = 7 };
         body.RowDefinitions.Add(UiGridLength.Auto);
@@ -67,7 +73,7 @@ public sealed partial class LightingEditorController
 
         UiStack header = new() { Gap = 3, UseMeasuredSizes = true };
         header.Children.Add(AccessibleLabel(F("lighting.editor.accessible.title", "Field lighting controls · {0}", DisplayFieldName ?? Draft.FieldName), 22));
-        header.Children.Add(AccessibleLabel(F("lighting.editor.accessible.package", "Package: {0}", ModName) + " · " + DraftStatus, 16));
+        header.Children.Add(AccessibleLabel(ModName + " · " + DraftStatus + (accessiblePage == 1 && Selected is { } selected ? " · " + selected.Name : ""), 16));
         string[] labels =
         [
             T("lighting.editor.scene-sources", "Scene sources"),
@@ -96,8 +102,9 @@ public sealed partial class LightingEditorController
         if (DiscardConfirmation)
         {
             rows.Children.Add(AccessibleLabel(T("lighting.editor.discard-unsaved-lighting-changes", "Discard unsaved lighting changes?"), 20));
-            AddAction("lighting-discard-changes", T("lighting.editor.discard-changes", "Discard changes"), DiscardAndClose);
             AddAction("lighting-keep-editing", T("lighting.editor.continue-editing", "Continue editing"), ContinueEditing);
+            AddAction("lighting-save-and-exit", T("mods.workspace.save-exit", "Save and exit"), SaveAndClose);
+            AddAction("lighting-discard-changes", T("lighting.editor.discard-changes", "Discard changes"), DiscardAndClose);
         }
         else if (ShortcutsVisible)
         {
@@ -207,11 +214,15 @@ public sealed partial class LightingEditorController
         });
         body.Children.Add(footer);
 
-        accessibleView = new UiView(root) { DesignWidth = DesignWidth, DesignHeight = DesignHeight, ViewportMode = UiViewportMode.Expand, Cancel = BackAccessibleControls };
+        accessibleView = new UiView(root) { DesignWidth = Math.Min(DesignWidth, viewport.Width), DesignHeight = Math.Min(DesignHeight, viewport.Height), ViewportMode = UiViewportMode.Expand, Cancel = BackAccessibleControls };
         accessibleView.Resize(view.ViewportWidth, view.ViewportHeight);
         _ = accessibleView.FocusedElement;
         accessibleScroll.Offset = accessibleOffset;
         UiElement? focus = rows.Children.FirstOrDefault(child => child.Id == accessibleFocusId && child.Enabled);
+        if (DiscardConfirmation && focus is null)
+        {
+            focus = rows.Children.FirstOrDefault(child => child.Id == "lighting-keep-editing");
+        }
         if (focus is not null)
         {
             accessibleView.Focus(focus);
@@ -271,6 +282,91 @@ public sealed partial class LightingEditorController
         }
     }
 
+    private Vector2? controllerPickPoint;
+
+    internal void DispatchControllerInput(KeyboardInput keyboard, Memoria.FF8.Runtime.InputFrame input)
+    {
+        if (keyboard.LastInputDevice != ControlDevice.Controller || IsClosed)
+        {
+            controllerPickPoint = null;
+            return;
+        }
+        if (!AccessibleControlsOpen && (PickingPivot || receiverPlacementKind is not null))
+        {
+            Vector2 point = controllerPickPoint ?? new Vector2(DesignWidth / 2, DesignHeight / 2);
+            controllerPickPoint = Vector2.Clamp(point + new Vector2(input.MenuHorizontal, input.MenuVertical) * 12, Vector2.Zero, new Vector2(DesignWidth, DesignHeight));
+            if (input.Cancel)
+            {
+                PickingPivot = false;
+                CancelReceiverPlacement();
+            }
+            else if (input.Confirm && receiverPlacementKind is not null)
+            {
+                PlaceReceiverPoint(controllerPickPoint.Value);
+            }
+            else if (input.Confirm && pickGround(controllerPickPoint.Value) is { } ground)
+            {
+                SetPivot(ground);
+                PickingPivot = false;
+            }
+            if (!PickingPivot && receiverPlacementKind is null)
+            {
+                controllerPickPoint = null;
+                OpenAccessibleControls();
+            }
+            return;
+        }
+        if (!AccessibleControlsOpen)
+        {
+            if (input.Cancel)
+            {
+                RequestClose();
+            }
+            if (!IsClosed && (input.Confirm || input.Cancel || keyboard.UiDetailRequested || keyboard.GameMenuRequested))
+            {
+                OpenAccessibleControls();
+            }
+            return;
+        }
+        if (input.Cancel || keyboard.UiDetailRequested)
+        {
+            BackAccessibleControls();
+        }
+        else if (keyboard.UiCharacterPage != 0 && !DiscardConfirmation && !ShortcutsVisible && !ColorPickerVisible)
+        {
+            SetAccessiblePage((accessiblePage + keyboard.UiCharacterPage + 4) % 4);
+        }
+        else if (input.Confirm && propertyEdit is not null)
+        {
+            CommitProperty();
+            RefreshAccessibleControls();
+        }
+        else if (input.Confirm)
+        {
+            NavigateAccessibleControls(UiKey.Confirm);
+        }
+        else if (input.MenuVertical != 0)
+        {
+            NavigateAccessibleControls(input.MenuVertical < 0 ? UiKey.Up : UiKey.Down);
+        }
+        else if (input.MenuHorizontal != 0)
+        {
+            NavigateAccessibleControls(input.MenuHorizontal < 0 ? UiKey.Left : UiKey.Right);
+        }
+    }
+
+    internal void DrawWorkspace(IUiCanvas canvas, UiTheme theme, int width, int height)
+    {
+        view.Resize(width, height);
+        view.Draw(canvas, theme);
+        if (AccessibleControlsOpen)
+        {
+            UiView inspector = BuildAccessibleControlsView();
+            inspector.Resize(width, height);
+            inspector.Draw(canvas, theme);
+        }
+    }
+
     internal bool NavigateAccessibleControls(UiKey key)
     {
         UiView active = BuildAccessibleControlsView();
@@ -286,6 +382,22 @@ public sealed partial class LightingEditorController
         if (key == UiKey.Tab && !ShortcutsVisible && !ColorPickerVisible && !DiscardConfirmation)
         {
             SetAccessiblePage((accessiblePage + 1) % 4);
+            return true;
+        }
+        if (key is UiKey.Left or UiKey.Right && active.FocusedElement?.Id is { } id && id.StartsWith("lighting-property-", StringComparison.Ordinal)
+            && Enum.TryParse(id["lighting-property-".Length..], out LightingProperty property) && property != LightingProperty.Name)
+        {
+            float step = property switch
+            {
+                LightingProperty.Intensity or LightingProperty.ShadowSoftness => 0.1f,
+                LightingProperty.ShadowOpacity or LightingProperty.DirectionX or LightingProperty.DirectionY or LightingProperty.DirectionZ => 0.05f,
+                _ => 1
+            };
+            float value = PropertyValue(property) + (key == UiKey.Right ? step : -step);
+            BeginPropertyEdit(property);
+            SetPropertyText(value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            CommitProperty();
+            RefreshAccessibleControls();
             return true;
         }
         bool handled = active.Key(key);

@@ -35,13 +35,16 @@ public sealed partial class MenuController
     }
     private UiScrollPanel? catalogDetailsScroll;
     private float catalogDetailsOffset;
+    private bool libraryDetailsForDownload;
     private UiScrollPanel? catalogInspectorScroll;
     private float catalogInspectorOffset;
     private string catalogCategory = "All categories";
     private int catalogFilter;
+    private int catalogSort;
     private string? selectedCatalogId;
     private RemoteModEntry? retainedCatalogEntry;
     private Guid? selectedDownloadId;
+    private int selectedDownloadOrdinal;
     private bool catalogInspectorOpen;
     private bool catalogNarrow;
     private static readonly string[] CatalogFilters = ["All mods", "Check required", "Installed", "Downloads", "Needs attention", "Official mods"];
@@ -59,7 +62,7 @@ public sealed partial class MenuController
             {
                 Id = id,
                 Title = id == "mods-catalog" ? "Mods · Catalog" : "Mods · Downloads",
-                Help = "Select to inspect. Downloads are checked before a separate Install action.",
+                Help = "Select a mod to read its card and choose an action.",
                 GalleryEligible = true,
                 Entries = _ => LibraryEntries(),
                 Details = _ => LibraryDetails(),
@@ -71,7 +74,8 @@ public sealed partial class MenuController
             Id = "mods-catalog-search", Title = "Mods · Search catalog", Columns = 8,
             Help = "Enter a search with the controller. Choose Done to return to the catalog.",
             Entries = _ => CatalogSearchEntries(),
-            Details = _ => [catalogSearch + "│"]
+            Details = _ => [catalogSearch + "│"],
+            BuildContent = (c, panel) => panel.Children.Add(c.BuildModCharacterPage(c.catalogSearch + "│", "mod-search-characters"))
         });
         Register(new MenuScreenDefinition
         {
@@ -79,13 +83,18 @@ public sealed partial class MenuController
             Entries = _ => [],
             BuildContent = (_, panel) => panel.Children.Add(new CatalogDetailsElement(this))
         });
+        RegisterCatalogWorkspaceScreens();
         RegisterModPreviewScreen();
         _view = null;
     }
 
     private void RefreshCatalogOnOpen(string screen)
     {
-        if (screen == "mods-catalog" && modLibrary is { } service && !service.View.Catalog.IsRefreshing && (service.View.Catalog.IsStale || service.View.Catalog.FetchedAt is null))
+        if (pendingCatalogComparison is { } pending && screen != pending.Screen)
+        {
+            CancelPendingCatalogComparison();
+        }
+        if (!IsFixtureContext && screen == "mods-catalog" && modLibrary is { } service && !service.View.Catalog.IsRefreshing && (service.View.Catalog.IsStale || service.View.Catalog.FetchedAt is null))
         {
             service.RefreshCatalog();
         }
@@ -105,8 +114,10 @@ public sealed partial class MenuController
     private bool ManagedRepairNeeded(RemoteModEntry entry) => ManagedMod(entry) is { Pending: false, Available: false, FailedInitialInstall: false };
     private bool CatalogUpdateAvailable(RemoteModEntry entry) => ReplacementFor(entry) == ModPackageReplacement.Update;
     private bool CatalogEntryListed(RemoteModEntry entry) => OrdinaryCatalogEntries.Any(item => CatalogIdentity(item) == CatalogIdentity(entry));
-    private ModLibraryJob? EntryJob(RemoteModEntry entry) => OrdinaryJobs.LastOrDefault(job => CatalogIdentity(job.Entry) == CatalogIdentity(entry) && (job.Entry.Version == entry.Version || entry.CompareVersion(job.Entry.Version) == 0)
-        && job.Entry.Links.SequenceEqual(entry.Links) && job.Entry.Official?.Latest?.Artifact == entry.Official?.Latest?.Artifact && !job.IsHistory);
+    private static bool SameCatalogRelease(RemoteModEntry left, RemoteModEntry right) => left.SourceId == right.SourceId && left.Id == right.Id && left.Version == right.Version
+        && left.Links.SequenceEqual(right.Links) && left.Official?.Latest?.Artifact == right.Official?.Latest?.Artifact;
+    private ModLibraryJob? EntryJob(RemoteModEntry entry) => OrdinaryJobs.LastOrDefault(job => SameCatalogRelease(entry, job.Entry) && !job.IsHistory);
+    private ModLibraryJob? CatalogCardJob(RemoteModEntry entry) => EntryJob(entry) is { } job && !(job.Phase == "Installed" && ManagedRepairNeeded(entry)) ? job : null;
     private bool CanDownload(RemoteModEntry entry) => !entry.IsStale && entry.CompatibilityError is null && entry.Links.Count > 0
         && (entry.Official is null ? modLibrarySnapshot?.TargetSupported == true : modLibrarySnapshot?.OfficialSupported == true);
     private ModPackageReplacement? ReplacementFor(RemoteModEntry entry) => CanDownload(entry) && CatalogEntryListed(entry) ? ManagedMod(entry)?.ReplacementFor(entry) : null;
@@ -184,11 +195,21 @@ public sealed partial class MenuController
 
     private string LibraryJobPhase(ModLibraryJob job) => SystemText("mods.library.phase." + job.Phase.Replace(' ', '-').ToLowerInvariant(), job.Phase);
     private string[] CatalogCategories => ["All categories", .. OrdinaryCatalogEntries.Select(entry => entry.Category).Where(category => category.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(category => category, StringComparer.OrdinalIgnoreCase)];
-    private RemoteModEntry[] FilteredCatalog() => OrdinaryCatalogEntries.Select(PresentCatalogEntry).Where(entry =>
-        (catalogSearch.Length == 0 || (entry.Name + " " + entry.Author + " " + entry.Category + " " + entry.Description).Contains(catalogSearch, StringComparison.OrdinalIgnoreCase)) &&
-        (catalogCategory == "All categories" || entry.Category.Equals(catalogCategory, StringComparison.OrdinalIgnoreCase)) &&
-        (catalogFilter switch { 1 => CanDownload(entry) && EntryJob(entry) is null && AssociatedMod(entry) is null && ManagedMod(entry) is null or { FailedInitialInstall: true }, 2 => AssociatedMod(entry) is not null || ManagedMod(entry) is { Available: true }, 3 => EntryJob(entry) is not null, 4 => EntryJob(entry)?.Error is not null || ManagedMod(entry)?.LastChangeError is not null, 5 => entry.Official is not null, _ => true }))
-        .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(CatalogIdentity, StringComparer.Ordinal).ToArray();
+    private RemoteModEntry[] FilteredCatalog()
+    {
+        IEnumerable<RemoteModEntry> entries = OrdinaryCatalogEntries.Select(PresentCatalogEntry).Where(entry =>
+            (catalogSearch.Length == 0 || (entry.Name + " " + entry.Author + " " + entry.Category + " " + entry.Description).Contains(catalogSearch, StringComparison.OrdinalIgnoreCase)) &&
+            (catalogCategory == "All categories" || entry.Category.Equals(catalogCategory, StringComparison.OrdinalIgnoreCase)) &&
+            (catalogFilter switch { 1 => CanDownload(entry) && EntryJob(entry) is null && AssociatedMod(entry) is null && ManagedMod(entry) is null or { FailedInitialInstall: true }, 2 => AssociatedMod(entry) is not null || ManagedMod(entry) is { Available: true }, 3 => EntryJob(entry) is not null, 4 => EntryJob(entry)?.Error is not null || ManagedMod(entry)?.LastChangeError is not null, 5 => entry.Official is not null, _ => true }));
+        IOrderedEnumerable<RemoteModEntry> sorted = catalogSort switch
+        {
+            1 => entries.OrderByDescending(entry => entry.Name, StringComparer.OrdinalIgnoreCase),
+            2 => entries.OrderBy(entry => entry.Author, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase),
+            3 => entries.OrderBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase),
+            _ => entries.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+        };
+        return sorted.ThenBy(CatalogIdentity, StringComparer.Ordinal).ToArray();
+    }
 
     private CatalogRow[] CatalogRows()
     {
@@ -208,12 +229,13 @@ public sealed partial class MenuController
 
     private IReadOnlyList<string> LibraryDetails()
     {
-        if (!IsDownloads && IsCatalogMemoriaSelected && selectedDownloadId is null)
+        bool downloadDetails = IsDownloads || ScreenId == "mods-library-details" && libraryDetailsForDownload;
+        if (!downloadDetails && IsCatalogMemoriaSelected)
         {
-            return [ModRuntime.MemoriaPackageId, MemoriaAvailability("Memoria"), .. OfficialEntries.Select(PresentCatalogEntry).Select(entry => entry.Name + " · " + CatalogStatus(entry))];
+            return CatalogMemoriaDetails();
         }
-        ModLibraryJob? job = IsDownloads || ScreenId == "mods-library-details" && selectedDownloadId is not null ? SelectedDownload : SelectedCatalog is { } selected ? EntryJob(selected) : null;
-        RemoteModEntry? entry = job?.Entry ?? SelectedCatalog;
+        ModLibraryJob? job = downloadDetails ? SelectedDownload : SelectedCatalog is { } selected ? EntryJob(selected) : null;
+        RemoteModEntry? entry = downloadDetails ? job?.Entry : job?.Entry ?? SelectedCatalog;
         if (entry is null)
         {
             return [SystemText("mods.library.select-requirements", "Select a mod to inspect its requirements.")];
@@ -299,12 +321,28 @@ public sealed partial class MenuController
 
     private void OpenLibraryDetails()
     {
+        libraryDetailsForDownload = IsDownloads;
         catalogDetailsOffset = 0;
         Push("mods-library-details");
     }
 
+    private bool ChangeModSearchAlphabet(int direction)
+    {
+        if (ScreenId is not ("mods-search" or "mods-catalog-search"))
+        {
+            return false;
+        }
+        string? command = SelectedEntry?.Id;
+        catalogAlphabet = (catalogAlphabet + direction + NamePages.Length) % NamePages.Length;
+        int next = command is null || command.StartsWith("letter-", StringComparison.Ordinal) ? 0 : Entries.ToList().FindIndex(entry => entry.Id == command);
+        _selections[ScreenId] = Math.Max(0, next);
+        _view = null;
+        return true;
+    }
+
     private void BeginCatalogSearch()
     {
+        CloseCatalogInspector();
         modFocusedControlId = "library-search";
         if (CurrentControlDevice == ControlDevice.Controller)
         {
@@ -322,9 +360,11 @@ public sealed partial class MenuController
 
     private void ChangeCatalogSearch(string search)
     {
+        CancelPendingCatalogComparison();
         catalogSearch = search;
         retainedCatalogEntry = null;
         selectedCatalogId = null;
+        catalogInspectorOffset = 0;
         _view = null;
     }
 
@@ -365,11 +405,12 @@ public sealed partial class MenuController
             return;
         }
         modLibrarySnapshot = modLibrary.View;
+        RefreshPendingCatalogComparison();
         if (ScreenId == "mod-settings")
         {
             RefreshModSettingsRows();
         }
-        if (IsLanguageScreen || IsLibraryScreen || ScreenId is "mods" or "mods-actions" or "mods-library-details")
+        if (IsLanguageScreen || IsLibraryScreen || IsCatalogOverlayScreen || ScreenId is "mods" or "mods-actions" or "mods-library-details")
         {
             _view = null;
         }

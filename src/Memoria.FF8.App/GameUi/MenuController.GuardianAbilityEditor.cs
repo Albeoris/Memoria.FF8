@@ -83,16 +83,7 @@ public sealed partial class MenuController
         applyGuardianEditor = apply;
         saveGuardianEditor = save;
         RegisterGuardianEditorPages();
-        Register(new()
-        {
-            Id = "mods-create",
-            Title = "Mods · Create Mods",
-            Help = "Create a native gameplay mod or edit a compatible GF package.",
-            HelpText = c => c.SystemText("mods.create.help.guardian", "Create a native gameplay mod or edit a compatible GF package."),
-            Entries = _ => CreateModEntries(),
-            Details = _ => [SystemText("ui.connectguardianforceeditor.details.gf.abilities", "GF Abilities"), SystemText("ui.connectguardianforceeditor.details.create.or.edit.one.gf.ability.contribution.package", "Create or edit one GF ability contribution. Package activation is managed in Installed Mods.")],
-            BuildContent = (c, panel) => panel.Children.Add(c.BuildCreateModsPage())
-        });
+        RegisterModWorkshop();
         Register(new()
         {
             Id = "gf-ability-targets",
@@ -146,24 +137,28 @@ public sealed partial class MenuController
     private IReadOnlyList<MenuEntry> CreateModEntries()
     {
         bool playthroughLoaded = readGuardianEditor?.Invoke().Current is not null;
+        bool guardianAvailable = readGuardianEditor is not null && GuardianEditorEditionSupported;
         return
         [
             new("mods-installed-tab", SystemText("ui.createmodentries.entry.label.installed.mods", "Installed Mods"), SystemText("ui.createmodentries.entry.help.installed.packages.and.enablement", "Installed packages and enablement."), Destination: "mods"),
-            new("mods-lighting-create", SystemText("lighting.create", "Create lighting mod"), SystemText("lighting.create.help", "Create one package, then place lights independently in each field."), Destination: "lighting-create", Enabled: lightingAuthoringAction is not null),
+            new("mods-lighting-create", SystemText("lighting.create", "Create lighting mod"), SystemText("lighting.create.help", "Create one package, then place lights independently in each field."), Action: new("lighting-authoring", "new"), Enabled: lightingAuthoringAction is not null),
             new("mods-scene3d-create", SystemText("scene3d.create", "Create 3D field scene mod"), SystemText("scene3d.create.help", "Create a writable package and start editing the current field."), Action: new("field-scene-3d", "create"), Enabled: Scene3DAction is not null),
             new("mods-scene3d-edit", SystemText("scene3d.edit", "Edit 3D field scene mod"), SystemText("scene3d.edit.help", "Select a package, export a field reference or import a Blender scene."), Destination: "field-scene-3d", Enabled: Scene3DAction is not null),
             new("mods-lighting-edit", SystemText("lighting.edit", "Edit lighting mod"), SystemText("lighting.edit.help", "Select a package and enable the current-scene editor hotkey."), Destination: "lighting-authoring", Enabled: lightingAuthoringAction is not null),
-            new("mods-create-new", SystemText("ui.createmodentries.entry.label.create.new.mod", "Create new mod"), SystemText("ui.createmodentries.entry.help.open.an.independent.gf.mod.draft.no.file", "Open an independent GF mod draft. No file is written until Save mod."), Action: new("gf-editor-target", "new"), Enabled: GuardianEditorEditionSupported),
-            new("mods-edit-existing", SystemText("ui.createmodentries.entry.label.edit.existing.gf.mod", "Edit existing GF mod"), SystemText("ui.createmodentries.entry.help.choose.a.compatible.gf.payload.including.disabled.packages", "Choose a compatible GF payload, including disabled packages."), Destination: "mods-gf-packages", Enabled: GuardianEditorEditionSupported),
-            new("mods-edit-playthrough", SystemText("ui.createmodentries.entry.label.edit.this.playthrough", "Edit this playthrough"), playthroughLoaded ? SystemText("ui.createmodentries.entry.help.edit.this.playthrough.s.local.gf.contribution", "Edit this playthrough's local GF contribution.") : SystemText("ui.createmodentries.entry.help.load.a.game.to.edit.this.playthrough", "Load a game to edit this playthrough."), Action: new("gf-editor-target", "local"), Enabled: GuardianEditorEditionSupported && playthroughLoaded),
+            new("mods-create-new", SystemText("ui.createmodentries.entry.label.create.new.mod", "Create new mod"), SystemText("ui.createmodentries.entry.help.open.an.independent.gf.mod.draft.no.file", "Open an independent GF mod draft. No file is written until Save mod."), Action: new("gf-editor-target", "new"), Enabled: guardianAvailable),
+            new("mods-edit-existing", SystemText("ui.createmodentries.entry.label.edit.existing.gf.mod", "Edit existing GF mod"), SystemText("ui.createmodentries.entry.help.choose.a.compatible.gf.payload.including.disabled.packages", "Choose a compatible GF payload, including disabled packages."), Destination: "mods-gf-packages", Enabled: guardianAvailable),
+            new("mods-edit-playthrough", SystemText("ui.createmodentries.entry.label.edit.this.playthrough", "Edit this playthrough"), playthroughLoaded ? SystemText("ui.createmodentries.entry.help.edit.this.playthrough.s.local.gf.contribution", "Edit this playthrough's local GF contribution.") : SystemText("ui.createmodentries.entry.help.load.a.game.to.edit.this.playthrough", "Load a game to edit this playthrough."), Action: new("gf-editor-target", "local"), Enabled: guardianAvailable && playthroughLoaded),
             new("mods-localization-new", SystemText("ui.createmodentries.entry.label.new.localization", "New localization"), SystemText("ui.createmodentries.entry.help.create.a.translation.project.from.available.source.datasets", "Create a translation project from available source datasets."), Action: new("localization-new"), Enabled: localizationAuthoring is not null),
             new("mods-localization-patch", SystemText("localization.newpatch", "New localization patch"), SystemText("localization.newpatch.help", "Create an empty contribution linked to an existing translation."), Action: new("localization-patch"), Enabled: localizationAuthoring is not null),
             new("mods-localization-convert", SystemText("ui.createmodentries.entry.label.convert.localization", "Convert localization"), SystemText("ui.createmodentries.entry.help.convert.json.xlsx.or.payload.layout.without.an", "Convert JSON/XLSX or payload layout without an installed game."), Action: new("localization-convert"), Enabled: localizationAuthoring is not null),
-            new("mods-localization-stack", SystemText("ui.createmodentries.entry.label.localization.stack", "Localization stack"), SystemText("ui.createmodentries.entry.help.choose.and.order.active.translations.explicitly", "Choose and order active translations explicitly."), Action: new("localization-stack-open"), Enabled: readLocalizationStack is not null)
+            new("mods-localization-stack", WorkshopText("localization.order", "Translation order"), WorkshopText("localization.order.help", "Choose the active translations and their priority."), Action: new("localization-stack-open"), Enabled: readLocalizationStack is not null),
+            new("workshop-scene-export", WorkshopText("scene.export", "Export a Blender reference"), WorkshopText("scene.export.help", "Export cameras, walkmesh and background from the current stable field."), Action: new("field-scene-3d", "export"), Enabled: Scene3DAction is not null && WorkshopSceneAvailable?.Invoke() == true),
+            new("workshop-localization-edit", WorkshopText("localization.open", "Open a translation"), WorkshopText("localization.open.help", "Choose a project and edit its text in context or in the canonical catalog."), Destination: "localization-workbench", Enabled: LocalizationWorkbenchAvailable),
+            new("workshop-models", SystemText("ui.register.entry.label.models", "Models"), SystemText("ui.register.entry.help.search.preview.and.explicitly.import.or.export.models", "Search, preview and explicitly import or export models."), Action: new("open-model-browser"), Enabled: ModelBrowserRequested is not null),
+            new("workshop-textures", SystemText("textures.menu", "Textures"), SystemText("textures.menu.help", "Export scene, all or selected textures; import edited textures into a mod."), Action: new("open-textures"), Enabled: TexturesRequested is not null),
+            new("workshop-field", WorkshopText("field.editor", "Field editor"), WorkshopText("field.path", "Launcher → Tools → Field Editor"), Destination: "workshop-field-editor", Enabled: GuardianEditorEditionSupported)
         ];
     }
-
-    private UiElement BuildCreateModsPage() => new CreateModsElement(this);
 
     private IReadOnlyList<string> GuardianReviewDetails()
     {

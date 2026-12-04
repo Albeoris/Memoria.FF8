@@ -193,6 +193,7 @@ public sealed partial class MenuController
         {
             return;
         }
+        CancelPendingCatalogComparison();
         CloseModPreview();
         catalogSearchEditing = false;
         screenId = ResolveSettingsAlias(screenId);
@@ -315,6 +316,9 @@ public sealed partial class MenuController
 
     public void Close()
     {
+        CancelPendingCatalogComparison();
+        installedSearchEditing = false;
+        catalogSearchEditing = false;
         CancelSliderRepeat();
         if (RequestBattleLoadoutExit(Close))
         {
@@ -597,7 +601,10 @@ public sealed partial class MenuController
             _demo ??= MenuDemoData.Create();
         }
         DismissSettingsModal(returnToSettings: false);
-        _history.Push(ScreenId);
+        if (!IsModDestination(ScreenId) || !IsModDestination(screenId))
+        {
+            _history.Push(ScreenId);
+        }
         ScreenId = screenId;
         PrepareControlsScreen(screenId);
         InitializeScreenCursor(screenId);
@@ -758,7 +765,7 @@ public sealed partial class MenuController
         {
             selectedFontId = SelectedEntry.Id;
         }
-        if (ScreenId == "mods" && SelectedEntry?.Action is { Kind: "mod-toggle" or "mod-settings-open" } modAction)
+        if (ScreenId == "mods" && SelectedEntry?.Action is { Kind: "mod-open-card" or "mod-toggle" or "mod-settings-open" } modAction)
         {
             selectedModId = modAction.SubjectId;
             modSelectedOrdinal = Math.Max(0, Array.FindIndex(FilteredModViews(), view => view.Package.Id.Equals(selectedModId, StringComparison.OrdinalIgnoreCase)));

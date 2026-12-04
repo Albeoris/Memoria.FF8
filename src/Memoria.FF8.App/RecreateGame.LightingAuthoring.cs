@@ -86,23 +86,41 @@ internal sealed partial class RecreateGame
         ModPackage? installed = resourceHost!.Mods.InstalledPackages.FirstOrDefault(package => package.Id == selected?.Id);
         List<MenuEntry> entries =
         [
-            new("lighting-create", LocalizeAuthored("lighting.host.create-lighting-mod", "Create lighting mod"), LocalizeAuthored("lighting.host.create-one-empty-writable-package-select-it", "Create one empty writable package, select it and enable authoring."), Destination: "lighting-create"),
+            new("lighting-create", LocalizeAuthored("lighting.host.create-lighting-mod", "Create lighting mod"), LocalizeAuthored("lighting.host.create-one-empty-writable-package-select-it", "Create one empty writable package, select it and enable authoring."), Action: new("lighting-authoring", "new")),
             new("lighting-toggle", FormatAuthored("lighting.host.mode", "Lighting authoring mode: {0}", lightingAuthoringEnabled ? LocalizeAuthored("debug.addactor.value.on", "On") : LocalizeAuthored("debug.addactor.value.off", "Off")), LocalizeAuthored("lighting.host.authoring-preview-uses-only-the-selected-package", "Authoring preview uses only the selected package. Turning it off restores installed mod selection."), Action: new("lighting-authoring", "toggle"), Enabled: selected is not null || lightingRememberedPackage is not null),
             new("lighting-selected", selected is null ? LocalizeAuthored("lighting.host.no-package", "No lighting mod selected") : FormatAuthored("lighting.host.package-selected", "Selected: {0}", selected.Name), selected is null ? LocalizeAuthored("lighting.host.choose-an-existing-package-below-or-create", "Choose an existing package below or create one.") : FormatAuthored("lighting.host.installed-activation", "Installed activation: {0}. Preview uses the selected package.", installed?.RequestedEnabled == true ? LocalizeAuthored("lighting.editor.enabled", "Enabled") : LocalizeAuthored("lighting.editor.disabled", "Disabled")), Enabled: false),
-            new("lighting-open", FormatAuthored("lighting.host.open-field", "Open current scene light editor ({0})", lightingShortcuts.Describe(LightingEditorCommand.OpenEditor)), LocalizeAuthored("lighting.host.closing-the-editor-resumes-gameplay-and-leaves", "Closing the editor resumes gameplay and leaves authoring enabled."), Action: new("lighting-authoring", "open"), Enabled: lightingAuthoringEnabled && CanInteractWithCurrentField),
+            new("lighting-open", FormatAuthored("lighting.host.open-field", "Open current scene light editor ({0})", lightingShortcuts.Describe(LightingEditorCommand.OpenEditor)), LightingFieldAuthoringHelp(), Action: new("lighting-authoring", "open"), Enabled: lightingAuthoringEnabled && CanInteractWithCurrentField && fieldGpu is IFieldLightingRenderer { FieldLightingSupported: true }),
             new("lighting-activate", LocalizeAuthored("lighting.host.enable-selected-mod-for-normal-play", "Enable selected mod for normal play"), LocalizeAuthored("lighting.host.enable-the-saved-package-through-the-installed", "Enable the saved package through the installed mod configuration."), Action: new("lighting-authoring", "enable"), Enabled: selected is not null && installed?.RequestedEnabled != true),
             new("lighting-shortcuts", LocalizeAuthored("lighting.host.editor-shortcuts", "Editor shortcuts"), LocalizeAuthored("lighting.host.rebind-all-commands-including-opening-and-hiding", "Rebind all commands, including opening and hiding the editor."), Destination: "lighting-shortcuts")
         ];
         foreach (ModPackage package in resourceHost.Mods.InstalledPackages.Where(package => package.HasLighting))
         {
-            bool writable = FieldLightingPackageStore.CanEdit(package, out string? reason);
-            entries.Add(new("lighting-package-" + package.Id, selected?.Id == package.Id ? FormatAuthored("lighting.host.selected-package-entry", "Selected · {0}", package.Name) : package.Name, writable ? LocalizeAuthored("lighting.host.edit-this-package-without-changing-installed-activation", "Edit this package without changing installed activation.") : reason ?? LocalizeAuthored("lighting.host.a-writable-copy-is-required", "A writable copy is required."), Action: new("lighting-authoring", (writable ? "select:" : "copy:") + package.Id)));
+            bool protectedPackage = WorkshopPackageIsProtected(package, FieldLightingSceneIO.ComponentPath);
+            string label = selected?.Id == package.Id ? FormatAuthored("lighting.host.selected-package-entry", "Selected · {0}", package.Name) : package.Name;
+            if (protectedPackage)
+            {
+                label = FormatAuthored("workshop.package.protected", "{0} · protected", label);
+            }
+            entries.Add(new("lighting-package-" + package.Id, label, protectedPackage ? LocalizeAuthored("lighting.host.a-writable-copy-is-required", "A writable copy is required.") : package.RootDirectory, Action: new("lighting-authoring", "select:" + package.Id)));
         }
         if (lightingNotice.Length > 0)
         {
             entries.Add(new("lighting-notice", lightingNotice, "", Enabled: false));
         }
         return entries;
+    }
+
+    private string LightingFieldAuthoringHelp()
+    {
+        if (!CanInteractWithCurrentField || world?.Field is not { } current)
+        {
+            return LocalizeAuthored("lighting.host.the-light-editor-requires-a-stable-ffviii", "The light editor requires a stable FFVIII field, outside movies, transitions and battles.");
+        }
+        if (fieldGpu is not IFieldLightingRenderer { FieldLightingSupported: true })
+        {
+            return (fieldGpu as IFieldLightingRenderer)?.FieldLightingUnavailableReason ?? LocalizeAuthored("lighting.host.the-current-graphics-renderer-does-not-support", "The current graphics renderer does not support field lighting.");
+        }
+        return FormatAuthored("workshop.lighting.field", "Field: {0}. Enable authoring preview to open the editor.", current.Name);
     }
 
     private IReadOnlyList<MenuEntry> LightingShortcutEntries()
@@ -125,7 +143,11 @@ internal sealed partial class RecreateGame
         }
         try
         {
-            if (action == "toggle")
+            if (action == "new")
+            {
+                PrepareLightingPackage();
+            }
+            else if (action == "toggle")
             {
                 if (!lightingAuthoringEnabled && lightingStore is null && lightingRememberedPackage is { } remembered)
                 {
@@ -169,14 +191,12 @@ internal sealed partial class RecreateGame
                 }
                 resourceHost.Mods.Refresh();
             }
-            else if (action.StartsWith("select:", StringComparison.Ordinal) || action.StartsWith("copy:", StringComparison.Ordinal))
+            else if (action.StartsWith("select:", StringComparison.Ordinal))
             {
-                bool copy = action.StartsWith("copy:", StringComparison.Ordinal);
-                ModPackage package = resourceHost!.Mods.InstalledPackages.Single(package => package.Id == action[(copy ? 5 : 7)..]);
-                if (copy)
+                ModPackage package = resourceHost!.Mods.InstalledPackages.Single(package => package.Id == action[7..] && package.HasLighting);
+                if (!FieldLightingPackageStore.CanEdit(package, out _))
                 {
-                    AdoptLightingStore(FieldLightingPackageStore.CreateWritableCopy(resourceHost.Mods.PrimaryModsDirectory, package, package.Name + " (custom)"));
-                    resourceHost.Mods.Refresh();
+                    PrepareLightingPackage(package);
                 }
                 else
                 {
@@ -200,6 +220,31 @@ internal sealed partial class RecreateGame
             lightingNotice = exception.Message;
         }
         gameMenus?.InvalidateLiveData();
+    }
+
+    private void PrepareLightingPackage(ModPackage? source = null)
+    {
+        string modsRoot = resourceHost!.Mods.PrimaryModsDirectory;
+        Guid packageKey = Guid.NewGuid();
+        string name = source is null ? LocalizeAuthored("workshop.lighting.default", "My field lighting") : FormatAuthored("workshop.package.copy.name", "{0} (copy)", source.Name);
+        gameMenus!.OpenWorkshopPackageForm(name, value => FieldLightingPackageStore.PlannedPackageDirectory(modsRoot, value, packageKey), "lighting-authoring", value => WriteWorkshopLightingPackage(modsRoot, value, source, packageKey), source?.RootDirectory);
+    }
+
+    private bool WriteWorkshopLightingPackage(string modsRoot, string name, ModPackage? source, Guid packageKey)
+    {
+        try
+        {
+            FieldLightingPackageStore store = source is null ? FieldLightingPackageStore.Create(modsRoot, name, packageKey) : FieldLightingPackageStore.CreateWritableCopy(modsRoot, source, name, packageKey);
+            AdoptLightingStore(store);
+            resourceHost!.Mods.Refresh();
+            lightingNotice = FormatAuthored("workshop.lighting.written", "Saved to {0}. Authoring preview is on. The package is disabled for normal play.", store.Package.RootDirectory);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
+        {
+            gameMenus!.ReportLightingMessage(exception.Message);
+            return false;
+        }
     }
 
     private void CreateLightingPackage(string name)
@@ -354,7 +399,7 @@ internal sealed partial class RecreateGame
             lightingEditor.InterfaceLanguage = EffectiveUiLanguage;
             UiPreferences preferences = ReadCurrentUiPreferences();
             lightingEditor.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
-            if (lightingEditor.TextScale > 1)
+            if (lightingEditor.TextScale > 1 || gameMenus?.ScreenId == "lighting-authoring" || keyboard.LastInputDevice == ControlDevice.Controller)
             {
                 lightingEditor.OpenAccessibleControls();
             }
@@ -471,7 +516,14 @@ internal sealed partial class RecreateGame
         {
             // Preparation remains responsive; publishing another package's resources is deferred until the frozen field is released.
             resourceHost?.Mods.PreparePending();
-            lightingEditor.Poll(keys, physicalInput.ReadMouse(), physicalInput.CanRead, GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+            LightingEditorController editor = lightingEditor;
+            keyboard.NativeButtonsOwnInput = false;
+            InputFrame controllerInput = keyboard.Read(keys, physicalInput.ReadController(), physicalInput.CanRead);
+            editor.Poll(keys, physicalInput.ReadMouse(), physicalInput.CanRead, GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+            if (physicalInput.CanRead)
+            {
+                editor.DispatchControllerInput(keyboard, controllerInput);
+            }
             lightingPreviousKeys = keys;
             if (pendingCapture is null)
             {
@@ -587,9 +639,7 @@ internal sealed partial class RecreateGame
             {
                 UiPreferences preferences = ReadCurrentUiPreferences();
                 lightingEditor.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
-                UiView view = lightingEditor.BuildView();
-                view.Resize(bounds.Width, bounds.Height);
-                view.Draw(uiCanvas, uiTheme);
+                lightingEditor.DrawWorkspace(uiCanvas, uiTheme, bounds.Width, bounds.Height);
             }
         }
         if (lightingEditor is null && world?.LightingUnavailableReason is { } unavailable)

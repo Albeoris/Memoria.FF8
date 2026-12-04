@@ -103,6 +103,10 @@ public sealed partial class MenuController
 
     private UiElement BuildResourceAuthoringMenu()
     {
+        if (IsScene3DCanvasScreen)
+        {
+            return BuildScene3DWorkshop();
+        }
         UiStack commands = SettingsStack("resource-authoring-commands");
         IReadOnlyList<MenuEntry> entries = Entries;
         for (int index = 0; index < entries.Count; index++)
@@ -116,23 +120,7 @@ public sealed partial class MenuController
             state.Children.Add(Label(line, 16, UiTextFlow.Wrap));
         }
         UiElement details = BuildSettingsInspector(selected?.Label ?? CurrentScreen.Title, selected?.Help ?? CurrentScreen.Help, selected?.DisabledReason, state);
-        string title = CurrentScreen.Title;
-        if (!IsScene3DCanvasScreen)
-        {
-            return BuildSettingsWorkspace(new UiElement { Visible = false }, BuildSettingsPaneScroll("content", commands), details, breadcrumb: title);
-        }
-
-        commands.Children.Insert(0, SettingsCommand("settings-navigation-back", SettingsText("close-pane", "Close pane"), () => FocusSettingsPane(SettingsPane.Content)));
-        if (settingsPaneScreen != ScreenId)
-        {
-            settingsPaneScreen = ScreenId;
-            settingsPane = SettingsPane.Navigation;
-        }
-        if (settingsPane == SettingsPane.Navigation && selected is not null)
-        {
-            settingsPaneControl = selected.Id;
-        }
-        return BuildSettingsWorkspace(BuildSettingsPaneScroll("navigation", commands), new UiElement(), details, breadcrumb: title);
+        return BuildSettingsWorkspace(new UiElement { Visible = false }, BuildSettingsPaneScroll("content", commands), details, breadcrumb: CurrentScreen.Title);
     }
 
     private UiSettingRow BuildDebugCommand(MenuEntry entry, int index)
