@@ -46,16 +46,7 @@ public sealed partial class BattleHudController
         {
             return 0;
         }
-        int score = 0;
-        for (int random = 0; random < 32; random++)
-        {
-            int quantity = session.PreviewDrawQuantity(actor, source, id, random);
-            if (quantity > 0)
-            {
-                score += cast ? 1 : Math.Min(capacity, quantity);
-            }
-        }
-        return score;
+        return NativeBattleDrawRules.SourceScore(capacity, cast, random => session.PreviewDrawQuantity(actor, source, id, random));
     }
 
     private BattleCombatant? BestDrawSource(int id, bool cast)

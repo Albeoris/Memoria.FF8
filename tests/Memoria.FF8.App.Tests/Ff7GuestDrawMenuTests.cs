@@ -15,9 +15,11 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff7GuestDrawMenuTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DrawSelectsOneSourceBeforeShowingItsSpellsAndStockOrCast(bool cast)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public void DrawListsSpellsFirstAndChoosesTheSourceForStockOrCast(bool cast, bool full, bool exhaustSource)
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory), "Select the installed original FFVII resources.");
@@ -41,7 +43,7 @@ public sealed class Ff7GuestDrawMenuTests
         Ff7BattleActorState donor = Assert.Single(battle.Actors, actor => actor.Actor.Slot >= 4 && actor.Identity == 17);
         Ff7BattleActorState empty = Assert.Single(battle.Actors, actor => actor.Actor.Slot >= 4 && actor.Identity != 17);
         int sourceSlot = donor.Actor.Slot;
-        DrawProbe guest = new(encounter, sourceSlot, cast);
+        DrawProbe guest = new(encounter, sourceSlot, full);
         battle.BindGuestAttack(guest);
         Assert.Equal(0, battle.ReadyPlayer);
 
@@ -58,25 +60,43 @@ public sealed class Ff7GuestDrawMenuTests
         string before = JsonSerializer.Serialize(battle.Capture());
         Press(confirm: true);
         Assert.Empty(battle.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>());
-        Assert.Contains("Draw", Render().Texts);
-        Click(pointerRows.Single(row => row.Target?.Slot == empty.Actor.Slot).Bounds);
-        Assert.Equal("Has nothing to draw.", scene.BattleCommandRejectionReason);
-        Set("semanticInput", new InputFrame(0, 0, false, true, false, false));
-        Assert.Equal(true, Invoke("ReadUnavailableBattleCommand", false));
-        Render();
-        Click(pointerRows.Single(row => row.Target?.Slot == sourceSlot).Bounds);
         BattleUiTests.TestCanvas spells = Render();
         Assert.Contains("Thunder", spells.Texts);
-        Assert.Contains(cast ? "100" : "0", spells.Texts);
+        Assert.Contains(full ? "Cast" : "Draw", spells.Texts);
+        Assert.DoesNotContain(battle.Name(empty.Actor.Slot), spells.Texts);
+        Assert.All(pointerRows, row => Assert.Null(row.Target));
         Assert.DoesNotContain("Stock", spells.Texts);
-        Press(confirm: true);
-        BattleUiTests.TestCanvas modes = Render();
-        Assert.Contains("Stock", modes.Texts);
-        Assert.Contains("Cast", modes.Texts);
+        if (full)
+        {
+            Assert.DoesNotContain("100", spells.Texts);
+            Assert.DoesNotContain(pointerRows, row => row.Argument < 0);
+        }
+        else
+        {
+            Assert.Contains("0", spells.Texts);
+        }
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
+        if (exhaustSource)
+        {
+            guest.Exhausted = true;
+            Press(confirm: true);
+            Assert.Equal("No drawable entries remain.", scene.BattleCommandRejectionReason);
+            Assert.Null(Get("battleCommandPage"));
+            Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
+            return;
+        }
         if (cast)
         {
-            Press(vertical: 1, confirm: true);
+            if (!full)
+            {
+                Press(horizontal: 1);
+                Assert.Contains("Cast", Render().Texts);
+                Click(pointerRows.Single(row => row.Argument == -1).Bounds);
+                Assert.Contains("Draw", Render().Texts);
+                Click(pointerRows.Single(row => row.Argument == -2).Bounds);
+                Assert.Contains("Cast", Render().Texts);
+            }
+            Press(confirm: true);
             Assert.Equal(guest.Cast, ((Ff7BattleCommandOption)Get("selectedBattleCommand")!).Argument);
             Press(cancel: true);
             Assert.Null(Get("selectedBattleCommand"));
@@ -86,7 +106,10 @@ public sealed class Ff7GuestDrawMenuTests
         }
         else
         {
-            Click(pointerRows.Single(row => row.Argument == 0).Bounds);
+            PointAt(pointerRows.Single(row => row.Argument == DrawProbe.OtherMagic).Bounds, ButtonState.Released);
+            Assert.Equal(DrawProbe.OtherMagic, Get("highlightedBattleArgument"));
+            Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
+            Click(pointerRows.Single(row => row.Argument == DrawProbe.Magic).Bounds);
         }
         Ff7BattleQueuedCommand action = Assert.Single(battle.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>());
         Assert.Equal(cast ? guest.Cast : guest.Stock, action.GuestAbility);
@@ -97,17 +120,19 @@ public sealed class Ff7GuestDrawMenuTests
         object? Get(string field) => typeof(Ff7Scene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene);
         object? Invoke(string method, params object[] arguments) => typeof(Ff7Scene).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, arguments);
 
-        void Press(int vertical = 0, bool confirm = false, bool cancel = false)
+        void Press(int horizontal = 0, bool confirm = false, bool cancel = false)
         {
-            Set("semanticInput", new InputFrame(0, 0, confirm, cancel, false, false, MenuVertical: vertical));
+            Set("semanticInput", new InputFrame(0, 0, confirm, cancel, false, false, MenuHorizontal: horizontal));
             Invoke("ReadBattleCommand", battle, 0, false);
         }
 
-        void Click(UiRect bounds)
+        void Click(UiRect bounds) => PointAt(bounds, ButtonState.Pressed);
+
+        void PointAt(UiRect bounds, ButtonState button)
         {
             Set("semanticInput", default(InputFrame));
-            Set("pointerState", new MouseState((int)(bounds.X + 5), (int)(bounds.Y + 5), 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released));
-            Invoke("ReadBattleCommand", battle, 0, true);
+            Set("pointerState", new MouseState((int)(bounds.X + 5), (int)(bounds.Y + 5), 0, button, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released));
+            Invoke("ReadBattleCommand", battle, 0, button == ButtonState.Pressed);
         }
 
         BattleUiTests.TestCanvas Render()
@@ -122,21 +147,25 @@ public sealed class Ff7GuestDrawMenuTests
 
     private sealed class DrawProbe(Guid encounter, int source, bool full) : IFf7BattleGuestAttack, IFf7BattleGuestAbilities
     {
-        private const byte Magic = 4;
+        public const byte Magic = 4;
+        public const int OtherMagic = 5;
         public ushort Stock => CrossoverGuestHostActions.DrawStockAbility(Magic);
+        public ushort OtherStock => CrossoverGuestHostActions.DrawStockAbility(OtherMagic);
         public ushort Cast => CrossoverGuestHostActions.DrawCastAbility(source, Magic);
         public int ActorSlot => 0;
         public Guid EncounterId => encounter;
+        public bool Exhausted { get; set; }
         public Ff7BattleGuestInvocation? Invocation => null;
         public long HostTick => 0;
         public bool ContactPublished => false;
-        public IReadOnlyList<Ff7BattleGuestAbility> Abilities =>
+        public IReadOnlyList<Ff7BattleGuestAbility> Abilities => Exhausted ? [] :
         [
             new(Ff7BattleCommand.Magic, Stock, "Thunder", 0x12, full ? 100 : 0, full ? "There is no room to stock this spell." : null) { Category = "Draw" },
+            new(Ff7BattleCommand.Magic, OtherStock, "Water", 0x12, full ? 100 : 0, full ? "There is no room to stock this spell." : null) { Category = "Draw" },
             new(Ff7BattleCommand.Magic, Cast, "Thunder", 0x10, 1) { Category = "Draw" }
         ];
         public bool Supports(Ff7BattleGuestAttackTarget target) => target.Native is not null;
-        public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => command == Ff7BattleCommand.Magic && (ability == Stock && target.Slot == source || ability == Cast && target.Slot == 0);
+        public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => command == Ff7BattleCommand.Magic && ((ability == Stock || ability == OtherStock) && target.Slot == source || ability == Cast && target.Slot == 0);
         public void Begin(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement placement, Ff7BattleGuestAttackTarget target) => throw new InvalidOperationException("Menu input must only queue the selected command.");
         public Ff7BattleGuestAttackUpdate Advance(long hostTick) => new(null, true);
         public void AdvanceIdle(long hostTick, uint statuses, long? reactionTick)

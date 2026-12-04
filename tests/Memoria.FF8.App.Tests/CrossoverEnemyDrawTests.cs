@@ -466,8 +466,14 @@ public sealed class CrossoverEnemyDrawTests
         Assert.Equal(JsonSerializer.Serialize(settled), JsonSerializer.Serialize(CrossoverBattleVitalsSettlement.RestoreCommittedStock(settlement, origin, [row])));
         if (testDraw)
         {
+            ushort stockAbility = CrossoverGuestHostActions.DrawStockAbility(1);
+            Assert.Null(Assert.IsType<Ff7BattleGuestAbility>(actions.ReadAbility(Ff7BattleCommand.Magic, stockAbility)).UnsupportedReason);
+            Assert.True(actions.DrawSourceScore(4, 1, cast: false) > 0);
+            Assert.Equal(0, actions.DrawSourceScore(0, 1, cast: false));
             Assert.StartsWith("Drew 100", actions.ExecuteOperation(0xE001, 4, () => 31));
             Assert.Equal(100, actions.WorkingStock.GetMagicCount(1, 1));
+            Assert.Equal(0, actions.DrawSourceScore(4, 1, cast: false));
+            Assert.Equal(0, actions.DrawSourceScore(4, 1, cast: true));
             CrossoverGuestHostActionsSnapshot afterDraw = JsonSerializer.Deserialize<CrossoverGuestHostActionsSnapshot>(JsonSerializer.Serialize(actions.Capture()))!;
             Assert.Equal(new CrossoverGuestDrawSource(4, 1), Assert.Single(afterDraw.ConsumedDrawSources!.Value));
             Assert.NotNull(actions.QueuedMagicSourceUnavailableReason(CrossoverGuestHostActions.DrawStockAbility(1), 4));

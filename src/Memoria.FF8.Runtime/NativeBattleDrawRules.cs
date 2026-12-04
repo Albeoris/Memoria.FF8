@@ -47,6 +47,20 @@ public static class NativeBattleDrawRules
         return BattleDamageRandomScaling.Scale(damage, random, rule.RandomMask, rule.RandomBias, rule.Divisor);
     }
 
+    public static int SourceScore(int capacity, bool cast, Func<int, int> previewQuantity)
+    {
+        int score = 0;
+        for (int random = 0; random < 32; random++)
+        {
+            int quantity = previewQuantity(random);
+            if (quantity > 0)
+            {
+                score += cast ? 1 : Math.Min(capacity, quantity);
+            }
+        }
+        return score;
+    }
+
     public static int MaximumQuantity(BattleDrawQuantityRule? rule, int bonus)
     {
         return Math.Min(100, (rule ?? BattleDrawQuantityRule.Original).Maximum + bonus);

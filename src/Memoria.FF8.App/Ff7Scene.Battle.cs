@@ -42,11 +42,12 @@ internal sealed partial class Ff7Scene
     private int? battleInputOwner;
     private bool battleCommandOpenSoundPlayed;
     private readonly BattleCursorMemory<(int Slot, int Character), (Ff7BattleCommand Command, string Name), BattleCursorChoice> battleCursor = new();
-    private sealed record BattleCursorChoice(int Action, int TargetSlot, int TargetIdentity, bool Group, (int Slot, int Identity)? DrawSource = null);
+    private sealed record BattleCursorChoice(int Action, int TargetSlot, int TargetIdentity, bool Group);
     private (Ff7BattleCommand Command, string Name)? highlightedBattleCategory;
     private int? highlightedBattleArgument;
     private (int Slot, int Identity)? highlightedBattleTarget;
     private bool battlePointerPressed;
+    private Point battlePointerPosition;
     private readonly List<BattlePointerRow> battlePointerRows = [];
     internal IReadOnlyList<BattlePointerRow> BattlePointerRows => battlePointerRows;
     internal bool BattleTargetConfirmationPending => deferredBattleConfirmation is not null;
@@ -80,7 +81,7 @@ internal sealed partial class Ff7Scene
         bool mouseHeld = pointerState.LeftButton == ButtonState.Pressed;
         bool mouseClicked = mouseHeld && !battlePointerPressed;
         battlePointerPressed = mouseHeld;
-        if (UpdateEnemyScan(battle, gameTime.ElapsedGameTime.TotalSeconds))
+        if (UpdateEnemyScan(battle, gameTime.ElapsedGameTime.TotalSeconds, mouseClicked))
         {
             UpdateAudio();
             return;
@@ -158,7 +159,7 @@ internal sealed partial class Ff7Scene
                 pendingLimitConfirm |= semanticInput.Confirm;
             }
         }
-        if (unavailableBattleCommand is not null)
+        if (unavailableBattleCommand is not null || displayedEnemyScan is not null)
         {
             UpdateAudio();
             return;
@@ -191,7 +192,7 @@ internal sealed partial class Ff7Scene
         highlightedBattleArgument = null;
         highlightedBattleTarget = null;
         battleCommandPage = null;
-        ResetGuestDrawSelection();
+        ResetGuestScanCommand();
         selectedBattleCommand = null;
         deferredBattleConfirmation = null;
     }
@@ -258,7 +259,7 @@ internal sealed partial class Ff7Scene
         while (tickRemainder >= tickDuration && !battle.ResultReady)
         {
             tickRemainder -= tickDuration;
-            bool selectingTarget = selectedBattleCommand is not null || battleCommandPage == GuestDrawCategory && guestDrawSource is null;
+            bool selectingTarget = selectedBattleCommand is not null || SelectingGuestScanTargets;
             battle.SetCameraMenuPhase(selectingTarget ? (short)0 : (short)-1);
             session.AdvanceTick(advanceClock: false, waitForBattleCommand: selectedBattleCommand is not null || battleCommandPage is not null, confirmBattleLimit: pendingLimitConfirm, escapeBattleHeld: escapeHeld, turnBasedBattle: turnBased);
             pendingLimitConfirm = false;
@@ -281,8 +282,12 @@ internal sealed partial class Ff7Scene
 
     private void ReadBattleCommand(Ff7BattleSession battle, int owner, bool mouseClicked)
     {
-        var clicked = mouseClicked ? battlePointerRows.FirstOrDefault(row => row.Owner == owner && row.Bounds.Contains(pointerState.X, pointerState.Y)) : default;
-        if (ReadGuestDrawSelection(battle, owner, clicked.Category == GuestDrawCategory ? clicked.Argument : null, clicked.Category == GuestDrawCategory ? clicked.Target : null))
+        bool drawHovered = battleCommandPage == GuestDrawCategory && selectedBattleCommand is null && battlePointerPosition != pointerState.Position;
+        battlePointerPosition = pointerState.Position;
+        var pointed = mouseClicked || drawHovered ? battlePointerRows.FirstOrDefault(row => row.Owner == owner && row.Bounds.Contains(pointerState.X, pointerState.Y)) : default;
+        var clicked = mouseClicked ? pointed : default;
+        if (ReadGuestScanCommand(battle, owner, clicked.Category == GuestScanCategory, clicked.Argument, clicked.Target) ||
+            ReadGuestDrawSelection(battle, owner, pointed.Category == GuestDrawCategory ? pointed.Argument : null, mouseClicked))
         {
             return;
         }
@@ -427,11 +432,10 @@ internal sealed partial class Ff7Scene
                 deferredBattleConfirmation = null;
                 if (PresentationPreferences.CursorMemory)
                 {
-                    battleCursor.Remember(BattleCursorActor(battle, owner), BattleCategory(current), new(current.Argument, targetSlot, target.Identity, useAll, guestDrawSource));
+                    battleCursor.Remember(BattleCursorActor(battle, owner), BattleCategory(current), new(current.Argument, targetSlot, target.Identity, useAll));
                 }
                 selectedBattleCommand = null;
                 battleCommandPage = null;
-                ResetGuestDrawSelection();
             }
             return;
         }
@@ -514,16 +518,7 @@ internal sealed partial class Ff7Scene
             var category = selectedGroup.Category;
             if (IsGuestDrawCategory(category))
             {
-                if (!Ff7GuestBattleStatuses.CanCastMagic(battle.Actors.Single(actor => actor.Actor.Slot == owner).Actor.Statuses))
-                {
-                    unavailableBattleCommand = GuestDrawSourceOption(battle) with { UnsupportedReason = "The character's current status prevents using Draw." };
-                    return;
-                }
-                ResetGuestDrawSelection();
-                displayedGuestSmartPreview = null;
-                battleCommandPage = category;
-                highlightedBattleArgument = null;
-                highlightedBattleTarget = PresentationPreferences.CursorMemory ? battleCursor.Selection(BattleCursorActor(battle, owner), category)?.DrawSource : null;
+                OpenGuestDraw(battle, owner, menu);
             }
             else if (selectedGroup.OpensSubmenu)
             {
@@ -571,7 +566,7 @@ internal sealed partial class Ff7Scene
         BattleMenuView menu = ReadBattleMenu(battle, owner);
         if (battleCommandPage is { } page)
         {
-            if (IsGuestDrawCategory(page))
+            if (page == GuestDrawCategory || page == GuestScanCategory)
             {
                 return new(owner, ImmutableHashSet<CrossoverMenuChoice>.Empty, null, 0);
             }
@@ -630,10 +625,17 @@ internal sealed partial class Ff7Scene
     private sealed class BattleMenuView(IReadOnlyList<Ff7BattleCommandOption> options, CrossoverGuestHostActions? guest)
     {
         private ImmutableHashSet<CrossoverMenuChoice>? rootCapabilities;
+        private GuestDrawChoice[]? drawStock;
+        private GuestDrawChoice[]? drawCast;
         public IReadOnlyList<Ff7BattleCommandOption> Options { get; } = options;
         public CrossoverGuestHostActions? Guest { get; } = guest;
         public BattleMenuGroup[] Groups { get; } = guest is null ? options.GroupBy(BattleCategory).Select(group => HostBattleMenuGroup(group.Key, group.ToArray())).ToArray() : ReadGuestBattleMenuGroups(options, guest.ReadEquippedBattleCommands(), guest.HasOriginItems);
         public ImmutableHashSet<CrossoverMenuChoice> RootCapabilities => rootCapabilities ??= Groups.Where(group => !group.OpensSubmenu).SelectMany(group => group.Options.Take(1)).Select(GuestMenuChoice).ToImmutableHashSet();
+
+        public GuestDrawChoice[] DrawChoices(Ff7BattleSession battle, bool cast)
+        {
+            return cast ? (drawCast ??= ReadGuestDrawChoices(battle, this, cast: true)) : (drawStock ??= ReadGuestDrawChoices(battle, this, cast: false));
+        }
 
         public Ff7BattleCommandOption[] OptionsFor((Ff7BattleCommand Command, string Name) category)
         {
@@ -945,7 +947,7 @@ internal sealed partial class Ff7Scene
         }
         HashSet<NativeBattleArenaPrimitiveId> replacedArena = mixedCombat?.Guests.SelectMany(guest => guest.ArenaReplacements).SelectMany(replacement => replacement.Geometry.Faces).Select(face => face.Id).ToHashSet() ?? [];
         replacedArena.UnionWith(mixedCombat?.Guests.SelectMany(guest => guest.SuppressedArenaPrimitives) ?? []);
-        bool captureActorBounds = selectedBattleCommand is not null || battleCommandPage == GuestDrawCategory || ShowFullMagicScanHints;
+        bool captureActorBounds = selectedBattleCommand is not null || battleCommandPage == GuestDrawCategory || SelectingGuestScanTargets || ShowFullMagicScanHints;
         if (InterpolatePresentation && PresentationPreferences.BattleFps >= 60 && !focusPaused && !userPaused && !debugMenu && error is null && guestEffects.Length == 1 && mixedCombat?.ActiveGuest?.ActiveAbility is { } summon)
         {
             if (guardianMotion.Sample(summon, guestEffects[0], replacedArena, tickRemainder) is { } sampled)
@@ -980,6 +982,7 @@ internal sealed partial class Ff7Scene
         battleCursor.Clear();
         battlePointerRows.Clear();
         battlePointerPressed = pointerState.LeftButton == ButtonState.Pressed;
+        battlePointerPosition = pointerState.Position;
         highlightedBattleCategory = null;
         highlightedBattleArgument = null;
         highlightedBattleTarget = null;
@@ -993,7 +996,7 @@ internal sealed partial class Ff7Scene
         battleTargetRows = [];
         pendingLimitConfirm = false;
         battleCommandPage = null;
-        ResetGuestDrawSelection();
+        ResetGuestScanCommand();
         unavailableBattleCommand = null;
         unavailableBattleDismissBounds = default;
         presentedGuestAbilityFailure = null;

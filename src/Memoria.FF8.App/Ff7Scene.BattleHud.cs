@@ -65,7 +65,8 @@ internal sealed partial class Ff7Scene
             {
                 DrawBattleTargets(canvas, theme, layout, textScale, sceneBounds, battle, ready, current);
             }
-            else if (DrawGuestDrawMenu(canvas, theme, layout, textScale, sceneBounds, battle, ready, menu))
+            else if (DrawGuestScanCommand(canvas, theme, layout, textScale, sceneBounds, battle, ready, menu) ||
+                DrawGuestDrawMenu(canvas, theme, layout, textScale, sceneBounds, battle, ready, menu))
             {
             }
             else if (battleCommandPage is { Command: Ff7BattleCommand.Coin } coinPage && menu.OptionsFor(coinPage).SingleOrDefault() is { } coin)
@@ -91,9 +92,16 @@ internal sealed partial class Ff7Scene
             else
             {
                 BattleMenuGroup[] groups = menu.Groups;
-                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Category.Command == Ff7BattleCommand.Limit && group.Options.Length == 1 ? CommandName(group.Options[0], ready) : group.Name, Unsupported: group.Options.Length == 0 ? !group.OpensSubmenu : group.Options.All(option => option.UnsupportedReason is not null))).ToArray();
+                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Category.Command == Ff7BattleCommand.Limit && group.Options.Length == 1 ? CommandName(group.Options[0], ready) : group.Name, Unsupported: group.Category == GuestDrawCategory
+                    ? menu.DrawChoices(battle, cast: false).Length == 0 && menu.DrawChoices(battle, cast: true).Length == 0
+                    : group.Options.Length == 0 ? !group.OpensSubmenu : group.Options.All(option => option.UnsupportedReason is not null))).ToArray();
                 int index = Array.FindIndex(groups, group => group.Category == highlightedBattleCategory);
-                DrawBattleChoices(canvas, theme, layout, textScale, "COMMAND", categories, Math.Max(0, index), onRow: (row, bounds) => battlePointerRows.Add((bounds, ready, groups[row].Category, null, null)));
+                string caption = menu.Guest is not null ? $"<  {GuestScanCommandCaption}" : "COMMAND";
+                UiRect commandPanel = DrawBattleChoices(canvas, theme, layout, textScale, caption, categories, Math.Max(0, index), onRow: (row, bounds) => battlePointerRows.Add((bounds, ready, groups[row].Category, null, null)));
+                if (menu.Guest is not null)
+                {
+                    AddGuestScanPagePointer(ready, commandPanel);
+                }
             }
         }
         DrawBattleMessage(canvas, theme, layout, textScale, battle);
@@ -197,7 +205,7 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    internal static UiRect DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null, bool guestPages = false, Action<int, UiRect>? onPage = null)
+    internal static UiRect DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null, bool guestPages = false, Action<int, UiRect>? onPage = null, UiColor? captionColor = null)
     {
         if (choices.Count == 0)
         {
@@ -238,7 +246,12 @@ internal sealed partial class Ff7Scene
         {
             panel = BattleHudLayout.CommandPanel(columnWidth, choices.Count, contentOffset, paged ? pageFooterHeight : 0);
         }
-        theme.Panel(canvas, layout.Rect(panel.X, panel.Y, panel.Width, panel.Height), caption, captionSize);
+        UiRect panelBounds = layout.Rect(panel.X, panel.Y, panel.Width, panel.Height);
+        theme.Panel(canvas, panelBounds, captionColor is null ? caption : null, captionSize);
+        if (captionColor is { } tint)
+        {
+            theme.Caption(canvas, panelBounds, caption, captionSize, tint);
+        }
         if (paged && onPage is not null)
         {
             float footerY = panel.Bottom - pageFooterHeight;
@@ -281,7 +294,7 @@ internal sealed partial class Ff7Scene
                 canvas.AlignedText(choices[index].Value, fontSize * scale, layout.Rect(x + columnWidth - valueWidth - 8, y, valueWidth, rowHeight), choices[index].Unsupported ? color : theme.Foreground, UiAlignment.End);
             }
         }
-        return layout.Rect(panel.X, panel.Y, panel.Width, panel.Height);
+        return panelBounds;
     }
 
     internal static UiRect DrawBattleUnsupportedAbility(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleCommandOption option)
@@ -303,7 +316,7 @@ internal sealed partial class Ff7Scene
         return dismiss;
     }
 
-    private void DrawBattleTargets(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Rectangle sceneBounds, Ff7BattleSession battle, int ready, Ff7BattleCommandOption action, bool selectingDrawSource = false)
+    private void DrawBattleTargets(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Rectangle sceneBounds, Ff7BattleSession battle, int ready, Ff7BattleCommandOption action)
     {
         List<Ff7BattleActorState> targets = BattleTargets(battle, action);
         if (targets.Count == 0)
@@ -316,7 +329,7 @@ internal sealed partial class Ff7Scene
             battleTargetRows = new BattleTargetRow[targets.Count];
         }
         BattleTargetRow[] rows = battleTargetRows;
-        var profile = selectingDrawSource || PresentationPreferences.BattleScanHints == BattleScanHintMode.Off ? default : BattleResistanceProfile(battle, ready, action, displayedGuestSmartPreview);
+        var profile = PresentationPreferences.BattleScanHints == BattleScanHintMode.Off ? default : BattleResistanceProfile(battle, ready, action, displayedGuestSmartPreview);
         var scans = profile == default ? null : ReadKnownScanTargets(battle, targets);
         for (int index = 0; index < targets.Count; index++)
         {
@@ -334,8 +347,10 @@ internal sealed partial class Ff7Scene
         }
         UiRect panel = DrawBattleTargetChoices(canvas, theme, layout, textScale, rows, selected, group, action.AllTargets, battle.Tick / (double)Ff7BattleSession.LogicUpdatesPerSecond, (row, bounds) => battlePointerRows.Add((bounds, ready, BattleCategory(action), action.Argument, BattleTargetIdentity(targets[row]))));
         float scale = layout.Scale;
-        string title = CommandName(action, ready);
-        bool multicast = !selectingDrawSource && action.Command == Ff7BattleCommand.Magic && battle.GuestMagicCastCounts(ready, action.Argument).LastOrDefault(1) > 1;
+        string title = battleCommandPage == GuestDrawCategory && CrossoverGuestHostActions.IsDrawCast(action.Argument) && mixedCombat?.GuestAt(ready) is { } guest
+            ? guest.DrawSpellName(CrossoverGuestHostActions.DrawMagic(action.Argument))
+            : CommandName(action, ready);
+        bool multicast = action.Command == Ff7BattleCommand.Magic && battle.GuestMagicCastCounts(ready, action.Argument).LastOrDefault(1) > 1;
         if (multicast)
         {
             title += $" ×{battleMagicCastCount} ({battleMagicTargets.Count + 1}/{battleMagicCastCount})";
@@ -390,10 +405,6 @@ internal sealed partial class Ff7Scene
         {
             int slot = target.Actor.Slot;
             string name = battle.Name(slot);
-            if (selectingDrawSource)
-            {
-                return new(slot, name, Statuses: target.Actor.Statuses);
-            }
             if (battle.IsGuestTargetCapabilityPending(ready, action.Command, action.Argument, slot))
             {
                 return new(slot, $"{name} (checking…)", Statuses: target.Actor.Statuses);

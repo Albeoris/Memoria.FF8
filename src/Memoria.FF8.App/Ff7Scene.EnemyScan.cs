@@ -28,7 +28,7 @@ internal sealed partial class Ff7Scene
         systemTextLanguage = language;
     }
 
-    private bool UpdateEnemyScan(Ff7BattleSession battle, double seconds)
+    private bool UpdateEnemyScan(Ff7BattleSession battle, double seconds, bool mouseClicked = false)
     {
         Ff7TargetScan? latest = battle.LastSense;
         foreach (Ff7TargetScan contact in battle.LastSenseContacts)
@@ -39,6 +39,7 @@ internal sealed partial class Ff7Scene
         bool currentGuest = guest is not null && ReferenceEquals(displayedEnemyScan, guest.Target);
         if (autoPlay is { Running: true, Paused: false })
         {
+            ResetGuestScanCommand();
             dismissedEnemyScan = latest;
             mixedCombat?.SetGuestScanPhase(CrossoverGuestScanPhase.Dismissed);
             displayedEnemyScan = null;
@@ -64,9 +65,13 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
-        if (semanticInput.Confirm || semanticInput.Cancel)
+        if (semanticInput.Confirm || semanticInput.Cancel || reviewingGuestScanTarget && (mouseClicked || semanticInput.MenuHorizontal > 0))
         {
-            if (currentGuest)
+            if (reviewingGuestScanTarget)
+            {
+                reviewingGuestScanTarget = false;
+            }
+            else if (currentGuest)
             {
                 mixedCombat!.SetGuestScanPhase(CrossoverGuestScanPhase.Dismissed);
             }
