@@ -6,9 +6,10 @@
     <PlatformTarget>$(MemoriaTargetArchitecture)</PlatformTarget>
     <AssemblyName>Memoria.Launcher</AssemblyName>
     <RootNamespace>Memoria.Launcher</RootNamespace>
-    <PublishSingleFile Condition="'$(MemoriaTargetRuntime)' == 'win-x64'">true</PublishSingleFile>
-    <PublishSingleFile Condition="'$(MemoriaTargetRuntime)' != 'win-x64'">false</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Linux updaters allow loose native libraries at the root, while managed
+         culture directories must be carried inside the single-file launcher. -->
+    <PublishSingleFile Condition="'$(MemoriaTargetRuntime)' == 'win-x64' Or '$(MemoriaTargetRuntime)' == 'linux-x64'">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(MemoriaTargetRuntime)' == 'win-x64'">true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>

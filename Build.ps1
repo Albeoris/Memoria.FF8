@@ -482,8 +482,7 @@ try {
         }
         # Released updaters still verify this executable and its inventory before starting the new launcher.
         Invoke-DotNet (@('publish', 'src/Memoria.FF8.Music/Memoria.FF8.Music.csproj', '-c', $Configuration, '--no-build', '-o', (Join-Path $data 'audio-host'), '-p:PublishSingleFile=false') + $graphArguments)
-        $launcherSingleFile = if ($RuntimeIdentifier -eq 'win-x64') { 'true' } else { 'false' }
-        Invoke-DotNet (@('publish', 'src/Memoria.Launcher/Memoria.Launcher.csproj', '-c', $Configuration, '--no-build', '-o', $launcher, ('-p:PublishSingleFile=' + $launcherSingleFile), '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:PublishDocumentationFile=false', '-p:PublishReferencesDocumentationFiles=false') + $graphArguments)
+        Invoke-DotNet (@('publish', 'src/Memoria.Launcher/Memoria.Launcher.csproj', '-c', $Configuration, '--no-build', '-o', $launcher, '-p:PublishDocumentationFile=false', '-p:PublishReferencesDocumentationFiles=false') + $graphArguments)
     }
     Invoke-DistributionPhase 'Payload validation' {
         Invoke-DotNet (@('run', '--project', 'tools/Memoria.FF8.Distribution.Check', '-c', $Configuration, '--no-build') + $graphArguments + @('--', '--native-image', $RuntimeIdentifier, (Join-Path $data $executable)))

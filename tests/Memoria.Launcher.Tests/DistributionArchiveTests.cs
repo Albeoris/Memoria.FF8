@@ -42,6 +42,7 @@ public sealed class DistributionArchiveTests
             if (rid == "linux-x64")
             {
                 Assert.DoesNotContain(manifest.Files, file => file.Path == "createdump");
+                Assert.DoesNotContain(manifest.Files, file => file.Path == "Memoria.Launcher.dll" || file.Path == "Microsoft.CodeAnalysis.CSharp.dll");
             }
             if (rid == "win-x64")
             {
@@ -80,11 +81,16 @@ public sealed class DistributionArchiveTests
         string root = Path.Combine(temporary, "installation");
         string work = Path.Combine(root, UpdateInstaller.WorkDirectory);
         string runtime = Path.Combine(work, "recovery-runtime");
-        Directory.CreateDirectory(work);
-        Directory.Move(distribution, runtime);
+        Directory.CreateDirectory(runtime);
+        foreach (PackageFile file in PackageManifest.Read(distribution).GetInstalledFiles().Where(file => !file.Path.Contains('/')))
+        {
+            string copied = Path.Combine(runtime, file.Path);
+            File.Copy(Path.Combine(distribution, file.Path), copied);
+            File.SetUnixFileMode(copied, (UnixFileMode)file.UnixMode);
+        }
         string manifest = Path.Combine(root, PackageManifest.ManifestPath);
         Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
-        File.Copy(Path.Combine(runtime, PackageManifest.ManifestPath), manifest);
+        File.Copy(Path.Combine(distribution, PackageManifest.ManifestPath), manifest);
         string launcher = Path.Combine(root, "Memoria.Launcher");
         File.WriteAllText(launcher, "#!/bin/sh\ntouch restarted\n");
         File.SetUnixFileMode(launcher, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -102,12 +108,16 @@ public sealed class DistributionArchiveTests
             start.Environment.Remove("DISPLAY");
             start.Environment.Remove("WAYLAND_DISPLAY");
             start.Environment["XDG_DATA_HOME"] = Path.Combine(temporary, "local-data");
+            string launchReceipt = Path.Combine(work, "localized-launcher-startup");
+            start.Environment["DOTNET_STARTUP_HOOKS"] = typeof(DistributionArchiveTests).Assembly.Location;
+            start.Environment["MEMORIA_TEST_LAUNCHER_STARTUP_RECEIPT"] = launchReceipt;
             using Process helper = Process.Start(start) ?? throw new IOException("Could not start the packaged update helper.");
             try
             {
                 string ready = Path.Combine(work, "ready");
                 Assert.True(SpinWait.SpinUntil(() => File.Exists(ready) || helper.HasExited, TimeSpan.FromSeconds(15)));
                 Assert.True(File.Exists(ready));
+                Assert.Equal(runtime, File.ReadAllText(launchReceipt));
                 Assert.False(helper.WaitForExit(300));
                 File.WriteAllText(Path.Combine(work, "accepted"), "accepted");
                 Assert.False(helper.WaitForExit(300));
