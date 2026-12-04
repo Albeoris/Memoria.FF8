@@ -18,3 +18,5 @@ settings.preview.msaa-value	MSAA {0}×	MSAA {0}×	MSAA {0}×	MSAA {0}×	MSAA {0}
 settings.preview.msaa-limited	{0} ({1} active)	{0} ({1} appliqué)	{0} ({1} aktiv)	{0} ({1} attivo)	{0} ({1} activo)	{0}（適用：{1}）	{0} (применено: {1})
 settings.preview.zoom-fit	Fit	Vue entière	Ganzes Modell	Adatta	Ajustar	全体表示	Вписать
 settings.preview.zoom-close	Close-up	Gros plan	Nahansicht	Primo piano	Primer plano	拡大表示	Крупный план
+settings.preview.gunblade-trigger	Gunblade trigger	Gâchette de la Gunblade	Gunblade-Abzug	Grilletto del Gunblade	Gatillo del sable pistola	ガンブレードのトリガー	Спуск курка ганблейда
+settings.preview.battle-texture-unavailable	Battle texture preview unavailable	Aperçu de la texture de combat indisponible	Vorschau der Kampftextur nicht verfügbar	Anteprima della texture di battaglia non disponibile	Vista previa de la textura de combate no disponible	バトルのテクスチャをプレビューできません	Предпросмотр текстуры боя недоступен

@@ -88,6 +88,7 @@ internal sealed partial class RecreateGame
         gameMenus = new MenuController(ReadLiveMenuData, ApplyLiveMenuAction) { Presentation = uiPreferences.MenuPresentation, IsSettingsTitle = () => session.State.Scene == SceneKind.Title, ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(GraphicsDevice, requested) };
         gameMenus.ConnectClassicJunctionVisit(() => session.State.CharacterVitals, vitals => session.SetCharacterVitals(vitals, updateFieldCheckpoints: true));
         uiCanvas!.ConnectSettingsModel(gameMenus, resourceHost);
+        uiCanvas.ConnectSettingsBattleTexture(gameMenus);
         if (options.AudioEnabled)
         {
             gameMenus.PlaySettingsReferenceSound = audioOutput.PlayReferenceSample;
@@ -322,6 +323,8 @@ internal sealed partial class RecreateGame
         data.SupportedActions.Add("config:Graphics backend");
         data.Settings["Anti-aliasing"] = uiPreferences.Graphics.AntiAliasingLabel;
         data.SupportedActions.Add("config:Anti-aliasing");
+        data.Settings["Texture filtering"] = uiPreferences.Graphics.TextureFiltering ? "On" : "Off";
+        data.SupportedActions.Add("config:Texture filtering");
         data.Settings["Field FPS"] = uiPreferences.FieldFps.ToString(System.Globalization.CultureInfo.InvariantCulture);
         data.Settings["World FPS"] = uiPreferences.WorldFps.ToString();
         data.Settings["Battle FPS"] = uiPreferences.BattleFps.ToString();

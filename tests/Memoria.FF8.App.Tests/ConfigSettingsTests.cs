@@ -9,6 +9,33 @@ public sealed class ConfigSettingsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void TextureFilteringDefaultsOffAndPersistsAcrossSaves(bool activeGame)
+    {
+        const string setting = "Texture filtering";
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            Assert.False(UiPreferences.Load(path).Graphics.TextureFiltering);
+            File.WriteAllText(path, """{"Graphics":{"MsaaSamples":4}}""");
+            UiPreferences legacy = UiPreferences.Load(path);
+            Assert.False(legacy.Graphics.TextureFiltering);
+            Assert.Throws<ArgumentException>(() => legacy.WithSetting(setting, "Linear"));
+            legacy.WithInstallationSetting(setting, "On", activeGame).Save(path);
+            UiPreferences enabled = UiPreferences.Load(path);
+            Assert.True(enabled.Graphics.TextureFiltering);
+            Assert.Equal(4, enabled.Graphics.MsaaSamples);
+            enabled.WithInstallationSetting(setting, "Off", activeGame).Save(path);
+            Assert.False(UiPreferences.Load(path).Graphics.TextureFiltering);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void BattleHpGaugesAndHighlightsPersistWithVectorAndGaugeDependencies(bool activeGame)
     {
         const string gauges = "Battle HP gauges";

@@ -32,6 +32,21 @@ public sealed class DemasterWholeMonsterAtlasTests
     }
 
     [Fact]
+    public void Classic_bite_bug_keeps_the_physical_atlas_for_remastered_sampling()
+    {
+        ModFile source = Image(0, 768, 768, Whole);
+        ModFile file = new(source.PackageId, source.Format, "textures/battle.fs/hd_new/c0m007_0.dds", source.Revision, source.ReadBytes) { TextureLayout = Whole };
+        TextureBuildContext context = Context(1, name: "c0m007");
+        TextureReplacement replacement = Assert.IsType<TextureReplacement>(Resolver(file).Resolve(context));
+        TextureNativeBattleSampling sampling = Assert.IsType<TextureNativeBattleSampling>(replacement.NativeBattleSampling);
+        Assert.Equal(TextureNativeBattleAllocation.MonsterAtlas, sampling.Allocation);
+        Assert.Equal(10, sampling.DescriptorPage);
+        Assert.Equal((0, 384, 384, 384), (sampling.X, sampling.Y, sampling.Width, sampling.Height));
+        Assert.Equal((768, 768), (sampling.Image.Value.Width, sampling.Image.Value.Height));
+        Assert.Equal(replacement.Image[0, 0], sampling.Image.Value[0, 384]);
+    }
+
+    [Fact]
     public void AWhole1536SquareImageProjectsA768SquareMaterialAtTheNativeHalfScale()
     {
         TextureReplacement replacement = Assert.IsType<TextureReplacement>(Resolver(Image(0, 1536, 1536, Whole)).Resolve(Context(1)));
@@ -200,9 +215,9 @@ public sealed class DemasterWholeMonsterAtlasTests
 
     private static ModFile Unread(int row, string extension, string package, TextureLayoutMetadata? layout = null) => new(package, ModFormat.Demaster, System.IO.Path.ChangeExtension(Path(row), extension), 1, () => throw new InvalidOperationException("Inactive image pixels must stay lazy.")) { TextureLayout = layout };
 
-    private static TextureBuildContext Context(int row, int x = 0, int y = 0, int width = 128, int height = 128)
+    private static TextureBuildContext Context(int row, int x = 0, int y = 0, int width = 128, int height = 128, string name = "c0m777")
     {
-        ResourceKey owner = new("battle/c0m777.dat");
+        ResourceKey owner = new($"battle/{name}.dat");
         return new(new(owner, "texture/0"), new("fixture", GameDataEdition.Classic, ["native-battle-model-sheet"]), 1, "classic-battle", width, height, () => throw new InvalidOperationException("Original pixels stay lazy."))
         {
             NativeSheet = new(owner, $"row/{row}", 0, x, y, width, height, 128, 128)

@@ -216,6 +216,16 @@ internal sealed partial record UiPreferences
         {
             return this with { Graphics = Graphics with { Backend = Memoria.FF8.Platform.GraphicsBackendSelection.Parse(value) } };
         }
+        if (key == "Texture filtering")
+        {
+            bool enabled = value switch
+            {
+                "On" => true,
+                "Off" => false,
+                _ => throw new ArgumentException("Texture filtering requires On or Off.")
+            };
+            return this with { Graphics = Graphics with { TextureFiltering = enabled } };
+        }
         if (key == "Anti-aliasing")
         {
             int samples = value switch

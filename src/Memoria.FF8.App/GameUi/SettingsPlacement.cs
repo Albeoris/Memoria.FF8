@@ -22,7 +22,7 @@ internal static class SettingsPlacement
     internal static readonly IReadOnlyDictionary<string, SettingsPage> Pages = new Dictionary<string, SettingsPage>(StringComparer.Ordinal)
     {
         ["config-graphics"] = new("Display & Graphics", "Configure display output, image quality and frame rates.",
-            ["Window mode", "V-Sync", "Anti-aliasing", "Native field shadows", "Field side bars", "Show FPS", "config-frame-limits", "Graphics backend"]),
+            ["Window mode", "V-Sync", "Anti-aliasing", "Texture filtering", "Native field shadows", "Field side bars", "Show FPS", "config-frame-limits", "Graphics backend"]),
         ["config-frame-limits"] = new("Frame rate limits", "Presentation caps; simulation speed is unchanged. V-Sync can limit output further.",
             ["Field FPS", "World FPS", "Battle FPS", "Menu FPS"]),
         ["config-graphics-api"] = new("Graphics API", "Choose an available graphics API. It applies after restarting.", []),
@@ -69,6 +69,7 @@ internal static class SettingsPlacement
             ["Field side bars"] = "field-side-bars",
             ["Graphics backend"] = "graphics-backend",
             ["Anti-aliasing"] = "msaa",
+            ["Texture filtering"] = "texture-filtering",
             ["Field FPS"] = "field-cap",
             ["World FPS"] = "world-cap",
             ["Battle FPS"] = "battle-cap",
@@ -175,6 +176,7 @@ internal static class SettingsPlacement
                 "Field side bars" => "UiPreferences.BlurFieldSideBars",
                 "Graphics backend" => "UiPreferences.Graphics.Backend",
                 "Anti-aliasing" => "UiPreferences.Graphics.MsaaSamples",
+                "Texture filtering" => "UiPreferences.Graphics.TextureFiltering",
                 "Field FPS" => "UiPreferences.FieldFps",
                 "World FPS" => "UiPreferences.WorldFps",
                 "Battle FPS" => "UiPreferences.BattleFps",

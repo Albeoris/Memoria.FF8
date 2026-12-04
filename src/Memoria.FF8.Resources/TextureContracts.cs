@@ -119,6 +119,7 @@ public sealed record TextureAnimation(IReadOnlyList<PixelImage> Frames, int Fram
 public sealed record TextureReplacement(PixelImage Image, string Provenance, int LogicalWidth, int LogicalHeight, IReadOnlyList<PixelImage>? MipLevels = null, IReadOnlyDictionary<string, PixelImage>? Variants = null)
 {
     public TextureAnimation? Animation { get; init; }
+    public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
 }
 
 public sealed record TextureValue(PixelImage Image, int LogicalWidth, int LogicalHeight, string Provenance, IReadOnlyList<PixelImage>? MipLevels = null, IReadOnlyDictionary<string, PixelImage>? Variants = null)
@@ -126,6 +127,7 @@ public sealed record TextureValue(PixelImage Image, int LogicalWidth, int Logica
     public bool IsReplacement { get; init; }
     public bool IsModReplacement { get; init; }
     public TextureAnimation? Animation { get; init; }
+    public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
 }
 
 public interface ITextureReplacementResolver

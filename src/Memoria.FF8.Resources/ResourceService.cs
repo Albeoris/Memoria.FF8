@@ -149,7 +149,7 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         {
             return new(context.Original, context.LogicalWidth, context.LogicalHeight, context.Source.Id, Variants: context.NativeVariants?.Invoke());
         }
-        return new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants) { IsReplacement = true, Animation = replacement.Animation };
+        return new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants) { IsReplacement = true, Animation = replacement.Animation, NativeBattleSampling = replacement.NativeBattleSampling };
     }
 
     public IReadOnlyList<EncodedResource> CaptureEncodedResources() => Volatile.Read(ref published).Encoded.Values.ToArray();
@@ -793,7 +793,7 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         {
             return null;
         }
-        TextureValue value = new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants) { IsReplacement = true, IsModReplacement = modReplacement is not null, Animation = replacement.Animation };
+        TextureValue value = new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants) { IsReplacement = true, IsModReplacement = modReplacement is not null, Animation = replacement.Animation, NativeBattleSampling = replacement.NativeBattleSampling };
         return context.RequestedVariant is { } variant && value.Variants is { } variants && variants.TryGetValue(variant, out var image) ? value with { Image = image, MipLevels = null, Animation = null } : value;
     }
 

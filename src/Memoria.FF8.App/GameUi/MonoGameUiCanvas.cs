@@ -18,6 +18,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     internal IReadOnlyCollection<Albeoris.Games.FF8.Imaging.PixelImage> PresentedTextureImages => presentedTextureImages;
     private readonly Stack<Rectangle> clips = new();
     private SettingsModelPreviewHost? settingsModels;
+    private SettingsBattleTexturePreview? settingsBattleTexture;
     private IModelOverrideSource? settingsModelOverrides;
     private float settingsModelSeconds;
     private Texture2D? menuPointer;
@@ -55,6 +56,30 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         settingsModelOverrides ??= modelOverrides;
         menu.IsSettingsModelAvailable = kind => (settingsModels ??= new(device, gameDirectory, resources, settingsModelOverrides)).IsAvailable(kind);
         menu.DrawSettingsModel = DrawSettingsModel;
+    }
+
+    internal void ConnectSettingsBattleTexture(MenuController menu)
+    {
+        menu.IsSettingsBattleTextureAvailable = () => (settingsBattleTexture ??= new(device, gameDirectory, resources)).IsAvailable;
+        menu.DrawSettingsBattleTexture = DrawSettingsBattleTexture;
+    }
+
+    private void DrawSettingsBattleTexture(IUiCanvas canvas, UiRect bounds, bool enabled)
+    {
+        Rectangle output = FillRectangleFor(canvas.OutputBounds(bounds));
+        int size = Math.Min(output.Width, output.Height);
+        Rectangle square = new(output.X + (output.Width - size) / 2, output.Y + (output.Height - size) / 2, size, size);
+        Rectangle clipped = Rectangle.Intersect(square, CurrentClip);
+        if (clipped.Width == 0 || clipped.Height == 0)
+        {
+            return;
+        }
+
+        if (settingsBattleTexture?.Render(size, enabled) is { } preview)
+        {
+            Rectangle source = new(clipped.X - square.X, clipped.Y - square.Y, clipped.Width, clipped.Height);
+            batch.Draw(preview, clipped, source, Color.White);
+        }
     }
 
     private void DrawSettingsModel(IUiCanvas canvas, UiRect bounds, SettingsModelKind kind, int samples, bool shadows, bool closeUp)
@@ -606,6 +631,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     public void Dispose()
     {
         settingsModels?.Dispose();
+        settingsBattleTexture?.Dispose();
         DrainUiPublicationTextures();
         DisposeModPreviews();
         paper?.Dispose();

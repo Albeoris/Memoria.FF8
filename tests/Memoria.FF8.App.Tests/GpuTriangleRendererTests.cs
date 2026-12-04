@@ -111,6 +111,33 @@ public sealed class GpuTriangleRendererTests
     }
 
     [Fact]
+    public void Battle_legacy_clamp_blends_the_zero_border_at_and_beyond_the_allocation_boundary()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = GpuTriangleRenderer.CreateBattleRenderer(device.Device);
+        PixelImage texture = new(2, 1, [new(255, 0, 0), new(0, 0, 255)]);
+
+        AssertSample(TriangleSampler.LinearClamp, new(0, 0.5f), new(255, 0, 0, 255));
+        AssertSample(TriangleSampler.LinearWrap, new(0, 0.5f), new(128, 0, 128, 255));
+        AssertSample(TriangleSampler.LinearLegacyClamp, new(0, 0.5f), new(128, 0, 0, 128));
+        AssertSample(TriangleSampler.LinearLegacyClamp, new(-0.25f, 0.5f), new(128, 0, 0, 128));
+        AssertSample(TriangleSampler.LinearLegacyClamp, new(1.25f, -0.5f), new(0, 0, 64, 64));
+
+        void AssertSample(TriangleSampler sampler, Vector2 uv, Color expected)
+        {
+            renderer.Begin(8, 8, Vector4.Zero);
+            renderer.Draw(new(Vector2.Zero, 0.5f, 1, uv, Vector4.One), new(new(8, 0), 0.5f, 1, uv, Vector4.One), new(new(0, 8), 0.5f, 1, uv, Vector4.One), new(texture, Sampler: sampler) { PreserveTargetAlpha = false });
+            renderer.End();
+
+            Color actual = GpuTestDevice.Read(renderer.Target)[2 * 8 + 2];
+            Assert.InRange((int)actual.R, expected.R - 1, expected.R + 1);
+            Assert.InRange((int)actual.G, expected.G - 1, expected.G + 1);
+            Assert.InRange((int)actual.B, expected.B - 1, expected.B + 1);
+            Assert.InRange((int)actual.A, expected.A - 1, expected.A + 1);
+        }
+    }
+
+    [Fact]
     public void Ordered_material_runs_share_an_upload_and_readback_splits_the_stream()
     {
         using GpuTestDevice device = new();

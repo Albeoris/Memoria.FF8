@@ -9,7 +9,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class BattleRenderer
 {
-    private void DrawNativePrimitiveSprite(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, byte pass, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse)
+    private void DrawNativePrimitiveSprite(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, byte pass, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, NativeBattleSamplerState samplerState)
     {
         bool semi = (command.Opcode & 2) != 0;
         if (pass == 1 && semi || pass == 2 && !semi)
@@ -25,9 +25,10 @@ public sealed partial class BattleRenderer
         ImmutableArray<NativeBattlePrimitiveDepthVertex> projected = depthState.Project461220(command.OrderingBucket ?? throw new InvalidDataException("Native sprite lacks its original OT bucket."), perspective, command.Flags20, depths);
         int mode = drawMode.BlendMode ?? throw new NotSupportedException("Native sprite diffuse color requires its executed ABR.");
         NativeBattlePrimitiveColor diffuse = colorState.Textured(command.WordSpan[0], semi, mode, false);
-        PixelImage texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, new TexturePrimitiveSample(corners[0].TextureU, corners[0].TextureV));
+        TexturePrimitiveSample firstSample = new(corners[0].TextureU, corners[0].TextureV);
+        PixelImage texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, samplerState, 0, false, out NativeTextureSampling sampling, firstSample);
         NativeBattlePrimitiveViewportProjector viewportProjector = default;
-        Submit(command, 0, semi ? mode : -1);
+        Submit(command, 0, semi ? mode : -1, texture, sampling);
         if (!semi)
         {
             uint filter = drawMode.SpriteFilter?.Current ?? throw new NotSupportedException("Native opaque sprite requires its retained filter control.");
@@ -36,18 +37,23 @@ public sealed partial class BattleRenderer
                 NativeSoftwareNormalViewportDerived viewport = drawMode.NormalViewport ?? throw new NotSupportedException("Native filtered sprite requires its executed normal viewport.");
                 if (viewport.ScaleFlags != 0)
                 {
-                    Submit(command, 4, 0);
+                    if (TextureFiltering)
+                    {
+                        samplerState.Apply(NativeBattleSamplerTransition.OpaqueQueued0);
+                        texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, samplerState, 0, false, out sampling, firstSample);
+                    }
+                    Submit(command, 4, 0, texture, sampling);
                 }
             }
         }
 
-        void Submit(in NativeBattleLogicalCommandView command, int offset, int blend)
+        void Submit(in NativeBattleLogicalCommandView command, int offset, int blend, PixelImage texture, NativeTextureSampling sampling)
         {
             PrimitiveVertex a = At(command, 0);
             PrimitiveVertex b = At(command, 1);
             PrimitiveVertex c = At(command, 2);
-            QueueNativePrimitive(a, b, c, texture, blend, pass, actorOpacity: frame.ActorOpacity(command.PresentationActorId));
-            QueueNativePrimitive(b, At(command, 3), c, texture, blend, pass, actorOpacity: frame.ActorOpacity(command.PresentationActorId));
+            QueueNativePrimitive(a, b, c, texture, blend, pass, actorOpacity: frame.ActorOpacity(command.PresentationActorId), sampler: sampling.Sampler);
+            QueueNativePrimitive(b, At(command, 3), c, texture, blend, pass, actorOpacity: frame.ActorOpacity(command.PresentationActorId), sampler: sampling.Sampler);
 
             PrimitiveVertex At(in NativeBattleLogicalCommandView command, int index)
             {
@@ -57,7 +63,8 @@ public sealed partial class BattleRenderer
                     viewportProjector = new(ProjectionBounds, command.Flags20, drawMode);
                 }
                 Vector2 position = viewportProjector.Project(unchecked(corner.X + offset), unchecked(corner.Y + offset));
-                return new(position.X, position.Y, projected[index].Depth, projected[index].ReciprocalW, new(corner.TextureU, corner.TextureV), diffuse.Rgb, 127);
+                Vector2 uv = new Vector2(corner.TextureU, corner.TextureV) * sampling.Scale + sampling.Offset;
+                return new(position.X, position.Y, projected[index].Depth, projected[index].ReciprocalW, uv, diffuse.Rgb, 127);
             }
         }
     }

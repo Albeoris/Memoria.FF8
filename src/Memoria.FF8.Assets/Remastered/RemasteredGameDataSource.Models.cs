@@ -8,7 +8,7 @@ namespace Memoria.FF8.Assets.Remastered;
 
 public sealed partial class RemasteredGameDataSource
 {
-    private sealed record ImageBinding(string Path, bool EyeVariants);
+    private sealed record ImageBinding(string Path, bool EyeVariants, TextureNativeBattleAllocation? BattleAllocation = null, int AtlasY = 0, int? DescriptorPage = null, string? CompanionPath = null);
     private readonly Dictionary<TextureKey, ImageBinding> imageBindings = [];
     private readonly FieldModelSheetCache<(ImageBinding Binding, int Width, int Height, long Revision)> modelSheets = new();
     private string[]? fieldNames;
@@ -145,7 +145,7 @@ public sealed partial class RemasteredGameDataSource
                 for (int texture = 0; texture < model.Textures.Count; texture++)
                 {
                     int row = model.TextureRegions[texture].Y / 128 & 1;
-                    imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding($"{stem}_{row}.png", true);
+                    imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding($"{stem}_{row}.png", true, TextureNativeBattleAllocation.CharacterAtlas, row * 384, CompanionPath: $"{stem}_{1 - row}.png");
                 }
             }
         }
@@ -202,8 +202,41 @@ public sealed partial class RemasteredGameDataSource
         {
             variants = new Dictionary<string, PixelImage> { ["eyes-closed"] = RowPlane(image, nativeRowWidth, width, height) };
         }
+        TextureNativeBattleSampling? sampling = null;
+        if (binding.BattleAllocation is { } allocation)
+        {
+            PixelImage decodedImage = image;
+            Lazy<PixelImage> atlas = new(() => ReadBattleModelAtlas(binding, decodedImage));
+            sampling = new(allocation, atlas, 0, binding.AtlasY, width, height) { DescriptorPage = binding.DescriptorPage, AlternateXOffset = variants is null ? null : nativeRowWidth };
+        }
         image = RowPlane(image, 0, width, height);
-        return new TextureReplacement(image, file.Origin, logicalWidth, logicalHeight, [image], variants);
+        return new TextureReplacement(image, file.Origin, logicalWidth, logicalHeight, [image], variants) { NativeBattleSampling = sampling };
+    }
+
+    private PixelImage ReadBattleModelAtlas(ImageBinding binding, PixelImage selected)
+    {
+        const int atlasSize = 768;
+        const int rowHeight = 384;
+        PixelImage atlas = new(atlasSize, atlasSize);
+        CopyRow(selected, binding.AtlasY);
+        if (binding.CompanionPath is { } companionPath && FindExternalFile(companionPath) is { } companion)
+        {
+            using Stream stream = companion.OpenRead();
+            CopyRow(TextureImageDecoder.Decode(Read(stream), companionPath).Image, rowHeight - binding.AtlasY);
+        }
+        return atlas;
+
+        void CopyRow(PixelImage image, int y)
+        {
+            if (image.Width > atlasSize || image.Height > Math.Min(rowHeight, atlasSize - y))
+            {
+                throw new InvalidDataException("The selected battle image leaves its native atlas allocation.");
+            }
+            for (int row = 0; row < image.Height; row++)
+            {
+                image.Pixels.AsSpan(row * image.Width, image.Width).CopyTo(atlas.Pixels.AsSpan((y + row) * atlas.Width, image.Width));
+            }
+        }
     }
 
     private static PixelImage RowPlane(PixelImage source, int x, int width, int height)

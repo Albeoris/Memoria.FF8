@@ -26,7 +26,7 @@ internal sealed partial class Ff7Scene
     private long? storyPlayerMenuRequest;
     private bool IsStoryPlayerMenuPending => Session?.Host.PendingStoryPlayerMenu is not null;
     private static readonly IReadOnlySet<string> PlayerPreferenceKeys = SettingsPlacement.All.Where(setting => setting.Page is "config-graphics" or "config-frame-limits" or "config-audio" or "config-interface" or "config-text" or "config-speed")
-        .Select(setting => setting.LegacyKey).Except(["Native field shadows", "Achievement progress", "Native font profile"]).Concat(UiPreferences.AutoSaveSettingKeys)
+        .Select(setting => setting.LegacyKey).Except(["Native field shadows", "Achievement progress", "Native font profile", "Texture filtering"]).Concat(UiPreferences.AutoSaveSettingKeys)
         .Concat(["Battle ATB mode", "Battle policy", "Random encounters"]).ToHashSet(StringComparer.Ordinal);
 
     internal MenuController? ActivePlayerMenu => titleConfigMenu?.IsOpen == true ? titleConfigMenu : guestPlayerMenu?.IsOpen == true ? guestPlayerMenu : playerMenu?.IsOpen == true ? playerMenu : null;

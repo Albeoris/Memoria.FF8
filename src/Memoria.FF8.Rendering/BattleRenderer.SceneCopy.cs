@@ -25,6 +25,7 @@ public sealed partial class BattleRenderer
         internal required NativeBattlePrimitiveCapabilities? Capabilities;
         internal required INativeBattleEffectTextureSource? TextureSource;
         internal required long TextureGeneration;
+        internal required bool TextureFiltering;
         internal required long[] Dependencies;
         internal readonly Dictionary<long, (ushort[] Words, long[] Dependencies)> Roots = [];
         internal readonly Queue<long> Order = [];
@@ -125,7 +126,7 @@ public sealed partial class BattleRenderer
             return;
         }
         long generation = textureSource?.Generation ?? 0;
-        if (sceneReplayMemo is not { } memo || !memo.Sources.TryGetTarget(out var previous) || !ReferenceEquals(previous, sources) || memo.Capabilities != capabilities || !ReferenceEquals(memo.TextureSource, textureSource) || memo.TextureGeneration != generation)
+        if (sceneReplayMemo is not { } memo || !memo.Sources.TryGetTarget(out var previous) || !ReferenceEquals(previous, sources) || memo.Capabilities != capabilities || !ReferenceEquals(memo.TextureSource, textureSource) || memo.TextureGeneration != generation || memo.TextureFiltering != TextureFiltering)
         {
             sceneReplayMemo = new()
             {
@@ -133,6 +134,7 @@ public sealed partial class BattleRenderer
                 Capabilities = capabilities,
                 TextureSource = textureSource,
                 TextureGeneration = generation,
+                TextureFiltering = TextureFiltering,
                 // With at most64 pool IDs this conservative footprint cannot exceed a valid render's source bound.
                 Dependencies = sources.Keys.ToArray()
             };
@@ -296,7 +298,8 @@ public sealed partial class BattleRenderer
             BattleRenderer renderer = new(Width, Height, new PixelBounds(projectionX, projectionY, projectionWidth, projectionHeight), buffer.Pixels, buffer.Depth)
             {
                 isSceneReplay = true,
-                sceneReplayContext = sceneReplayContext
+                sceneReplayContext = sceneReplayContext,
+                TextureFiltering = TextureFiltering
             };
             NativeBattlePreparedPrimitiveFrame sourceFrame = source.Frame with { SceneReplaySources = sources };
             renderer.ConfigureSceneReplaySampling(sourceFrame);

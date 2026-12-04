@@ -6,6 +6,8 @@ internal sealed record GraphicsPreferences
 
     public int MsaaSamples { get; init; } = 8;
 
+    public bool TextureFiltering { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string AntiAliasingLabel => MsaaSamples == 0 ? "Off" : $"MSAA {MsaaSamples}x";
 

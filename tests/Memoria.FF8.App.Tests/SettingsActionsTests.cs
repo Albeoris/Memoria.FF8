@@ -7,6 +7,45 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class SettingsActionsTests
 {
+    [Fact]
+    public void TextureFilteringShowsBothSamplesSideBySideAndTogglesIndependently()
+    {
+        var draws = new List<(UiRect Bounds, bool Enabled)>();
+        MenuController menus = OpenGraphics();
+        menus.PrepareViewport(1280, 720);
+        menus.DrawSettingsBattleTexture = (_, bounds, enabled) => draws.Add((bounds, enabled));
+        menus.IsSettingsBattleTextureAvailable = () => true;
+        menus.SelectEntry("config-graphics", "Texture filtering");
+        Assert.Equal("Off", menus.Data.Settings["Texture filtering"]);
+
+        UiView view = menus.BuildView();
+        view.Draw(new RecordingCanvas(), menus.CreateTheme());
+        Assert.Collection(draws, off => Assert.False(off.Enabled), on => Assert.True(on.Enabled));
+        Assert.True(draws[0].Bounds.Right <= draws[1].Bounds.X);
+        Assert.Equal(draws[0].Bounds.Y, draws[1].Bounds.Y);
+        Assert.All(draws, sample => Assert.False(sample.Bounds.IsEmpty));
+
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal("On", menus.Data.Settings["Texture filtering"]);
+        menus.Navigate(MenuInput.Left);
+        Assert.Equal("Off", menus.Data.Settings["Texture filtering"]);
+    }
+
+    [Fact]
+    public void TextureFilteringRemainsAvailableWithoutInstalledPreviewTexture()
+    {
+        MenuController menus = OpenGraphics();
+        menus.DrawSettingsBattleTexture = (_, _, _) => throw new InvalidOperationException("Missing textures should not be drawn.");
+        menus.IsSettingsBattleTextureAvailable = () => false;
+        menus.SelectEntry("config-graphics", "Texture filtering");
+        UiView view = menus.BuildView();
+        var canvas = new RecordingCanvas();
+        view.Draw(canvas, menus.CreateTheme());
+        Assert.Contains("Battle texture preview unavailable", canvas.Texts);
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal("On", menus.Data.Settings["Texture filtering"]);
+    }
+
     [Theory]
     [InlineData(1280, 720, MenuPresentation.Classic, false)]
     [InlineData(640, 448, MenuPresentation.Vector, true)]

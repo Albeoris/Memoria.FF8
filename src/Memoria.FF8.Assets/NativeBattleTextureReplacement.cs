@@ -11,6 +11,7 @@ namespace Memoria.FF8.Assets;
 public sealed record NativeBattleTextureReplacement(ushort Page, ushort Clut, int U, int V, int Width, int Height, PixelImage Image, int WordWidth, ImmutableArray<byte> PixelWords, ImmutableArray<byte> PaletteWords)
 {
     public string? SourceOwner { get; init; }
+    public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
     public Memoria.FF8.Resources.TextureAnimation? Animation { get; init; }
     public int ImageSourceX { get; init; }
     public int ImageSourceY { get; init; }
@@ -74,12 +75,13 @@ public static class NativeBattleTextureReplacements
                 ushort clut = (ushort)(material.Clut & 0x7FFF);
                 if (materials.Add((page, clut, u, v)))
                 {
-                    result.Add(new(page, clut, u, v, tim.Width, tim.Height, materialImage, tim.WordWidth, tim.Words, Palette(tim, original.Clut)));
+                    TextureNativeBattleSampling? sampling = importedTexture < 0 ? value?.NativeBattleSampling : null;
+                    result.Add(new(page, clut, u, v, tim.Width, tim.Height, materialImage, tim.WordWidth, tim.Words, Palette(tim, original.Clut)) { NativeBattleSampling = sampling });
                     if (ReferenceEquals(materialImage, image))
                     {
                         foreach (TextureCopyVariant eyeCopy in eyeCopies)
                         {
-                            result.Add(new(page, clut, u, v, tim.Width, tim.Height, eyeCopy.Image, tim.WordWidth, eyeCopy.Words, Palette(tim, original.Clut)));
+                            result.Add(new(page, clut, u, v, tim.Width, tim.Height, eyeCopy.Image, tim.WordWidth, eyeCopy.Words, Palette(tim, original.Clut)) { NativeBattleSampling = sampling?.AlternateXOffset is int eyeOffset ? sampling with { X = sampling.X + eyeOffset } : null });
                         }
                     }
                 }

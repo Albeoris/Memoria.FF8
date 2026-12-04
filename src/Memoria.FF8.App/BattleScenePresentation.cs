@@ -31,6 +31,7 @@ internal sealed partial class BattleScenePresentation
     private byte[]? renderedPixels;
     private SceneColorGrade renderedColorGrade;
     public SceneColorGrade ColorGrade { get; set; }
+    public bool TextureFiltering { get; set; }
     public SceneDirectionalLighting SceneSun { get; set; }
     public float FighterSunShare { get; set; }
     private SceneDirectionalLighting renderedSun;
@@ -189,6 +190,12 @@ internal sealed partial class BattleScenePresentation
             renderedGpuVersion = renderedGpu?.PresentationVersion ?? 0;
             renderedPixels = triangleRenderer is null ? blank : null;
             return blank;
+        }
+        if (renderer.TextureFiltering != TextureFiltering)
+        {
+            renderer.TextureFiltering = TextureFiltering;
+            renderedPixels = null;
+            renderedGpu = null;
         }
         BattleCamera? selectedCamera = null;
         if ((pilotInterval ? prepared.PilotCamera : prepared.Camera) is { FocalLength: > 0 } nativeCamera)

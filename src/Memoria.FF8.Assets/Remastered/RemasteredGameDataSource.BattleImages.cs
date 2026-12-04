@@ -22,7 +22,7 @@ public sealed partial class RemasteredGameDataSource
             {
                 throw new NotSupportedException("The selected battle weapon image has no supported native 128x32 material.");
             }
-            imageBindings[new TextureKey(owner, "texture/0")] = new ImageBinding(path, false);
+            imageBindings[new TextureKey(owner, "texture/0")] = new ImageBinding(path, false, TextureNativeBattleAllocation.CharacterAtlas, 672);
         }
         return model;
     }
@@ -51,7 +51,9 @@ public sealed partial class RemasteredGameDataSource
             {
                 continue;
             }
-            imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding(path, false);
+            int row = material & 1;
+            string companion = $"textures/battle.fs/hd_new/{stem}_{material ^ 1}{suffix}.png";
+            imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding(path, false, TextureNativeBattleAllocation.MonsterAtlas, row * 384, region.X / 64, companion);
         }
     }
 

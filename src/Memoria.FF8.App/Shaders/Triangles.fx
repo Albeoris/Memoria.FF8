@@ -14,7 +14,7 @@ float2 ActorOpacityParameters; // opacity, replace native alpha after coverage t
 float4 AlphaParameters; // minimum, maximum, minimum reciprocal W, source RGB multiplier
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
 float4 SceneSampler; // wrap S, wrap T, min filter, mag filter (glTF enums)
-float4 FogParameters; // start, end, unused, unused
+float4 FogParameters; // start, end, perspective depth, texture filter
 float3 FogColor;
 float4 ClipRectangle;
 float2 TextureSize;
@@ -581,7 +581,14 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting)
             uv = (input.TextureTexelRectangle.xy + pixel + 0.5) / textureSize;
         }
         float4 texel = SampleSourceTexture(input.TextureSlot, uv);
-        if (FogParameters.w > 1.5)
+        if (FogParameters.w > 2.5)
+        {
+            // Legacy GL_CLAMP clamps UV first. At the edge the linear footprint still includes the zero border.
+            float2 clampedUv = saturate(uv);
+            float2 coverage = saturate(min(clampedUv, 1 - clampedUv) * textureSize + 0.5);
+            texel *= coverage.x * coverage.y;
+        }
+        else if (FogParameters.w > 1.5)
         {
             float2 cell = interpolatedUv * textureSize - 0.5;
             float2 vertex = floor(cell);

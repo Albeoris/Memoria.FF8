@@ -412,6 +412,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
             return mode with
             {
                 TextureSelection = selection,
+                SamplerUsesSpriteTileCache = sprite && mode.TexturePage is ushort texturePage && (texturePage >> 7 & 3) < 2 && cache.SpriteTileCacheControl1CCFD90 is uint spriteTileControl ? spriteTileControl != 0 : null,
                 TexturePixelSnapshot = index,
                 SpriteFilter = spriteFilter,
                 NormalViewport = retainedViewport,

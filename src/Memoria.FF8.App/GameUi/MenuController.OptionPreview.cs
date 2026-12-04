@@ -9,9 +9,15 @@ public sealed partial class MenuController
 {
     internal Func<int, int>? ReadEffectiveMsaaSamples { get; set; }
     internal Action<int>? PlaySettingsReferenceSound { get; set; }
+    internal Func<bool>? IsSettingsBattleTextureAvailable { get; set; }
+    internal Action<IUiCanvas, UiRect, bool>? DrawSettingsBattleTexture { get; set; }
 
     private UiElement? BuildOptionPreview(string id, List<SettingsAction> actions)
     {
+        if (id == "Texture filtering")
+        {
+            return BuildBattleTextureComparison(id);
+        }
         if (TryGetSettingsModel(id, out SettingsModelKind model))
         {
             var preview = SettingsStack("settings-preview-model");
@@ -96,6 +102,43 @@ public sealed partial class MenuController
                 new SettingDiagram(SettingDiagramKind.Board) { Number = board.BlockedCellCount, Columns = board.Width, Rows = board.Height, Hand = board.HandSize });
         }
         return null;
+    }
+
+    private UiElement BuildBattleTextureComparison(string id)
+    {
+        if (DrawSettingsBattleTexture is not { } draw || IsSettingsBattleTextureAvailable?.Invoke() == false)
+        {
+            return Label(SystemText("settings.preview.battle-texture-unavailable", "Battle texture preview unavailable"), 16, UiTextFlow.Wrap);
+        }
+
+        UiStack preview = SettingsStack("settings-preview-texture-filtering");
+        preview.Children.Add(Label(SystemText("settings.preview.gunblade-trigger", "Gunblade trigger"), 16, UiTextFlow.Wrap));
+        var comparison = new UiGrid { Gap = 4 };
+        comparison.RowDefinitions.Add(UiGridLength.Auto);
+        comparison.ColumnDefinitions.Add(UiGridLength.Star());
+        comparison.ColumnDefinitions.Add(UiGridLength.Star());
+        Place(comparison, MakeSample(false, "Off"), 0);
+        Place(comparison, MakeSample(true, "On"), 0, 1);
+        preview.Children.Add(comparison);
+        return preview;
+
+        UiElement MakeSample(bool enabled, string value)
+        {
+            var sample = new BattleTexturePreviewSurface((canvas, bounds) => draw(canvas, bounds, enabled))
+            {
+                Id = enabled ? "settings-texture-filtering-on" : "settings-texture-filtering-off",
+                Height = 122 * MathF.Min(1.25f, TextScale)
+            };
+            return PreviewCard(LocalizeSettingValue(id, value), sample);
+        }
+    }
+
+    private sealed class BattleTexturePreviewSurface(Action<IUiCanvas, UiRect> draw) : UiElement
+    {
+        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
+        {
+            draw(canvas, Bounds);
+        }
     }
 
     private int ConfigPreviewInt(string id, int fallback) => int.TryParse(ConfigValue(id), CultureInfo.InvariantCulture, out int value) ? value : fallback;

@@ -8,7 +8,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class BattleScenePresentationCacheTests
 {
     [Fact]
-    public void Held_battle_frame_reuses_gpu_target_until_lighting_changes()
+    public void Held_battle_frame_reuses_gpu_target_until_presentation_settings_change()
     {
         string directory = TestResources.GameDirectory;
         using GameAssets game = new(directory);
@@ -34,6 +34,13 @@ public sealed class BattleScenePresentationCacheTests
         AssertRendersThenReusesHeldFrame();
         scene.FighterSunShare = 0.25f;
         AssertRendersThenReusesHeldFrame();
+        var unfiltered = GpuTestDevice.Read(gpu.Target!);
+        scene.TextureFiltering = true;
+        AssertRendersThenReusesHeldFrame();
+        Assert.False(unfiltered.SequenceEqual(GpuTestDevice.Read(gpu.Target!)), "Filtering should change eligible pixels in the held battle frame.");
+        scene.TextureFiltering = false;
+        AssertRendersThenReusesHeldFrame();
+        Assert.Equal(unfiltered, GpuTestDevice.Read(gpu.Target!));
 
         void AssertRendersThenReusesHeldFrame()
         {

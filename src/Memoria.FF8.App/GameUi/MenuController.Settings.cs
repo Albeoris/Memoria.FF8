@@ -133,6 +133,7 @@ public sealed partial class MenuController
         {
             "Graphics backend" => preferences.Graphics.Backend.ToString(),
             "Anti-aliasing" => preferences.Graphics.AntiAliasingLabel,
+            "Texture filtering" => preferences.Graphics.TextureFiltering ? "On" : "Off",
             "Window mode" => preferences.BorderlessWindow ? "Borderless" : "Windowed",
             "V-Sync" => preferences.VSync ? "On" : "Off",
             "Native field shadows" => preferences.NativeFieldShadows ? "On" : "Off",

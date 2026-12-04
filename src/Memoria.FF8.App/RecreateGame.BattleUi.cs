@@ -689,6 +689,7 @@ internal sealed partial class RecreateGame
             {
                 renderPhase = ReadBattleRenderPhase(active, battleScene!);
                 battleScene!.PilotDiagnosticsEnabled = diagnosticTelemetry?.VisualChangesEnabled == true;
+                battleScene.TextureFiltering = uiPreferences.Graphics.TextureFiltering;
                 string gradePlace = active.EntryStageId is int stage ? FormattableString.Invariant($"battle/a0stg{stage:000}") : "battle";
                 SceneLightingState? lighting = world?.ReadSceneLighting();
                 battleScene.ColorGrade = (resourceHost?.SceneColorGrades ?? Memoria.FF8.Mods.SceneColorGradeMods.Empty).Resolve(gradePlace, lighting) with { LinearTint = lighting?.Look is null ? null : lighting.Tint };

@@ -67,6 +67,13 @@ public static class RemasteredBattleGfAtlasAddressing
                 throw new NotSupportedException("Native GF image selector has an unsupported atlas component contract.");
             }
             TextureSourceAtlasAddress address = new(match.Name, match.Member * 2, match.Kind, 256, 256, x, y, width, height) { Variant = identity == 991 && language == "jp" ? "_jp" : "" };
+            int registeredPage = registration.X / 64 + (registration.Y / 256) * 16;
+            // A selected effect atlas occupies its descriptor slot under the packed variant and identity.
+            // These are the cases where the late driver lookup uses the atlas's own slot.
+            if (registeredPage == physicalPage && (physicalPage == 29 && match.Member == 0 && identity is >= 900 and <= 902 || physicalPage == 27 && match.Member == 2 && identity == 990))
+            {
+                address = address with { SamplerResident = new(physicalPage, match.Member, identity) };
+            }
             return RemasteredBattleGfAtlasBanks.Apply(address, identity, match.Member, registration, sample);
         }
         return null;

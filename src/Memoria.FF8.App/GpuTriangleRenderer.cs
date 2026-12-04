@@ -635,7 +635,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             TriangleSampler.CutoutLinearClamp or TriangleSampler.AlphaWeightedLinearClamp => SamplerState.PointClamp,
             TriangleSampler.PointClamp => SamplerState.PointClamp,
             TriangleSampler.PointWrap => SamplerState.PointWrap,
-            TriangleSampler.LinearClamp => SamplerState.LinearClamp,
+            TriangleSampler.LinearClamp or TriangleSampler.LinearLegacyClamp => SamplerState.LinearClamp,
             TriangleSampler.LinearWrap => SamplerState.LinearWrap,
             _ => throw new NotSupportedException("Unsupported triangle sampler.")
         };
@@ -643,7 +643,14 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is null ? 0 : 1, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
         effect.Parameters["ActorOpacityParameters"].SetValue(new Vector2(material.ActorOpacity, material.ActorOpacityReplacesAlpha ? 1 : 0));
         effect.Parameters["AlphaParameters"].SetValue(new Vector4(material.MinimumAlpha, material.MaximumAlpha, material.MinimumReciprocalW, multiplier));
-        effect.Parameters["FogParameters"].SetValue(new Vector4(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0, material.Sampler == TriangleSampler.AlphaWeightedLinearClamp ? 2 : material.Sampler == TriangleSampler.CutoutLinearClamp ? 1 : 0));
+        float textureFilter = material.Sampler switch
+        {
+            TriangleSampler.CutoutLinearClamp => 1,
+            TriangleSampler.AlphaWeightedLinearClamp => 2,
+            TriangleSampler.LinearLegacyClamp => 3,
+            _ => 0
+        };
+        effect.Parameters["FogParameters"].SetValue(new Vector4(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0, textureFilter));
         effect.Parameters["DepthScale"].SetValue(material.DepthScale);
         effect.Parameters["CentroidTextureSampling"].SetValue(material.CentroidTextureSampling);
         effect.Parameters["FieldLightingPass"].SetValue((float)material.FieldLighting);

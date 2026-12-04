@@ -122,6 +122,28 @@ public sealed class NativeBattleSprite64RenderingTests
         Assert.Equal(capture.Triangles[0].A.Position + new Vector2(0.5f), capture.Triangles[2].A.Position);
     }
 
+    [Fact]
+    public void OpaqueSpriteUsesLinearForItsMainGroupAndKeepsItsOffsetGroupPointSampled()
+    {
+        Capture capture = new();
+        NativeBattlePrimitiveDrawMode mode = Mode() with { SpriteFilter = new(2, uint.MaxValue), NormalViewport = new(2, 2, 0.25f, 0.25f, 3, -0.5f, -0.5f), ViewportInputs = new(640, 432, 0, 0) };
+        NativeBattlePrimitiveFrame frame = Frame(Command(mode, flags: 0, x: 80, y: 160));
+        NativeBattleEffectTextureState textures = Texture(31);
+        BattleRenderer renderer = new(320, 216) { TriangleRenderer = capture };
+
+        renderer.RenderNativePrimitiveFrame(frame, textures, capabilities: Capabilities());
+        var oldMain = capture.Triangles[0];
+        var oldOffset = capture.Triangles[2];
+        Assert.Equal(TriangleSampler.PointWrap, oldMain.Material.Sampler);
+        Assert.Equal(TriangleSampler.PointWrap, oldOffset.Material.Sampler);
+
+        renderer.TextureFiltering = true;
+        renderer.RenderNativePrimitiveFrame(frame, textures, capabilities: Capabilities());
+        Assert.Equal(4, capture.Triangles.Count);
+        Assert.Equal((oldMain.A, oldMain.B, oldMain.C, oldMain.Material with { Sampler = TriangleSampler.LinearWrap }), capture.Triangles[0]);
+        Assert.Equal(oldOffset, capture.Triangles[2]);
+    }
+
     [Theory]
     [InlineData(0x64, 1, 2)]
     [InlineData(0x64, 2, 0)]

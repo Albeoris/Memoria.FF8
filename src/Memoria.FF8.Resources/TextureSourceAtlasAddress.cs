@@ -8,6 +8,7 @@ public sealed record TextureSourceAtlasAddress(string Name, int FirstImage, int 
     public int SampleXOffset { get; init; }
     public TextureSourceAtlasAddressMode HorizontalAddressMode { get; init; } = TextureSourceAtlasAddressMode.Clamp;
     public string? UnsupportedReason { get; init; }
+    public TextureNativeBattleResident? SamplerResident { get; init; }
 
     public void Validate()
     {

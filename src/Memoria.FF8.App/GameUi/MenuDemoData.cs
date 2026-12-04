@@ -125,6 +125,7 @@ public static class MenuDemoData
         data.Settings["Battle speed"] = "100%";
         data.Settings["Fast-forward multiplier"] = "3";
         data.Settings["Anti-aliasing"] = "MSAA 8x";
+        data.Settings["Texture filtering"] = "Off";
         AddLimits(data);
         AddBattle(data);
         return data;
@@ -215,6 +216,7 @@ public static class MenuSettings
         new("Field side bars", SystemTextCatalog.Defaults["setting.field-side-bars.help"], ["Black", "Blur"]),
         new("V-Sync", "Synchronize presentation with display refresh; frame limits may cap it further. Shared across saves for this user.", ["On", "Off"]),
         new("Graphics backend", "Requires restart. The selected graphics backend applies on the next start. Auto tries Direct3D11, Direct3D12, then Vulkan on Windows. Other platforms use Vulkan. Restart now to preserve and resume the current game, or choose Later.", Memoria.FF8.Platform.GraphicsBackendSelection.Available(Memoria.FF8.Platform.HostPlatforms.Current).Select(backend => backend.ToString()).ToArray()),
+        new("Texture filtering", "Smooth eligible battle textures. Applies immediately and is shared by every save.", ["Off", "On"]),
         new("Anti-aliasing", "Smooth rendered edges with multisample anti-aliasing. Applies immediately and is shared by every save on this installation. Unsupported sample counts use the highest supported count up to the selected value.", ["Off", "MSAA 2x", "MSAA 4x", "MSAA 8x"]),
         new("Field FPS", "Field and movie presentation at 30, 60 or 120 FPS. At higher rates, field movement and animation interpolate between original simulation frames. Gameplay timing is unchanged. V-Sync may limit output further.", ["30", "60", "120"]),
         new("World FPS", "World travel presentation limit. Simulation remains at its original rate; 60 and 120 FPS interpolate movement and camera between updates. V-Sync may limit output further.", ["30", "60", "120"]),

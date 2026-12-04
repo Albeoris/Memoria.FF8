@@ -10,6 +10,8 @@ public sealed record NativeBattlePrimitiveResolvedCommand(NativeBattlePrimitiveC
 public sealed record NativeBattlePrimitivePassResult(NativeBattlePrimitiveDrawMode DrawMode, ImmutableArray<NativeBattlePrimitiveResolvedCommand> Commands);
 public sealed record NativeBattlePrimitiveDrawMode([property: JsonRequired] ushort? TexturePage)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SamplerUsesSpriteTileCache { get; init; }
     public uint? TextureWindowBits { get; init; }
     public NativeBattlePcTextureWindowSelection? TextureSelection { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

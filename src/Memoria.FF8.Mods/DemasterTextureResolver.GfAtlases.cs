@@ -76,6 +76,11 @@ public sealed partial class DemasterTextureResolver
             }
             levels.Add(crop);
         }
-        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly());
+        int scale = decoded.Image.Width / address.CanvasWidth;
+        TextureNativeBattleSampling sampling = new(TextureNativeBattleAllocation.EffectAtlas, new(() => decoded.Image), (address.X + address.SampleXOffset) * scale, address.Y * scale, address.Width * scale, address.Height * scale)
+        {
+            Resident = address.SamplerResident
+        };
+        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly()) { NativeBattleSampling = sampling };
     }
 }

@@ -10,6 +10,11 @@ namespace Memoria.FF8.Assets;
 public interface INativeBattleEffectTextureSource
 {
     long Generation { get; }
+
+    NativeBattleSamplerTexture? TrySelectNativeBinding(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample sample)
+    {
+        return null;
+    }
     PixelImage Apply(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null, byte? alternatePaletteShift = null, NativeBattlePcDirectTextureFormat? directTextureFormat = null);
 
     void ObservePresented(PixelImage image, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null)
@@ -142,26 +147,37 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
     }
 
     public PixelImage Apply(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null, byte? alternatePaletteShift = null, NativeBattlePcDirectTextureFormat? directTextureFormat = null)
-        => ApplyCore(original, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, null, out _)!;
+        => ApplyCore(original, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, null, out _, out _)!;
 
     public PixelImage Apply(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample sample)
-        => ApplyCore(original, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out _)!;
+        => ApplyCore(original, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out _, out _)!;
 
     public PixelImage ApplyDecoded(PixelImage original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null, byte? alternatePaletteShift = null, NativeBattlePcDirectTextureFormat? directTextureFormat = null)
-        => ApplyCore(original, decodedNative, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, null, out _)!;
+        => ApplyCore(original, decodedNative, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, null, out _, out _)!;
 
     public PixelImage ApplyDecoded(PixelImage original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample sample)
-        => ApplyCore(original, decodedNative, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out _)!;
+        => ApplyCore(original, decodedNative, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out _, out _)!;
 
     public bool TryProveNoReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null, byte? alternatePaletteShift = null, NativeBattlePcDirectTextureFormat? directTextureFormat = null, TexturePrimitiveSample? sample = null)
     {
         long generation = Generation;
-        _ = ApplyCore(null, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out bool noReplacement);
+        _ = ApplyCore(null, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out bool noReplacement, out _);
         return noReplacement && Generation == generation;
     }
 
-    private PixelImage? ApplyCore(PixelImage? original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample? sample, out bool noReplacement)
+    public NativeBattleSamplerTexture? TrySelectNativeBinding(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample sample)
     {
+        if (alternatePaletteShift is not null)
+        {
+            return null;
+        }
+        _ = ApplyCore(null, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out _, out TextureNativeBattleSampling? sampling);
+        return sampling is null ? null : NativeBattleSamplerTexture.Select(sampling, width, height, 0, 0, width, height);
+    }
+
+    private PixelImage? ApplyCore(PixelImage? original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample? sample, out bool noReplacement, out TextureNativeBattleSampling? sampling)
+    {
+        sampling = null;
         noReplacement = false;
         bool originalRequested = false;
         int depth = (page >> 7) & 3;
@@ -201,6 +217,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
                 TextureValue atlasValue = atlasHandle.Value;
                 if (atlasValue.IsReplacement)
                 {
+                    sampling = atlasValue.NativeBattleSampling is { } atlasSampling ? atlasSampling with { DescriptorPage = page & 31 } : null;
                     return alternatePaletteShift is byte atlasShift ? Alternate(atlasValue.Image, atlasShift) : atlasValue.Image;
                 }
             }
@@ -226,6 +243,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
                 TextureValue uploadValue = uploadHandle.Value;
                 if (uploadValue.IsReplacement)
                 {
+                    sampling = uploadValue.NativeBattleSampling;
                     return alternatePaletteShift is byte uploadShift ? Alternate(uploadValue.Image, uploadShift) : uploadValue.Image;
                 }
             }
@@ -294,6 +312,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
             TextureValue value = handle.Value;
             if (value.IsReplacement)
             {
+                sampling = replacements.Count == 0 && localX == 0 && localY == 0 && cropWidth == width && cropHeight == height ? value.NativeBattleSampling : null;
                 replacements.Add((alternatePaletteShift is byte shift ? Alternate(value.Image, shift) : value.Image, localX, localY, cropWidth, cropHeight));
             }
         }

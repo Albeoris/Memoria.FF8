@@ -51,6 +51,40 @@ public static partial class NativeBattleEffectTextureReader
             && Math.Max(v, replacement.V) < Math.Min(v + height, replacement.V + replacement.Height);
     }
 
+    public static NativeBattleSamplerTexture? TrySelectModelBinding(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> replacements, string? textureSourceOwner = null, NativeBattlePrimitiveTextureWindow? coverage = null)
+    {
+        NativeBattlePrimitiveTextureWindow sampled = coverage ?? new(u, v, width, height);
+        NativeBattleTextureReplacement? selected = null;
+        foreach (NativeBattleTextureReplacement replacement in replacements)
+        {
+            if (!IsModelReplacementCandidate(replacement, page, clut, sampled.X, sampled.Y, sampled.Width, sampled.Height, textureSourceOwner))
+            {
+                continue;
+            }
+
+            int left = Math.Max(sampled.X, replacement.U);
+            int top = Math.Max(sampled.Y, replacement.V);
+            int right = Math.Min(sampled.X + sampled.Width, replacement.U + replacement.Width);
+            int bottom = Math.Min(sampled.Y + sampled.Height, replacement.V + replacement.Height);
+            if (replacement.SourceOwner is null && !MatchesModelReplacement(state, page, clut, retainedPixels, replacement, left, top, right, bottom))
+            {
+                continue;
+            }
+
+            bool containsDraw = left == sampled.X && top == sampled.Y && right == sampled.X + sampled.Width && bottom == sampled.Y + sampled.Height;
+            if (!containsDraw || selected is not null)
+            {
+                return null;
+            }
+            selected = replacement;
+        }
+        if (selected is not { NativeBattleSampling: { } sampling })
+        {
+            return null;
+        }
+        return NativeBattleSamplerTexture.Select(sampling, selected.LogicalImageWidth, selected.LogicalImageHeight, u - selected.U + selected.ImageSourceX, v - selected.V + selected.ImageSourceY, width, height);
+    }
+
     public static PixelImage ApplyModelReplacements(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> replacements, string? textureSourceOwner = null)
     {
         List<(NativeBattleTextureReplacement Replacement, int Left, int Top, int Right, int Bottom)> selected = [];
@@ -69,7 +103,7 @@ public static partial class NativeBattleEffectTextureReader
             int top = Math.Max(v, replacement.V);
             int right = Math.Min(u + original.Width, replacement.U + replacement.Width);
             int bottom = Math.Min(v + original.Height, replacement.V + replacement.Height);
-            if (left >= right || top >= bottom || !sourcePage && !Matches(replacement, left, top, right, bottom))
+            if (left >= right || top >= bottom || !sourcePage && !MatchesModelReplacement(state, page, clut, retainedPixels, replacement, left, top, right, bottom))
             {
                 continue;
             }
@@ -169,42 +203,43 @@ public static partial class NativeBattleEffectTextureReader
         }
         return result;
 
-        bool Matches(NativeBattleTextureReplacement replacement, int left, int top, int right, int bottom)
+    }
+
+    private static bool MatchesModelReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePcTextureWindowPixels? retainedPixels, NativeBattleTextureReplacement replacement, int left, int top, int right, int bottom)
+    {
+        int depth = (page >> 7) & 3;
+        int paletteSize = depth == 0 ? 16 : depth == 1 ? 256 : 0;
+        int paletteX = (clut & 63) * 16;
+        int paletteY = (clut & 0x7FFF) >> 6;
+        int paletteStart = paletteY * 1024 + paletteX;
+        Span<byte> palette = stackalloc byte[512];
+        if (replacement.PaletteWords.Length != paletteSize * 2 || paletteStart > 1024 * 512 - paletteSize)
         {
-            int depth = (page >> 7) & 3;
-            int paletteSize = depth == 0 ? 16 : depth == 1 ? 256 : 0;
-            int paletteX = (clut & 63) * 16;
-            int paletteY = (clut & 0x7FFF) >> 6;
-            int paletteStart = paletteY * 1024 + paletteX;
-            Span<byte> palette = stackalloc byte[512];
-            if (replacement.PaletteWords.Length != paletteSize * 2 || paletteStart > 1024 * 512 - paletteSize)
+            return false;
+        }
+        state.ReadVramInto(2 * paletteStart, palette[..(paletteSize * 2)]);
+        if (!palette[..(paletteSize * 2)].SequenceEqual(replacement.PaletteWords.AsSpan()))
+        {
+            return false;
+        }
+        int pixelsPerWord = 4 >> depth;
+        int pageX = (page & 15) * 64;
+        int pageY = (page & 16) * 16;
+        for (int row = top; row < bottom; row++)
+        {
+            for (int column = left / pixelsPerWord * pixelsPerWord; column < right; column += pixelsPerWord)
             {
-                return false;
-            }
-            state.ReadVramInto(2 * paletteStart, palette[..(paletteSize * 2)]);
-            if (!palette[..(paletteSize * 2)].SequenceEqual(replacement.PaletteWords.AsSpan()))
-            {
-                return false;
-            }
-            int pixelsPerWord = 4 >> depth;
-            int pageX = (page & 15) * 64;
-            int pageY = (page & 16) * 16;
-            for (int row = top; row < bottom; row++)
-            {
-                for (int column = left / pixelsPerWord * pixelsPerWord; column < right; column += pixelsPerWord)
+                int x = pageX + column / pixelsPerWord;
+                int y = pageY + row;
+                ushort actual = retainedPixels is null ? state.ReadVramWord(x, y) : retainedPixels.ReadWord(x, y);
+                int expectedOffset = 2 * ((row - replacement.V) * replacement.WordWidth + (column - replacement.U) / pixelsPerWord);
+                if (actual != BinaryPrimitives.ReadUInt16LittleEndian(replacement.PixelWords.AsSpan()[expectedOffset..]))
                 {
-                    int x = pageX + column / pixelsPerWord;
-                    int y = pageY + row;
-                    ushort actual = retainedPixels is null ? state.ReadVramWord(x, y) : retainedPixels.ReadWord(x, y);
-                    int expectedOffset = 2 * ((row - replacement.V) * replacement.WordWidth + (column - replacement.U) / pixelsPerWord);
-                    if (actual != BinaryPrimitives.ReadUInt16LittleEndian(replacement.PixelWords.AsSpan()[expectedOffset..]))
-                    {
-                        return false;
-                    }
+                    return false;
                 }
             }
-            return true;
         }
+        return true;
     }
 
     private static int DivideCeiling(long numerator, int denominator) => checked((int)((numerator + denominator - 1) / denominator));

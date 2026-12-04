@@ -43,7 +43,8 @@ public enum TriangleSampler
     LinearClamp,
     LinearWrap,
     CutoutLinearClamp,
-    AlphaWeightedLinearClamp
+    AlphaWeightedLinearClamp,
+    LinearLegacyClamp
 }
 public enum TriangleDepthMapping
 {
