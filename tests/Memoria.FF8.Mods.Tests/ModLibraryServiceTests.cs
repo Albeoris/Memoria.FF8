@@ -265,6 +265,192 @@ public sealed class ModLibraryServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DownloadAndInstallReusesCheckedComparisonAndFollowsEnablementPreference(bool autoEnable)
+    {
+        string root = TestResources.ArtifactFile($"catalog-install-preference-{autoEnable}");
+        Directory.CreateDirectory(root);
+        RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, Guid.NewGuid(), "Example", "1") { Links = ["iroj://Url/https$example.test/package.zip"] };
+        string archive = Path.Combine(root, "package.zip");
+        WritePackage(archive, entry);
+        byte[] package = await File.ReadAllBytesAsync(archive, TestContext.Current.CancellationToken);
+        int downloads = 0;
+        using HttpClient client = new(new Handler(request =>
+        {
+            if (request.RequestUri!.Host == "codeload.github.com")
+            {
+                return CatalogResponse(entry);
+            }
+            Interlocked.Increment(ref downloads);
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(package) };
+        }));
+        string modsRoot = Path.Combine(root, "Mods");
+        using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+        Assert.True(mods.SetAutoEnableNewMods(autoEnable).Success);
+        ModPackageInstaller installer = new(Path.Combine(root, "state"), modsRoot, "test");
+        await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "test", true, client, refreshCatalogOnStartup: true);
+        await Until(() => library.View.Catalog.Entries.Count == 1);
+        library.Queue(entry);
+        await Until(() => library.View.Jobs.SingleOrDefault()?.CanPreview == true);
+        Guid comparison = Assert.Single(library.View.Jobs).Id;
+        Assert.Null(installer.GetStatus(entry));
+        RemoteModEntry differentArchive = entry with { Links = ["iroj://Url/https$example.test/different.zip"] };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => library.OpenPreviewAsync(differentArchive, null, TestContext.Current.CancellationToken));
+
+        library.DownloadAndInstall(entry);
+        await Until(() => library.View.Jobs.SingleOrDefault()?.Phase == "Waiting to apply");
+        Assert.Equal(comparison, Assert.Single(library.View.Jobs).Id);
+        Assert.Equal(1, downloads);
+        ModPackageInstallResult result = Assert.Single(installer.RecoverAndApply());
+        Assert.Null(result.Error);
+        Assert.Null(Assert.Single(installer.CompleteStartupApplications([result.PackageId])).Error);
+        string settings = File.ReadAllText(Path.Combine(modsRoot, result.PackageId, "mod.ini"));
+        Assert.Contains(autoEnable ? "enabled=1" : "enabled=0", settings);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetryingCatalogInstallNeverAuthorizesChangedRelease(bool changeVersion)
+    {
+        string root = TestResources.ArtifactFile($"catalog-install-pin-{changeVersion}");
+        Directory.CreateDirectory(root);
+        RemoteModEntry old = new(RemoteModCatalogAdapter.SourceId, Guid.NewGuid(), "Example", "1") { Links = ["iroj://Url/https$example.test/first.zip"] };
+        RemoteModEntry next = changeVersion ? old with { Version = "2" } : old with { Links = ["iroj://Url/https$example.test/replacement.zip"] };
+        string firstArchive = Path.Combine(root, "first.zip");
+        string secondArchive = Path.Combine(root, "second.zip");
+        WritePackage(firstArchive, old with { Version = "2" });
+        WritePackage(secondArchive, next);
+        byte[] firstPackage = await File.ReadAllBytesAsync(firstArchive, TestContext.Current.CancellationToken);
+        byte[] secondPackage = await File.ReadAllBytesAsync(secondArchive, TestContext.Current.CancellationToken);
+        int catalogRequests = 0;
+        int downloads = 0;
+        using HttpClient client = new(new Handler(request =>
+        {
+            if (request.RequestUri!.Host == "codeload.github.com")
+            {
+                return CatalogResponse(Interlocked.Increment(ref catalogRequests) == 1 ? old : next);
+            }
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Interlocked.Increment(ref downloads) == 1 ? firstPackage : secondPackage) };
+        }));
+        using ModRuntime mods = new(root, watch: false);
+        ModPackageInstaller installer = new(Path.Combine(root, "state"), Path.Combine(root, "Mods"), "test");
+        await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "test", true, client, refreshCatalogOnStartup: true);
+        await Until(() => library.View.Catalog.Entries.Count == 1);
+        library.DownloadAndInstall(old);
+        await Until(() => library.View.Jobs.SingleOrDefault()?.VersionWarning is not null);
+        ModLibraryJob warning = Assert.Single(library.View.Jobs);
+        Assert.True(warning.CanInstall);
+        Assert.Null(installer.GetStatus(old));
+
+        library.Retry(warning.Id);
+        await Until(() => library.View.Error?.Contains("selected release is no longer available") == true);
+        Assert.Equal(warning.Id, Assert.Single(library.View.Jobs).Id);
+        Assert.Equal(1, downloads);
+        Assert.Null(installer.GetStatus(old));
+
+        library.DownloadAndInstall(next);
+        await Until(() => library.View.Jobs.Any(job => job.Id != warning.Id && job.Phase == "Waiting to apply"));
+        Assert.Equal(next.Version, installer.GetStatus(next)!.Version);
+        Assert.Equal(2, downloads);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PausedCatalogInstallResumesAfterRestartOnlyIfItsOwnerIsUnchanged(bool replace, bool changeOwner)
+    {
+        string root = TestResources.ArtifactFile($"catalog-install-resume-{replace}-{changeOwner}");
+        Directory.CreateDirectory(root);
+        string modsRoot = Path.Combine(root, "Mods");
+        string cache = Path.Combine(root, "cache");
+        RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, Guid.NewGuid(), "Example", "2") { Links = ["iroj://Url/https$example.test/package.zip"] };
+        string archive = Path.Combine(root, "package.zip");
+        WritePackage(archive, entry);
+        byte[] package = await File.ReadAllBytesAsync(archive, TestContext.Current.CancellationToken);
+        TaskCompletionSource downloading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int downloads = 0;
+        using HttpClient client = new(new AsyncHandler(async (request, token) =>
+        {
+            if (request.RequestUri!.Host == "codeload.github.com")
+            {
+                return CatalogResponse(entry);
+            }
+            if (Interlocked.Increment(ref downloads) == 1)
+            {
+                downloading.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(package) };
+        }));
+        using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+        ModPackageInstaller installer = new(Path.Combine(root, "state"), modsRoot, "test");
+        Guid? previousInstallationId = null;
+        if (replace)
+        {
+            previousInstallationId = await InstallLocalVersion("1");
+        }
+
+        Guid jobId;
+        await using (ModLibraryService first = new(cache, installer, mods, "test", true, client, refreshCatalogOnStartup: true))
+        {
+            await Until(() => first.View.Catalog.Entries.Count == 1);
+            if (replace)
+            {
+                first.QueueReplacementAndInstall(entry, ModPackageReplacement.Update);
+            }
+            else
+            {
+                first.DownloadAndInstall(entry);
+            }
+            await downloading.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+            await Until(() => first.View.Jobs.SingleOrDefault()?.CanPause == true);
+            jobId = Assert.Single(first.View.Jobs).Id;
+            first.Pause(jobId);
+            await Until(() => first.View.Jobs.SingleOrDefault()?.CanResume == true);
+        }
+
+        if (changeOwner)
+        {
+            Assert.Equal(previousInstallationId, await InstallLocalVersion("1.5"));
+        }
+        await using ModLibraryService second = new(cache, installer, mods, "test", true, client);
+        await Until(() => second.View.Jobs.SingleOrDefault()?.CanResume == true);
+        Assert.Equal(replace ? ModPackageReplacement.Update : (ModPackageReplacement?)null, Assert.Single(second.View.Jobs).Replacement);
+        second.Resume(jobId);
+        await Until(() => second.View.Jobs.SingleOrDefault()?.Phase == (changeOwner ? "Needs attention" : "Waiting to apply"));
+        Assert.Equal(jobId, Assert.Single(second.View.Jobs).Id);
+        Assert.Equal(changeOwner ? "1.5" : "2", installer.GetStatus(entry)!.Version);
+        Assert.Equal(2, downloads);
+        if (changeOwner)
+        {
+            Assert.Contains("owner changed", Assert.Single(second.View.Jobs).Error);
+            Assert.False(installer.GetStatus(entry)!.RestartRequired);
+        }
+        else if (replace)
+        {
+            ModPackageInstallResult result = Assert.Single(installer.RecoverAndApply());
+            Assert.Equal(previousInstallationId, result.InstallationId);
+            Assert.Null(Assert.Single(installer.CompleteStartupApplications([result.PackageId])).Error);
+            Assert.Contains("enabled=0", File.ReadAllText(Path.Combine(modsRoot, result.PackageId, "mod.ini")));
+        }
+
+        async Task<Guid> InstallLocalVersion(string version)
+        {
+            RemoteModEntry installed = entry with { Version = version };
+            string installedArchive = Path.Combine(root, $"installed-{version}.zip");
+            WritePackage(installedArchive, installed);
+            ModPackageInstallPlan plan = await installer.InspectAsync(installedArchive, installed, TestContext.Current.CancellationToken);
+            await installer.RequestInstallAsync(plan, autoEnableNewMods: false, cancellationToken: TestContext.Current.CancellationToken);
+            ModPackageInstallResult result = Assert.Single(installer.RecoverAndApply());
+            Assert.Null(Assert.Single(installer.CompleteStartupApplications([result.PackageId])).Error);
+            return result.InstallationId;
+        }
+    }
+
     [Fact]
     public async Task UnsupportedTargetCanBrowseButCannotQueue()
     {
@@ -498,6 +684,12 @@ public sealed class ModLibraryServiceTests
         writer.Write($"<ModInfo><ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>{entry.Version}</Version></ModInfo>");
     }
 
+    private static HttpResponseMessage CatalogResponse(RemoteModEntry entry)
+    {
+        string xml = $"<Catalog><Mods><Mod><ID>{entry.Id}</ID><Name>{entry.Name}</Name><LatestVersion><Version>{entry.Version}</Version><Link>{entry.Links[0]}</Link></LatestVersion></Mod></Mods></Catalog>";
+        return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(xml)) };
+    }
+
     private static async Task Until(Func<bool> condition)
     {
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -511,5 +703,10 @@ public sealed class ModLibraryServiceTests
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> handle) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(handle(request));
+    }
+
+    private sealed class AsyncHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handle) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => handle(request, cancellationToken);
     }
 }

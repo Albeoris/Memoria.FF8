@@ -29,7 +29,7 @@ public sealed partial class ModPackageInstaller
         public string? PreviousPayloadHash => RepairSourceHash ?? Previous?.PayloadHash;
     }
 
-    public Task<ModPackageInstallResult> RequestInstallAsync(ModPackageInstallPlan plan, bool autoEnableNewMods = true, CancellationToken cancellationToken = default, bool enableOnAcceptance = false, bool repair = false, string? relocateTo = null, bool allowVersionMismatch = false, bool reinstall = false, Guid? expectedRevision = null)
+    public Task<ModPackageInstallResult> RequestInstallAsync(ModPackageInstallPlan plan, bool autoEnableNewMods = true, CancellationToken cancellationToken = default, bool enableOnAcceptance = false, bool repair = false, string? relocateTo = null, bool allowVersionMismatch = false, bool reinstall = false, Guid? expectedRevision = null, bool expectUnowned = false)
     {
         return Task.Run(async () =>
         {
@@ -71,7 +71,7 @@ public sealed partial class ModPackageInstaller
                 {
                     throw new InvalidOperationException("This installation already has a pending transaction. Wait for it to finish first.");
                 }
-                if (expectedRevision is { } revision && previous?.Revision != revision ||
+                if (expectUnowned && previous is not null || expectedRevision is { } revision && previous?.Revision != revision ||
                     previous is { Version.Length: > 0 } && (accepted.CompareVersion(previous.Version) < 0 || reinstall && accepted.CompareVersion(previous.Version) != 0))
                 {
                     throw new InvalidOperationException("The installed release changed. Check its current version before installing again.");

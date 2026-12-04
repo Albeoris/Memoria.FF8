@@ -3,10 +3,17 @@ using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Mods;
 
 public enum ModDownloadPhase { Queued, Resolving, Downloading, Verifying, ReadyToInstall, Paused, WaitingToRetry, NeedsUserAction, Failed, Cancelled }
+
+internal sealed record DownloadInstallationOwner(string ModsRoot, Guid InstallationId, Guid Revision, string Version);
+internal sealed record CatalogInstallIntent(string TargetProfile, string DestinationRoot, DownloadInstallationOwner? Owner, ModPackageReplacement? Replacement)
+{
+    public bool Enable { get; init; }
+}
 
 public sealed record DownloadJobSnapshot(Guid JobId, RemoteModEntry Entry, string TargetProfile, bool InstallAfterDownload, ModDownloadPhase Phase)
 {
@@ -20,6 +27,9 @@ public sealed record DownloadJobSnapshot(Guid JobId, RemoteModEntry Entry, strin
     public string? ArchivePath { get; init; }
     public string? Sha256 { get; init; }
     public string? Details { get; init; }
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal CatalogInstallIntent? CatalogInstall { get; init; }
     internal bool ReusedArchive { get; init; }
 }
 
@@ -34,6 +44,7 @@ public sealed class ModDownloadCoordinator : IDisposable
     private readonly ConcurrentDictionary<Guid, DownloadJobSnapshot> jobs = new();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> running = new();
     private readonly ConcurrentDictionary<Guid, Task> tasks = new();
+    private readonly ConcurrentDictionary<Task, byte> storageTasks = new();
     private readonly SemaphoreSlim transferGate = new(1);
     private readonly SemaphoreSlim persistenceGate = new(1);
     private readonly CancellationTokenSource lifetime = new();
@@ -76,11 +87,11 @@ public sealed class ModDownloadCoordinator : IDisposable
                 {
                     continue;
                 }
-                bool inspectCached = job.Entry.SourceId == OfficialModCatalog.SourceId && job.Phase == ModDownloadPhase.ReadyToInstall && job.ArchivePath == finalArchive && job.Sha256 is { } hash
+                bool inspectCached = job.CatalogInstall is null && job.Entry.SourceId == OfficialModCatalog.SourceId && job.Phase == ModDownloadPhase.ReadyToInstall && job.ArchivePath == finalArchive && job.Sha256 is { } hash
                     && File.Exists(finalArchive) && MatchesPublisher(job.Entry, new FileInfo(finalArchive).Length, hash);
-                if (job.Phase == ModDownloadPhase.ReadyToInstall)
+                if (job.Phase == ModDownloadPhase.ReadyToInstall && job.CatalogInstall is null)
                 {
-                    // A recovered archive is a cache entry. Wait for a fresh installation request.
+                    // Legacy completed downloads recover as cache entries.
                     job = job with { InstallAfterDownload = false };
                 }
                 jobs[job.JobId] = inspectCached ? job : job with
@@ -98,34 +109,42 @@ public sealed class ModDownloadCoordinator : IDisposable
         Interlocked.Increment(ref revision);
     }, token);
 
-    public Guid Enqueue(RemoteModEntry entry, string targetProfile, bool installAfterDownload = false)
+    public Guid Enqueue(RemoteModEntry entry, string targetProfile, bool installAfterDownload = false) => Enqueue(entry, targetProfile, installAfterDownload, null);
+
+    internal Guid Enqueue(RemoteModEntry entry, string targetProfile, bool installAfterDownload, CatalogInstallIntent? catalogInstall)
     {
         EnsureInitialized();
         lock (commandGate)
         {
-            DownloadJobSnapshot? existing = FindMatchingJob(entry, targetProfile);
+            DownloadJobSnapshot? existing = FindMatchingJob(entry, targetProfile, catalogInstall is not null);
             if (existing != null)
             {
-                if (installAfterDownload && !existing.InstallAfterDownload)
+                CatalogInstallIntent? nextIntent = catalogInstall ?? existing.CatalogInstall;
+                if (installAfterDownload && catalogInstall is null && nextIntent is not null)
                 {
-                    jobs.AddOrUpdate(existing.JobId, existing, (_, current) => current with { InstallAfterDownload = true });
-                    _ = SaveAsync(existing.JobId);
+                    nextIntent = nextIntent with { Enable = true };
+                }
+                if (nextIntent != existing.CatalogInstall || installAfterDownload && !existing.InstallAfterDownload)
+                {
+                    jobs.AddOrUpdate(existing.JobId, existing, (_, current) => current with { InstallAfterDownload = true, CatalogInstall = nextIntent });
+                    ObserveStorage(SaveAsync(existing.JobId));
                     Interlocked.Increment(ref revision);
                 }
                 return existing.JobId;
             }
             Guid id = Guid.NewGuid();
             RemoteModEntry pinned = entry with { Links = Array.AsReadOnly(entry.Links.ToArray()) };
-            jobs[id] = new(id, pinned, targetProfile, installAfterDownload, ModDownloadPhase.Queued);
+            jobs[id] = new(id, pinned, targetProfile, installAfterDownload || catalogInstall is not null, ModDownloadPhase.Queued) { CatalogInstall = catalogInstall };
             Start(id);
             return id;
         }
     }
 
-    internal DownloadJobSnapshot? FindMatchingJob(RemoteModEntry entry, string targetProfile)
+    internal DownloadJobSnapshot? FindMatchingJob(RemoteModEntry entry, string targetProfile, bool exact = false)
     {
-        return jobs.Values.FirstOrDefault(job => job.Entry.SourceId == entry.SourceId && job.Entry.Id == entry.Id && (job.Entry.Version == entry.Version || entry.CompareVersion(job.Entry.Version) == 0) && job.Entry.Links.SequenceEqual(entry.Links)
-            && job.Entry.Official?.Latest?.Artifact == entry.Official?.Latest?.Artifact && job.TargetProfile == targetProfile && job.Phase != ModDownloadPhase.Cancelled);
+        return jobs.Values.FirstOrDefault(job => job.Entry.SourceId == entry.SourceId && job.Entry.Id == entry.Id &&
+            (job.Entry.Version == entry.Version || !exact && job.CatalogInstall is null && entry.CompareVersion(job.Entry.Version) == 0) && job.Entry.IsSameDownload(entry) &&
+            job.TargetProfile == targetProfile && job.Phase != ModDownloadPhase.Cancelled);
     }
 
     internal DownloadJobSnapshot GetJobSnapshot(Guid id) => jobs[id];
@@ -151,7 +170,11 @@ public sealed class ModDownloadCoordinator : IDisposable
                 return false;
             }
             RemoteModEntry entry = refreshedEntry ?? job.Entry;
-            bool sameDownload = job.Entry.Links.SequenceEqual(entry.Links) && job.Entry.Official?.Latest?.Artifact == entry.Official?.Latest?.Artifact;
+            if (job.CatalogInstall is not null && !job.Entry.IsSameRelease(entry))
+            {
+                throw new InvalidOperationException("The selected release has changed. Request installation of the current release from the catalog.");
+            }
+            bool sameDownload = job.Entry.IsSameDownload(entry);
             jobs[id] = job with
             {
                 Entry = entry,
@@ -173,6 +196,8 @@ public sealed class ModDownloadCoordinator : IDisposable
 
     public string? GetCompletedPath(Guid id) => jobs.TryGetValue(id, out DownloadJobSnapshot? job) && job.Phase == ModDownloadPhase.ReadyToInstall ? job.ArchivePath : null;
 
+    internal Task EnsurePersistedAsync(Guid id) => SaveAsync(id);
+
     internal async Task ClearInstallIntentAsync(Guid id)
     {
         lock (commandGate)
@@ -181,7 +206,7 @@ public sealed class ModDownloadCoordinator : IDisposable
             {
                 return;
             }
-            jobs[id] = job with { InstallAfterDownload = false };
+            jobs.AddOrUpdate(id, job, (_, current) => current with { InstallAfterDownload = false, CatalogInstall = null });
             Interlocked.Increment(ref revision);
         }
         await SaveAsync(id).ConfigureAwait(false);
@@ -193,13 +218,19 @@ public sealed class ModDownloadCoordinator : IDisposable
         {
             return;
         }
-        jobs[id] = job with { Phase = phase, BytesPerSecond = 0 };
+        jobs.AddOrUpdate(id, job, (_, current) => current with
+        {
+            Phase = phase,
+            BytesPerSecond = 0,
+            InstallAfterDownload = phase != ModDownloadPhase.Cancelled && current.InstallAfterDownload,
+            CatalogInstall = phase == ModDownloadPhase.Cancelled ? null : current.CatalogInstall
+        });
         Interlocked.Increment(ref revision);
         if (running.TryGetValue(id, out CancellationTokenSource? cancellation))
         {
             cancellation.Cancel();
         }
-        _ = Task.Run(async () =>
+        ObserveStorage(Task.Run(async () =>
         {
             if (phase == ModDownloadPhase.Cancelled && tasks.TryGetValue(id, out Task? pending))
             {
@@ -232,10 +263,7 @@ public sealed class ModDownloadCoordinator : IDisposable
                     }
                 }
             }
-        }).ContinueWith(completed =>
-        {
-            _ = completed.Exception;
-        }, TaskContinuationOptions.OnlyOnFaulted);
+        }));
     }
 
     private void Start(Guid id)
@@ -310,21 +338,25 @@ public sealed class ModDownloadCoordinator : IDisposable
         {
             if (jobs[id].Phase is not (ModDownloadPhase.Cancelled or ModDownloadPhase.Paused))
             {
-                jobs[id] = jobs[id] with { Phase = ModDownloadPhase.Paused, Message = "Download paused. The partial file has been saved." };
+                jobs.AddOrUpdate(id, _ => throw new InvalidOperationException(), (_, current) => current.Phase is ModDownloadPhase.Cancelled or ModDownloadPhase.Paused ? current : current with
+                {
+                    Phase = ModDownloadPhase.Paused,
+                    Message = "Download paused. The partial file has been saved."
+                });
             }
         }
         catch (Exception error)
         {
             if (!token.IsCancellationRequested)
             {
-                jobs[id] = jobs[id] with
+                jobs.AddOrUpdate(id, _ => throw new InvalidOperationException(), (_, current) => current.Phase is ModDownloadPhase.Cancelled or ModDownloadPhase.Paused ? current : current with
                 {
                     Phase = error is ModDownloadActionException ? ModDownloadPhase.NeedsUserAction : ModDownloadPhase.Failed,
                     HttpStatus = error is HttpRequestException { StatusCode: { } status } ? (int)status : null,
                     ErrorCode = error switch { ModDownloadActionException => "provider-action", InvalidDataException => "invalid-response", NotSupportedException => "unsupported-provider", IOException or UnauthorizedAccessException => "storage-or-transfer", _ => "connection" },
                     Details = $"Failed phase: {jobs[id].Phase}. {DescribeFailure(error)}",
                     Message = error switch { ModDownloadActionException => "The provider requires an action in your browser.", InvalidDataException => "The package response failed validation. Retry or choose another source.", NotSupportedException => "This download provider is unsupported.", IOException => "The download could not be saved or completed. Check storage and retry.", _ => "The connection stopped responding. Your partial download has been saved." }, BytesPerSecond = 0
-                };
+                });
             }
         }
         finally
@@ -335,7 +367,12 @@ public sealed class ModDownloadCoordinator : IDisposable
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                jobs[id] = jobs[id] with { Phase = ModDownloadPhase.Failed, ErrorCode = "queue-persistence", Message = "The queue state could not be saved. Check available storage." };
+                jobs.AddOrUpdate(id, _ => throw new InvalidOperationException(), (_, current) => current.Phase is ModDownloadPhase.Cancelled or ModDownloadPhase.Paused ? current : current with
+                {
+                    Phase = ModDownloadPhase.Failed,
+                    ErrorCode = "queue-persistence",
+                    Message = "The queue state could not be saved. Check available storage."
+                });
             }
             Interlocked.Increment(ref revision);
             running.TryRemove(id, out _);
@@ -535,6 +572,16 @@ public sealed class ModDownloadCoordinator : IDisposable
         }
     }
 
+    private void ObserveStorage(Task task)
+    {
+        storageTasks[task] = 0;
+        _ = task.ContinueWith(completed =>
+        {
+            _ = completed.Exception;
+            storageTasks.TryRemove(completed, out _);
+        }, TaskScheduler.Default);
+    }
+
     private static async Task WriteAtomicAsync<T>(string path, T value, CancellationToken token)
     {
         string temporary = path + ".tmp";
@@ -577,7 +624,7 @@ public sealed class ModDownloadCoordinator : IDisposable
             {
                 try
                 {
-                    await Task.WhenAll(tasks.Values.ToArray()).ConfigureAwait(false);
+                    await Task.WhenAll(tasks.Values.Concat(storageTasks.Keys).ToArray()).ConfigureAwait(false);
                 }
                 catch (Exception)
                 {

@@ -9,6 +9,8 @@ public interface IModLibraryService
     Task<ModPreviewDocument> OpenPreviewAsync(RemoteModEntry? entry, ModPackage? installed, CancellationToken cancellationToken = default) => Task.FromException<ModPreviewDocument>(new NotSupportedException("Package preview is unavailable."));
     void Queue(RemoteModEntry entry);
     void QueueReplacement(RemoteModEntry entry, ModPackageReplacement replacement) => Queue(entry);
+    void DownloadAndInstall(RemoteModEntry entry) => Queue(entry);
+    void QueueReplacementAndInstall(RemoteModEntry entry, ModPackageReplacement replacement) => QueueReplacement(entry, replacement);
     void DownloadAndEnable(RemoteModEntry entry) => Queue(entry);
     Task<string?> AcquireLanguageAsync(GameLanguageOffer offer, ModPackageInstaller destination, CancellationToken cancellationToken = default, bool update = false, IProgress<LanguageAcquisitionProgress>? progress = null) => Task.FromException<string?>(new NotSupportedException("Language packages are unavailable."));
     void CancelPendingEnable(RemoteModEntry entry) { }

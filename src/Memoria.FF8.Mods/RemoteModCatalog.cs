@@ -37,6 +37,10 @@ public sealed record RemoteModEntry(string SourceId, Guid Id, string Name, strin
         ? NuGet.Versioning.NuGetVersion.TryParse(Version, out var current) && NuGet.Versioning.NuGetVersion.TryParse(other, out var previous) ? current.CompareTo(previous) : null
         : CompareRelease(Version, other);
 
+    internal bool IsSameDownload(RemoteModEntry other) => Links.SequenceEqual(other.Links) && Official?.Latest?.Artifact == other.Official?.Latest?.Artifact;
+
+    internal bool IsSameRelease(RemoteModEntry other) => SourceId == other.SourceId && Id == other.Id && Version == other.Version && IsSameDownload(other);
+
     public static int? CompareRelease(string left, string right)
     {
         return decimal.TryParse(left, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal a) && decimal.TryParse(right, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal b) ? a.CompareTo(b) : null;

@@ -37,7 +37,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
     private bool catalogRefreshRequested;
     private readonly HashSet<Guid> refreshedMissingArtifacts = [];
     private readonly HashSet<Guid> pendingRetries = [];
-    private readonly Dictionary<Guid, (ModPackageReplacement Kind, Guid InstallationId, Guid Revision, string Version)> replacements = [];
+    private readonly Dictionary<Guid, (ModPackageReplacement Kind, DownloadInstallationOwner Owner)> replacements = [];
     private readonly string[] transactionMarkers;
     private string?[]? observedTransactions;
     private DateTimeOffset nextTransactionPoll;
@@ -104,7 +104,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
 
     public Task<ModPreviewDocument> OpenPreviewAsync(RemoteModEntry? entry, ModPackage? installed, CancellationToken cancellationToken = default)
     {
-        ModPackageInstallPlan? plan = entry is null ? null : View.Jobs.LastOrDefault(job => job.CanPreview && job.Entry.SourceId == entry.SourceId && job.Entry.Id == entry.Id && job.Entry.Version == entry.Version)?.PreviewPlan;
+        ModPackageInstallPlan? plan = entry is null ? null : View.Jobs.LastOrDefault(job => job.CanPreview && job.Entry.IsSameRelease(entry))?.PreviewPlan;
         if (plan is not null)
         {
             return plan.Installer.OpenPreviewAsync(plan, cancellationToken);
@@ -125,6 +125,10 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
     public void Queue(RemoteModEntry entry) => Post(() => QueueCore(entry, false));
 
     public void QueueReplacement(RemoteModEntry entry, ModPackageReplacement replacement) => Post(() => QueueCore(entry, false, replacement));
+
+    public void DownloadAndInstall(RemoteModEntry entry) => Post(() => QueueCore(entry, false, install: true));
+
+    public void QueueReplacementAndInstall(RemoteModEntry entry, ModPackageReplacement replacement) => Post(() => QueueCore(entry, false, replacement, install: true));
 
     public void DownloadAndEnable(RemoteModEntry entry) => Post(() => QueueCore(entry, true));
 
@@ -150,7 +154,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
 
     private static bool HasLocalPayload(ModPackage package) => Directory.Exists(package.RootDirectory) || File.Exists(package.RootDirectory);
 
-    private void QueueCore(RemoteModEntry entry, bool enable, ModPackageReplacement? replacement = null)
+    private void QueueCore(RemoteModEntry entry, bool enable, ModPackageReplacement? replacement = null, bool install = false)
     {
         if (entry.Official?.IsCompatibility == true)
         {
@@ -174,11 +178,11 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new NotSupportedException(unavailable);
         }
-        if ((entry.Official is not null || replacement is not null) && !IsCurrentRelease(entry))
+        if ((install || entry.Official is not null || replacement is not null) && !IsCurrentRelease(entry))
         {
             throw new InvalidOperationException("This release has changed. Review the new download in the catalog.");
         }
-        ModPackageInstallResult? status = ResolveInstallation(entry).Status;
+        (ModPackageInstaller owner, ModPackageInstallResult? status) = ResolveInstallation(entry);
         if (status?.PendingRemoval == true)
         {
             throw new InvalidOperationException("This mod is waiting to be uninstalled. Wait for removal before downloading it again.");
@@ -188,6 +192,14 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("The managed installation changed. Review the current installation before requesting a replacement.");
         }
+        if (install && entry.Links.Count == 0)
+        {
+            throw new InvalidOperationException("No download is available for this release.");
+        }
+        if (install && replacement is null && status is { Installed: true } or { RestartRequired: true } or { AwaitingValidation: true })
+        {
+            throw new InvalidOperationException("An installation already owns this mod. Review the current installation before making changes.");
+        }
         if (mods.InstalledPackages.Any(package => package.JunctionMetadata?.Id == entry.Id && HasLocalPayload(package)))
         {
             if (status is null || mods.InstalledPackages.Any(package => package.JunctionMetadata?.Id == entry.Id && package.Id != status.PackageId && HasLocalPayload(package)))
@@ -195,10 +207,17 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                 throw new InvalidOperationException("This mod is already installed manually. View its installed settings; automatic replacement is unavailable.");
             }
         }
-        Guid id = queue.Enqueue(entry, native ? OfficialModCatalog.SourceId : targetProfile, enable);
-        if (replacement is { } requested)
+        DownloadInstallationOwner? existingOwner = status is null ? null : new(owner.ModsRoot, status.InstallationId, status.Revision, status.Version);
+        CatalogInstallIntent? installIntent = install ? new(targetProfile, installer.ModsRoot, existingOwner, replacement) : null;
+        Guid id = queue.Enqueue(entry, native ? OfficialModCatalog.SourceId : targetProfile, enable, installIntent);
+        if (install)
         {
-            replacements[id] = (requested, status!.InstallationId, status.Revision, status.Version);
+            replacements.Remove(id);
+            RequestInstallCatalogRefresh(entry);
+        }
+        else if (replacement is { } requested)
+        {
+            replacements[id] = (requested, existingOwner!);
         }
         if (inspections.TryGetValue(id, out Inspection? oldState) && oldState.Preparation is null && oldState.Installation is null &&
             (oldState.Cached || replacement is not null && (oldState.Result is not null || oldState.Error is not null) || status is not { Installed: true } and not { RestartRequired: true }))
@@ -219,8 +238,31 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
 
     private bool IsCurrentRelease(RemoteModEntry entry)
     {
-        return !entry.IsStale && CurrentCatalog().Entries.Any(candidate => !candidate.IsStale && candidate.Id == entry.Id && candidate.SourceId == entry.SourceId &&
-            candidate.Version == entry.Version && candidate.Links.SequenceEqual(entry.Links) && candidate.Official?.Latest?.Artifact == entry.Official?.Latest?.Artifact);
+        return !entry.IsStale && CurrentCatalog().Entries.Any(candidate => !candidate.IsStale && candidate.IsSameRelease(entry));
+    }
+
+    private void RequestInstallCatalogRefresh(RemoteModEntry entry)
+    {
+        if (entry.SourceId == RemoteModCatalogAdapter.SourceId && catalog.Snapshot.IsStale && refresh is null)
+        {
+            catalogRefreshRequested = true;
+        }
+    }
+
+    private void ValidateInstallRelease(RemoteModEntry entry)
+    {
+        if (!IsCurrentRelease(entry))
+        {
+            throw new InvalidOperationException("The selected release is no longer available. Review the current release in the catalog.");
+        }
+        if (entry.SourceId == RemoteModCatalogAdapter.SourceId && catalog.Snapshot.IsStale)
+        {
+            throw new InvalidOperationException("The catalog could not validate the selected release. Retry after refreshing the catalog.");
+        }
+        if (installer.CompatibilityError(entry) is { } unavailable)
+        {
+            throw new NotSupportedException(unavailable);
+        }
     }
 
     public void CancelPendingEnable(RemoteModEntry entry) => Post(() =>
@@ -243,6 +285,14 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         if (job?.Entry.Official is not null && installer.CompatibilityError(job.Entry) is { } reason)
         {
             throw new NotSupportedException(reason);
+        }
+        if (job?.CatalogInstall is not null)
+        {
+            if (!IsCurrentRelease(job.Entry))
+            {
+                throw new InvalidOperationException("The selected release is no longer available. Review the current release in the catalog.");
+            }
+            RequestInstallCatalogRefresh(job.Entry);
         }
         queue.Resume(id);
     }
@@ -346,12 +396,16 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             return true;
         }
         RemoteModEntry entry = job.Entry;
-        if (replacements.ContainsKey(id) && !IsCurrentRelease(entry))
+        if (job.CatalogInstall is not null)
+        {
+            ValidateInstallRelease(entry);
+        }
+        else if (replacements.ContainsKey(id) && !IsCurrentRelease(entry))
         {
             replacements.Remove(id);
             throw new InvalidOperationException("The selected release is no longer available. Review the current catalog release.");
         }
-        if (entry.SourceId == RemoteModCatalogAdapter.SourceId)
+        if (job.CatalogInstall is null && entry.SourceId == RemoteModCatalogAdapter.SourceId)
         {
             entry = catalog.Snapshot.Entries.FirstOrDefault(candidate => candidate.Id == entry.Id && !candidate.IsStale && candidate.Links.Count > 0) ?? entry;
         }
@@ -386,7 +440,8 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
 
     private void InstallCore(Guid id, bool enable, bool allowVersionMismatch = false)
     {
-        if (pendingRetries.Contains(id) || !Jobs.Any(job => job.JobId == id && job.Phase == ModDownloadPhase.ReadyToInstall) ||
+        DownloadJobSnapshot? job = Jobs.FirstOrDefault(job => job.JobId == id && job.Phase == ModDownloadPhase.ReadyToInstall);
+        if (pendingRetries.Contains(id) || job is null ||
             !inspections.TryGetValue(id, out Inspection? state) || state.Plan is null || state.Error is not null || state.Installation is not null || state.Result is not null)
         {
             return;
@@ -409,12 +464,22 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("The installation location changed. Retry to check the download again.");
         }
+        if (job.CatalogInstall is { } intent)
+        {
+            ValidateInstallRelease(state.Plan.Entry);
+            if (intent.TargetProfile != targetProfile || !intent.DestinationRoot.Equals(installer.ModsRoot, pathComparison) ||
+                (intent.Owner is { } expected ? !MatchesOwner(expected, owner, local, pathComparison) : local is not null) ||
+                local is { PendingRemoval: true } or { RestartRequired: true } or { AwaitingValidation: true })
+            {
+                throw new InvalidOperationException("The installation destination or owner changed. Review the current installation before making changes.");
+            }
+        }
         RemoteModEntry accepted = state.Plan.Entry with { Version = state.Plan.Version };
         bool reinstall = false;
-        if (replacements.TryGetValue(id, out var replacement))
+        if (GetReplacement(job) is { } replacement)
         {
             if (!IsCurrentRelease(state.Plan.Entry) || local is not { Installed: true, CanUninstall: true, RestartRequired: false, AwaitingValidation: false } ||
-                local.InstallationId != replacement.InstallationId || local.Revision != replacement.Revision || local.Version != replacement.Version)
+                !MatchesOwner(replacement.Owner, owner, local, pathComparison))
             {
                 state.Cached = true;
                 replacements.Remove(id);
@@ -441,7 +506,23 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         bool autoEnable = runtime is ModRuntime live
             ? ModConfiguration.ReadBoolean(Path.Combine(live.PreferencesDirectory, "mods.ini"), "auto_enable_new_mods") ?? runtime.AutoEnableNewMods
             : runtime.AutoEnableNewMods;
-        state.Installation = owner.RequestInstallAsync(state.Plan, enable || autoEnable, lifetime.Token, enable, repair, relocateTo, allowVersionMismatch, reinstall: reinstall, expectedRevision: local?.Installed == true ? local.Revision : null);
+        state.Installation = owner.RequestInstallAsync(state.Plan, enable || autoEnable, lifetime.Token, enable, repair, relocateTo, allowVersionMismatch, reinstall: reinstall, expectedRevision: local?.Installed == true ? local.Revision : null,
+            expectUnowned: job.CatalogInstall is { Owner: null });
+    }
+
+    private (ModPackageReplacement Kind, DownloadInstallationOwner Owner)? GetReplacement(DownloadJobSnapshot job)
+    {
+        if (job.CatalogInstall is { } intent)
+        {
+            return intent is { Replacement: { } replacement, Owner: { } owner } ? (replacement, owner) : null;
+        }
+        return replacements.TryGetValue(job.JobId, out var legacy) ? legacy : null;
+    }
+
+    private static bool MatchesOwner(DownloadInstallationOwner expected, ModPackageInstaller owner, ModPackageInstallResult? current, StringComparison pathComparison)
+    {
+        return current is not null && expected.ModsRoot.Equals(owner.ModsRoot, pathComparison) && current.InstallationId == expected.InstallationId &&
+            current.Revision == expected.Revision && current.Version == expected.Version;
     }
 
     private async Task RefreshAsync(bool includeJunction, bool force)
@@ -505,7 +586,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             return;
         }
-        DownloadJobSnapshot[] stale = jobs.Where(job => job.Entry.Official is not null && job.Phase == ModDownloadPhase.Failed && job.HttpStatus is 404 or 410 && !replacements.ContainsKey(job.JobId) && refreshedMissingArtifacts.Add(job.JobId)).ToArray();
+        DownloadJobSnapshot[] stale = jobs.Where(job => job.CatalogInstall is null && job.Entry.Official is not null && job.Phase == ModDownloadPhase.Failed && job.HttpStatus is 404 or 410 && !replacements.ContainsKey(job.JobId) && refreshedMissingArtifacts.Add(job.JobId)).ToArray();
         if (stale.Length == 0)
         {
             return;
@@ -775,7 +856,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                         try
                         {
                             (ModPackageInstaller owner, ModPackageInstallResult? installed) = ResolveInstallation(job.Entry);
-                            if (!replacements.ContainsKey(job.JobId) && installed is not null && (installed.Installed || installed.RestartRequired) && job.Entry.CompareVersion(installed.Version) == 0)
+                            if (job.CatalogInstall is null && GetReplacement(job) is null && installed is not null && (installed.Installed || installed.RestartRequired) && job.Entry.CompareVersion(installed.Version) == 0)
                             {
                                 state.Result = installed;
                                 state.Error = installed.Error;
@@ -805,11 +886,16 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                         state.Cancellation?.Dispose();
                         state.Cancellation = null;
                     }
-                    if (job.InstallAfterDownload && state is { Plan: { VersionWarning: null }, Error: null, Result: null, Installation: null })
+                    if (job.InstallAfterDownload && (job.CatalogInstall is null || refresh is null && !catalogRefreshRequested) &&
+                        state is { Plan: { VersionWarning: null }, Error: null, Result: null, Installation: null })
                     {
                         try
                         {
-                            InstallCore(job.JobId, true);
+                            if (job.CatalogInstall is not null)
+                            {
+                                await QueueForJob(job.JobId).EnsurePersistedAsync(job.JobId).ConfigureAwait(false);
+                            }
+                            InstallCore(job.JobId, job.CatalogInstall?.Enable ?? true);
                         }
                         catch (Exception exception) when (exception is not OperationCanceledException)
                         {
@@ -950,12 +1036,13 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         bool pendingInstall = job.Phase != ModDownloadPhase.Cancelled && (pendingInstallation is not null
             || state?.Result is { RestartRequired: true, PendingRemoval: false } || awaitingValidation);
         bool pendingRemoval = installations.Any(item => item.SourceId == job.Entry.SourceId && item.Id == job.Entry.Id && item.PendingRemoval);
-        ModPackageReplacement? replacement = replacements.TryGetValue(job.JobId, out var intent) ? intent.Kind : null;
+        ModPackageReplacement? replacement = GetReplacement(job)?.Kind;
         bool installedCache = replacement is null && !pendingInstall && state?.Error is null && state?.Installation is null
             && (job.Phase is ModDownloadPhase.Paused or ModDownloadPhase.ReadyToInstall) && installations.Any(item => item.SourceId == job.Entry.SourceId && item.Id == job.Entry.Id && item.Available && !item.Pending && accepted.CompareVersion(item.Version) == 0);
         bool retrying = pendingRetries.Contains(job.JobId);
         string? versionWarning = state?.Plan?.VersionWarning;
         string? inspectionProblem = state?.Error;
+        bool continuingToInstall = job.CatalogInstall is not null && versionWarning is null && state is { Plan: not null, Error: null, Result: null };
         string phase = job.Phase switch
         {
             ModDownloadPhase.ReadyToInstall => state switch
@@ -965,6 +1052,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                 { Result.Installed: true } => "Installed",
                 { Result.RestartRequired: true } => "Waiting to apply",
                 { Installation: not null } => "Preparing installation",
+                _ when continuingToInstall => "Preparing installation",
                 { Plan: not null } => "Ready to install",
                 { Preparation: not null } => "Inspecting package",
                 _ => "Downloaded"
@@ -1018,13 +1106,13 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             transferring,
             job.Phase == ModDownloadPhase.Paused && !installedCache && !pendingInstall,
             !pendingInstall && (installedCache || transferring || job.Phase is ModDownloadPhase.Verifying or ModDownloadPhase.Paused or ModDownloadPhase.Failed or ModDownloadPhase.NeedsUserAction || job.Phase == ModDownloadPhase.ReadyToInstall && state?.Result is null && state?.Installation is null),
-            !retrying && !pendingRemoval && !pendingInstall && !installedCache && inspectionProblem is null && state is { Plan: not null, Result: null, Installation: null },
+            !retrying && !pendingRemoval && !pendingInstall && !installedCache && !continuingToInstall && inspectionProblem is null && state is { Plan: not null, Result: null, Installation: null },
             !retrying && state?.Cached != true && (inspectionProblem is not null || job.Phase is ModDownloadPhase.Failed or ModDownloadPhase.NeedsUserAction || !pendingInstall && !installedCache && versionWarning is not null && state is { Installation: null, Result: null }))
         {
             Replacement = replacement,
             VersionWarning = pendingInstall || installedCache || state?.Result is not null ? null : versionWarning,
             PreviewPlan = state is { Error: null, Installation: null, Result: null } ? state.Plan : null,
-            HasActivePackageWork = state is { Preparation: not null } or { Installation: not null },
+            HasActivePackageWork = continuingToInstall || state is { Preparation: not null } or { Installation: not null },
             CanDeleteDownload = !pendingInstall && state?.Installation is null && (job.Phase is ModDownloadPhase.ReadyToInstall or ModDownloadPhase.Paused) && job.ArchivePath is not null,
             CanOpenDownloadPage = job.Phase == ModDownloadPhase.NeedsUserAction && openDownloadPage is not null
         };
