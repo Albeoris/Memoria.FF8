@@ -1,11 +1,11 @@
 using Memoria.FF8.Assets;
-using Memoria.FF8.Events;
 using Memoria.FF8.Rendering;
 
 namespace Memoria.FF8;
 
 internal sealed class FieldModelAuthorPreview(FieldModel model)
 {
+    private const int SimulationFps = (int)ModelExchange.FramesPerSecond;
     private FieldSpringBoneSimulation? simulation;
     private int currentFrame = -1;
     private int activeSlot = -1;
@@ -32,11 +32,11 @@ internal sealed class FieldModelAuthorPreview(FieldModel model)
             return actor;
         }
         // A large timeline seek starts a new simulation at its target instead of replaying the whole action.
-        bool reset = simulation is null || slot != activeSlot || revision != activeRevision || target < currentFrame && !loop || target - currentFrame > EventEngine.SimulationFps;
-        int tick = (int)MathF.Floor(elapsed * EventEngine.SimulationFps);
+        bool reset = simulation is null || slot != activeSlot || revision != activeRevision || target < currentFrame && !loop || target - currentFrame > SimulationFps;
+        int tick = (int)MathF.Floor(elapsed * SimulationFps);
         if (reset)
         {
-            int initialFrame = target > EventEngine.SimulationFps || revision != activeRevision && slot == activeSlot ? target : 0;
+            int initialFrame = target > SimulationFps || revision != activeRevision && slot == activeSlot ? target : 0;
             simulation = new(Model.GetSpringBoneParents(), Model.SpringBones);
             currentFrame = initialFrame - 1;
             stationaryTick = tick;
@@ -47,14 +47,14 @@ internal sealed class FieldModelAuthorPreview(FieldModel model)
         int toAdvance = target >= currentFrame ? target - currentFrame : terminal - currentFrame + target;
         if (terminal == 1)
         {
-            toAdvance += Math.Clamp(tick - stationaryTick, 0, EventEngine.SimulationFps);
+            toAdvance += Math.Clamp(tick - stationaryTick, 0, SimulationFps);
             stationaryTick = tick;
         }
         for (int step = 0; step < toAdvance; step++)
         {
             currentFrame = (currentFrame + 1) % terminal;
             FieldAnimationBlend sample = new(currentFrame, currentFrame, 1, TerminalFrame: terminal, Loop: loop);
-            spring.Step(Model.ReadPresentationBoneTransforms(slot, currentFrame, null, 0, sample), actor.ModelToField(), 1f / EventEngine.SimulationFps);
+            spring.Step(Model.ReadPresentationBoneTransforms(slot, currentFrame, null, 0, sample), actor.ModelToField(), 1f / SimulationFps);
         }
         return actor with { SpringBones = new(spring, spring.Capture()) };
     }

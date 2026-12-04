@@ -187,7 +187,7 @@ public sealed class ModPreviewDocument
             }
             if (file.Format == ModFormat.Memoria)
             {
-                return entry.Category == "Models" && path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)
+                return entry.Category == "Models" && (path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || FieldSpringBoneMods.IsSpringDocumentPath(path))
                     || entry.Category == "Fields" && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && (profile.CompareFieldScene is not null || profile.RenderFieldPatch is not null);
             }
             if (file.Format != ModFormat.Junction)
@@ -772,6 +772,10 @@ public sealed class ModPreviewDocument
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, diagnostics.Select(error => error.Message)));
         }
+        if (FieldSpringBoneMods.IsSpringDocumentPath(file.RelativePath))
+        {
+            return CompareSpringModel(file, models, profile, cancellationToken);
+        }
         ModelModVariant? variant = models.Variants.FirstOrDefault(variant => variant.RelativePath.Equals(file.RelativePath, StringComparison.OrdinalIgnoreCase));
         if (variant is null)
         {
@@ -805,6 +809,27 @@ public sealed class ModPreviewDocument
             original = load();
         }
         return new(new(entry.Name) { Model = original }, new(entry.Name) { Model = models.Load(variant, original) });
+    }
+
+    private ModPreviewComparison CompareSpringModel(ModFile file, ModelMods models, ModPreviewResourcesProfile profile, CancellationToken cancellationToken)
+    {
+        ModCatalogSnapshot selected = new(catalog.Generation, catalog.Packages, [file]);
+        if (!FieldSpringBoneMods.TryPrepare(selected, out FieldSpringBoneMods springs, out IReadOnlyList<ModDiagnostic> diagnostics))
+        {
+            throw new InvalidDataException(string.Join(Environment.NewLine, diagnostics.Select(error => error.Message)));
+        }
+        FieldSpringBoneMod definition = springs.Definitions.Single();
+        using IResourceSource source = GameDataSourceFactory.Open(profile.GameDirectory, profile.ModelSourceDirectory, profile.Language);
+        using GameAssets assets = new(profile.GameDirectory, resources: new(source, profile.Language));
+        // A shared MCH supplies the mesh and rig. A field using it supplies the native animation clips.
+        string libraryPath = definition.ModelId + ".mch";
+        ModelCatalogEntry target = definition.Entry is int index
+            ? assets.GetFieldModelSource(definition.Field, index)
+            : assets.EnumerateFieldModelSources(cancellationToken).FirstOrDefault(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.ModelLibraryResource, libraryPath))
+                ?? throw new InvalidDataException($"No field model uses the main character rig {definition.MainCharacter} in the selected game resources.");
+        FieldModel original = assets.LoadFieldModelSource(target);
+        FieldModel modded = definition.Apply(models.Apply(target.Id, original));
+        return new(new(target.Name) { FieldModel = original }, new(target.Name) { FieldModel = modded });
     }
 
     private static ModPreviewComparison CompareFieldText(ModFile file, ModPreviewResourcesProfile profile, ResourceKey key)

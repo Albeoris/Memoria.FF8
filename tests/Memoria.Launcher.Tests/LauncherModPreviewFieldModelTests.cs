@@ -11,6 +11,62 @@ namespace Memoria.Launcher.Tests;
 
 public sealed class LauncherModPreviewFieldModelTests
 {
+    [Fact]
+    public async Task SeiferCoatPhysicsShowsTheNativeModelWithAndWithoutSprings()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(game), "Configure installed FFVIII resources.");
+
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string root = Path.Combine(Path.GetTempPath(), "launcher-preview-springs-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            const string address = "models/field/main_chr/d032.springs.glb";
+            string payload = Path.Combine(root, "package");
+            string path = Path.Combine(payload, address);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (Stream profile = typeof(LauncherModPreviewFieldModelTests).Assembly.GetManifestResourceStream("SeiferCoatSpringProfile")!)
+            using (FileStream destination = File.Create(path))
+            {
+                profile.CopyTo(destination);
+            }
+
+            using ModRuntime mods = new(root, watch: false);
+            ModPackageInstaller installer = new(Path.Combine(root, "state"), Path.Combine(root, "Mods"), "Classic/en/test");
+            using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", false);
+            await library.StopAsync();
+            ModPackage package = new("Memoria/Seifer Coat Physics", "Seifer Coat Physics", ModFormat.Memoria, null, false, ModEffectiveStatus.Disabled, payload);
+            ModPreviewDocument document = await library.OpenPreviewAsync(null, package, token);
+            ModPreviewResourcesProfile resources = CatalogPreviewPresentation.CreateProfile(game!, null, "en");
+            ModPreviewEntry item = Assert.IsType<ModPreviewEntry>(document.CreateComparisonTree(resources).InitialPath.Last().Entry);
+            Assert.Equal(address, item.Id);
+            ModPreviewComparison comparison = await CatalogPreviewPresentation.CompareAsync(document, item, resources, token);
+
+            FieldModel before = Assert.IsType<FieldModel>(comparison.Before.FieldModel);
+            FieldModel after = Assert.IsType<FieldModel>(comparison.After.FieldModel);
+            Assert.Equal("d032", before.MainCharacterSourceId);
+            Assert.Same(before.Faces, after.Faces);
+            Assert.Same(before.Animations, after.Animations);
+            Assert.Empty(before.SpringBones);
+            Assert.NotEmpty(after.SpringBones);
+            foreach (ModPreviewSide side in new[] { comparison.Before, comparison.After })
+            {
+                PixelImage image = Assert.IsType<PixelImage>(side.Image);
+                Assert.Contains(image.Pixels, pixel => pixel != image.Pixels[0]);
+            }
+
+            ModPreviewComparison posed = CatalogPreviewPresentation.DrawModels(comparison, 0.4f, 0.6f);
+            Assert.False(posed.Before.Image!.Pixels.SequenceEqual(posed.After.Image!.Pixels));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     [Theory]
     [InlineData("p011", "glfurin1", 6)]
     [InlineData("p025", "gpbig1a", 9)]

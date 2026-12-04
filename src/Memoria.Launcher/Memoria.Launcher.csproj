@@ -36,6 +36,7 @@
     <Compile Include="../Memoria.FF8.App/CatalogNativeMedia.cs" Link="CatalogNativeMedia.cs" />
     <Compile Include="../Memoria.FF8.App/PcmAudioOutput.cs" Link="PcmAudioOutput.cs" />
     <Compile Include="../Memoria.FF8.App/ModelPreviewRenderer.cs" Link="ModelPreviewRenderer.cs" />
+    <Compile Include="../Memoria.FF8.App/FieldModelAuthorPreview.cs" Link="FieldModelAuthorPreview.cs" />
     <Compile Include="../Memoria.FF8.App/GameUi/ModelPreviewCamera.cs" Link="ModelPreviewCamera.cs" />
     <ProjectReference Include="../Memoria.FF8.Rendering/Memoria.FF8.Rendering.csproj" />
     <ProjectReference Include="../Memoria.FF8.Audio/Memoria.FF8.Audio.csproj" />

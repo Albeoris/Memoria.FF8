@@ -23,7 +23,14 @@ internal static class ModelPreviewRenderer
 
     public static PixelImage RenderFieldModel(FieldModel model, ModelPreviewCamera camera, int animation, float seconds, ModelPreviewBounds framing, int width, int height)
     {
-        ActorVisual actor = FieldPreviewActor(animation, FieldFrame(model, animation, seconds));
+        float frame = FieldFrame(model, animation, seconds);
+        ActorVisual actor = FieldPreviewActor(animation, frame);
+        if (model.SpringBones.Count > 0)
+        {
+            FieldModelAuthorPreview preview = new(model);
+            _ = preview.Sample(animation, 0, loop: true);
+            actor = actor with { SpringBones = preview.Sample(animation, frame, loop: true, elapsed: seconds).SpringBones };
+        }
         byte[] rgba = RenderFieldActor(null, model, camera, actor, framing, width, height);
         return new(width, height, MemoryMarshal.Cast<byte, Rgba32>(rgba).ToArray());
     }
