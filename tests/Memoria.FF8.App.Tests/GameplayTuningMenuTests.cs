@@ -52,19 +52,26 @@ public sealed class GameplayTuningMenuTests
     }
 
     [Fact]
-    public void Debug_room_has_one_entry_and_three_compact_peer_pages()
+    public void Debug_room_has_one_entry_and_three_sidebar_pages_with_a_shared_draft()
     {
         MenuController menus = Create(out _);
         Assert.Single(menus.Entries, row => row.Id == "gameplay-rules");
         Open(menus);
-        Assert.Equal(new[] { "DrawBonus", "ApMultiplier", "ExperienceMultiplier", "GuardianExperienceMultiplier", "previous", "next", "apply", "cancel" }, menus.Entries.Select(row => row.Id));
-        menus.Execute(new("gameplay-rule-page", Value: "1"));
+        Assert.Equal(new[] { "DrawBonus", "ApMultiplier", "ExperienceMultiplier", "GuardianExperienceMultiplier", "apply", "cancel" }, menus.Entries.Select(row => row.Id));
+        Edit(menus, "DrawBonus", "5");
+        menus.Navigate(MenuInput.Left);
+        Assert.Equal("settings-nav-debug-gameplay-0", menus.BuildView().FocusedElement?.Id);
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal("DrawBonus", menus.BuildView().FocusedElement?.Id);
+        OpenPage(menus, 1);
         Assert.Contains(menus.Entries, row => row.Id == "UnlimitedMagic" && row.Label.Contains("Infinite magic"));
         Assert.Contains(menus.Entries, row => row.Id == "MaximumDamage");
-        menus.Execute(new("gameplay-rule-page", Value: "1"));
+        OpenPage(menus, 1, current: 1);
         Assert.Contains(menus.Entries, row => row.Id == "First");
         Assert.Contains(menus.Entries, row => row.Id == "UnrestrictedScanRotation");
         Assert.DoesNotContain(menus.Entries, row => row.Label.Contains("Save anywhere", StringComparison.OrdinalIgnoreCase));
+        OpenPage(menus, -2, current: 2);
+        Assert.Contains(menus.Entries, row => row.Id == "DrawBonus" && row.Label.EndsWith("5"));
         menus.Navigate(MenuInput.Cancel);
         Assert.Equal("debug-battle", menus.ScreenId);
     }
@@ -84,7 +91,7 @@ public sealed class GameplayTuningMenuTests
         });
         menus.Open("debug-room", true);
         Open(menus);
-        menus.Execute(new("gameplay-rule-page", Value: "1"));
+        OpenPage(menus, 1);
         Edit(menus, "MaximumDamage", input);
         Assert.Equal(9999, saved.MaximumDamage);
         Assert.Equal(0, writes);
@@ -101,7 +108,7 @@ public sealed class GameplayTuningMenuTests
     {
         MenuController menus = Create(out var read);
         Open(menus);
-        menus.Execute(new("gameplay-rule-page", Value: "1"));
+        OpenPage(menus, 1);
         Edit(menus, "MaximumDamage", input);
         Assert.Equal("debug-gameplay-number", menus.ScreenId);
         Assert.NotEmpty(menus.Message);
@@ -115,7 +122,7 @@ public sealed class GameplayTuningMenuTests
     {
         MenuController menus = Create(out var read);
         Open(menus);
-        menus.Execute(new("gameplay-rule-page", Value: "-1"));
+        OpenPage(menus, 2);
         Edit(menus, "First", "0.390625");
         Assert.False(menus.Entries.Single(row => row.Id == "apply").Enabled);
         menus.Execute(new("gameplay-rule-apply"));
@@ -156,7 +163,7 @@ public sealed class GameplayTuningMenuTests
         menus.ConnectGameplayTuning(() => tuning, value => tuning = value, field => field == "MaximumDamage" ? "Required by an enabled mod." : null, () => "Current game. Battle changes take effect next battle.");
         menus.Open("debug-room", true);
         Open(menus);
-        menus.Execute(new("gameplay-rule-page", Value: "1"));
+        OpenPage(menus, 1);
         MenuEntry locked = menus.Entries.Single(row => row.Id == "MaximumDamage");
         Assert.False(locked.Enabled);
         Assert.Contains("100000", locked.Label);
@@ -230,6 +237,18 @@ public sealed class GameplayTuningMenuTests
         menus.SelectEntry("debug-battle", "gameplay-rules");
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("debug-gameplay-rules", menus.ScreenId);
+    }
+
+    private static void OpenPage(MenuController menus, int offset, int current = 0)
+    {
+        menus.Navigate(MenuInput.Tab);
+        Assert.Equal("settings-nav-debug-gameplay-" + current, menus.BuildView().FocusedElement?.Id);
+        for (int step = 0; step < Math.Abs(offset); step++)
+        {
+            menus.Navigate(offset < 0 ? MenuInput.Up : MenuInput.Down);
+        }
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(menus.Entries[0].Id, menus.BuildView().FocusedElement?.Id);
     }
 
     private static void Edit(MenuController menus, string field, string input)

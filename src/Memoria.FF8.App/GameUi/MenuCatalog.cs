@@ -188,11 +188,11 @@ public static class MenuCatalog
         [
             new MenuEntry("title", c.SystemText("debug.quit.title-screen", "Return to title screen"), c.SystemText("debug.quit.title-help", "Return to the title screen. Unsaved game progress will be lost."), Action: new MenuAction("return-to-title"), Enabled: c.ReturnToTitleAvailable)
         ], c => [c.SystemText("debug.quit.unsaved", "Unsaved game progress will be lost. Cancel to keep playing.")]);
-        Add("debug-session", "Session", "Change names, switch worlds or return to the title screen.", false, c => c.DebugSessionEntries());
+        Add("debug-session", "Session", "Change names in the current game.", false, c => c.DebugSessionEntries());
         Add("debug-resources", "Scene and resources", "Inspect fields and work with installed or authored resources.", false, c => c.DebugResourceEntries());
         Add("debug-interface", "Interface and translation", "Preview game screens and open the translation workbench.", false, c => c.DebugInterfaceEntries());
         Add("debug-diagnostics", "Diagnostics", "Record frame timings, run automation and edit developer shortcuts.", false, c => c.DebugDiagnosticEntries());
-        Add("debug-room", "Debug Room", "Development, inspection and session tools.", false, c => [.. c.DebugFamilies(), c.DebugTraceEntry(), .. c.InstantOutcomeEntries()]);
+        Add("debug-room", "Debug Room", "Development, inspection and session tools.", false, c => c.DebugRoomEntries());
     }
 
     private static MenuEntry Link(MenuController c, string destination, string label, string help) => new(destination, label, help, destination);

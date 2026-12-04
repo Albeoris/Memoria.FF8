@@ -250,6 +250,12 @@ public sealed partial class MenuController
             InvokeSettingsActions(settingsActions);
             return true;
         }
+        if (settingsPane == SettingsPane.Inspector && input is MenuInput.Left or MenuInput.FocusLeft ||
+            settingsPane == SettingsPane.Navigation && input is MenuInput.Right or MenuInput.FocusRight)
+        {
+            FocusSettingsPane(SettingsPane.Content);
+            return true;
+        }
         if (workspace.Navigation.Visible && (input is MenuInput.Tab or MenuInput.FocusLeft))
         {
             FocusSettingsPane(SettingsPane.Navigation);
@@ -300,7 +306,7 @@ public sealed partial class MenuController
             }
             return true;
         }
-        return (IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsAppearanceEditor || IsDebugDrilldownScreen && ScreenId != "debug-gameplay-number") && NavigatePlayerSettingsContent(input, view, workspace);
+        return (IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsAppearanceEditor || IsDebugWorkspaceScreen && !IsResourceAuthoringMenu || IsDebugDrilldownScreen && ScreenId != "debug-gameplay-number") && NavigatePlayerSettingsContent(input, view, workspace);
     }
 
     private bool NavigatePlayerSettingsContent(MenuInput input, UiView view, UiSettingsWorkspace workspace)
@@ -356,7 +362,11 @@ public sealed partial class MenuController
             }
             else
             {
-                focused?.Key(input == MenuInput.Left ? UiKey.Left : UiKey.Right);
+                bool handled = focused?.Key(input == MenuInput.Left ? UiKey.Left : UiKey.Right) == true;
+                if (!handled && input == MenuInput.Left && ScreenId == "debug-gameplay-rules")
+                {
+                    FocusSettingsPane(SettingsPane.Navigation);
+                }
             }
             return true;
         }

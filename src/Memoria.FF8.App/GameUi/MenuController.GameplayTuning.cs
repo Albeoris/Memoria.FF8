@@ -123,8 +123,6 @@ public sealed partial class MenuController
             string label = GameplayTuningLabel(field) + "   " + GameplayTuningDisplay(field);
             rows.Add(new MenuEntry(field, label, help, Action: new MenuAction("gameplay-rule-edit", field), Enabled: GameplayTuningAvailable && locked is null) { DisabledReason = locked });
         }
-        rows.Add(new("previous", RuleText("previous", "Previous page"), RuleText("help.previous", "Keep the draft and show the previous group."), Action: new("gameplay-rule-page", Value: "-1")));
-        rows.Add(new("next", RuleText("next", "Next page"), RuleText("help.next", "Keep the draft and show the next group."), Action: new("gameplay-rule-page", Value: "1")));
         rows.Add(new("apply", RuleText("apply", "Apply"), RareItemTotal == 100m ? RuleText("help.apply", "Apply this draft to the current game. Save normally to retain it.") : RuleText("help.rare-total", "Rare Item slots must total exactly 100% before applying."), Action: new("gameplay-rule-apply"), Enabled: GameplayTuningAvailable && RareItemTotal == 100m));
         rows.Add(new("cancel", RuleText("cancel", "Cancel"), RuleText("help.cancel", "Discard the draft."), Action: new("menu-back")));
         return rows;
@@ -314,12 +312,7 @@ public sealed partial class MenuController
         }
         else if (ScreenId == "debug-gameplay-rules")
         {
-            if (action.Kind == "gameplay-rule-page")
-            {
-                gameplayTuningPage = (gameplayTuningPage + (action.Value == "-1" ? 2 : 1)) % 3;
-                Select(0, Entries.Count);
-            }
-            else if (action.Kind == "gameplay-rule-edit" && GameplayTuningFields[gameplayTuningPage].Contains(action.SubjectId) && GameplayTuningLock(action.SubjectId) is null)
+            if (action.Kind == "gameplay-rule-edit" && GameplayTuningFields[gameplayTuningPage].Contains(action.SubjectId) && GameplayTuningLock(action.SubjectId) is null)
             {
                 if (IsGameplayToggle(action.SubjectId))
                 {

@@ -8,13 +8,13 @@ Press **F2** to open Debug Room, or change its binding in [Controls](controls.md
 
 | Section | Purpose |
 | --- | --- |
-| Session | Rename characters, switch worlds or return to the title screen. |
+| Session | Rename characters in the current game. |
 | Battle | Set encounter rules, edit party weapons and Limit Breaks, adjust current-game rules or launch an isolated laboratory scenario. |
 | Scene and resources | Inspect the current field, textures and [models](../modding/model-mods.md). Open the 3D field, lighting or mod tools. |
 | Interface and translation | Try the menu gallery or open the translation workbench. Gallery changes stay in the example. |
 | Diagnostics | Record frame timings, control automated play and edit developer shortcuts. |
 
-The root also offers frame timing capture and the outcome commands for the active battle or card match. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
+The first command on the main page switches worlds, and **Quit** at the bottom returns to the title screen. The main page also offers frame timing capture and outcome commands for the active battle or card match. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
 
 ## Recording low FPS
 
@@ -36,7 +36,7 @@ Battle rows include the arena, actual render target and MSAA, scene reuse, and t
 
 ## Gameplay rules
 
-One editor contains three pages: **Rewards & Draw**, **Magic & damage**, and **Rare Item & Scan**. Numeric fields open a keypad and also accept keyboard input. Previous/Next keeps the draft; Apply commits it and Cancel discards it. Save the game to retain applied values. An active battle keeps its captured rules until it ends.
+One editor contains three pages: **Rewards & Draw**, **Magic & damage**, and **Rare Item & Scan**. Numeric fields open a keypad and also accept keyboard input. Choose pages in the sidebar, or use **Sections** when it is collapsed. Switching pages keeps the draft. **Apply** commits it and **Cancel** discards it. Save the game to retain applied values. An active battle keeps its captured rules until it ends.
 
 Draw bonus (0–100) adds to successful draws only; failure still awards nothing and spell stock remains capped at 100. AP, character EXP and GF EXP have separate multipliers (0–100, default 1). The imported character-EXP option does not change GF EXP. Field interactions already in progress retain their captured bonus. World-map Draw acquisition is not implemented yet.
 

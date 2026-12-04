@@ -118,7 +118,7 @@ public sealed class DebugRoomSettingsTests
         menus.Open("debug-room", true);
         Assert.All(menus.Entries.Where(row => row.Id is "instant-victory" or "instant-defeat"), row => Assert.False(row.Enabled));
         Assert.Equal("Win current Triple Triad match", menus.Entries.Single(entry => entry.Id == "instant-victory").Label);
-        Assert.Equal("debug-session", menus.SelectedEntry?.Id);
+        Assert.Equal("world-switch", menus.SelectedEntry?.Id);
         menus.Execute(new("battle-debug-outcome", Value: "Victory"));
         Assert.Equal(0, completions);
         playerTurn = true;
@@ -213,7 +213,7 @@ public sealed class DebugRoomSettingsTests
         MenuController menus = new();
         menus.ConnectPreferences(() => preferences, _ => writes++);
         menus.Open("debug-room", true);
-        Assert.Equal(new[] { "Session", "Battle", "Scene and resources", "Interface and translation", "Diagnostics", "Start FPS trace" }, menus.Entries.Select(entry => entry.Label));
+        Assert.Equal(new[] { "world-switch", "debug-session", "debug-battle", "debug-resources", "debug-interface", "debug-diagnostics", "start-fps-trace", "quit" }, menus.Entries.Select(entry => entry.Id));
         menus.Push("debug-interface");
         menus.SelectEntry("debug-interface", "debug-gallery");
         menus.Navigate(MenuInput.Confirm);
@@ -284,19 +284,58 @@ public sealed class DebugRoomSettingsTests
         Assert.Equal("debug-room", menu.ScreenId);
     }
 
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(640)]
+    public void Debug_room_keeps_command_focus_and_can_return_from_details_with_left(int width)
+    {
+        MenuController menus = new();
+        menus.PrepareViewport(width, 720);
+        menus.Open("debug-room", true);
+        menus.SelectEntry("debug-room", "debug-session");
+
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal("debug-session", menus.BuildView().FocusedElement?.Id);
+        menus.Navigate(MenuInput.FocusRight);
+        Assert.Equal("settings-scroll-inspector", menus.BuildView().FocusedElement?.Id);
+        menus.Navigate(MenuInput.Left);
+        Assert.Equal("debug-session", menus.BuildView().FocusedElement?.Id);
+        menus.Navigate(MenuInput.Down);
+        Assert.Equal("debug-battle", menus.BuildView().FocusedElement?.Id);
+    }
+
+    [Fact]
+    public void Debug_room_sidebar_opens_the_selected_section_after_root_commands_move()
+    {
+        MenuController menus = new();
+        menus.Open("debug-room", true);
+        menus.SelectEntry("debug-room", "debug-battle");
+        menus.Navigate(MenuInput.Confirm);
+
+        menus.Navigate(MenuInput.Tab);
+        Assert.Equal("settings-nav-debug-session", menus.BuildView().FocusedElement?.Id);
+        menus.Navigate(MenuInput.Down);
+        menus.Navigate(MenuInput.Down);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("debug-resources", menus.ScreenId);
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("debug-room", menus.ScreenId);
+        Assert.Equal("debug-resources", menus.SelectedEntry?.Id);
+    }
+
     [Fact]
     public void QuitOnlyOffersReturningToTitle()
     {
         int requests = 0;
         MenuController menus = new();
         menus.QuitRequested += () => requests++;
-        menus.Open("debug-session", true);
+        menus.Open("debug-room", true);
 
         Assert.Equal("quit", menus.Entries[^1].Id);
         Assert.False(menus.Entries[^1].Enabled);
         menus.ReturnToTitleRequested += () => { };
         Assert.True(menus.Entries[^1].Enabled);
-        menus.SelectEntry("debug-session", "quit");
+        menus.SelectEntry("debug-room", "quit");
         menus.Navigate(MenuInput.Confirm);
 
         Assert.Equal("debug-quit", menus.ScreenId);
@@ -313,12 +352,12 @@ public sealed class DebugRoomSettingsTests
         MenuController menus = new();
         menus.ReturnToTitleRequested += () => titles++;
         menus.QuitRequested += () => exits++;
-        menus.Open("debug-session", true);
-        menus.SelectEntry("debug-session", "quit");
+        menus.Open("debug-room", true);
+        menus.SelectEntry("debug-room", "quit");
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("title", menus.SelectedEntry?.Id);
         menus.Navigate(MenuInput.Cancel);
-        Assert.Equal("debug-session", menus.ScreenId);
+        Assert.Equal("debug-room", menus.ScreenId);
         Assert.Equal("quit", menus.SelectedEntry?.Id);
         Assert.Equal(0, titles);
         Assert.Equal(0, exits);

@@ -10,7 +10,7 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> DebugFamilies() =>
     [
-        new("debug-session", SystemText("debug.family.session", "Session"), SystemText("debug.family.session.help", "Change names, switch worlds or return to the title screen."), "debug-session"),
+        new("debug-session", SystemText("debug.family.session", "Session"), SystemText("debug.family.session.help", "Change names in the current game."), "debug-session"),
         new("debug-battle", SystemText("debug.family.battle", "Battle"), SystemText("debug.family.battle.help", "Set encounter rules, edit party equipment or build an isolated battle."), "debug-battle"),
         new("debug-resources", SystemText("debug.family.resources", "Scene and resources"), SystemText("debug.family.resources.help", "Inspect fields or edit resources and packages."), "debug-resources"),
         new("debug-interface", SystemText("debug.family.interface", "Interface and translation"), SystemText("debug.family.interface.help", "Preview game screens and open the translation workbench."), "debug-interface"),
@@ -19,11 +19,18 @@ public sealed partial class MenuController
 
     internal MenuEntry DebugTraceEntry() => new("start-fps-trace", SystemText("debug.fps-trace.start", "Start FPS trace"), SystemText("debug.fps-trace.help", "Record frame timings. Press F2 to stop and prepare a GitHub report."), Action: new("start-fps-trace"), Enabled: PerformanceTraceAvailable);
 
+    internal IReadOnlyList<MenuEntry> DebugRoomEntries() =>
+    [
+        new("world-switch", SystemText("debug.session.switch.ff7", "Switch world: FFVII"), WorldSwitchHelp, Action: new("switch-world"), Enabled: WorldSwitchAvailable),
+        .. DebugFamilies(),
+        DebugTraceEntry(),
+        .. InstantOutcomeEntries(),
+        new("quit", SystemText("ui.register.entry.label.quit", "Quit"), SystemText("debug.quit.help", "Return to the title screen."), "debug-quit", Enabled: ReturnToTitleAvailable)
+    ];
+
     internal IReadOnlyList<MenuEntry> DebugSessionEntries() =>
     [
-        new("debug-names", SystemText("debug.session.names", "Names"), SystemText("ui.register.entry.help.edit.supported.names.in.the.current.game.save", "Edit supported names in the current game. Save normally to retain them."), "debug-names", Enabled: NamingAvailable),
-        new("world-switch", SystemText("debug.session.switch.ff7", "Switch world: FFVII"), WorldSwitchHelp, Action: new("switch-world"), Enabled: WorldSwitchAvailable),
-        new("quit", SystemText("ui.register.entry.label.quit", "Quit"), SystemText("debug.quit.help", "Return to the title screen."), "debug-quit", Enabled: ReturnToTitleAvailable)
+        new("debug-names", SystemText("debug.session.names", "Names"), SystemText("ui.register.entry.help.edit.supported.names.in.the.current.game.save", "Edit supported names in the current game. Save normally to retain them."), "debug-names", Enabled: NamingAvailable)
     ];
 
     internal IReadOnlyList<MenuEntry> DebugResourceEntries() =>
@@ -59,10 +66,8 @@ public sealed partial class MenuController
         IReadOnlyList<MenuEntry> entries = Entries;
         bool root = ScreenId == "debug-room";
         UiStack navigation = new() { Gap = 4, UseMeasuredSizes = true };
-        for (int index = 0; index < families.Count; index++)
+        foreach (MenuEntry family in families)
         {
-            MenuEntry family = families[index];
-            int familyIndex = index;
             UiActionSettingRow button = new()
             {
                 Id = "settings-nav-" + family.Id,
@@ -71,7 +76,7 @@ public sealed partial class MenuController
                 FontSize = 17 * TextScale,
                 TextInset = 20,
                 ContentMeasured = true,
-                Click = () => OpenDebugFamily(family, familyIndex)
+                Click = () => OpenDebugFamily(family.Id)
             };
             navigation.Children.Add(button);
         }
@@ -80,10 +85,6 @@ public sealed partial class MenuController
         for (int index = 0; index < entries.Count; index++)
         {
             MenuEntry entry = entries[index];
-            if (root && index == families.Count)
-            {
-                rows.Children.Add(new UiLabel { Text = SystemText("debug.quick.title", "Quick commands"), FontSize = 23 * TextScale });
-            }
             if (ScreenId == "debug-battle" && entry.Id == "Battle policy")
             {
                 rows.Children.Add(new UiLabel { Text = SystemText("debug.battle.encounter-rules", "Encounter rules"), FontSize = 23 * TextScale });
@@ -160,9 +161,9 @@ public sealed partial class MenuController
         }
     }
 
-    private void OpenDebugFamily(MenuEntry family, int index)
+    private void OpenDebugFamily(string familyId)
     {
-        if (ScreenId == family.Id)
+        if (ScreenId == familyId)
         {
             return;
         }
@@ -177,7 +178,8 @@ public sealed partial class MenuController
                 Push("debug-room");
             }
         }
-        Activate(index);
+        SelectEntry("debug-room", familyId);
+        Activate(SelectedIndex);
     }
 
     private string? DebugApplicationScope(MenuEntry entry)
