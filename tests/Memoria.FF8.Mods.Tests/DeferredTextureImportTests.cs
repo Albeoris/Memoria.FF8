@@ -68,6 +68,69 @@ public sealed class DeferredTextureImportTests
         Assert.Equal(0, runtime.Catalog.Generation);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectedImportDoesNotLosePreparedRemovalOfLastResourceProvider(bool failCommit)
+    {
+        using Fixture fixture = new();
+        const string providerId = "Memoria/provider";
+        const string declaration = "names.txt";
+        string provider = Path.Combine(fixture.Root, "Memoria", "provider");
+        Directory.CreateDirectory(provider);
+        File.WriteAllText(Path.Combine(provider, declaration), "override");
+        ResourceKey names = new("text/test/names");
+        using InMemoryResourceSource source = new(new("memory", GameDataEdition.Classic, []));
+        ResourceService resources = new(source);
+        int discardedRemovals = 0;
+        using ModRuntime runtime = new(modsDirectory: fixture.Root, watch: false, prepare: candidate =>
+        {
+            ModFile? file = candidate.FindAll(ModFormat.Memoria, declaration).SingleOrDefault();
+            StaticTextResource[] text = file is null ? [] : [new(names, [System.Text.Encoding.UTF8.GetString(file.ReadBytes())], file.PackageId, file.RelativePath)];
+            ResourceService.PreparedResources prepared = resources.Prepare(null, textResources: text);
+            if (candidate.Files.Any(file => file.PackageId == fixture.Package.Id))
+            {
+                return failCommit
+                    ? new(true, Commit: () => prepared.Commit(beforePublish: () => throw new IOException("second publication participant rejected the import")))
+                    : new(false);
+            }
+            return new(true, Commit: () => prepared.Commit()) { Discard = file is null ? () => discardedRemovals++ : null };
+        });
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        ModCatalogSnapshot initial = runtime.Catalog;
+        Assert.Equal("override", resources.ReadText(names, 0));
+
+        Assert.True(runtime.SetEnabled(providerId, false).Success);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.Equal(TextureImportApplyResult.Failed, runtime.TryApplyTextureImport(fixture.Transaction, fixture.Package));
+        Assert.Equal(1, discardedRemovals);
+        Assert.False(File.Exists(fixture.Output));
+        Assert.Same(initial, runtime.Catalog);
+        Assert.Equal(1, resources.Generation);
+        Assert.Equal("override", resources.ReadText(names, 0));
+
+        Assert.True(runtime.IsReloadPending);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Equal(initial.Generation + 1, runtime.Catalog.Generation);
+        Assert.Equal(2, resources.Generation);
+        Assert.Equal("original", resources.ReadText(names, 0, "original"));
+
+        Assert.True(runtime.SetEnabled(providerId, true).Success);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Equal(initial.Generation + 2, runtime.Catalog.Generation);
+        Assert.Equal(3, resources.Generation);
+        Assert.Equal("override", resources.ReadText(names, 0));
+
+        runtime.RequestRefresh();
+        Assert.False(runtime.PreparePending(force: true));
+        Assert.False(runtime.CommitPending());
+        Assert.Equal(initial.Generation + 2, runtime.Catalog.Generation);
+        Assert.Equal(3, resources.Generation);
+    }
+
     [Fact]
     public void Normal_watch_preparation_keeps_deferred_candidate_alive_until_commit()
     {

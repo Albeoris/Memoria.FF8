@@ -87,13 +87,20 @@ public sealed partial class ModRuntime
             }
             if (explicitTextureImport is null)
             {
+                bool displacedRefresh = pending is not null || deferredDiscovery is not null;
                 pendingPreparation?.Discard?.Invoke();
                 deferredPreparation?.Discard?.Invoke();
                 deferredPreparation = null;
                 pending = null;
                 pendingPreparation = null;
                 pendingLighting = null;
+                pendingFieldScenes3D = null;
                 deferredDiscovery = null;
+                if (displacedRefresh)
+                {
+                    // Rebuild any displaced catalog preparation even if this import never commits.
+                    RequestRefreshCore(DateTime.MinValue);
+                }
                 HashSet<string> replaced = transaction.FrozenFiles.Select(file => file.RelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 IEnumerable<string> preservedPaths = catalog.Files.Concat(fileEntries.Values.Select(entry => entry.File)).Where(file => file.PackageId.Equals(candidatePackage.Id, StringComparison.OrdinalIgnoreCase) && !replaced.Contains(file.RelativePath)).Select(file => file.RelativePath);
                 string[] contributions = preservedPaths.Concat(transaction.FrozenFiles.Select(file => file.RelativePath)).ToArray();
