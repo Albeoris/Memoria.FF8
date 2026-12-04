@@ -411,10 +411,18 @@ internal sealed partial class Ff7Scene
 
     private sealed class GuestFieldEntry(CrossoverSuspendedGuestState.PreparedEdit edit, CharacterAppearanceMapping[] mappings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets> readAssets) : IFf7GuestFieldEntry
     {
+        private int[]? projectedParty;
+        private CrossoverGuestFieldVitals? projectedVitals;
+
         public IFf7GuestFieldVitals? ForParty(IReadOnlyList<int> party)
         {
-            Ff7MixedCombatBinding[] bindings = ResolveMappedCombat(party, edit.State, mappings, requireUnique: true);
-            return bindings.Length == 0 ? null : new CrossoverGuestFieldVitals(edit.State, bindings, readInstalled, readAssets);
+            if (projectedParty is null || !projectedParty.SequenceEqual(party))
+            {
+                Ff7MixedCombatBinding[] bindings = ResolveMappedCombat(party, edit.State, mappings, requireUnique: true);
+                projectedParty = party.ToArray();
+                projectedVitals = bindings.Length == 0 ? null : new(edit.State, bindings, readInstalled, readAssets);
+            }
+            return projectedVitals;
         }
 
         public void Commit()

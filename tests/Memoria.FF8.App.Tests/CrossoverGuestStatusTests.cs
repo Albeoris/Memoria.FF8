@@ -50,13 +50,20 @@ public sealed class CrossoverGuestStatusTests
         Assert.Equal(0, owner.Revision);
         Assert.Null(guest.ReadStatus(0, assets, catalog, (_, text) => text, "en"));
         Assert.Same(status, guest.ReadStatus(storyCharacter, assets, catalog, (_, text) => text, "en"));
+        GameplaySaveComponentDocument current = owner.Read();
+        owner.Commit(owner.Revision, current with { Economy = current.Economy with { Gil = current.Economy.Gil + 1 } });
+        Assert.Same(status, guest.ReadStatus(storyCharacter, assets, catalog, (_, text) => text, "en"));
 
         CrossoverGuestStatus localized = Assert.IsType<CrossoverGuestStatus>(guest.ReadStatus(storyCharacter, assets, catalog, (key, text) => key == "battle.status.poison" ? "Gift" : text, "de"));
         Assert.Equal("Gift", Assert.Single(localized.Conditions));
+        owner.Commit(owner.Revision, owner.Read() with { BattleLoadouts = null });
+        CrossoverGuestStatus unequipped = Assert.IsType<CrossoverGuestStatus>(guest.ReadStatus(storyCharacter, assets, catalog, (key, text) => key == "battle.status.poison" ? "Gift" : text, "de"));
+        Assert.NotSame(localized, unequipped);
+        Assert.Equal(catalog.WeaponName(0), unequipped.Weapon);
         vitals.Records[0] = vitals.Records[0] with { Experience = NativeStatDefinitions.ExperienceForLevel(vitals.MaximumCharacterLevel, vitals.Definitions.Characters[0]) };
-        owner.Commit(owner.Revision, owner.Read() with { Characters = GameplaySaveCharacters.Capture(vitals), BattleLoadouts = null });
+        owner.Commit(owner.Revision, owner.Read() with { Characters = GameplaySaveCharacters.Capture(vitals) });
         CrossoverGuestStatus capped = Assert.IsType<CrossoverGuestStatus>(guest.ReadStatus(storyCharacter, assets, catalog, (key, text) => key == "battle.status.poison" ? "Gift" : text, "de"));
-        Assert.NotSame(localized, capped);
+        Assert.NotSame(unequipped, capped);
         Assert.Equal(catalog.WeaponName(0), capped.Weapon);
         Assert.Null(capped.RemainingExperience);
         CrossoverGuestFieldVitals rebound = new(owner, [new(6, 0)], assets.ReadNewGameCharacterVitals);

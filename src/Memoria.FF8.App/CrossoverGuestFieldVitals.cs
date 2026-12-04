@@ -20,6 +20,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
     private NativeCharacterVitals? encounterSource;
     private Ff7GuestEncounterRate encounterRate;
     private StatusProjection? statusProjection;
+    private long statusRevision;
 
     public CrossoverGuestFieldVitals(CrossoverSuspendedGuestState owner, IReadOnlyList<Ff7MixedCombatBinding> bindings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets>? readAssets = null)
     {
@@ -69,23 +70,30 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
             return null;
         }
         long resourceGeneration = originAssets.Resources.Generation;
-        if (statusProjection is not { } current || !ReferenceEquals(current.Assets, originAssets) || !ReferenceEquals(current.Catalog, catalog) || current.ResourceGeneration != resourceGeneration || current.Language != language || current.Revision != owner.Revision)
+        StatusProjection? current = statusProjection;
+        bool sameResources = current is not null && ReferenceEquals(current.Assets, originAssets) && ReferenceEquals(current.Catalog, catalog) && current.ResourceGeneration == resourceGeneration && current.Language == language;
+        if (!sameResources || statusRevision != owner.Revision)
         {
             GameplaySaveComponentDocument document = owner.Read();
             NativeCharacterVitals vitals = owner.ReadFieldVitals(originAssets.ReadNewGameCharacterVitals, originAssets);
-            IReadOnlyDictionary<int, CrossoverGuestStatus> guests = bindings.ToImmutableDictionary(binding => binding.StoryCharacter, binding => ProjectStatus(document, vitals, binding, catalog, localize));
-            current = new(originAssets, catalog, resourceGeneration, language, owner.Revision, guests);
-            statusProjection = current;
+            bool guardianForms = document.Progression?.Rules.Preferences.GuardianFormsEnabled == true;
+            if (!sameResources || !ReferenceEquals(current!.Vitals, vitals) || !ReferenceEquals(current.Loadouts, document.BattleLoadouts) || current.GuardianForms != guardianForms)
+            {
+                IReadOnlyDictionary<int, CrossoverGuestStatus> guests = bindings.ToImmutableDictionary(binding => binding.StoryCharacter, binding => ProjectStatus(vitals, binding, document.BattleLoadouts, guardianForms, catalog, localize));
+                current = new(originAssets, catalog, resourceGeneration, language, vitals, document.BattleLoadouts, guardianForms, guests);
+                statusProjection = current;
+            }
+            statusRevision = owner.Revision;
         }
-        return current.Guests[storyCharacter];
+        return current!.Guests[storyCharacter];
     }
 
-    private static CrossoverGuestStatus ProjectStatus(GameplaySaveComponentDocument document, NativeCharacterVitals vitals, Ff7MixedCombatBinding binding, LiveMenuCatalog catalog, Func<string, string, string> localize)
+    private static CrossoverGuestStatus ProjectStatus(NativeCharacterVitals vitals, Ff7MixedCombatBinding binding, BattleLoadoutOverrides? loadouts, bool guardianForms, LiveMenuCatalog catalog, Func<string, string, string> localize)
     {
         int row = ReadGuestRow(vitals, binding.OriginCharacter);
         vitals = CrossoverGuestRecord.ProjectIdentity(vitals, row, binding.OriginCharacter);
         NativeCharacterVital character = vitals.Records[row];
-        int weapon = document.BattleLoadouts?.ResolveWeaponId(character.CharacterId) ?? vitals.GetBattleWeapon(row);
+        int weapon = loadouts?.ResolveWeaponId(character.CharacterId) ?? vitals.GetBattleWeapon(row);
         BattleNativePlayerStatRules rules = catalog.ReadStatRules(vitals, row, weapon);
         IReadOnlyList<NativeMagicStock> inventory = vitals.GetMagicInventory(row);
         BattleNativePlayerStatistics computed = rules.Project(inventory, character.Growth);
@@ -94,7 +102,6 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
         int basicCommand = (rules.NativeStatusPassiveFlags.GetValueOrDefault() & 1) != 0 ? 12 : 1;
         ImmutableArray<string>.Builder commands = ImmutableArray.CreateBuilder<string>();
         commands.Add(catalog.CommandName(basicCommand) ?? (basicCommand == 12 ? "Mug" : localize("fallback.command.attack", "Attack")));
-        bool guardianForms = document.Progression?.Rules.Preferences.GuardianFormsEnabled == true;
         bool supportsSummon = character.Junction.GuardianForceAssignments.Any(id => NativeAbilityMenuMetadata.SupportsSummon(id, guardianForms, catalog.FindGuardianForm)) && vitals.JunctionLearnedAbilities(row).Contains(21);
         for (int slot = 0; slot < NativeCharacterJunction.EquippedCommandCount; slot++)
         {
@@ -198,5 +205,5 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
         return row;
     }
 
-    private sealed record StatusProjection(GameAssets Assets, LiveMenuCatalog Catalog, long ResourceGeneration, string? Language, long Revision, IReadOnlyDictionary<int, CrossoverGuestStatus> Guests);
+    private sealed record StatusProjection(GameAssets Assets, LiveMenuCatalog Catalog, long ResourceGeneration, string? Language, NativeCharacterVitals Vitals, BattleLoadoutOverrides? Loadouts, bool GuardianForms, IReadOnlyDictionary<int, CrossoverGuestStatus> Guests);
 }

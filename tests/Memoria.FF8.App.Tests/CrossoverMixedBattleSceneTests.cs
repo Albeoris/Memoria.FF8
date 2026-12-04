@@ -144,6 +144,19 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Ff7Session session = Assert.IsType<Ff7Session>(scene.Session);
         Assert.DoesNotContain(tifa, session.Progress.Party);
         Assert.Equal(hasActiveGuest, scene.MixedCombatEnabled);
+        IFf7GuestFieldEntry entry = session.BeginGuestFieldEntry!();
+        int[] roster = [cloud, barret, tifa];
+        IFf7GuestFieldVitals entryVitals = Assert.IsAssignableFrom<IFf7GuestFieldVitals>(entry.ForParty(roster));
+        Assert.Same(entryVitals, entry.ForParty([cloud, barret, tifa]));
+        var entryViews = entryVitals.ReadAll();
+        Assert.Same(entryViews, entry.ForParty(roster)!.ReadAll());
+        Assert.IsAssignableFrom<IFf7GuestFieldRecovery>(entryVitals).SetFieldHitPoints(tifa, 36);
+        Assert.Same(entryVitals, entry.ForParty(roster));
+        Assert.Equal(36, Assert.Single(entryVitals.ReadAll(), guest => guest.StoryCharacter == tifa).Hp);
+        Assert.Equal(35, CrossoverSaveAdapter.ReadFf8(scene.Capture()).Characters.Records[reserveRow].HitPoints.Minimum);
+        roster[2] = 255;
+        Assert.Equal(hasActiveGuest ? 1 : 0, entry.ForParty(roster)?.StoryCharacters.Count ?? 0);
+        Assert.Equal(hasActiveGuest ? 2 : 1, entry.ForParty([cloud, barret, tifa])!.StoryCharacters.Count);
         string dormantTifa = JsonSerializer.Serialize(ReadCharacter(session, tifa));
         int injuredCloudHp = ReadCharacter(session, cloud).HitPoints;
 
