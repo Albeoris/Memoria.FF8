@@ -5,6 +5,26 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeEquipmentStatBonusesTests
 {
+    [Fact]
+    public void EquipmentLookupUsesTheFirstMatchingRowAndLeavesTableValidationSeparate()
+    {
+        NativeEquipmentStatBonuses bonuses = new([
+            new(1, 2, NativeEquipmentBonusStat.Speed, 3),
+            new(0, 1, NativeEquipmentBonusStat.Speed, 4),
+            new(0, 2, NativeEquipmentBonusStat.Spirit, 5),
+            new(0, 2, NativeEquipmentBonusStat.Speed, 8),
+            new(0, 2, NativeEquipmentBonusStat.Speed, 9)
+        ]);
+        Assert.Equal(8, bonuses.Bonus(0, 2, NativeEquipmentBonusStat.Speed));
+        Assert.Equal(0, bonuses.Bonus(0, 2, NativeEquipmentBonusStat.Luck));
+        Assert.Throws<InvalidDataException>(bonuses.Validate);
+
+        NativeEquipmentStatBonuses uninitialized = new(default);
+        Assert.Equal(0, uninitialized.Bonus(0, null, NativeEquipmentBonusStat.Speed));
+        Assert.Throws<NullReferenceException>(() => uninitialized.Bonus(0, 2, NativeEquipmentBonusStat.Speed));
+        Assert.Throws<InvalidDataException>(uninitialized.Validate);
+    }
+
     [Theory]
     [InlineData("MEMORIA_FF8_GAME_DIR")]
     [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]

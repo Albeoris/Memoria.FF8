@@ -21,7 +21,18 @@ public sealed record NativeEquipmentStatBonuses([property: JsonRequired] Immutab
 {
     public int Bonus(int characterId, byte? weapon, NativeEquipmentBonusStat stat)
     {
-        return weapon is byte weaponId ? Entries.FirstOrDefault(entry => entry.CharacterId == characterId && entry.WeaponId == weaponId && entry.Stat == stat).Amount : 0;
+        if (weapon is not byte weaponId)
+        {
+            return 0;
+        }
+        foreach (NativeEquipmentStatBonus entry in Entries)
+        {
+            if (entry.CharacterId == characterId && entry.WeaponId == weaponId && entry.Stat == stat)
+            {
+                return entry.Amount;
+            }
+        }
+        return 0;
     }
 
     public void Validate()
