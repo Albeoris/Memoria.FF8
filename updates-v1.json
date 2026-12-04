@@ -32,32 +32,32 @@
     },
     "nightly": {
       "name": "Nightly - 2026-10-27 02:22:56 UTC",
-      "tag": "nightly",
-      "buildId": "6f61706007dc0a792db359f11b34eb7bcf340ff4",
-      "publishedAt": "2026-12-03T01:56:31.0000000+00:00",
+      "buildId": "601e6c447d711255deaa9c9c4fe6b6718e6da23d",
+      "engineCompatibilityVersion": "0.9.38",
       "artifacts": {
         "win-x64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-win-x64.zip",
-          "sha256": "81360b686834e1d1ce3a6d629720ae1b658e8bf15d684bca09d1312e7810fef8",
-          "size": 557282739
+          "sha256": "8d8051307d7fd29a3a2eac0242f9eb7ffd200b286b9287b0bed1105d18308d9b",
+          "size": 719014261,
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-win-x64.zip"
         },
         "linux-x64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-linux-x64.tar.gz",
-          "sha256": "2e7632396f99f3d701aa5398673f8aa19eca2394eb21f017fdc2b893a6b0f4ba",
-          "size": 304111114
+          "sha256": "6aa87b54acfa9b04439a48911f3d94dd8aae92df6aac74115a114cdc7cbc8be3",
+          "size": 408567490,
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-linux-x64.tar.gz"
         },
         "osx-x64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-osx-x64.tar.gz",
-          "sha256": "1ee7dc024ee4ae8a28ac5bcd828eac6ac8481277107941972a654aae4d4af984",
-          "size": 302052139
+          "sha256": "d35f0e7595953ecb51c89182a4af673d468f8c233c11285d08d3efe1f5141fdb",
+          "size": 410485226,
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-osx-x64.tar.gz"
         },
         "osx-arm64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-osx-arm64.tar.gz",
-          "sha256": "5231f618e217ad89d664af0608e74b5fb9b7ff45407f3824507cc9a096528c0a",
-          "size": 280964818
+          "sha256": "ef91eea113ff255cc2c1345267f33c20fe40da0007c19cb94e07014dfaf233ad",
+          "size": 383755510,
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-osx-arm64.tar.gz"
         }
       },
-      "engineCompatibilityVersion": "0.9.37"
+      "tag": "nightly",
+      "publishedAt": "2026-12-04T02:43:06.0000000+00:00"
     }
   }
 }
