@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Xna.Framework.Input;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8;
 
@@ -389,10 +390,7 @@ public sealed class ControlsProfile
     public void Save(string path)
     {
         Validate();
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(new Document(3, bindings, Controller), JsonOptions));
-        File.Move(temporary, path, true);
+        AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new Document(3, bindings, Controller), JsonOptions));
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };

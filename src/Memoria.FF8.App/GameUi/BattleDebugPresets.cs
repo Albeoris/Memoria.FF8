@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.GameUi;
 
@@ -41,10 +42,7 @@ public sealed class BattleDebugPresets
         next[slot] = new BattleDebugPreset(BattleSession.CloneDefinition(definition), mode);
         if (path is not null)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            string temporary = path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(next, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temporary, path, true);
+            AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(next, new JsonSerializerOptions { WriteIndented = true }));
         }
         slots[slot] = next[slot];
     }

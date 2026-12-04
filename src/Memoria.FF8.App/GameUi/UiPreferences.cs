@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.GameUi;
 
@@ -602,10 +603,7 @@ internal sealed partial record UiPreferences
     public void Save(string path)
     {
         Validate();
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temporary, path, true);
+        AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(this, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static bool ValidTravelFps(int fps) => fps is 30 or 60 or 120;

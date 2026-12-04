@@ -1,5 +1,6 @@
 using System.Text;
 using System.Globalization;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Mods;
 
@@ -189,24 +190,6 @@ internal static class ModConfiguration
 
     public static void WriteAtomic(string path, byte[] bytes)
     {
-        string directory = Path.GetDirectoryName(path) ?? throw new ArgumentException("A configuration file must have a parent directory.", nameof(path));
-        Directory.CreateDirectory(directory);
-        string temporary = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes);
-                stream.Flush(true);
-            }
-            File.Move(temporary, path, true);
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-            {
-                File.Delete(temporary);
-            }
-        }
+        AtomicFile.WriteAllBytes(path, bytes, flushToDisk: true);
     }
 }

@@ -3,6 +3,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
@@ -238,10 +239,7 @@ internal sealed partial class RecreateGame
         try
         {
             string path = LightingWorkspacePath;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string temporary = path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(new LightingWorkspace(lightingRememberedPackage, lightingShortcuts)));
-            File.Move(temporary, path, true);
+            AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new LightingWorkspace(lightingRememberedPackage, lightingShortcuts)));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -39,7 +39,10 @@ public sealed class ControllerPreferencesTests
         string path = Path.Combine(directory, "controls.json");
         try
         {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(path + ".tmp", "another writer");
             profile.Save(path);
+            Assert.Equal("another writer", File.ReadAllText(path + ".tmp"));
             ControlsProfile loaded = ControlsProfile.Load(path);
             Assert.Equal(profile.Controller, loaded.Controller);
             Assert.Equal(Buttons.LeftStick, Assert.Single(loaded.GetBindings(ControlAction.QuickSave, ControlDevice.Controller)).Buttons.Single());
