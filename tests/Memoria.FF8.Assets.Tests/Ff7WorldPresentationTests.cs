@@ -119,6 +119,7 @@ public sealed class Ff7WorldPresentationTests
         Ff7Installation installation = Ff7Installation.Discover(ff7!);
         using GameAssets assets = new(ff8!);
         using Ff7WorldResources resources = Ff7WorldResources.Load(installation);
+        FieldModel squall = assets.LoadFieldModelSource(assets.GetFieldModelSource("bghall_1", 0));
         for (int leader = 0; leader < 3; leader++)
         {
             Ff7WorldCharacterDescriptor descriptor = Ff7PcExecutableData.LoadWorldCharacterDescriptor(installation, leader);
@@ -131,6 +132,24 @@ public sealed class Ff7WorldPresentationTests
                 for (int clip = 0; clip < descriptor.Animations.Count; clip++)
                 {
                     int last = original.Animations[descriptor.Animations[clip]].Frames.Count - 1;
+                    var seam = new Ff7FieldPoseBlend(last, 0, 0.5f);
+                    Assert.NotEmpty(adapter.Create(Vector3.Zero, 0, clip, 0, profile, leader switch { 0 => 0, 1 => 2, _ => 8 }, seam));
+                    if (appearance == 0 && clip == 1)
+                    {
+                        Ff7FieldAnatomy source = Ff7FieldAnatomy.Resolve(original.Hierarchy);
+                        bool hasFootMeshes = source.Feet.All(name => original.Geometry.Any(part => original.Hierarchy.Bones[part.BoneIndex].Name.Equals(name, StringComparison.OrdinalIgnoreCase) && part.Polygon.Vertices.Count > 0));
+                        Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(squall, field, original, 21, 22, source.Feet, source.Hands, alignHandSides: !hasFootMeshes).Transform;
+                        int targetFrames = squall.Animations[clip].Frames.Count;
+                        float lastTargetFrame = last * targetFrames / (last + 1f);
+                        Vector3[] expected = squall.PoseInterpolated(clip, lastTargetFrame, targetFrames, seam.Fraction, loop: true);
+                        Ff7ActorVisual actor = new(0, 0, 0, 0, 0, 0, clip, 0) { PoseDomain = Ff7ActorPoseDomain.World, AnimationBlend = seam };
+                        Assert.True(profile.TrySampleVertices(actor, field, original, out var actual));
+                        Assert.Equal(expected.Length, actual.Count);
+                        for (int index = 0; index < expected.Length; index++)
+                        {
+                            Assert.InRange(Vector3.Distance(Vector3.Transform(expected[index], calibration), actual[index]), 0, 0.003f);
+                        }
+                    }
                     foreach (int frame in new[] { 0, last })
                     {
                         IReadOnlyList<Ff7WorldModelTriangle> triangles = adapter.Create(new(100, -200, 300), 0x400, clip, frame, profile, leader switch { 0 => 0, 1 => 2, _ => 8 });

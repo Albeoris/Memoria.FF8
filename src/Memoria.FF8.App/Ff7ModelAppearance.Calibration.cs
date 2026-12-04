@@ -51,6 +51,8 @@ internal sealed partial class Ff7ModelAppearance
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
             eyeHeadBone = StandardSquallHead,
             calibrationSourceScale = Ff7FieldRenderer.ModelBasis(field.Models.Models[0]).M11,
+            nativeFieldLocomotion = new HashSet<string>(["aaff.a", "aaga.a"], StringComparer.OrdinalIgnoreCase),
+            useFieldGaits = true,
             ProfileId = StandardFieldSquallProfileVersion + "/" + catalog.GetSource(entry.Id).RigId
         };
         Ff7FieldResources closeupField = Ff7FieldResources.Load(installation, "rootmap");
@@ -67,11 +69,12 @@ internal sealed partial class Ff7ModelAppearance
         }
         Ff7FootContactBinding closeupFeet = new(["l_foot", "l_toes", "r_foot", "r_toes"], [19, 20]);
         Ff7SemanticRetargeter closeupRetargeter = new(target, closeupDescriptor, closeup, closeupCalibration.Transform, StandardFieldSquallJoints, closeupFeet);
-        appearance.variants.Add("clgd.hrc", new(target, "clgd.hrc", closeupCalibration.Transform, new Dictionary<string, int>(), closeupRetargeter, holdUnmappedAnimations: true)
+        appearance.variants.Add("clgd.hrc", new(target, "clgd.hrc", closeupCalibration.Transform, new Dictionary<string, int>(), closeupRetargeter, holdUnmappedAnimations: true, selectedClips: assets.ResolveNativeFieldClips(entry, target))
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(closeup.Hierarchy),
             eyeHeadBone = StandardSquallHead,
             calibrationSourceScale = Ff7FieldRenderer.ModelBasis(closeupDescriptor).M11,
+            useFieldGaits = true,
             ProfileId = appearance.ProfileId
         });
         Ff7FieldResources wallMarket = Ff7FieldResources.Load(installation, "mrkt2");

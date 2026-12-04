@@ -40,6 +40,17 @@ public sealed class Ff7FieldAppearanceMatrixTests
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
         Dictionary<int, Ff7FieldModelResources> models = new() { [modelIndex] = original };
+        string[] moveAliases = [descriptor.Animations[0], "walk-alias.a", "run-alias.a"];
+        PcFieldModelDescriptor aliasedDescriptor = descriptor with { Animations = moveAliases };
+        Ff7FieldModelResources aliased = original with
+        {
+            Animations = new Dictionary<string, PcFieldAnimation>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Path.ChangeExtension(moveAliases[0], ".a")] = original.Animations[Path.ChangeExtension(descriptor.Animations[0], ".a")],
+                [moveAliases[1]] = original.Animations[Path.ChangeExtension(descriptor.Animations[1], ".a")],
+                [moveAliases[2]] = original.Animations[Path.ChangeExtension(descriptor.Animations[2], ".a")]
+            }
+        };
 
         foreach (Ff8FieldAnatomy anatomy in Ff8FieldAnatomy.Profiles)
         {
@@ -88,20 +99,48 @@ public sealed class Ff7FieldAppearanceMatrixTests
                 int sourceFrames = original.Animations[clipName].Frames.Count;
                 int phase16 = sourceFrames * 16 - 8;
                 float phase = phase16 / 16f * target.Animations[slot].Frames.Count / sourceFrames;
-                Vector3[] expected = target.PoseInterpolated(slot, phase, phase, 0, loop: true);
                 Ff7ActorVisual moving = actor with { AnimationIndex = slot, AnimationFrame16 = phase16, AnimationLoop = true, FirstAnimationFrame = 39, LastAnimationFrame = sourceFrames - 1 };
-                Assert.True(appearance.TrySampleVertices(moving, descriptor, original, out var submitted), pair);
-                Assert.Equal(expected.Length, submitted.Count);
-                for (int vertex = 0; vertex < expected.Length; vertex++)
-                {
-                    if (springInfluence[target.Vertices[vertex].Bone])
-                    {
-                        continue;
-                    }
-                    float difference = Vector3.Distance(Vector3.Transform(expected[vertex], calibration.Transform), submitted[vertex]);
-                    Assert.True(difference < 0.003f, $"{pair}, {clipName}, vertex {vertex}, native gait difference {difference}.");
-                }
+                AssertPose(moving, descriptor, original, phase);
                 Draw(rear, moving);
+
+                const int scriptedStep16 = 16;
+                int last16 = (sourceFrames - 1) * 16;
+                int period16 = sourceFrames * 16;
+                int scriptedTicks = sourceFrames - 1;
+                for (int tick = 0; tick < scriptedTicks; tick++)
+                {
+                    int start = (tick + 1) * scriptedStep16;
+                    int next = tick + 1 == scriptedTicks ? period16 + scriptedStep16 : start + scriptedStep16;
+                    Ff7ActorVisual scripted = moving with
+                    {
+                        AnimationFrame16 = ((start + next) / 2) % period16,
+                        FieldGait = (Ff7FieldGait)slot,
+                        FieldLoopClock = new(scriptedStep16, ResetBeforeAdvance: true)
+                    };
+                    AssertPose(scripted, aliasedDescriptor, aliased, (tick + 0.5f) * target.Animations[slot].Frames.Count / scriptedTicks);
+                }
+
+                const int playerStep16 = 32;
+                int freeLastTick = last16 / playerStep16;
+                int freeMidSeam = (freeLastTick * playerStep16 + period16) / 2;
+                Ff7ActorVisual accelerated = moving with { AnimationFrame16 = freeMidSeam, FieldLoopClock = new(playerStep16, ResetBeforeAdvance: false) };
+                AssertPose(accelerated, descriptor, original, (freeLastTick + 0.5f) * target.Animations[slot].Frames.Count / (freeLastTick + 1));
+
+                void AssertPose(Ff7ActorVisual pose, PcFieldModelDescriptor sourceDescriptor, Ff7FieldModelResources sourceResources, float targetPhase)
+                {
+                    Vector3[] expected = target.PoseInterpolated(slot, targetPhase, targetPhase, 0, loop: true);
+                    Assert.True(appearance.TrySampleVertices(pose, sourceDescriptor, sourceResources, out var submitted), pair);
+                    Assert.Equal(expected.Length, submitted.Count);
+                    for (int vertex = 0; vertex < expected.Length; vertex++)
+                    {
+                        if (springInfluence[target.Vertices[vertex].Bone])
+                        {
+                            continue;
+                        }
+                        float difference = Vector3.Distance(Vector3.Transform(expected[vertex], calibration.Transform), submitted[vertex]);
+                        Assert.True(difference < 0.003f, $"{pair}, {clipName}, vertex {vertex}, native gait difference {difference}.");
+                    }
+                }
             }
 
             void Draw(PcFieldCamera camera, Ff7ActorVisual pose)

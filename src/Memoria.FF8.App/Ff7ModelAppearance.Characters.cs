@@ -116,12 +116,14 @@ internal sealed partial class Ff7ModelAppearance
             BindLocomotion(locomotion.Walk, 1);
             BindLocomotion(locomotion.Run, 2);
         }
-        return new(target, Path.GetFileName(descriptor.Hrc), calibration.Transform, native, retarget, loops, holdUnmappedAnimations: true, selectedClips: native.Count > 0 ? assets.ResolveNativeFieldClips(entry, target) : null)
+        bool fieldGaits = !worldModel && target.Animations.Count >= 3;
+        return new(target, Path.GetFileName(descriptor.Hrc), calibration.Transform, native, retarget, loops, holdUnmappedAnimations: true, selectedClips: fieldGaits || native.Count > 0 ? assets.ResolveNativeFieldClips(entry, target) : null)
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
             eyeHeadBone = anatomy.Head,
             calibrationSourceScale = Ff7FieldRenderer.ModelBasis(descriptor).M11,
             nativeFieldLocomotion = fieldLocomotion,
+            useFieldGaits = fieldGaits,
             ProfileId = GeneralFieldProfileVersion + "/" + character + "/" + catalog.GetSource(entry.Id).RigId
         };
 

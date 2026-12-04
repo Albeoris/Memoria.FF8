@@ -192,9 +192,44 @@ internal static class Ff7FieldPresentation
 
 internal static class Ff7ActorPresentation
 {
-    public static int ScriptedLoopStep16(Ff7Actor actor, Ff7FieldProcess state)
+    public static Ff7FieldGait ReadGait(Ff7Actor actor, Ff7FieldProcess state)
     {
-        return !UsesFreePlayerClock(actor, state) && actor.Ladder is null && actor.Jump is null && actor.AnimationStatus is 0 or 1 ? actor.AnimationSpeed : 0;
+        if (!actor.AnimationLoop || actor.AnimationStopped || actor.RequestedAnimation is not null || actor.Jump is not null || actor.Ladder is not null)
+        {
+            return Ff7FieldGait.None;
+        }
+
+        Ff7Motion? motion = actor.EntityBound ? Array.Find(state.Motions, item => item.Entity == actor.Entity) : null;
+        if (actor.AnimationStatus == 1 && (motion is { Animated: true } || actor.EntityBound && state.Join?.Followers.Any(follower => follower.Entity == actor.Entity && follower.Stage == 1) == true))
+        {
+            return actor.Animation switch
+            {
+                1 => Ff7FieldGait.Walk,
+                2 => Ff7FieldGait.Run,
+                _ => Ff7FieldGait.None
+            };
+        }
+
+        if (motion is not null || !UsesFreePlayerClock(actor, state) || actor.Animation == state.NativeIdleAnimation || state.NativeWalkAnimation == state.NativeRunAnimation)
+        {
+            return Ff7FieldGait.None;
+        }
+        if (actor.Animation == state.NativeWalkAnimation)
+        {
+            return Ff7FieldGait.Walk;
+        }
+        return actor.Animation == state.NativeRunAnimation ? Ff7FieldGait.Run : Ff7FieldGait.None;
+    }
+
+    public static Ff7FieldLoopClock ReadLoopClock(Ff7Actor actor, Ff7FieldProcess state)
+    {
+        if (UsesFreePlayerClock(actor, state))
+        {
+            return new(actor.AnimationSpeed, ResetBeforeAdvance: false);
+        }
+        return actor.Ladder is null && actor.Jump is null && actor.AnimationStatus is 0 or 1
+            ? new(actor.AnimationSpeed, ResetBeforeAdvance: true)
+            : default;
     }
 
     private static bool UsesFreePlayerClock(Ff7Actor actor, Ff7FieldProcess state)

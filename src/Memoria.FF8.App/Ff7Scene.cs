@@ -720,7 +720,8 @@ internal sealed partial class Ff7Scene : IDisposable
             FirstAnimationFrame = actor.FirstAnimationFrame,
             LastAnimationFrame = actor.LastAnimationFrame,
             AnimationLoop = actor.AnimationLoop && !actor.HoldAnimation && !actor.AnimationStopped,
-            ScriptedLoopStep16 = Ff7ActorPresentation.ScriptedLoopStep16(actor, state),
+            FieldGait = Ff7ActorPresentation.ReadGait(actor, state),
+            FieldLoopClock = Ff7ActorPresentation.ReadLoopClock(actor, state),
             SpringSample = new(state.Tick, actor.PlacementEpoch, actor.AppearanceEpoch, fraction)
         };
     }

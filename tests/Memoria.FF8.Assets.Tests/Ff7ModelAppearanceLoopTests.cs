@@ -55,7 +55,7 @@ public sealed class Ff7ModelAppearanceLoopTests
                     int phase16 = (int)float.Lerp(previous, next, fraction) % (sourceFrames * 16);
                     float phase = (tick + fraction) * targetFrames / samples;
                     Vector3[] expected = target.PoseInterpolated(slot, phase, phase, 0, loop: true);
-                    Assert.True(appearance.TrySampleVertices(actor with { AnimationFrame16 = phase16, ScriptedLoopStep16 = speed16 }, descriptor, original, out var submitted));
+                    Assert.True(appearance.TrySampleVertices(actor with { AnimationFrame16 = phase16, FieldLoopClock = new(speed16, ResetBeforeAdvance: true) }, descriptor, original, out var submitted));
                     Assert.Equal(expected.Length, submitted.Count);
                     for (int vertex = 0; vertex < expected.Length; vertex++)
                     {
@@ -124,16 +124,34 @@ public sealed class Ff7ModelAppearanceLoopTests
             int sourceCount = original.Animations[originalName].Frames.Count;
             int targetCount = target.Animations[slot].Frames.Count;
             int sourcePhase16 = slot == 0 ? 0 : sourceCount * 16 - 1;
-            Ff7ActorVisual actor = new(0, 0, 100 * 4096, 200 * 4096, 300 * 4096, 73, slot, sourcePhase16);
+            Ff7ActorVisual actor = new(0, 0, 100 * 4096, 200 * 4096, 300 * 4096, 73, slot, sourcePhase16) { AnimationLoop = true };
             Assert.True(appearance.TryCreate(actor, field.Models.Models[0], original, out var triangles));
             float phase = sourcePhase16 / 16f * targetCount / sourceCount;
             Vector3[] nativePose = target.PoseInterpolated(slot, phase, phase, 0, loop: true);
             Vector3[] clampedPose = target.PoseInterpolated(slot, phase, phase, 0, loop: false);
+            Matrix4x4 world = calibration * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256) * Matrix4x4.CreateTranslation(100, 200, 300);
             if (slot != 0)
             {
                 Assert.Contains(nativePose.Select((vertex, index) => Vector3.Distance(vertex, clampedPose[index])), distance => distance > 0.01f);
+                float scriptedPhase = (sourceCount - 1.5f) * targetCount / (sourceCount - 1);
+                Vector3[] scriptedPose = target.PoseInterpolated(slot, scriptedPhase, scriptedPhase, 0, loop: true);
+                Ff7ActorVisual scripted = actor with { AnimationFrame16 = 0, FieldLoopClock = new(16, ResetBeforeAdvance: true) };
+                Assert.True(appearance.TrySampleVertices(scripted, field.Models.Models[0], original, out var scriptedVertices));
+                Assert.Equal(scriptedPose.Length, scriptedVertices.Count);
+                for (int vertex = 0; vertex < scriptedPose.Length; vertex++)
+                {
+                    Assert.InRange(Vector3.Distance(Vector3.Transform(scriptedPose[vertex], world), scriptedVertices[vertex]), 0, 0.002f);
+                }
+
+                Ff7ActorVisual held = scripted with { AnimationLoop = false, FirstAnimationFrame = 2, LastAnimationFrame = 4, AnimationFrame16 = 4 * 16 };
+                Vector3[] heldPose = appearance.PoseNativeClip(original, original.Animations[originalName], held.AnimationFrame16);
+                Assert.True(appearance.TrySampleVertices(held, field.Models.Models[0], original, out var heldVertices));
+                Assert.Equal(heldPose.Length, heldVertices.Count);
+                for (int vertex = 0; vertex < heldPose.Length; vertex++)
+                {
+                    Assert.InRange(Vector3.Distance(Vector3.Transform(heldPose[vertex], world), heldVertices[vertex]), 0, 0.002f);
+                }
             }
-            Matrix4x4 world = calibration * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256) * Matrix4x4.CreateTranslation(100, 200, 300);
             List<Vector3> expected = [];
             foreach (ModelFace face in target.Faces)
             {

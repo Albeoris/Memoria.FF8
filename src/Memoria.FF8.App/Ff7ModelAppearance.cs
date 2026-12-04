@@ -15,6 +15,7 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
     private readonly Matrix4x4 targetToFf7;
     private float? calibrationSourceScale;
     private IReadOnlySet<string> nativeFieldLocomotion = new HashSet<string>();
+    private bool useFieldGaits;
     private readonly IReadOnlyDictionary<string, int> clips;
     private readonly FieldModel geometry;
     private readonly FieldModel animatedGeometry;
@@ -116,23 +117,29 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Matrix4x4[]>? actorPoses = holdUnmappedAnimations ? compatiblePoses.GetValue(original, _ => []) : null;
         try
         {
-            bool useNativeClip = !nativeFieldLocomotion.Contains(originalName) || actor.PoseDomain == Ff7ActorPoseDomain.Field && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
-            if (useNativeClip && clips.TryGetValue(originalName, out int slot))
+            bool hasFieldGait = useFieldGaits && actor.FieldGait is Ff7FieldGait.Walk or Ff7FieldGait.Run;
+            bool fullFieldLoop = actor.PoseDomain == Ff7ActorPoseDomain.Field && (actor.AnimationLoop || hasFieldGait) && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
+            bool useFieldGait = fullFieldLoop && hasFieldGait;
+            int slot = actor.FieldGait == Ff7FieldGait.Run ? 2 : 1;
+            if (useFieldGait || (!nativeFieldLocomotion.Contains(originalName) || fullFieldLoop) && clips.TryGetValue(originalName, out slot))
             {
                 target = animatedGeometry;
                 int targetFrames = target.Animations[slot].Frames.Count;
-                bool loop = loopingClips.Contains(originalName);
+                bool loop = useFieldGait || loopingClips.Contains(originalName);
                 if (actor.AnimationBlend is { } blend)
                 {
                     float previousFrame = MapAnimationPhase(blend.PreviousFrame, sourceClip.Frames.Count, targetFrames, loop);
                     float currentFrame = MapAnimationPhase(blend.CurrentFrame, sourceClip.Frames.Count, targetFrames, loop);
+                    if (loop && currentFrame < previousFrame)
+                    {
+                        currentFrame += targetFrames;
+                    }
                     pose = target.ReadPresentationBoneTransforms(slot, currentFrame, null, 0, new(previousFrame, currentFrame, blend.Fraction, 0, null, loop));
                 }
                 else
                 {
-                    bool fullScriptedLoop = loop && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
-                    float targetFrame = fullScriptedLoop && actor.ScriptedLoopStep16 > 0
-                        ? MapScriptedLoopPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, actor.ScriptedLoopStep16)
+                    float targetFrame = fullFieldLoop && loop && actor.FieldLoopClock.Step16 > 0
+                        ? MapFieldLoopPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, actor.FieldLoopClock)
                         : MapAnimationPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, loop);
                     pose = target.ReadPresentationBoneTransforms(slot, targetFrame, null, 0, new(targetFrame, targetFrame, 0, 0, null, loop));
                 }
@@ -290,10 +297,19 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         return sourceFrames <= 1 ? 0 : loop ? sourceFrame * targetFrames / sourceFrames : Math.Min(sourceFrame, sourceFrames - 1) * (targetFrames - 1f) / (sourceFrames - 1);
     }
 
-    private static float MapScriptedLoopPhase(float sourceFrame, int sourceFrames, int targetFrames, int step16)
+    private static float MapFieldLoopPhase(float sourceFrame, int sourceFrames, int targetFrames, Ff7FieldLoopClock clock)
     {
         float last = sourceFrames - 1;
-        float step = step16 / 16f;
+        float step = clock.Step16 / 16f;
+        if (!clock.ResetBeforeAdvance)
+        {
+            // Free playback commits zero and wraps on the first step past the inclusive terminal frame.
+            float lastTick = MathF.Floor(last / step);
+            float lastSample = lastTick * step;
+            float elapsed = sourceFrame <= lastSample ? sourceFrame / step : lastTick + (sourceFrame - lastSample) / (sourceFrames - lastSample);
+            return elapsed * targetFrames / (lastTick + 1);
+        }
+
         if (step >= last)
         {
             return MapAnimationPhase(sourceFrame, sourceFrames, targetFrames, loop: true);
@@ -303,21 +319,21 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         // Give the clamped final advance and the wrap one donor step each.
         float ticks = MathF.Ceiling(last / step);
         float penultimate = (ticks - 1) * step;
-        float elapsed;
+        float scriptedElapsed;
         if (sourceFrame >= last || sourceFrame < step)
         {
             float unwrapped = sourceFrame < step ? sourceFrame + sourceFrames : sourceFrame;
-            elapsed = ticks - 1 + (unwrapped - last) / (1 + step);
+            scriptedElapsed = ticks - 1 + (unwrapped - last) / (1 + step);
         }
         else if (sourceFrame > penultimate)
         {
-            elapsed = ticks - 2 + (sourceFrame - penultimate) / (last - penultimate);
+            scriptedElapsed = ticks - 2 + (sourceFrame - penultimate) / (last - penultimate);
         }
         else
         {
-            elapsed = sourceFrame / step - 1;
+            scriptedElapsed = sourceFrame / step - 1;
         }
-        return elapsed * targetFrames / ticks;
+        return scriptedElapsed * targetFrames / ticks;
     }
 
     private static bool Finite(Matrix4x4 matrix) => new[] { matrix.M11, matrix.M12, matrix.M13, matrix.M14, matrix.M21, matrix.M22, matrix.M23, matrix.M24, matrix.M31, matrix.M32, matrix.M33, matrix.M34, matrix.M41, matrix.M42, matrix.M43, matrix.M44 }.All(float.IsFinite);

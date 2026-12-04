@@ -46,7 +46,7 @@ public sealed class Ff7SeiferCoatTests
                 PartyCharacter = 1,
                 PhysicalSlot = 1,
                 AnimationLoop = tick < 20,
-                ScriptedLoopStep16 = 16,
+                FieldLoopClock = new(16, ResetBeforeAdvance: true),
                 SpringSample = sample
             };
             appearance.AdvanceFieldSprings(actor, descriptor, original, 1f / Ff7FieldTiming.CallbacksPerSecond);

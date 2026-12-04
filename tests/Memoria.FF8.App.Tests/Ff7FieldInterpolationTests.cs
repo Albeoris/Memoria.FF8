@@ -3,6 +3,7 @@ using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Rendering;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -38,9 +39,34 @@ public sealed class Ff7FieldInterpolationTests
         Assert.Equal(16, next.AnimationFrame16);
         Ff7Actor middle = Ff7ActorPresentation.Interpolate(runner, next, 0.5f, runFrames);
         Assert.Equal(0, middle.AnimationFrame16);
-        Assert.Equal(16, Ff7ActorPresentation.ScriptedLoopStep16(middle, host.Process));
-        Assert.Equal(0, Ff7ActorPresentation.ScriptedLoopStep16(middle with { PlayerControlled = true }, host.Process));
-        Assert.Equal(0, Ff7ActorPresentation.ScriptedLoopStep16(middle with { AnimationStatus = 2 }, host.Process));
+        Assert.Equal(new Ff7FieldLoopClock(16, true), Ff7ActorPresentation.ReadLoopClock(middle, host.Process));
+        Assert.Equal(new Ff7FieldLoopClock(16, false), Ff7ActorPresentation.ReadLoopClock(middle with { PlayerControlled = true }, host.Process));
+        Assert.Equal(default, Ff7ActorPresentation.ReadLoopClock(middle with { AnimationStatus = 2 }, host.Process));
+    }
+
+    [Fact]
+    public void GaitComesFromTheActiveMovementOwner()
+    {
+        Ff7Actor runner = new() { Slot = 1, Entity = 2, Model = 1, Animation = 7, PlayerControlled = true };
+        Ff7FieldProcess player = new() { Actors = [runner], NativeWalkAnimation = 6, NativeRunAnimation = 7 };
+        Assert.Equal(Ff7FieldGait.Run, Ff7ActorPresentation.ReadGait(runner, player));
+        Assert.Equal(Ff7FieldGait.Walk, Ff7ActorPresentation.ReadGait(runner with { Animation = 6 }, player));
+        Assert.Equal(Ff7FieldGait.None, Ff7ActorPresentation.ReadGait(runner, player with { NativeRunAnimation = 6 }));
+        Assert.Equal(Ff7FieldGait.None, Ff7ActorPresentation.ReadGait(runner, player with { NativeIdleAnimation = 7 }));
+
+        Ff7Actor follower = runner with { PlayerControlled = false, AnimationStatus = 1, Animation = 2, HoldAnimation = true };
+        Ff7FieldProcess scripted = new() { Actors = [follower], Motions = [new(1, follower.Entity, 10, 0, Turn: true, Animated: true)] };
+        Ff7ActorVisual rendered = Ff7Scene.CreateFieldActorVisual(follower, scripted, 0.5f);
+        Assert.Equal(Ff7FieldGait.Run, rendered.FieldGait);
+        Assert.Equal(new Ff7FieldLoopClock(16, true), rendered.FieldLoopClock);
+        Assert.Equal(Ff7FieldGait.None, Ff7ActorPresentation.ReadGait(follower with { AnimationLoop = false }, scripted));
+        Assert.Equal(Ff7FieldGait.None, Ff7ActorPresentation.ReadGait(follower with { RequestedAnimation = 1 }, scripted));
+        Assert.Equal(Ff7FieldGait.None, Ff7ActorPresentation.ReadGait(follower with { EntityBound = false }, scripted));
+        Assert.Equal(Ff7FieldGait.None, Ff7ActorPresentation.ReadGait(follower, scripted with { Motions = [scripted.Motions[0] with { Animated = false }] }));
+
+        Ff7FieldProcess join = scripted with { Motions = [], Join = new(2, 1, [new(follower.Entity, Stage: 1)]) };
+        Assert.Equal(Ff7FieldGait.Run, Ff7ActorPresentation.ReadGait(follower, join));
+        Assert.Equal(Ff7FieldGait.None, Ff7ActorPresentation.ReadGait(follower with { AnimationStatus = 0 }, join));
     }
 
     [Theory]
