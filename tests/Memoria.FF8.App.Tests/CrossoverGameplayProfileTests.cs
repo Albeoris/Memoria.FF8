@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -131,6 +132,7 @@ public sealed class CrossoverGameplayProfileTests
             AdmitEncounter(session);
             Assert.NotNull(session.BeginGuestFieldEntry);
             CombinedSessionSave entered = scene.Capture();
+            AssertMissingBattleOwner(entered, "Vitals");
             CrossoverMixedBattleSnapshot snapshot = Assert.IsType<CrossoverMixedBattleSnapshot>(JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(entered.MixedBattlePayload!));
             Assert.Equal(50, Assert.Single(snapshot.StatusStatModifiers!.Value, rule => rule.Stat == BattleStatId.Vitality).Value);
             Assert.Equal(alternateWeapon, snapshot.Vitals.MaximumHpWeapon);
@@ -272,6 +274,7 @@ public sealed class CrossoverGameplayProfileTests
             var before = host.GuestFieldVitals!.ReadAll();
             AdmitEncounter(host);
             CombinedSessionSave entered = scene.Capture();
+            AssertMissingBattleOwner(entered, "SharedActions");
             CrossoverMixedBattlePartySnapshot party = Assert.IsType<CrossoverMixedBattlePartySnapshot>(JsonSerializer.Deserialize<CrossoverMixedBattlePartySnapshot>(entered.MixedBattlePayload!));
             Assert.Equal(900, party.EquipmentStatBonuses!.Bonus(0, alternateWeapon, NativeEquipmentBonusStat.HitPoints));
             Assert.Equal(before.Select(guest => guest.MaximumHp), party.Guests.Select(guest => guest.Vitals.MaximumHp));
@@ -295,6 +298,15 @@ public sealed class CrossoverGameplayProfileTests
             }
             Assert.False(scene.IsBattleEntryTransitionActive);
             Draw();
+        }
+
+        void AssertMissingBattleOwner(CombinedSessionSave entered, string owner)
+        {
+            JsonObject snapshot = JsonNode.Parse(entered.MixedBattlePayload!)!.AsObject();
+            Assert.True(snapshot.Remove(owner));
+            CombinedSessionSave incomplete = entered with { MixedBattlePayload = JsonSerializer.SerializeToUtf8Bytes(snapshot) };
+            using Ff7Session cold = Ff7Session.Restore(installation, incomplete.Ff7!);
+            Assert.Throws<InvalidDataException>(() => new CrossoverMixedBattle(ff8Root!, incomplete, cold.Battle!));
         }
 
         void Draw()

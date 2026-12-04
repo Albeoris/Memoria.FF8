@@ -581,7 +581,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         GuardianForceGrowthRule packageGrowth = ReadFixtureGuardianGrowth(ff8Root!);
         Assert.False(packageGrowth.AppliesTo(withGuardianForces.GuardianForces[0]));
         Assert.True(packageGrowth.AppliesTo(withGuardianForces.GuardianForces[1]));
-        CrossoverBattleVitalsSettlementResult boosted = CrossoverBattleVitalsSettlement.PrepareResult(terminal, installation, game, [gunblade.Capture()], guardianGrowth: packageGrowth);
+        CrossoverBattleVitalsSettlementResult boosted = CrossoverBattleVitalsSettlement.PrepareResult(terminal, installation, game, [gunblade.Capture()], profile: new CrossoverMixedBattleProfile { RewardGrowth = new(packageGrowth) });
         NativeCharacterVitals boostedRewards = CrossoverSaveAdapter.ReadFf8(boosted.Save).Characters.Restore(installed);
         Assert.Equal((int)(2 * expectedReward.Ff8AbilityPoints), boostedRewards.GuardianForceAbilities(1).Single(ability => ability.Ability == secondLearning.Ability).Progress);
         Assert.Equal(withGuardianForces.GuardianForces[1].Experience + 2u * guardianShare, boostedRewards.GuardianForces[1].Experience);

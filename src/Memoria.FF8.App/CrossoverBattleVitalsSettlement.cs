@@ -115,7 +115,7 @@ internal static class CrossoverBattleVitalsSettlement
     public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
         => PrepareResult(source, installation, game, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, GuardianForceGrowthRule? guardianGrowth = null, NativeEquipmentStatBonuses? equipmentStatBonuses = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, CrossoverMixedBattleProfile? profile = null)
     {
         source.Validate();
         if (source is not { ActiveGame: SessionGame.Ff7, Ff7: { } host, Ff8Payload: { Length: > 0 } payload })
@@ -147,12 +147,7 @@ internal static class CrossoverBattleVitalsSettlement
         {
             throw new InvalidDataException("Guest settlement requires the native presentation result exactly when the host executed a guest attack.");
         }
-        NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
-        if (equipmentStatBonuses is not null)
-        {
-            equipmentStatBonuses.Validate();
-            installed = installed with { Definitions = installed.Definitions with { EquipmentStatBonuses = equipmentStatBonuses } };
-        }
+        NativeCharacterVitals installed = profile?.ReadInstalled(game) ?? game.ReadNewGameCharacterVitals();
         NativeCharacterVitals original = document.RestoreCharacterVitals(installed);
         foreach (Ff7BattleGuestVitalsBinding binding in bindings)
         {
@@ -245,8 +240,8 @@ internal static class CrossoverBattleVitalsSettlement
                 rewarded = rewarded with { ReadMaximumHpWeapon = ReadEncounterMaximumHpWeapon };
             }
             byte[] guestParty = bindings.Select(binding => checked((byte)binding.OriginRow)).ToArray();
-            GameplayTuning tuning = rewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
-            CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(reward, rewardsSuppressed, document, tuning, rewarded, guestParty, guardianGrowth);
+            GameplayTuning tuning = profile?.RewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
+            CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(reward, rewardsSuppressed, document, tuning, rewarded, guestParty, profile?.RewardGrowth?.Rule);
             if (rewards.Experience.Characters.Count > 0 || rewards.Experience.GuardianForces.Count > 0)
             {
                 rewarded = rewarded.AwardBattleExperience(rewards.Experience.Characters, rewards.Experience.GuardianForces, game.ReadNativeBattleExperienceDefinition(), guestParty, tuning.PermanentStatIncrement);

@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -12,40 +11,6 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record CrossoverMixedBattleGuardianGrowth(GuardianForceGrowthRule? Rule);
-
-internal sealed record CrossoverMixedBattleSnapshot(int Version, CrossoverBattleRoster Roster, Ff7BattleGuestVitalsBinding Vitals, CrossoverGunbladeHostSnapshot Attack)
-{
-    public CrossoverGuestHostActionsSnapshot? Actions { get; init; }
-    public ImmutableArray<StatusStatModifier>? StatusStatModifiers { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public GameplayTuning? RewardTuning { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CrossoverMixedBattleGuardianGrowth? RewardGrowth { get; init; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public CrossoverAngelWingRules? AngelWingRules { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CrossoverGuestScanWindow? GuestScan { get; init; }
-}
-
-internal sealed record CrossoverMixedBattleGuestSnapshot(Ff7BattleGuestVitalsBinding Vitals, CrossoverGunbladeHostSnapshot Attack, CrossoverGuestActorSnapshot Actions);
-internal sealed record CrossoverMixedBattlePartySnapshot(int Version, CrossoverBattleRoster Roster, CrossoverMixedBattleGuestSnapshot[] Guests, CrossoverGuestEncounterSnapshot SharedActions)
-{
-    public ImmutableArray<StatusStatModifier>? StatusStatModifiers { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public GameplayTuning? RewardTuning { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CrossoverMixedBattleGuardianGrowth? RewardGrowth { get; init; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public CrossoverAngelWingRules? AngelWingRules { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CrossoverGuestScanWindow? GuestScan { get; init; }
-}
-
 internal sealed class CrossoverMixedBattle : IDisposable
 {
     private readonly GameAssets game;
@@ -55,10 +20,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private readonly Ff7BattleGuestVitalsBinding[] vitals;
     private readonly CrossoverGuestEncounter encounter;
     private readonly GameplaySaveComponentDocument originDocument;
-    private readonly ImmutableArray<StatusStatModifier> statusStatModifiers;
-    private readonly NativeEquipmentStatBonuses? equipmentStatBonuses;
-    private readonly GameplayTuning rewardTuning;
-    private readonly CrossoverMixedBattleGuardianGrowth rewardGrowth;
+    private readonly CrossoverMixedBattleProfile profile;
     private CrossoverGuestCapabilityPreparation? capabilityPreparation;
     private bool ownsCapabilityPreparation;
 
@@ -90,69 +52,61 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
             GameplaySaveComponentDocument document = originDocument ?? CrossoverSaveAdapter.ReadFf8(source);
             this.originDocument = document;
+            bool hasSavedPayload = source.MixedBattlePayload is { Length: > 0 };
+            CrossoverMixedBattleSnapshotMetadata? savedSnapshot = previousFormation is null && hasSavedPayload ? CrossoverMixedBattleSnapshotMetadata.Read(source.MixedBattlePayload!) : null;
+            bool opening = previousFormation is null && savedSnapshot is null;
+            GameResourceHost? modelResources = resources.ModelOverrides as GameResourceHost;
+            ImmutableArray<StatusStatModifier>? openingStatus = opening ? readStatusStatModifiers?.Invoke(document.Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal) : null;
+            var sourcePolicy = modelResources?.GameplayPolicy;
+            CrossoverMixedBattleProfile captured = previousFormation?.profile ?? savedSnapshot?.Copy() ?? new()
+            {
+                StatusStatModifiers = openingStatus,
+                EquipmentStatBonuses = sourcePolicy?.EquipmentStatBonuses,
+                AngelWingRules = sourcePolicy is { } policy && (policy.AngelWingPolicy is not null || policy.AngelWingWeaponPolicy is not null)
+                    ? new(policy.AngelWingPolicy, policy.AngelWingWeaponPolicy)
+                    : null
+            };
+            if (hasSavedPayload && captured.StatusStatModifiers is null)
+            {
+                document.Progression?.Rules.Preferences.Tuning.RequireCurrentBattleStatusRules();
+            }
             GameplayTuning savedTuning = document.Progression?.Rules.Preferences.Tuning ?? new();
-            GameplayTuning? capturedRewardTuning = previousFormation?.rewardTuning;
-            CrossoverMixedBattleGuardianGrowth? capturedRewardGrowth = previousFormation?.rewardGrowth;
-            CrossoverAngelWingRules? capturedAngelWing = previousFormation?.encounter.AngelWingRules;
-            NativeCharacterVitals? origin = null;
+            GameplayTuning rewardTuning = captured.RewardTuning ?? applyGameplayTuning?.Invoke(savedTuning) ?? savedTuning;
+            CrossoverMixedBattleGuardianGrowth rewardGrowth = captured.RewardGrowth ?? new(modelResources?.GuardianRules.GrowthBonus);
+            ImmutableArray<StatusStatModifier> statusStats = StatusStatRules.Resolve(captured.StatusStatModifiers ?? []);
+            profile = captured with { StatusStatModifiers = statusStats, RewardTuning = rewardTuning, RewardGrowth = rewardGrowth };
+            rewardTuning.Validate();
+            rewardGrowth.Rule?.Validate();
+            profile.AngelWingRules?.Validate();
+            GuestScan = savedSnapshot?.GuestScan;
+            NativeCharacterVitals origin = document.RestoreCharacterVitals(profile.ReadInstalled(game));
             NativeGlobalRandomState originRandom = document.Progression?.Clocks.GlobalRandom ?? throw new NotSupportedException("Mixed combat requires the suspended FFVIII global RNG owner.");
             CrossoverGuestEncounterSnapshot? shared = null;
             (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[]? openingGuests = null;
             Dictionary<int, (CrossoverGunbladeHostSnapshot Attack, CrossoverGuestActorSnapshot? Actions)> savedActors = [];
             NativeGlobalRandomState currentRandom = originRandom;
-            ImmutableArray<StatusStatModifier>? capturedStatusStats = null;
-            if (previousFormation is null && source.MixedBattlePayload is { Length: > 0 } payload)
+            if (savedSnapshot is CrossoverMixedBattleSnapshot single)
             {
-                using JsonDocument json = JsonDocument.Parse(payload);
-                JsonElement root = json.RootElement;
-                if (!root.TryGetProperty(nameof(CrossoverMixedBattleSnapshot.Version), out JsonElement version) || !version.TryGetInt32(out int format))
+                roster = single.Roster;
+                vitals = [single.Vitals];
+                savedActors.Add(single.Vitals.HostSlot, (single.Attack, single.Actions?.ActorState()));
+                shared = single.Actions?.EncounterState();
+                currentRandom = single.Attack.GlobalRandom;
+                ValidateRestoredRoster(bindings);
+            }
+            else if (savedSnapshot is CrossoverMixedBattlePartySnapshot party)
+            {
+                roster = party.Roster;
+                vitals = party.Guests.Select(guest => guest.Vitals).OrderBy(binding => binding.HostSlot).ToArray();
+                shared = party.SharedActions;
+                currentRandom = party.Guests[0].Attack.GlobalRandom;
+                foreach (CrossoverMixedBattleGuestSnapshot guest in party.Guests)
                 {
-                    throw new InvalidDataException("The saved mixed encounter lacks an execution version.");
-                }
-                if (format == 1)
-                {
-                    CrossoverMixedBattleSnapshot saved = root.Deserialize<CrossoverMixedBattleSnapshot>() ?? throw new InvalidDataException("The saved mixed encounter is empty.");
-                    roster = saved.Roster;
-                    vitals = [saved.Vitals];
-                    savedActors.Add(saved.Vitals.HostSlot, (saved.Attack, saved.Actions?.ActorState()));
-                    shared = saved.Actions?.EncounterState();
-                    currentRandom = saved.Attack.GlobalRandom;
-                    capturedStatusStats = saved.StatusStatModifiers;
-                    equipmentStatBonuses = saved.EquipmentStatBonuses;
-                    capturedRewardTuning = saved.RewardTuning;
-                    capturedRewardGrowth = saved.RewardGrowth;
-                    capturedAngelWing = saved.AngelWingRules;
-                    GuestScan = saved.GuestScan;
-                }
-                else if (format == 2)
-                {
-                    CrossoverMixedBattlePartySnapshot saved = root.Deserialize<CrossoverMixedBattlePartySnapshot>() ?? throw new InvalidDataException("The saved mixed encounter is empty.");
-                    if (saved.Guests is not { Length: >= 2 and <= 3 } || saved.Guests.Any(guest => guest is null || guest.Vitals is null || guest.Attack is null || guest.Actions is null) || saved.Guests.Select(guest => guest.Vitals.HostSlot).Distinct().Count() != saved.Guests.Length || saved.SharedActions is null)
+                    if (guest.Attack.GlobalRandom != currentRandom)
                     {
-                        throw new InvalidDataException("The saved mixed encounter lacks its guest owners or shared state.");
+                        throw new InvalidDataException("Saved guests disagree about the shared FFVIII global RNG.");
                     }
-                    roster = saved.Roster;
-                    vitals = saved.Guests.Select(guest => guest.Vitals).OrderBy(binding => binding.HostSlot).ToArray();
-                    shared = saved.SharedActions;
-                    currentRandom = saved.Guests[0].Attack.GlobalRandom;
-                    capturedStatusStats = saved.StatusStatModifiers;
-                    equipmentStatBonuses = saved.EquipmentStatBonuses;
-                    capturedRewardTuning = saved.RewardTuning;
-                    capturedRewardGrowth = saved.RewardGrowth;
-                    capturedAngelWing = saved.AngelWingRules;
-                    GuestScan = saved.GuestScan;
-                    foreach (CrossoverMixedBattleGuestSnapshot guest in saved.Guests)
-                    {
-                        if (guest.Attack.GlobalRandom != currentRandom)
-                        {
-                            throw new InvalidDataException("Saved guests disagree about the shared FFVIII global RNG.");
-                        }
-                        savedActors.Add(guest.Vitals.HostSlot, (guest.Attack, guest.Actions));
-                    }
-                }
-                else
-                {
-                    throw new InvalidDataException($"Mixed encounter snapshot version {format} is unsupported.");
+                    savedActors.Add(guest.Vitals.HostSlot, (guest.Attack, guest.Actions));
                 }
                 ValidateRestoredRoster(bindings);
             }
@@ -161,17 +115,13 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 CrossoverBattleBinding[] combat = bindings.Select(binding => new CrossoverBattleBinding(host.Actors.Single(actor => actor.Actor.Slot < 3 && actor.Identity == binding.StoryCharacter).Actor.Slot, binding.StoryCharacter, binding.OriginCharacter)).ToArray();
                 CharacterAppearanceMapping[] appearances = bindings.Select(binding => new CharacterAppearanceMapping(SessionGame.Ff7, binding.StoryCharacter, SessionGame.Ff8, binding.OriginCharacter, "native-battle")).ToArray();
                 roster = CrossoverBattleRoster.Create(previousFormation?.roster.EncounterId ?? Guid.NewGuid(), host.Capture(), combat, appearances);
-                capturedStatusStats = previousFormation?.statusStatModifiers ?? readStatusStatModifiers?.Invoke(document.Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal);
                 if (previousFormation is null)
                 {
-                    equipmentStatBonuses = (resources.ModelOverrides as GameResourceHost)?.GameplayPolicy.EquipmentStatBonuses;
-                    origin = ReadOrigin();
                     openingGuests = CrossoverBattleVitalsSettlement.PrepareBindings(source, roster, document, origin, assets);
                     vitals = openingGuests.Select(guest => guest.Binding).ToArray();
                 }
                 else
                 {
-                    equipmentStatBonuses = previousFormation.equipmentStatBonuses;
                     vitals = previousFormation.vitals;
                 }
                 if (previousFormation is not null)
@@ -192,35 +142,18 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 }
             }
 
-            if (source.MixedBattlePayload is { Length: > 0 } && capturedStatusStats is null)
-            {
-                document.Progression?.Rules.Preferences.Tuning.RequireCurrentBattleStatusRules();
-            }
             if (host.Actors.Any(actor => actor.ParameterStatus is { DefenseReductionPercent: not StatusStatRules.MaximumPercent } or { MagicDefenseReductionPercent: not StatusStatRules.MaximumPercent }))
             {
                 throw new InvalidDataException("The saved mixed battle has source-specific status stat values. Migrate the checkpoint before resuming it.");
             }
-            statusStatModifiers = StatusStatRules.Resolve(capturedStatusStats ?? []);
-            rewardTuning = capturedRewardTuning ?? applyGameplayTuning?.Invoke(savedTuning) ?? savedTuning;
-            rewardTuning.Validate();
-            rewardGrowth = capturedRewardGrowth ?? new((resources.ModelOverrides as GameResourceHost)?.GuardianRules.GrowthBonus);
-            rewardGrowth.Rule?.Validate();
             GuestScan?.Validate(host);
-            host.BindOriginStatusStats(stats => CrossoverStatusStatProjection.Apply(statusStatModifiers, stats));
-            var sourcePolicy = (resources.ModelOverrides as GameResourceHost)?.GameplayPolicy;
+            host.BindOriginStatusStats(stats => CrossoverStatusStatProjection.Apply(statusStats, stats));
             CrossoverGuestDrawPolicy? openingDrawPolicy = openingGuests is null ? null : new(sourcePolicy?.DrawPolicy, rewardTuning.DrawBonus);
-            if (openingGuests is not null && sourcePolicy is { } policy &&
-                (policy.AngelWingPolicy is not null || policy.AngelWingWeaponPolicy is not null))
-            {
-                capturedAngelWing = new(policy.AngelWingPolicy, policy.AngelWingWeaponPolicy);
-            }
-            capturedAngelWing?.Validate();
-            origin ??= ReadOrigin();
             encounter = new(roster, origin, host, currentRandom, document.Progression?.Clocks.CrtRandom, document.Economy, shared, document.Progression?.Rules.Preferences, openingDrawPolicy)
             {
                 OriginBattleSpeed = document.Progression?.Rules.Input?.BattleSpeed,
                 Tuning = rewardTuning,
-                AngelWingRules = capturedAngelWing,
+                AngelWingRules = profile.AngelWingRules,
                 OriginKnownMagic = document.Progression?.Collections.KnownMagic is { } known ? new(NativeInputConfiguration.OriginalInitHash, known) : null
             };
             if (previousFormation is not null)
@@ -251,13 +184,6 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 guests.Add(actions);
             }
             Guests = guests;
-
-            NativeCharacterVitals ReadOrigin()
-            {
-                equipmentStatBonuses?.Validate();
-                NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
-                return document.RestoreCharacterVitals(installed with { Definitions = installed.Definitions with { EquipmentStatBonuses = equipmentStatBonuses } });
-            }
 
             void CommitScan(Ff7TargetScan scan)
             {
@@ -366,11 +292,11 @@ internal sealed class CrossoverMixedBattle : IDisposable
     {
         if (Guests is [var guest])
         {
-            return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattleSnapshot(1, roster, vitals[0], CaptureAttack(guest)) { Actions = guest.Capture(), StatusStatModifiers = statusStatModifiers, EquipmentStatBonuses = equipmentStatBonuses, RewardTuning = rewardTuning, RewardGrowth = rewardGrowth, GuestScan = GuestScan, AngelWingRules = encounter.AngelWingRules });
+            return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattleSnapshot(1, roster, vitals[0], CaptureAttack(guest), profile) { Actions = guest.Capture(), GuestScan = GuestScan });
         }
 
         CrossoverMixedBattleGuestSnapshot[] captured = vitals.Select((binding, index) => new CrossoverMixedBattleGuestSnapshot(binding, CaptureAttack(Guests[index]), Guests[index].CaptureActor())).ToArray();
-        return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattlePartySnapshot(2, roster, captured, encounter.Capture()) { StatusStatModifiers = statusStatModifiers, EquipmentStatBonuses = equipmentStatBonuses, RewardTuning = rewardTuning, RewardGrowth = rewardGrowth, GuestScan = GuestScan, AngelWingRules = encounter.AngelWingRules });
+        return JsonSerializer.SerializeToUtf8Bytes(new CrossoverMixedBattlePartySnapshot(2, roster, captured, encounter.Capture(), profile) { GuestScan = GuestScan });
     }
 
     internal void SetGuestScanPhase(CrossoverGuestScanPhase phase)
@@ -407,7 +333,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             NativeCharacterVital record = records[guest.OriginRow];
             records[guest.OriginRow] = record with { Status = Host.GetGuestOriginSavedStatuses(guest.HostSlot) };
         }
-        CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, originDocument, rewardTuning, working with { Records = records }, vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray(), rewardGrowth.Rule);
+        CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, originDocument, profile.RewardTuning!, working with { Records = records }, vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray(), profile.RewardGrowth!.Rule);
         IEnumerable<string> bonusAp = projected.GuardianAbilityPoints.Where(entry => entry.Value != projected.AbilityPoints).OrderBy(entry => entry.Key).Select(entry => $"{GuardianName(entry.Key)}   +{entry.Value} AP");
         return (projected.AbilityPoints, projected.ExperienceRows(vitals, GuardianName).Concat(bonusAp).ToArray());
 
@@ -429,7 +355,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
         CrossoverGuestItemSettlement? items = actions.Items is { Ledger.IsEmpty: false } inventory ? new(roster.EncounterId, inventory, actions.OriginCrtRandom, actions.CrtRandom) : null;
         CrossoverGuestCrtSettlement? crt = magic is null && items is null && actions.CrtRandom != (actions.OriginCrtRandom ?? NativeCrtRandomState.FromColdProcess()) ? new(actions.OriginCrtRandom, actions.CrtRandom) : null;
         byte[]? retainedAction = Host.Outcome == Ff7BattleOutcome.Defeat && !Host.ReturnsAfterDefeat ? Capture() : null;
-        return CrossoverBattleVitalsSettlement.PrepareResult(source with { MixedBattlePayload = retainedAction }, installation, game, presentations: Guests.Select(CaptureAttack).ToArray(), magic: magic, items: items, crt: crt, limits: encounter.LimitLearning.HasChanges ? encounter.LimitLearning : null, rewardTuning: rewardTuning, live: live, knownDrawMagic: encounter.KnownDrawMagic, guardianGrowth: rewardGrowth.Rule, equipmentStatBonuses: equipmentStatBonuses);
+        return CrossoverBattleVitalsSettlement.PrepareResult(source with { MixedBattlePayload = retainedAction }, installation, game, presentations: Guests.Select(CaptureAttack).ToArray(), magic: magic, items: items, crt: crt, limits: encounter.LimitLearning.HasChanges ? encounter.LimitLearning : null, live: live, knownDrawMagic: encounter.KnownDrawMagic, profile: profile);
     }
 
     public void Dispose()

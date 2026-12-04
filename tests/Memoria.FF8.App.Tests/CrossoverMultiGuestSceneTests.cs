@@ -88,6 +88,14 @@ public sealed class CrossoverMultiGuestSceneTests
             Assert.Equal((byte)assets.WeaponDefinitions[origin.Records[row].Weapon].Tier, guest.Attack.Presentation.Model.FileSelector128);
             Assert.NotNull(battle.GetGuestProjection(guest.Vitals.HostSlot)?.OriginElementDefenses);
         }
+        CrossoverMixedBattlePartySnapshot older = mixed with { StatusStatModifiers = null, RewardTuning = null, RewardGrowth = null };
+        CombinedSessionSave retained = first with { MixedBattlePayload = JsonSerializer.SerializeToUtf8Bytes(older) };
+        using (Ff7Session cold = Ff7Session.Restore(installation, retained.Ff7!))
+        using (CrossoverMixedBattle restored = new(ff8Root!, retained, cold.Battle!))
+        {
+            Assert.Equal(mixed.Guests.Select(guest => guest.Vitals), restored.Host.GuestVitalsBindings);
+            Assert.Equal(new[] { 0, 1, 2 }, restored.Guests.Select(guest => guest.ActorSlot));
+        }
 
         HashSet<int> casts = [];
         HashSet<int> actions = [];
