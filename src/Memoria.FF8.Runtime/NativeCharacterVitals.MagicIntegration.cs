@@ -1,23 +1,36 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
 public sealed partial record NativeCharacterVitals
 {
+    /// <summary>Supplies the equipped weapon for maximum HP by physical row and current character identity.</summary>
+    [JsonIgnore]
+    public Func<int, byte, byte?>? ReadMaximumHpWeapon { get; init; }
+
     public ushort GetMagicMaximumHitPoints(int physicalRow)
     {
-        NativeCharacterVital character = Records[physicalRow];
-        byte spell = character.Junction.MagicJunctions[0];
-        int quantity = MagicJunctionPolicy.GetEffectiveCount(this, physicalRow, spell);
-        return Definitions.CharacterMaximum(character.CharacterId, CharacterLevel(character), EffectiveGrowth(character).HitPointBonus, spell, quantity, character.Junction.Abilities, GetBattleWeapon(physicalRow));
+        return GetMagicMaximumHitPoints(physicalRow, null);
+    }
+
+    public ushort GetMagicMaximumHitPoints(int physicalRow, byte? equippedWeapon)
+    {
+        return CalculateMaximumHitPoints(Records[physicalRow], physicalRow, equippedWeapon);
     }
 
     private ushort MagicMaximumHitPoints(NativeCharacterVital character)
     {
         int row = Array.FindIndex(Records, record => record.CharacterId == character.CharacterId);
+        return CalculateMaximumHitPoints(character, row, null);
+    }
+
+    private ushort CalculateMaximumHitPoints(NativeCharacterVital character, int row, byte? equippedWeapon)
+    {
         byte spell = character.Junction.MagicJunctions[0];
         int quantity = MagicJunctionPolicy.GetEffectiveCount(this, row, spell);
-        return Definitions.CharacterMaximum(character.CharacterId, CharacterLevel(character), EffectiveGrowth(character).HitPointBonus, spell, quantity, character.Junction.Abilities, GetBattleWeapon(row));
+        byte weapon = equippedWeapon ?? ReadMaximumHpWeapon?.Invoke(row, character.CharacterId) ?? GetBattleWeapon(row);
+        return Definitions.CharacterMaximum(character.CharacterId, CharacterLevel(character), EffectiveGrowth(character).HitPointBonus, spell, quantity, character.Junction.Abilities, weapon);
     }
 
     public int? ResolveFieldMagicCaster(int selectedRow, int spellId, Func<int, BattleNativePlayerStatRules> readRules, NativeWorldControlState? controls = null)

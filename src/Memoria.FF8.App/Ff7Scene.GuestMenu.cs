@@ -105,6 +105,7 @@ internal sealed partial class Ff7Scene
             ApplyPlayerMenuContext(shop, guestPlayerMenu!);
             return shop;
         }
+        state = state with { CharacterVitals = CrossoverGuestRecord.WithLoadoutMaximumHp(state.CharacterVitals!, state.BattleLoadouts) };
         MenuData data = LiveMenuData.Build(state with { InputConfiguration = null }, names, guestMenuCatalog, placeId: progress.SceneFacts?.PlaceId);
         NativeRefinementMenuProjection.Augment(data, state, guestMenuAssets!.ReadNativeRefinementDefinitions(), guestMenuCatalog!);
         NativeShopMenuProjection.AugmentAbilities(data, state, guestMenuCatalog!, GuestMenuRules, ability => GuestShopOwnerUnavailableReason(state, ability), includeAllVisitedCatalogs: true);
@@ -168,7 +169,8 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
-        NativeCharacterVitals vitals = state.CharacterVitals!;
+        NativeCharacterVitals vitals = CrossoverGuestRecord.WithLoadoutMaximumHp(state.CharacterVitals!, state.BattleLoadouts);
+        state = state with { CharacterVitals = vitals };
         if (NativeJunctionMenuProjection.IsAction(action))
         {
             NativeCharacterVitals next = NativeJunctionMenuInput.Apply(vitals, NativeJunctionMenuProjection.PlayerAction(action), guestMenuAssets!.ReadNativeTutorialCatalog().AutoJunction);

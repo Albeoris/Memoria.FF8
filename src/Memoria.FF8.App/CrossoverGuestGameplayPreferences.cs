@@ -13,7 +13,7 @@ internal static class CrossoverGuestGameplayPreferences
     public static MagicModePreview Preview(GameplaySaveComponentDocument document, NativeCharacterVitals installed, GameplayPreferences requested)
     {
         GameplayPreferences preferences = Prepare(ReadProgression(document).Rules, requested);
-        return MagicModeCoordinator.Preview(document.RestoreCharacterVitals(installed), preferences);
+        return PreviewMagic(document, installed, preferences);
     }
 
     public static GameplaySaveComponentDocument Apply(GameplaySaveComponentDocument document, NativeCharacterVitals installed, GameplayPreferences requested)
@@ -22,9 +22,15 @@ internal static class CrossoverGuestGameplayPreferences
         GameplaySaveRules rules = progression.Rules;
         GameplayPreferences preferences = Prepare(rules, requested);
         GameplaySaveCharacters characters = MagicRulesDiffer(document.Characters.Magic, rules.Preferences, preferences)
-            ? GameplaySaveCharacters.Capture(MagicModeCoordinator.Preview(document.RestoreCharacterVitals(installed), preferences).Vitals)
+            ? GameplaySaveCharacters.Capture(PreviewMagic(document, installed, preferences).Vitals)
             : document.Characters;
         return document with { Characters = characters, Progression = progression with { Rules = rules with { Preferences = preferences, PendingPreferences = null, PendingMagicModeReview = false } } };
+    }
+
+    private static MagicModePreview PreviewMagic(GameplaySaveComponentDocument document, NativeCharacterVitals installed, GameplayPreferences preferences)
+    {
+        NativeCharacterVitals vitals = CrossoverGuestRecord.WithLoadoutMaximumHp(document.RestoreCharacterVitals(installed), document.BattleLoadouts);
+        return MagicModeCoordinator.Preview(vitals, preferences);
     }
 
     private static GameplaySaveProgression ReadProgression(GameplaySaveComponentDocument document)

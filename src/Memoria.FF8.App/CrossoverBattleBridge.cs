@@ -129,6 +129,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
     public uint StatusPassives { get; init; }
     public byte RenzokukenPower { get; init; }
     public CrossoverGuestEquipment? Equipment { get; init; }
+    public byte? MaximumHpWeapon { get; init; }
     public bool UsesEffectiveEquipment { get; init; }
     public BattleWeaponProfile? WeaponProfile { get; init; }
     public bool HasGunblade => WeaponProfile?.Supports(BattleWeaponCapabilities.Gunblade) ?? NativeGunbladeAttack.HasTrigger(CharacterId);
@@ -207,7 +208,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         }
     }
 
-    public static CrossoverFf8BattleKit Read(NativeCharacterVitals vitals, BattleAssets resources, int characterId, int? admittedRow = null, GameplaySaveComponentDocument? source = null, CrossoverGunbladeHostSnapshot? snapshot = null)
+    public static CrossoverFf8BattleKit Read(NativeCharacterVitals vitals, BattleAssets resources, int characterId, int? admittedRow = null, GameplaySaveComponentDocument? source = null, CrossoverGunbladeHostSnapshot? snapshot = null, byte? maximumHpWeapon = null)
     {
         ArgumentNullException.ThrowIfNull(vitals);
         ArgumentNullException.ThrowIfNull(resources);
@@ -234,7 +235,11 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         // Old private encounter checkpoints retain the equipment they already had when admitted.
         if (source is null || snapshot is { Equipment: null })
         {
-            return ReadKit(vitals, resources, characterId, row, null);
+            if (maximumHpWeapon.HasValue)
+            {
+                throw new InvalidDataException("Saved guest maximum HP equipment has no admitted FFVIII loadout.");
+            }
+            return ReadKit(vitals, resources, characterId, row, null, null);
         }
 
         // The native battle body table has two costume selectors for each character.
@@ -251,7 +256,9 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
             }
         }
 
-        byte weapon = vitals.GetBattleWeapon(row);
+        byte baseWeapon = vitals.GetBattleWeapon(row);
+        byte weapon = baseWeapon;
+        byte? assignedHpWeapon = null;
         string? weaponUnsupported = null;
         string? limitUnsupported = null;
         bool limitDisabled = false;
@@ -259,8 +266,13 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         if (source.BattleLoadouts is { } assignments)
         {
             BattleResolvedLoadout loadout = resources.ResolveBattleLoadout(characterId, weapon, assignments);
-            if (loadout.Weapon.Id != weapon)
+            if (loadout.Weapon.Id != baseWeapon)
             {
+                byte assignedWeapon = checked((byte)loadout.Weapon.Id);
+                if (vitals.Definitions.EquipmentStatBonuses is { } bonuses && bonuses.Bonus(characterId, baseWeapon, NativeEquipmentBonusStat.HitPoints) != bonuses.Bonus(characterId, assignedWeapon, NativeEquipmentBonusStat.HitPoints))
+                {
+                    assignedHpWeapon = assignedWeapon;
+                }
                 BattleNativeAction attack = resources.ReadPlayerNativeAttackData(vitals, row, loadout.Weapon.Id);
                 if (attack.AttackType is not (1 or 9 or 10))
                 {
@@ -272,7 +284,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
                 }
                 else
                 {
-                    weapon = checked((byte)loadout.Weapon.Id);
+                    weapon = assignedWeapon;
                 }
             }
 
@@ -297,7 +309,15 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         {
             throw new InvalidDataException("Saved guest equipment differs from the admitted FFVIII loadout.");
         }
-        return ReadKit(vitals, resources, characterId, row, equipment) with { UsesEffectiveEquipment = snapshot?.UsesEffectiveEquipment ?? true, AttackLoadoutUnsupportedReason = weaponUnsupported, LimitLoadoutUnsupportedReason = limitUnsupported, LoadoutLimitsDisabled = limitDisabled || limitUnsupported is not null, LimitFamilies = families };
+        if (maximumHpWeapon is byte retainedHpWeapon && retainedHpWeapon != assignedHpWeapon)
+        {
+            throw new InvalidDataException("Saved guest maximum HP equipment differs from the admitted FFVIII loadout.");
+        }
+        if (admittedRow is null)
+        {
+            maximumHpWeapon = assignedHpWeapon;
+        }
+        return ReadKit(vitals, resources, characterId, row, equipment, maximumHpWeapon) with { UsesEffectiveEquipment = snapshot?.UsesEffectiveEquipment ?? true, AttackLoadoutUnsupportedReason = weaponUnsupported, LimitLoadoutUnsupportedReason = limitUnsupported, LoadoutLimitsDisabled = limitDisabled || limitUnsupported is not null, LimitFamilies = families };
     }
 
     public CrossoverFf8BattleKit Reproject(NativeCharacterVitals vitals, BattleAssets resources)
@@ -307,7 +327,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
             throw new InvalidDataException("The suspended FFVIII record differs from the admitted battle guest.");
         }
         NativeCharacterVitals projected = CrossoverGuestRecord.ProjectIdentity(vitals, RecordRow, CharacterId);
-        return ReadKit(projected, resources, CharacterId, RecordRow, Equipment) with
+        return ReadKit(projected, resources, CharacterId, RecordRow, Equipment, MaximumHpWeapon) with
         {
             UsesEffectiveEquipment = UsesEffectiveEquipment,
             AttackLoadoutUnsupportedReason = AttackLoadoutUnsupportedReason,
@@ -317,7 +337,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         };
     }
 
-    private static CrossoverFf8BattleKit ReadKit(NativeCharacterVitals vitals, BattleAssets resources, int characterId, int row, CrossoverGuestEquipment? equipment)
+    private static CrossoverFf8BattleKit ReadKit(NativeCharacterVitals vitals, BattleAssets resources, int characterId, int row, CrossoverGuestEquipment? equipment, byte? maximumHpWeapon)
     {
         NativeCharacterVital saved = vitals.Records[row];
         if (saved.HitPoints.Minimum != saved.HitPoints.Maximum)
@@ -328,10 +348,11 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         BattleWeaponProfile profile = resources.ReadWeaponProfile(weapon);
         BattleNativePlayerStatRules rules = resources.ReadPlayerNativeStatRules(vitals, row, weapon);
         ImmutableArray<BattleNativeAction> spells = resources.NativeActions.Where(action => action.Command == 2 && action.KernelSection == 1 && action.ActionId != 0).ToImmutableArray();
-        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row), rules.Level, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
+        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row, maximumHpWeapon), rules.Level, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
         {
             CharacterId = (byte)characterId,
             Equipment = equipment,
+            MaximumHpWeapon = maximumHpWeapon,
             WeaponProfile = profile,
             StatusPassives = rules.NativeStatusPassiveFlags ?? throw new InvalidDataException("The native character ability passives are missing."),
             RenzokukenPower = rules.CharacterRecord[33]

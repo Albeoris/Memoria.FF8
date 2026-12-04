@@ -97,6 +97,7 @@ internal static class CrossoverBattleVitalsSettlement
         {
             OriginStatuses = kit.Statuses.Saved,
             OriginBattleStatuses = kit.Statuses.Battle,
+            MaximumHpWeapon = kit.MaximumHpWeapon,
             OriginName = CrossoverGuestFieldVitals.ReadGuestName(document, character)
         };
         return (binding, kit);
@@ -114,7 +115,7 @@ internal static class CrossoverBattleVitalsSettlement
     public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
         => PrepareResult(source, installation, game, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, GuardianForceGrowthRule? guardianGrowth = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, GameplayTuning? rewardTuning = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, GuardianForceGrowthRule? guardianGrowth = null, NativeEquipmentStatBonuses? equipmentStatBonuses = null)
     {
         source.Validate();
         if (source is not { ActiveGame: SessionGame.Ff7, Ff7: { } host, Ff8Payload: { Length: > 0 } payload })
@@ -147,10 +148,15 @@ internal static class CrossoverBattleVitalsSettlement
             throw new InvalidDataException("Guest settlement requires the native presentation result exactly when the host executed a guest attack.");
         }
         NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
+        if (equipmentStatBonuses is not null)
+        {
+            equipmentStatBonuses.Validate();
+            installed = installed with { Definitions = installed.Definitions with { EquipmentStatBonuses = equipmentStatBonuses } };
+        }
         NativeCharacterVitals original = document.RestoreCharacterVitals(installed);
         foreach (Ff7BattleGuestVitalsBinding binding in bindings)
         {
-            ValidateOrigin(original, binding);
+            ValidateOrigin(original, binding, document.BattleLoadouts);
         }
         NativeCharacterVitals finalStock = original;
         if (magic is not null)
@@ -177,7 +183,7 @@ internal static class CrossoverBattleVitalsSettlement
             int row = binding.OriginRow;
             Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot && actor.Identity == binding.StoryCharacter);
             Ff7BattleAiActor projected = actor.Actor;
-            ushort maximumHp = CrossoverGuestRecord.MaximumHitPoints(finalStock, row, binding.OriginCharacter);
+            ushort maximumHp = CrossoverGuestRecord.MaximumHitPoints(finalStock, row, binding.OriginCharacter, binding.MaximumHpWeapon);
             ushort hp = checked((ushort)projected.HitPoints);
             if (maximumHp != (slot.Projection?.MaximumHp ?? binding.MaximumHp) || projected.MaxHitPoints != maximumHp || hp > maximumHp || (projected.Statuses & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) != 0 || (hp == 0) != ((projected.Statuses & 1) != 0))
             {
@@ -234,6 +240,10 @@ internal static class CrossoverBattleVitalsSettlement
         {
             Ff7BattleReward reward = nativeResult.Progress.CompletedBattles.Single(receipt => receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId).Reward;
             NativeCharacterVitals rewarded = updated.RestoreCharacterVitals(installed);
+            if (bindings.Any(binding => binding.MaximumHpWeapon.HasValue))
+            {
+                rewarded = rewarded with { ReadMaximumHpWeapon = ReadEncounterMaximumHpWeapon };
+            }
             byte[] guestParty = bindings.Select(binding => checked((byte)binding.OriginRow)).ToArray();
             GameplayTuning tuning = rewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
             CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(reward, rewardsSuppressed, document, tuning, rewarded, guestParty, guardianGrowth);
@@ -248,6 +258,15 @@ internal static class CrossoverBattleVitalsSettlement
             if (rewarded.MagicSystem.HistoriesInitialized)
             {
                 rewarded = MagicCastingService.RecoverVictory(rewarded, $"mixed:{first.EncounterId:N}");
+            }
+            // Native reward helpers rebuild the suspended party, which can include nonparticipants.
+            for (int row = 0; row < rewarded.Records.Length; row++)
+            {
+                NativeHpWord previousHp = updated.Characters.Records[row].HitPoints;
+                if (!guestParty.Contains(checked((byte)row)) && rewarded.Records[row].HitPoints != previousHp)
+                {
+                    rewarded.Records[row] = rewarded.Records[row] with { HitPoints = previousHp };
+                }
             }
             updated = updated with { Characters = GameplaySaveCharacters.Capture(rewarded) };
         }
@@ -270,6 +289,18 @@ internal static class CrossoverBattleVitalsSettlement
         CombinedSessionSave settled = prepared with { Ff7 = owner.Capture() with { AudioPresentation = host.AudioPresentation } };
         settled.Validate();
         return new(settled, receipt);
+
+        byte? ReadEncounterMaximumHpWeapon(int row, byte _)
+        {
+            foreach (Ff7BattleGuestVitalsBinding binding in bindings)
+            {
+                if (binding.OriginRow == row)
+                {
+                    return binding.MaximumHpWeapon;
+                }
+            }
+            return null;
+        }
     }
 
     private static string CharacterHash(Ff7Progress progress, int storyCharacter)
@@ -283,7 +314,7 @@ internal static class CrossoverBattleVitalsSettlement
     private static bool SameReceipt(Ff7GuestBattleSettlementReceipt left, Ff7GuestBattleSettlementReceipt right)
         => left with { AdditionalGuests = null } == right with { AdditionalGuests = null } && left.GetGuests().SequenceEqual(right.GetGuests());
 
-    private static void ValidateOrigin(NativeCharacterVitals original, Ff7BattleGuestVitalsBinding binding)
+    private static void ValidateOrigin(NativeCharacterVitals original, Ff7BattleGuestVitalsBinding binding, BattleLoadoutOverrides? loadouts)
     {
         int row = binding.OriginRow;
         if (!CrossoverGuestRecord.OwnsBattleRow(original, row, binding.OriginCharacter))
@@ -291,8 +322,9 @@ internal static class CrossoverBattleVitalsSettlement
             throw new InvalidDataException("The suspended FFVIII character record no longer belongs to the admitted guest.");
         }
         NativeCharacterVital record = original.Records[row];
-        if (record.HitPoints.Minimum != record.HitPoints.Maximum || Math.Min(record.HitPoints.Minimum, binding.MaximumHp) != binding.InitialHp
-            || record.Status != binding.OriginStatuses || CrossoverGuestRecord.MaximumHitPoints(original, row, binding.OriginCharacter) != binding.MaximumHp)
+        if (record.HitPoints.Minimum != record.HitPoints.Maximum || Math.Min(record.HitPoints.Minimum, binding.MaximumHp) != binding.InitialHp || record.Status != binding.OriginStatuses
+            || binding.MaximumHpWeapon is byte weapon && loadouts?.ResolveWeaponId(binding.OriginCharacter) != weapon
+            || CrossoverGuestRecord.MaximumHitPoints(original, row, binding.OriginCharacter, binding.MaximumHpWeapon) != binding.MaximumHp)
         {
             throw new InvalidDataException("The suspended FFVIII character record no longer matches the admitted guest vitals.");
         }

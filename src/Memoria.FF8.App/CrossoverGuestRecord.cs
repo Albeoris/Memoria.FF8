@@ -47,6 +47,18 @@ internal static class CrossoverGuestRecord
         return vitals with { Records = records };
     }
 
-    public static ushort MaximumHitPoints(NativeCharacterVitals vitals, int row, int character)
-        => ProjectIdentity(vitals, row, character).GetMagicMaximumHitPoints(row);
+    public static byte? ResolveMaximumHpWeapon(BattleLoadoutOverrides? loadouts, int character)
+    {
+        return loadouts?.ResolveWeaponId(character) is int weapon ? checked((byte)weapon) : null;
+    }
+
+    public static NativeCharacterVitals WithLoadoutMaximumHp(NativeCharacterVitals vitals, BattleLoadoutOverrides? loadouts)
+    {
+        return loadouts is null || vitals.Definitions.EquipmentStatBonuses is null ? vitals : vitals with { ReadMaximumHpWeapon = (_, character) => ResolveMaximumHpWeapon(loadouts, character) };
+    }
+
+    public static ushort MaximumHitPoints(NativeCharacterVitals vitals, int row, int character, byte? equippedWeapon = null)
+    {
+        return ProjectIdentity(vitals, row, character).GetMagicMaximumHitPoints(row, equippedWeapon);
+    }
 }

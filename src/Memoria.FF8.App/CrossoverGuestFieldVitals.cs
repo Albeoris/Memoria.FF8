@@ -16,6 +16,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
     private IReadOnlyList<Ff7GuestFieldVitalsView>? views;
     private readonly Func<GameAssets>? readAssets;
     private NativeCharacterVitals? viewsSource;
+    private BattleLoadoutOverrides? viewsLoadouts;
     private (IReadOnlyDictionary<int, string>? Current, IReadOnlyDictionary<int, string>? Original) viewsNames;
     private NativeCharacterVitals? encounterSource;
     private Ff7GuestEncounterRate encounterRate;
@@ -54,10 +55,11 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
         NativeCharacterVitals vitals = owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
         GameplaySaveComponentDocument document = owner.Read();
         var names = (document.Progression?.SceneFacts?.Names, document.Progression?.OriginalResidue?.Names);
-        if (views is null || !ReferenceEquals(viewsSource, vitals) || viewsNames != names)
+        if (views is null || !ReferenceEquals(viewsSource, vitals) || !ReferenceEquals(viewsLoadouts, document.BattleLoadouts) || viewsNames != names)
         {
             views = bindings.Select(binding => ReadGuest(document, vitals, binding)).ToImmutableArray();
             viewsSource = vitals;
+            viewsLoadouts = document.BattleLoadouts;
             viewsNames = names;
         }
         return views;
@@ -152,7 +154,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
             vitals ??= owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
             int row = ReadGuestRow(vitals, binding.OriginCharacter);
             NativeCharacterVital saved = document.Characters.Records[row];
-            ushort maximum = CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter);
+            ushort maximum = MaximumHitPoints(document, vitals, row, binding.OriginCharacter);
             if (selectedHp > maximum)
             {
                 throw new InvalidDataException("Field recovery exceeds the current guest maximum HP.");
@@ -186,7 +188,13 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
         int row = ReadGuestRow(vitals, binding.OriginCharacter);
         NativeCharacterVital saved = vitals.Records[row];
         int level = NativeStatDefinitions.Level(saved.Experience, vitals.Definitions.Characters[binding.OriginCharacter], vitals.MaximumCharacterLevel);
-        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), level, saved.HitPoints.Minimum, CrossoverGuestRecord.MaximumHitPoints(vitals, row, binding.OriginCharacter)) { Experience = saved.Experience };
+        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), level, saved.HitPoints.Minimum, MaximumHitPoints(document, vitals, row, binding.OriginCharacter)) { Experience = saved.Experience };
+    }
+
+    private static ushort MaximumHitPoints(GameplaySaveComponentDocument document, NativeCharacterVitals vitals, int row, int character)
+    {
+        byte? weapon = vitals.Definitions.EquipmentStatBonuses is null ? null : CrossoverGuestRecord.ResolveMaximumHpWeapon(document.BattleLoadouts, character);
+        return CrossoverGuestRecord.MaximumHitPoints(vitals, row, character, weapon);
     }
 
     internal static string ReadGuestName(GameplaySaveComponentDocument document, int character)

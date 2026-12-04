@@ -60,6 +60,9 @@ public sealed record Ff7BattleGuestVitalsBinding(Guid EncounterId, string Source
     public ushort OriginStatuses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public uint OriginBattleStatuses { get; init; }
+    /// <summary>The admitted weapon for maximum HP. Older encounters used the physical record's base weapon.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? MaximumHpWeapon { get; init; }
     public string OriginName { get; init; } = "Squall";
 
     internal void Validate()
