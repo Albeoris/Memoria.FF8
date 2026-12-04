@@ -13,9 +13,16 @@ public sealed class AudioDecodeProcessTests
         using var fixture = new DecoderFixture();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         Task<byte[]> running = AudioDecodeProcess.RunAsync(fixture.Start(), null, cancellation.Token, TimeSpan.FromSeconds(cancel ? 30 : 5));
+        int parent;
+        int child;
         try
         {
             await WaitUntil(() => fixture.ParentId is not null && fixture.ChildId is not null, "decoder and child PID readiness", running);
+            parent = fixture.ParentId!.Value;
+            child = fixture.ChildId!.Value;
+            Assert.NotEqual(parent, child);
+            Assert.True(IsRunning(parent), $"Decoder {parent} exited before the test signal.");
+            Assert.True(IsRunning(child), $"Decoder child {child} exited before the test signal.");
         }
         catch
         {
@@ -23,8 +30,6 @@ public sealed class AudioDecodeProcessTests
             await Record.ExceptionAsync(() => running);
             throw;
         }
-        int parent = fixture.ParentId!.Value;
-        int child = fixture.ChildId!.Value;
         if (cancel)
         {
             cancellation.Cancel();
@@ -75,53 +80,18 @@ public sealed class AudioDecodeProcessTests
     private sealed class DecoderFixture : IDisposable
     {
         private readonly string directory = Path.Combine(Path.GetTempPath(), "Memoria-audio-decoder-" + Guid.NewGuid().ToString("N"));
-        private string ParentPath => Path.Combine(directory, "parent.pid");
-        private string ChildPath => Path.Combine(directory, "child.pid");
+        private string ParentPath => Path.Combine(directory, StartupHook.ParentReceipt);
+        private string ChildPath => Path.Combine(directory, StartupHook.ChildReceipt);
+        private string SpawnedChildPath => Path.Combine(directory, StartupHook.SpawnedChildReceipt);
         public int? ParentId => ReadId(ParentPath);
         public int? ChildId => ReadId(ChildPath);
 
         public ProcessStartInfo Start()
         {
             Directory.CreateDirectory(directory);
-            ProcessStartInfo start;
-            if (OperatingSystem.IsWindows())
-            {
-                start = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"));
-                foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-Command", """
-                    $childStart = New-Object System.Diagnostics.ProcessStartInfo
-                    $childStart.FileName = [IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe')
-                    $childStart.Arguments = '/d /a /q /k echo ready'
-                    $childStart.RedirectStandardInput = $true
-                    $childStart.UseShellExecute = $false
-                    $childStart.CreateNoWindow = $true
-                    $childStart.RedirectStandardOutput = $true
-                    $child = [Diagnostics.Process]::Start($childStart)
-                    # cmd writes its own readiness line and stays alive on its open input pipe.
-                    if ($child.StandardOutput.ReadLine() -ne 'ready')
-                    {
-                        throw 'The decoder child exited before signaling readiness.'
-                    }
-                    [IO.File]::WriteAllText($env:MEMORIA_TEST_DECODER_CHILD, [string] $child.Id)
-                    [IO.File]::WriteAllText($env:MEMORIA_TEST_DECODER_PARENT, [string] $PID)
-                    [Console]::OpenStandardOutput().WriteByte(1)
-                    Start-Sleep -Seconds 60
-                    """ })
-                {
-                    start.ArgumentList.Add(argument);
-                }
-            }
-            else
-            {
-                start = new("/bin/sh");
-                start.ArgumentList.Add("-c");
-                start.ArgumentList.Add("sleep 60 & child=$!; printf '%s' \"$child\" > \"$MEMORIA_TEST_DECODER_CHILD\"; printf '%s' \"$$\" > \"$MEMORIA_TEST_DECODER_PARENT\"; printf x; wait");
-            }
-            start.UseShellExecute = false;
-            start.CreateNoWindow = true;
+            ProcessStartInfo start = StartupHook.CreateStartInfo(directory, child: false);
             start.RedirectStandardOutput = true;
             start.RedirectStandardError = true;
-            start.Environment["MEMORIA_TEST_DECODER_CHILD"] = ChildPath;
-            start.Environment["MEMORIA_TEST_DECODER_PARENT"] = ParentPath;
             return start;
         }
 
@@ -132,7 +102,7 @@ public sealed class AudioDecodeProcessTests
 
         public void Dispose()
         {
-            foreach (int id in new[] { ParentId, ChildId }.OfType<int>())
+            foreach (int id in new[] { ParentId, ChildId ?? ReadId(SpawnedChildPath) }.OfType<int>())
             {
                 try
                 {
@@ -150,8 +120,11 @@ public sealed class AudioDecodeProcessTests
                 {
                 }
             }
-            File.Delete(ParentPath);
-            File.Delete(ChildPath);
+            foreach (string receipt in new[] { ParentPath, ChildPath, SpawnedChildPath })
+            {
+                File.Delete(receipt);
+                File.Delete(receipt + ".pending");
+            }
             if (Directory.Exists(directory))
             {
                 Directory.Delete(directory);
