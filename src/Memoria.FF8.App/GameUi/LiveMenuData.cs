@@ -35,6 +35,7 @@ public static class LiveMenuData
         catalog?.SetTextNames(textNames);
         MenuData result = new()
         {
+            ReadClassicJunctionText = catalog is null ? null : catalog.ReadClassicJunctionText,
             PartyCapacity = BattlePartySelectionPolicy.ResolveCapacity(state, Math.Max(3, state.GameplayPreferences.BattleAllyCount)),
             PartyRestriction = state.GameplayPreferences.BattleAllyCount > 3 ? BattlePartySelectionPolicy.GetRestriction(state) : BattlePartySelectionRestriction.None,
             CommandSeals = state.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None,
@@ -650,6 +651,7 @@ public sealed partial class LiveMenuCatalog
     private readonly string[] cardDescriptions;
     private readonly MngrpStringTable shopText;
     private readonly MngrpStringTable generalMenuText;
+    private readonly MngrpStringTable? junctionMenuText;
     private readonly byte[] fieldItems;
     private NativeSolomonRingDefinition? solomonRing;
     private readonly TripleTriadCatalog tripleTriad;
@@ -665,6 +667,7 @@ public sealed partial class LiveMenuCatalog
         this.cardDescriptions = cardDescriptions;
         shopText = textArchive.GetSection<MngrpStringTableGroupSection>(2).Tables[3] ?? throw new InvalidDataException("Missing menu shop text table.");
         generalMenuText = textArchive.GetSection<MngrpStringTableGroupSection>(0).Tables[0] ?? throw new InvalidDataException("Missing general menu text table.");
+        junctionMenuText = textArchive.GetSection<MngrpStringTableGroupSection>(2).Tables.ElementAtOrDefault(11);
         this.fieldItems = fieldItems;
         this.itemIconKinds = itemIconKinds;
         this.tripleTriad = tripleTriad;

@@ -2,10 +2,15 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private void InitializeScreenCursor(string screenId)
+    private void InitializeScreenCursor(string screenId, bool preserveClassicPicker = false)
     {
         if (IsNamingScreen)
         {
+            return;
+        }
+        if (IsClassicJunctionScreen)
+        {
+            InitializeClassicJunctionCursor(screenId, preserveClassicPicker);
             return;
         }
         _selections[screenId] = 0;

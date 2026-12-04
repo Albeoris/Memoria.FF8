@@ -4,12 +4,52 @@ using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeTutorialWorldTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FieldAndBrowserLaunchJunctionLessonsWithTheHostsLayout(bool browser, bool classic)
+    {
+        (string directory, GameState source) = Source();
+        GameSession session = new(source);
+        UiPreferences preferences = new()
+        {
+            MenuPresentation = MenuPresentation.Classic,
+            CustomJunctionLayout = classic ? JunctionMenuLayout.Classic : JunctionMenuLayout.Dashboard
+        };
+        using GameWorld world = new(session, directory) { ReadTutorialPreferences = () => preferences };
+        world.EnsureField();
+        world.Events.Step();
+        if (browser)
+        {
+            world.Events.Scene.UnlockedTutorials.Add(62);
+            world.BeginMenuTutorial(0);
+        }
+        else
+        {
+            FocusOriginalRequest(world, 0);
+        }
+        NativeTutorialPlayer tutorial = Assert.IsType<NativeTutorialPlayer>(world.Tutorial);
+        Assert.Equal(classic ? "junction" : "junction-dashboard", tutorial.Menu.ScreenId);
+        long fieldFrame = world.Events.Frame;
+        JsonElement live = LiveOwners(session);
+        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 30)).Accepted);
+        JsonElement checkpoint = world.Events.Capture();
+        world.Events.Restore(checkpoint);
+        Assert.NotSame(tutorial, world.Tutorial);
+        Assert.Equal(classic ? "junction" : "junction-dashboard", world.Tutorial!.Menu.ScreenId);
+        Assert.Equal(fieldFrame, world.Events.Frame);
+        Assert.True(JsonElement.DeepEquals(live, LiveOwners(session)));
+    }
+
     [Fact]
     public void RestoringTheSameTutorialRequestDiscardsTheAdvancedPlayerBeforeCapture()
     {
@@ -316,7 +356,7 @@ public sealed class NativeTutorialWorldTests
         Assert.True(JsonElement.DeepEquals(before, world.Events.Capture()));
     }
 
-    private static void FocusOriginalRequest(GameWorld world, int raw)
+    internal static void FocusOriginalRequest(GameWorld world, int raw)
     {
         JsmProgram program = JsmProgram.Read(world.Field!.Jsm);
         Assert.Equal(Jsm.Opcode.TUTO, program.Operations[1742].Opcode);
@@ -379,8 +419,13 @@ public sealed class NativeTutorialWorldTests
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(directory), "Installed original resources are required.");
         using GameAssets assets = new(directory);
+        return (directory, CreateField159Source(assets));
+    }
+
+    internal static GameState CreateField159Source(GameAssets assets)
+    {
         // A fresh diagnostic allocation, not gameplay reconstruction or an old-save migration.
-        GameState state = GameSession.CreateColdProcess().State with
+        return GameSession.CreateColdProcess().State with
         {
             Scene = SceneKind.Field,
             FieldId = 159,
@@ -403,7 +448,6 @@ public sealed class NativeTutorialWorldTests
             KnownMagic = assets.ReadNewGameKnownMagic(),
             ScannedModels = assets.ReadNewGameScannedModels()
         };
-        return (directory, state);
     }
 
     private static byte[] BrowserProgram(Jsm.Opcode menuOpcode = Jsm.Opcode.MENUTUTO)

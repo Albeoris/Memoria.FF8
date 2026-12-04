@@ -16,6 +16,7 @@ public sealed class MenuData
     public string SessionId { get; set; } = "";
     [System.Text.Json.Serialization.JsonIgnore]
     public MenuJunctionPlanner? JunctionPlanner { get; set; }
+    internal Func<int, bool, string?>? ReadClassicJunctionText { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<string, string, bool>? JunctionExchangeLowersHp { get; set; }
     public bool? CardCollectionComplete { get; set; }

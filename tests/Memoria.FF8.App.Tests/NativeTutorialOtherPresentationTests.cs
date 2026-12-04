@@ -2,6 +2,7 @@ using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
@@ -193,24 +194,54 @@ public sealed class NativeTutorialOtherPresentationTests
     [Fact]
     public void GuardianForceLearningLessonRestoresAndCompletesWithTheSelectedCatalogue()
     {
-        string? checkpoint = Environment.GetEnvironmentVariable("MEMORIA_FF8_GF_LEARNING_TUTORIAL_SNAPSHOT");
-        Assert.SkipUnless(File.Exists(checkpoint), "Configure the original GF learning tutorial standalone.");
         string directory = TestResources.GameDirectory;
-        GameState saved = GameSession.Load(checkpoint!);
         DirectoryInfo settings = Directory.CreateTempSubdirectory("memoria-gf-learning-lesson-");
         try
         {
-            using GameResourceHost resources = new(directory, settings.FullName, watch: false, modsDirectory: settings.FullName);
-            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            using IResourceSource installed = GameDataSourceFactory.Open(directory);
+            ResourceKey kernelKey = new("main/kernel.bin");
+            byte[] kernel = new ResourceService(installed).Read(kernelKey).ToArray();
+            int shivaLearning = NativeKernelDirectory.Read(kernel)[2] + 132 + 28;
+            // Reproduce a selected catalogue with one right-column row by omitting Boost from Shiva's 21 learning slots.
+            foreach (int slot in Enumerable.Range(0, 21).Where(slot => kernel[shivaLearning + slot * 4 + 2] == 91))
+            {
+                kernel.AsSpan(shivaLearning + slot * 4, 4).Clear();
+            }
+            ResourceService resources = new(installed);
+            resources.Prepare(null, encodedResources: [new EncodedResource(kernelKey, "bin", 1, "selected-gf-catalogue", kernel)]).Commit();
+            using GameAssets assets = new(directory, resources: resources);
+            string checkpoint = Path.Combine(settings.FullName, "field159-gf-learning-dialog.json");
+            GameSession original = new(NativeTutorialWorldTests.CreateField159Source(assets));
+            JsonElement expectedPlayback;
+            using (GameWorld source = new(original, directory, resources: resources, sharedAssets: assets, validateWorldPresentation: false))
+            {
+                source.EnsureField();
+                source.Events.Step();
+                NativeTutorialWorldTests.FocusOriginalRequest(source, 4);
+                NativeTutorialPlayer pending = Assert.IsType<NativeTutorialPlayer>(source.Tutorial);
+                for (int callback = 0; ; callback++)
+                {
+                    if (pending.WaitingForInput && pending.Capture().GetProperty("TextId").GetInt32() == 1)
+                    {
+                        break;
+                    }
+                    Assert.True(callback < 3000);
+                    Assert.True(source.Apply(new PlayerAction(pending.WaitingForInput ? PlayerActionKind.Confirm : PlayerActionKind.Wait)).Accepted);
+                }
+                expectedPlayback = pending.Capture();
+                original.SetEventState(source.Events.Capture());
+                original.Save(checkpoint, compact: true);
+            }
+            GameState saved = GameSession.Load(checkpoint);
             GameSession session = new(saved);
-            using GameWorld world = new(session, directory, resources: resources.Resources, sharedAssets: assets, validateWorldPresentation: false);
+            using GameWorld world = new(session, directory, resources: resources, sharedAssets: assets, validateWorldPresentation: false);
             world.EnsureField();
             Assert.Equal<byte?>(4, world.Events.Scene.NativeTutorial?.TutorialId);
             NativeTutorialPlayer player = Assert.IsType<NativeTutorialPlayer>(world.Tutorial);
+            Assert.True(JsonElement.DeepEquals(expectedPlayback, player.Capture()));
             NativeGuardianForceAbility[] learnedChoices = player.Party.GuardianForceAbilities(1).OrderBy(ability => ability.Ability).ToArray();
             string secondColumnLast = learnedChoices[^1].Ability.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Equal(12, learnedChoices.Length);
-            Assert.DoesNotContain(learnedChoices, ability => ability.Ability == 91);
+            Assert.Equal(new[] { 2, 3, 5, 10, 20, 21, 22, 23, 51, 83, 87, 98 }, learnedChoices.Select(ability => ability.Ability));
             int selectedLearning = 0;
             List<string> rightColumn = [];
             player.OperationExecuted += (position, _) =>

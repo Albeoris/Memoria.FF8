@@ -12,10 +12,14 @@ internal sealed partial class NativeTutorialPlayer
     // Tutorial presentation uses the menu clock, independently of the field simulation.
     internal const int CallbacksPerSecond = 60;
     private const int MenuActionCallbacks = CallbacksPerSecond * 3 / 10;
+    private static readonly TimeSpan MenuCallbackDuration = TimeSpan.FromTicks((TimeSpan.TicksPerSecond + CallbacksPerSecond - 1) / CallbacksPerSecond);
     private readonly NativeTutorialCatalog catalog;
     private readonly LiveMenuCatalog menuCatalog;
     private readonly NativeTutorialDefinition definition;
-    private readonly IReadOnlyDictionary<int, NativeTutorialMenuStep> steps;
+    private readonly IReadOnlyDictionary<int, NativeTutorialMenuStep> nativeSteps;
+    private IReadOnlyDictionary<int, NativeTutorialMenuStep> steps;
+    private IReadOnlyDictionary<int, NativeTutorialMenuStep>? dashboardSteps;
+    private bool classicJunction;
     private readonly IReadOnlySet<int> visibleRows;
     private NativeCharacterVitals party;
     private int pc;
@@ -35,7 +39,7 @@ internal sealed partial class NativeTutorialPlayer
     private int? observedTextId;
     private long messageOccurrenceSequence;
 
-    public NativeTutorialPlayer(NativeTutorialCatalog catalog, LiveMenuCatalog menuCatalog, int tutorialId, JsonElement? saved = null, IReadOnlyDictionary<int, string>? names = null)
+    public NativeTutorialPlayer(NativeTutorialCatalog catalog, LiveMenuCatalog menuCatalog, int tutorialId, JsonElement? saved = null, IReadOnlyDictionary<int, string>? names = null, Func<UiPreferences>? readPreferences = null)
     {
         this.catalog = catalog;
         this.menuCatalog = menuCatalog;
@@ -48,9 +52,17 @@ internal sealed partial class NativeTutorialPlayer
             party = PrepareSwitchLessonParty(party);
         }
         InitializeStatusLesson();
-        steps = tutorialId <= 3 ? NativeTutorialJunctionPlan.Create(tutorialId, definition, party, menuCatalog) : NativeTutorialOtherPlan.Create(tutorialId, definition, party);
-        ValidatePlan();
         Menu = new MenuController(BuildData, ApplyMenuAction);
+        Menu.ConnectClassicJunctionVisit(() => party, updated => party = updated);
+        if (readPreferences is not null)
+        {
+            Menu.ConnectPreferences(readPreferences);
+            Menu.Presentation = readPreferences().MenuPresentation;
+        }
+        nativeSteps = tutorialId <= 3 ? NativeTutorialJunctionPlan.Create(tutorialId, definition, party) : NativeTutorialOtherPlan.Create(tutorialId, definition, party);
+        classicJunction = tutorialId <= 3 && Menu.UsesClassicJunctionLayout;
+        steps = classicJunction || tutorialId > 3 ? nativeSteps : DashboardSteps();
+        ValidatePlan();
         if (tutorialId == 4)
         {
             Menu.Open("main");
@@ -101,7 +113,11 @@ internal sealed partial class NativeTutorialPlayer
     public bool WaitingForInput => !complete && messageVisible && delay == 0 && definition.Inputs[pc] >> 12 == 8;
     public object Status => new { TutorialId = definition.Id, Frame = frame, ProgramCounter = pc, Delay = delay, ActionDelay = actionDelay, TextId = textId, MessageVisible = messageVisible, WaitingForInput, IsComplete, Menu.ScreenId, Menu.SelectedIndex, SelectedEntry = Menu.SelectedEntry?.Id };
     internal NativeCharacterVitals Party => party.DeepCopy();
-    internal void RefreshPresentation() => UpdateMessage();
+    internal void RefreshPresentation()
+    {
+        SynchronizeJunctionLayout();
+        UpdateMessage();
+    }
     internal event Action<int, ushort>? OperationExecuted;
 
     public bool Apply(PlayerAction action)
@@ -114,6 +130,7 @@ internal sealed partial class NativeTutorialPlayer
         {
             throw new ArgumentOutOfRangeException(nameof(action));
         }
+        SynchronizeJunctionLayout();
         for (int count = 0; count < action.Frames && !complete; count++)
         {
             Tick(count == 0 ? action.Kind : PlayerActionKind.Wait);
@@ -128,6 +145,10 @@ internal sealed partial class NativeTutorialPlayer
             input = PlayerActionKind.Wait;
         }
         frame++;
+        if (classicJunction)
+        {
+            Menu.AdvanceClassicJunctionTransition(MenuCallbackDuration);
+        }
         if (delay > 0)
         {
             delay--;
@@ -165,7 +186,7 @@ internal sealed partial class NativeTutorialPlayer
                 case 2:
                     break;
                 case 3:
-                    messageVisible = definition.Id > 3 || DashboardMessage() is not null;
+                    messageVisible = definition.Id > 3 || classicJunction || DashboardMessage() is not null;
                     if (messageVisible)
                     {
                         messagePresentationId++;
@@ -209,9 +230,8 @@ internal sealed partial class NativeTutorialPlayer
                     {
                         throw new InvalidDataException("A native tutorial delay must make progress.");
                     }
-                    // Every scripted menu action already has its own pointer dwell.
-                    // Dashboard guidance also omits padding between the original text pages.
-                    if (steps.ContainsKey(pc - 1) || steps.ContainsKey(pc + 1) || definition.Id <= 3 && pc > 3)
+                    // The adapted lessons use pointer dwell in place of adjacent padding.
+                    if (!classicJunction && (steps.ContainsKey(pc - 1) || steps.ContainsKey(pc + 1) || definition.Id <= 3 && pc > 3))
                     {
                         break;
                     }
@@ -239,6 +259,12 @@ internal sealed partial class NativeTutorialPlayer
 
     private void PrepareMenuInput(NativeTutorialMenuStep step)
     {
+        if (classicJunction)
+        {
+            PrepareClassicJunctionInput(step, animate: true);
+            UpdateMessage();
+            return;
+        }
         if (Menu.ScreenId != step.ScreenId || !Menu.IsOpen)
         {
             throw new InvalidOperationException($"Tutorial {definition.Id} expected menu '{step.ScreenId}' at instruction {pc}, found '{Menu.ScreenId}'.");
@@ -263,6 +289,12 @@ internal sealed partial class NativeTutorialPlayer
 
     private void PressMenuInput(NativeTutorialMenuStep step)
     {
+        if (classicJunction)
+        {
+            PressClassicJunctionInput(step);
+            UpdateMessage();
+            return;
+        }
         switch (step.Press)
         {
             case NativeTutorialPress.Confirm:
@@ -284,9 +316,9 @@ internal sealed partial class NativeTutorialPlayer
             observedTextId = null;
             return;
         }
-        if (definition.Id <= 3)
+        if (definition.Id <= 3 && !classicJunction && DashboardMessage() is string dashboardMessage)
         {
-            Menu.ShowTutorialMessage(DashboardMessage(), centerX, centerY);
+            Menu.ShowTutorialMessage(dashboardMessage, centerX, centerY);
             return;
         }
         if (definition.Id == 4 && GuardianForceLessonMessage() is string guardianForceMessage)
@@ -382,19 +414,23 @@ internal sealed partial class NativeTutorialPlayer
         {
             "gf-learn" => party.SelectGuardianForceLearning(Number(action.TargetId, "gf-"), Number(action.SubjectId)),
             "party-switch" => ApplySwitchLessonPartyAction(action),
-            "junction-exchange" or "junction-edit" => NativeJunctionMenuInput.Apply(party, NativeJunctionMenuProjection.PlayerAction(action)),
+            _ when NativeJunctionMenuProjection.IsAction(action) => NativeJunctionMenuInput.Apply(party, NativeJunctionMenuProjection.PlayerAction(action), catalog.AutoJunction),
             _ => throw new InvalidOperationException($"Tutorial cannot dispatch '{action.Kind}' to a live owner.")
         };
         party.Validate();
     }
 
-    public JsonElement Capture() => JsonSerializer.SerializeToElement(new NativeTutorialSnapshot(2, catalog.ResourceHash, definition.Id, pc, frame, delay, textId, centerX, centerY, messageVisible, inputPrepared, complete, party.DeepCopy(), Menu.CaptureNavigation(), [], new(names)) { ActionDelay = actionDelay, StatusProgress = StatusLessonProgress });
+    public JsonElement Capture()
+    {
+        SynchronizeJunctionLayout();
+        return JsonSerializer.SerializeToElement(new NativeTutorialSnapshot(3, catalog.ResourceHash, definition.Id, pc, frame, delay, textId, centerX, centerY, messageVisible, inputPrepared, complete, party.DeepCopy(), Menu.CaptureNavigation(), [], new(names)) { ActionDelay = actionDelay, StatusProgress = StatusLessonProgress });
+    }
 
     private void Restore(JsonElement element)
     {
         NativeTutorialSnapshot saved = element.Deserialize<NativeTutorialSnapshot>() ?? throw new InvalidDataException("Missing native tutorial playback.");
         int terminal = definition.Inputs.IndexOf((ushort)0xF000);
-        if (saved.Version is not (1 or 2) || saved.ResourceHash != catalog.ResourceHash || saved.TutorialId != definition.Id || saved.ProgramCounter < 0 || saved.ProgramCounter > terminal || saved.Frame < 0 || saved.Delay < 0 || saved.Delay > 4095 || saved.TextId < 0 || saved.TextId >= definition.Texts.Length || saved.CenterX is < 0 or > 4095 || saved.CenterY is < 0 or > 4095 || saved.Delay > 0 && (definition.Inputs[saved.ProgramCounter] >> 12 != 9 || saved.Delay > (definition.Inputs[saved.ProgramCounter] & 4095)) || saved.InputPrepared && definition.Inputs[saved.ProgramCounter] >> 12 != 1 || saved.Complete && definition.Inputs[saved.ProgramCounter] >> 12 is not (8 or 15) || saved.Party is null || saved.Navigation is null || saved.Settings is null || saved.Party.InitOutSha256 != party.InitOutSha256 || saved.Party.KernelSha256 != party.KernelSha256)
+        if (saved.Version is not (1 or 2 or 3) || saved.ResourceHash != catalog.ResourceHash || saved.TutorialId != definition.Id || saved.ProgramCounter < 0 || saved.ProgramCounter > terminal || saved.Frame < 0 || saved.Delay < 0 || saved.Delay > 4095 || saved.TextId < 0 || saved.TextId >= definition.Texts.Length || saved.CenterX is < 0 or > 4095 || saved.CenterY is < 0 or > 4095 || saved.Delay > 0 && (definition.Inputs[saved.ProgramCounter] >> 12 != 9 || saved.Delay > (definition.Inputs[saved.ProgramCounter] & 4095)) || saved.InputPrepared && definition.Inputs[saved.ProgramCounter] >> 12 != 1 || saved.Complete && definition.Inputs[saved.ProgramCounter] >> 12 is not (8 or 15) || saved.Party is null || saved.Navigation is null || saved.Settings is null || saved.Party.InitOutSha256 != party.InitOutSha256 || saved.Party.KernelSha256 != party.KernelSha256)
         {
             throw new InvalidDataException("Native tutorial playback changed its resource, program boundary or isolated initialization provenance.");
         }
@@ -427,7 +463,7 @@ internal sealed partial class NativeTutorialPlayer
         textId = saved.TextId;
         centerX = saved.CenterX;
         centerY = saved.CenterY;
-        messageVisible = saved.MessageVisible && (definition.Id > 3 || DashboardMessage() is not null);
+        messageVisible = saved.MessageVisible;
         inputPrepared = saved.InputPrepared;
         complete = saved.Complete;
         names.Clear();
@@ -437,9 +473,9 @@ internal sealed partial class NativeTutorialPlayer
         }
         RestoreStatusLesson(saved);
         Menu.InvalidateLiveData();
-        if (saved.Version == 1 && definition.Id <= 3 && saved.Navigation.JunctionDashboard is null)
+        if (definition.Id <= 3)
         {
-            RestoreLegacyJunctionNavigation(saved.Navigation);
+            RestoreJunctionNavigation(saved);
         }
         else if (definition.Id == 8)
         {
@@ -447,13 +483,12 @@ internal sealed partial class NativeTutorialPlayer
         }
         else
         {
-            MenuNavigationState navigation = AdaptStatusLessonNavigation(saved, AdaptGuardianPortraitNavigation(saved.Navigation));
+            MenuNavigationState navigation = AdaptStatusLessonNavigation(saved, saved.Navigation);
             if (definition.Id == 4 && saved.Settings.Count != 0 && navigation.ScreenId is "gf" or "gf-learn")
             {
                 navigation = navigation with { History = navigation.ScreenId == "gf" ? ["main"] : ["main", "gf"] };
             }
             Menu.RestoreNavigation(navigation);
-            RestoreJunctionPicker();
         }
         if (!Menu.IsJunctionDashboard && Menu.Entries.Count > 0 && Menu.SelectedIndex >= Menu.Entries.Count || Menu.IsSelectingCharacter && Menu.CharacterSelectionIndex >= Menu.CharacterChoices.Count)
         {
@@ -477,41 +512,6 @@ internal sealed partial class NativeTutorialPlayer
         string origin = dashboard.Origin == "manage-gfs" ? portrait : dashboard.Origin;
         string focus = dashboard.Focus == "manage-gfs" || dashboard.Editor == "gf" && dashboard.Focus.StartsWith("candidate-gf-", StringComparison.Ordinal) ? portrait : dashboard.Focus;
         return saved with { JunctionDashboard = dashboard with { Origin = origin, Focus = focus } };
-    }
-
-    private void RestoreLegacyJunctionNavigation(MenuNavigationState saved)
-    {
-        string[] screens = ["junction", "junction-options", "junction-gf", "gf-abilities", "junction-command", "junction-command-choice", "junction-ability", "junction-ability-choice", "junction-magic", "junction-element", "junction-status", "junction-stock", "junction-off", "junction-auto"];
-        string expectedCharacter = $"character-{definition.Descriptor.CharacterId}";
-        if (!screens.Contains(saved.ScreenId, StringComparer.Ordinal) || saved.History is null || saved.History.Any(screen => !screens.Contains(screen, StringComparer.Ordinal)) || saved.CharacterId != expectedCharacter || saved.CharacterSelectionDestination is null || saved.CharacterSelectionDestination.Length != 0)
-        {
-            throw new InvalidDataException("This earlier Junction tutorial snapshot has no supported dashboard navigation migration.");
-        }
-        NativeTutorialMenuStep? step = inputPrepared ? steps.GetValueOrDefault(pc) : steps.Where(pair => pair.Key < pc).OrderBy(pair => pair.Key).LastOrDefault().Value;
-        string? magic = step?.EntryId is string candidate && candidate.StartsWith("candidate-magic-", StringComparison.Ordinal) ? candidate[10..] : step?.Context is { Kind: "select-magic" } omitted ? omitted.SubjectId : null;
-        if (saved.ScreenId == "junction-stock" && (saved.MagicId != magic || step?.DashboardPreparation?.Contains("slot-" + saved.JunctionSlot, StringComparer.Ordinal) != true))
-        {
-            throw new InvalidDataException("The earlier tutorial magic picker cannot be mapped to one explicit dashboard candidate and destination.");
-        }
-        if (step is null)
-        {
-            Menu.Open("junction");
-            Menu.Execute(new MenuAction("select-character", expectedCharacter));
-            return;
-        }
-        if (!inputPrepared && step.Press == NativeTutorialPress.ApplyDashboard)
-        {
-            Menu.Open("junction");
-            Menu.Execute(new MenuAction("select-character", expectedCharacter));
-            string origin = step.DashboardPreparation?.LastOrDefault(control => control.StartsWith("slot-", StringComparison.Ordinal) || control.StartsWith("command-", StringComparison.Ordinal) || control.StartsWith("passive-", StringComparison.Ordinal) || control.StartsWith("gf-portrait-", StringComparison.Ordinal)) ?? "slot-HP";
-            Menu.SelectEntry("junction-dashboard", origin, allowDisabled: true);
-            return;
-        }
-        PrepareMenuInput(step);
-        if (!inputPrepared && step.Press == NativeTutorialPress.Confirm)
-        {
-            PressMenuInput(step);
-        }
     }
 
     private void ValidatePlan()

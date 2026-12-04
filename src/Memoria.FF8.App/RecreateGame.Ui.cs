@@ -86,6 +86,7 @@ internal sealed partial class RecreateGame
     {
         gameMenus?.DisconnectMods();
         gameMenus = new MenuController(ReadLiveMenuData, ApplyLiveMenuAction) { Presentation = uiPreferences.MenuPresentation, IsSettingsTitle = () => session.State.Scene == SceneKind.Title, ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(GraphicsDevice, requested) };
+        gameMenus.ConnectClassicJunctionVisit(() => session.State.CharacterVitals, vitals => session.SetCharacterVitals(vitals, updateFieldCheckpoints: true));
         uiCanvas!.ConnectSettingsModel(gameMenus, resourceHost);
         if (options.AudioEnabled)
         {
@@ -704,6 +705,7 @@ internal sealed partial class RecreateGame
             {
                 MenuPresentation = uiPreferences.MenuPresentation,
                 SelectedAppearancePresetId = uiPreferences.SelectedAppearancePresetId,
+                CustomJunctionLayout = uiPreferences.CustomJunctionLayout,
                 AppearanceLibrary = uiPreferences.AppearanceLibrary,
                 PackageAppearancePresets = uiPreferences.PackageAppearancePresets,
                 AppearanceDraft = uiPreferences.AppearanceDraft
@@ -908,7 +910,7 @@ internal sealed partial class RecreateGame
         {
             if (gameMenus.IsOpen)
             {
-                if (gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor)
+                if (gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsClassicJunctionScreen || gameMenus.IsBattleLoadoutEditor)
                 {
                     DispatchMenuInput(MenuInput.Cancel);
                 }

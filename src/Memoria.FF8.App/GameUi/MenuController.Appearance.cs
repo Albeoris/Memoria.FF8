@@ -9,6 +9,7 @@ public sealed partial class MenuController
     private const string AppearanceColorEditor = "appearance-color";
     private const string AppearanceNameEditor = "appearance-name";
     private string appearanceColorKey = "Appearance window color";
+    internal bool UsesClassicJunctionLayout => Presentation == MenuPresentation.Classic && FontPreferences.CustomJunctionLayout == JunctionMenuLayout.Classic;
     private bool IsAppearanceEditor => ScreenId is AppearanceEditor or AppearanceColorEditor;
 
     private string AppearanceText(string key, string fallback) => SystemText("appearance." + key, fallback);
@@ -42,6 +43,7 @@ public sealed partial class MenuController
             new("Appearance border", AppearanceText("border", "Border thickness"), ""),
             new("Appearance spacing", AppearanceText("spacing", "Row spacing"), ""),
             new("Appearance navigation", AppearanceText("navigation", "Navigation side"), ""),
+            new(UiPreferences.JunctionLayoutSetting, AppearanceText("junction-layout", "Junction layout"), ""),
             new("appearance-save", AppearanceText("save-as", "Save as new preset…"), "", Action: new("appearance-name"))
         ];
     }
@@ -152,6 +154,7 @@ public sealed partial class MenuController
                     "Appearance border" => AppearanceSlider(entry, index, 1, 3, style.BorderThickness, next => WriteAppearanceSetting(entry.Id, next.ToString(CultureInfo.InvariantCulture))),
                     "Appearance spacing" => AppearanceChoice(entry, index, [("Compact", AppearanceText("compact", "Compact")), ("Comfortable", AppearanceText("comfortable", "Comfortable"))], style.ComfortableRows ? "Comfortable" : "Compact"),
                     "Appearance navigation" => AppearanceChoice(entry, index, [("Left", AppearanceText("left", "Left")), ("Right", AppearanceText("right", "Right"))], style.NavigationLeft ? "Left" : "Right"),
+                    UiPreferences.JunctionLayoutSetting => AppearanceChoice(entry, index, [("Dashboard", AppearanceText("junction-dashboard", "Dashboard")), ("Classic", AppearanceText("junction-classic", "Classic"))], preferences.CustomJunctionLayout.ToString()),
                     "Appearance window color" => AppearanceSwatch(entry, index, style.WindowColor),
                     "Appearance focus color" => AppearanceSwatch(entry, index, style.FocusColor),
                     _ => BuildSettingsActionRow(entry, index, "›")

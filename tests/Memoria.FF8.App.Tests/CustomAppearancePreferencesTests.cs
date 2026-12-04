@@ -63,6 +63,29 @@ public sealed class CustomAppearancePreferencesTests
     }
 
     [Fact]
+    public void Junction_layout_defaults_to_Dashboard_and_survives_reload_in_Vector()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"MenuPresentation":1}""");
+            UiPreferences legacy = UiPreferences.Load(path);
+            Assert.Equal(MenuPresentation.Classic, legacy.MenuPresentation);
+            Assert.Equal(JunctionMenuLayout.Dashboard, legacy.CustomJunctionLayout);
+
+            legacy.WithSetting(UiPreferences.JunctionLayoutSetting, "Classic").WithSetting("UI presentation", "Vector").Save(path);
+            UiPreferences restored = UiPreferences.Load(path);
+            Assert.Equal(MenuPresentation.Vector, restored.MenuPresentation);
+            Assert.Equal(JunctionMenuLayout.Classic, restored.CustomJunctionLayout);
+            Assert.Equal(JunctionMenuLayout.Classic, restored.WithSetting("UI presentation", "Custom").CustomJunctionLayout);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Slate_blue_is_a_selectable_persistent_custom_preset()
     {
         string path = Path.GetTempFileName();

@@ -59,7 +59,7 @@ public sealed partial class MenuController
 
     private string ResolveJunctionDashboard(string screen)
     {
-        if (!screen.StartsWith("junction", StringComparison.Ordinal) || screen == "junction-dashboard")
+        if (!screen.StartsWith("junction", StringComparison.Ordinal) || screen == "junction-dashboard" || UsesClassicJunctionLayout && IsClassicJunctionStage(screen))
         {
             return screen;
         }

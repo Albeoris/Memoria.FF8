@@ -6,21 +6,36 @@ namespace Memoria.FF8.App.Tests;
 public sealed class PartyCharacterSelectionTests
 {
     [Theory]
-    [InlineData("junction")]
-    [InlineData("magic")]
-    [InlineData("status")]
-    public void KeyboardReachesReserveCharactersAfterPartyAndWrapsWithoutFillingEmptyPartySlots(string destination)
+    [InlineData("junction", MenuPresentation.Vector)]
+    [InlineData("magic", MenuPresentation.Vector)]
+    [InlineData("status", MenuPresentation.Vector)]
+    [InlineData("junction", MenuPresentation.Classic)]
+    [InlineData("magic", MenuPresentation.Classic)]
+    [InlineData("status", MenuPresentation.Classic)]
+    public void KeyboardReachesReserveCharactersAfterPartyAndWrapsWithoutFillingEmptyPartySlots(string destination, MenuPresentation presentation)
     {
         MenuData data = ReorderedLiveData();
-        MenuController controller = new(() => data);
+        MenuController controller = new(() => data) { Presentation = presentation };
         controller.Open();
         SelectMainCommand(controller, destination);
         controller.Navigate(MenuInput.Confirm);
         controller.Navigate(MenuInput.Up);
-        Assert.Equal("0", controller.BuildView().FocusedElement!.Id);
-        Assert.DoesNotContain(Descendants(controller.View!.Root).OfType<UiLabel>(), label => label.Text == "Empty party slot");
-        UiPanel emptyPartySlot = Assert.Single(Descendants(controller.View.Root).OfType<UiPanel>(), panel => panel.Id == "party-status-2");
-        Assert.DoesNotContain(Descendants(emptyPartySlot).OfType<UiLabel>(), label => label.Text == "Renamed reserve");
+        UiView picker = controller.BuildView();
+        Assert.Equal("0", picker.FocusedElement!.Id);
+        UiElement[] elements = Descendants(picker.Root).ToArray();
+        Assert.DoesNotContain(elements.OfType<UiLabel>(), label => label.Text == "Empty party slot");
+        UiButton lastPartyMember = Assert.Single(elements.OfType<UiButton>(), button => button.Id == "2");
+        UiButton reserve = Assert.Single(elements.OfType<UiButton>(), button => button.Id == "0");
+        Assert.True(reserve.Bounds.Y >= lastPartyMember.Bounds.Bottom);
+        if (presentation == MenuPresentation.Classic)
+        {
+            UiPanel emptyPartySlot = Assert.Single(elements.OfType<UiPanel>(), panel => panel.Id == "party-status-2");
+            Assert.All(Descendants(emptyPartySlot).OfType<UiLabel>(), label => Assert.Empty(label.Text));
+        }
+        else
+        {
+            Assert.DoesNotContain(elements, element => element.Id == "party-status-2");
+        }
         controller.Navigate(MenuInput.Down);
         Assert.Equal("7", controller.BuildView().FocusedElement!.Id);
         controller.Navigate(MenuInput.Down);

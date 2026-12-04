@@ -313,7 +313,7 @@ internal sealed partial class Ff7Scene
             if (ActivePlayerMenu is { } openMenu)
             {
                 AdvancePlayerMenuClock(time.ElapsedGameTime);
-                if (openMenu.IsModSearchEditing)
+                if (openMenu.IsModSearchEditing || openMenu.IsClassicJunctionScreen)
                 {
                     openMenu.Navigate(MenuInput.Cancel);
                     sharedInput.SuppressHeldUiInput();
@@ -337,6 +337,7 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
+        menu.AdvanceClassicJunctionTransition(time.ElapsedGameTime);
         AdvancePlayerMenuClock(time.ElapsedGameTime);
         if (menu.ScreenId == "main" && !menu.IsSelectingCharacter && (sharedInput.UiCharacterPage != 0 || sharedInput.UiPaneFocus != 0) && HasActiveGuestMenu)
         {
@@ -443,7 +444,7 @@ internal sealed partial class Ff7Scene
                 {
                     Navigate(MenuInput.Tab);
                 }
-                if (menu.UsesMenuPaneFocus && sharedInput.UiDetailRequested)
+                if ((menu.UsesMenuPaneFocus || menu.IsClassicJunctionScreen) && sharedInput.UiDetailRequested)
                 {
                     Navigate(MenuInput.Alternate);
                 }

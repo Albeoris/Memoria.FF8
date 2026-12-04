@@ -208,7 +208,7 @@ public sealed class NativeTutorialBindingsTests
         Assert.Equal(unchanged, original.GetRawText());
         Assert.Equal(rawCommands, legacyParty.Records[0].Junction.Commands);
         Assert.True(JsonElement.DeepEquals(liveBefore, JsonSerializer.SerializeToElement(live.State)));
-        Assert.Equal(2, adapted.Capture().GetProperty("Version").GetInt32());
+        Assert.Equal(3, adapted.Capture().GetProperty("Version").GetInt32());
         Assert.Equal(current.Party.Records[0].Junction.Commands, adapted.Party.Records[0].Junction.Commands);
         Assert.Equal(current.Party.Records[0].Junction.MagicJunctions, adapted.Party.Records[0].Junction.MagicJunctions);
         Assert.Equal("junction-dashboard", adapted.Menu.ScreenId);
@@ -243,7 +243,8 @@ public sealed class NativeTutorialBindingsTests
         using GameAssets assets = new(TestResources.GameDirectory);
         NativeTutorialCatalog catalog = assets.ReadNativeTutorialCatalog();
         NativeCharacterVitals party = catalog.CreateIsolatedParty(0);
-        IReadOnlyDictionary<int, NativeTutorialMenuStep> steps = NativeTutorialJunctionPlan.Create(0, catalog.Get(0), party, LiveMenuCatalog.ReadInstalled(assets));
+        IReadOnlyDictionary<int, NativeTutorialMenuStep> original = NativeTutorialJunctionPlan.Create(0, catalog.Get(0), party);
+        IReadOnlyDictionary<int, NativeTutorialMenuStep> steps = NativeTutorialJunctionPlan.CreateDashboard(0, original, party, LiveMenuCatalog.ReadInstalled(assets));
         Assert.DoesNotContain(steps.Values, step => step.EntryId == "manage-gfs" || step.DashboardPreparation?.Contains("manage-gfs") == true);
         Assert.Equal("gf-portrait-gf-0", steps[58].EntryId);
         Assert.Equal("gf-portrait-gf-1", steps[122].EntryId);

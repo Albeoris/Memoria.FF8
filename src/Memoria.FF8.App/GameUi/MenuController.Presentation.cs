@@ -20,8 +20,10 @@ public sealed partial class MenuController
             }
             if (presentation != value)
             {
+                bool wasClassic = UsesClassicJunctionLayout;
                 presentation = value;
                 PresentationProvider = value == MenuPresentation.Vector ? new VectorMenuPresentation() : new ClassicMenuPresentation();
+                SynchronizeClassicJunctionPresentation(wasClassic);
             }
         }
     }

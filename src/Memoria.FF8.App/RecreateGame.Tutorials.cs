@@ -117,7 +117,6 @@ internal sealed partial class RecreateGame
             gameMenus.ConnectLocalizationText(resourceHost.Resources.Localize, () => resourceHost.EffectiveContentLanguage);
         }
         gameMenus.ConnectReadOnlyTutorialControls(() => keyboard.Profile, () => keyboard.ControllerPresentation, () => keyboard.LastInputDevice);
-        gameMenus.ConnectPreferences(ReadCurrentUiPreferences);
         current.RefreshPresentation();
         gameMenus.SoundRequested += sound => fieldAudio?.PlayUiSound(sound);
         tutorialSeconds = 0;
@@ -142,6 +141,7 @@ internal sealed partial class RecreateGame
             return;
         }
         gameMenus = tutorialParentMenu;
+        gameMenus.Presentation = uiPreferences.MenuPresentation;
         tutorialParentMenu = null;
         displayedTutorial = null;
         tutorialSeconds = 0;

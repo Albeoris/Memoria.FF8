@@ -216,6 +216,9 @@ public sealed partial class MenuController
         exitGame = null;
         pendingJunctionExchange = null;
         pendingGuardianForceTransfer = null;
+        classicJunctionGuardianEditedCharacter = null;
+        classicJunctionVisit = null;
+        ResetClassicJunctionTransition();
         CancelControlsCapture();
         _nameTarget = null;
         _nameOptions = null;
@@ -332,6 +335,8 @@ public sealed partial class MenuController
         junctionEditor = "";
         junctionPlan = null;
         junctionReview = false;
+        classicJunctionVisit = null;
+        ResetClassicJunctionTransition();
         ClearBattleLearningReview();
         learnedAngeloAbilityId = null;
         exitGame = null;
@@ -412,6 +417,10 @@ public sealed partial class MenuController
         if (IsSelectingCharacter)
         {
             NavigateCharacterSelection(input);
+            return;
+        }
+        if (NavigateClassicJunction(input))
+        {
             return;
         }
         if (ScreenId == "junction-gf-confirm" && input is MenuInput.PageLeft or MenuInput.PageRight)
@@ -608,9 +617,12 @@ public sealed partial class MenuController
         {
             _history.Push(ScreenId);
         }
+        bool preserveClassicPicker = IsClassicJunctionScreen;
+        string source = ScreenId;
         ScreenId = screenId;
+        BeginClassicJunctionCategoryTransition(source);
         PrepareControlsScreen(screenId);
-        InitializeScreenCursor(screenId);
+        InitializeScreenCursor(screenId, preserveClassicPicker);
         ScreenOpened?.Invoke(ScreenId);
         Message = "";
         _view = null;
@@ -660,6 +672,10 @@ public sealed partial class MenuController
             return;
         }
         if (BackFromJunctionDashboard())
+        {
+            return;
+        }
+        if ((ScreenId == "junction" || _history.Count == 0 && ScreenId != "junction-hp-confirm") && RequestClassicJunctionHitPointsNotice(MenuInput.Cancel))
         {
             return;
         }
@@ -714,9 +730,15 @@ public sealed partial class MenuController
         {
             CloseAbilityShop();
         }
+        if (LeaveClassicJunctionOptionsAfterGuardianForceEdit())
+        {
+            return;
+        }
         if (_history.TryPop(out var previous))
         {
+            string source = ScreenId;
             ScreenId = previous;
+            BeginClassicJunctionCategoryTransition(source);
             if (ScreenId == "debug-gallery")
             {
                 IsFixtureContext = false;
@@ -752,7 +774,7 @@ public sealed partial class MenuController
         if (next != SelectedIndex)
         {
             CancelSliderRepeat();
-            if (ScreenId is "shop-junk" or "ability")
+            if (ScreenId is "shop-junk" or "ability" || IsClassicJunctionScreen)
             {
                 Message = "";
             }
@@ -908,7 +930,7 @@ public sealed partial class MenuController
         if (!entry.Enabled)
         {
             Message = entry.DisabledReason ?? entry.Help;
-            if (ScreenId.StartsWith("ability", StringComparison.Ordinal))
+            if (ScreenId.StartsWith("ability", StringComparison.Ordinal) || IsClassicJunctionScreen)
             {
                 SoundRequested?.Invoke(MenuSound.Error);
             }
@@ -1011,6 +1033,10 @@ public sealed partial class MenuController
             return;
         }
         if (TryExecuteJunctionDashboard(action))
+        {
+            return;
+        }
+        if (ExecuteClassicJunctionHitPointsNotice(action))
         {
             return;
         }
@@ -1221,6 +1247,7 @@ public sealed partial class MenuController
                 }
                 return;
         }
+        bool editedClassicGuardianForce = IsClassicJunctionGuardianEdit(action);
         if (!IsDemo)
         {
             string? abilityShop = AbilityShopDestination(action);
@@ -1269,8 +1296,20 @@ public sealed partial class MenuController
                 "gf-learn" or "gf-passive-toggle" when action.TargetId.Length == 0 => action with { TargetId = GuardianForce?.Id ?? "" },
                 _ => action
             };
+            if (!PrepareClassicJunctionMutation(action, out var junctionBefore))
+            {
+                return;
+            }
             _liveAction(action);
+            if (junctionBefore is not null && readClassicJunctionVitals?.Invoke() is { } junctionAfter)
+            {
+                classicJunctionVisit?.ObserveMutation(junctionBefore, junctionAfter);
+            }
             _liveData = null;
+            if (editedClassicGuardianForce)
+            {
+                classicJunctionGuardianEditedCharacter = action.TargetId;
+            }
             if (abilityShop is not null && Data.SupportedActions.Contains("ability-shop-close"))
             {
                 Push(abilityShop);
@@ -1301,7 +1340,11 @@ public sealed partial class MenuController
                 ScreenId = _history.TryPop(out string? sourceScreen) ? sourceScreen : action.Kind == "party-switch" ? "switch-party" : "switch-junction";
                 ScreenOpened?.Invoke(ScreenId);
             }
-            if (action.Kind is "junction-magic" or "junction-auto")
+            if (IsClassicJunctionScreen)
+            {
+                CompleteClassicJunctionAction(action);
+            }
+            else if (action.Kind is "junction-magic" or "junction-auto")
             {
                 ScreenId = _history.TryPop(out string? previous) ? previous : action.Kind == "junction-auto" ? "junction" : "junction-magic";
                 ScreenOpened?.Invoke(ScreenId);
@@ -1313,6 +1356,14 @@ public sealed partial class MenuController
         if (!ApplyDemo(action))
         {
             SetSystemMessage(() => FormatSystemText("ui.applydemo.message.unsupported.contract.no.fixture.mutation.is.defined", "Unsupported contract: {0}. No fixture mutation is defined.", action.Kind));
+        }
+        else if (IsClassicJunctionScreen)
+        {
+            if (editedClassicGuardianForce)
+            {
+                classicJunctionGuardianEditedCharacter = Character?.Id;
+            }
+            CompleteClassicJunctionAction(action);
         }
     }
 
@@ -1462,10 +1513,18 @@ public sealed partial class MenuController
                     SetSystemMessage(() => SystemText("ui.applydemo.message.fixture.gf.ownership.toggled.native.junction.effects.are", "Fixture GF ownership toggled. Native junction effects are not calculated."));
                 }
                 break;
+            case "junction-magic-reassign":
             case "junction-magic":
                 if (character != null)
                 {
-                    character.Junctions[_junctionSlot] = action.Value;
+                    if (action.SubjectId == "0")
+                    {
+                        character.Junctions.Remove(_junctionSlot);
+                    }
+                    else
+                    {
+                        character.Junctions[_junctionSlot] = action.Value;
+                    }
                     SetSystemMessage(() => FormatSystemText("ui.applydemo.message.fixture.junction.native.stat.effects.are.not.calculated", "Fixture {0} junction: {1}. Native stat effects are not calculated.", _junctionSlot, action.Value));
                 }
                 break;

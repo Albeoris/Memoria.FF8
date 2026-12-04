@@ -12,6 +12,9 @@ appearance.texture	Window texture	Texture des fenêtres	Fenstertextur	Trama fine
 appearance.border	Border thickness	Épaisseur des bordures	Rahmenstärke	Spessore bordi	Grosor de los bordes	枠の太さ	Толщина рамки
 appearance.spacing	Row spacing	Espacement des lignes	Zeilenabstand	Spaziatura righe	Espaciado de filas	行間	Интервал строк
 appearance.navigation	Navigation side	Position du menu	Menüseite	Lato del menu	Lado del menú	メニューの位置	Положение меню
+appearance.junction-layout	Junction layout	Présentation du menu Association	Kopplungsmenü-Layout	Layout del menu Junction	Diseño del menú Enlace	ジャンクション画面	Вид меню привязки
+appearance.junction-dashboard	Dashboard	Vue d’ensemble	Übersicht	Panoramica	Vista general	ダッシュボード	Обзор
+appearance.junction-classic	Classic	Classique	Klassisch	Classico	Clásico	クラシック	Классический
 appearance.save-as	Save as new preset…	Enregistrer comme nouveau préréglage…	Als neue Vorlage speichern…	Salva come nuova preimpostazione…	Guardar como nuevo preajuste…	新規プリセットとして保存…	Сохранить как новую предустановку…
 appearance.red	Red	Rouge	Rot	Rosso	Rojo	赤	Красный
 appearance.green	Green	Vert	Grün	Verde	Verde	緑	Зелёный

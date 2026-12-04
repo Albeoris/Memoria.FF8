@@ -4,6 +4,12 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
+internal enum JunctionMenuLayout
+{
+    Dashboard,
+    Classic
+}
+
 internal sealed record UiAppearancePreset(string Id, string Name, UiAppearanceStyle Style);
 
 internal sealed record UiAppearanceLibrary(UiAppearancePreset[] Presets)
@@ -24,12 +30,14 @@ internal sealed record UiAppearanceLibrary(UiAppearancePreset[] Presets)
 internal sealed partial record UiPreferences
 {
     internal const string GraphiteId = "graphite";
+    internal const string JunctionLayoutSetting = "Appearance Junction layout";
     internal const int MaximumAppearanceNameLength = 48;
     private static readonly UiAppearancePreset[] BuiltInAppearancePresets = [new(GraphiteId, "Graphite", UiAppearanceStyle.Graphite), new("midnight", "Midnight", UiAppearanceStyle.Midnight), new("slate-blue", "Slate Blue", UiAppearanceStyle.SlateBlue)];
 
     public string SelectedAppearancePresetId { get; init; } = GraphiteId;
     public UiAppearanceLibrary AppearanceLibrary { get; init; } = new([]);
     public UiAppearanceStyle? AppearanceDraft { get; init; }
+    public JunctionMenuLayout CustomJunctionLayout { get; init; } = JunctionMenuLayout.Dashboard;
 
     [JsonIgnore]
     internal UiAppearancePreset[] SavedAppearancePresets => AppearanceLibrary.Presets;
@@ -73,6 +81,15 @@ internal sealed partial record UiPreferences
 
     private UiPreferences WithAppearanceSetting(string key, string value)
     {
+        if (key == JunctionLayoutSetting)
+        {
+            return value switch
+            {
+                "Dashboard" => this with { CustomJunctionLayout = JunctionMenuLayout.Dashboard },
+                "Classic" => this with { CustomJunctionLayout = JunctionMenuLayout.Classic },
+                _ => throw new ArgumentException("Junction layout requires Dashboard or Classic.")
+            };
+        }
         if (key == "Appearance preset")
         {
             UiAppearancePreset preset = FindAppearancePreset(value) ?? throw new ArgumentException("The selected appearance preset is unavailable.");
@@ -109,7 +126,7 @@ internal sealed partial record UiPreferences
 
     private void ValidateAppearance()
     {
-        if (string.IsNullOrWhiteSpace(SelectedAppearancePresetId) || AppearanceLibrary?.Presets is null || AppearanceDraft is not null && !ValidAppearanceStyle(AppearanceDraft))
+        if (!Enum.IsDefined(CustomJunctionLayout) || string.IsNullOrWhiteSpace(SelectedAppearancePresetId) || AppearanceLibrary?.Presets is null || AppearanceDraft is not null && !ValidAppearanceStyle(AppearanceDraft))
         {
             throw new InvalidDataException("Invalid custom appearance preferences.");
         }

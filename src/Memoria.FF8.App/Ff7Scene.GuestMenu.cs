@@ -64,11 +64,24 @@ internal sealed partial class Ff7Scene
         EnsureGuestMenuCatalog();
         guestPlayerMenu = new(ReadGuestMenuData, ApplyGuestMenuAction) { ShowMainScreenTitle = true };
         guestPlayerMenu.ConnectPreferences(() => PresentationPreferences, ApplyGuestMenuAction);
+        guestPlayerMenu.ConnectClassicJunctionVisit(ReadGuestJunctionVitals, PublishGuestJunctionVitals);
         ConnectMenuLanguage(guestPlayerMenu);
         guestPlayerMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
         RegisterGuestMainMenu(guestPlayerMenu);
         guestPlayerMenu.ScreenOpened += VisitGuestMenuScreen;
         return guestPlayerMenu;
+    }
+
+    private NativeCharacterVitals ReadGuestJunctionVitals()
+    {
+        GameState state = ReadGuestMenuState(suspendedGuests.Read());
+        return CrossoverGuestRecord.WithLoadoutMaximumHp(state.CharacterVitals!, state.BattleLoadouts);
+    }
+
+    private void PublishGuestJunctionVitals(NativeCharacterVitals vitals)
+    {
+        GameplaySaveComponentDocument document = suspendedGuests.Read();
+        PublishGuestMenuDocument(document with { Characters = CaptureGuestMenuCharacters(document, vitals) });
     }
 
     private GameAssets EnsureGuestAssets()

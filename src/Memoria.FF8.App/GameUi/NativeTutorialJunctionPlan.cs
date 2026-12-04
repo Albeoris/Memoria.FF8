@@ -6,7 +6,7 @@ namespace Memoria.FF8.GameUi;
 /// <summary>Original A8..AB input PCs resolved against the native Junction graph, independently of the managed menu geometry.</summary>
 internal static class NativeTutorialJunctionPlan
 {
-    public static IReadOnlyDictionary<int, NativeTutorialMenuStep> Create(int id, NativeTutorialDefinition definition, NativeCharacterVitals party, LiveMenuCatalog menuCatalog)
+    public static IReadOnlyDictionary<int, NativeTutorialMenuStep> Create(int id, NativeTutorialDefinition definition, NativeCharacterVitals party)
     {
         if (id != definition.Id || id is < 0 or > 3)
         {
@@ -24,7 +24,10 @@ internal static class NativeTutorialJunctionPlan
         }
         void Select(int pc, int bit, string screen, string entry) => Bind(pc, bit, screen, entry);
         void Confirm(int pc, string screen, string entry, string? destination = null, MenuAction? context = null) => Bind(pc, 6, screen, entry, NativeTutorialPress.Confirm, context, destination);
-        void Cancel(int pc, string screen, string destination) => Bind(pc, 4, screen, press: NativeTutorialPress.Cancel, destination: destination);
+        void Cancel(int pc, string screen, string destination, string? junctionSlot = null) =>
+            Bind(pc, 4, screen, press: NativeTutorialPress.Cancel, context: junctionSlot is null ? null : new MenuAction("select-slot", junctionSlot), destination: destination);
+        void CommandChoice(int pc, int bit, string abilityId, string commandSlot) =>
+            Bind(pc, bit, "junction-command-choice", abilityId, context: new MenuAction("select-command-slot", commandSlot));
         void Stock(int pc, int bit, int inventorySlot, string junctionSlot, NativeTutorialPress press = NativeTutorialPress.Select, string? destination = null)
         {
             NativeMagicStock stock = party.Records[definition.Descriptor.CharacterId].MagicInventory[inventorySlot];
@@ -67,17 +70,17 @@ internal static class NativeTutorialJunctionPlan
             Select(280, 12, "junction-command", "2");
             Select(282, 12, "junction-command", "1");
             Confirm(303, "junction-command", "1");
-            Select(311, 14, "junction-command-choice", "21");
-            Select(313, 14, "junction-command-choice", "22");
+            CommandChoice(311, 14, "21", "1");
+            CommandChoice(313, 14, "22", "1");
             Confirm(321, "junction-command-choice", "22", "junction-command", new MenuAction("select-command-slot", "1"));
             Select(335, 14, "junction-command", "2");
             Confirm(337, "junction-command", "2");
-            Select(339, 12, "junction-command-choice", "21");
+            CommandChoice(339, 12, "21", "2");
             Confirm(341, "junction-command-choice", "21", "junction-command", new MenuAction("select-command-slot", "2"));
             Select(343, 14, "junction-command", "3");
             Confirm(345, "junction-command", "3");
-            Select(347, 14, "junction-command-choice", "22");
-            Select(349, 14, "junction-command-choice", "23");
+            CommandChoice(347, 14, "22", "3");
+            CommandChoice(349, 14, "23", "3");
             Confirm(351, "junction-command-choice", "23", "junction-command", new MenuAction("select-command-slot", "3"));
             Select(372, 14, "junction-ability", "0");
             Confirm(392, "junction-ability", "0");
@@ -128,7 +131,7 @@ internal static class NativeTutorialJunctionPlan
             Stock(91, 6, 2, "Elem-Atk", NativeTutorialPress.Confirm, "junction-element");
             Slot(100, 6, "junction-element", "Elem-Atk", true);
             Stock(102, 14, 3, "Elem-Atk");
-            Cancel(111, "junction-stock", "junction-element");
+            Cancel(111, "junction-stock", "junction-element", "Elem-Atk");
             Slot(152, 14, "junction-element", "Elem-Def 1");
             Slot(154, 6, "junction-element", "Elem-Def 1", true);
             Stock(156, 12, 2, "Elem-Def 1");
@@ -162,7 +165,7 @@ internal static class NativeTutorialJunctionPlan
             Stock(88, 6, 4, "ST-Atk", NativeTutorialPress.Confirm, "junction-status");
             Slot(97, 6, "junction-status", "ST-Atk", true);
             Stock(99, 15, 0, "ST-Atk");
-            Cancel(108, "junction-stock", "junction-status");
+            Cancel(108, "junction-stock", "junction-status", "ST-Atk");
             Slot(157, 14, "junction-status", "ST-Def 1");
             Slot(159, 6, "junction-status", "ST-Def 1", true);
             Stock(161, 13, 4, "ST-Def 1");
@@ -181,6 +184,11 @@ internal static class NativeTutorialJunctionPlan
         {
             throw new InvalidDataException($"Original tutorial {id} has an unresolved native input WORD.");
         }
+        return steps;
+    }
+
+    public static IReadOnlyDictionary<int, NativeTutorialMenuStep> CreateDashboard(int id, IReadOnlyDictionary<int, NativeTutorialMenuStep> steps, NativeCharacterVitals party, LiveMenuCatalog menuCatalog)
+    {
         Dictionary<int, NativeTutorialMenuStep> dashboard = [];
         int firstGuardianForce = Array.FindIndex(party.GuardianForces, force => (force.Flags & 1) != 0);
         if (firstGuardianForce < 0)

@@ -9,6 +9,7 @@ internal sealed partial class GameWorld
     private NativeTutorialRequest? tutorialRequest;
     private NativeMenuTutorialRequest? menuTutorialRequest;
     private SceneEventState? tutorialScene;
+    internal Func<UiPreferences>? ReadTutorialPreferences { get; init; }
 
     private void CaptureNativeTutorialPlayback()
     {
@@ -36,7 +37,7 @@ internal sealed partial class GameWorld
             {
                 //4B3216..4B3224 clamp the unsigned native tutorial selection to8.
                 int id = menuRequest?.TutorialId ?? Math.Min(request!.TutorialId!.Value, (byte)8);
-                tutorial = new NativeTutorialPlayer(assets.ReadNativeTutorialCatalog(), FieldItemCatalog, id, Events.Scene.NativeTutorialPlayback, Events.Scene.Names);
+                tutorial = new NativeTutorialPlayer(assets.ReadNativeTutorialCatalog(), FieldItemCatalog, id, Events.Scene.NativeTutorialPlayback, Events.Scene.Names, ReadTutorialPreferences);
                 tutorialRequest = request;
                 menuTutorialRequest = menuRequest;
                 tutorialScene = Events.Scene;

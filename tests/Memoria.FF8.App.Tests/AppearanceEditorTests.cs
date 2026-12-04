@@ -60,6 +60,41 @@ public sealed class AppearanceEditorTests
         Assert.Equal(draft, preferences.AppearanceDraft);
     }
 
+    [Fact]
+    public void Junction_layout_choice_applies_only_to_Custom_and_is_independent_of_presets()
+    {
+        UiPreferences preferences = new();
+        MenuController menu = CreateMenu(() => preferences, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
+        menu.Navigate(MenuInput.Right);
+        menu.SelectEntry(menu.ScreenId, UiPreferences.JunctionLayoutSetting);
+        UiChoiceRow layout = Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement);
+        Assert.Equal(0, layout.SelectedIndex);
+        Assert.False(menu.UsesClassicJunctionLayout);
+
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal(JunctionMenuLayout.Classic, preferences.CustomJunctionLayout);
+        Assert.True(menu.UsesClassicJunctionLayout);
+        Assert.Null(preferences.AppearanceDraft);
+
+        menu.SelectEntry(menu.ScreenId, "Appearance preset");
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("midnight", preferences.SelectedAppearancePresetId);
+        Assert.True(menu.UsesClassicJunctionLayout);
+        menu.Navigate(MenuInput.Cancel);
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal(MenuPresentation.Vector, preferences.MenuPresentation);
+        Assert.False(menu.UsesClassicJunctionLayout);
+        Assert.Equal(JunctionMenuLayout.Classic, preferences.CustomJunctionLayout);
+
+        menu.Navigate(MenuInput.Right);
+        Assert.True(menu.UsesClassicJunctionLayout);
+        menu.SelectEntry(menu.ScreenId, UiPreferences.JunctionLayoutSetting);
+        Assert.Equal(1, Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement).SelectedIndex);
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal(JunctionMenuLayout.Dashboard, preferences.CustomJunctionLayout);
+        Assert.False(menu.UsesClassicJunctionLayout);
+    }
+
     private static bool PreviewRailIsOnLeft(MenuController menu)
     {
         UiElement root = menu.BuildView().Root;

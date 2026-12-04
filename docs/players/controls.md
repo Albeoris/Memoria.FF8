@@ -10,6 +10,8 @@ Press **F7** to switch between **Vector** (default) and **Custom** during play, 
 
 Open **Settings → Interface & Language → Interface style → Custom** to choose a preset. Adjust the window and focus colors, texture, border thickness, row spacing or party-menu navigation side. Each edit takes effect immediately and the game remembers the working copy. Choose **Save as new preset…**, enter a name and confirm to keep a separate, selectable copy. Choosing a different preset replaces the current working copy. Choose Graphite to restore the default gray appearance.
 
+In **Custom**, set **Junction layout** to **Classic** for the step-by-step Junction menus. **Dashboard** is the default layout for Custom and the layout used by Vector. Your Custom choice is saved separately from appearance presets and is restored when you switch back to Custom.
+
 Language and text scale are also under **Interface & Language**. **UI font** changes the current style only. Vector defaults to Georgia and Custom to Arial. Both remember their own font choice. Dialogue font has a separate setting.
 
 ## Keyboard and controller

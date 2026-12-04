@@ -53,24 +53,20 @@ public static class MenuCatalog
         }
 
         Add("main", "Menu", "Select a command.", true, c => [.. MainCommands(c), .. c.MainChocoboJourneyEntries()], layout: MenuLayout.Main);
-        Add("junction", "Junction", "Junction Guardian Forces, magic, commands and abilities.", true, c =>
-        [
-            Link(c, "junction-options", c.SystemText("ui.register.entry.help.junction", "Junction"), c.SystemText("ui.register.entry.help.junction.a.gf.or.magic", "Junction a GF or magic.")),
-            Link(c, "junction-off", c.SystemText("ui.register.entry.help.off", "Off"), c.SystemText("ui.register.entry.help.remove.magic.or.all.junctions", "Remove magic or all junctions.")),
-            Link(c, "junction-auto", c.SystemText("ui.register.entry.help.auto", "Auto"), c.SystemText("ui.register.entry.help.choose.an.auto.priority", "Choose an Auto priority.")),
-            Link(c, "junction-command", c.SystemText("ui.register.entry.help.ability", "Ability"), c.SystemText("ui.register.entry.help.set.command.and.character.abilities", "Set command and character abilities."))
-        ], Stats, MenuLayout.Junction, true);
-        Add("junction-options", "Junction", "Choose GF or Magic.", true, c => [Link(c, "junction-gf", c.SystemText("ui.register.entry.help.gf", "GF"), c.SystemText("ui.register.entry.help.select.a.guardian.force.to.junction", "Select a Guardian Force to junction.")), Link(c, "junction-magic", c.SystemText("ui.register.entry.help.magic", "Magic"), c.SystemText("ui.register.entry.help.junction.stocked.magic.to.a.stat", "Junction stocked magic to a stat.")), Link(c, "junction-element", c.SystemText("ui.register.entry.help.elem.atk.def", "Elem-Atk/Def"), c.SystemText("ui.register.entry.help.elemental.attack.and.defense.junction.slots", "Elemental attack and defense junction slots.")), Link(c, "junction-status", c.SystemText("ui.register.entry.help.st.atk.def", "ST-Atk/Def"), c.SystemText("ui.register.entry.help.status.attack.and.defense.junction.slots", "Status attack and defense junction slots."))], Stats, MenuLayout.Junction);
-        Add("junction-gf", "Junction · GF", "Choose a GF to junction or remove. Transferring another character's GF requires confirmation.", true, c => c.Data.GuardianForces.Select(g => new MenuEntry(g.Id, g.Name, c.GuardianForceOwner(g.Id) is { } owner && owner.Id != c.Character?.Id ? c.FormatSystemText("ui.register.entry.help.transfer.from.to", "Transfer {0} from {1} to {2}.", g.Name, owner.Name, c.Character?.Name) : c.FormatSystemText("ui.register.entry.help.junction.to", "Junction {0} to {1}.", g.Name, c.Character?.Name), Action: new MenuAction("junction-gf", g.Id))).ToArray(), c => [c.FormatSystemText("ui.register.details.character.template", "Character: {0}", (c.Character?.Name ?? c.SystemText("ui.register.details.unavailable", "Unavailable"))), c.SystemText("ui.register.details.junctioned.gf", "Junctioned GF:"), .. c.Data.GuardianForces.Where(g => c.Character?.GuardianForceIds.Contains(g.Id) == true).Select(g => g.Name).Take(10), .. Boundary(c)], MenuLayout.Junction);
+        Add("junction", "Junction", "Junction Guardian Forces, magic, commands and abilities.", true, JunctionMainEntries, Stats, MenuLayout.Junction, true);
+        Add("junction-options", "Junction", "Choose GF or Magic.", true, JunctionOptions, Stats, MenuLayout.Junction);
+        Add("junction-gf", "Junction · GF", "Choose a GF to junction or remove. Transferring another character's GF requires confirmation.", true, JunctionGuardianForces, c => [c.FormatSystemText("ui.register.details.character.template", "Character: {0}", (c.Character?.Name ?? c.SystemText("ui.register.details.unavailable", "Unavailable"))), c.SystemText("ui.register.details.junctioned.gf", "Junctioned GF:"), .. c.Data.GuardianForces.Where(g => c.Character?.GuardianForceIds.Contains(g.Id) == true).Select(g => g.Name).Take(10), .. Boundary(c)], MenuLayout.Junction);
         Add("junction-magic", "Junction · Magic", "Choose the stat, then the stocked spell.", true, c => Slots(c, ["HP", "Str", "Vit", "Mag", "Spr", "Spd", "Eva", "Hit", "Luck"]), Stats, MenuLayout.Junction);
         Add("junction-element", "Junction · Elemental", "Junction stocked magic to unlocked elemental attack and defense slots.", true, c => Slots(c, ["Elem-Atk", "Elem-Def 1", "Elem-Def 2", "Elem-Def 3", "Elem-Def 4"]), Stats, MenuLayout.Junction);
         Add("junction-status", "Junction · Status", "Junction stocked magic to unlocked status attack and defense slots.", true, c => Slots(c, ["ST-Atk", "ST-Def 1", "ST-Def 2", "ST-Def 3", "ST-Def 4"]), Stats, MenuLayout.Junction);
         Add("junction-stock", "Junction · Select magic", "Choose stocked magic. A spell can be junctioned to one slot at a time.", true, c => JunctionStock(c), c => [c.FormatSystemText("ui.register.details.slot", "Slot: {0}", c.JunctionSlot), c.FormatSystemText("ui.register.details.current.template", "Current: {0}", (c.Character?.Junctions.GetValueOrDefault(c.JunctionSlot) ?? "--"))], MenuLayout.Junction);
-        Add("junction-off", "Junction · Off", "Remove a junction category.", true, c => [Action(c, "magic", c.SystemText("ui.register.entry.help.magic", "Magic"), c.SystemText("ui.register.entry.help.remove.stat.elemental.status.magic.junctions", "Remove stat / elemental / status magic junctions."), "junction-off", value: "Magic"), Action(c, "all", c.SystemText("ui.register.entry.help.all", "All"), c.SystemText("ui.register.entry.help.remove.gf.and.magic.junctions", "Remove GF and magic junctions."), "junction-off", value: "All"), Action(c, "party-magic", c.MagicText("PartyOffLabel"), c.MagicText("PartyOffHelp"), "junction-magic-off-all")], Stats, MenuLayout.Junction);
+        Add("junction-off", "Junction · Off", "Remove a junction category.", true, JunctionOffEntries, Stats, MenuLayout.Junction);
+        Add("junction-off-confirm", "Junction · Off", "Remove the selected junctions?", false, c => c.ClassicJunctionOffConfirmation(), Stats, MenuLayout.Junction);
+        Add("junction-hp-confirm", "Junction", "Changes current HP. OK?", false, c => c.ClassicJunctionHitPointsEntries(), Stats, MenuLayout.Junction);
         Add("junction-auto", "Junction · Auto", "Choose an optimization priority.", true, c => c.AutoJunctionEntries(), Stats, MenuLayout.Junction);
         Add("junction-command", "Junction · Command", "Choose a configurable command slot.", true, c => c.CommandSlotEntries(), c => [c.MagicText("AttackSlotHelp"), .. CharacterDetails(c)], MenuLayout.Junction);
         Add("junction-command-choice", "Junction · Select Command", "Choose a learned command from the junctioned GFs.", true, c => CommandChoices(c), c => [c.FormatSystemText("ui.register.details.selected.command.slot", "Selected command slot: {0}", c.CommandSlot + 1), .. CharacterDetails(c)], MenuLayout.Junction);
-        Add("junction-ability", "Junction · Ability", "Choose a passive ability slot.", true, c => Enumerable.Range(0, c.IsDemo ? 3 : c.Character?.AbilitySlots ?? 2).Select(slot => new MenuEntry(slot.ToString(), c.Character?.Abilities.ElementAtOrDefault(slot) ?? "--", c.SystemText("ui.register.entry.help.select.a.learned.ability.for.this.slot", "Select a learned ability for this slot."), "junction-ability-choice", new MenuAction("select-ability-slot", slot.ToString()))).ToArray(), c => [c.SystemText("ui.register.details.assigned.abilities", "Assigned abilities:"), .. (c.Character?.Abilities ?? []).Take(4)], MenuLayout.Junction);
+        Add("junction-ability", "Junction · Ability", "Choose a passive ability slot.", true, PassiveSlots, c => [c.SystemText("ui.register.details.assigned.abilities", "Assigned abilities:"), .. (c.Character?.Abilities ?? []).Take(4)], MenuLayout.Junction);
         Add("junction-ability-choice", "Junction · Select Ability", "Choose a learned passive ability from the junctioned GFs.", true, c => PassiveChoices(c), c => [c.FormatSystemText("ui.register.details.selected.ability.slot", "Selected ability slot: {0}", c.AbilitySlot + 1)], MenuLayout.Junction);
 
         Add("item", "Item", "Use and arrange inventory.", true, c => [Link(c, "item-use", c.SystemText("ui.register.entry.help.use", "Use"), c.SystemText("ui.register.entry.help.choose.an.item.and.character.target", "Choose an item and character target.")), Link(c, "item-rearrange", c.SystemText("ui.register.entry.help.rearrange", "Rearrange"), c.SystemText("ui.register.entry.help.exchange.two.inventory.positions", "Exchange two inventory positions.")), Action(c, "sort", c.SystemText("ui.register.entry.help.sort", "Sort"), c.SystemText("ui.register.entry.help.sort.inventory.in.the.original.item.order", "Sort inventory in the original item order."), "item-sort")], InventoryDetails, main: true);
@@ -114,7 +110,7 @@ public static class MenuCatalog
 
         Add("gf", "GF", "Choose a Guardian Force.", true, c => c.Data.GuardianForces.Select(g => new MenuEntry(g.Id, g.Name, c.FormatSystemText("ui.register.entry.help.choose.an.ability.for.to.learn", "Choose an ability for {0} to learn.", g.Name), "gf-learn", new MenuAction("select-gf", g.Id))).ToArray(), SelectedGfDetails, MenuLayout.GuardianForceGrid, true, 8);
         Add("gf-learn", "GF · Learn", "Choose an ability to learn or toggle a learned GF passive. AP progress is retained.", true, c => (c.GuardianForce?.LearningChoices ?? []).Select(a => new MenuEntry(a.Id, a.Name, a.IsPassive && a.Learned ? c.FormatSystemText("ui.register.entry.help.passive.preference.template", "{0} Passive preference: {1}{2}", a.Description, (a.PassiveEnabled ? c.SystemText("ui.register.entry.help.on", "On") : c.SystemText("ui.register.entry.help.off", "Off")), (a.PassiveAvailable ? c.SystemText("ui.register.entry.help.gf.available", ". GF available.") : c.SystemText("ui.register.entry.help.unavailable.while.gf.is.ko", ". Unavailable while GF is KO."))) : a.Description, Action: new MenuAction(a.IsPassive && a.Learned ? "gf-passive-toggle" : "gf-learn", a.Id, Value: c.IsDemo ? a.Name : ""), Enabled: !a.Learned || a.IsPassive && !c.IsBattleLearningReview)).ToArray(), GfDetails);
-        Add("gf-abilities", "GF · Abilities", "Learned and available abilities.", true, c => (c.GuardianForce?.LearningChoices ?? []).Select(a => new MenuEntry(a.Id, a.Name, a.Description, Action: a.IsPassive && a.Learned ? new MenuAction("gf-passive-toggle", a.Id) : null)).ToArray(), GfDetails);
+        Add("gf-abilities", "GF · Abilities", "Learned and available abilities.", true, c => (c.GuardianForce?.LearningChoices ?? []).Where(a => !c.IsClassicJunctionGuardianInspection || a.Learned).Select(a => new MenuEntry(a.Id, a.Name, a.Description, Action: !c.IsClassicJunctionGuardianInspection && a.IsPassive && a.Learned ? new MenuAction("gf-passive-toggle", a.Id) : null)).ToArray(), GfDetails);
 
         Add("ability", "Ability", "Manage party abilities, call shops, remodel weapons and refine items, magic and cards.", true, c => [.. c.GuardianForcePassiveEntries(), .. c.Data.ShopAbilities, .. c.RefinementAbilities(), .. (c.IsDemo ? new[] { Link(c, "ability-card-mod", c.SystemText("ui.register.entry.help.card.mod", "Card Mod"), c.SystemText("ui.register.entry.help.select.a.card.and.inspect.its.refinement.result", "Select a card and inspect its refinement result.")) } : [])], c => [c.SystemText("ui.register.details.choose.an.ability", "Choose an ability.")], main: true);
         Add("ability-call-shop", "Call Shop", "Choose a shop to call.", false, c => c.Data.CallableShops);
@@ -222,32 +218,131 @@ public static class MenuCatalog
         }
         return Action(c, "sort", title, c.SystemText("ui.register.entry.help.sort.explicit.fixture.magic.stocks.by.name", "Sort explicit fixture magic stocks by name."), "magic-sort");
     }
+    private static IReadOnlyList<MenuEntry> JunctionMainEntries(MenuController c)
+    {
+        bool attached = !c.UsesClassicJunctionLayout || c.IsDemo || c.Character?.GuardianForceIds.Count > 0;
+        return
+        [
+            c.WithClassicJunctionText(Link(c, "junction-options", c.SystemText("ui.register.entry.help.junction", "Junction"), c.SystemText("ui.register.entry.help.junction.a.gf.or.magic", "Junction a GF or magic.")), 0, 1),
+            c.WithClassicJunctionText(Link(c, "junction-off", c.SystemText("ui.register.entry.help.off", "Off"), c.SystemText("ui.register.entry.help.remove.magic.or.all.junctions", "Remove magic or all junctions.")), 2, 3) with { Enabled = attached && (!c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-off")) },
+            c.WithClassicJunctionText(Link(c, "junction-auto", c.SystemText("ui.register.entry.help.auto", "Auto"), c.SystemText("ui.register.entry.help.choose.an.auto.priority", "Choose an Auto priority.")), 4, 5) with { Enabled = attached && (!c.UsesClassicJunctionLayout || c.ClassicJunctionMagicAvailable && c.ClassicJunctionActionAvailable("junction-auto")) },
+            c.WithClassicJunctionText(Link(c, "junction-command", c.SystemText("ui.register.entry.help.ability", "Ability"), c.SystemText("ui.register.entry.help.set.command.and.character.abilities", "Set command and character abilities.")), 6, 7) with { Enabled = !c.UsesClassicJunctionLayout || c.ClassicJunctionAbilitiesAvailable }
+        ];
+    }
+
+    private static IReadOnlyList<MenuEntry> JunctionOptions(MenuController c)
+    {
+        MenuEntry gf = Link(c, "junction-gf", c.SystemText("ui.register.entry.help.gf", "GF"), c.SystemText("ui.register.entry.help.select.a.guardian.force.to.junction", "Select a Guardian Force to junction."));
+        MenuEntry magic = Link(c, "junction-magic", c.SystemText("ui.register.entry.help.magic", "Magic"), c.SystemText("ui.register.entry.help.junction.stocked.magic.to.a.stat", "Junction stocked magic to a stat."));
+        if (c.UsesClassicJunctionLayout)
+        {
+            return
+            [
+                c.WithClassicJunctionText(gf, 48, 49) with { Enabled = c.Data.GuardianForces.Count > 0 },
+                c.WithClassicJunctionText(magic, 50, 51) with { Enabled = c.ClassicJunctionMagicAvailable }
+            ];
+        }
+        return
+        [
+            gf, magic,
+            Link(c, "junction-element", c.SystemText("ui.register.entry.help.elem.atk.def", "Elem-Atk/Def"), c.SystemText("ui.register.entry.help.elemental.attack.and.defense.junction.slots", "Elemental attack and defense junction slots.")),
+            Link(c, "junction-status", c.SystemText("ui.register.entry.help.st.atk.def", "ST-Atk/Def"), c.SystemText("ui.register.entry.help.status.attack.and.defense.junction.slots", "Status attack and defense junction slots."))
+        ];
+    }
+
+    private static IReadOnlyList<MenuEntry> JunctionGuardianForces(MenuController c)
+    {
+        return c.Data.GuardianForces.Select(force =>
+        {
+            MenuGuardianForceOwner? owner = c.GuardianForceOwner(force.Id);
+            bool transfer = owner is not null && owner.Id != c.Character?.Id;
+            string help = transfer
+                ? c.FormatSystemText("ui.register.entry.help.transfer.from.to", "Transfer {0} from {1} to {2}.", force.Name, owner!.Name, c.Character?.Name)
+                : c.FormatSystemText("ui.register.entry.help.junction.to", "Junction {0} to {1}.", force.Name, c.Character?.Name);
+            bool enabled = !c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-gf", force.Id) && (!transfer || c.ClassicJunctionActionAvailable("junction-gf-reassign", force.Id));
+            return new MenuEntry(force.Id, force.Name, c.ClassicJunctionText(74, help), Action: new MenuAction("junction-gf", force.Id), Enabled: enabled);
+        }).ToArray();
+    }
+
+    private static IReadOnlyList<MenuEntry> JunctionOffEntries(MenuController c)
+    {
+        MenuEntry magic = Action(c, "magic", c.SystemText("ui.register.entry.help.magic", "Magic"), c.SystemText("ui.register.entry.help.remove.stat.elemental.status.magic.junctions", "Remove stat / elemental / status magic junctions."), "junction-off", value: "Magic");
+        MenuEntry all = Action(c, "all", c.SystemText("ui.register.entry.help.all", "All"), c.SystemText("ui.register.entry.help.remove.gf.and.magic.junctions", "Remove GF and magic junctions."), "junction-off", value: "All");
+        if (c.UsesClassicJunctionLayout)
+        {
+            bool enabled = c.ClassicJunctionActionAvailable("junction-off");
+            return
+            [
+                c.WithClassicJunctionText(magic, 68, 69) with { Destination = "junction-off-confirm", Action = null, Enabled = enabled },
+                c.WithClassicJunctionText(all, 66, 67) with { Destination = "junction-off-confirm", Action = null, Enabled = enabled }
+            ];
+        }
+        return [magic, all, Action(c, "party-magic", c.MagicText("PartyOffLabel"), c.MagicText("PartyOffHelp"), "junction-magic-off-all")];
+    }
+
+    private static IReadOnlyList<MenuEntry> PassiveSlots(MenuController c)
+    {
+        return Enumerable.Range(0, c.IsDemo ? 3 : c.Character?.AbilitySlots ?? 2).Select(slot => new MenuEntry(slot.ToString(), c.Character?.Abilities.ElementAtOrDefault(slot) ?? "--", c.SystemText("ui.register.entry.help.select.a.learned.ability.for.this.slot", "Select a learned ability for this slot."), "junction-ability-choice", new MenuAction("select-ability-slot", slot.ToString()), !c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-ability"))).ToArray();
+    }
+
     private static IReadOnlyList<MenuEntry> CommandChoices(MenuController c)
     {
-        if (c.IsDemo)
+        MenuEntry empty = new("0", c.SystemText("ui.commandchoices.entry.label.empty", "Empty"), c.SystemText("ui.commandchoices.entry.help.remove.the.command.from.this.slot", "Remove the command from this slot."), Action: new MenuAction("junction-command", "0", Value: c.SystemText("ui.commandchoices.entry.label.empty", "Empty")));
+        MenuEntry[] choices = (c.Character?.AvailableCommands ?? []).Select(choice => new MenuEntry(choice.Id, choice.Name, choice.Description, Action: new MenuAction("junction-command", choice.Id, Value: c.IsDemo ? choice.Name : ""), Enabled: !c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-command", choice.Id))).ToArray();
+        if (c.UsesClassicJunctionLayout)
         {
-            return (c.Character?.AvailableCommands ?? []).Select(choice => Action(c, choice.Id, choice.Name, choice.Description, "junction-command", subject: choice.Id, value: choice.Name)).ToArray();
+            return choices;
         }
-        return new[] { new MenuEntry("0", c.SystemText("ui.commandchoices.entry.label.empty", "Empty"), c.SystemText("ui.commandchoices.entry.help.remove.the.command.from.this.slot", "Remove the command from this slot."), Action: new MenuAction("junction-command", "0")) }.Concat((c.Character?.AvailableCommands ?? []).Select(choice => new MenuEntry(choice.Id, choice.Name, choice.Description, Action: new MenuAction("junction-command", choice.Id)))).ToArray();
+        return c.IsDemo ? choices : [empty, .. choices];
     }
 
     private static IReadOnlyList<MenuEntry> PassiveChoices(MenuController c)
     {
-        if (c.IsDemo)
+        MenuEntry empty = new("0", c.SystemText("ui.passivechoices.entry.label.empty", "Empty"), c.SystemText("ui.passivechoices.entry.help.remove.the.ability.from.this.slot", "Remove the ability from this slot."), Action: new MenuAction("junction-ability", "0", Value: c.SystemText("ui.passivechoices.entry.label.empty", "Empty")));
+        MenuEntry[] choices = (c.Character?.AvailableAbilities ?? []).Select(choice => new MenuEntry(choice.Id, choice.Name, choice.Description, Action: new MenuAction("junction-ability", choice.Id, Value: c.IsDemo ? choice.Name : ""), Enabled: !c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-ability", choice.Id))).ToArray();
+        if (c.UsesClassicJunctionLayout)
         {
-            return (c.Character?.AvailableAbilities ?? []).Select(choice => Action(c, choice.Id, choice.Name, choice.Description, "junction-ability", subject: choice.Id, value: choice.Name)).ToArray();
+            return choices;
         }
-        return new[] { new MenuEntry("0", c.SystemText("ui.passivechoices.entry.label.empty", "Empty"), c.SystemText("ui.passivechoices.entry.help.remove.the.ability.from.this.slot", "Remove the ability from this slot."), Action: new MenuAction("junction-ability", "0")) }.Concat((c.Character?.AvailableAbilities ?? []).Select(choice => new MenuEntry(choice.Id, choice.Name, choice.Description, Action: new MenuAction("junction-ability", choice.Id)))).ToArray();
+        return c.IsDemo ? choices : [empty, .. choices];
     }
 
     private static IReadOnlyList<MenuEntry> JunctionStock(MenuController c)
     {
         bool available = c.IsDemo || c.Character?.AvailableJunctionSlots.Contains(c.JunctionSlot) == true;
-        MenuEntry[] spells = CharacterMagic(c).Where(magic => magic.Quantity > 0).Select(magic => new MenuEntry(magic.Id, magic.Name, c.FormatSystemText("ui.junctionstock.entry.help.junction.to", "Junction {0} to {1}. {2}", magic.Name, c.JunctionSlot, magic.AccessPresentation), Action: new MenuAction(magic.JunctionAvailable ? "junction-magic" : "junction-magic-reassign", magic.Id, Value: magic.Name), Enabled: available)).ToArray();
-        return c.IsDemo ? spells : [new MenuEntry("0", c.SystemText("ui.junctionstock.entry.label.empty", "Empty"), c.SystemText("ui.junctionstock.entry.help.remove.magic.from.this.slot", "Remove magic from this slot."), Action: new MenuAction("junction-magic", "0"), Enabled: available), .. spells];
+        MenuEntry[] spells = CharacterMagic(c).Where(magic => magic.Quantity > 0).Select(magic =>
+        {
+            string kind = magic.JunctionAvailable ? "junction-magic" : "junction-magic-reassign";
+            bool eligible = !c.UsesClassicJunctionLayout || (c.ClassicJunctionActionAvailable(kind, magic.Id) && (c.Data.JunctionPlanner is not { } planner || magic.SpellId is int spell && planner.IsMagicCandidate(magic.CharacterId, spell, c.JunctionSlot)));
+            string help = c.FormatSystemText("ui.junctionstock.entry.help.junction.to", "Junction {0} to {1}. {2}", magic.Name, c.JunctionSlot, magic.AccessPresentation);
+            return new MenuEntry(magic.Id, magic.Name, c.ClassicJunctionText(77, help), Action: new MenuAction(kind, magic.Id, Value: magic.Name), Enabled: available && eligible);
+        }).ToArray();
+        MenuEntry empty = new("0", c.SystemText("ui.junctionstock.entry.label.empty", "Empty"), c.SystemText("ui.junctionstock.entry.help.remove.magic.from.this.slot", "Remove magic from this slot."), Action: new MenuAction("junction-magic", "0"), Enabled: available);
+        if (c.UsesClassicJunctionLayout)
+        {
+            return spells;
+        }
+        return c.IsDemo ? spells : [empty, .. spells];
     }
 
-    private static IReadOnlyList<MenuEntry> Slots(MenuController c, string[] slots) => slots.Select(slot => new MenuEntry(slot, $"{c.StatText(slot)}   {c.Character?.Junctions.GetValueOrDefault(slot, "--") ?? "--"}", c.IsDemo || c.Character?.AvailableJunctionSlots.Contains(slot) == true ? c.SystemText("ui.slots.entry.help.choose.stocked.magic.for.this.slot", "Choose stocked magic for this slot.") : c.SystemText("ui.slots.entry.help.learn.this.junction.ability.from.an.equipped.gf", "Learn this junction ability from an equipped GF to unlock the slot."), "junction-stock", new MenuAction("select-slot", slot), c.IsDemo || c.Character?.AvailableJunctionSlots.Contains(slot) == true)).ToArray();
+    private static IReadOnlyList<MenuEntry> Slots(MenuController c, string[] slots)
+    {
+        int count = slots.Length;
+        if (c.UsesClassicJunctionLayout && !c.IsDemo && slots[0] is "Elem-Atk" or "ST-Atk")
+        {
+            count = Math.Max(2, 1 + Array.FindLastIndex(slots, slot => c.Character?.AvailableJunctionSlots.Contains(slot) == true));
+        }
+        bool actionAvailable = !c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-magic");
+        return slots.Take(count).Select(slot =>
+        {
+            bool enabled = c.IsDemo || c.Character?.AvailableJunctionSlots.Contains(slot) == true;
+            string help = enabled
+                ? c.SystemText("ui.slots.entry.help.choose.stocked.magic.for.this.slot", "Choose stocked magic for this slot.")
+                : c.SystemText("ui.slots.entry.help.learn.this.junction.ability.from.an.equipped.gf", "Learn this junction ability from an equipped GF to unlock the slot.");
+            string label = c.UsesClassicJunctionLayout ? c.ClassicJunctionStatText(slot) : c.StatText(slot);
+            return new MenuEntry(slot, $"{label}   {c.Character?.Junctions.GetValueOrDefault(slot, "--") ?? "--"}", c.ClassicJunctionSlotHelp(slot, help), "junction-stock", new MenuAction("select-slot", slot), enabled && actionAvailable);
+        }).ToArray();
+    }
 
     private static IReadOnlyList<MenuEntry> SwitchSources(MenuController c)
     {

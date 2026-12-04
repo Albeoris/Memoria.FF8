@@ -49,10 +49,11 @@ public sealed partial class MenuController
             RestorePlayerSettingsSelection();
         }
         bool modWorkspace = IsModDestination(ScreenId) || IsModDiagnosticsScreen || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mods-search" or "mods-catalog-search" or "mods-preview" or "mods-library-details" or "mod-settings";
-        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
-        var anchored = new UiAnchorPanel();
+        bool classicJunction = IsClassicJunctionScreen;
+        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen || classicJunction ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
+        var anchored = new UiAnchorPanel { Padding = classicJunction ? new UiThickness(60, 45) : default };
         root.Children.Add(anchored);
-        anchored.Children.Add(IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
+        anchored.Children.Add(classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
         if (IsJunctionDashboard && BuildJunctionTransferModal() is { } junctionModal)
         {
             anchored.Children.Add(junctionModal);
@@ -62,8 +63,8 @@ public sealed partial class MenuController
             anchored.Children.Add(tutorialMessage);
         }
         bool useModViewport = UsesSettingsWorkspace || modWorkspace;
-        UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
-        _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = modWorkspace ? Math.Min(1280, junctionViewportWidth) : useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = modWorkspace ? Math.Min(720, junctionViewportHeight) : useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
+        UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : classicJunction || IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
+        _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = classicJunction ? ClassicJunctionDesignWidth : modWorkspace ? Math.Min(1280, junctionViewportWidth) : useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = classicJunction ? ClassicJunctionDesignHeight : modWorkspace ? Math.Min(720, junctionViewportHeight) : useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
         _view.Resize(useModViewport ? junctionViewportWidth : _view.DesignWidth, useModViewport ? junctionViewportHeight : _view.DesignHeight);
         if (IsCatalogOverlayScreen)
         {
@@ -75,6 +76,11 @@ public sealed partial class MenuController
             UiView settingsView = _view;
             RestoreSettingsWorkspaceFocus(settingsView);
             return settingsView;
+        }
+        if (classicJunction)
+        {
+            FocusClassicJunctionStage(_view);
+            return _view;
         }
         if (IsBattleLoadoutEditor)
         {

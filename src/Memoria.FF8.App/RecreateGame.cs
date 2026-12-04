@@ -184,6 +184,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         sliderInputFrame++;
         SynchronizeAppearancePresets();
+        if (displayedTutorial is null)
+        {
+            gameMenus?.AdvanceClassicJunctionTransition(gameTime.ElapsedGameTime);
+        }
         diagnosticHostPhaseTiming.CaptureEnabled = performanceTrace.IsRecording || frameCosts is not null;
         BeginPresentationUpdate();
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
@@ -727,6 +731,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         selected?.PrepareStartupGameplayDifficulty(owner.State.GameplayPreferences.Difficulty);
         return new GameWorld(owner, options.GameDirectory, clock, selected?.Resources, options.AudioEnabled, readSceneMods: () => selected?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: selected, readGameplayPolicy: () => selected?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: selected is null ? null : selected.ApplyEncounterMods, audioOutput: audioOutput)
         {
+            ReadTutorialPreferences = ReadCurrentUiPreferences,
             CaptureEditorPicking = fieldEditor is not null,
             EditorInitialScene = fieldEditor?.StartupScene,
             EditorInitialParty = fieldEditor is null ? null : FieldEditorStartup.FieldParty(options, fieldEditor.TestState),
