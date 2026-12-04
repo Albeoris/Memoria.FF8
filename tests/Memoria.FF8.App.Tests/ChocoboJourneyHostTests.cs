@@ -55,11 +55,49 @@ public sealed class ChocoboJourneyHostTests
     }
 
     [Fact]
-    public void Both_digital_directions_and_analog_deflection_are_preserved()
+    public void Opposing_directions_prefer_right_and_up_while_preserving_both_axes()
     {
         InputFrame input = new(0, -0.75f, false, false, false, false);
-        ChocoboWorldButtons buttons = ChocoboJourneyClock.ReadButtons(input, 0xA040);
-        Assert.Equal(ChocoboWorldButtons.Left | ChocoboWorldButtons.Right | ChocoboWorldButtons.Up | ChocoboWorldButtons.Action, buttons);
+        Assert.Equal(ChocoboWorldButtons.Right | ChocoboWorldButtons.Up, ChocoboJourneyClock.ReadButtons(input, 0xE000));
+        Assert.Equal(ChocoboWorldButtons.Right | ChocoboWorldButtons.Up, ChocoboJourneyClock.ReadButtons(default, 0xF000));
+    }
+
+    [Fact]
+    public void Held_confirm_masks_directions_until_released()
+    {
+        KeyboardInput keyboard = new();
+        keyboard.Read(default, true);
+        InputFrame held = keyboard.Read(new KeyboardState(Keys.X, Keys.Right), true);
+        Assert.Equal(ChocoboWorldButtons.Action, ChocoboJourneyClock.ReadButtons(held, keyboard.HeldControlButtons));
+        InputFrame released = keyboard.Read(new KeyboardState(Keys.Right), true);
+        Assert.Equal(ChocoboWorldButtons.Right, ChocoboJourneyClock.ReadButtons(released, keyboard.HeldControlButtons));
+    }
+
+    [Theory]
+    [InlineData(Keys.LeftControl)]
+    [InlineData(Keys.RightControl)]
+    public void Ctrl_is_an_alternate_journey_action_with_the_default_confirm_binding(Keys key)
+    {
+        KeyboardInput keyboard = new();
+        keyboard.Read(default, true);
+        InputFrame standard = keyboard.Read(new KeyboardState(key), true);
+        Assert.Equal(ChocoboWorldButtons.None, ChocoboJourneyClock.ReadButtons(standard, keyboard.HeldControlButtons, keyboard.JourneyControlHeld));
+        InputFrame journey = keyboard.Read(new KeyboardState(key), default, true, journeyControls: true);
+        Assert.Equal(ChocoboWorldButtons.Action, ChocoboJourneyClock.ReadButtons(journey, keyboard.HeldControlButtons, keyboard.JourneyControlHeld));
+        keyboard.SuppressHeldUiInput();
+        InputFrame suppressed = keyboard.Read(new KeyboardState(key), default, true, journeyControls: true);
+        Assert.Equal(ChocoboWorldButtons.None, ChocoboJourneyClock.ReadButtons(suppressed, keyboard.HeldControlButtons, keyboard.JourneyControlHeld));
+    }
+
+    [Fact]
+    public void Custom_confirm_binding_controls_the_journey_action()
+    {
+        KeyboardInput keyboard = new() { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.B], [])) };
+        keyboard.Read(default, true);
+        keyboard.Read(new KeyboardState(Keys.LeftControl), default, true, journeyControls: true);
+        Assert.False(keyboard.JourneyControlHeld);
+        InputFrame rebound = keyboard.Read(new KeyboardState(Keys.B), default, true, journeyControls: true);
+        Assert.Equal(ChocoboWorldButtons.Action, ChocoboJourneyClock.ReadButtons(rebound, keyboard.HeldControlButtons, keyboard.JourneyControlHeld));
     }
 
     [Fact]
@@ -78,22 +116,23 @@ public sealed class ChocoboJourneyHostTests
     }
 
     [Theory]
+    [InlineData(31, 48)]
     [InlineData(320, 240)]
-    [InlineData(640, 480)]
-    [InlineData(1280, 720)]
+    [InlineData(641, 481)]
+    [InlineData(720, 1280)]
     [InlineData(1920, 1080)]
-    public void Lcd_uses_whole_pixels_and_leaves_room_for_actions(int width, int height)
+    public void Lcd_fills_the_largest_centered_square_of_whole_pixels(int width, int height)
     {
-        Rectangle viewport = new(0, 0, width, height);
+        Rectangle viewport = new(7, 11, width, height);
         ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(viewport);
-        Assert.True(viewport.Contains(layout.Body));
-        Assert.Equal(layout.Display.Width, layout.Display.Height);
-        Assert.Equal(0, layout.Display.Width % 32);
-        Assert.True(layout.Display.Bottom < layout.Details.Top);
-        Assert.True(layout.Details.Bottom <= layout.Controls.Top);
-        Assert.Equal(layout.Controls.Bottom, layout.Home.Top);
-        Assert.False(layout.Home.Intersects(layout.Exit));
+        int expectedSide = Math.Min(width, height) / 32 * 32;
+        Assert.Equal(expectedSide, layout.Display.Width);
+        Assert.Equal(expectedSide, layout.Display.Height);
+        Assert.Equal(viewport.Center, layout.Display.Center);
+        Assert.True(viewport.Contains(layout.Display));
+        Assert.True(viewport.Contains(layout.Overlay));
         Assert.True(layout.Overlay.Contains(layout.OverlayRow(2)));
+        Assert.False(layout.OverlayRow(0).Intersects(layout.OverlayRow(1)));
     }
 
     [Fact]

@@ -12,26 +12,26 @@ internal sealed class ChocoboJourneyClock
     private ChocoboWorldButtons sampled;
     private ChocoboWorldButtons applied;
 
-    internal static ChocoboWorldButtons ReadButtons(InputFrame input, ushort buttons)
+    internal static ChocoboWorldButtons ReadButtons(InputFrame input, ushort buttons, bool ctrlAction = false)
     {
-        ChocoboWorldButtons held = ChocoboWorldButtons.None;
-        if ((buttons & 0x40) != 0)
+        if (ctrlAction || (buttons & 0x40) != 0)
         {
-            held |= ChocoboWorldButtons.Action;
+            return ChocoboWorldButtons.Action;
         }
+        ChocoboWorldButtons held = ChocoboWorldButtons.None;
         if ((buttons & 0x1000) != 0 || input.Vertical < -0.5f)
         {
             held |= ChocoboWorldButtons.Up;
+        }
+        else if ((buttons & 0x4000) != 0 || input.Vertical > 0.5f)
+        {
+            held |= ChocoboWorldButtons.Down;
         }
         if ((buttons & 0x2000) != 0 || input.Horizontal > 0.5f)
         {
             held |= ChocoboWorldButtons.Right;
         }
-        if ((buttons & 0x4000) != 0 || input.Vertical > 0.5f)
-        {
-            held |= ChocoboWorldButtons.Down;
-        }
-        if ((buttons & 0x8000) != 0 || input.Horizontal < -0.5f)
+        else if ((buttons & 0x8000) != 0 || input.Horizontal < -0.5f)
         {
             held |= ChocoboWorldButtons.Left;
         }
@@ -65,6 +65,11 @@ internal sealed class ChocoboJourneyClock
     internal void Reset()
     {
         pending = TimeSpan.Zero;
+        DiscardPendingInput();
+    }
+
+    internal void DiscardPendingInput()
+    {
         sampled = ChocoboWorldButtons.None;
         applied = ChocoboWorldButtons.None;
         changes.Clear();

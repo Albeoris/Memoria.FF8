@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Audio;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Tests;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -42,7 +44,7 @@ public sealed class ChocoboJourneyAudioTests
     }
 
     [Fact]
-    public void Audio_is_triggered_by_simulation_changes_instead_of_repeated_draws()
+    public void Native_effects_follow_phase_and_scene_cues_instead_of_hit_or_item_changes()
     {
         byte[] image = new byte[512];
         image[1] = 1;
@@ -50,14 +52,88 @@ public sealed class ChocoboJourneyAudioTests
         image[52] = 2;
         ChocoboWorldPlayState waiting = new() { World = ImmutableArray.CreateRange(image), RandomSeed = 17 };
         ChocoboWorldPlayState strike = waiting with { World = waiting.World.SetItem(52, 5).SetItem(56, 4) };
-        Assert.NotNull(ChocoboJourneyAudio.Cue(waiting, strike));
+        Assert.Null(ChocoboJourneyAudio.Cue(waiting, strike));
         Assert.Null(ChocoboJourneyAudio.Cue(strike, strike));
-        ChocoboWorldPlayState encounter = waiting with { World = waiting.World.SetItem(47, 2).SetItem(48, 6) };
+        ChocoboWorldPlayState win = strike with { World = strike.World.SetItem(52, 16) };
+        Assert.Equal(110, ChocoboJourneyAudio.Cue(strike, win));
+        ChocoboWorldPlayState recovery = strike with { World = strike.World.SetItem(47, 8) };
+        Assert.Equal(113, ChocoboJourneyAudio.Cue(strike, recovery));
+        ChocoboWorldPlayState encounter = waiting with { World = waiting.World.SetItem(47, 2).SetItem(48, 6).SetItem(52, 0) };
+        Assert.Equal(115, ChocoboJourneyAudio.Cue(encounter, waiting));
+        Assert.Null(ChocoboJourneyAudio.Cue(recovery, encounter));
+        ChocoboWorldPlayState findCue = encounter with { World = encounter.World.SetItem(52, 1).SetItem(55, 2) };
+        ChocoboWorldPlayState nextClip = findCue with { World = findCue.World.SetItem(55, 3), AnimationTicks = 22 };
+        Assert.Equal(121, ChocoboJourneyAudio.Cue(findCue, nextClip));
         ChocoboWorldPlayState found = encounter with { World = encounter.World.SetItem(47, 1).SetItem(20, 1) };
-        Assert.NotNull(ChocoboJourneyAudio.Cue(encounter, found));
+        Assert.Null(ChocoboJourneyAudio.Cue(encounter, found));
         ChocoboWorldPlayState levelUp = found with { World = found.World.SetItem(1, 2) };
-        Assert.NotNull(ChocoboJourneyAudio.Cue(found, levelUp));
-        Assert.NotEqual(ChocoboJourneyAudio.Cue(encounter, found), ChocoboJourneyAudio.Cue(found, levelUp));
+        Assert.Equal(111, ChocoboJourneyAudio.Cue(found, levelUp));
+    }
+
+    [Theory]
+    [InlineData(ChocoboWorldMusic.Travel, 48d)]
+    [InlineData(ChocoboWorldMusic.Battle, 79.66589255625)]
+    public void Installed_music_renders_and_repeats_at_its_stream_timing(ChocoboWorldMusic track, double duration)
+    {
+        string directory = TestResources.GameDirectory;
+        var resources = NativeChocoboWorldPresentationReader.TryRead(Path.Combine(directory, "Chocobo_EN.exe"));
+        Assert.SkipUnless(resources is not null, "Select a recognized Classic game installation.");
+        Assert.True(resources.TryGetMusicStream(track, out var stream));
+        MusicSegment segment = MusicSegment.ReadMidiStream(stream.AsSpan(), 480);
+        Assert.Equal(duration, segment.SecondsAt(segment.Length), precision: 8);
+        string installedBank = Path.Combine(directory, "Data", "Music", "dmusic", "FF8.dls");
+        const int sampleRate = 8000;
+        SegmentSynthesizer synth = new(new DlsBank(File.ReadAllBytes(installedBank)), sampleRate);
+        synth.Play(segment, ChocoboJourneyAudio.MusicBankGain);
+        int audibleFrames = 0;
+        double peak = 0;
+        for (int frame = 0; frame < (int)((duration + 0.1) * sampleRate); frame++)
+        {
+            synth.RenderFrame(out double left, out double right);
+            peak = Math.Max(peak, Math.Max(Math.Abs(left), Math.Abs(right)));
+            if (Math.Abs(left) + Math.Abs(right) > 0.001)
+            {
+                audibleFrames++;
+            }
+        }
+        Assert.True(audibleFrames > sampleRate);
+        Assert.True(peak < short.MaxValue);
+        Assert.True(synth.IsPlaying);
+        Assert.InRange(synth.PositionSeconds, 0.099, 0.101);
+    }
+
+    [Fact]
+    public void Journey_music_is_independent_of_effects_and_silences_during_pause()
+    {
+        string directory = TestResources.GameDirectory;
+        var resources = NativeChocoboWorldPresentationReader.TryRead(Path.Combine(directory, "Chocobo_EN.exe"));
+        Assert.SkipUnless(resources is not null, "Select a recognized Classic game installation.");
+        string bank = Path.Combine(directory, "Data", "Music", "dmusic", "FF8.dls");
+        PcmMixer mixer = new(8000);
+        using PcmAudioOutput output = new(mixer);
+        using ChocoboJourneyAudio audio = new(output, _ => TestWave(), track => resources.TryGetMusicStream(track, out var stream) ? stream : default, token => File.ReadAllBytesAsync(bank, token));
+        ChocoboWorldPlayState travel = new() { World = ImmutableArray.CreateRange(new byte[512]).SetItem(47, 1), RandomSeed = 17 };
+        audio.UpdatePlaybackState(null, travel, 100);
+        short[] frames = new short[4096];
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            audio.UpdateMusic(100);
+            mixer.Render(frames);
+            return frames.Any(sample => sample != 0);
+        }, TimeSpan.FromSeconds(5)));
+        audio.UpdateMusic(0);
+        audio.Play(115, 100);
+        mixer.Render(frames);
+        Assert.Contains(frames, sample => sample != 0);
+        audio.Pause();
+        mixer.Render(frames);
+        Assert.All(frames, sample => Assert.Equal(0, sample));
+        audio.UpdateMusic(100);
+        mixer.Render(frames);
+        Assert.Contains(frames, sample => sample != 0);
+        audio.UpdatePlaybackState(travel, travel with { World = travel.World.SetItem(47, 8) }, 0);
+        mixer.Render(frames);
+        Assert.All(frames, sample => Assert.Equal(0, sample));
     }
 
     private static ImmutableArray<byte> TestWave()

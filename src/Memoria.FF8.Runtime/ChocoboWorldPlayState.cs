@@ -25,6 +25,8 @@ public enum ChocoboWorldOpponentChoice
     Accept, Decline, Waiting = 255
 }
 
+public sealed record ChocoboWorldDisplayFrame(ImmutableArray<byte> Channels, ImmutableArray<uint> Ground, byte GroundScrollParity, byte DamageDisplayAge);
+
 /// <summary>The saved companion image and the process state needed to resume the same simulation tick.</summary>
 public sealed record ChocoboWorldPlayState
 {
@@ -42,6 +44,9 @@ public sealed record ChocoboWorldPlayState
     public bool PreviousFind { get; init; }
     public int IdleTicks { get; init; }
     public bool TravelAccelerated { get; init; }
+    public ImmutableArray<uint>? ScrollingGround { get; init; }
+    public byte GroundScrollParity { get; init; }
+    public byte DamageDisplayAge { get; init; } = byte.MaxValue;
     [JsonIgnore] public ChocoboWorldPhase Phase => World[47] switch
     {
         1 or 7 => ChocoboWorldPhase.Travel,
@@ -108,6 +113,14 @@ public sealed record ChocoboWorldPlayState
             {
                 throw new InvalidDataException("Invalid packed decimal in Chocobo World state.");
             }
+        }
+        if (ScrollingGround is { } ground && (ground.IsDefault || ground.Length != 8))
+        {
+            throw new InvalidDataException("A scrolling Chocobo World background requires eight rows.");
+        }
+        if (GroundScrollParity > 1 || DamageDisplayAge is > 6 and < byte.MaxValue)
+        {
+            throw new InvalidDataException("Invalid Chocobo World display counters.");
         }
         _ = Phase;
         if (World[47] == 2 && (EventKind > 13 || World[49] >= 8 || World[62] > 3 || World[52] is 4 or > 7))

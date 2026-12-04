@@ -6,6 +6,7 @@ using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Microsoft.Xna.Framework.Input.Touch;
 
 namespace Memoria.FF8;
 
@@ -25,6 +26,7 @@ internal sealed partial class RecreateGame
     private int? chocoboJourneyControllerGeneration;
     private int chocoboJourneySelection;
     private bool chocoboJourneyActive;
+    private bool? chocoboJourneyExecutableAvailable;
     private bool IsChocoboJourneyMenu => gameMenus?.ScreenId is "chocobo-journey-home" or "chocobo-claim" or "chocobo-claim-result";
 
     private ChocoboJourneyMenuStatus ReadChocoboJourneyMenu()
@@ -52,7 +54,11 @@ internal sealed partial class RecreateGame
         {
             reason = LocalizeAuthored("chocobo.journey.boundary", "Open the journey from the regular field or world map menu.");
         }
-        return new(unlocked && memoria, resume, attach, reason);
+        if (reason is null)
+        {
+            chocoboJourneyExecutableAvailable ??= GameAssets.FindChocoboWorldExecutable(options.GameDirectory) is not null;
+        }
+        return new(unlocked && memoria, resume, attach, reason, FallbackPresentation: chocoboJourneyExecutableAvailable == false);
     }
 
     private bool CanOpenChocoboJourney()
@@ -89,9 +95,8 @@ internal sealed partial class RecreateGame
                 throw ChocoboText.Create("chocobo.import.source-changed").InvalidOperation();
             }
             Func<int, int?>? readReadiness = null;
-            if (resourceHost?.Resources.Source.Edition == GameDataEdition.Classic)
+            if (GameAssets.FindChocoboWorldExecutable(options.GameDirectory) is { } executablePath)
             {
-                string executablePath = Path.Combine(options.GameDirectory, "Chocobo_EN.exe");
                 readReadiness = channel => NativeChocoboWorldAnimationState.TryReadReadinessTicks(executablePath, import.RawWorld.AsSpan(), import.SelectedBank, channel);
             }
             try
@@ -123,7 +128,7 @@ internal sealed partial class RecreateGame
         LoadChocoboJourneyResources();
         if (options.AudioEnabled && chocoboJourneyResources is { } resources)
         {
-            chocoboJourneyAudio = new(audioOutput, id => resources.TryGetWave(id, out var wave) ? wave : default);
+            chocoboJourneyAudio = new(audioOutput, id => resources.TryGetWave(id, out var wave) ? wave : default, track => resources.TryGetMusicStream(track, out var midi) ? midi : default, token => ReadChocoboJourneyInstrumentBank(resources.CompanionDirectory ?? options.GameDirectory, token));
         }
         chocoboJourneyActive = true;
         chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
@@ -131,6 +136,7 @@ internal sealed partial class RecreateGame
         gameMenus?.InvalidateLiveData();
         PauseChocoboJourneyInput();
         SynchronizeFieldAudioPause();
+        chocoboJourneyAudio?.UpdatePlaybackState(null, session.ChocoboWorldPlay!, uiPreferences.SoundVolume);
         return null;
     }
 
@@ -145,6 +151,7 @@ internal sealed partial class RecreateGame
         chocoboJourneyHome = null;
         chocoboJourneyControllerGeneration = null;
         chocoboJourneyResources = null;
+        chocoboNativeDisplay = null;
         chocoboJourneyAudio?.Dispose();
         chocoboJourneyAudio = null;
         chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
@@ -162,7 +169,7 @@ internal sealed partial class RecreateGame
             return;
         }
         chocoboJourneyClock.Reset();
-        chocoboJourneyAudio?.Stop();
+        chocoboJourneyAudio?.Pause();
         if (session.ChocoboWorldPlay is not null)
         {
             session.ClearChocoboWorldInput();
@@ -231,16 +238,30 @@ internal sealed partial class RecreateGame
             keyboard.RecoveryNavigationEnabled = false;
             keyboard.GuardianEditorEnabled = false;
             keyboard.ModsManagerEnabled = false;
-            InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, true);
+            InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, true, journeyControls: !IsChocoboJourneyMenu && chocoboJourneyOverlay == ChocoboJourneyOverlay.None);
             MouseState mouse = physicalInput.ReadMouse();
+            Point pointer = mouse.Position;
             bool pressed = mouse.LeftButton == ButtonState.Pressed;
             bool click = pressed && !previousUiMousePressed;
             previousUiMousePressed = pressed;
+            if (!click)
+            {
+                foreach (TouchLocation touch in TouchPanel.GetState())
+                {
+                    if (touch.State == TouchLocationState.Pressed)
+                    {
+                        pointer = touch.Position.ToPoint();
+                        click = true;
+                        break;
+                    }
+                }
+            }
             if (IsChocoboJourneyMenu)
             {
-                UpdateChocoboJourneyMenu(input, mouse, click);
+                UpdateChocoboJourneyMenu(input, pointer, click);
                 return true;
             }
+
             if (keyboard.DebugRoomRequested)
             {
                 SetChocoboJourneyOverlay(chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug ? ChocoboJourneyOverlay.None : ChocoboJourneyOverlay.Debug);
@@ -253,23 +274,24 @@ internal sealed partial class RecreateGame
             }
             if (chocoboJourneyOverlay != ChocoboJourneyOverlay.None)
             {
-                UpdateChocoboJourneyOverlay(input, mouse.Position, click);
+                UpdateChocoboJourneyOverlay(input, pointer, click);
                 return true;
             }
-            ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GraphicsDevice.Viewport.Bounds);
-            if (click && layout.Home.Contains(mouse.Position))
+            if (click && GraphicsDevice.Viewport.Bounds.Contains(pointer))
             {
-                OpenChocoboJourneyHome();
+                SetChocoboJourneyOverlay(ChocoboJourneyOverlay.Actions);
                 return true;
             }
-            if (click && layout.Exit.Contains(mouse.Position))
+
+            if (keyboard.JourneyControlCancelled)
             {
-                ExitChocoboJourney();
-                return true;
+                chocoboJourneyClock.DiscardPendingInput();
+                session.ClearChocoboWorldInput();
             }
-            ChocoboWorldButtons held = ChocoboJourneyClock.ReadButtons(input, keyboard.HeldControlButtons);
+            ChocoboWorldButtons held = ChocoboJourneyClock.ReadButtons(input, keyboard.HeldControlButtons, keyboard.JourneyControlHeld);
             chocoboJourneyAudio?.Update(uiPreferences.SoundVolume);
             chocoboJourneyClock.Advance(gameTime.ElapsedGameTime, held, TickChocoboJourney);
+            chocoboJourneyAudio?.UpdateMusic(uiPreferences.MusicVolume);
             return true;
         }
         finally
@@ -283,14 +305,20 @@ internal sealed partial class RecreateGame
     private void TickChocoboJourney(ChocoboWorldButtons held)
     {
         ChocoboWorldPlayState? before = session.ChocoboWorldPlay;
-        session.TickChocoboWorld(held);
-        if (chocoboJourneyAudio is not null && before is not null && session.ChocoboWorldPlay is { } after && ChocoboJourneyAudio.Cue(before, after) is int cue)
+        session.TickChocoboWorld(held, chocoboNativeDisplay is { } native ? native.Advance : null);
+        if (chocoboJourneyAudio is not null && before is not null && session.ChocoboWorldPlay is { } after)
         {
-            chocoboJourneyAudio.Play(cue, uiPreferences.SoundVolume);
+            chocoboJourneyAudio.UpdatePlaybackState(before, after, uiPreferences.SoundVolume);
         }
     }
 
-    private void UpdateChocoboJourneyMenu(InputFrame input, MouseState mouse, bool click)
+    private static async Task<byte[]> ReadChocoboJourneyInstrumentBank(string gameDirectory, CancellationToken token)
+    {
+        using GameFileResources files = new(gameDirectory);
+        return await File.ReadAllBytesAsync(files.ResolveDataFile("music/dmusic/FF8.dls"), token).ConfigureAwait(false);
+    }
+
+    private void UpdateChocoboJourneyMenu(InputFrame input, Point pointer, bool click)
     {
         MenuController menus = gameMenus!;
         if (input.Cancel || keyboard.GameMenuRequested || keyboard.PauseRequested)
@@ -319,7 +347,7 @@ internal sealed partial class RecreateGame
             menus.PrepareViewport(viewport.Width, viewport.Height);
             var view = menus.BuildView();
             view.Resize(viewport.Width, viewport.Height);
-            view.Pointer(mouse.X, mouse.Y, click);
+            view.Pointer(pointer.X, pointer.Y, click);
         }
         if (!IsChocoboJourneyMenu)
         {

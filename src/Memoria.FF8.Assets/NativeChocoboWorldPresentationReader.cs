@@ -34,7 +34,20 @@ public static class NativeChocoboWorldPresentationReader
         ReadOnlySpan<byte> layouts = ReadSectionData(pe, LayoutRva, TileRva - LayoutRva).AsSpan();
         ReadOnlySpan<byte> tiles = ReadSectionData(pe, TileRva, TileEndRva - TileRva).AsSpan();
         ImmutableArray<byte> glyphs = ReadSectionData(pe, GlyphRva, ChocoboWorldPresentationResource.HexGlyphCount * 8);
-        return new(ReadFrames(layouts, tiles).SetItems(ReadGlyphs(glyphs)), ReadWaves(pe, header.ResourceTableDirectory));
+        return new(ReadFrames(layouts, tiles).SetItems(ReadGlyphs(glyphs)), ReadWaves(pe, header.ResourceTableDirectory))
+        {
+            DisplayData = new(pe),
+            CompanionDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath)),
+            MusicStreams = ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty
+                .Add(ChocoboWorldMusic.Travel, ReadMusicStream(pe, 0x29D54, 0x29D5C))
+                .Add(ChocoboWorldMusic.Battle, ReadMusicStream(pe, 0x1A15C, 0x1A160))
+        };
+    }
+
+    private static ImmutableArray<byte> ReadMusicStream(PEReader pe, int lengthRva, int dataRva)
+    {
+        int length = BinaryPrimitives.ReadInt32LittleEndian(ReadSectionData(pe, lengthRva, sizeof(int)).AsSpan());
+        return ReadSectionData(pe, dataRva, length);
     }
 
     internal static byte[]? TryReadRecognizedExecutable(string executablePath)
@@ -129,6 +142,7 @@ public static class NativeChocoboWorldPresentationReader
             originY = Math.Min(originY, (sbyte)parts[offset + 1]);
         }
         var rows = new uint[size];
+        var components = ImmutableArray.CreateBuilder<ChocoboWorldTile>(parts.Length / 4);
         for (int offset = 0; offset < parts.Length; offset += 4)
         {
             int x = (sbyte)parts[offset] - originX;
@@ -141,18 +155,22 @@ public static class NativeChocoboWorldPresentationReader
             bool mirrored = (tile & 0x2000) != 0;
             bool inkOnly = (tile & 0x1000) != 0;
             ReadOnlySpan<byte> pixels = Slice(tiles, (tile & 0xFFF) * 8, inkOnly ? 8 : 16);
-            if (x >= size || y >= size)
+            ulong inkRows = 0;
+            ulong clearRows = 0;
+            for (int row = 0; row < 8; row++)
             {
-                continue;
+                byte ink = Mirror(pixels[inkOnly ? row : row * 2], mirrored);
+                byte clear = inkOnly ? (byte)0 : Mirror(pixels[row * 2 + 1], mirrored);
+                inkRows |= (ulong)ink << (row * 8);
+                clearRows |= (ulong)clear << (row * 8);
+                if (x < size && y + row < size)
+                {
+                    rows[y + row] = (rows[y + row] & ~((uint)clear << x)) | ((uint)ink << x);
+                }
             }
-            for (int row = 0; row < 8 && y + row < size; row++)
-            {
-                byte ink = pixels[inkOnly ? row : row * 2];
-                byte clear = inkOnly ? (byte)0 : pixels[row * 2 + 1];
-                rows[y + row] = (rows[y + row] & ~((uint)Mirror(clear, mirrored) << x)) | ((uint)Mirror(ink, mirrored) << x);
-            }
+            components.Add(new((sbyte)parts[offset], (sbyte)parts[offset + 1], inkRows, clearRows));
         }
-        return new(size, size, ImmutableArray.CreateRange(rows));
+        return new(size, size, ImmutableArray.CreateRange(rows)) { Tiles = components.MoveToImmutable() };
     }
 
     private static byte Mirror(byte value, bool mirror)

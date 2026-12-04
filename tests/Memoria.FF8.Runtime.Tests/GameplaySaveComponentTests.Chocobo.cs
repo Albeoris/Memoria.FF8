@@ -85,6 +85,20 @@ public sealed class GameplaySaveChocoboWorldTests
         AssertBokoAndRewards(source, restored);
     }
 
+    [Fact]
+    public void Journey_from_before_the_display_fields_keeps_its_progress()
+    {
+        ChocoboWorldPlayState play = Source().ChocoboWorldJourney!.Play;
+        JsonObject saved = JsonSerializer.SerializeToNode(play)!.AsObject();
+        saved.Remove(nameof(play.ScrollingGround));
+        saved.Remove(nameof(play.GroundScrollParity));
+        saved.Remove(nameof(play.DamageDisplayAge));
+        ChocoboWorldPlayState restored = saved.Deserialize<ChocoboWorldPlayState>()!;
+        restored.Validate();
+        Assert.Equal(play.World.ToArray(), restored.World.ToArray());
+        Assert.Equal(play with { World = restored.World, ScrollingGround = null, GroundScrollParity = 0, DamageDisplayAge = byte.MaxValue }, restored);
+    }
+
     private static GameplaySaveComponentDocument Capture(GameState source) => GameplaySaveComponentDocument.CaptureProgression(source, new(1, GameplaySaveResumeKind.Field, 106, 105, new(10, 20, 7, 192), null));
 
     private static GameState Initialized()
@@ -130,7 +144,7 @@ public sealed class GameplaySaveChocoboWorldTests
         world[20] = 0x25;
         world[47] = 1;
         world[511] = 234;
-        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 0xDEADBEEF, AnimationTicks = 19, IdleTicks = 37 };
+        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 0xDEADBEEF, AnimationTicks = 19, IdleTicks = 37, ScrollingGround = [17, 26, 34, 45, 50, 67, 75, 88], GroundScrollParity = 1, DamageDisplayAge = 3 };
         return initialized with
         {
             FieldId = 106,
@@ -151,7 +165,8 @@ public sealed class GameplaySaveChocoboWorldTests
         Assert.Equal(expected.IsAway, actual.IsAway);
         Assert.Equal(expected.AssociatedMirror.ToArray(), actual.AssociatedMirror.ToArray());
         Assert.Equal(expected.NativeWorld.ToArray(), actual.NativeWorld.ToArray());
-        Assert.Equal(expected.Play with { World = actual.Play.World }, actual.Play);
+        Assert.Equal(expected.Play.ScrollingGround!.Value.ToArray(), actual.Play.ScrollingGround!.Value.ToArray());
+        Assert.Equal(expected.Play with { World = actual.Play.World, ScrollingGround = actual.Play.ScrollingGround }, actual.Play);
         Assert.Equal(expected.Home!.Raw.ToArray(), actual.Home!.Raw.ToArray());
     }
 

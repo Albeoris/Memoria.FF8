@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
@@ -5,6 +6,7 @@ using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
+using SkiaSharp;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -67,6 +69,14 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 keys = new KeyboardState(pressed);
                 game.RunOneFrame();
             }
+            void Click(Point position)
+            {
+                mouse = default;
+                Frame();
+                mouse = new(position.X, position.Y, 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+                Frame();
+            }
+
             void Tap(Keys key)
             {
                 Frame();
@@ -87,6 +97,80 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
             Assert.NotNull(session.ChocoboWorldPlay);
+            for (int frame = 0; frame < 180 && session.ChocoboWorldPlay!.World[47] == 7; frame++)
+            {
+                Frame();
+            }
+            ChocoboWorldPlayState travel = session.ChocoboWorldPlay!;
+            Assert.Equal(1, travel.World[47]);
+            Assert.Equal(2, travel.Facing);
+
+            static uint Revision(ChocoboWorldPlayState play) => BinaryPrimitives.ReadUInt32LittleEndian(play.World.AsSpan(8, 4));
+
+            ChocoboWorldPlayState NextJourneyTick(params Keys[] pressed)
+            {
+                uint before = Revision(session.ChocoboWorldPlay!);
+                for (int frame = 0; frame < 10; frame++)
+                {
+                    Frame(pressed);
+                    ChocoboWorldPlayState current = session.ChocoboWorldPlay!;
+                    if (Revision(current) != before)
+                    {
+                        return current;
+                    }
+                }
+                throw new TimeoutException("The live journey clock did not advance.");
+            }
+
+            ChocoboWorldPlayState firstRun = NextJourneyTick(Keys.Left);
+            ChocoboWorldPlayState secondRun = NextJourneyTick(Keys.Left);
+            Assert.True(firstRun.TravelAccelerated);
+            Assert.True(secondRun.TravelAccelerated);
+            Assert.Equal(12 * (int)(Revision(secondRun) - Revision(travel)), travel.Word(16) - secondRun.Word(16));
+            Assert.Equal(travel.Word(18), secondRun.Word(18));
+
+            ChocoboWorldPlayState walk = NextJourneyTick();
+            Assert.False(walk.TravelAccelerated);
+            Assert.Equal(4 * (int)(Revision(walk) - Revision(secondRun)), secondRun.Word(16) - walk.Word(16));
+            ChocoboWorldPlayState beforeTurn = NextJourneyTick(Keys.Up);
+            Assert.Equal(2, beforeTurn.Facing);
+            Assert.False(beforeTurn.TravelAccelerated);
+            ChocoboWorldPlayState turned = NextJourneyTick();
+            Assert.Equal(1, turned.Facing);
+            Assert.Equal(4, beforeTurn.Word(16) - turned.Word(16));
+            ChocoboWorldPlayState newRun = NextJourneyTick(Keys.Up);
+            Assert.True(newRun.TravelAccelerated);
+            Assert.Equal(turned.Word(16), newRun.Word(16));
+            Assert.Equal(12 * (int)(Revision(newRun) - Revision(turned)), turned.Word(18) - newRun.Word(18));
+            NextJourneyTick();
+
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick(Keys.LeftControl).Phase);
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick(Keys.RightControl).Phase);
+            Assert.Equal(ChocoboWorldPhase.Status, NextJourneyTick().Phase);
+            Assert.Equal(ChocoboWorldPhase.Status, NextJourneyTick(Keys.X).Phase);
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick().Phase);
+            ChocoboWorldPlayState confirm = NextJourneyTick(Keys.X, Keys.Up);
+            Assert.Equal(ChocoboWorldPhase.Travel, confirm.Phase);
+            Assert.False(confirm.TravelAccelerated);
+            Assert.Equal(ChocoboWorldPhase.Status, NextJourneyTick().Phase);
+            Assert.Equal(ChocoboWorldPhase.Status, NextJourneyTick(Keys.X).Phase);
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick().Phase);
+
+            KeyboardInput inputManager = Read<KeyboardInput>(game, "keyboard");
+            ControlsProfile standard = inputManager.Profile;
+            inputManager.Profile = standard.WithBinding(ControlAction.Card, ControlDevice.Keyboard, new InputChord([Keys.LeftControl, Keys.S], []));
+            NextJourneyTick();
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick(Keys.LeftControl).Phase);
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick(Keys.LeftControl, Keys.S).Phase);
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick(Keys.LeftControl).Phase);
+            Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick().Phase);
+            inputManager.Profile = standard;
+
+            string journeyFrame = Path.Combine(root, "journey.png");
+            OwnerField("pendingCapture").SetValue(game, journeyFrame);
+            Frame();
+            AssertMonochromeViewport(journeyFrame, Read<Color[]>(game, "chocoboJourneyPixels"));
+
             long fieldFrame = events.Frame;
             long? worldFrame = session.State.World?.Frame;
             TimeSpan time = Read<PresentationTiming>(game, "presentationTiming").SimulationTotal;
@@ -154,14 +238,17 @@ public sealed class ChocoboJourneyGraphicsHostTests
 
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
-            Point exit = ChocoboJourneyLayout.Measure(game.GraphicsDevice.Viewport.Bounds).Exit.Center;
-            mouse = new(exit.X, exit.Y, 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
-            Frame();
+            ChocoboJourneyLayout journeyLayout = ChocoboJourneyLayout.Measure(game.GraphicsDevice.Viewport.Bounds);
+            Click(journeyLayout.Display.Center);
+            Assert.True(Read<bool>(game, "chocoboJourneyActive"));
+            Assert.Equal("Actions", OwnerField("chocoboJourneyOverlay").GetValue(game)?.ToString());
+            Click(journeyLayout.OverlayRow(2).Center);
             Assert.False(Read<bool>(game, "chocoboJourneyActive"));
             Assert.True(Read<bool>(game, "previousUiMousePressed"));
             Frame();
             Assert.Equal("chocobo-journey", menu.ScreenId);
             mouse = default;
+
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
             Tap(Keys.C);
@@ -186,6 +273,37 @@ public sealed class ChocoboJourneyGraphicsHostTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void AssertMonochromeViewport(string path, Color[] lcd)
+    {
+        using SKBitmap frame = SKBitmap.Decode(path);
+        Rectangle viewport = new(0, 0, frame.Width, frame.Height);
+        Rectangle display = ChocoboJourneyLayout.Measure(viewport).Display;
+        int scale = Math.Min(frame.Width, frame.Height) / ChocoboJourneyLcd.Side;
+        Assert.True(scale > 0);
+        Assert.Contains(Color.Black, lcd);
+        Assert.Contains(Color.White, lcd);
+        Assert.All(lcd, pixel => Assert.True(pixel == Color.Black || pixel == Color.White));
+
+        for (int y = 0; y < frame.Height; y++)
+        {
+            for (int x = 0; x < frame.Width; x++)
+            {
+                SKColor expected = SKColors.White;
+                if (display.Contains(x, y))
+                {
+                    int lcdX = (x - display.X) / scale;
+                    int lcdY = (y - display.Y) / scale;
+                    expected = lcd[lcdY * ChocoboJourneyLcd.Side + lcdX] == Color.Black ? SKColors.Black : SKColors.White;
+                }
+                SKColor actual = frame.GetPixel(x, y);
+                if (actual != expected)
+                {
+                    Assert.Fail($"Unexpected viewport pixel at ({x}, {y}). Expected {expected}, found {actual}.");
+                }
+            }
         }
     }
 

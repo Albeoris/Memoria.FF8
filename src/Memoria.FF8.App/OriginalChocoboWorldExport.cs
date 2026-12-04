@@ -60,7 +60,7 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
                 trackCompanion = true;
                 previousCompanion = ReadCompanion(directory);
                 previousMetadata = ReadIfPresent(Path.Combine(directory, OriginalSaveMetadata.FileName));
-                string? classicExecutable = string.IsNullOrWhiteSpace(gameDirectory) ? null : Path.Combine(gameDirectory, "Chocobo_EN.exe");
+                string? classicExecutable = string.IsNullOrWhiteSpace(gameDirectory) ? null : GameAssets.FindChocoboWorldExecutable(gameDirectory);
                 byte[] nativeWorld = NativeChocoboWorldExportProjection.WithClassicAnimation(journey.NativeWorld.AsSpan(), classicExecutable);
                 companion = PrepareCompanion(nativeWorld, pocket, away, previousCompanion, journey.IdentityChange);
                 losses.Add(("save.chocobo-export.classic", "This writes the FFVIII slot and the profile-wide Chocobo World file together. The original companion resumes from its native save data. Memoria retains exact timing, random state and control settings."));

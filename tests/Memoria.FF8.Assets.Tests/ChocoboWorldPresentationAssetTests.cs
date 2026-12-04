@@ -61,12 +61,60 @@ public sealed class ChocoboWorldPresentationAssetTests
     }
 
     [Fact]
+    public void Unknown_companion_files_are_rejected()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("memoria-companion-");
+        string local = Path.Combine(directory.FullName, "Chocobo_EN.exe");
+        try
+        {
+            using (FileStream fake = File.Create(local))
+            {
+                fake.SetLength(1_722_056);
+            }
+            Assert.Null(NativeChocoboWorldPresentationReader.TryRead(local));
+            Assert.Null(GameAssets.FindChocoboWorldExecutable(directory.FullName, local));
+        }
+        finally
+        {
+            File.Delete(local);
+            Directory.Delete(directory.FullName);
+        }
+    }
+
+    [Fact]
+    public void Remastered_resolves_the_installed_classic_sibling_or_configured_source()
+    {
+        string? remastered = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_GAME_DIR");
+        string? classic = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(remastered) && Directory.Exists(classic), "Select installed Classic and Remastered resources.");
+        using GameAssets assets = new(remastered!);
+        Assert.Equal(GameDataEdition.Remastered, assets.Resources.Source.Edition);
+        string installation = Path.GetFullPath(classic!);
+        string executable = Path.Combine(installation, "Chocobo_EN.exe");
+        string? discovered = GameAssets.FindChocoboWorldExecutable(remastered!, configuredExecutable: null);
+        string siblingDirectory = Path.Combine(Directory.GetParent(Path.GetFullPath(remastered!))!.FullName, "FINAL FANTASY VIII");
+        if (string.Equals(installation, siblingDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            Assert.Equal(executable, discovered);
+            string missing = Path.Combine(siblingDirectory, Guid.NewGuid().ToString("N"), "Chocobo_EN.exe");
+            Assert.Equal(executable, GameAssets.FindChocoboWorldExecutable(remastered!, missing));
+            Assert.Equal(installation, assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null)?.CompanionDirectory);
+        }
+        Assert.Equal(executable, GameAssets.FindChocoboWorldExecutable(remastered!, executable));
+        Assert.Equal(installation, assets.ReadChocoboWorldPresentationAssets(executable)?.CompanionDirectory);
+    }
+
+    [Fact]
     public void Installed_english_resources_match_normalized_reference_frames_and_wave_directory()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         Assert.SkipUnless(directory is not null, "Select installed Classic resources with MEMORIA_FF8_GAME_DIR.");
         using GameAssets assets = new(directory!);
-        ChocoboWorldPresentationAssets? selected = assets.ReadChocoboWorldPresentationAssets();
+        string executable = Path.Combine(Path.GetFullPath(directory!), "Chocobo_EN.exe");
+        Assert.Equal(executable, GameAssets.FindChocoboWorldExecutable(directory!, configuredExecutable: null));
+        string unrelatedDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Assert.Equal(executable, GameAssets.FindChocoboWorldExecutable(unrelatedDirectory, executable));
+        ChocoboWorldPresentationAssets? selected = assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null);
         Assert.NotNull(selected);
         AssertFrameHash(selected, 55, "60E4501EA5B827D738261DC254ECA38820C9709304156BB5684BC1AEED3FE2A4");
         AssertFrameHash(selected, 179, "2D9FBB19B98E5E758A914E6FDBB2DF674EE073352DD0C93157A7795767C54ED2");
@@ -83,18 +131,30 @@ public sealed class ChocoboWorldPresentationAssetTests
         Assert.SkipUnless(directory is not null, "Select installed Remastered resources with MEMORIA_FF8_REMASTERED_GAME_DIR.");
         using GameAssets assets = new(directory!);
         Assert.Equal(GameDataEdition.Remastered, assets.Resources.Source.Edition);
-        Assert.Null(assets.ReadChocoboWorldPresentationAssets());
+        ChocoboWorldPresentationAssets? before = assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null);
         byte[] replacement = new byte[ChocoboWorldPresentationResource.FrameBytes];
         replacement[0] = 9;
         EncodedResource resource = new(ChocoboWorldPresentationResource.FrameKey(55), "mono32", 1, "fixture", replacement);
         assets.Resources.Prepare(null, encodedResources: [resource]).Commit();
-        ChocoboWorldPresentationAssets? painted = assets.ReadChocoboWorldPresentationAssets();
+        ChocoboWorldPresentationAssets? painted = assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null);
         Assert.NotNull(painted);
         Assert.True(painted.TryGetFrame(55, out ChocoboWorldBitmap frame));
         Assert.Equal(9U, frame.Rows[0]);
         assets.Resources.Prepare(null, encodedResources: []).Commit();
-        Assert.Null(assets.ReadChocoboWorldPresentationAssets());
-        Assert.True(painted.TryGetFrame(55, out _));
+        ChocoboWorldPresentationAssets? restored = assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null);
+        Assert.Equal(before?.CompanionDirectory, restored?.CompanionDirectory);
+        if (before is not null && before.TryGetFrame(55, out ChocoboWorldBitmap original))
+        {
+            Assert.NotNull(restored);
+            Assert.True(restored.TryGetFrame(55, out ChocoboWorldBitmap unpainted));
+            Assert.Equal(original.Rows.ToArray(), unpainted.Rows.ToArray());
+        }
+        else
+        {
+            Assert.False(restored?.TryGetFrame(55, out _) ?? false);
+        }
+        Assert.True(painted.TryGetFrame(55, out frame));
+        Assert.Equal(9U, frame.Rows[0]);
     }
 
     private static void AssertFrameHash(ChocoboWorldPresentationAssets selected, int id, string hash)

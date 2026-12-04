@@ -73,6 +73,77 @@ public sealed class ChocoboWorldUiTests
         Assert.Single(entered);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Missing_companion_resources_are_disclosed_before_the_journey_without_disabling_it(bool resume, bool attach)
+    {
+        MenuController menus = CreateMenus(() => "");
+        ChocoboJourneyMenuStatus status = new(true, resume, attach, null);
+        menus.ConnectChocoboJourney(() => status, _ => null, () => ChocoboText.Create("chocobo.literal", ""));
+
+        menus.Open("config-chocobo");
+        Assert.Equal("Open Boko's journey.", Assert.Single(menus.Entries, entry => entry.Id == "chocobo-play").Help);
+        menus.Push("chocobo-journey");
+        Assert.Equal(attach ? "Boko is already away. Choose the companion save for this journey." : "Open Boko's journey.", Assert.Single(menus.Entries).Help);
+
+        status = status with { FallbackPresentation = true };
+        menus.InvalidateLiveData();
+        MenuEntry start = Assert.Single(menus.Entries);
+        Assert.True(start.Enabled);
+        Assert.Null(start.DisabledReason);
+        Assert.Contains("Simplified graphics without original music.", start.Help);
+        Assert.Contains("MEMORIA_FF8_CHOCOBO_WORLD_EXE", start.Help);
+        menus.Back();
+        MenuEntry play = Assert.Single(menus.Entries, entry => entry.Id == "chocobo-play");
+        Assert.True(play.Enabled);
+        Assert.Equal(start.Help, play.Help);
+
+        status = status with { UnavailableReason = "Find Boko" };
+        menus.InvalidateLiveData();
+        play = Assert.Single(menus.Entries, entry => entry.Id == "chocobo-play");
+        Assert.False(play.Enabled);
+        Assert.Equal("Find Boko", play.Help);
+    }
+
+    [Theory]
+    [InlineData(640, 480)]
+    [InlineData(420, 480)]
+    public void Missing_companion_help_fits_in_the_prelaunch_help_at_small_viewports(int width, int height)
+    {
+        MenuController menus = CreateMenus(() => "");
+        menus.ConnectChocoboJourney(() => new(true, false, false, null, FallbackPresentation: true), _ => null, () => ChocoboText.Create("chocobo.literal", ""));
+        menus.PrepareViewport(width, height);
+        foreach (MenuPresentation presentation in Enum.GetValues<MenuPresentation>())
+        {
+            menus.Presentation = presentation;
+            foreach (string screen in new[] { "config-chocobo", "chocobo-journey" })
+            {
+                menus.Open(screen);
+                if (screen == "config-chocobo")
+                {
+                    menus.SelectEntry(screen, "chocobo-play");
+                }
+                UiView view = menus.BuildView();
+                view.Resize(width, height);
+                if (Descendants(view.Root).OfType<UiSettingsWorkspace>().SingleOrDefault() is { CompactInspector: true })
+                {
+                    menus.Navigate(MenuInput.FocusRight);
+                    view = menus.BuildView();
+                    view.Resize(width, height);
+                }
+                using SkiaSharp.SKBitmap bitmap = new(width, height);
+                using BattlePreviewCanvas canvas = new(bitmap, gameDirectory: "");
+                UiTheme theme = menus.CreateTheme();
+                view.Draw(canvas, theme);
+                UiLabel help = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), label => label.Text.Contains("MEMORIA_FF8_CHOCOBO_WORLD_EXE", StringComparison.Ordinal));
+                UiSize measured = canvas.MeasureText(help.Text, help.FontSize, help.Bounds.Width, theme.FontFamily);
+                Assert.True(measured.Height <= help.Bounds.Height + 0.01f, $"{presentation} {screen} {width}x{height}: {measured.Height} > {help.Bounds.Height}");
+            }
+        }
+    }
+
     [Fact]
     public void Journey_home_requires_a_confirmable_preview()
     {

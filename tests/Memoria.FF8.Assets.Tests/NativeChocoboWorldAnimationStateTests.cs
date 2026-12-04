@@ -13,21 +13,76 @@ public sealed class NativeChocoboWorldAnimationStateTests
         BinaryPrimitives.WriteUInt16LittleEndian(channel.AsSpan(6), 4);
         channel[9] = 2;
         channel[10] = 2;
-        Assert.True(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
+        Assert.True(NativeChocoboWorldAnimationState.IsUsableChannel(channel, clips));
         Assert.Equal(6, NativeChocoboWorldAnimationState.ReadActiveChannelReadiness(channel, clips));
         Assert.Null(NativeChocoboWorldAnimationState.ReadActiveChannelReadiness(channel, clips[..^1]));
         channel[10] = 3;
-        Assert.False(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
+        Assert.False(NativeChocoboWorldAnimationState.IsUsableChannel(channel, clips));
         BinaryPrimitives.WriteUInt16LittleEndian(channel.AsSpan(4), 13);
         BinaryPrimitives.WriteUInt16LittleEndian(channel.AsSpan(6), 6);
         channel[9] = 1;
         channel[12] = 255;
         channel[13] = 2;
-        Assert.True(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
+        Assert.True(NativeChocoboWorldAnimationState.IsUsableChannel(channel, clips));
         Assert.Equal(3, NativeChocoboWorldAnimationState.ReadActiveChannelReadiness(channel, clips));
         channel[13] = 1;
-        Assert.False(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips));
-        Assert.False(NativeChocoboWorldAnimationState.IsValidActiveChannel(channel, clips[..^1]));
+        Assert.False(NativeChocoboWorldAnimationState.IsUsableChannel(channel, clips));
+        Assert.False(NativeChocoboWorldAnimationState.IsUsableChannel(channel, clips[..^1]));
+    }
+
+    [Fact]
+    public void Starts_advances_and_chains_frames_including_clip_zero()
+    {
+        byte[] clips = [3, 0, 4, 0, 6, 0, 10, 0, 1, 0, 0, 0x70, 2, 0, 12, 0x20, 0xBF, 0xB0, 13, 0, 1, 0, 22, 0];
+        byte[] channel = [1, 2, 3, 4, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 31, 32];
+
+        Assert.True(NativeChocoboWorldAnimationState.StartChannel(channel, clips, 1));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 12, 0, 8, 0, 2, 2, 2, 1, 0, 0, 31, 32 }, channel);
+        Assert.True(NativeChocoboWorldAnimationState.AdvanceChannel(channel, clips));
+        Assert.Equal(1, channel[10]);
+        Assert.True(NativeChocoboWorldAnimationState.AdvanceChannel(channel, clips));
+        Assert.Equal(0, channel[10]);
+        Assert.True(NativeChocoboWorldAnimationState.AdvanceChannel(channel, clips));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 13, 0, 10, 0, 2, 1, 3, 1, 255, 2, 31, 32 }, channel);
+        for (int tick = 0; tick < 4; tick++)
+        {
+            Assert.True(NativeChocoboWorldAnimationState.AdvanceChannel(channel, clips));
+        }
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 22, 0, 12, 0, 2, 1, 0, 2, 0, 0, 31, 32 }, channel);
+
+        channel[8] = 0;
+        Assert.True(NativeChocoboWorldAnimationState.AdvanceChannel(channel, clips));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 0, 0, 6, 0, 0, 1, 7, 0, 0, 0, 31, 32 }, channel);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void Missing_link_disables_only_the_resource(int nextClip)
+    {
+        byte[] clips = [2, 0, 0, 0, 3, 0, 1, 0, 22, 0];
+        byte[] channel = [1, 2, 3, 4, 0, 0, 0, 0, (byte)nextClip, 0, 0, 0, 0, 0, 31, 32];
+        Assert.True(NativeChocoboWorldAnimationState.StartChannel(channel, clips, 1));
+        byte[] expected = channel.ToArray();
+        expected.AsSpan(0, 4).Clear();
+
+        Assert.True(NativeChocoboWorldAnimationState.AdvanceChannel(channel, clips));
+        Assert.Equal(expected, channel);
+        Assert.True(NativeChocoboWorldAnimationState.AdvanceChannel(channel, []));
+        Assert.Equal(expected, channel);
+    }
+
+    [Fact]
+    public void Rejects_truncated_frames_and_invalid_cursors_without_writing()
+    {
+        byte[] clips = [1, 0, 2, 0, 2, 0, 12, 0, 0, 0x80];
+        byte[] channel = [1, 2, 3, 4, 12, 0, 4, 0, 0, 2, 0, 0, 0, 0, 31, 32];
+        byte[] previous = channel.ToArray();
+
+        Assert.False(NativeChocoboWorldAnimationState.StartChannel(channel, clips, 0));
+        Assert.Equal(previous, channel);
+        Assert.False(NativeChocoboWorldAnimationState.AdvanceChannel(channel, clips));
+        Assert.Equal(previous, channel);
     }
 
     [Fact]

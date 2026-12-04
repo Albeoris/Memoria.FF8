@@ -6,11 +6,19 @@ Choose a provider during New Game setup or through **Config > Gameplay > Chocobo
 
 After meeting Boko in a Chocobo Forest, open **Chocobo World** from the field or world map menu. **Play** sends Boko out. The same menu resumes a suspended journey. For an older FFVIII save that already marks Boko as away, choose the matching Classic PC companion file. The world identifiers must match. Classic can retain the previous Boko ID in an away slot after a duel changes the companion’s ID. For an active companion in the same identified world, Memoria shows both IDs and asks before rebinding the slot. A companion older than the saved transfer receipt, or one whose counters have moved backwards, cannot replace the journey.
 
-Boko walks between event points. Use directions to steer, and use the action button to investigate or open the status pages. During battle the four values show enemy HP, enemy countdown, Boko countdown and Boko HP. Alternately release Left and Right to accelerate Boko. The configured Debug Room action (**F2** by default) opens the auto-battle switch. Auto-battle sends the same alternating commands and yields to physical input. The Memoria save retains this setting. The same F2 menu includes an optional cheat to grant the four exclusive items. It previews the remaining items and asks for confirmation.
+Boko walks automatically. Release a direction to turn, then hold the direction he is facing to move three times as fast. With the default keyboard profile, Ctrl or X is the action button. Release it to investigate or open the status pages. The first status page contains the route map. Left and Right cycle through the pages. During battle the four values show enemy HP, enemy countdown, Boko countdown and Boko HP. Alternately release Left and Right to accelerate Boko. The configured Debug Room action (**F2** by default) opens the auto-battle switch. Auto-battle sends the same alternating commands and yields to physical input. The Memoria save retains this setting. The same F2 menu includes an optional cheat to grant the four exclusive items. It previews the remaining items and asks for confirmation.
 
-Returning to FFVIII suspends the journey. Choose **Home** to review and grant Boko's finds. The preview shows the resolved items and checks inventory capacity. Confirmation publishes Boko's home state, inventory, transfer receipt and menu RNG together. An accepted Home or native import records **Choco loot** for newly returned A–D finds and **Top Level Boko** when the incoming Boko is level 100. Previewing a return or discovering MiniMog alone does not award Choco loot. The original FFVIII simulation stays paused while the journey is open.
+Press Cancel or click the display to open the actions menu. Returning to FFVIII suspends the journey. Choose **Home** to review and grant Boko's finds. The preview shows the resolved items and checks inventory capacity. Confirmation publishes Boko's home state, inventory, transfer receipt and menu RNG together. An accepted Home or native import records **Choco loot** for newly returned A–D finds and **Top Level Boko** when the incoming Boko is level 100. Previewing a return or discovering MiniMog alone does not award Choco loot. The original FFVIII simulation stays paused while the journey is open.
 
-Each companion step represents 40 ms. The host drains held input after focus or modal changes. The renderer composes a 32 × 32 monochrome surface. A supported installed Classic companion supplies graphics and sounds. Both editions can load replacement resources from packages through `direct/chocobo-world/frames/<id>.mono32` and `direct/chocobo-world/sounds/<id>.wav`. A built-in display is available when the installed game has no companion graphics.
+Each companion step represents 40 ms. The host drains held input after focus or modal changes. The renderer centers the 32 × 32 black-on-white LCD at the largest whole-pixel scale that fits the window. Travel shows Boko and the scrolling scenery. The normal display contains no Memoria controls.
+
+## Graphics and audio resources
+
+Both Classic and Remastered can use the graphics, sound effects and travel and battle music from a supported English Classic companion installation. Memoria looks for `Chocobo_EN.exe` in the selected game directory, then at the path in `MEMORIA_FF8_CHOCOBO_WORLD_EXE`, then in the sibling `FINAL FANTASY VIII` directory used by Steam. For Classic installed elsewhere, set `MEMORIA_FF8_CHOCOBO_WORLD_EXE` to the full executable path before starting Memoria. Keep the executable in its Classic installation so the synthesizer can resolve `Data/Music/dmusic/FF8.dls` from the same directory.
+
+The music uses the companion's original MIDI streams and the Classic installation's DLS instrument bank. This preserves the sequence and tempo and gives playback the instrument timbres of that bank, with 2 dB of headroom at full music volume. The host uses the **Music volume** and **Sound volume** preferences separately. Opening a host overlay or losing focus pauses the music, which resumes from the same position.
+
+Both editions can load package replacements through `direct/chocobo-world/frames/<id>.mono32` and `direct/chocobo-world/sounds/<id>.wav`. If the companion is unavailable, the built-in display and any package replacements remain available. Original score playback requires the companion and a readable instrument bank.
 
 ## Reward ownership
 
@@ -62,9 +70,9 @@ An already acquired exclusive result is suppressed without rerolling or refundin
 
 ## Focused validation
 
-Run `NativeChocoboWorldReaderTests`, `ChocoboWorldTransferTests`, and `ChocoboRewardTests` using the repository's focused-test instructions. Configure optional resources with:
+Run `NativeChocoboWorldReaderTests`, `ChocoboWorldTransferTests`, and `ChocoboRewardTests` using the repository's focused-test instructions. Run `ChocoboJourneyAudioTests` in App.Tests for sound routing, looping and mixer checks. Configure optional resources as follows.
 
-- `MEMORIA_FF8_GAME_DIR`: installed licensed game resources, for transfer-table validation on either asset edition.
+- `MEMORIA_FF8_GAME_DIR`: installed licensed game resources for transfer-table validation on either asset edition. A recognized Classic installation also enables the audio checks that use native source data.
 - `MEMORIA_FF8_CHOCOBO_WORLD_SAVE`: native save selected for decoding validation.
 
 Tests cover decimal fields, LZSS bounds, bank selection/fallback, unknown-byte preservation, all four unique rewards' native table frequencies and RNG parity cycles, duplicate imports, counter deltas, explicit association review, capacity rollback, progression merges and shared unique rewards. These tests do not require unrelated battle-effect tests.

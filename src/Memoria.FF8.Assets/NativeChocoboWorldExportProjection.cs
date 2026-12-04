@@ -21,9 +21,31 @@ public static partial class NativeChocoboWorldExportProjection
         }
         byte[] image = nativeWorld.ToArray();
         Span<byte> animation = image.AsSpan(AnimationOffset, 8 * ChannelSize);
-        if (BinaryPrimitives.ReadUInt32LittleEndian(animation) != 0 && HasVerifiedChannels(classicExecutable, nativeWorld))
+        if (HasActiveChannel(animation) && HasVerifiedChannels(classicExecutable, nativeWorld))
         {
             return image;
+        }
+        InitializeChannels(image, animation);
+        return image;
+    }
+
+    private static bool HasActiveChannel(ReadOnlySpan<byte> channels)
+    {
+        for (int offset = 0; offset < channels.Length; offset += ChannelSize)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(channels[offset..]) != 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void InitializeChannels(ReadOnlySpan<byte> image, Span<byte> animation)
+    {
+        if (image.Length != 512 || animation.Length != 128)
+        {
+            throw new ArgumentException("Expected a complete companion image and eight animation channels.");
         }
         for (int offset = 0; offset < animation.Length; offset += ChannelSize)
         {
@@ -79,7 +101,6 @@ public static partial class NativeChocoboWorldExportProjection
             default:
                 throw new NotSupportedException($"The Classic companion has no supported presentation for phase {phase}.");
         }
-        return image;
     }
 
     private static bool HasVerifiedChannels(string? executable, ReadOnlySpan<byte> nativeWorld)
@@ -117,12 +138,12 @@ public static partial class NativeChocoboWorldExportProjection
             5 => (idleEnemy + 3, idleEnemy),
             6 or 7 => (idleEnemy + 1, idleEnemy + 2),
             8 => (idleEnemy + 2, idleEnemy),
-            9 or 10 => (idleEnemy + 4, idleEnemy),
+            >= 9 and <= 12 => (idleEnemy + 4, idleEnemy),
             13 or 14 => (idleEnemy + 1, idleEnemy),
             >= 15 and <= 18 => (idleEnemy + 5, 0),
             _ => (idleEnemy, idleEnemy)
         };
-        int badge = step is >= 15 and <= 18 ? 50 : step == 14 ? 51 : 0;
+        int badge = step is >= 15 and <= 18 ? 50 : step is >= 9 and <= 14 ? 51 : 0;
         Set(animation, BattleBank, Battle, 0, boko, nextBoko);
         Set(animation, BattleBank, Battle, 1, enemy, nextEnemy);
         Set(animation, BattleBank, Battle, 2, badge, badge);

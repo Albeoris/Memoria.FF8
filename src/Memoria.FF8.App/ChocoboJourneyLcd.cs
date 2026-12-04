@@ -18,6 +18,9 @@ internal sealed class ChocoboJourneyLcd
         Array.Clear(rows);
         switch (play.Phase)
         {
+            case ChocoboWorldPhase.Travel:
+                DrawTravel(play, resources);
+                break;
             case ChocoboWorldPhase.Battle:
                 DrawBattle(play, resources);
                 break;
@@ -55,10 +58,16 @@ internal sealed class ChocoboJourneyLcd
                 }
                 break;
             default:
-                DrawMap(play);
-                break;
+                throw new ArgumentOutOfRangeException(nameof(play));
         }
         return rows;
+    }
+
+    private void DrawTravel(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
+    {
+        int positionOffset = play.Facing is 0 or 2 ? 16 : 18;
+        int stride = (play.World[positionOffset] >> 4) & 1;
+        DrawBoko(resources, play.Facing, 16, 23 - stride);
     }
 
     private void DrawBattle(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
@@ -141,7 +150,10 @@ internal sealed class ChocoboJourneyLcd
     {
         if (ChocoboJourneyCues.WaitingForEncounter(play))
         {
-            DrawMap(play);
+            DrawTravel(play, resources);
+            SetPixel(25, 7);
+            SetPixel(25, 8);
+            SetPixel(25, 10);
             return;
         }
         DrawBoko(resources, 2, 24, 24);
@@ -183,12 +195,6 @@ internal sealed class ChocoboJourneyLcd
         int forwardX = play.Facing switch { 0 => 1, 2 => -1, _ => 0 };
         int forwardY = play.Facing switch { 1 => -1, 3 => 1, _ => 0 };
         SetPixel(x + forwardX, y + forwardY);
-        if (play.Phase == ChocoboWorldPhase.Event)
-        {
-            SetPixel(28, 4);
-            SetPixel(28, 5);
-            SetPixel(28, 7);
-        }
     }
 
     private void DrawWeapon(int x, int y)

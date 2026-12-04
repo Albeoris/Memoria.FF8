@@ -97,6 +97,7 @@ public static partial class SystemTextCatalog
         defaults["chocobo.journey.title"] = "Chocobo World";
         defaults["chocobo.journey.help"] = "Open Boko's journey.";
         defaults["chocobo.journey.play"] = "Play";
+        defaults["chocobo.journey.fallback.help"] = "Simplified graphics without original music. Set MEMORIA_FF8_CHOCOBO_WORLD_EXE to the Classic Chocobo_EN.exe path and restart Memoria.";
         defaults["chocobo.journey.attach"] = "Choose companion save…";
         defaults["chocobo.journey.attach.help"] = "Boko is already away. Choose the companion save for this journey.";
         defaults["chocobo.journey.attach.review.title"] = "Review Boko's ID";

@@ -87,8 +87,7 @@ internal sealed partial class ChocoboWorldSimulation
         bool hasInput = (held | released) != 0;
         step.idle = !hasInput && source.IdleTicks == 900;
         step.play = source with { IdleTicks = hasInput ? 1 : Math.Min(900, source.IdleTicks + 1) };
-        // The serialized PC graphics cursors describe the imported frame only.
-        // Classic export rebuilds them for the new phase after simulation advances.
+        // The display writes the next set of native cursors after the gameplay step.
         step.world.AsSpan(128, 128).Clear();
         step.Tick(held, released);
         return step.Complete();
@@ -337,6 +336,10 @@ internal sealed partial class ChocoboWorldSimulation
 
     private void Travel(ChocoboWorldButtons held, ChocoboWorldButtons released)
     {
+        if (idle)
+        {
+            world[54]++;
+        }
         int accelerated = held switch
         {
             ChocoboWorldButtons.Right => 0,
@@ -443,6 +446,7 @@ internal sealed partial class ChocoboWorldSimulation
         switch (page)
         {
             case 0:
+                world[55]++;
                 world[15] = (byte)((world[15] + (up ? 3 : down ? 1 : 0)) & 3);
                 break;
             case 4:

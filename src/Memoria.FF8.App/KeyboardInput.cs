@@ -32,6 +32,7 @@ internal sealed class KeyboardInput
     private bool leftStickDeadZoneChanged;
     private bool rightStickDeadZoneChanged;
     private bool hasSampledInput;
+    private bool journeyControlClaimed;
     private SceneEventState? sustainedField;
     private ushort sustainedButtons;
 
@@ -101,6 +102,8 @@ internal sealed class KeyboardInput
     public bool GuardianFormSkipRequested { get; private set; }
     public ushort HeldFieldButtons { get; private set; }
     public ushort HeldControlButtons { get; private set; }
+    internal bool JourneyControlHeld { get; private set; }
+    internal bool JourneyControlCancelled { get; private set; }
 
     public string NativeButtonBindingHint(ushort buttons)
     {
@@ -156,6 +159,7 @@ internal sealed class KeyboardInput
     {
         disarmedKeys.UnionWith(previousKeyboard.GetPressedKeys());
         disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(previousPad.IsButtonDown));
+        JourneyControlHeld = false;
         leftStickDisarmed = true;
         rightStickDisarmed = true;
         MenuHorizontalPressed = 0;
@@ -164,10 +168,10 @@ internal sealed class KeyboardInput
 
     internal bool AllowsNameText(Keys key) => !disarmedKeys.Contains(key) && !IsArrowKey(key);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, SceneEventState? scriptedField = null)
-        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0), scriptedField);
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, SceneEventState? scriptedField = null, bool journeyControls = false)
+        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0), scriptedField, journeyControls);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null)
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null, bool journeyControls = false)
     {
         SampleTime = sampleTime;
         if (!pad.IsConnected)
@@ -212,6 +216,13 @@ internal sealed class KeyboardInput
         var effectiveMatches = matches.Where(match => !match.Chord.Keys.Any(disarmedKeys.Contains) && !match.Chord.Buttons.Any(disarmedButtons.Contains) && (match.Chord.Count > 1 || ControlsProfile.IsPermanentBinding(match.Action, match.Device, match.Chord) || !match.Chord.Keys.Any(consumedKeys.Contains) && !match.Chord.Buttons.Any(consumedButtons.Contains))).ToArray();
         HashSet<ControlAction> effective = effectiveMatches.Select(match => match.Action).ToHashSet();
         bool Down(ControlAction action) => active && effective.Contains(action);
+        bool controlHeld = journeyControls && active && (current.IsKeyDown(Keys.LeftControl) || current.IsKeyDown(Keys.RightControl));
+        journeyControlClaimed = controlHeld && (journeyControlClaimed || effectiveMatches.Any(match => match.Chord.Keys.Any(IsControlKey)));
+        // A Ctrl chord can claim a modifier after its standalone press. Do not turn that claim into an Action release.
+        JourneyControlCancelled = JourneyControlHeld && journeyControlClaimed && (HeldControlButtons & 0x40) == 0 && !Down(ControlAction.Confirm);
+        JourneyControlHeld = controlHeld && !journeyControlClaimed
+            && (current.IsKeyDown(Keys.LeftControl) && !disarmedKeys.Contains(Keys.LeftControl) || current.IsKeyDown(Keys.RightControl) && !disarmedKeys.Contains(Keys.RightControl))
+            && Profile.GetBindings(ControlAction.Confirm, ControlDevice.Keyboard).Any(chord => chord.Keys.Length == 1 && chord.Keys[0] == Keys.X);
         bool Pressed(ControlAction action) => !NativeButtonsOwnInput && Down(action) && !previous.Contains(action) && (previousConnected || !pad.IsConnected || effectiveMatches.Any(match => match.Action == action && match.Device == ControlDevice.Keyboard));
         bool RecoveryDown(Keys key) => !NativeButtonsOwnInput && active && (RecoveryNavigationEnabled || NamingNavigationEnabled || TextEntryEnabled || ModsManagerEnabled) && !disarmedKeys.Contains(key) && !consumedKeys.Contains(key) && current.IsKeyDown(key);
         bool RecoveryPressed(Keys key) => RecoveryDown(key) && previousKeyboard.IsKeyUp(key);
@@ -372,6 +383,8 @@ internal sealed class KeyboardInput
     private static readonly Keys[] TextEditKeys = [Keys.Back, Keys.Delete, Keys.Left, Keys.Right, Keys.Home, Keys.End];
 
     private static bool IsArrowKey(Keys key) => key is Keys.Up or Keys.Down or Keys.Left or Keys.Right;
+
+    private static bool IsControlKey(Keys key) => key is Keys.LeftControl or Keys.RightControl;
 
     private static bool IsNamingNavigationAction(ControlAction action) => action is ControlAction.MoveUp or ControlAction.MoveDown or ControlAction.MoveLeft or ControlAction.MoveRight or ControlAction.Confirm or ControlAction.Cancel or ControlAction.RotateLeft or ControlAction.RotateRight or ControlAction.UiTab or ControlAction.UiPageUp or ControlAction.UiPageDown;
 

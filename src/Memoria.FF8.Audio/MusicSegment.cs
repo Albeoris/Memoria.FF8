@@ -8,9 +8,10 @@ public sealed record SegmentTempo(int Tick, double BeatsPerMinute);
 public sealed record SegmentTimeSignature(int Tick, int BeatsPerMeasure, int BeatUnit);
 
 /// <summary>DirectMusic fixed sequence tracks use 768 music ticks per quarter note.</summary>
-public sealed class MusicSegment
+public sealed partial class MusicSegment
 {
     public const int TicksPerQuarter = 768;
+    private readonly int ticksPerQuarter;
     private readonly SegmentTempo[] tempoChanges;
     private readonly double[] tempoStarts;
     public int Length { get; }
@@ -24,6 +25,7 @@ public sealed class MusicSegment
 
     public MusicSegment(byte[] bytes)
     {
+        ticksPerQuarter = TicksPerQuarter;
         RiffChunk root = RiffChunk.Read(bytes, "DMSG");
         ValidateTracks(root);
         ReadOnlySpan<byte> header = root.Required("segh").Data.Span;
@@ -127,30 +129,36 @@ public sealed class MusicSegment
                 }
             }
         }
-        if (tempos.Count == 0 || tempos.All(t => t.Tick > 0))
-        {
-            tempos.Add(new SegmentTempo(0, 120));
-        }
         Events = events.OrderBy(e => e.Tick).ThenBy(e => e.Status == 0xc0 ? 0 : e.Status == 0x90 ? 2 : 1).ToArray();
-        tempoChanges = tempos.OrderBy(t => t.Tick).ToArray();
+        (tempoChanges, tempoStarts) = BuildTempoTimeline(tempos);
         Tempos = Array.AsReadOnly(tempoChanges);
-        tempoStarts = new double[tempoChanges.Length];
-        double seconds = 0;
-        int position = 0;
-        double currentTempo = 120;
-        for (int index = 0; index < tempoChanges.Length; index++)
-        {
-            SegmentTempo change = tempoChanges[index];
-            seconds = AddInterval(seconds, position, change.Tick, currentTempo);
-            tempoStarts[index] = seconds;
-            position = change.Tick;
-            currentTempo = change.BeatsPerMinute;
-        }
         if (timeSignatures.All(signature => signature.Tick > 0))
         {
             timeSignatures.Add(new SegmentTimeSignature(0, 4, 4));
         }
         TimeSignatures = timeSignatures.OrderBy(signature => signature.Tick).ToArray();
+    }
+
+    private (SegmentTempo[] Changes, double[] Starts) BuildTempoTimeline(List<SegmentTempo> tempos)
+    {
+        if (tempos.All(tempo => tempo.Tick > 0))
+        {
+            tempos.Add(new SegmentTempo(0, 120));
+        }
+        SegmentTempo[] changes = tempos.OrderBy(tempo => tempo.Tick).ToArray();
+        double[] starts = new double[changes.Length];
+        double seconds = 0;
+        int position = 0;
+        double currentTempo = 120;
+        for (int index = 0; index < changes.Length; index++)
+        {
+            SegmentTempo change = changes[index];
+            seconds = AddInterval(seconds, position, change.Tick, currentTempo);
+            starts[index] = seconds;
+            position = change.Tick;
+            currentTempo = change.BeatsPerMinute;
+        }
+        return (changes, starts);
     }
 
     private static void ValidateTracks(RiffChunk root)
@@ -250,7 +258,7 @@ public sealed class MusicSegment
         for (int index = 0; index < TimeSignatures.Count; index++)
         {
             SegmentTimeSignature signature = TimeSignatures[index];
-            int measureTicks = checked(TicksPerQuarter * 4 * signature.BeatsPerMeasure / signature.BeatUnit);
+            int measureTicks = checked(ticksPerQuarter * 4 * signature.BeatsPerMeasure / signature.BeatUnit);
             if (index + 1 < TimeSignatures.Count)
             {
                 int duration = TimeSignatures[index + 1].Tick - signature.Tick;
@@ -316,8 +324,8 @@ public sealed class MusicSegment
     }
 
     // Keep the original operation order for sample-clock and PCM parity.
-    private static double AddInterval(double seconds, int position, int tick, double tempo)
+    private double AddInterval(double seconds, int position, int tick, double tempo)
     {
-        return seconds + (tick - position) * 60d / (tempo * TicksPerQuarter);
+        return seconds + (tick - position) * 60d / (tempo * ticksPerQuarter);
     }
 }

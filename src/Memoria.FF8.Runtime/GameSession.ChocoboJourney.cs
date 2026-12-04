@@ -159,30 +159,45 @@ public sealed partial class GameSession
         State = State with { ChocoboWorldAutoBattle = !State.ChocoboWorldAutoBattle };
     }
 
-    public void TickChocoboWorld(ChocoboWorldButtons held)
+    public void TickChocoboWorld(ChocoboWorldButtons held) => TickChocoboWorld(held, null);
+
+    public void TickChocoboWorld(ChocoboWorldButtons held, Func<ChocoboWorldPlayState, ChocoboWorldPlayState, ChocoboWorldDisplayFrame>? advanceDisplay)
     {
         RequireJourneyMenu();
         ChocoboWorldPlayState play = ChocoboWorldPlay ?? throw ChocoboText.Create("chocobo.import.source-changed").InvalidOperation();
+        ChocoboWorldButtons nextPreviousInput = previousJourneyInput;
+        ChocoboWorldButtons nextSyntheticInput = syntheticJourneyInput;
         ChocoboWorldButtons released = previousJourneyInput & ~held;
         if (held == 0 && previousJourneyInput == 0 && play.AcceptsBattleInput && State.ChocoboWorldAutoBattle)
         {
-            if (syntheticJourneyInput == 0)
+            if (nextSyntheticInput == 0)
             {
-                syntheticJourneyInput = play.ExpectedDirection;
-                held = syntheticJourneyInput;
+                nextSyntheticInput = play.ExpectedDirection;
+                held = nextSyntheticInput;
             }
             else
             {
-                released = syntheticJourneyInput & ~held;
-                syntheticJourneyInput = 0;
+                released = nextSyntheticInput & ~held;
+                nextSyntheticInput = 0;
             }
         }
         else
         {
-            previousJourneyInput = held;
-            syntheticJourneyInput = 0;
+            nextPreviousInput = held;
+            nextSyntheticInput = 0;
         }
         ChocoboWorldPlayState next = ChocoboWorldSimulation.Advance(play, held, released);
+        if (advanceDisplay is not null)
+        {
+            ChocoboWorldDisplayFrame frame = advanceDisplay(play, next);
+            if (frame.Channels.IsDefault || frame.Channels.Length != 128 || frame.Ground.IsDefault || frame.Ground.Length != 8 || frame.GroundScrollParity > 1 || frame.DamageDisplayAge is > 6 and < byte.MaxValue)
+            {
+                throw new InvalidDataException("Invalid companion display frame.");
+            }
+            byte[] image = next.World.ToArray();
+            frame.Channels.AsSpan().CopyTo(image.AsSpan(128));
+            next = next with { World = System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(image), ScrollingGround = frame.Ground, GroundScrollParity = frame.GroundScrollParity, DamageDisplayAge = frame.DamageDisplayAge };
+        }
         ChocoboWorldJourney journey = State.ChocoboWorldJourney! with { Play = next };
         if (play.Phase == ChocoboWorldPhase.OpponentChoice && play.Word(12) != next.Word(12))
         {
@@ -195,6 +210,8 @@ public sealed partial class GameSession
         {
             state = State with { ChocoboWorldJourney = journey };
         }
+        previousJourneyInput = nextPreviousInput;
+        syntheticJourneyInput = nextSyntheticInput;
         if (play.AcceptsBattleInput && !next.AcceptsBattleInput)
         {
             syntheticJourneyInput = 0;

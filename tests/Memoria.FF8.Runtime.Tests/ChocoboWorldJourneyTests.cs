@@ -61,6 +61,22 @@ public sealed class ChocoboWorldJourneyTests
     }
 
     [Fact]
+    public void A_failed_display_update_preserves_the_pending_player_command_for_retry()
+    {
+        GameSession session = WithPlay(Start(), Battle());
+        GameSession reference = new(session.State);
+        session.TickChocoboWorld(ChocoboWorldButtons.Left);
+        reference.TickChocoboWorld(ChocoboWorldButtons.Left);
+        GameState before = session.State;
+        Assert.Throws<InvalidDataException>(() => session.TickChocoboWorld(0, (_, _) => new([], [], 0, 0)));
+        Assert.Same(before, session.State);
+        session.TickChocoboWorld(0);
+        reference.TickChocoboWorld(0);
+        Assert.Equal(reference.ChocoboWorldPlay!.World.ToArray(), session.ChocoboWorldPlay!.World.ToArray());
+        Assert.Equal(reference.ChocoboWorldPlay.RandomSeed, session.ChocoboWorldPlay.RandomSeed);
+    }
+
+    [Fact]
     public void F2_at_an_idle_battle_stage_changes_only_accepted_player_input()
     {
         ChocoboWorldPlayState play = Edit(Battle(), raw => raw[52] = 0) with { IdleTicks = 900 };

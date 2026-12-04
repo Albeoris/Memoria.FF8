@@ -10,6 +10,21 @@ public sealed class SegmentMusicBank(byte[] bankBytes)
     private readonly DlsBank bank = new(bankBytes);
     private readonly byte[] bankSha256 = SHA256.HashData(bankBytes);
 
+    public SegmentMusicSource PrepareMidiStream(ReadOnlySpan<byte> events, int ticksPerQuarter, int sampleRate, int volume)
+    {
+        MusicSegment segment = MusicSegment.ReadMidiStream(events, ticksPerQuarter);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes(SegmentPlaybackPosition.DecoderRevision));
+        hash.AppendData(bankSha256);
+        Span<byte> division = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(division, ticksPerQuarter);
+        hash.AppendData(division);
+        hash.AppendData(events);
+        SegmentSynthesizer synthesizer = new(bank, sampleRate);
+        synthesizer.Play(segment, volume);
+        return new SegmentMusicSource(Convert.ToHexString(hash.GetHashAndReset()), synthesizer, null);
+    }
+
     public async Task<SegmentMusicSource> PrepareAsync(string[] paths, int sampleRate, int volume, bool concert = false, int startPoint = 0, int previewMeasure = 0, MusicPlaybackPosition? saved = null, CancellationToken token = default)
     {
         if (paths.Length == 0 || !concert && paths.Length != 1)

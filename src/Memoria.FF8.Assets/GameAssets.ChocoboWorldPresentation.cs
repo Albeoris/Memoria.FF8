@@ -1,17 +1,29 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets;
 
 /// <summary>A monochrome frame whose rows use bit zero for the leftmost pixel.</summary>
-public readonly record struct ChocoboWorldBitmap(int Width, int Height, ImmutableArray<uint> Rows);
+public readonly record struct ChocoboWorldBitmap(int Width, int Height, ImmutableArray<uint> Rows)
+{
+    internal ImmutableArray<ChocoboWorldTile> Tiles { get; init; }
+}
+
+internal readonly record struct ChocoboWorldTile(int X, int Y, ulong Ink, ulong Clear);
+
+public enum ChocoboWorldMusic
+{
+    Travel,
+    Battle
+}
 
 /// <summary>Read-only snapshots of selected presentation resources.</summary>
-public sealed class ChocoboWorldPresentationAssets
+public sealed partial class ChocoboWorldPresentationAssets
 {
     private readonly ImmutableDictionary<int, ChocoboWorldBitmap> frames;
     private readonly ImmutableDictionary<int, ImmutableArray<byte>> waves;
+    internal ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>> MusicStreams { get; init; } = ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty;
 
     internal ChocoboWorldPresentationAssets(ImmutableDictionary<int, ChocoboWorldBitmap> frames, ImmutableDictionary<int, ImmutableArray<byte>> waves)
     {
@@ -21,6 +33,7 @@ public sealed class ChocoboWorldPresentationAssets
 
     public bool TryGetFrame(int id, out ChocoboWorldBitmap frame) => frames.TryGetValue(id, out frame);
     public bool TryGetWave(int id, out ImmutableArray<byte> wave) => waves.TryGetValue(id, out wave);
+    public bool TryGetMusicStream(ChocoboWorldMusic track, out ImmutableArray<byte> stream) => MusicStreams.TryGetValue(track, out stream);
 
     internal static ChocoboWorldPresentationAssets? Overlay(ChocoboWorldPresentationAssets? original, IEnumerable<EncodedResource> selected)
     {
@@ -44,7 +57,8 @@ public sealed class ChocoboWorldPresentationAssets
                 waves[waveId] = ImmutableArray.CreateRange(bytes);
             }
         }
-        return frames.Count == 0 && waves.Count == 0 ? null : new(frames.ToImmutable(), waves.ToImmutable());
+        var musicStreams = original?.MusicStreams ?? ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty;
+        return frames.Count == 0 && waves.Count == 0 && musicStreams.IsEmpty ? null : new(frames.ToImmutable(), waves.ToImmutable()) { MusicStreams = musicStreams, DisplayData = original?.DisplayData, CompanionDirectory = original?.CompanionDirectory };
     }
 
     private static byte[] ReadResource(EncodedResource resource, int maximumBytes)
@@ -63,10 +77,67 @@ public sealed class ChocoboWorldPresentationAssets
 
 public sealed partial class GameAssets
 {
+    private const string ChocoboWorldExecutableVariable = "MEMORIA_FF8_CHOCOBO_WORLD_EXE";
+
+    /// <summary>Finds the recognized companion executable beside the game, at the configured path, or in a sibling Classic installation.</summary>
+    public static string? FindChocoboWorldExecutable(string gameDirectory)
+    {
+        return FindChocoboWorldExecutable(gameDirectory, Environment.GetEnvironmentVariable(ChocoboWorldExecutableVariable));
+    }
+
+    internal static string? FindChocoboWorldExecutable(string gameDirectory, string? configuredExecutable)
+    {
+        return SelectCompanionExecutable(gameDirectory, configuredExecutable, executable =>
+            NativeChocoboWorldPresentationReader.TryReadRecognizedExecutable(executable) is null ? null : executable);
+    }
+
     /// <summary>Resolves published presentation replacements and any recognized game installation resources.</summary>
     public ChocoboWorldPresentationAssets? ReadChocoboWorldPresentationAssets()
     {
-        ChocoboWorldPresentationAssets? original = resources.Source.Edition == GameDataEdition.Classic ? NativeChocoboWorldPresentationReader.TryRead(Path.Combine(GameDirectory, "Chocobo_EN.exe")) : null;
+        return ReadChocoboWorldPresentationAssets(Environment.GetEnvironmentVariable(ChocoboWorldExecutableVariable));
+    }
+
+    internal ChocoboWorldPresentationAssets? ReadChocoboWorldPresentationAssets(string? configuredExecutable)
+    {
+        ChocoboWorldPresentationAssets? original = SelectCompanionExecutable(GameDirectory, configuredExecutable, NativeChocoboWorldPresentationReader.TryRead);
         return ChocoboWorldPresentationAssets.Overlay(original, resources.CaptureEncodedResources());
+    }
+
+    private static T? SelectCompanionExecutable<T>(string directory, string? configuredExecutable, Func<string, T?> read) where T : class
+    {
+        string gameDirectory = Path.GetFullPath(directory);
+        const string filename = "Chocobo_EN.exe";
+        string local = Path.Combine(gameDirectory, filename);
+        string? common = Directory.GetParent(gameDirectory)?.FullName;
+        string? sibling = common is null ? null : Path.Combine(common, "FINAL FANTASY VIII", filename);
+        StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        foreach (string? candidate in new[] { local, configuredExecutable, sibling }.Distinct(comparer))
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+            string executable;
+            try
+            {
+                executable = Path.GetFullPath(candidate);
+            }
+            catch (Exception exception) when (exception is ArgumentException or IOException or NotSupportedException)
+            {
+                continue;
+            }
+            try
+            {
+                if (read(executable) is { } selected)
+                {
+                    return selected;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A missing or unreadable optional installation does not preclude the next candidate.
+            }
+        }
+        return null;
     }
 }

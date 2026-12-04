@@ -192,6 +192,10 @@ public sealed partial class MenuController
         {
             float headingSize = Math.Max(1, TextScale);
             var page = Grid(IsLanguageScreen ? [headingSize, 8] : [headingSize, 8, 0.7f * headingSize], [1]);
+            if (ScreenId == "chocobo-journey" && SelectedEntry?.Help == ChocoboJourneyFallbackHelp())
+            {
+                page.RowDefinitions[0] = UiGridLength.Auto;
+            }
             container.Children.Add(page);
             Place(page, Header(), 0);
             UiElement content = CurrentScreen.Layout switch
