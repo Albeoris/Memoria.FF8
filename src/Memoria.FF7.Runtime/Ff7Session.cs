@@ -520,7 +520,11 @@ public sealed partial class Ff7Session : IDisposable
         }
         if (command is FieldPartyRecovery recovery)
         {
-            IFf7GuestFieldVitals? guest = GuestFieldVitals;
+            IFf7GuestFieldEntry? recoveryEdit = recovery.AllCharacters && fieldEntryGuests is null ? BeginGuestFieldEntry?.Invoke() : null;
+            IFf7GuestFieldEntry? owner = fieldEntryGuests ?? recoveryEdit;
+            IFf7GuestFieldVitals? guest = recovery.AllCharacters && owner is not null
+                ? owner.ForParty(Array.ConvertAll(Progress.Characters, character => character.Id))
+                : GuestFieldVitals;
             IReadOnlyList<int>? guestStoryCharacters = guest?.StoryCharacters;
             Ff7PartyRecoveryResult recovered = recovery.AllCharacters
                 ? Ff7NativePartyRecovery.ApplyAll(Progress, materiaRecords, executable.NativeMateriaStatModifiers, guestStoryCharacters)
@@ -528,7 +532,11 @@ public sealed partial class Ff7Session : IDisposable
             if (guest is not null)
             {
                 IReadOnlyList<int> characters = recovery.AllCharacters ? guestStoryCharacters! : Progress.Party;
-                ApplyFieldGuestEdit(() => guest.RecoverCharacters(characters, recovery.AllCharacters));
+                ApplyFieldGuestEdit(() =>
+                {
+                    guest.RecoverCharacters(characters, recovery.AllCharacters);
+                    recoveryEdit?.Commit();
+                });
             }
             Progress = recovered.Progress;
             byte flags = Machine.Variables.ReadByte(FieldBank.Persistent0Byte, 122);

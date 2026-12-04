@@ -92,6 +92,107 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Assert.Equal(away.Ff7!.Progress.Party, resumed.Ff7!.Progress.Party);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AllCharacterFieldRecoveryHealsMappedReserveWithoutTouchingDormantNativeRecord(bool hasActiveGuest)
+    {
+        const int cloud = 0;
+        const int barret = 1;
+        const int tifa = 2;
+        const int squall = 0;
+        const int zell = 1;
+        const ushort poison = 2;
+        const ushort reserveGuestStatus = poison | Ff7OriginSavedStatusRules.Zombie;
+
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using GameAssets game = new(ff8Root!);
+        NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
+        int reserveRow = installed.FindPhysicalRow(squall);
+        int otherRow = installed.FindPhysicalRow(zell);
+        NativeCharacterVitals injured = installed.WithSavedHitPoints(reserveRow, 35).WithSavedHitPoints(otherRow, 70);
+        injured.Records[reserveRow] = injured.Records[reserveRow] with { Status = reserveGuestStatus };
+        injured.Records[otherRow] = injured.Records[otherRow] with { Status = poison };
+        GameplaySaveComponentDocument origin = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(injured) };
+        NativeCharacterVitals restoredVitals = origin.RestoreCharacterVitals(installed);
+        ushort reserveMaximumHp = CrossoverGuestRecord.MaximumHitPoints(restoredVitals, reserveRow, squall);
+        ushort otherMaximumHp = CrossoverGuestRecord.MaximumHitPoints(restoredVitals, otherRow, zell);
+
+        using Ff7Session initial = Ff7Session.NewGame(installation);
+        long requestId = 1L << 59;
+        Issue(initial, new FieldPartyCommand(FieldPartyOperation.Replace, cloud, barret, tifa));
+        Issue(initial, new FieldPartyRecovery());
+        int nativeTifaHp = ReadCharacter(initial, tifa).HitPoints;
+        Issue(initial, new FieldHitPointCommand(tifa, 50, Subtract: true));
+        Issue(initial, new FieldHitPointCommand(cloud, 50, Subtract: true));
+        Assert.True(ReadCharacter(initial, tifa).HitPoints < nativeTifaHp);
+        Issue(initial, new FieldPartyCommand(FieldPartyOperation.Replace, cloud, barret));
+        CharacterAppearanceMapping[] mappings = CharacterMappingAssociations.Assign([], tifa, squall);
+        if (hasActiveGuest)
+        {
+            mappings = CharacterMappingAssociations.Assign(mappings, barret, zell);
+        }
+        CombinedSessionSave source = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff7, Ff7 = initial.Capture(), Mappings = mappings }, origin);
+        using GpuTestDevice device = new();
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, source, audioEnabled: false);
+        Ff7ProfileTestResources.Configure(scene, ff8Root!);
+        scene.ConfigureCharacterIdentity(ff8Root!);
+        scene.Continue(source);
+        Ff7Session session = Assert.IsType<Ff7Session>(scene.Session);
+        Assert.DoesNotContain(tifa, session.Progress.Party);
+        Assert.Equal(hasActiveGuest, scene.MixedCombatEnabled);
+        string dormantTifa = JsonSerializer.Serialize(ReadCharacter(session, tifa));
+        int injuredCloudHp = ReadCharacter(session, cloud).HitPoints;
+
+        Issue(session, new FieldPartyRecovery());
+        Assert.True(ReadCharacter(session, cloud).HitPoints > injuredCloudHp);
+        GameplaySaveComponentDocument activeOnly = CrossoverSaveAdapter.ReadFf8(scene.Capture());
+        Assert.Equal(JsonSerializer.Serialize(origin.Characters.Records[reserveRow]), JsonSerializer.Serialize(activeOnly.Characters.Records[reserveRow]));
+        NativeCharacterVital expectedOther = origin.Characters.Records[otherRow];
+        if (hasActiveGuest)
+        {
+            expectedOther = expectedOther with { HitPoints = new(otherMaximumHp, otherMaximumHp) };
+        }
+        Assert.Equal(JsonSerializer.Serialize(expectedOther), JsonSerializer.Serialize(activeOnly.Characters.Records[otherRow]));
+        Assert.Equal(dormantTifa, JsonSerializer.Serialize(ReadCharacter(session, tifa)));
+
+        Issue(session, new FieldPartyRecovery(AllCharacters: true));
+        CombinedSessionSave recovered = scene.Capture();
+        GameplaySaveComponentDocument healed = CrossoverSaveAdapter.ReadFf8(recovered);
+        NativeCharacterVital expectedReserve = origin.Characters.Records[reserveRow] with { HitPoints = new(reserveMaximumHp, reserveMaximumHp), Status = Ff7OriginSavedStatusRules.Zombie };
+        Assert.Equal(JsonSerializer.Serialize(expectedReserve), JsonSerializer.Serialize(healed.Characters.Records[reserveRow]));
+        NativeCharacterVital allCharactersOther = hasActiveGuest ? expectedOther with { Status = 0 } : expectedOther;
+        Assert.Equal(JsonSerializer.Serialize(allCharactersOther), JsonSerializer.Serialize(healed.Characters.Records[otherRow]));
+        Assert.Equal(dormantTifa, JsonSerializer.Serialize(ReadCharacter(session, tifa)));
+
+        using MemoryStream save = new();
+        CombinedSessionCodec.Write(save, recovered);
+        save.Position = 0;
+        scene.Continue(CombinedSessionCodec.Read(save));
+        session = Assert.IsType<Ff7Session>(scene.Session);
+        Assert.Equal(recovered.Ff8Payload, scene.Capture().Ff8Payload);
+        Assert.Equal(dormantTifa, JsonSerializer.Serialize(ReadCharacter(session, tifa)));
+
+        scene.SetAppearance(mappings.Where(mapping => mapping.StoryCharacter != tifa).ToArray(), null);
+        byte[]? guestPayload = scene.Capture().Ff8Payload;
+        Issue(session, new FieldPartyRecovery(AllCharacters: true));
+        Assert.Equal(nativeTifaHp, ReadCharacter(session, tifa).HitPoints);
+        Assert.Equal(guestPayload, scene.Capture().Ff8Payload);
+
+        void Issue(Ff7Session host, FieldCommand command)
+        {
+            Assert.True(host.Host.Execute(new(requestId++, 0, 7, 0, command)).Completed);
+        }
+
+        static Ff7CharacterState ReadCharacter(Ff7Session host, int id)
+        {
+            return host.Progress.Characters.Single(character => character.Id == id);
+        }
+    }
+
     [Fact]
     public void World_switch_rejects_missing_guest_record_and_allows_clearing_the_saved_mapping()
     {

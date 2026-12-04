@@ -178,9 +178,13 @@ internal static class WorldDepartureTests
         session.ValidateFieldDestination = _ =>
         {
             session.Machine.Variables.WriteByte(FieldBank.Persistent4Byte, 250, 96);
+            session.Host.ExternalCommand!(new FieldPartyCommand(FieldPartyOperation.Replace, 0));
+            Ff7CharacterState dormant = session.Progress.Characters.Single(character => character.Id == 1);
+            session.Host.ExternalCommand!(new FieldPartyRecovery(AllCharacters: true));
+            Check(ReferenceEquals(dormant, session.Progress.Characters.Single(character => character.Id == 1)), "Roster recovery must preserve a mapped reserve record during field initialization.");
             session.Host.ExternalCommand!(new FieldPartyCommand(FieldPartyOperation.Replace, 1));
             session.Host.ExternalCommand!(new FieldHitPointCommand(1, 7, Subtract: true));
-            Check(session.GuestFieldVitals?.Read().Hp == 43 && added.Hp == 50, "Gateway initialization must see its candidate guest.");
+            Check(session.GuestFieldVitals?.Read().Hp == 93 && added.Hp == 50, "Gateway initialization must see the staged reserve recovery when its guest joins the party.");
             if (reject)
             {
                 throw new IOException("Rejected ordinary gateway.");
@@ -190,7 +194,7 @@ internal static class WorldDepartureTests
         Check(JsonSerializer.Serialize(session.Capture()) == JsonSerializer.Serialize(pending) && added.Edits == 0 && notifications == 0, "A failed gateway must retain the complete source including its script variables and pending transition.");
         reject = false;
         session.AdvanceTick();
-        Check(session.FieldGeneration == pending.FieldGeneration + 1 && added.Hp == 43 && notifications > 0 && session.Machine.Variables.ReadByte(FieldBank.Persistent4Byte, 250) == 96, "The retried gateway must publish the destination and guest edit once.");
+        Check(session.FieldGeneration == pending.FieldGeneration + 1 && added.Hp == 93 && added.Edits == 2 && notifications > 0 && session.Machine.Variables.ReadByte(FieldBank.Persistent4Byte, 250) == 96, "The retried gateway must publish the destination and its two guest edits once.");
     }
 
     private static void CheckCandidatePartyOwners(Ff7Installation installation, Ff7SessionSave departing)
