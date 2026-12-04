@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
     <MemoriaEvilForestTargetFramework>net10.0</MemoriaEvilForestTargetFramework>
-    <EngineCompatibilityVersion>0.9.37</EngineCompatibilityVersion>
+    <EngineCompatibilityVersion>0.9.38</EngineCompatibilityVersion>
     <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
     <!-- A solution cannot take RuntimeIdentifier globally; project evaluation resolves the graph's requested RID. -->
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' And '$(MemoriaBuildRuntimeIdentifier)' != ''">$(MemoriaBuildRuntimeIdentifier)</RuntimeIdentifier>
