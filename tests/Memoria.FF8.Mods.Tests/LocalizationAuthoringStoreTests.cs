@@ -29,21 +29,35 @@ public sealed class LocalizationAuthoringStoreTests : IDisposable
             Manifest = Project().Manifest with { MappingVersion = Memoria.FF8.Assets.Localization.FieldCorrespondenceCatalog.Version },
             Entries = [new() { Category = "Menus", File = "sample", Key = "$en_sample_0000", Source = "source", Target = "base" }, new() { Category = "Menus", File = "sample", Key = "$en_sample_0001", Source = "source", Target = "base only" }]
         };
-        string baseDirectory = Path.Combine(root, "base");
-        string patchDirectory = Path.Combine(root, "patch");
+        string baseDirectory = Path.Combine(root, "Mods", "Memoria", "base");
+        string patchDirectory = Path.Combine(root, "Mods", "Memoria", "patch");
         LocalizationProjectIO.WriteNew(original, baseDirectory, "json", "single", TestContext.Current.CancellationToken);
         LocalizationProject patch = LocalizationProjectExport.CreatePatch(original, "Patch") with { Entries = [original.Entries[0] with { Target = "selected" }, original.Entries[1] with { Target = "" }] };
         LocalizationProjectIO.WriteNew(patch, patchDirectory, "json", "single", TestContext.Current.CancellationToken);
-        ModPackage basePackage = new("base", "Base", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, baseDirectory) { HasLocalization = true };
-        ModPackage patchPackage = new("patch", "Patch", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, patchDirectory) { HasLocalization = true };
-        ModCatalogSnapshot catalog = new(1, [patchPackage, basePackage], []);
+        File.WriteAllText(Path.Combine(root, "Mods", "mods.ini"), "auto_enable_new_mods = 0");
+        using ModRuntime runtime = new(root, watch: false, useReadGenerations: true);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        ModCatalogSnapshot catalog = runtime.Catalog;
+        ModPackage patchPackage = Assert.Single(catalog.Packages, package => package.Id == "Memoria/patch");
+        Assert.NotEqual(patchPackage.RootDirectory, patchPackage.ResourceRoot);
+        string payload = Path.Combine(patchDirectory, "Localization", "localization.json");
+        JsonNode updated = JsonNode.Parse(File.ReadAllText(payload))!;
+        updated["Menus"]!["sample"]!["$en_sample_0000"]!["Target"] = "saved edit";
+        File.WriteAllText(payload + ".tmp", updated.ToJsonString());
+        File.Move(payload + ".tmp", payload, overwrite: true);
         LocalizationPreparation prepared = LocalizationRuntime.PrepareAuthoringProject(catalog, patchPackage.Id, new("fixture", GameDataEdition.Classic, [], "en"), TestContext.Current.CancellationToken);
         using var inputRevision = prepared.InputRevision;
-        Assert.Equal(new[] { "base", "patch" }, prepared.RequestedOrder);
-        Assert.Equal("selected", prepared.Catalog.Resolve("$en_sample_0000", "native"));
+        Assert.Equal(new[] { "Memoria/base", "Memoria/patch" }, prepared.RequestedOrder);
+        Assert.Equal("saved edit", prepared.Catalog.Resolve("$en_sample_0000", "native"));
         Assert.Equal("native", prepared.Catalog.Resolve("$en_sample_0001", "native"));
         Assert.All(catalog.Packages, package => Assert.Equal(ModEffectiveStatus.Disabled, package.Status));
         Assert.False(prepared.RequiresSelection);
+
+        LocalizationPreparation readOnly = LocalizationRuntime.PrepareAuthoringProject(catalog, patchPackage.Id, new("fixture", GameDataEdition.Classic, [], "en"), TestContext.Current.CancellationToken, readOnly: true);
+        using var snapshotRevision = readOnly.InputRevision;
+        Assert.Equal("selected", readOnly.Catalog.Resolve("$en_sample_0000", "native"));
+        Assert.Equal("native", readOnly.Catalog.Resolve("$en_sample_0001", "native"));
     }
 
     [Fact]

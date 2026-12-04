@@ -291,7 +291,7 @@ internal sealed partial class RecreateGame
     {
         if (authoringSelection is { } selected)
         {
-            StartAuthoringSelection(selected.Package, enableWhenReady: workshopTranslationPath is not null ? false : null, external: selected.External);
+            StartAuthoringSelection(selected.Package, enableWhenReady: false, external: selected.External);
         }
     }
 
@@ -702,7 +702,7 @@ internal sealed partial class RecreateGame
             observedAuthoringCatalogGeneration = resourceHost.Mods.Catalog.Generation;
             if (localizationWorkbench.Enabled && authoringSelection is { External: false } selected && authoringSelectionTask is null && AuthoringInputIdentity(resourceHost.Mods.Catalog, selected.Package.Id) != selected.InputIdentity)
             {
-                StartAuthoringSelection(selected.Package);
+                StartAuthoringSelection(selected.Package, enableWhenReady: false);
             }
         }
         if (!ReferenceEquals(observedAuthoringEngine, events))

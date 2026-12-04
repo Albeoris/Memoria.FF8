@@ -29,8 +29,14 @@ public static class LocalizationRuntime
     public static LocalizationPreparation PrepareAuthoringProject(ModCatalogSnapshot catalog, string selectedPackageId, ResourceSourceDescriptor source, CancellationToken cancellation = default, bool watchForPublication = false, bool readOnly = false, Func<LocalizationSourceCatalog>? nativeCatalog = null, Func<LocalizationSourceCatalog>? keyCatalog = null)
     {
         ModPackage selected = catalog.Packages.Single(package => package.Id.Equals(selectedPackageId, StringComparison.OrdinalIgnoreCase) && package.HasLocalization);
+        // The editing store saves to the installed package before runtime publication prepares a new backing.
+        if (!readOnly)
+        {
+            selected = selected with { BackingPath = null };
+        }
+        ModPackage[] packages = catalog.Packages.Where(package => package.HasLocalization).Select(package => package.Id == selected.Id ? selected : package).ToArray();
         Dictionary<string, LocalizationManifest> manifests = new(StringComparer.OrdinalIgnoreCase);
-        foreach (ModPackage package in catalog.Packages.Where(package => package.HasLocalization))
+        foreach (ModPackage package in packages)
         {
             cancellation.ThrowIfCancellationRequested();
             try
@@ -63,7 +69,7 @@ public static class LocalizationRuntime
                 {
                     throw new InvalidDataException("The selected localization requires one unambiguous base project: " + baseId);
                 }
-                Add(catalog.Packages.Single(candidate => candidate.Id.Equals(parents[0], StringComparison.OrdinalIgnoreCase)));
+                Add(packages.Single(candidate => candidate.Id.Equals(parents[0], StringComparison.OrdinalIgnoreCase)));
             }
             chain.Add(package with { Status = ModEffectiveStatus.Active });
             visiting.Remove(manifest.ProjectId);
