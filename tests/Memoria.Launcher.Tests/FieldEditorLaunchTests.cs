@@ -4,8 +4,11 @@ namespace Memoria.Launcher.Tests;
 
 public sealed class FieldEditorLaunchTests
 {
-    [Fact]
-    public void ToolsLaunchTheIndependentEditorWithThePackagedDispatcherAndSelectedResources()
+    [Theory]
+    [InlineData(HostPlatform.Windows, "Memoria.FieldEditor.exe")]
+    [InlineData(HostPlatform.Linux, "Memoria.FF8")]
+    [InlineData(HostPlatform.MacOS, "Memoria.FF8")]
+    public void ToolsLaunchTheIndependentEditorWithThePackagedDispatcherAndSelectedResources(HostPlatform platform, string editorName)
     {
         DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-launch-editor-");
         try
@@ -13,13 +16,13 @@ public sealed class FieldEditorLaunchTests
             string package = temp.FullName;
             string data = Directory.CreateDirectory(Path.Combine(package, "Data")).FullName;
             string editorDirectory = Directory.CreateDirectory(Path.Combine(data, "FieldEditor")).FullName;
-            string executable = Path.Combine(editorDirectory, "Memoria.FieldEditor.exe");
-            string dispatcher = Path.Combine(data, "Memoria.FF8.exe");
+            string executable = Path.Combine(editorDirectory, editorName);
+            string dispatcher = Path.Combine(data, platform.ExecutableName("Memoria.FF8"));
             File.WriteAllBytes(executable, []);
             File.WriteAllBytes(dispatcher, []);
             string installedGame = Path.Combine(package, "Installed FF8");
             string models = Path.Combine(package, "Model data");
-            var start = GameInstallationSelection.CreateFieldEditorStartInfo(package, installedGame, GraphicsBackend.Vulkan, "en", models, null, "ru-RU", HostPlatform.Windows);
+            var start = GameInstallationSelection.CreateFieldEditorStartInfo(package, installedGame, GraphicsBackend.Vulkan, "en", models, null, "ru-RU", platform);
             Assert.Equal(executable, start.FileName);
             Assert.Equal(editorDirectory, start.WorkingDirectory);
             Assert.Equal(new[] { "--engine", dispatcher, "--game-dir", installedGame }, start.ArgumentList.Take(4));

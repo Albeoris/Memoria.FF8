@@ -18,7 +18,7 @@ internal static class GameInstallationSelection
     {
         HostPlatform platform = hostPlatform ?? HostPlatforms.Current;
         ProcessStartInfo game = CreateStartInfo(packageDirectory, gameDirectory, mediaToolsDirectory: mediaToolsDirectory, graphicsBackend: graphicsBackend, hostPlatform: platform, resourceLanguage: resourceLanguage, modelSourceDirectory: modelSourceDirectory, redirectOutput: false);
-        string packagedEditor = Path.Combine(packageDirectory, "Data", "FieldEditor", platform.ExecutableName("Memoria.FieldEditor"));
+        string packagedEditor = Path.Combine(packageDirectory, DistributionPaths.FieldEditorPath(platform.RuntimeIdentifier()).Replace('/', Path.DirectorySeparatorChar));
         string editor = File.Exists(packagedEditor) ? packagedEditor : FieldEditorDevelopmentInstall.FindEditor(packageDirectory, platform) ?? packagedEditor;
         string engine = File.Exists(game.FileName) ? game.FileName : FieldEditorDevelopmentInstall.FindEngine(packageDirectory, platform, graphicsBackend) ?? game.FileName;
         ProcessStartInfo result = new(editor) { WorkingDirectory = Path.GetDirectoryName(editor)!, UseShellExecute = false, CreateNoWindow = true };

@@ -84,7 +84,7 @@ try {
     # NuGet can publish managed assemblies with executable bits; finalization
     # must enforce the distribution's data-file mode before sealing the app.
     [IO.File]::SetUnixFileMode((Join-Path $resources 'SigningFixture.dll'), [IO.UnixFileMode]493)
-    foreach ($relative in @('Memoria.Launcher', 'Data/Memoria.FF8', 'Data/audio-host/Memoria.FF8.Music', 'Data/Game/vulkan/Memoria.FF8', 'Data/Game/vulkan/Memoria.PsfDecoder')) {
+    foreach ($relative in @('Memoria.Launcher', 'Data/Memoria.FF8', 'Data/audio-host/Memoria.FF8.Music', 'Data/FieldEditor/Memoria.FF8', 'Data/Game/vulkan/Memoria.FF8', 'Data/Game/vulkan/Memoria.PsfDecoder')) {
         $path = Join-Path $bundle ('Contents/Resources/' + $relative)
         New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($path)) | Out-Null
         Copy-Item -LiteralPath (Join-Path $published 'SigningFixture') -Destination $path
@@ -104,6 +104,7 @@ try {
         [IO.File]::WriteAllText($plist, [IO.File]::ReadAllText($plist).Replace('<key>LSArchitecturePriority</key><array><string>x86_64</string></array>', '<key>LSArchitecturePriority</key><array><string>arm64</string></array>'))
     }
     Set-Content -LiteralPath (Join-Path $bundle 'Contents/Resources/Data/fixture.txt') -Encoding utf8NoBOM -Value 'Signed resource fixture.'
+    Copy-Item -LiteralPath (Join-Path $product 'vendor/EvilForest/LICENSE') -Destination (Join-Path $resources 'Data/EvilForest.LICENSE')
     $env:GITHUB_ACTIONS = 'true'
     $env:GITHUB_SHA = $buildId
     $env:GITHUB_REF_TYPE = 'tag'

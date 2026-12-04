@@ -2,6 +2,9 @@ namespace Memoria.Launcher;
 
 internal static class DistributionPaths
 {
+    // Released Unix updaters recognize the application host name when validating execute permissions.
+    internal static string FieldEditorPath(string runtimeIdentifier) => runtimeIdentifier == "win-x64" ? "Data/FieldEditor/Memoria.FieldEditor.exe" : "Data/FieldEditor/Memoria.FF8";
+
     internal static bool IsBundleRoot(string root) => Path.TrimEndingDirectorySeparator(root).EndsWith(".app", StringComparison.Ordinal);
 
     internal static string GetFullPath(string path)

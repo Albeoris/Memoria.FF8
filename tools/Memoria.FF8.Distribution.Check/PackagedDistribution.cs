@@ -178,7 +178,7 @@ static class PackagedDistribution
         {
             throw new InvalidDataException("Package is missing the field compiler's EvilForest.LICENSE notice.");
         }
-        foreach (string path in new[] { "Memoria.Launcher" + extension, "Data/Memoria.FF8" + extension, "Data/FieldEditor/Memoria.FieldEditor" + extension, "Data/Game/vulkan/Memoria.FF8" + extension, "Data/Game/vulkan/Memoria.PsfDecoder" + extension })
+        foreach (string path in new[] { "Memoria.Launcher" + extension, "Data/Memoria.FF8" + extension, DistributionPaths.FieldEditorPath(rid), "Data/Game/vulkan/Memoria.FF8" + extension, "Data/Game/vulkan/Memoria.PsfDecoder" + extension })
         {
             if (!installed.Contains(prefix + path))
             {

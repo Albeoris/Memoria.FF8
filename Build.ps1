@@ -355,7 +355,7 @@ $data = Join-Path $payload 'Data'
 $extension = if ($RuntimeIdentifier -eq 'win-x64') { '.exe' } else { '' }
 $executable = 'Memoria.FF8' + $extension
 $launcherName = 'Memoria.Launcher' + $extension
-$editorName = 'Memoria.FieldEditor' + $extension
+$editorName = if ($RuntimeIdentifier -eq 'win-x64') { 'Memoria.FieldEditor.exe' } else { 'Memoria.FF8' }
 $backends = if ($RuntimeIdentifier -eq 'win-x64') { @(@{ Name = 'Direct3D11'; Directory = 'dx11' }, @{ Name = 'Vulkan'; Directory = 'vulkan' }, @{ Name = 'Direct3D12'; Directory = 'dx12' }) } else { @(@{ Name = 'Vulkan'; Directory = 'vulkan' }) }
 $hostAssets = @()
 $launcher = Join-Path $staging 'launcher'
@@ -476,6 +476,10 @@ try {
     Invoke-DistributionPhase 'Managed publish / ReadyToRun' {
         Invoke-DotNet (@('publish', 'src/Memoria.FF8.Bootstrap/Memoria.FF8.Bootstrap.csproj', '-c', $Configuration, '--no-build', '-o', $data, '-p:PublishSingleFile=false') + $graphArguments)
         Invoke-DotNet (@('publish', 'src/Memoria.FieldEditor/Memoria.FieldEditor.csproj', '-c', $Configuration, '--no-build', '-o', (Join-Path $data 'FieldEditor'), '-p:PublishSingleFile=false') + $graphArguments)
+        if ($RuntimeIdentifier -ne 'win-x64') {
+            # Older Unix updaters require a known executable name for mode 0755.
+            Move-Item -LiteralPath (Join-Path $data 'FieldEditor/Memoria.FieldEditor') -Destination (Join-Path $data "FieldEditor/$editorName")
+        }
         # Released updaters still verify this executable and its inventory before starting the new launcher.
         Invoke-DotNet (@('publish', 'src/Memoria.FF8.Music/Memoria.FF8.Music.csproj', '-c', $Configuration, '--no-build', '-o', (Join-Path $data 'audio-host'), '-p:PublishSingleFile=false') + $graphArguments)
         $launcherSingleFile = if ($RuntimeIdentifier -eq 'win-x64') { 'true' } else { 'false' }
@@ -503,7 +507,8 @@ try {
         Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Platform.Tests', '-c', $Configuration, '--', '--filter-class', '*SteamAchievementBackendTests')
     }
 
-    foreach ($relative in @($executable, ('audio-host/Memoria.FF8.Music' + $extension), ('FieldEditor/' + $editorName)) + @($backends | ForEach-Object { 'Game/' + $_.Directory + '/' + $executable; 'Game/' + $_.Directory + '/Memoria.PsfDecoder' + $extension })) {
+    $hostExecutables = @($executable, ('audio-host/Memoria.FF8.Music' + $extension), ('FieldEditor/' + $editorName)) + @($backends | ForEach-Object { 'Game/' + $_.Directory + '/' + $executable; 'Game/' + $_.Directory + '/Memoria.PsfDecoder' + $extension })
+    foreach ($relative in $hostExecutables) {
         if (!(Test-Path -LiteralPath (Join-Path $data $relative) -PathType Leaf)) {
             throw "Incomplete distribution: Data/$relative is missing."
         }
@@ -580,11 +585,10 @@ try {
             }
         }
     }
-    if ($RuntimeIdentifier -ne 'win-x64') {
-        foreach ($path in @((Join-Path $payload $launcherName), (Join-Path $data $executable), (Join-Path $data ('audio-host/Memoria.FF8.Music' + $extension))) + @($backends | ForEach-Object { Join-Path $data ('Game/' + $_.Directory + '/' + $executable); Join-Path $data ('Game/' + $_.Directory + '/Memoria.PsfDecoder' + $extension) })) {
-            if (![OperatingSystem]::IsWindows()) {
-                [IO.File]::SetUnixFileMode($path, [IO.UnixFileMode]493)
-            }
+    if ($RuntimeIdentifier -ne 'win-x64' -and ![OperatingSystem]::IsWindows()) {
+        [IO.File]::SetUnixFileMode((Join-Path $payload $launcherName), [IO.UnixFileMode]493)
+        foreach ($relative in $hostExecutables) {
+            [IO.File]::SetUnixFileMode((Join-Path $data $relative), [IO.UnixFileMode]493)
         }
     }
     if ($RuntimeIdentifier -like 'osx-*') {
