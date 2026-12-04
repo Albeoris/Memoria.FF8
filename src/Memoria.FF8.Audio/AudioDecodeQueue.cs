@@ -6,21 +6,21 @@ namespace Memoria.FF8.Audio;
 public sealed class AudioDecodeQueue : IDisposable
 {
     private readonly object gate = new();
-    private readonly Channel<Job> requests;
+    private readonly List<Job> requests = [];
+    // Keep jobs under the owner lock so cancellation can release a queued slot immediately.
+    private readonly Channel<bool> workAvailable = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropWrite });
     private readonly Dictionary<object, Completion> completions = [];
     private readonly Dictionary<object, Job> pending = [];
-    private readonly CancellationTokenSource stopping = new();
     private readonly Action<Exception> report;
     private readonly Task worker;
-    private readonly int maximumPending;
+    private readonly int capacity;
     private bool disposed;
 
     public AudioDecodeQueue(Action<Exception> report, int capacity = 16)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         this.report = report;
-        maximumPending = capacity + 1;
-        requests = Channel.CreateBounded<Job>(new BoundedChannelOptions(capacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+        this.capacity = capacity;
         worker = Task.Run(RunAsync);
     }
 
@@ -50,11 +50,11 @@ public sealed class AudioDecodeQueue : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             Cancel(owner);
-            if (pending.Count >= maximumPending)
+            if (requests.Count >= capacity || pending.Count > capacity)
             {
                 throw Busy();
             }
-            Job job = new(owner, CancellationTokenSource.CreateLinkedTokenSource(stopping.Token), async token =>
+            Job job = new(owner, new CancellationTokenSource(), async token =>
             {
                 T result = await decode(token).ConfigureAwait(false);
                 var decoded = new Decoded(() => apply(result), () => discard?.Invoke(result));
@@ -66,13 +66,8 @@ public sealed class AudioDecodeQueue : IDisposable
                 return decoded;
             }, failed ?? report);
             pending.Add(owner, job);
-            if (!requests.Writer.TryWrite(job))
-            {
-                pending.Remove(owner);
-                job.Cancel();
-                job.Cancellation.Dispose();
-                throw Busy();
-            }
+            requests.Add(job);
+            workAvailable.Writer.TryWrite(true);
         }
     }
 
@@ -91,7 +86,7 @@ public sealed class AudioDecodeQueue : IDisposable
             }
             if (pending.Remove(owner, out Job? job))
             {
-                job.Cancel();
+                CancelPending(job);
             }
         }
     }
@@ -102,7 +97,7 @@ public sealed class AudioDecodeQueue : IDisposable
         {
             foreach (Job job in pending.Values)
             {
-                job.Cancel();
+                CancelPending(job);
             }
             pending.Clear();
             foreach (Completion completion in completions.Values)
@@ -110,6 +105,18 @@ public sealed class AudioDecodeQueue : IDisposable
                 completion.Result?.Discard();
             }
             completions.Clear();
+        }
+    }
+
+    private void CancelPending(Job job)
+    {
+        if (requests.Remove(job))
+        {
+            job.Cancellation.Dispose();
+        }
+        else
+        {
+            job.Cancel();
         }
     }
 
@@ -148,9 +155,9 @@ public sealed class AudioDecodeQueue : IDisposable
 
     private async Task RunAsync()
     {
-        try
+        await foreach (bool _ in workAvailable.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            await foreach (Job job in requests.Reader.ReadAllAsync(stopping.Token).ConfigureAwait(false))
+            while (TakeNextRequest() is Job job)
             {
                 try
                 {
@@ -168,15 +175,19 @@ public sealed class AudioDecodeQueue : IDisposable
                 }
             }
         }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+    }
+
+    private Job? TakeNextRequest()
+    {
+        lock (gate)
         {
-        }
-        finally
-        {
-            while (requests.Reader.TryRead(out Job? job))
+            if (disposed || requests.Count == 0)
             {
-                job.Cancellation.Dispose();
+                return null;
             }
+            Job job = requests[0];
+            requests.RemoveAt(0);
+            return job;
         }
     }
 
@@ -204,12 +215,10 @@ public sealed class AudioDecodeQueue : IDisposable
                 return;
             }
             disposed = true;
+            workAvailable.Writer.TryComplete();
             CancelAll();
         }
-        requests.Writer.TryComplete();
-        stopping.Cancel();
         worker.Wait(TimeSpan.FromSeconds(2));
-        _ = worker.ContinueWith(_ => stopping.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private sealed class Job(object owner, CancellationTokenSource cancellation, Func<CancellationToken, Task<Decoded>> decode, Action<Exception> failed)

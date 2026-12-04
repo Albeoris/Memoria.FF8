@@ -29,6 +29,45 @@ public sealed class AudioDecodeQueueTests
         Assert.False(queue.IsPending("music"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelledQueuedTrackImmediatelyLeavesRoomForItsReplacement(bool changeScene)
+    {
+        List<int> applied = [];
+        List<Exception> errors = [];
+        var active = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var queue = new AudioDecodeQueue(errors.Add, capacity: 1);
+        queue.Queue("music", _ =>
+        {
+            started.SetResult();
+            return active.Task;
+        }, applied.Add);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        string replacement = changeScene ? "new scene music" : "music";
+        try
+        {
+            queue.Queue<int>("music", _ => throw new InvalidOperationException("Superseded track decoded."), applied.Add);
+            if (changeScene)
+            {
+                queue.CancelAll();
+            }
+            queue.Queue(replacement, _ => Task.FromResult(3), applied.Add);
+            Assert.True(queue.IsPending(replacement));
+            Assert.Equal(0, queue.ReadyCount);
+        }
+        finally
+        {
+            active.SetResult(1);
+        }
+
+        await WaitUntil(() => queue.ReadyCount == 1);
+        queue.Pump();
+        Assert.Equal(new[] { 3 }, applied);
+        Assert.Empty(errors);
+    }
+
     [Fact]
     public async Task StopDropsAnAlreadyDecodedCompletionBeforeItCanStartPlayback()
     {
