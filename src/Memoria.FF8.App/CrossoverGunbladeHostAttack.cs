@@ -211,6 +211,16 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         {
             throw new InvalidDataException("The native casting source cannot replace an active Gunblade owner.");
         }
+        // The returned pose uses the standing atlas, whose palette slots belong to the previous model.
+        NativeBattleGraphicsModel standing = state.Presentation.Model;
+        model = model with
+        {
+            BodyTextureSlots = standing.BodyTextureSlots,
+            LinkedTextureSlots = standing.LinkedTextureSlots,
+            TextureAllocationMask = standing.TextureAllocationMask,
+            TextureResourceIndex = standing.TextureResourceIndex,
+            LinkedTextureResourceIndex = standing.LinkedTextureResourceIndex
+        };
         state = state with { HostTick = hostTick, Subticks = subticks, HalfSubtick = halfSubtick, Cancelled = !completed, Presentation = state.Presentation with { Model = model, ReturnedToStanding = completed } };
     }
     public bool LastTriggerSound { get; private set; }

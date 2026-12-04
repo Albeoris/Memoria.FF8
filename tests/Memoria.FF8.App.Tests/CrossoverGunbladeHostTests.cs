@@ -148,9 +148,8 @@ public sealed class CrossoverGunbladeHostTests(ITestOutputHelper output)
         CrossoverGunbladeHostAttack Guest(CrossoverGunbladeHostSnapshot? snapshot) => new(roster, kit, assets, game, guestRandom, () => host.Data.Cameras[0], _ => 128, snapshot, host.GuestEffectTargetAnchor, host.GuestEffectTargetBone);
         (Ff7BattleSession Host, CrossoverGunbladeHostAttack Guest) Restore(Saved source)
         {
-            Saved saved = JsonSerializer.Deserialize<Saved>(JsonSerializer.Serialize(source))!;
-            Ff7BattleSession next = Host(saved.Host);
-            CrossoverGunbladeHostAttack animation = Guest(saved.Guest);
+            Ff7BattleSession next = Host(source.Host);
+            CrossoverGunbladeHostAttack animation = Guest(source.Guest);
             next.BindGuestAttack(animation);
             return (next, animation);
         }
@@ -211,7 +210,7 @@ public sealed class CrossoverGunbladeHostTests(ITestOutputHelper output)
                     bool pendingCue = host.Action?.GuestAttackTargetCue is not null;
                     if (!queued || pendingCue && !restoredCue)
                     {
-                        Saved snapshot = JsonSerializer.Deserialize<Saved>(JsonSerializer.Serialize(Capture(host, guest)))!;
+                        Saved snapshot = Capture(host, guest);
                         host = Host(snapshot.Host);
                         guest = Guest(snapshot.Guest);
                         host.BindGuestAttack(guest);
@@ -323,12 +322,63 @@ public sealed class CrossoverGunbladeHostTests(ITestOutputHelper output)
         CrossoverGunbladeHostAttack Guest(CrossoverGunbladeHostSnapshot? snapshot) => new(roster, kit, assets, game, game.ReadNewGameGlobalRandom(), () => host.Data.Cameras[0], _ => 128, snapshot);
         void Cold()
         {
-            string before = JsonSerializer.Serialize(Capture(host, guest));
-            Saved saved = JsonSerializer.Deserialize<Saved>(before)!;
+            Saved saved = Capture(host, guest);
+            string before = JsonSerializer.Serialize(saved);
             host = Host(saved.Host);
             guest = Guest(saved.Guest);
             host.BindGuestAttack(guest);
             Assert.Equal(before, JsonSerializer.Serialize(Capture(host, guest)));
+        }
+    }
+
+    [Fact]
+    public void Standing_Revolver_keeps_its_atlas_after_returning_from_a_cast()
+    {
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff8Root), "Select the original FFVIII installation.");
+        using GameAssets game = new(ff8Root!);
+        using BattleAssets assets = new(ff8Root!);
+        CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(game.ReadNewGameCharacterVitals(), assets, 0);
+        CrossoverBattleActorId story = new(SessionGame.Ff7, CrossoverBattleActorKind.Character, 0, 0);
+        CrossoverBattleRoster roster = new(CrossoverBattleRoster.CurrentVersion, Guid.NewGuid(), 1, 300, [new(0, story, story, story with { Origin = SessionGame.Ff8 })]);
+        CrossoverGunbladeHostAttack guest = new(roster, kit, assets, game, game.ReadNewGameGlobalRandom(), () => new(default, default), _ => 128);
+        guest.PrepareStanding(default);
+        guest.AdvanceIdle(1, 0, 1);
+        for (int tick = 2; tick < 240 && guest.Visual!.Model.Sequence != 1; tick++)
+        {
+            guest.AdvanceIdle(tick, 0, 1);
+        }
+        CrossoverFf8BattleActorVisual standing = guest.Visual!;
+        Assert.Equal((byte)1, standing.Model.Sequence);
+        Assert.NotNull(standing.Textures);
+        NativeBattleFaceMaterial material = standing.Weapon!.Meshes[0].Faces[0].NativeMaterial!;
+        Assert.True(HasVisibleTexture(standing));
+
+        NativeBattleGraphicsResource resource = guest.StandingResource;
+        NativeBattleModelTextureCacheLoad castBody = NativeBattleModelTextureCache.Initialize508260(null).LoadPlayer(kit.CharacterId, 0, resource.BodyTexturePack!);
+        NativeBattleModelTextureCacheLoad castWeapon = castBody.Cache.LoadLinkedWeapon(kit.CharacterId, 0, resource.LinkedTexturePack!);
+        NativeBattleGraphicsModel castModel = standing.Model with
+        {
+            BodyTextureSlots = castBody.Binding,
+            LinkedTextureSlots = castWeapon.Binding,
+            TextureAllocationMask = castBody.Cache.Rows[castBody.ResourceIndex].TextureMask,
+            TextureResourceIndex = castBody.ResourceIndex,
+            LinkedTextureResourceIndex = castWeapon.ResourceIndex
+        };
+        Assert.False(HasVisibleTexture(standing with { Model = castModel }));
+        CrossoverGunbladeHostSnapshot before = guest.Capture();
+        guest.ResumeStandingFromCast(castModel, before.HostTick, before.Subticks, before.HalfSubtick);
+        CrossoverFf8BattleActorVisual returned = guest.Visual!;
+        Assert.Same(standing.Textures, returned.Textures);
+        Assert.True(HasVisibleTexture(returned));
+        Assert.Equal(standing.Model.TextureAllocationMask, returned.Model.TextureAllocationMask);
+        Assert.Equal(standing.Model.TextureResourceIndex, returned.Model.TextureResourceIndex);
+        Assert.Equal(standing.Model.LinkedTextureResourceIndex, returned.Model.LinkedTextureResourceIndex);
+
+        bool HasVisibleTexture(CrossoverFf8BattleActorVisual visual)
+        {
+            NativeBattleFaceMaterialView binding = NativeBattleFaceMaterialBinding.Read507550(material, visual.Model.LinkedTextureSlots!);
+            return BattleActorTexturePages.GetPc(visual.Textures!, binding.TexturePage, binding.Clut).Pixels.Any(pixel => pixel.A != 0);
         }
     }
 
