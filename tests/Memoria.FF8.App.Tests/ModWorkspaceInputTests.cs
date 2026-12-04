@@ -58,6 +58,67 @@ public sealed class ModWorkspaceInputTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InstalledDeletionStartsOnCancelAndCanBeRefusedFromDelete(bool controller)
+    {
+        RemoteModEntry local = Entry("Local package", "local");
+        await using Workspace workspace = new([local]);
+        string path = Directory.CreateDirectory(Path.Combine(workspace.Runtime.PrimaryModsDirectory, "Junction", "Local")).FullName;
+        File.WriteAllText(Path.Combine(path, "mod.xml"), $"<ModInfo><ID>{local.Id}</ID><Name>{local.Name}</Name><Version>{local.Version}</Version></ModInfo>");
+        Assert.True(workspace.Runtime.PreparePending(force: true));
+        Assert.True(workspace.Runtime.CommitPending());
+        workspace.Menu.Open("mods");
+        string selectedId = Assert.Single(workspace.Runtime.InstalledPackages).Id;
+        if (workspace.Menu.Entries.FirstOrDefault(entry => entry.Id == "installed-incompatible-group") is { Action: { } group })
+        {
+            workspace.Menu.Execute(group);
+        }
+        workspace.Menu.SelectEntry("mods", selectedId);
+
+        OpenDeleteConfirmation();
+        Press(Keys.Enter, Buttons.A);
+        Assert.Equal("mods", workspace.Menu.ScreenId);
+        Assert.Equal(selectedId, workspace.Menu.SelectedEntry?.Id);
+        Assert.True(Directory.Exists(path));
+
+        OpenDeleteConfirmation();
+        Press(Keys.Down, Buttons.DPadDown);
+        Assert.Equal("delete", workspace.View().FocusedElement?.Id);
+        Press(Keys.Escape, Buttons.B);
+        Assert.Equal("mods", workspace.Menu.ScreenId);
+        Assert.Equal(selectedId, workspace.Menu.SelectedEntry?.Id);
+        Assert.True(Directory.Exists(path));
+
+        void OpenDeleteConfirmation()
+        {
+            Press(Keys.S, Buttons.X);
+            Assert.Equal("mods-actions", workspace.Menu.ScreenId);
+            Assert.Equal(local.Name, Assert.IsType<UiLabel>(Assert.Single(Descendants(workspace.View().Root), element => element.Id == "library-overlay-title")).Text);
+            for (int step = 0; step < workspace.Menu.Entries.Count && workspace.View().FocusedElement?.Id != "delete-local"; step++)
+            {
+                Press(Keys.Down, Buttons.DPadDown);
+            }
+            Assert.Equal("delete-local", workspace.View().FocusedElement?.Id);
+            Press(Keys.Enter, Buttons.A);
+            Assert.Equal("mods-confirm-delete", workspace.Menu.ScreenId);
+            Assert.Equal("cancel", workspace.View().FocusedElement?.Id);
+        }
+
+        void Press(Keys key, Buttons button)
+        {
+            if (controller)
+            {
+                workspace.Pad(button);
+            }
+            else
+            {
+                workspace.Key(key);
+            }
+        }
+    }
+
     [Fact]
     public async Task KeyboardSearchFiltersTheCatalogAndOnlyFreshConfirmPressesCanInstall()
     {

@@ -117,8 +117,8 @@ public sealed partial class MenuController
             return;
         }
         installedActionPackageId = view.Package.Id;
-        _selections["mods-actions"] = 0;
-        Push("mods-actions");
+        _selections[InstalledActionsScreen] = 0;
+        OpenCatalogOverlay(InstalledActionsScreen);
     }
 
     private void OpenInstalledCard()

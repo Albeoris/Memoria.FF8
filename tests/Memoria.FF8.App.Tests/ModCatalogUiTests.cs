@@ -316,7 +316,7 @@ public sealed class ModCatalogUiTests
         string junction = Path.Combine(root, "Mods", "Junction");
         string package = Path.Combine(junction, "Local");
         Directory.CreateDirectory(package);
-        File.WriteAllText(Path.Combine(package, "mod.xml"), $"<ModInfo><ID>{Guid.NewGuid()}</ID><Name>Local package</Name><Version>1</Version></ModInfo>");
+        File.WriteAllText(Path.Combine(package, "mod.xml"), $"<ModInfo><ID>{Guid.NewGuid()}</ID><Name>Фоновые текстуры поля</Name><Version>1</Version></ModInfo>");
         string neighbor = Path.Combine(junction, "notes.txt");
         File.WriteAllText(neighbor, "Keep this file.");
         string other = Directory.CreateDirectory(Path.Combine(root, "Mods", "Demaster", "Other")).FullName;
@@ -335,9 +335,23 @@ public sealed class ModCatalogUiTests
             string packageId = menu.SelectedEntry!.Id;
             Assert.True(view.Focus(Element(view, "mod-actions")));
             view.Key(UiKey.Confirm);
+            UiView actions = Arrange(menu);
+            Assert.True(Element(actions, "library-overlay-frame").Bounds.Height < actions.Root.Bounds.Height / 2);
+            Assert.DoesNotContain(Descendants(actions.Root), element => element.Id == "library-overlay-description");
+            menu.ConnectLocalizationText((_, original) => original, () => "ru");
+            Assert.Equal("Отключить", Assert.IsType<UiButton>(Element(Arrange(menu), "selection")).Text);
+            menu.SelectEntry("mods-actions", "selection");
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal("Включить", Assert.IsType<UiButton>(Element(Arrange(menu), "selection")).Text);
+            menu.Navigate(MenuInput.Confirm);
+            menu.ConnectLocalizationText((_, original) => original, () => "en");
+            CaptureInstalledContext(menu);
             Assert.DoesNotContain(menu.Entries, action => action.Id is "refresh" or "policy" or "search" or "status" or "format" or "diagnostics" or "controls" or "catalog" or "downloads");
             menu.Execute(Assert.Single(menu.Entries, action => action.Id == "delete-local").Action!);
             Assert.Equal("mods-confirm-delete", menu.ScreenId);
+            UiView confirmation = Arrange(menu);
+            Assert.Equal("cancel", confirmation.FocusedElement?.Id);
+            Assert.Contains("Фоновые текстуры поля", Assert.IsType<UiLabel>(Element(confirmation, "library-overlay-description")).Text);
             menu.Navigate(MenuInput.Confirm);
             Assert.Equal("mods", menu.ScreenId);
             Assert.Equal(packageId, menu.SelectedEntry?.Id);
@@ -369,6 +383,28 @@ public sealed class ModCatalogUiTests
         }
     }
 
+    private static void CaptureInstalledContext(MenuController menu)
+    {
+        if (Environment.GetEnvironmentVariable("MEMORIA_MODS_PREVIEW_OUTPUT") is not { Length: > 0 } output)
+        {
+            return;
+        }
+
+        string previousScale = menu.Data.Settings.GetValueOrDefault("Text scale", "100%");
+        menu.Data.Settings["Text scale"] = "150%";
+        menu.ConnectLocalizationText((_, original) => original, () => "ru");
+        UiView preview = Arrange(menu, 1280, 720);
+        using Bitmap bitmap = new(1280, 720);
+        using (PreviewCanvas canvas = new(bitmap))
+        {
+            preview.Draw(canvas, new UiTheme());
+        }
+        Directory.CreateDirectory(output);
+        bitmap.SavePng(Path.Combine(output, "installed-context-fixed.png"));
+        menu.Data.Settings["Text scale"] = previousScale;
+        menu.ConnectLocalizationText((_, original) => original, () => "en");
+    }
+
     [Fact]
     public void InstalledCardMeasuresFullTitleArtworkAndMultilineDescription()
     {
@@ -376,7 +412,7 @@ public sealed class ModCatalogUiTests
         string folder = Path.Combine(root, "Mods", "Junction", "Long package");
         Directory.CreateDirectory(folder);
         Library library = new();
-        string name = string.Join(' ', Enumerable.Repeat("Long localized package name", 8));
+        string name = string.Join(' ', Enumerable.Repeat("Длинное локализованное название мода", 8));
         string description = string.Join('\n', Enumerable.Repeat("A localized description with a real paragraph break and enough content to scroll.", 24));
         RemoteModEntry entry = library.View.Catalog.Entries[0] with { Name = name, Description = description, PreviewUrl = "https://example.invalid/preview.png" };
         library.Publish(entries: [entry]);
@@ -409,6 +445,25 @@ public sealed class ModCatalogUiTests
             menu.Navigate(MenuInput.Actions);
             Assert.Equal("mods-actions", menu.ScreenId);
             Assert.DoesNotContain(menu.Entries, action => action.Id == "compare-cards");
+            UiView overlayView = Arrange(menu, 640, 448);
+            UiScrollPanel overlayScroll = Assert.IsType<UiScrollPanel>(Element(overlayView, "library-overlay-scroll"));
+            UiLabel overlayTitle = Assert.IsType<UiLabel>(Element(overlayView, "library-overlay-title"));
+            Assert.Equal(name, overlayTitle.Text);
+            Assert.True(overlayTitle.Bounds.Height > overlayTitle.FontSize * 2);
+            Assert.True(overlayScroll.MaximumOffset > 0);
+            float initialOffset = overlayScroll.Offset;
+            menu.Navigate(MenuInput.PageUp);
+            Assert.True(overlayScroll.Offset < initialOffset);
+            menu.Navigate(MenuInput.PageUp);
+            Assert.Equal(0, overlayScroll.Offset);
+            UiButton back = Assert.IsType<UiButton>(Element(overlayView, "library-back"));
+            Assert.True(back.Bounds.Y >= overlayScroll.Bounds.Bottom);
+            foreach (UiButton button in Descendants(overlayView.Root).OfType<UiButton>())
+            {
+                Assert.Equal(UiTextFlow.Wrap, button.TextFlow);
+                Assert.True(button.Measure(new(button.Bounds.Width, 1000)).Height <= button.Bounds.Height);
+            }
+
             menu.DisconnectMods();
         }
         finally
@@ -455,6 +510,76 @@ public sealed class ModCatalogUiTests
             Assert.Single(library.Commands);
             Element(Arrange(menu), "library-confirm-action").Key(UiKey.Confirm);
             Assert.Equal(["download-and-Reinstall:" + entry.Name, "uninstall:" + entry.Name], library.Commands);
+            menu.DisconnectMods();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InstalledTransferActionsRequireAnOwnedCatalogRelease(bool managed)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "mod-installed-transfer-" + Guid.NewGuid().ToString("N"));
+        string folder = Directory.CreateDirectory(Path.Combine(root, "Mods", "Junction", "Installed")).FullName;
+        Library library = new();
+        RemoteModEntry entry = library.View.Catalog.Entries[0];
+        File.WriteAllText(Path.Combine(folder, "mod.xml"), $"<ModInfo><ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>{entry.Version}</Version></ModInfo>");
+        try
+        {
+            using ModRuntime mods = new(root, watch: false);
+            Assert.True(mods.PreparePending(true));
+            Assert.True(mods.CommitPending());
+            ModPackage package = Assert.Single(mods.InstalledPackages);
+            if (managed)
+            {
+                library.Managed(entry, entry.Version, packageId: package.Id);
+            }
+            Guid id = Guid.NewGuid();
+            ModLibraryJob active = Job(id, entry, "Downloading", pause: true, cancel: true);
+            ModLibraryJob archived = Job(Guid.NewGuid(), entry, "Installed") with { CanDeleteDownload = true };
+            ModLibraryJob other = Job(Guid.NewGuid(), library.View.Catalog.Entries[1], "Failed") with { CanRetry = true };
+            library.Publish(jobs: [archived, active, other]);
+            MenuController menu = new();
+            menu.ConnectMods(mods);
+            menu.ConnectModLibrary(library);
+            menu.Open("mods");
+            RevealInstalledPackage(menu, package.Id);
+            menu.Navigate(MenuInput.Alternate);
+            Assert.Equal("mods-actions", menu.ScreenId);
+            Assert.Equal(managed, menu.Entries.Any(action => action.Id == "library-pause"));
+            Assert.Equal(managed, menu.Entries.Any(action => action.Id == "library-cancel-job"));
+            Assert.Equal(managed, menu.Entries.Any(action => action.Id == "library-delete-download"));
+            Assert.DoesNotContain(menu.Entries, action => action.Id == "library-retry");
+            if (!managed)
+            {
+                Assert.Empty(library.Commands);
+                return;
+            }
+
+            menu.SelectEntry("mods-actions", "library-pause");
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal("mods", menu.ScreenId);
+            Assert.Equal(["pause:" + id], library.Commands);
+
+            library.Publish(jobs: [archived, active with { CanPause = false, CanResume = true, Phase = "Paused" }, other]);
+            menu.RefreshModView();
+            menu.Navigate(MenuInput.Alternate);
+            menu.SelectEntry("mods-actions", "library-resume");
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal(["pause:" + id, "resume:" + id], library.Commands);
+
+            menu.Navigate(MenuInput.Alternate);
+            menu.SelectEntry("mods-actions", "library-cancel-job");
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal("mods-library-confirm", menu.ScreenId);
+            Assert.Equal("library-back", Arrange(menu).FocusedElement?.Id);
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal("mods", menu.ScreenId);
+            Assert.Equal(["pause:" + id, "resume:" + id], library.Commands);
             menu.DisconnectMods();
         }
         finally

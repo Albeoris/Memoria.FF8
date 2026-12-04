@@ -26,6 +26,14 @@ public sealed partial class MenuController
             if (focused)
             {
                 catalogOverlayFocus = id;
+                if (IsInstalledCommandOverlay)
+                {
+                    int index = Entries.ToList().FindIndex(entry => entry.Id == id);
+                    if (index >= 0)
+                    {
+                        _selections[ScreenId] = index;
+                    }
+                }
             }
         }
     };
@@ -39,18 +47,28 @@ public sealed partial class MenuController
         private readonly UiScrollPanel scroll;
         private readonly UiStack stack;
         private readonly UiButton? back;
+        private readonly bool scrollTitle;
 
-        public CatalogOverlayElement(MenuController menus, CatalogActionMenu? page, bool filters = false)
+        public CatalogOverlayElement(MenuController menus, CatalogActionMenu? page, bool filters = false, bool showBack = true, bool scrollTitle = false)
         {
             this.menus = menus;
-            frame = new() { Padding = 12, CaptionHeight = 0 };
+            this.scrollTitle = scrollTitle;
+            Id = "library-overlay";
+            frame = new() { Id = "library-overlay-frame", Padding = 12, CaptionHeight = 0 };
             Children.Add(frame);
-            title = new() { Text = page?.Title ?? "", TextFlow = UiTextFlow.Wrap };
-            description = new() { Text = page?.Description ?? "", TextFlow = UiTextFlow.Wrap, Muted = true };
+            title = new() { Id = "library-overlay-title", Text = page?.Title ?? "", TextFlow = UiTextFlow.Wrap };
+            description = new() { Id = "library-overlay-description", Text = page?.Description ?? "", TextFlow = UiTextFlow.Wrap, Muted = true };
             scroll = new() { Id = "library-overlay-scroll", Focusable = false, MeasureContent = true };
             stack = new() { Gap = 6, UseMeasuredSizes = true };
             scroll.Children.Add(stack);
-            frame.Children.Add(title);
+            if (scrollTitle)
+            {
+                stack.Children.Add(title);
+            }
+            else
+            {
+                frame.Children.Add(title);
+            }
             frame.Children.Add(scroll);
             if (description.Text.Length > 0)
             {
@@ -71,7 +89,7 @@ public sealed partial class MenuController
             {
                 stack.Children.Add(menus.CatalogOverlayButton(action.Id, action.Label, action.Execute, action.Enabled));
             }
-            if (menus.ScreenId != CatalogConfirmationScreen)
+            if (showBack)
             {
                 back = menus.CatalogOverlayButton("library-back", menus.CatalogWorkspaceText("back", "Back"), menus.Back);
                 frame.Children.Add(back);
@@ -105,14 +123,14 @@ public sealed partial class MenuController
         {
             Bounds = bounds;
             float scale = menus.CatalogFontScale;
+            const float padding = 12;
+            const float gap = 6;
             float width = Math.Min(bounds.Width, 690 * scale);
             float height = Math.Min(bounds.Height, 475 * scale);
-            UiRect card = new(bounds.X + (bounds.Width - width) / 2, bounds.Y + (bounds.Height - height) / 2, width, height);
-            frame.Arrange(card);
-            UiRect body = card.Inset(12);
+            float bodyWidth = Math.Max(0, width - padding * 2);
+            float backWidth = Math.Min(bodyWidth, 170 * scale);
             title.FontSize = 24 * scale;
             description.FontSize = 17 * scale;
-            title.Arrange(new(body.X, body.Y, body.Width, Math.Min(body.Height * 0.23f, title.Measure(new(body.Width, body.Height)).Height + 8)));
             foreach (UiElement child in stack.Children)
             {
                 if (child is UiButton button)
@@ -124,15 +142,33 @@ public sealed partial class MenuController
                     choice.FontSize = 17 * scale;
                 }
             }
-            float bottom = body.Bottom;
+            float backHeight = 0;
             if (back is not null)
             {
                 back.FontSize = 17 * scale;
-                float backHeight = back.Measure(new(body.Width, body.Height)).Height;
-                back.Arrange(new(body.X, body.Bottom - backHeight, Math.Min(body.Width, 170 * scale), backHeight));
-                bottom = back.Bounds.Y - 6;
+                backHeight = back.Measure(new(backWidth, height)).Height;
             }
-            scroll.Arrange(new(body.X, title.Bounds.Bottom + 6, body.Width, Math.Max(0, bottom - title.Bounds.Bottom - 6)));
+            if (scrollTitle)
+            {
+                float footer = back is null ? 0 : backHeight + gap;
+                height = Math.Min(height, stack.Measure(new(bodyWidth, height)).Height + padding * 2 + footer);
+            }
+            UiRect card = new(bounds.X + (bounds.Width - width) / 2, bounds.Y + (bounds.Height - height) / 2, width, height);
+            frame.Arrange(card);
+            UiRect body = card.Inset(padding);
+            float top = body.Y;
+            if (!scrollTitle)
+            {
+                title.Arrange(new(body.X, body.Y, body.Width, Math.Min(body.Height * 0.23f, title.Measure(new(body.Width, body.Height)).Height + 8)));
+                top = title.Bounds.Bottom + gap;
+            }
+            float bottom = body.Bottom;
+            if (back is not null)
+            {
+                back.Arrange(new(body.X, body.Bottom - backHeight, backWidth, backHeight));
+                bottom = back.Bounds.Y - gap;
+            }
+            scroll.Arrange(new(body.X, top, body.Width, Math.Max(0, bottom - top)));
         }
     }
 

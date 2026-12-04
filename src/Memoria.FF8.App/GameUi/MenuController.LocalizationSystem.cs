@@ -169,7 +169,7 @@ public sealed partial class MenuController
                 "mod-search" or "search" => "mods.search",
                 "mod-refresh" or "refresh" => "mods.refresh",
                 "inspect" => "mods.details",
-                "selection" => "mods.toggle",
+                "selection" when screen != InstalledActionsScreen => "mods.toggle",
                 "clear" => "mods.clearfilters",
                 "mod-auto" or "policy" => "mods.autoenable",
                 "diagnostics" => "mods.diagnostics",

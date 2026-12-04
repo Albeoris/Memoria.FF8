@@ -139,6 +139,10 @@ public sealed partial class MenuController
         {
             throw new InvalidOperationException($"Menu '{screenId}' has no enabled command '{entryId}'.");
         }
+        if (IsInstalledCommandOverlay)
+        {
+            catalogOverlayFocus = entryId;
+        }
         Select(index, entries.Count);
     }
 }

@@ -83,9 +83,9 @@ public sealed partial class MenuController
             {
                 search = Button("mod-search", menus.modSearch.Length == 0 ? menus.SystemText("mods.list.search.mods", "Search mods…") : menus.modSearch, menus.BeginInstalledSearch);
             }
-            string filterLabel = menus.SystemText("mods.workspace.filters", "Filters");
+            string filterLabel = menus.InstalledFiltersTitle;
             int applied = (menus.modFilter == 0 ? 0 : 1) + (menus.modFormat == 0 ? 0 : 1);
-            filters = Button("mod-filter", applied == 0 ? filterLabel : $"{filterLabel} ({applied})", () => menus.Push("mods-installed-filters"));
+            filters = Button("mod-filter", applied == 0 ? filterLabel : $"{filterLabel} ({applied})", menus.OpenInstalledFilters);
             if (menus.HasModReview)
             {
                 review = Button("mod-review", menus.SystemText("mods.list.review.changes", "Review changes"), () => menus.Push("gf-mod-review"));
@@ -214,7 +214,7 @@ public sealed partial class MenuController
             bool cardVisible = !menus.installedModNarrow || menus.modInspectorOpen;
             if (listVisible)
             {
-                float filterWidth = Math.Min(160 * scale, content.Width * 0.25f);
+                float filterWidth = Math.Min(240 * scale, content.Width * 0.43f);
                 float height = filters.Measure(new(filterWidth, content.Height)).Height;
                 float searchWidth = Math.Min(content.Width - filterWidth - gap, menus.installedModNarrow ? content.Width : content.Width * 0.44f);
                 float filterX = content.X + searchWidth + gap;

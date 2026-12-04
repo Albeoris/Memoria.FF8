@@ -217,16 +217,22 @@ public sealed class ModMenuTests : IDisposable
         Publish(runtime);
         MenuController menu = Menu(runtime);
         menu.Open("mods");
-        menu.Open("mods-installed-filters");
+        menu.Push("mods-installed-filters");
+        Assert.Equal("Filters & settings", menu.CurrentScreen.Title);
+        Assert.Equal("status", menu.BuildView().FocusedElement?.Id);
         MenuEntry policy = Assert.Single(menu.Entries, entry => entry.Id == "policy");
         Assert.Contains("Automatically enable new mods", policy.Label);
-        menu.Execute(policy.Action!);
+        menu.SelectEntry("mods-installed-filters", "policy");
+        menu.Navigate(MenuInput.Confirm);
         Assert.False(runtime.AutoEnableNewMods);
         Assert.False(File.Exists(Path.Combine(root, "Mods/Demaster/example/mod.ini")));
         Publish(runtime);
         Assert.StartsWith("☐", Assert.Single(menu.Entries, entry => entry.Id == "policy").Label);
         Assert.False(runtime.Catalog.Packages[0].RequestedEnabled);
         Assert.Null(runtime.Catalog.Packages[0].ExplicitEnabled);
+        Assert.Equal("policy", menu.BuildView().FocusedElement?.Id);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("mods", menu.ScreenId);
     }
 
     [Fact]

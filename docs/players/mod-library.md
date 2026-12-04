@@ -10,7 +10,7 @@ The Junction catalog is available for browsing independently of installed mods. 
 
 Select a catalog row to read the description and see its artwork when available. Choose **Install** to download, check and apply that specific release. A version warning pauses installation for your decision. The card shows progress while you continue browsing. In **Actions**, you can download and check a release for later, compare two catalog descriptions, or compare the checked package with the original game. Open **Installed** to enable or disable a package. **Update** and **Reinstall** are available for eligible managed packages.
 
-New installations follow **Installed → Filters → Automatically enable new mods**. Updates preserve explicit enablement, priority and valid existing option overrides. Resource validation can restore the previous managed installation if an update fails. The manager reports preparation failures. If the running scene has already loaded data that must be reopened, finish the current battle or interaction and close the menu where a quick save is available. The game can then restore the scene with the new resources in the same process.
+New installations follow **Installed → Filters & settings → Automatically enable new mods**. Updates preserve explicit enablement, priority and valid existing option overrides. Resource validation can restore the previous managed installation if an update fails. The manager reports preparation failures. If the running scene has already loaded data that must be reopened, finish the current battle or interaction and close the menu where a quick save is available. The game can then restore the scene with the new resources in the same process.
 
 ## Transfers and recovery
 
@@ -41,7 +41,7 @@ Both the launcher and the in-game manager provide separate actions for downloade
 
 Managed uninstall verifies file ownership and preserves migrated originals and locally modified payloads. A failed verification explains why removal could not proceed. Native component preferences stay in the central settings file.
 
-For manually installed packages, choose **Delete local mod** in the in-game package actions or **Mods > Installed > Delete** in the launcher. Confirm the named package to remove it. For a local IROJ, this removes the selected archive and preserves its sidecar settings and surrounding files. Bundled components and managed installations are protected from this action.
+For manually installed packages, choose **Delete local mod** in the in-game package actions or **Mods > Installed > Delete** in the launcher. The confirmation names the package and starts on **Cancel**. Move to **Delete** and confirm to remove it. For a local IROJ, this removes the selected archive and preserves its sidecar settings and surrounding files. Bundled components and managed installations are protected from this action.
 
 ## Previewing changes
 

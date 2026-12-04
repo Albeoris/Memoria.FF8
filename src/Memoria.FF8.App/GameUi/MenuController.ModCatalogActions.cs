@@ -25,7 +25,7 @@ public sealed partial class MenuController
     private sealed record CatalogActionMenu(string Title, string Description, IReadOnlyList<CatalogAction> Actions);
     private sealed record CatalogDownloadComparison(string Screen, RemoteModEntry Entry, ModLibraryJob[] ExistingJobs);
 
-    private bool IsCatalogOverlayScreen => ScreenId is CatalogActionsScreen or CatalogConfirmationScreen or CatalogFiltersScreen or CatalogCompareSelectScreen or CatalogCompareCardsScreen;
+    private bool IsCatalogOverlayScreen => IsInstalledCommandOverlay || ScreenId is CatalogActionsScreen or CatalogConfirmationScreen or CatalogFiltersScreen or CatalogCompareSelectScreen or CatalogCompareCardsScreen;
     private string CatalogWorkspaceText(string id, string fallback) => SystemText("mods.catalog-workspace." + id, fallback);
     private string FormatCatalogWorkspaceText(string id, string fallback, params object[] arguments) => FormatSystemText("mods.catalog-workspace." + id, fallback, arguments);
 
@@ -57,7 +57,7 @@ public sealed partial class MenuController
         Register(new()
         {
             Id = CatalogConfirmationScreen, Title = "Confirm package action", Help = "", Entries = _ => [],
-            BuildContent = (_, panel) => panel.Children.Add(new CatalogOverlayElement(this, catalogActionMenu))
+            BuildContent = (_, panel) => panel.Children.Add(new CatalogOverlayElement(this, catalogActionMenu, showBack: false))
         });
         Register(new()
         {
@@ -586,14 +586,21 @@ public sealed partial class MenuController
             return true;
         }
         UiView view = BuildView();
-        if (input == MenuInput.ReverseTab)
+        if (input == MenuInput.ReverseTab || IsInstalledCommandOverlay && input is MenuInput.Up or MenuInput.Down)
         {
             UiElement[] controls = FocusableDescendants(view.Root).Where(element => element.Visible && element.Enabled && !element.Bounds.IsEmpty).ToArray();
             if (controls.Length > 0)
             {
                 int index = Array.IndexOf(controls, view.FocusedElement);
-                view.Focus(controls[(index + controls.Length - 1) % controls.Length]);
+                int next = input == MenuInput.ReverseTab ? (index + controls.Length - 1) % controls.Length
+                    : Math.Clamp(index + (input == MenuInput.Up ? -1 : 1), 0, controls.Length - 1);
+                view.Focus(controls[next]);
             }
+            return true;
+        }
+        if (IsInstalledCommandOverlay && input is MenuInput.PageUp or MenuInput.PageDown && catalogOverlayScrolls is [UiScrollPanel scroll])
+        {
+            scroll.Key(input == MenuInput.PageUp ? UiKey.PageUp : UiKey.PageDown);
             return true;
         }
         if (input is MenuInput.FocusLeft or MenuInput.FocusRight && ScreenId == CatalogCompareCardsScreen)

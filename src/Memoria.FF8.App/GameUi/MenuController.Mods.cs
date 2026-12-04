@@ -5,6 +5,9 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
+    private const string InstalledActionsScreen = "mods-actions";
+    private const string InstalledFiltersScreen = "mods-installed-filters";
+    private const string InstalledDeleteScreen = "mods-confirm-delete";
     private IModService? modService;
     private IDisposable? modSubscription;
     private string modSearch = "";
@@ -26,6 +29,9 @@ public sealed partial class MenuController
     private bool IsInstalledLanguage(ModPackage package) => LanguagePackages.IsLanguage(package, modLibrarySnapshot?.LanguageEntries ?? []);
     private bool IsLanguagePackageId(string? id) => id is not null && modService?.InstalledPackages.Any(package => package.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && IsInstalledLanguage(package)) == true;
     private IEnumerable<ModDiagnostic> OrdinaryModDiagnostics => (modService?.View.Diagnostics ?? []).Where(diagnostic => !IsLanguagePackageId(diagnostic.PackageId));
+
+    private bool IsInstalledCommandOverlay => ScreenId is InstalledActionsScreen or InstalledFiltersScreen or InstalledDeleteScreen;
+    private string InstalledFiltersTitle => SystemText("mods.installed.filters-and-settings", "Filters & settings");
 
     internal void DisconnectMods()
     {
@@ -75,18 +81,47 @@ public sealed partial class MenuController
         });
         Register(new MenuScreenDefinition
         {
-            Id = "mods-installed-filters",
-            Title = SystemText("mods.workspace.filters", "Filters"),
+            Id = InstalledFiltersScreen,
+            Title = "Filters & settings",
+            TitleText = _ => InstalledFiltersTitle,
             Help = "",
-            Entries = _ => InstalledFilterActions()
+            Entries = _ => InstalledFilterActions(),
+            BuildContent = (_, panel) => panel.Children.Add(BuildInstalledCommandOverlay())
         });
         Register(new MenuScreenDefinition
         {
-            Id = "mods-actions", Title = "Mods · Actions", Help = "",
+            Id = InstalledActionsScreen, Title = "Mods · Actions", Help = "",
             TitleText = _ => InstalledActionView?.Package.Name ?? SystemText("mods.list.actions", "Actions"),
             Entries = _ => InstalledActionView is { } view ? ModActions(view) : [],
-            Details = _ => InstalledActionView is { } view ? ModDetails(view) : []
+            Details = _ => InstalledActionView is { } view ? ModDetails(view) : [],
+            BuildContent = (_, panel) => panel.Children.Add(BuildInstalledCommandOverlay())
         });
+    }
+
+    private CatalogOverlayElement BuildInstalledCommandOverlay()
+    {
+        MenuScreenDefinition screen = CurrentScreen;
+        CatalogAction[] actions = Entries.Where(entry => entry.Action is not null).Select(entry =>
+            new CatalogAction(entry.Id, entry.Label, () => ExecuteInstalledOverlayAction(entry.Action!), entry.Enabled)).ToArray();
+        string title = screen.TitleText?.Invoke(this) ?? screen.Title;
+        string help = Message.Length > 0 ? Message : ScreenId == InstalledDeleteScreen ? screen.Help : "";
+        return new(this, new(title, help, actions), showBack: ScreenId != InstalledDeleteScreen, scrollTitle: true);
+    }
+
+    private void ExecuteInstalledOverlayAction(MenuAction action)
+    {
+        actionSound = null;
+        Execute(action);
+        if (action.Kind != "menu-back")
+        {
+            SoundRequested?.Invoke(actionSound ?? MenuSound.Confirm);
+        }
+    }
+
+    private void OpenInstalledFilters()
+    {
+        _selections[InstalledFiltersScreen] = 0;
+        OpenCatalogOverlay(InstalledFiltersScreen, "status");
     }
 
     private IReadOnlyList<MenuEntry> InstalledFilterActions()
@@ -113,7 +148,7 @@ public sealed partial class MenuController
         List<MenuEntry> actions = [];
         if (CanToggleInstalled(selected))
         {
-            string label = package.RequestedEnabled ? SystemText("ui.arrange.text.disable", "Disable") : SystemText("ui.arrange.text.enable", "Enable");
+            string label = package.RequestedEnabled ? CatalogWorkspaceText("disable", "Disable") : CatalogWorkspaceText("enable", "Enable");
             actions.Add(new("selection", label, SystemText("ui.modactions.entry.help.save.the.selected.package.s.requested.setting", "Save the selected package's requested setting."), Action: new("mod-toggle", package.Id)));
         }
         if (ReadOrdinaryModSettings(package.Id).Length > 0)
@@ -143,6 +178,10 @@ public sealed partial class MenuController
             {
                 actions.Add(new("package-uninstall", SystemText("mods.package.uninstall", "Uninstall"), SystemText("mods.package.uninstall-description", "Schedule removal of this managed package."), Action: new("mod-package-uninstall", package.Id)));
             }
+            foreach (CatalogAction transfer in InstalledTransferActions(package, entry))
+            {
+                actions.Add(new(transfer.Id, transfer.Label, "", Action: new("mod-installed-transfer", package.Id, Value: transfer.Id), Enabled: transfer.Enabled));
+            }
         }
         if (OwnedCatalogReceipt(package) is null && !IsFixtureContext && localModDeletion is null && modService?.CanDeleteLocalPackage(package) == true)
         {
@@ -156,6 +195,14 @@ public sealed partial class MenuController
         {
             actions.Add(new("compare-cards", SystemText("mods.workspace.compare", "Compare mods"), package.Name, Action: new("mod-compare-installed", package.Id)));
         }
+        return actions;
+    }
+
+    private IReadOnlyList<CatalogAction> InstalledTransferActions(ModPackage package, RemoteModEntry entry)
+    {
+        List<CatalogAction> actions = [];
+        AddCatalogTransferActions(entry with { Name = package.Name }, EntryJob(entry), (id, label, execute, mutation) =>
+            actions.Add(new(id, label, execute, !mutation || !IsFixtureContext)));
         return actions;
     }
 
@@ -194,17 +241,18 @@ public sealed partial class MenuController
         }
         Register(new MenuScreenDefinition
         {
-            Id = "mods-confirm-delete",
+            Id = InstalledDeleteScreen,
             Title = SystemText("mods.package.confirm-delete", "Delete local mod"),
             Help = FormatSystemText("mods.package.confirm-delete-description", "Permanently remove {0} from the Mods folder?", package.Name),
             Entries = _ =>
             [
                 new("cancel", SystemText("mods.official.cancel", "Cancel"), "", Action: new("menu-back")),
                 new("delete", SystemText("mods.package.delete", "Delete"), package.RootDirectory, Action: new("mod-delete-local", package.Id, Value: package.RootDirectory))
-            ]
+            ],
+            BuildContent = (_, panel) => panel.Children.Add(BuildInstalledCommandOverlay())
         });
-        _selections["mods-confirm-delete"] = 0;
-        Push("mods-confirm-delete");
+        _selections[InstalledDeleteScreen] = 0;
+        OpenCatalogOverlay(InstalledDeleteScreen, "cancel");
     }
 
     private IReadOnlyList<MenuEntry> ModEntries()
@@ -214,7 +262,7 @@ public sealed partial class MenuController
             new("installed-tab", SystemText("ui.modentries.entry.label.installed.mods", "Installed Mods"), SystemText("ui.modentries.entry.help.installed.packages.and.status", "Installed packages and status."), Action: new("mod-installed-tab")),
             new("create-tab", SystemText("ui.modentries.entry.label.create.mods", "Create Mods"), SystemText("ui.modentries.entry.help.author.a.gameplay.mod.inside.the.game", "Author a gameplay mod inside the game."), Destination: "mods-create"),
             new("mod-search", SystemText("ui.modentries.entry.label.search.mods", "Search mods"), SystemText("ui.modentries.entry.help.search.names.and.ids", "Search names and IDs."), Destination: "mods-search"),
-            new("mod-filter", SystemText("mods.workspace.filters", "Filters"), "", Destination: "mods-installed-filters")
+            new("mod-filter", InstalledFiltersTitle, "", Destination: InstalledFiltersScreen)
         ];
         if (modLibrary is not null)
         {
@@ -530,6 +578,16 @@ public sealed partial class MenuController
             SetSystemMessage(() => SystemText("ui.executemodaction.message.preview.fixture.live.mod.changes.are.unavailable", "Preview / Fixture: live mod changes are unavailable."));
             return true;
         }
+        if (action.Kind == "mod-installed-transfer")
+        {
+            if (ScreenId == InstalledActionsScreen && modLibrary is not null && InstalledActionView is { } view && view.Package.Id == action.SubjectId
+                && OwnedCatalogEntry(view.Package) is { } entry && InstalledTransferActions(view.Package, entry).FirstOrDefault(candidate => candidate.Id == action.Value && candidate.Enabled) is { } transfer)
+            {
+                Back();
+                transfer.Execute();
+            }
+            return true;
+        }
         if (action.Kind is "mod-package-install" or "mod-package-replace" or "mod-package-uninstall")
         {
             if (modLibrary is not null && InstalledActionView is { } view && view.Package.Id == action.SubjectId && OwnedCatalogEntry(view.Package) is { } entry)
@@ -551,7 +609,7 @@ public sealed partial class MenuController
             }
             return true;
         }
-        if (action.Kind == "mod-delete-local" && ScreenId == "mods-confirm-delete")
+        if (action.Kind == "mod-delete-local" && ScreenId == InstalledDeleteScreen)
         {
             Back();
             if (localModDeletion is null && modService is { } current &&
