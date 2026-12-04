@@ -1028,7 +1028,7 @@ public sealed partial class MenuController
     public void Execute(MenuAction action)
     {
         _view = null;
-        if (ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action))
+        if (ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action))
         {
             return;
         }

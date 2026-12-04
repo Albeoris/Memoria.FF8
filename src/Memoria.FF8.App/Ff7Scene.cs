@@ -250,6 +250,7 @@ internal sealed partial class Ff7Scene : IDisposable
                     return;
                 }
                 debugMenu = !debugMenu;
+                guardianForceResetMenu = null;
                 debugView = null;
                 debugNavigationOpen = false;
                 debugInspectorOpen = false;
@@ -274,7 +275,7 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             if (debugMenu)
             {
-                UpdateDebugMenu();
+                UpdateDebugMenu(keys, pad);
                 return;
             }
             if (Session is null)
@@ -626,6 +627,7 @@ internal sealed partial class Ff7Scene : IDisposable
         error = null;
         noticeWindow.Clear();
         debugMenu = false;
+        guardianForceResetMenu = null;
         tickRemainder = 0;
         RememberReportCheckpoint();
     }
@@ -774,8 +776,18 @@ internal sealed partial class Ff7Scene : IDisposable
         }
     }
 
-    private void UpdateDebugMenu()
+    private void UpdateDebugMenu(KeyboardState keys, GamePadState pad)
     {
+        if (guardianForceResetMenu is { IsOpen: true } menu)
+        {
+            UpdateSharedMenuInput(menu, keys, pad, ref debugPointerPressed);
+            if (!menu.IsOpen)
+            {
+                guardianForceResetMenu = null;
+                sharedInput.SuppressHeldUiInput();
+            }
+            return;
+        }
         if (semanticInput.Cancel)
         {
             if (debugNavigationOpen || debugInspectorOpen)
@@ -823,6 +835,11 @@ internal sealed partial class Ff7Scene : IDisposable
     {
         if (!DebugCommandEnabled(debugSelection))
         {
+            return;
+        }
+        if (debugSelection == GuardianForceResetDebugCommand)
+        {
+            OpenGuestGuardianForceReset();
             return;
         }
         if (debugSelection == PerformanceTraceDebugCommand && PerformanceTraceRequested is not null)

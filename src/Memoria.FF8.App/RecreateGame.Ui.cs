@@ -152,6 +152,7 @@ internal sealed partial class RecreateGame
         gameMenus.HasNewGamePlusLevelRules = () => session.State.NewGamePlus is not null;
         gameMenus.ConnectQuickSaveRetention(count => playerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
         gameMenus.ConnectNaming(ReadDebugNames, (subject, name) => world!.Rename(subject, name));
+        gameMenus.ConnectGuardianForceReset(ReadGuardianResetVitals, ReadGuardianResetName, ResetGuardianForceProgress);
         gameMenus.ConnectEncounterPolicyConsequence(() => world?.HasPendingBattle == true || world?.Battle?.Outcome == BattleOutcome.Active);
         gameMenus.ConnectBattleSource(() => ActiveBattle is null ? "No active battle" : debugBattle is not null ? "Laboratory battle" : "Game battle");
         gameMenus.ConnectBattleSettings(() => ActiveBattle?.Outcome == BattleOutcome.Active, victory => ApplyBattleCommand(new BattleInput(victory ? BattleInputKind.InstantVictory : BattleInputKind.InstantDefeat)));
@@ -363,6 +364,28 @@ internal sealed partial class RecreateGame
     {
         using var assets = new GameAssets(options.GameDirectory, resources: resourceHost?.Resources);
         return assets.ReadNativeRefinementDefinitions();
+    }
+
+    private NativeCharacterVitals? ReadGuardianResetVitals()
+    {
+        return !InFf7 && !fieldFaulted && session.State.Scene is SceneKind.Field or SceneKind.WorldMap &&
+            ActiveBattle is null && !session.HasActiveBattle && session.State.PendingBattleEncounter is null &&
+            battleEntryTransition is null && world?.HasPendingBattle != true ? session.State.CharacterVitals : null;
+    }
+
+    private string ReadGuardianResetName(int id)
+    {
+        EnsureLiveMenuCatalog();
+        int subject = GameNames.GuardianForceSubject(id);
+        return events?.Scene.Names.GetValueOrDefault(subject) ?? liveMenuCatalog?.GuardianForceName(id) ?? GameNames.DefaultName(subject);
+    }
+
+    private void ResetGuardianForceProgress(IReadOnlyCollection<int> ids)
+    {
+        NativeCharacterVitals current = ReadGuardianResetVitals() ?? throw new InvalidOperationException("Guardian Force progress can be reset between encounters.");
+        using GameAssets assets = new(options.GameDirectory, resources: resourceHost?.Resources);
+        NativeCharacterVitals reset = current.ResetGuardianForceProgress(ids, assets.ReadNewGameCharacterVitals());
+        session.SetCharacterVitals(reset, updateFieldCheckpoints: true);
     }
 
     private IReadOnlyList<DebugNameTarget> ReadDebugNames()

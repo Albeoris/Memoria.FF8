@@ -4,10 +4,14 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    internal bool IsResponsiveSpecializedSettingsScreen => IsLanguageScreen || ScreenId is "font-picker" or "font-search" || IsNewGamePlusScreen || IsAppearanceEditor;
+    internal bool IsResponsiveSpecializedSettingsScreen => IsLanguageScreen || ScreenId is "font-picker" or "font-search" || IsNewGamePlusScreen || IsAppearanceEditor || IsGuardianForceResetScreen;
 
     internal UiElement BuildResponsiveSpecializedSettingsScreen()
     {
+        if (IsGuardianForceResetScreen)
+        {
+            return BuildGuardianForceReset();
+        }
         if (IsAppearanceEditor)
         {
             return BuildAppearanceEditor();

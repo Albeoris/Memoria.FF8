@@ -13,9 +13,15 @@ internal sealed partial class Ff7Scene
     private const int BattlePolicyDebugCommand = 4;
     private const int RandomEncountersDebugCommand = 5;
     private const int PerformanceTraceDebugCommand = 6;
-    private static readonly int[][] DebugFamilies = [[0, 1], [4, 5], [2], [3, 6]];
+    private const int GuardianForceResetDebugCommand = 7;
+    private static readonly int[][] DebugFamilies = [[0, 1, GuardianForceResetDebugCommand], [4, 5], [2], [3, 6]];
     private int debugFamily;
-    private IEnumerable<int> DebugCommands => DebugFamilies[debugFamily].Where(index => index != PerformanceTraceDebugCommand || PerformanceTraceRequested is not null);
+    private IEnumerable<int> DebugCommands => DebugFamilies[debugFamily].Where(index => index switch
+    {
+        PerformanceTraceDebugCommand => PerformanceTraceRequested is not null,
+        GuardianForceResetDebugCommand => HasActiveGuestMenu,
+        _ => true
+    });
     public event Action? PerformanceTraceRequested;
     private UiView? debugView;
     private bool debugPointerPressed;
@@ -23,6 +29,7 @@ internal sealed partial class Ff7Scene
     private bool debugInspectorOpen;
     private float debugInspectorOffset;
     private UiScrollPanel? debugInspectorScroll;
+    private MenuController? guardianForceResetMenu;
 
     internal CrossoverMappingMenu CreateMappingMenu(string ff8Directory, KeyboardState keys, MouseState mouse)
     {
@@ -48,6 +55,7 @@ internal sealed partial class Ff7Scene
         2 => true,
         3 or BattlePolicyDebugCommand or RandomEncountersDebugCommand => !IsTitle,
         PerformanceTraceDebugCommand => PerformanceTraceRequested is not null,
+        GuardianForceResetDebugCommand => CanResetGuestGuardianProgress,
         _ => false
     };
 
@@ -60,6 +68,7 @@ internal sealed partial class Ff7Scene
         BattlePolicyDebugCommand => (DebugValue("debug.ff7.battle.policy", "Battle policy · {0}", Session?.Progress.FullCombatEnabled == true ? DebugText("debug.ff7.battle.full", "Full combat") : DebugText("debug.ff7.battle.automatic", "Instant victory")), DebugText("debug.ff7.battle.policy.help", "Choose how the next encounter runs in the current game. This also applies in Config.")),
         RandomEncountersDebugCommand => (DebugValue("debug.ff7.battle.encounters", "Random encounters · {0}", Session?.Progress.RandomEncountersEnabled == false ? DebugText("debug.addactor.value.off", "Off") : DebugText("debug.addactor.value.on", "On")), DebugText("debug.ff7.battle.encounters.help", "Set native random encounters for the current game. Scripted battles remain enabled.")),
         PerformanceTraceDebugCommand => (DebugText("debug.fps-trace.start", "Start FPS trace"), DebugText("debug.fps-trace.help", "Record frame timings. Press F2 to stop and prepare a GitHub report.")),
+        GuardianForceResetDebugCommand => (DebugText("debug.gf-reset.title", MenuController.GuardianForceResetTitle), DebugText("debug.gf-reset.help", MenuController.GuardianForceResetHelp)),
         _ => (DebugText("debug.room.title", "Debug Room"), DebugText("debug.ff7.navigation.help", "Choose a section, then select an action. Use Left and Right to switch sections."))
     };
 
@@ -69,6 +78,7 @@ internal sealed partial class Ff7Scene
         1 when envelope.Ff8Payload is not { Length: > 0 } => DebugText("debug.ff7.switch.unavailable", "There is no suspended FFVIII game."),
         1 => DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
         3 or BattlePolicyDebugCommand or RandomEncountersDebugCommand => DebugText("debug.ff7.start-game-first", "Start or continue a game to use this action."),
+        GuardianForceResetDebugCommand => DebugText("debug.gf-reset.unavailable", "Guardian Force progress can be reset between encounters."),
         _ => DebugText("debug.scope.unavailable", "Unavailable in this scene.")
     };
 
@@ -85,9 +95,49 @@ internal sealed partial class Ff7Scene
         {
             throw new InvalidOperationException("FFVII debug menus require the shared presentation context.");
         }
+        if (guardianForceResetMenu is { IsOpen: true } menu)
+        {
+            menu.Presentation = PresentationPreferences.MenuPresentation;
+            menu.PrepareViewport(bounds.Width, bounds.Height);
+            UiView resetView = menu.BuildView();
+            resetView.Resize(bounds.Width, bounds.Height);
+            dialogueCanvas.Fill(new(0, 0, bounds.Width, bounds.Height), new UiColor(0, 0, 0));
+            resetView.Draw(dialogueCanvas, SharedTheme());
+            return;
+        }
         UiView view = BuildDebugMenuView(bounds.Width, bounds.Height);
         view.Draw(dialogueCanvas, SharedTheme());
         debugView = view;
+    }
+
+    private bool CanResetGuestGuardianProgress => Session?.CanUsePlayerMenu == true && battleEntry is null && HasActiveGuestMenu && suspendedGuests.TryRead() is not null;
+
+    private void OpenGuestGuardianForceReset()
+    {
+        CrossoverSuspendedGuestState owner = suspendedGuests;
+        long revision = owner.Revision;
+        IReadOnlyDictionary<int, string> names = Ff7CharacterPresentationIdentity.ReadFf8Names(owner.Read().Progression);
+        MenuController menu = new(() => new MenuData()) { Presentation = PresentationPreferences.MenuPresentation };
+        menu.ConnectPreferences(() => PresentationPreferences);
+        ConnectMenuLanguage(menu);
+        menu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
+        menu.ConnectGuardianForceReset(
+            () => CanResetGuestGuardianProgress && ReferenceEquals(owner, suspendedGuests) && owner.Revision == revision ? owner.ReadFieldVitals(ReadInstalledGuestFieldVitals, EnsureGuestAssets()) : null,
+            id =>
+            {
+                int subject = GameNames.GuardianForceSubject(id);
+                return names.GetValueOrDefault(subject) ?? EnsureGuestMenuCatalog().GuardianForceName(id) ?? GameNames.DefaultName(subject);
+            },
+            ids =>
+            {
+                owner.ResetGuardianForceProgress(revision, ids, ReadInstalledGuestFieldVitals(), EnsureGuestAssets());
+                revision = owner.Revision;
+                guestPlayerMenu?.InvalidateLiveData();
+            });
+        menu.Open(MenuController.GuardianForceResetScreen);
+        guardianForceResetMenu = menu;
+        debugPointerPressed = pointerState.LeftButton == ButtonState.Pressed;
+        sharedInput.SuppressHeldUiInput();
     }
 
     internal UiView BuildDebugMenuView(int width, int height, UiPreferences? appearance = null)

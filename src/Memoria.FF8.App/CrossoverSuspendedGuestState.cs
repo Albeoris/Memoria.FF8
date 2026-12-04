@@ -117,6 +117,20 @@ internal sealed class CrossoverSuspendedGuestState
         fieldVitals = updated;
     }
 
+    public void ResetGuardianForceProgress(long expectedRevision, IReadOnlyCollection<int> ids, NativeCharacterVitals initial, GameAssets? assets = null)
+    {
+        RequireRevision(expectedRevision);
+        GameplaySaveComponentDocument current = Read();
+        NativeCharacterVitals reset = ReadFieldVitals(() => initial, assets).ResetGuardianForceProgress(ids, initial);
+        GameplaySaveGuardianForce[] guardians = current.Characters.GuardianForces.ToArray();
+        foreach (int id in ids)
+        {
+            guardians[id] = guardians[id] with { Experience = reset.GuardianForces[id].Experience, HitPoints = reset.GuardianForces[id].HitPoints };
+        }
+        NativeCharacterVital[] characters = current.Characters.Records.Select((record, row) => record with { GuardianForceCompatibility = reset.Records[row].GuardianForceCompatibility }).ToArray();
+        Commit(expectedRevision, current with { Characters = current.Characters with { GuardianForces = guardians, Records = characters } });
+    }
+
     public CombinedSessionSave Capture(CombinedSessionSave metadata)
     {
         if (!payloadCurrent)

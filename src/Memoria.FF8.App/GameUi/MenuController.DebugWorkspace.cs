@@ -30,7 +30,8 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> DebugSessionEntries() =>
     [
-        new("debug-names", SystemText("debug.session.names", "Names"), SystemText("ui.register.entry.help.edit.supported.names.in.the.current.game.save", "Edit supported names in the current game. Save normally to retain them."), "debug-names", Enabled: NamingAvailable)
+        new("debug-names", SystemText("debug.session.names", "Names"), SystemText("ui.register.entry.help.edit.supported.names.in.the.current.game.save", "Edit supported names in the current game. Save normally to retain them."), "debug-names", Enabled: NamingAvailable),
+        GuardianForceResetEntry()
     ];
 
     internal IReadOnlyList<MenuEntry> DebugResourceEntries() =>

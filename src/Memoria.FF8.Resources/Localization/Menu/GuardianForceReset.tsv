@@ -1,0 +1,12 @@
+id	en	fr	de	it	es	ja	ru
+debug.gf-reset.title	Reset Guardian Force progress						Сброс прогресса стражей
+debug.gf-reset.help	Reset EXP, levels and character compatibility for selected Guardian Forces or for all of them.						Сбросьте опыт, уровни и совместимость с персонажами у выбранных или всех стражей.
+debug.gf-reset.status	Level {0} · EXP {1}. Select to toggle.						Уровень {0} · Опыт {1}. Нажмите, чтобы изменить выбор.
+debug.gf-reset.selected	Reset selected						Сбросить выбранных
+debug.gf-reset.selected.help	Review the selected Guardian Forces.						Проверьте список выбранных стражей перед сбросом.
+debug.gf-reset.all	Reset all						Сбросить всех
+debug.gf-reset.all.help	Review the reset for all Guardian Forces.						Проверьте параметры сброса для всех стражей.
+debug.gf-reset.confirm	Reset progress						Сбросить прогресс
+debug.gf-reset.review	Set EXP to 0 and level to 1. Restore starting compatibility with every character. Learned abilities and AP are kept.						Опыт будет обнулён, уровень сброшен до 1. Совместимость с каждым персонажем вернётся к стартовой. Изученные способности и AP сохранятся.
+debug.gf-reset.done	Guardian Force progress reset.						Прогресс стражей сброшен.
+debug.gf-reset.unavailable	Guardian Force progress can be reset between encounters.						Прогресс стражей можно сбросить между боями.
