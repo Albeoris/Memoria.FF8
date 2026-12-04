@@ -40,6 +40,10 @@ internal static class SnapshotDefaults
             CompleteHistoricalPendingFieldCrtRandom(saved, options);
             foreach (JsonObject field in new[] { saved["EventState"] as JsonObject, saved["DepartingFieldState"] as JsonObject }.OfType<JsonObject>())
             {
+                if (field["Dialogues"] is JsonArray dialogues && dialogues.OfType<JsonObject>().Any(dialogue => !dialogue.ContainsKey("NativeWindow") && dialogue["CanConfirm"]?.GetValue<bool>() != false))
+                {
+                    field.TryAdd("LegacyOpenDialogueWindows", true);
+                }
                 if (!field.ContainsKey("NativeDialogueMaskVersion") && field["Fibers"] is JsonArray fibers && fibers.OfType<JsonObject>().Any(fiber => fiber["WaitReason"] is JsonValue reason && reason.TryGetValue(out string? wait) && wait is "Frames" or "Dialogue"))
                 {
                     field.TryAdd("LegacyFieldConsumers", true);

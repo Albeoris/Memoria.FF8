@@ -69,7 +69,7 @@ public sealed class LegacyGuardianForceSnapshotTests
     [Fact]
     public void Historical_full_banks_survive_deferred_asset_completion()
     {
-        string path = TestResources.FixturePath("App.Tests.LegacyGuardianForceSnapshotTests.1");
+        string path = TestResources.FixturePath("historical-field-countdown");
         byte[] source = File.ReadAllBytes(path);
         using JsonDocument original = JsonDocument.Parse(source);
         JsonElement[] previous = original.RootElement.GetProperty("CharacterVitals").GetProperty("GuardianForces").EnumerateArray().ToArray();
@@ -118,7 +118,7 @@ public sealed class LegacyGuardianForceSnapshotTests
     [Fact]
     public void Historical_garden_playtime_uses_the_retained_exam_calls()
     {
-        string path = TestResources.FixturePath("App.Tests.LegacyGuardianForceSnapshotTests.2");
+        string path = TestResources.FixturePath("historical-field-question");
         byte[] source = File.ReadAllBytes(path);
         using JsonDocument original = JsonDocument.Parse(source);
         Assert.False(original.RootElement.TryGetProperty("Playtime", out _));

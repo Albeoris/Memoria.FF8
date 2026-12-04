@@ -6,8 +6,8 @@ namespace Memoria.FF8.App.Tests;
 public sealed class LegacyNativeInputSnapshotTests
 {
     [Theory]
-    [InlineData("App.Tests.LegacyNativeInputSnapshotTests.1", 201, 4)]
-    [InlineData("App.Tests.LegacyNativeInputSnapshotTests.2", 253, 762)]
+    [InlineData("historical-field-countdown", 201, 4)]
+    [InlineData("historical-field-question", 253, 762)]
     public void Historical_field_load_retains_input_sample_random_and_instruction_positions(string fixture, int field, long tick)
     {
         string path = TestResources.FixturePath(fixture);

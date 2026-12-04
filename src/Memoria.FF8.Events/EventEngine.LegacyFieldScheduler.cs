@@ -142,7 +142,16 @@ public sealed partial class EventEngine
             Jsm.Opcode opcode = selected.Operations[operation].Opcode;
             bool wait = opcode == Jsm.Opcode.WAIT && fiber.WaitReason == WaitReason.Frames;
             bool message = opcode is Jsm.Opcode.MESW or Jsm.Opcode.AMESW && fiber.WaitReason == WaitReason.Dialogue && fiber.NativeDialogueConsumer is null && (uint)fiber.DialogueChannel < 8;
-            if (!wait && !message || !HasNativeOperandRecord(fiber.ObjectId) || saved.Actors[fiber.ObjectId].NativeOperandMemory is not { LiveDepth: int depth } memory || saved.Fibers.Any(other => !other.Complete && other.ObjectId == fiber.ObjectId && other.Sequence != fiber.Sequence && LegacySlot(other) >= LegacySlot(fiber)))
+            bool hasNativeOperandRecord = HasNativeOperandRecord(fiber.ObjectId);
+            if (wait && !hasNativeOperandRecord && script.Start != operation && script.ContainsOperation(operation - 1) &&
+                selected.Operations[operation - 1] is { Opcode: Jsm.Opcode.PSHN_L, Parameter: > 0 } countLiteral &&
+                !script.ReachableOperations.Any(index => selected.Operations[index] is { Opcode: Jsm.Opcode.JMP or Jsm.Opcode.JPF } branch && JsmProgram.JumpTarget(index, branch.Parameter) == operation))
+            {
+                // Script objects outside the native actor table retain only the logical operand frame.
+                saved.Fibers[i] = RestoreLegacyWait(saved.Frame, fiber, script, selected, snapshot.GetProperty(nameof(Checkpoint.Actors))[fiber.ObjectId], countLiteral.Parameter - 1);
+                continue;
+            }
+            if (!wait && !message || !hasNativeOperandRecord || saved.Actors[fiber.ObjectId].NativeOperandMemory is not { LiveDepth: int depth } memory || saved.Fibers.Any(other => !other.Complete && other.ObjectId == fiber.ObjectId && other.Sequence != fiber.Sequence && LegacySlot(other) >= LegacySlot(fiber)))
             {
                 continue;
             }
@@ -231,7 +240,7 @@ public sealed partial class EventEngine
 
     private static int LegacySlot(FiberCheckpoint fiber) => fiber.NativeDoorSlot ?? fiber.NativeActorSlot ?? (fiber.NativeDoorDefaultFrame ? 0 : fiber.Priority);
 
-    private static FiberCheckpoint RestoreLegacyWait(long frame, FiberCheckpoint fiber, EventScript script, JsmProgram selected, JsonElement sourceActor)
+    private static FiberCheckpoint RestoreLegacyWait(long frame, FiberCheckpoint fiber, EventScript script, JsmProgram selected, JsonElement sourceActor, int? maximumRemaining = null)
     {
         int operation = fiber.Position - 1;
         if (fiber.Complete || fiber.WaitReason != WaitReason.Frames || !script.ContainsOperation(operation) || selected.Operations[operation].Opcode != Jsm.Opcode.WAIT)
@@ -242,7 +251,7 @@ public sealed partial class EventEngine
         // Its successor was eligible on the deadline itself. Retain the remaining
         // delay, then let the native scheduler count only selected callbacks.
         long remaining = fiber.WaitUntil > frame ? fiber.WaitUntil - frame - 1 : 0;
-        if (!fiber.Started || fiber.WaitUntil < 0 || remaining >= int.MaxValue)
+        if (!fiber.Started || fiber.WaitUntil < 0 || remaining >= int.MaxValue || maximumRemaining is int maximum && remaining > maximum)
         {
             throw new InvalidDataException("Legacy WAIT has an invalid elapsed deadline or no issued instruction.");
         }
