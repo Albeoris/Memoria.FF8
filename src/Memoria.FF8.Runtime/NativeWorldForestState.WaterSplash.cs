@@ -13,7 +13,7 @@ public sealed partial record NativeWorldForestState
         {
             return this;
         }
-        NativeWorldForestEffect effect = effects.Single(item => item.Type == 2);
+        NativeWorldForestEffect effect = RequireSingleEffect(effects, 2);
         byte cursor = RandomCursor;
         byte offset = RandomOffset;
         List<NativeWorldForestParticle> particles = [.. Particles];

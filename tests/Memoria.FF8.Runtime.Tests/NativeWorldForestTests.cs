@@ -72,4 +72,31 @@ public sealed class NativeWorldForestTests
         Assert.Throws<InvalidDataException>(() => state.Advance(0, 0, 0, 0, 0, 46341, random, Effects));
         Assert.Equal(before, JsonSerializer.Serialize(state));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RequiredEffectLookupPreservesEachEmittersErrorContract(bool duplicate)
+    {
+        NativeWorldForestEffect[] rows = new byte[] { 0, 2, 3, 14, 16, 21 }.Select(type => new NativeWorldForestEffect(type, 3968, 8, 4, 2, 255)).ToArray();
+        NativeWorldForestEffect[] catalog = duplicate ? [.. rows, .. rows] : [];
+        NativeWorldForestState state = NativeWorldForestState.Create(0, 0);
+        NativeWorldContactSpark spark = new(default, 0, 1);
+        byte[] random = new byte[256];
+        Assert.Throws<InvalidOperationException>(() => state.EmitWaterStep(16, 9, 1, 112, 0, default, 0, 0, 0, catalog));
+        Assert.Throws<InvalidOperationException>(() => state.EmitWaterSplash(30, 1, 304, 8, default, random, catalog));
+        Assert.Throws<InvalidOperationException>(() => state.AdvanceScriptedSteam(65, default, new(0, 0, 0), random, catalog));
+        Assert.Throws<InvalidOperationException>(() => state.AdvanceCar(30, 35, default, 0, 0, 0, 1, random, catalog));
+        Assert.Throws<InvalidOperationException>(() => state.AdvanceCar(8, 35, default, 0, 0, 0, 1, random, catalog));
+        Assert.Throws<InvalidOperationException>(() => state.AdvanceCar(0, 35, default, 0, 0, 0, 1, random, catalog));
+        Assert.Empty(state.AdvanceCar(30, 35, default, 0, 0, 0, 0, random, catalog).Particles);
+        if (duplicate)
+        {
+            Assert.Throws<InvalidOperationException>(() => state.Advance(6, 0, 0, 0, 0, 0, random, catalog, spark));
+        }
+        else
+        {
+            Assert.Throws<NotSupportedException>(() => state.Advance(6, 0, 0, 0, 0, 0, random, catalog, spark));
+        }
+    }
 }

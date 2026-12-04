@@ -27,7 +27,7 @@ public sealed partial record NativeWorldForestState
 {
     private void EmitContactSpark(List<NativeWorldForestParticle> particles, NativeWorldContactSpark spark, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects, ref byte cursor, ref byte offset)
     {
-        NativeWorldForestEffect effect = effects.SingleOrDefault(effect => effect.Type == 21) ?? throw new NotSupportedException("Native contact spark requires its complete original type21 effect record.");
+        NativeWorldForestEffect effect = FindSingleEffect(effects, 21) ?? throw new NotSupportedException("Native contact spark requires its complete original type21 effect record.");
         short yaw = unchecked((short)NativePrecision53.RoundInteger(Math.Atan2(spark.DifferenceX, spark.DifferenceZ) * (double)BitConverter.Int32BitsToSingle(0x4422F983)));
         NativeWorldPathPosition position = spark.Body with { Y = unchecked(spark.Body.Y - 200) };
         EmitParticle(particles, effect, position, 0, yaw, 0, 0, random, ref cursor, ref offset);

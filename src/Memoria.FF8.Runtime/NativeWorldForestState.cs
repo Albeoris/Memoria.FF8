@@ -150,20 +150,46 @@ public sealed partial record NativeWorldForestState
 
     private static NativeWorldForestEffect RequireEffect(IReadOnlyList<NativeWorldForestEffect> effects, byte type)
     {
-        NativeWorldForestEffect? match = null;
-        for (int index = 0; index < effects.Count; index++)
+        var (effect, repeated) = FindEffectMatch(effects, type);
+        if (repeated)
         {
-            NativeWorldForestEffect effect = effects[index];
-            if (effect.Type == type)
+            throw new InvalidDataException($"Native world particle effect catalog repeats type {type}.");
+        }
+        return effect ?? throw new InvalidDataException($"Native world particle effect catalog is missing required type {type}.");
+    }
+
+    private static NativeWorldForestEffect RequireSingleEffect(IReadOnlyList<NativeWorldForestEffect> effects, byte type)
+    {
+        return FindSingleEffect(effects, type) ?? throw new InvalidOperationException($"Native world particle effect catalog is missing required type {type}.");
+    }
+
+    private static NativeWorldForestEffect? FindSingleEffect(IReadOnlyList<NativeWorldForestEffect> effects, byte type)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+        var (effect, repeated) = FindEffectMatch(effects, type);
+        if (repeated)
+        {
+            throw new InvalidOperationException($"Native world particle effect catalog repeats type {type}.");
+        }
+        return effect;
+    }
+
+    private static (NativeWorldForestEffect? Effect, bool Repeated) FindEffectMatch(IReadOnlyList<NativeWorldForestEffect> effects, byte type)
+    {
+        int index = FindEffectIndex(effects, type);
+        return index < 0 ? (null, false) : (effects[index], FindEffectIndex(effects, type, index + 1) >= 0);
+    }
+
+    private static int FindEffectIndex(IReadOnlyList<NativeWorldForestEffect> effects, byte type, int startIndex = 0)
+    {
+        for (int index = startIndex; index < effects.Count; index++)
+        {
+            if (effects[index].Type == type)
             {
-                if (match is not null)
-                {
-                    throw new InvalidDataException($"Native world particle effect catalog repeats type {type}.");
-                }
-                match = effect;
+                return index;
             }
         }
-        return match ?? throw new InvalidDataException($"Native world particle effect catalog is missing required type {type}.");
+        return -1;
     }
 
     private static int FirstFreeSlot(List<NativeWorldForestParticle> particles)
@@ -284,19 +310,12 @@ public sealed partial record NativeWorldForestState
                 }
                 continue;
             }
-            NativeWorldForestEffect? effect = null;
-            for (int effectIndex = 0; effectIndex < effects.Count; effectIndex++)
-            {
-                if (effects[effectIndex].Type == particle.Type)
-                {
-                    effect = effects[effectIndex];
-                    break;
-                }
-            }
-            if (effect is null)
+            int effectIndex = FindEffectIndex(effects, particle.Type);
+            if (effectIndex < 0)
             {
                 throw new InvalidDataException("Live world particle lost its original effect record.");
             }
+            NativeWorldForestEffect effect = effects[effectIndex];
             NativeWorldPathPosition displacement = new(0, 0, 0);
             if (particle.Type is 12 or 13 && particle.Age != 0)
             {

@@ -47,7 +47,7 @@ public sealed partial record NativeWorldForestState
         {
             return new(this, edges);
         }
-        NativeWorldForestEffect effect = effects.Single(item => item.Type == particleType);
+        NativeWorldForestEffect effect = RequireSingleEffect(effects, particleType);
         if (effect.Lifetime != 32 || effect.DrawMode != 3 || effect.VelocityX != 0 || effect.VelocityY != 0 || effect.VelocityZ != 0)
         {
             throw new InvalidDataException("Native water footsteps require their original stationary plane record.");

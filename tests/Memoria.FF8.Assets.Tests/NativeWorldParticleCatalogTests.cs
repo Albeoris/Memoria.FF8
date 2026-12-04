@@ -78,7 +78,10 @@ public sealed class NativeWorldParticleCatalogTests
         NativeWorldForestState splash = NativeWorldForestState.Create(0, 0).EmitWaterSplash(30, 1, 304, 8, default, tables.Random, tables.AllEffects);
         Assert.NotEmpty(splash.Particles);
         Assert.Throws<InvalidDataException>(() => splash.AdvanceParticlesOnly(tables.Effects));
-        Assert.All(splash.AdvanceParticlesOnly(tables.AllEffects).Particles, particle => Assert.Equal((byte)1, particle.Age));
+        NativeWorldForestState advanced = splash.AdvanceParticlesOnly(tables.AllEffects);
+        Assert.All(advanced.Particles, particle => Assert.Equal((byte)1, particle.Age));
+        NativeWorldForestEffect shadowedRecord = tables.GetEffect(2) with { Shrink = 0 };
+        Assert.True(NativeWorldForestState.ContentEquals(advanced, splash.AdvanceParticlesOnly([.. tables.AllEffects, shadowedRecord])));
 
         NativeWorldForestState expired = splash with { Particles = splash.Particles.Select(particle => particle with { Age = particle.Lifetime }).ToArray() };
         Assert.All(expired.AdvanceParticlesOnly(tables.Effects).Particles, particle => Assert.False(particle.Visible));

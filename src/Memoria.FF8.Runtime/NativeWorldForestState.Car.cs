@@ -9,7 +9,6 @@ public sealed partial record NativeWorldForestState
         {
             throw new InvalidDataException("Car particles require the actual native entity, preceding movement and original random table.");
         }
-        NativeWorldForestEffect Effect(byte type) => effects.Single(effect => effect.Type == type);
         byte cursor = RandomCursor;
         byte offset = RandomOffset;
         List<NativeWorldForestParticle> particles = [.. Particles];
@@ -17,13 +16,14 @@ public sealed partial record NativeWorldForestState
         {
             if (priorGraphicsSpeed != 0)
             {
+                NativeWorldForestEffect effect = RequireSingleEffect(effects, 2);
                 short yaw = 0;
                 short particleRoll = 0;
                 for (int index = 0; index < 8; index++)
                 {
                     yaw = unchecked((short)(yaw + (index << 9) + 8 * NextRandom(random, ref cursor, ref offset) - 1024));
                     particleRoll = unchecked((short)(particleRoll + 4 * NextRandom(random, ref cursor, ref offset) - 512));
-                    EmitParticle(particles, Effect(2), position, 0, yaw, particleRoll, 3, random, ref cursor, ref offset);
+                    EmitParticle(particles, effect, position, 0, yaw, particleRoll, 3, random, ref cursor, ref offset);
                 }
             }
         }
@@ -32,7 +32,7 @@ public sealed partial record NativeWorldForestState
             int multiplier = groundType == 8 ? 2 : 4;
             if (multiplier * priorGraphicsSpeed > NextRandom(random, ref cursor, ref offset))
             {
-                NativeWorldForestEffect effect = Effect(groundType == 8 ? (byte)14 : (byte)3);
+                NativeWorldForestEffect effect = RequireSingleEffect(effects, groundType == 8 ? (byte)14 : (byte)3);
                 for (int side = 0; side < 2; side++)
                 {
                     short yaw = unchecked((short)(bodyYaw + (side == 0 ? 800 : -800) + 8 * NextRandom(random, ref cursor, ref offset) - 1024));

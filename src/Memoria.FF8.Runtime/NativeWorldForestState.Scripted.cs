@@ -5,7 +5,7 @@ public sealed partial record NativeWorldForestState
     public NativeWorldForestState AdvanceScriptedSteam(byte entityType, NativeWorldPathPosition position, NativeWorldPathAngles angles, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects)
     {
         Validate();
-        NativeWorldForestEffect effect = effects.Single(effect => effect.Type == 0);
+        NativeWorldForestEffect effect = RequireSingleEffect(effects, 0);
         if (entityType is not (65 or 66) || random.Length != 256)
         {
             throw new InvalidDataException("Scripted steam requires its native controlled carriage and complete random table.");
