@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -13,18 +14,43 @@ public sealed record WorldNativeGroundResult(WorldGroundSelection? Center, Nativ
 
 public sealed partial class WorldAssets
 {
-    private sealed class NativeGroundProbe(int x, int z)
+    private const int GroundGroupCount = 2;
+    private const int GroundCandidatesPerGroup = 8;
+    private const int GroundProbesPerCandidate = 5;
+    private const int GroundCandidateCount = GroundGroupCount * GroundCandidatesPerGroup;
+    private const int GroundProbeCount = GroundCandidateCount * GroundProbesPerCandidate;
+    private static readonly (int Cosine, int Sine)[] GroundCandidateRotations = CreateNativeGroundRotations();
+
+    [InlineArray(GroundProbeCount)]
+    private struct NativeGroundWorkspace
     {
-        public int RawX { get; } = x;
-        public int RawZ { get; } = z;
-        public int X { get; } = (int)Wrap(x, 262144);
-        public int Z { get; } = (int)Wrap(z, 196608);
-        public int Cell => NativeCell(X, Z);
-        public int Status { get; set; } = 2;
+        private NativeGroundProbe first;
+    }
+
+    private struct NativeGroundProbe
+    {
+        public NativeGroundProbe(int x, int z)
+        {
+            RawX = x;
+            RawZ = z;
+            X = (int)Wrap(x, 262144);
+            Z = (int)Wrap(z, 196608);
+            Cell = NativeCell(X, Z);
+            Status = 2;
+        }
+
+        public int RawX { get; }
+        public int RawZ { get; }
+        public int X { get; }
+        public int Z { get; }
+        public int Cell { get; }
+        public int Status { get; set; }
         public WorldGroundSelection? Selected { get; set; }
         public short GroundHeight { get; set; }
         public ushort Flags { get; set; }
     }
+
+    private delegate void ResolveGroundProbe(ref NativeGroundProbe probe);
 
     public WorldGroundSelection? LookupNativeGround(int x, int z, IReadOnlyDictionary<int, int> replacements, IReadOnlyList<NativeWorldGroundIdentity> cache)
     {
@@ -104,12 +130,14 @@ public sealed partial class WorldAssets
         List<NativeWorldGroundAlternative> alternatives = [];
         WorldGroundSelection? center = null;
         (int X, int Z, int Yaw, bool Blocked, bool Committed, int? Primary, int? Broad)? physical = null;
+        NativeGroundWorkspace workspace = default;
+        Span<NativeGroundProbe> groups = workspace;
         foreach (NativeWorldGroundAlternative alternative in prior.Alternatives)
         {
             List<NativeWorldGroundIdentity> cache = [.. alternative.Entries];
-            NativeGroundProbe[][][] groups = CreateNativeGroundGroups(beforeX, beforeZ, moveX, graphicsMoveZ, radius);
+            InitializeNativeGroundGroups(groups, beforeX, beforeZ, moveX, graphicsMoveZ, radius);
             byte oldType = ResolveNativeGroundIdentity(alternative.CurrentGround, replacements).GroundType;
-            ResolveNativeGroundCells(groups, alternative.PreferredGroup, probe =>
+            ResolveNativeGroundCells(groups, alternative.PreferredGroup, (ref NativeGroundProbe probe) =>
             {
                 probe.Selected = ResolveNativeGroundProbe(probe, previousGroundHeight, oldType, cache, replacements);
                 //53E6B0 has no permission bit for16..22: those native entities return1.
@@ -124,9 +152,9 @@ public sealed partial class WorldAssets
             int[] selections = selectedGroup is int explicitGroup ? selectionMayRetainGroup && explicitGroup != alternative.PreferredGroup ? [explicitGroup, alternative.PreferredGroup] : [explicitGroup] : [alternative.PreferredGroup];
             foreach (int selection in selections)
             {
-                int acceptedIndex = Array.FindIndex(groups[selection], candidate => candidate.All(probe => probe.Status == 0));
+                int firstAccepted = FindNativeGroundCandidate(groups, selection);
                 List<int> outcomes = [selection];
-                if (acceptedIndex < 0)
+                if (firstAccepted < 0)
                 {
                     if (alternative.FailedSelections is null)
                     {
@@ -140,16 +168,16 @@ public sealed partial class WorldAssets
                 }
                 foreach (int chosen in outcomes)
                 {
-                    acceptedIndex = Array.FindIndex(groups[chosen], candidate => candidate.All(probe => probe.Status == 0));
+                    int acceptedIndex = chosen == selection ? firstAccepted : FindNativeGroundCandidate(groups, chosen);
                     bool blocked = acceptedIndex < 0;
-                    NativeGroundProbe? acceptedProbe = blocked ? null : groups[chosen][acceptedIndex][0];
-                    WorldGroundSelection? selected = acceptedProbe?.Selected;
+                    ReadOnlySpan<NativeGroundProbe> footprint = blocked ? GroundCandidate(groups, selection, 0) : GroundCandidate(groups, chosen, acceptedIndex);
+                    ref readonly NativeGroundProbe acceptedProbe = ref footprint[0];
+                    WorldGroundSelection? selected = blocked ? null : acceptedProbe.Selected;
                     bool contactBlocked = false;
                     int? primaryContact = null;
                     int? broadContact = null;
                     if (footprintContact is not null)
                     {
-                        NativeGroundProbe[] footprint = blocked ? groups[selection][0] : groups[chosen][acceptedIndex];
                         int currentHeight = currentBodyHeight ?? unchecked((short)(-previousGroundHeight + (oldType <= 5 ? 320 : 0)));
                         short height = unchecked((short)(selected is null ? currentHeight : NativeWorldTerrain.ResolveHeight(entityType, -(int)selected.Ground.Height, selected.Ground.Triangle.GroundType, currentHeight, rawSpeed: rawSpeed).Height));
                         primaryContact = footprintContact(PublishNativeGardenProbes(footprint, height), 0);
@@ -162,12 +190,12 @@ public sealed partial class WorldAssets
                         //A blocking contact skips the XYZ/ground-pointer commit, without selecting a later fan.
                         int currentHeight = currentBodyHeight ?? unchecked((short)(-previousGroundHeight + (oldType <= 5 ? 320 : 0)));
                         int height = NativeWorldTerrain.ResolveHeight(entityType, -(int)selected.Ground.Height, selected.Ground.Triangle.GroundType, currentHeight, rawSpeed: rawSpeed).Height;
-                        contactBlocked = contact(acceptedProbe!.X, acceptedProbe.Z, height);
+                        contactBlocked = contact(acceptedProbe.X, acceptedProbe.Z, height);
                     }
                     bool rejected = blocked || contactBlocked;
                     bool publication = !rejected && !commitSuppressed;
                     WorldGroundSelection? committed = publication ? selected : null;
-                    var outcome = (X: publication ? acceptedProbe!.X : beforeX, Z: publication ? acceptedProbe!.Z : beforeZ, Yaw: publication ? acceptedIndex * (chosen == 0 ? -160 : 160) : 0, Blocked: rejected, Committed: publication, Primary: primaryContact, Broad: broadContact);
+                    var outcome = (X: publication ? acceptedProbe.X : beforeX, Z: publication ? acceptedProbe.Z : beforeZ, Yaw: publication ? acceptedIndex * (chosen == 0 ? -160 : 160) : 0, Blocked: rejected, Committed: publication, Primary: primaryContact, Broad: broadContact);
                     if (physical is not null && physical.Value != outcome || center is not null && committed is not null && (center.Ground.Height != committed.Ground.Height || center.Ground.Triangle.GroundType != committed.Ground.Triangle.GroundType || center.Ground.Triangle.TextureFlags != committed.Ground.Triangle.TextureFlags))
                     {
                         throw new NotSupportedException("Retained native world cache/input alternatives disagree on the physical ground result.");
@@ -193,39 +221,72 @@ public sealed partial class WorldAssets
         return new WorldNativeGroundResult(center, result, physical!.Value.X, physical.Value.Z, physical.Value.Yaw, physical.Value.Blocked) { PrimaryContact = physical.Value.Primary, BroadContact = physical.Value.Broad, GroundCommitted = physical.Value.Committed, PositionCommitted = physical.Value.Committed };
     }
 
-    private static NativeGroundProbe[][][] CreateNativeGroundGroups(int beforeX, int beforeZ, int moveX, int graphicsMoveZ, int radius)
+    private static void InitializeNativeGroundGroups(Span<NativeGroundProbe> groups, int beforeX, int beforeZ, int moveX, int graphicsMoveZ, int radius)
     {
-        NativeGroundProbe[][][] groups = new NativeGroundProbe[2][][];
-        for (int group = 0; group < 2; group++)
+        for (int candidate = 0; candidate < GroundCandidateCount; candidate++)
         {
-            groups[group] = new NativeGroundProbe[8][];
-            for (int candidate = 0; candidate < 8; candidate++)
+            (int cosine, int sine) = GroundCandidateRotations[candidate];
+            int dx = (int)Math.Round((cosine * moveX + sine * graphicsMoveZ) / 4096d);
+            int dz = (int)Math.Round((-sine * moveX + cosine * graphicsMoveZ) / 4096d);
+            InitializeNativeGroundFootprint(groups.Slice(candidate * GroundProbesPerCandidate, GroundProbesPerCandidate), beforeX + dx, beforeZ - dz, radius);
+        }
+    }
+
+    private static Span<NativeGroundProbe> GroundCandidate(Span<NativeGroundProbe> groups, int group, int candidate)
+    {
+        return groups.Slice((group * GroundCandidatesPerGroup + candidate) * GroundProbesPerCandidate, GroundProbesPerCandidate);
+    }
+
+    private static void InitializeNativeGroundFootprint(Span<NativeGroundProbe> probes, int x, int z, int radius)
+    {
+        probes[0] = new(x, z);
+        probes[1] = new(x - radius, z);
+        probes[2] = new(x, z - radius);
+        probes[3] = new(x + radius, z);
+        probes[4] = new(x, z + radius);
+    }
+
+    private static int FindNativeGroundCandidate(Span<NativeGroundProbe> groups, int group)
+    {
+        for (int candidate = 0; candidate < GroundCandidatesPerGroup; candidate++)
+        {
+            if (AcceptsGroundCandidate(GroundCandidate(groups, group, candidate)))
             {
-                (int dx, int dz) = RotateNativeGroundProbe(moveX, graphicsMoveZ, candidate * (group == 0 ? -160 : 160));
-                groups[group][candidate] = CreateNativeGroundProbes(beforeX + dx, beforeZ - dz, radius);
+                return candidate;
             }
         }
-        return groups;
+        return -1;
     }
 
-    private static NativeGroundProbe[] CreateNativeGroundProbes(int x, int z, int radius)
+    private static bool AcceptsGroundCandidate(ReadOnlySpan<NativeGroundProbe> candidate)
     {
-        return [new(x, z), new(x - radius, z), new(x, z - radius), new(x + radius, z), new(x, z + radius)];
-    }
-
-    private static void ResolveNativeGroundCells(NativeGroundProbe[][][] groups, int preferredGroup, Action<NativeGroundProbe> resolve)
-    {
-        Queue<int> cells = new();
-        HashSet<int> queued = [];
-        Enqueue(groups[0][0][0].Cell);
-        while (cells.TryDequeue(out int cell))
+        foreach (ref readonly NativeGroundProbe probe in candidate)
         {
-            foreach (int group in new[] { preferredGroup, 1 - preferredGroup })
+            if (probe.Status != 0)
             {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void ResolveNativeGroundCells(Span<NativeGroundProbe> groups, int preferredGroup, ResolveGroundProbe resolve)
+    {
+        // Every queued cell comes from one of the footprint probes. Keep visited cells in FIFO order.
+        Span<int> cells = stackalloc int[GroundProbeCount];
+        cells[0] = groups[0].Cell;
+        int cellCount = 1;
+        for (int readIndex = 0; readIndex < cellCount; readIndex++)
+        {
+            int cell = cells[readIndex];
+            for (int offset = 0; offset < GroundGroupCount; offset++)
+            {
+                int group = preferredGroup ^ offset;
                 int? unmatched = null;
-                foreach (NativeGroundProbe[] candidate in groups[group])
+                for (int index = 0; index < GroundCandidatesPerGroup; index++)
                 {
-                    foreach (NativeGroundProbe probe in candidate)
+                    Span<NativeGroundProbe> candidate = GroundCandidate(groups, group, index);
+                    foreach (ref NativeGroundProbe probe in candidate)
                     {
                         if (probe.Status != 2)
                         {
@@ -236,33 +297,25 @@ public sealed partial class WorldAssets
                             unmatched ??= probe.Cell;
                             continue;
                         }
-                        resolve(probe);
+                        resolve(ref probe);
                     }
-                    if (candidate.All(probe => probe.Status == 0))
+                    if (AcceptsGroundCandidate(candidate))
                     {
                         break;
                     }
                 }
-                if (unmatched is int next)
+                if (unmatched is int next && !cells[..cellCount].Contains(next))
                 {
-                    Enqueue(next);
+                    cells[cellCount++] = next;
                 }
             }
             //53BB90 marks the omitted candidates in a completed block3.
-            foreach (NativeGroundProbe probe in groups.SelectMany(group => group).SelectMany(candidate => candidate))
+            foreach (ref NativeGroundProbe probe in groups)
             {
                 if (probe.Status == 2 && probe.Cell == cell)
                 {
                     probe.Status = 3;
                 }
-            }
-        }
-
-        void Enqueue(int cell)
-        {
-            if (queued.Add(cell))
-            {
-                cells.Enqueue(cell);
             }
         }
     }
@@ -336,10 +389,18 @@ public sealed partial class WorldAssets
 
     private static int NativeCell(int x, int rawZ) => (rawZ + 294912) % 196608 / 2048 * 128 + (x + 393216) % 262144 / 2048;
 
-    private static (int X, int Z) RotateNativeGroundProbe(int x, int z, int yaw)
+    private static (int Cosine, int Sine)[] CreateNativeGroundRotations()
     {
-        int cosine = (int)Math.Round(Math.Cos(yaw * 0.0015339808305725455) * 4096);
-        int sine = (int)Math.Round(Math.Sin(yaw * 0.0015339808305725455) * 4096);
-        return ((int)Math.Round((cosine * x + sine * z) / 4096d), (int)Math.Round((-sine * x + cosine * z) / 4096d));
+        var rotations = new (int Cosine, int Sine)[GroundCandidateCount];
+        for (int group = 0; group < GroundGroupCount; group++)
+        {
+            for (int candidate = 0; candidate < GroundCandidatesPerGroup; candidate++)
+            {
+                int yaw = candidate * (group == 0 ? -160 : 160);
+                double radians = yaw * 0.0015339808305725455;
+                rotations[group * GroundCandidatesPerGroup + candidate] = ((int)Math.Round(Math.Cos(radians) * 4096), (int)Math.Round(Math.Sin(radians) * 4096));
+            }
+        }
+        return rotations;
     }
 }

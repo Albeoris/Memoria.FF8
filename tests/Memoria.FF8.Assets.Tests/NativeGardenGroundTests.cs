@@ -109,6 +109,36 @@ public sealed class NativeGardenGroundTests
     }
 
     [Fact]
+    public void ReentrantTerrainQueryKeepsGardenAlternativesAndPublishedFootprintIndependent()
+    {
+        using WorldAssets assets = new(TestResources.GameDirectory);
+        IReadOnlyDictionary<int, int> replacements = WorldTerrainSelection.Replacements(285);
+        NativeWorldGroundCacheState garden = SpawnCache(assets, replacements);
+        NativeWorldGroundAlternative alternative = Assert.Single(garden.Alternatives);
+        garden = garden with { Alternatives = [alternative, alternative with { PreferredGroup = 1 }] };
+        WorldGroundSelection footGround = assets.LookupNativeGround(10845, -79939, replacements, [])!;
+        NativeWorldGroundCacheState foot = NativeWorldGroundCacheState.CreateFresh(footGround.Identity);
+        WorldNativeGardenGroundResult expected = assets.ResolveNativeGardenGround(20480, -4600, 1, 0, 200, 0, garden, replacements, (_, _) => -1);
+        IReadOnlyList<WorldNativeGardenProbe>? first = null;
+        WorldNativeGardenProbe[]? firstSnapshot = null;
+        WorldNativeGardenGroundResult actual = assets.ResolveNativeGardenGround(20480, -4600, 1, 0, 200, 0, garden, replacements, (probes, _) =>
+        {
+            if (first is null)
+            {
+                first = probes;
+                firstSnapshot = probes.ToArray();
+                Assert.False(assets.ResolveNativeGround(10845, -79939, 31, 0, 1162, 0, foot, replacements, 0).Blocked);
+            }
+            return -1;
+        });
+
+        Assert.NotNull(first);
+        Assert.Equal(firstSnapshot, first.ToArray());
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
+        Assert.Empty(alternative.Entries);
+    }
+
+    [Fact]
     public void RejectedFourteenUnitHeightRetryRestoresTheInitialHoverAndModeEightSkipsThatRetry()
     {
         using WorldAssets assets = new(TestResources.GameDirectory);

@@ -18,7 +18,9 @@ public sealed partial class WorldAssets
         {
             throw new ArgumentOutOfRangeException(nameof(radius));
         }
-        return PublishNativeGardenProbes(CreateNativeGroundProbes(x, z, radius), bodyHeight);
+        NativeGroundProbe[] probes = new NativeGroundProbe[GroundProbesPerCandidate];
+        InitializeNativeGroundFootprint(probes, x, z, radius);
+        return PublishNativeGardenProbes(probes, bodyHeight);
     }
 
     public static IReadOnlyList<WorldNativeGardenProbe> CreateNativeGroundFootprint(int x, int z, int radius)
@@ -36,26 +38,29 @@ public sealed partial class WorldAssets
         ValidateNativeGroundCache(prior, replacements);
         List<NativeWorldGroundAlternative> alternatives = [];
         WorldNativeGardenGroundResult? physical = null;
+        NativeGroundWorkspace workspace = default;
+        Span<NativeGroundProbe> groups = workspace;
         foreach (NativeWorldGroundAlternative alternative in prior.Alternatives)
         {
             List<NativeWorldGroundIdentity> cache = [.. alternative.Entries];
-            NativeGroundProbe[][][] groups = CreateNativeGroundGroups(beforeX, beforeZ, moveX, graphicsMoveZ, 64);
+            InitializeNativeGroundGroups(groups, beforeX, beforeZ, moveX, graphicsMoveZ, 64);
             byte oldType = ResolveNativeGroundIdentity(alternative.CurrentGround, replacements).GroundType;
-            ResolveNativeGroundCells(groups, alternative.PreferredGroup, probe => ResolveNativeGardenGroundProbe(probe, bodyHeight, oldType, cache, replacements, collisionEnabled));
+            ResolveNativeGroundCells(groups, alternative.PreferredGroup, (ref NativeGroundProbe probe) => ResolveNativeGardenGroundProbe(ref probe, bodyHeight, oldType, cache, replacements, collisionEnabled));
             int[] selections = selectedGroup is int explicitGroup ? selectionMayRetainGroup && explicitGroup != alternative.PreferredGroup ? [explicitGroup, alternative.PreferredGroup] : [explicitGroup] : [alternative.PreferredGroup];
             foreach (int selection in selections)
             {
                 int[] outcomes = [selection];
-                if (FindNativeGardenCandidate(groups[selection]) < 0)
+                int firstAccepted = FindNativeGroundCandidate(groups, selection);
+                if (firstAccepted < 0)
                 {
                     outcomes = alternative.FailedSelections is null ? [selection, 1 - selection] : alternative.FailedSelections >= 4 ? [1 - selection] : [selection];
                 }
                 foreach (int chosen in outcomes)
                 {
-                    int acceptedIndex = FindNativeGardenCandidate(groups[chosen]);
+                    int acceptedIndex = chosen == selection ? firstAccepted : FindNativeGroundCandidate(groups, chosen);
                     bool terrainBlocked = acceptedIndex < 0;
-                    NativeGroundProbe[] candidate = terrainBlocked ? groups[selection][0] : groups[chosen][acceptedIndex];
-                    NativeGroundProbe center = candidate[0];
+                    ReadOnlySpan<NativeGroundProbe> candidate = terrainBlocked ? GroundCandidate(groups, selection, 0) : GroundCandidate(groups, chosen, acceptedIndex);
+                    ref readonly NativeGroundProbe center = ref candidate[0];
                     short initialHover = terrainBlocked ? bodyHeight : checked((short)NativeWorldTerrain.ResolveHeight(48, center.GroundHeight, center.Selected!.Ground.Triangle.GroundType, bodyHeight, scriptMode).Height);
                     int primary = contact(PublishNativeGardenProbes(candidate, initialHover), 0);
                     bool primaryBlocked = primary >= 0 && scriptMode is not (1 or 2 or 13);
@@ -110,7 +115,7 @@ public sealed partial class WorldAssets
         return physical! with { Cache = result };
     }
 
-    private void ResolveNativeGardenGroundProbe(NativeGroundProbe probe, short bodyHeight, byte oldType, List<NativeWorldGroundIdentity> cache, IReadOnlyDictionary<int, int> replacements, bool collisionEnabled)
+    private void ResolveNativeGardenGroundProbe(ref NativeGroundProbe probe, short bodyHeight, byte oldType, List<NativeWorldGroundIdentity> cache, IReadOnlyDictionary<int, int> replacements, bool collisionEnabled)
     {
         int minimum = int.MaxValue;
         int state = 0;
@@ -185,18 +190,16 @@ public sealed partial class WorldAssets
         return (ushort)(selected.Ground.Triangle.GroundType | selected.Ground.Triangle.TextureFlags << 8);
     }
 
-    private static int FindNativeGardenCandidate(NativeGroundProbe[][] group)
+    private static IReadOnlyList<WorldNativeGardenProbe> PublishNativeGardenProbes(ReadOnlySpan<NativeGroundProbe> probes, short height)
     {
-        return Array.FindIndex(group, candidate => candidate.All(probe => probe.Status == 0));
-    }
-
-    private static IReadOnlyList<WorldNativeGardenProbe> PublishNativeGardenProbes(NativeGroundProbe[] probes, short height)
-    {
-        return probes.Select(probe =>
+        WorldNativeGardenProbe[] published = new WorldNativeGardenProbe[probes.Length];
+        for (int index = 0; index < probes.Length; index++)
         {
+            ref readonly NativeGroundProbe probe = ref probes[index];
             int graphicsLocalZ = -probe.RawZ & 0x7FF;
-            return new WorldNativeGardenProbe(probe.RawX, height, probe.RawZ, probe.Cell, (short)(probe.RawX & 0x7FF), height, (short)(graphicsLocalZ == 0 ? 0 : graphicsLocalZ - 2048), probe.Selected?.Identity, probe.GroundHeight, probe.Flags, probe.Status);
-        }).ToArray();
+            published[index] = new WorldNativeGardenProbe(probe.RawX, height, probe.RawZ, probe.Cell, (short)(probe.RawX & 0x7FF), height, (short)(graphicsLocalZ == 0 ? 0 : graphicsLocalZ - 2048), probe.Selected?.Identity, probe.GroundHeight, probe.Flags, probe.Status);
+        }
+        return published;
     }
 
     private static bool SameNativeGardenGroundOutcome(WorldNativeGardenGroundResult left, WorldNativeGardenGroundResult right)

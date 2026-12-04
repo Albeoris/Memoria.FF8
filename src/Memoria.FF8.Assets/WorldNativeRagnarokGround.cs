@@ -21,25 +21,28 @@ public sealed partial class WorldAssets
         ValidateNativeGroundCache(prior, replacements);
         var alternatives = new List<NativeWorldGroundAlternative>();
         WorldNativeRagnarokGroundResult? physical = null;
+        NativeGroundWorkspace workspace = default;
+        Span<NativeGroundProbe> groups = workspace;
         foreach (NativeWorldGroundAlternative alternative in prior.Alternatives)
         {
             List<NativeWorldGroundIdentity> cache = [.. alternative.Entries];
-            NativeGroundProbe[][][] groups = CreateNativeGroundGroups(beforeX, beforeZ, moveX, graphicsMoveZ, 256);
-            ResolveNativeGroundCells(groups, alternative.PreferredGroup, probe => ResolveNativeRagnarokGroundProbe(probe, cache, replacements));
+            InitializeNativeGroundGroups(groups, beforeX, beforeZ, moveX, graphicsMoveZ, 256);
+            ResolveNativeGroundCells(groups, alternative.PreferredGroup, (ref NativeGroundProbe probe) => ResolveNativeRagnarokGroundProbe(ref probe, cache, replacements));
             int[] selections = selectedGroup is int explicitGroup ? selectionMayRetainGroup && explicitGroup != alternative.PreferredGroup ? [explicitGroup, alternative.PreferredGroup] : [explicitGroup] : [alternative.PreferredGroup];
             foreach (int selection in selections)
             {
                 int[] outcomes = [selection];
-                if (FindNativeGardenCandidate(groups[selection]) < 0)
+                int firstAccepted = FindNativeGroundCandidate(groups, selection);
+                if (firstAccepted < 0)
                 {
                     outcomes = alternative.FailedSelections is null ? [selection, 1 - selection] : alternative.FailedSelections >= 4 ? [1 - selection] : [selection];
                 }
                 foreach (int chosen in outcomes)
                 {
-                    int accepted = FindNativeGardenCandidate(groups[chosen]);
+                    int accepted = chosen == selection ? firstAccepted : FindNativeGroundCandidate(groups, chosen);
                     bool terrainBlocked = accepted < 0;
-                    NativeGroundProbe[] candidate = terrainBlocked ? groups[selection][0] : groups[chosen][accepted];
-                    NativeGroundProbe center = candidate[0];
+                    ReadOnlySpan<NativeGroundProbe> candidate = terrainBlocked ? GroundCandidate(groups, selection, 0) : GroundCandidate(groups, chosen, accepted);
+                    ref readonly NativeGroundProbe center = ref candidate[0];
                     bool scripted = scriptMode is 5 or 6 or 14;
                     short nextFlight = terrainBlocked || scripted ? flightHeight : unchecked((short)NativeWorldTerrain.ResolveHeight(50, center.GroundHeight, center.Selected!.Ground.Triangle.GroundType, bodyHeight, scriptMode, flightHeight: flightHeight).FlightHeight);
                     //53ECE0 returns the input probe pointer's low WORD in every nonzero mode except13.
@@ -81,7 +84,7 @@ public sealed partial class WorldAssets
         return physical! with { Cache = result };
     }
 
-    private void ResolveNativeRagnarokGroundProbe(NativeGroundProbe probe, List<NativeWorldGroundIdentity> cache, IReadOnlyDictionary<int, int> replacements)
+    private void ResolveNativeRagnarokGroundProbe(ref NativeGroundProbe probe, List<NativeWorldGroundIdentity> cache, IReadOnlyDictionary<int, int> replacements)
     {
         int minimum = int.MaxValue;
         foreach (NativeWorldGroundIdentity identity in cache)
