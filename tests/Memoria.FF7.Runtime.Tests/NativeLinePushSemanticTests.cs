@@ -51,6 +51,28 @@ internal static class NativeLinePushSemanticTests
             host.UpdateLineContacts(player, player with { Direction = heading }, moving: true);
             Check(host.Process.Lines.Single().Push == (Choose(player, line, heading) is not null), "Planner Push admission disagreed with the live host's shared contact predicate.");
         }
+
+        Ff7Actor onLine = player with { X4096 = 25 << 12, Y4096 = 0 };
+        Ff7Actor offLine = onLine with { Y4096 = 50 << 12 };
+        Ff7Line blocking = line with { Slot = 0, SlipDisabled = 1 };
+        Ff7Line disabled = line with { Slot = 1, Enabled = 0 };
+        Ff7Line passable = line with { Slot = 2 };
+        Ff7FieldHost shared = new(field, (_, _) => 1, new() { Actors = [onLine], Lines = [blocking, disabled, passable] });
+        Ff7FieldProcess initial = shared.Process;
+        shared.UpdateLineContacts(offLine, offLine, moving: false);
+        shared.ClearLineRequests();
+        Check(ReferenceEquals(initial, shared.Process), "An idle callback with unchanged line state must reuse the process.");
+        shared.UpdateLineContacts(onLine, offLine, moving: true);
+        Ff7FieldProcess contacts = shared.Process;
+        Check(contacts.LineBlocked && contacts.Lines[0] is { Touch: true, Enter: true, Across: true, Push: true, OnLine: true } && contacts.Lines[2] is { Touch: true, Enter: true, Across: true, Push: true, OnLine: true }, "A multi-line contact must publish blocking and all pending movements in the same callback.");
+        Check(ReferenceEquals(contacts.Lines[1], disabled) && !initial.Lines[0].Touch && !initial.Lines[2].Across, "Updating contacts rewrote a disabled slot or mutated the prior process.");
+        shared.ClearLineRequests();
+        Ff7FieldProcess cleared = shared.Process;
+        Check(cleared.Lines[0] is { Touch: true, Enter: false, Across: false, Push: false, OnLine: true } && cleared.Lines[2] is { Touch: true, Enter: false, Across: false, Push: false, OnLine: true } && contacts.Lines[0].Across, "Clearing requests must retain live contact and preserve the prior pending requests.");
+        shared.ClearLineRequests();
+        Check(ReferenceEquals(cleared, shared.Process), "Clearing already retired requests must reuse the process.");
+        shared.UpdateLineContacts(offLine, offLine, moving: false);
+        Check(!shared.Process.LineBlocked && shared.Process.Lines[0] is { Touch: false, Leave: true, OnLine: false }, "Leaving contact must release the block and publish a Leave request.");
         Console.WriteLine("Native LINE Push facing, exact contact and host/planner agreement passed.");
     }
 

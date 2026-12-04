@@ -29,9 +29,14 @@ public sealed partial class Ff7FieldHost
     public void UpdateLineContacts(Ff7Actor fromActor, Ff7Actor toActor, bool moving)
     {
         Vector3 from = new(fromActor.X4096 >> 12, fromActor.Y4096 >> 12, fromActor.Z4096 >> 12);
+        Vector3 to = new(toActor.X4096 >> 12, toActor.Y4096 >> 12, from.Z);
+        int radiusSquared = unchecked(fromActor.CollisionRadius * fromActor.CollisionRadius);
+        Ff7Line[] lines = Process.Lines;
+        Ff7Line[]? updatedLines = null;
         bool blocked = false;
-        foreach (Ff7Line line in Process.Lines)
+        for (int index = 0; index < lines.Length; index++)
         {
+            Ff7Line line = lines[index];
             if (line.Enabled != 1)
             {
                 continue;
@@ -39,18 +44,30 @@ public sealed partial class Ff7FieldHost
             Vector3 a = new(line.X1, line.Y1, line.Z1);
             Vector3 b = new(line.X2, line.Y2, line.Z2);
             int distance = Ff7Session.DistanceToSegment(a, b, from, out Vector3 nearest);
-            bool touching = distance != -1 && distance < unchecked(fromActor.CollisionRadius * fromActor.CollisionRadius);
-            Ff7Line changed = line with { Touch = touching, Enter = line.Enter || touching && !line.Touch, Leave = line.Leave || !touching && line.Touch, OnLine = false };
+            bool touching = distance != -1 && distance < radiusSquared;
+            bool enter = line.Enter || touching && !line.Touch;
+            bool leave = line.Leave || !touching && line.Touch;
+            bool across = line.Across;
+            bool push = line.Push;
+            bool onLine = false;
+            byte angle = line.ProximityAngle;
             if (moving && touching)
             {
                 blocked |= line.SlipDisabled == 1;
-                bool across = Ff7Session.CrossesLine(line, fromActor, toActor);
-                var (push, angle) = ReadLinePush(line, from, nearest, toActor.Direction, Movement);
-                changed = changed with { Across = line.Across || across, Push = line.Push || push, OnLine = push, ProximityAngle = angle };
+                across |= distance >= 0 && Ff7Session.CrossesLine(a, b, from, to);
+                (onLine, angle) = ReadLinePush(line, from, nearest, toActor.Direction, Movement);
+                push |= onLine;
             }
-            SetLine(changed);
+            if (line.Touch != touching || line.Enter != enter || line.Leave != leave || line.Across != across || line.Push != push || line.OnLine != onLine || line.ProximityAngle != angle)
+            {
+                updatedLines ??= (Ff7Line[])lines.Clone();
+                updatedLines[index] = line with { Touch = touching, Enter = enter, Leave = leave, Across = across, Push = push, OnLine = onLine, ProximityAngle = angle };
+            }
         }
-        Process = Process with { LineBlocked = moving && blocked };
+        if (updatedLines is not null || Process.LineBlocked != blocked)
+        {
+            Process = Process with { Lines = updatedLines ?? lines, LineBlocked = blocked };
+        }
     }
 
     internal static (bool Push, byte Angle) ReadLinePush(Ff7Line line, Vector3 from, Vector3 nearest, int direction, Ff7NativeMovement? movement)
@@ -83,7 +100,21 @@ public sealed partial class Ff7FieldHost
 
     public void ClearLineRequests()
     {
-        Process = Process with { Lines = Process.Lines.Select(line => line with { Talk = false, Push = false, Across = false, Enter = false, Leave = false }).ToArray() };
+        Ff7Line[] lines = Process.Lines;
+        Ff7Line[]? updatedLines = null;
+        for (int index = 0; index < lines.Length; index++)
+        {
+            Ff7Line line = lines[index];
+            if (line.Talk || line.Push || line.Across || line.Enter || line.Leave)
+            {
+                updatedLines ??= (Ff7Line[])lines.Clone();
+                updatedLines[index] = line with { Talk = false, Push = false, Across = false, Enter = false, Leave = false };
+            }
+        }
+        if (updatedLines is not null)
+        {
+            Process = Process with { Lines = updatedLines };
+        }
     }
 
     private void SetLine(Ff7Line line)
@@ -109,6 +140,11 @@ public sealed partial class Ff7Session
         {
             return false;
         }
+        return CrossesLine(a, b, from, to);
+    }
+
+    internal static bool CrossesLine(Vector3 a, Vector3 b, Vector3 from, Vector3 to)
+    {
         int fromSide = Side(a, b, from);
         int toSide = Side(a, b, to);
         return fromSide >= 0 && toSide < 0 || toSide >= 0 && fromSide < 0 || fromSide > 0 && toSide <= 0 || toSide > 0 && fromSide <= 0;
