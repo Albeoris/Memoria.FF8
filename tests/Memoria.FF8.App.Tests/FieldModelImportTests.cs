@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
@@ -9,6 +10,34 @@ namespace Memoria.FF8.App.Tests;
 public sealed class FieldModelImportTests
 {
     private const string Target = "field/sample/0";
+
+    [Fact]
+    public void ClipCacheReusesTheLiveOwnerAndReleasesAbandonedOwners()
+    {
+        FieldModel live = Native();
+        EditableModel stock = ModelExchange.FromField(live);
+        EditableAnimation clip = new("shift", [new(0, "translation", [0], [new(2, 0, 0, 0)])]);
+        ModelMods mods = ModelMods.Empty.WithDraft(ModelModInstaller.Plan([new(Target, stock, false, [new("embedded", 0, clip)])]));
+        FieldModel selected = mods.Apply(Target, live);
+        Assert.NotSame(live, selected);
+
+        (WeakReference<FieldModel> original, WeakReference<FieldModel> replacement) = CacheAndForget(mods);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        Assert.False(original.TryGetTarget(out _));
+        Assert.False(replacement.TryGetTarget(out _));
+        Assert.Same(selected, mods.Apply(Target.ToUpperInvariant(), live));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<FieldModel> Original, WeakReference<FieldModel> Replacement) CacheAndForget(ModelMods mods)
+    {
+        FieldModel original = Native();
+        FieldModel selected = mods.Apply(Target, original);
+        return (new(original), new(selected));
+    }
 
     [Fact]
     public void AbsoluteNativeSamplesApplyJointLocalDeltaAndRetainControlAnchor()

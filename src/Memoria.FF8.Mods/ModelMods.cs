@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Memoria.FF8.Assets;
 
 namespace Memoria.FF8.Mods;
@@ -16,7 +17,7 @@ public sealed record ModelModVariant(string ModelId, string PackageId, string Re
 public sealed class ModelMods : IModelOverrideSource
 {
     private readonly IReadOnlyList<(ModelModVariant Variant, ModFile File)> files;
-    private readonly ConcurrentDictionary<(string Id, string Bank, object Original), object> replacements = new();
+    private readonly ConditionalWeakTable<object, ConcurrentDictionary<(string Id, string Bank), object>> replacements = new();
 
     private ModelMods(IReadOnlyList<(ModelModVariant Variant, ModFile File)> files)
     {
@@ -195,6 +196,7 @@ public sealed class ModelMods : IModelOverrideSource
         // The crossover adapters bind anatomical owners from original field geometry.
         return HasGeometryOverride(modelId, "embedded") ? original.Animations : Apply(modelId, original).Animations;
     }
+
     public BattleModel Apply(string modelId, BattleModel original) => ApplyBattleBank(modelId, "embedded", original);
     public BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original) => Apply(modelId, bank, original, ModelExchange.FromBattle, (model, source) => ModelModAnimationConverter.ToBattle(model, HasGeometryOverride(modelId, bank) ? ApplyBattleGeometry(model, source) : source with { EditableOverride = model }));
     public BattleStage Apply(string modelId, BattleStage original) => Apply(modelId, "embedded", original, ModelExchange.FromStage, (model, source) => throw new NotSupportedException("Battle stage replacement requires an unsupported native stage geometry binding. Stage export remains available."));
@@ -209,14 +211,15 @@ public sealed class ModelMods : IModelOverrideSource
         {
             return original;
         }
-        var key = (modelId.ToLowerInvariant(), bank, (object)original);
-        if (replacements.TryGetValue(key, out object? cached))
+        var key = (modelId.ToLowerInvariant(), bank);
+        ConcurrentDictionary<(string Id, string Bank), object> originalReplacements = replacements.GetValue(original, static _ => new());
+        if (originalReplacements.TryGetValue(key, out object? cached))
         {
             return (T)cached;
         }
         EditableModel model = ResolveComponents(from(original), matches);
         T replacement = to(model, original);
-        return (T)replacements.GetOrAdd(key, replacement);
+        return (T)originalReplacements.GetOrAdd(key, replacement);
     }
 
     private static EditableModel ResolveComponents(EditableModel original, IEnumerable<(ModelModVariant Variant, ModFile File)> matches)
