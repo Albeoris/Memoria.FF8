@@ -39,11 +39,18 @@ public sealed class ModWorkspaceInputTests
         Assert.Equal("mods", workspace.Menu.ScreenId);
         workspace.Read(default);
 
-        workspace.Key(Keys.Enter);
-        Assert.Equal("mod-selected-toggle", workspace.View().FocusedElement?.Id);
+        workspace.Key(Keys.Right);
+        workspace.Key(Keys.Left);
+        workspace.Pad(Buttons.DPadRight);
+        workspace.Pad(Buttons.DPadLeft);
+        Assert.Equal("commands", workspace.View().FocusedElement?.Id);
         Assert.Contains("enabled=0", File.ReadAllText(selectedSettings));
         workspace.Key(Keys.Enter);
         Assert.Contains("enabled=1", File.ReadAllText(selectedSettings).Replace(" ", "", StringComparison.Ordinal));
+        Assert.Equal("commands", workspace.View().FocusedElement?.Id);
+        workspace.Pad(Buttons.A);
+        Assert.Contains("enabled=0", File.ReadAllText(selectedSettings).Replace(" ", "", StringComparison.Ordinal));
+        Assert.Equal("commands", workspace.View().FocusedElement?.Id);
         Assert.Contains("enabled=0", File.ReadAllText(firstSettings));
         Assert.Empty(workspace.Library.View.Jobs);
 

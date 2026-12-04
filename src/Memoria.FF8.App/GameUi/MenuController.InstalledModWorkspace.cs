@@ -6,7 +6,6 @@ namespace Memoria.FF8.GameUi;
 public sealed partial class MenuController
 {
     private const string InstalledIncompatibleGroup = "installed-incompatible-group";
-    private const string InstalledRowTogglePrefix = "mod-row-toggle-";
     private sealed record InstalledModRow(string Id, string Name, ModPackageView? View, int IncompatibleCount = 0, bool IsGroupMember = false);
 
     private bool installedModNarrow;
@@ -135,31 +134,10 @@ public sealed partial class MenuController
             return;
         }
         modInspectorOpen = true;
-        modFocusedControlId = IsMemoriaSettingsPackage(view.Package) ? "mod-settings" : CanToggleInstalled(view) ? "mod-selected-toggle" : "installed-mod-description";
+        modFocusedControlId = IsMemoriaSettingsPackage(view.Package) ? "mod-settings"
+            : !installedModNarrow ? "commands"
+            : CanToggleInstalled(view) ? "mod-card-toggle" : "installed-mod-description";
         _view = null;
-    }
-
-    private bool NavigateInstalledRowToggle(UiElement? focused, MenuInput input)
-    {
-        if (ScreenId != "mods" || input is not (MenuInput.Up or MenuInput.Down or MenuInput.PageUp or MenuInput.PageDown)
-            || focused is not UiToggleSettingRow { Id: { } id })
-        {
-            return false;
-        }
-        if (id.StartsWith(InstalledRowTogglePrefix, StringComparison.Ordinal))
-        {
-            SelectMod(id[InstalledRowTogglePrefix.Length..]);
-        }
-        else if (installedModNarrow || id != "mod-selected-toggle")
-        {
-            return false;
-        }
-
-        MoveModSelection(input is MenuInput.Down or MenuInput.PageDown ? 1 : -1, input is MenuInput.PageUp or MenuInput.PageDown);
-        modFocusedControlId = SelectedModView is { } view && CanToggleInstalled(view)
-            ? installedModNarrow ? InstalledRowTogglePrefix + view.Package.Id : "mod-selected-toggle"
-            : "commands";
-        return true;
     }
 
     private void SetInstalledSearch(string query)

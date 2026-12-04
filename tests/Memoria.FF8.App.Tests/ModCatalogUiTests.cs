@@ -429,7 +429,8 @@ public sealed class ModCatalogUiTests
             menu.Open("mods");
             menu.Data.Settings["Text scale"] = "150%";
             UiView view = Arrange(menu, 640, 448);
-            Element(view, "commands").Key(UiKey.Confirm);
+            UiRect table = Element(view, "commands").Bounds;
+            view.Pointer(table.X + 30, table.Y + 20, true);
             UiScrollPanel card = Assert.IsType<UiScrollPanel>(Element(Arrange(menu, 640, 448), "installed-mod-description"));
             UiStack reading = Assert.IsType<UiStack>(Assert.Single(card.Children));
             Assert.Equal(3, reading.Children.Count);

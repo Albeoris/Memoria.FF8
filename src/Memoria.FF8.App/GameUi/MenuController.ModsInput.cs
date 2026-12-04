@@ -100,10 +100,6 @@ public sealed partial class MenuController
             return true;
         }
         UiView view = BuildView();
-        if (NavigateInstalledRowToggle(view.FocusedElement, input))
-        {
-            return true;
-        }
         if (input is MenuInput.FocusLeft or MenuInput.FocusRight)
         {
             bool showInspector = input == MenuInput.FocusRight;

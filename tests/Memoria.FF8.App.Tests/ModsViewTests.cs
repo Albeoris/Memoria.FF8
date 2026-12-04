@@ -28,9 +28,10 @@ public sealed class ModsViewTests : IDisposable
 
         table.Pointer(table.Bounds.X + 15, y);
         Assert.False(runtime.IsReloadPending);
-        UiToggleSettingRow toggle = Assert.IsType<UiToggleSettingRow>(Element(Arrange(menu), "mod-selected-toggle"));
+        view = Arrange(menu);
+        UiToggleSettingRow toggle = Assert.IsType<UiToggleSettingRow>(Element(view, "mod-row-toggle-Demaster/Package02"));
         Assert.True(toggle.Value);
-        toggle.Pointer(toggle.Bounds.X + 2, toggle.Bounds.Y + toggle.Bounds.Height / 2);
+        view.Pointer(toggle.Bounds.X + 2, toggle.Bounds.Y + toggle.Bounds.Height / 2, true);
         Assert.True(runtime.IsReloadPending);
         Assert.False(runtime.View.Packages.Single(package => package.Package.Id == "Demaster/Package02").Package.RequestedEnabled);
         Assert.Equal("Demaster/Package02", menu.SelectedEntry?.Id);
@@ -51,7 +52,7 @@ public sealed class ModsViewTests : IDisposable
         table.Pointer(table.Bounds.X + 90, table.Bounds.Y + RowHeight(table) * 1.5f);
         Assert.Contains("In use: Incompatible edition", menu.CurrentScreen.Details(menu));
         Assert.False(runtime.IsReloadPending);
-        Assert.False(Element(Arrange(menu), "mod-selected-toggle").Enabled);
+        Assert.False(Element(Arrange(menu), "mod-row-toggle-Tonberry/Incompatible").Enabled);
         Assert.False(Assert.Single(runtime.View.Packages).Package.RequestedEnabled);
         Assert.Contains("enabled = 0", File.ReadAllText(Path.Combine(root, "Mods/Tonberry/Incompatible/mod.ini")));
     }
@@ -96,37 +97,50 @@ public sealed class ModsViewTests : IDisposable
         Assert.False(runtime.IsReloadPending);
     }
 
-    [Fact]
-    public void ClickingARowSwitchOnTheSecondPageChangesItsPackageAndKeepsFocus()
+    [Theory]
+    [InlineData(960, 672)]
+    [InlineData(640, 448)]
+    public void ClickingARowSwitchOnTheSecondPageChangesItsPackageAndKeepsRowFocus(int width, int height)
     {
         AddPackages(27);
         using ModRuntime runtime = Runtime();
         MenuController menu = Menu(runtime);
-        UiView view = Arrange(menu);
+        UiView view = Arrange(menu, width, height);
         Element(view, "commands").Key(UiKey.PageDown);
-        view = Arrange(menu);
+        view = Arrange(menu, width, height);
         string previous = menu.SelectedEntry!.Id;
-        UiToggleSettingRow toggle = Descendants(Element(view, "commands")).OfType<UiToggleSettingRow>()
-            .First(toggle => toggle.Visible && toggle.Id!.StartsWith("mod-row-toggle-", StringComparison.Ordinal));
+        UiElement table = Element(view, "commands");
+        UiToggleSettingRow toggle = table.Children.OfType<UiToggleSettingRow>()
+            .First(toggle => toggle.Visible && toggle.Id != "mod-row-toggle-" + previous);
         string clicked = toggle.Id!["mod-row-toggle-".Length..];
         Assert.True(toggle.Value);
+        Assert.False(view.Focus(toggle));
         view.Pointer(toggle.Bounds.X + toggle.Bounds.Width / 2, toggle.Bounds.Y + toggle.Bounds.Height / 2, true);
+        Assert.Same(table, view.FocusedElement);
         Assert.Equal(clicked, menu.SelectedEntry!.Id);
         Assert.True(runtime.View.Packages.Single(view => view.Package.Id == previous).Package.RequestedEnabled);
         Assert.False(runtime.View.Packages.Single(view => view.Package.Id == clicked).Package.RequestedEnabled);
-        view = Arrange(menu);
-        Assert.Equal("mod-selected-toggle", view.FocusedElement?.Id);
+        view = Arrange(menu, width, height);
+        Assert.Equal("commands", view.FocusedElement?.Id);
         Assert.False(Element(view, "mod-card-toggle").Visible);
+        using Bitmap bitmap = new(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+        using BattlePreviewCanvas canvas = new(bitmap, root);
+        PreviewTheme theme = new();
+        view.Draw(canvas, theme);
+        UiRect pointer = Assert.Single(theme.Pointers);
+        UiRect selectedSwitch = Element(view, "mod-row-toggle-" + clicked).Bounds;
+        Assert.True(pointer.X < Element(view, "commands").Bounds.X);
+        Assert.Equal(selectedSwitch.Y + selectedSwitch.Height / 2, pointer.Y + pointer.Height / 2, precision: 2);
 
         menu.Navigate(MenuInput.Down);
-        view = Arrange(menu);
+        view = Arrange(menu, width, height);
         int next = PackageIndex(menu, menu.SelectedEntry!.Id);
         Assert.Equal(PackageIndex(menu, clicked) + 1, next);
-        Assert.Equal("mod-selected-toggle", view.FocusedElement?.Id);
+        Assert.Equal("commands", view.FocusedElement?.Id);
         menu.Navigate(MenuInput.PageDown);
-        view = Arrange(menu);
+        view = Arrange(menu, width, height);
         Assert.True(PackageIndex(menu, menu.SelectedEntry!.Id) > next);
-        Assert.Equal("mod-selected-toggle", view.FocusedElement?.Id);
+        Assert.Equal("commands", view.FocusedElement?.Id);
     }
 
     [Fact]
@@ -242,7 +256,7 @@ public sealed class ModsViewTests : IDisposable
                 menu.Data.Settings["Text scale"] = scale;
                 UiView view = Arrange(menu, width, height);
                 using Bitmap bitmap = new(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
-                using BattlePreviewCanvas canvas = new(bitmap, root);
+                using PreviewCanvas canvas = new(bitmap, root);
                 view.Draw(canvas, menu.CreateTheme());
                 UiElement tabs = Element(view, "mod-workspace-tabs");
                 UiElement list = Element(view, "commands");
@@ -263,7 +277,7 @@ public sealed class ModsViewTests : IDisposable
                 Assert.True(workWidth * workHeight >= rootBounds.Width * rootBounds.Height * 0.75f, $"{width}×{height}, {theme}, {scale}: {workWidth * workHeight / (rootBounds.Width * rootBounds.Height):P1}");
                 if (width == 640)
                 {
-                    menu.Navigate(MenuInput.Confirm);
+                    view.Pointer(list.Bounds.X + 30, list.Bounds.Y + 20, true);
                     view = Arrange(menu, width, height);
                     Assert.True(Element(view, "installed-back").Visible);
                     Assert.False(Element(view, "commands").Visible);
@@ -478,8 +492,11 @@ public sealed class ModsViewTests : IDisposable
 
     private sealed class PreviewTheme : UiTheme
     {
+        public List<UiRect> Pointers { get; } = [];
+
         public override void Pointer(IUiCanvas canvas, float x, float y, float size = 10)
         {
+            Pointers.Add(new(x, y, size * 1.5f, size));
             canvas.Line(x, y, x + size, y + size / 2, Foreground, 2);
             canvas.Line(x + size, y + size / 2, x, y + size, Foreground, 2);
         }

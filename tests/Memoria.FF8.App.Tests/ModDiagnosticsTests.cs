@@ -54,15 +54,24 @@ public sealed class ModDiagnosticsTests
 
         File.WriteAllText(workspace.Descriptor, """{"id":"diagnostic-example","name":false,"package":"Memoria","description":{"en":"Example"}}""");
         ModDiagnostic? first = null;
+        UiView rejectedView = emptyView;
+        UiList? rejectedGroups = null;
         workspace.PumpUntil(() =>
         {
             first = workspace.Runtime.Diagnostics.SingleOrDefault(diagnostic => diagnostic.Code == "native-descriptor");
-            return first is not null;
+            if (first is null)
+            {
+                return false;
+            }
+
+            rejectedView = menu.BuildView();
+            rejectedGroups = Assert.IsType<UiList>(Assert.Single(Descendants(rejectedView.Root), element => element.Id == "commands"));
+            // A later file notification can clear the reload-failed message while another refresh is pending.
+            return rejectedGroups.SecondaryItems.SequenceEqual(["2"]);
         });
         Assert.Equal(generation, workspace.Runtime.Catalog.Generation);
-        Assert.NotSame(emptyView, menu.BuildView());
-        Assert.Equal("Named test mod", Assert.Single(menu.Entries).Label);
-        Assert.Equal("2", Assert.Single(Assert.IsType<UiList>(Find(menu, "commands")).SecondaryItems));
+        Assert.NotSame(emptyView, rejectedView);
+        Assert.Equal("Named test mod", Assert.Single(rejectedGroups!.Items));
 
         menu.Navigate(MenuInput.FocusLeft);
         menu.Navigate(MenuInput.Confirm);

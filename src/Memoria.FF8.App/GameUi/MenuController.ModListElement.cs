@@ -164,6 +164,7 @@ public sealed partial class MenuController
             return new()
             {
                 Id = id,
+                Focusable = focusCard,
                 Text = label,
                 Value = view.Package.RequestedEnabled,
                 Enabled = menus.CanToggleInstalled(view),
@@ -174,7 +175,7 @@ public sealed partial class MenuController
                 ValueChanged = value =>
                 {
                     menus.SelectMod(view.Package.Id);
-                    menus.modFocusedControlId = menus.installedModNarrow && !focusCard ? id : "mod-selected-toggle";
+                    menus.modFocusedControlId = focusCard ? id : "commands";
                     menus.Execute(new("mod-toggle", view.Package.Id, Value: value ? "1" : "0"));
                 }
             };
@@ -304,10 +305,6 @@ public sealed partial class MenuController
                 Place(actions, default, false);
             }
 
-            if (primary is UiToggleSettingRow toggle)
-            {
-                toggle.Id = menus.installedModNarrow ? "mod-selected-toggle" : "mod-card-toggle";
-            }
             if (visible && primary is not null && (menus.installedModNarrow || primary is not UiToggleSettingRow))
             {
                 float height = primary.Measure(new(inner.Width, inner.Height)).Height;
@@ -373,26 +370,11 @@ public sealed partial class MenuController
                     {
                         continue;
                     }
-                    UiToggleSettingRow toggle = owner.InstalledToggle(view, RowToggleId(view.Package.Id), "", false);
-                    toggle.FocusChanged = focused =>
-                    {
-                        if (focused)
-                        {
-                            MenuController menus = owner.menus;
-                            if (!view.Package.Id.Equals(menus.selectedModId, StringComparison.OrdinalIgnoreCase))
-                            {
-                                menus.SelectMod(view.Package.Id);
-                                menus._view = null;
-                            }
-                            menus.modFocusedControlId = menus.installedModNarrow ? RowToggleId(view.Package.Id) : "mod-selected-toggle";
-                        }
-                    };
+                    UiToggleSettingRow toggle = owner.InstalledToggle(view, "mod-row-toggle-" + view.Package.Id, "", false);
                     Children.Add(toggle);
                     toggles[index] = toggle;
                 }
             }
-
-            private static string RowToggleId(string id) => InstalledRowTogglePrefix + id;
 
             public override void Arrange(UiRect bounds)
             {
@@ -406,7 +388,6 @@ public sealed partial class MenuController
                     }
                     int slot = index - owner.first;
                     bool visible = Visible && slot >= 0 && slot < owner.menus.modPageSize;
-                    toggle.Id = index == owner.selected && !owner.menus.installedModNarrow ? "mod-selected-toggle" : RowToggleId(owner.rows[index].Id);
                     toggle.FontSize = 14 * owner.scale;
                     Place(toggle, new(bounds.Right - toggleWidth - 8, bounds.Y + slot * owner.rowHeight + 1, toggleWidth, owner.rowHeight - 2), visible);
                 }
@@ -431,6 +412,15 @@ public sealed partial class MenuController
                 {
                     string empty = owner.menus.modService!.View.Outcome == ModUpdateOutcome.Updating ? owner.menus.SystemText("ui.drawself.empty.loading.installed.mods", "Loading installed mods…") : owner.menus.OrdinaryModViews.Any() ? owner.menus.SystemText("ui.drawself.empty.no.matching.mods.clear.filters", "No matching mods · Clear filters") : owner.menus.SystemText("ui.drawself.empty.no.mods.found", "No mods found");
                     canvas.Text(empty, 17 * owner.scale, Bounds.Inset(10), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
+                }
+            }
+
+            protected override void DrawPointer(IUiCanvas canvas, UiTheme theme)
+            {
+                if (owner.rows.Length > 0)
+                {
+                    float y = Bounds.Y + (owner.selected - owner.first + 0.5f) * owner.rowHeight;
+                    theme.Pointer(canvas, Bounds.X - 7, y - 5);
                 }
             }
 
@@ -469,8 +459,13 @@ public sealed partial class MenuController
                 switch (key)
                 {
                     case UiKey.Confirm:
+                        if (toggles.ElementAtOrDefault(owner.selected)?.Key(UiKey.Confirm) != true)
+                        {
+                            owner.menus.OpenInstalledCard();
+                        }
+                        return true;
+                    case UiKey.Left:
                     case UiKey.Right:
-                        owner.menus.OpenInstalledCard();
                         return true;
                     case UiKey.PageUp:
                     case UiKey.PageDown:
@@ -492,10 +487,18 @@ public sealed partial class MenuController
                     return;
                 }
                 int slot = (int)((y - Bounds.Y) / owner.rowHeight);
-                if (slot < owner.menus.modPageSize && owner.first + slot < owner.rows.Length)
+                int index = owner.first + slot;
+                if (slot < owner.menus.modPageSize && index < owner.rows.Length)
                 {
-                    owner.menus.SelectMod(owner.rows[owner.first + slot].Id);
-                    owner.menus.OpenInstalledCard();
+                    if (toggles[index] is { Enabled: true } toggle && toggle.Bounds.Contains(x, y))
+                    {
+                        toggle.Pointer(x, y);
+                    }
+                    else
+                    {
+                        owner.menus.SelectMod(owner.rows[index].Id);
+                        owner.menus.OpenInstalledCard();
+                    }
                 }
             }
         }
