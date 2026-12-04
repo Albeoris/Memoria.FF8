@@ -285,7 +285,7 @@ public sealed class DebugRoomSettingsTests
     }
 
     [Fact]
-    public void QuitIsLastAndOffersTitleOrExitBeforeRequestingExitFromTheHost()
+    public void QuitOnlyOffersReturningToTitle()
     {
         int requests = 0;
         MenuController menus = new();
@@ -293,18 +293,16 @@ public sealed class DebugRoomSettingsTests
         menus.Open("debug-session", true);
 
         Assert.Equal("quit", menus.Entries[^1].Id);
+        Assert.False(menus.Entries[^1].Enabled);
+        menus.ReturnToTitleRequested += () => { };
         Assert.True(menus.Entries[^1].Enabled);
         menus.SelectEntry("debug-session", "quit");
-        Assert.Equal(0, requests);
         menus.Navigate(MenuInput.Confirm);
 
-        Assert.Equal(0, requests);
         Assert.Equal("debug-quit", menus.ScreenId);
-        Assert.Equal(new[] { "title", "exit" }, menus.Entries.Select(entry => entry.Id));
-        Assert.False(menus.Entries[0].Enabled);
-        menus.SelectEntry("debug-quit", "exit");
-        menus.Navigate(MenuInput.Confirm);
-        Assert.Equal(1, requests);
+        Assert.Equal("title", Assert.Single(menus.Entries).Id);
+        menus.Execute(new MenuAction("quit-game"));
+        Assert.Equal(0, requests);
     }
 
     [Fact]

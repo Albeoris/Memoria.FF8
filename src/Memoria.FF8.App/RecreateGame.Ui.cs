@@ -1001,7 +1001,7 @@ internal sealed partial class RecreateGame
         if (input.Confirm || keyboard.UiConfirmRequested)
         {
             DispatchMenuInput(MenuInput.Confirm);
-            if (saveMenu.IsOpen || chocoboJourneyActive)
+            if (saveMenu.IsOpen || chocoboJourneyActive || windowCloseDecision is not null)
             {
                 return true;
             }
@@ -1033,7 +1033,7 @@ internal sealed partial class RecreateGame
             if (!searchOwnershipChanged && !SettingsModalChanged())
             {
                 view.Pointer(mouse.X, mouse.Y, mousePressEdge);
-                if (chocoboJourneyActive)
+                if (chocoboJourneyActive || windowCloseDecision is not null)
                 {
                     return true;
                 }

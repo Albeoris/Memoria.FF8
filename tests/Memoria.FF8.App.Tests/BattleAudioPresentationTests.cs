@@ -1,5 +1,6 @@
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 
@@ -94,6 +95,36 @@ public sealed class BattleAudioPresentationTests
         }
         Assert.Throws<ArgumentOutOfRangeException>(() => catalog.MenuSound(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => catalog.MenuSound(48));
+    }
+
+    [Fact]
+    public void InstalledResultCuesAndExperienceLoopUseTheNativeSamplesAndVoice()
+    {
+        string directory = InstalledGame();
+        NativeMusicCatalog catalog = new(directory);
+        Assert.Equal(18u, catalog.MenuSound((int)MenuSound.ItemUsed));
+        Assert.Equal(41u, catalog.MenuSound((int)MenuSound.LevelUp));
+        Assert.Equal(36u, catalog.MenuSound((int)MenuSound.GuardianForceAbilityLearned));
+        GlobalAudioSampleDescriptor descriptor = GlobalAudioFormat.Read(directory, 35);
+        Assert.NotEqual(0u, descriptor.LoopStartPcmByte);
+        Assert.True(descriptor.LoopEndPcmByte > descriptor.LoopStartPcmByte);
+
+        PcmMixer mixer = new();
+        using FieldAudioPresentation presentation = new(directory, "") { OutputFactory = () => new(mixer) };
+        presentation.SetBattleExperienceCountSound(true);
+        Assert.Null(presentation.Error);
+        Assert.Equal(1, presentation.SoundVoiceCount);
+        presentation.StopBattleSoundVoice(29);
+        Assert.Equal(0, presentation.SoundVoiceCount);
+
+        presentation.SetBattleExperienceCountSound(true);
+        short[] output = new short[44100];
+        mixer.Render(output);
+        Assert.Contains(output, sample => sample != 0);
+        presentation.SetBattleExperienceCountSound(false);
+        Assert.Equal(0, presentation.SoundVoiceCount);
+        mixer.Render(output);
+        Assert.All(output, sample => Assert.Equal(0, sample));
     }
 
     [Fact]

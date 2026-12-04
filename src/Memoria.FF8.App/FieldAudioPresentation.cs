@@ -350,6 +350,20 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         });
     }
 
+    internal void SetBattleExperienceCountSound(bool playing)
+    {
+        const byte voice = 29;
+        const uint effect = 35;
+        if (playing)
+        {
+            TryOutput(() => PlayPresentationSound(effect, voice));
+        }
+        else
+        {
+            StopBattleSoundVoice(voice);
+        }
+    }
+
     public void PlayBattleModuleSound(NativeBattleModuleSound sound)
     {
         TryOutput(() => PlayBattleModuleSoundStrict(sound));

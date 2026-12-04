@@ -308,6 +308,7 @@ internal sealed partial class RecreateGame
     {
         if (presentedBattle != active)
         {
+            battleHud?.StopExperienceCountSound();
             DisposeBattleTextures();
             presentedBattle = active;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
@@ -323,6 +324,7 @@ internal sealed partial class RecreateGame
             }
             battleHud.ConfigureGuardianForceLearning(CreateBattleGuardianForceLearningMenu);
             battleHud.SoundRequested += cue => fieldAudio?.PlayUiSound(cue);
+            battleHud.ExperienceCountSoundRequested += playing => fieldAudio?.SetBattleExperienceCountSound(playing);
             battleHud.SlotsSoundRequested += cue => fieldAudio?.PlayTripleTriadSound(cue);
             battleHud.NativeButtonBindingHint = keyboard.NativeButtonBindingPrompt;
             slotsInputReleasePending = false;
@@ -914,6 +916,7 @@ internal sealed partial class RecreateGame
 
     private void ClearBattlePresentation(bool synchronizeAudio = true)
     {
+        battleHud?.StopExperienceCountSound();
         debugBattle = null;
         if (synchronizeAudio)
         {

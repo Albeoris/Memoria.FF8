@@ -37,6 +37,8 @@ On-screen hints follow the last device you use. A keyboard press shows keyboard 
 | Rotate left / previous character | H | Left shoulder |
 | Rotate right / next character | G | Right shoulder |
 
+To close the game from the FFVIII party menu, choose **Exit game** immediately after **Save**. Choose **Cancel** to return to the party menu, or **Exit** to close the game and discard unsaved progress.
+
 At the castle organ, play the four note keys together. If your keyboard drops simultaneous keys, hold **Right Ctrl** and tap the four displayed notes one at a time. When you hear the chord, release **Right Ctrl** and press **Pause** to leave the organ. You can rebind **Hold field action buttons** under **Settings → Controls → Button bindings → Interaction**.
 
 During the Lunatic Pandora attack on Esthar, press **Card / detail** (default **S**, Xbox **X** / PlayStation **Square**) to show or hide the contact-point picture and caption. The countdown and progress bar remain visible when the hint is hidden.

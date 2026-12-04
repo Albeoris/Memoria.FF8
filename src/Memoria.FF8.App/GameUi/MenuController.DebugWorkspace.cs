@@ -10,7 +10,7 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> DebugFamilies() =>
     [
-        new("debug-session", SystemText("debug.family.session", "Session"), SystemText("debug.family.session.help", "Change names, switch worlds or leave the game."), "debug-session"),
+        new("debug-session", SystemText("debug.family.session", "Session"), SystemText("debug.family.session.help", "Change names, switch worlds or return to the title screen."), "debug-session"),
         new("debug-battle", SystemText("debug.family.battle", "Battle"), SystemText("debug.family.battle.help", "Set encounter rules, edit party equipment or build an isolated battle."), "debug-battle"),
         new("debug-resources", SystemText("debug.family.resources", "Scene and resources"), SystemText("debug.family.resources.help", "Inspect fields or edit resources and packages."), "debug-resources"),
         new("debug-interface", SystemText("debug.family.interface", "Interface and translation"), SystemText("debug.family.interface.help", "Preview game screens and open the translation workbench."), "debug-interface"),
@@ -23,7 +23,7 @@ public sealed partial class MenuController
     [
         new("debug-names", SystemText("debug.session.names", "Names"), SystemText("ui.register.entry.help.edit.supported.names.in.the.current.game.save", "Edit supported names in the current game. Save normally to retain them."), "debug-names", Enabled: NamingAvailable),
         new("world-switch", SystemText("debug.session.switch.ff7", "Switch world: FFVII"), WorldSwitchHelp, Action: new("switch-world"), Enabled: WorldSwitchAvailable),
-        new("quit", SystemText("ui.register.entry.label.quit", "Quit"), SystemText("debug.quit.help", "Return to the title screen or exit the game."), "debug-quit", Enabled: QuitAvailable || ReturnToTitleAvailable)
+        new("quit", SystemText("ui.register.entry.label.quit", "Quit"), SystemText("debug.quit.help", "Return to the title screen."), "debug-quit", Enabled: ReturnToTitleAvailable)
     ];
 
     internal IReadOnlyList<MenuEntry> DebugResourceEntries() =>

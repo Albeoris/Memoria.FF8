@@ -8,7 +8,7 @@ Press **F2** to open Debug Room, or change its binding in [Controls](controls.md
 
 | Section | Purpose |
 | --- | --- |
-| Session | Rename characters, switch worlds, return to the title screen or quit. |
+| Session | Rename characters, switch worlds or return to the title screen. |
 | Battle | Set encounter rules, edit party weapons and Limit Breaks, adjust current-game rules or launch an isolated laboratory scenario. |
 | Scene and resources | Inspect the current field, textures and [models](../modding/model-mods.md). Open the 3D field, lighting or mod tools. |
 | Interface and translation | Try the menu gallery or open the translation workbench. Gallery changes stay in the example. |

@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8;
 
@@ -84,6 +85,9 @@ internal sealed partial class RecreateGame
             bool accepted = windowCloseDecision.GetAwaiter().GetResult();
             windowCloseDecision = null;
             keyboard.SuppressHeldUiInput();
+            MouseState mouse = physicalInput.ReadMouse();
+            previousMenuWheel = mouse.ScrollWheelValue;
+            previousUiMousePressed = physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed;
             if (accepted)
             {
                 authoringExitAllowed |= windowCloseWithoutAuthoringSave;

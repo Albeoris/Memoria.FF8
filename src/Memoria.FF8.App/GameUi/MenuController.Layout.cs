@@ -300,7 +300,8 @@ public sealed partial class MenuController
 
     private UiElement Help()
     {
-        string help = LanguageChangeInProgress ? LanguageChangeStatus() : ScreenId == "main" && !ShowMainScreenTitle && !IsSelectingCharacter ? FormatSystemText("ui.help.help.main.template", "{0} Menu", (SelectedEntry?.Label ?? SystemText("ui.help.help.main", "Main"))) : SelectedEntry?.Help ?? CurrentScreen.Help;
+        MenuEntry? entry = SelectedEntry;
+        string help = LanguageChangeInProgress ? LanguageChangeStatus() : ScreenId == "main" && !ShowMainScreenTitle && !IsSelectingCharacter && entry?.Action?.Kind != "quit-game" ? FormatSystemText("ui.help.help.main.template", "{0} Menu", (entry?.Label ?? SystemText("ui.help.help.main", "Main"))) : entry?.Help ?? CurrentScreen.Help;
         string caption = ScreenId == "main" && ShowMainScreenTitle ? CurrentScreen.Title : SystemText("ui.help.panel.help", "HELP");
         return Panel(caption, Label(Message.Length > 0 ? Message : help, IsOriginalMenuPage ? 22 : 18, UiTextFlow.Wrap));
     }

@@ -119,6 +119,153 @@ public sealed class BattleResultsSequenceTests
         Assert.Equal(new[] { MenuSound.ItemUsed, MenuSound.ItemUsed }, sounds);
     }
 
+    [Theory]
+    [InlineData("finish")]
+    [InlineData("skip")]
+    [InlineData("teardown")]
+    public void ContinuingExperienceStartsOneCountSoundAndReleasesIt(string ending)
+    {
+        BattleRewardSummary rewards = Summary() with
+        {
+            CharacterExperience = new Dictionary<byte, ushort> { [0] = 50 },
+            CharacterGrowth = [new(0, 980, 1030, 1, 2, 20, 970)]
+        };
+        BattleHudController hud = new(Session(magicRecordId: 0), (_, _) => { }, () => { }, () => { }, previewRewards: () => rewards);
+        List<bool> countSound = [];
+        List<MenuSound> cues = [];
+        hud.ExperienceCountSoundRequested += countSound.Add;
+        hud.SoundRequested += cues.Add;
+
+        Confirm(hud);
+        Assert.Empty(countSound);
+        hud.AdvancePresentation(TimeSpan.FromMilliseconds(35));
+        Assert.Empty(countSound);
+        hud.AdvancePresentation(TimeSpan.FromMilliseconds(65));
+        Assert.True(Assert.Single(countSound));
+
+        switch (ending)
+        {
+            case "finish":
+                hud.AdvancePresentation(TimeSpan.FromSeconds(2));
+                break;
+            case "skip":
+                hud.ConfirmResult();
+                break;
+            case "teardown":
+                hud.StopExperienceCountSound();
+                break;
+        }
+        hud.StopExperienceCountSound();
+
+        Assert.Equal(new[] { true, false }, countSound);
+        if (ending == "teardown")
+        {
+            Assert.DoesNotContain(MenuSound.LevelUp, cues);
+        }
+        else
+        {
+            Assert.True(hud.ExperienceFinished);
+            hud.AdvancePresentation(TimeSpan.FromSeconds(2));
+            Assert.Equal(1, cues.Count(cue => cue == MenuSound.LevelUp));
+            Assert.Equal(MenuSound.LevelUp, cues[^1]);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(50, GameplayLevelRules.DefaultMaximumLevel)]
+    public void ZeroOrCappedExperienceCommitsWithoutTheCountSound(int awarded, int level)
+    {
+        BattleRewardSummary rewards = Summary() with
+        {
+            CharacterExperience = new Dictionary<byte, ushort> { [0] = (ushort)awarded },
+            CharacterGrowth = [new(0, 2000, 2000, level, level, 0, 0)]
+        };
+        BattleHudController hud = new(Session(magicRecordId: 0), (_, _) => { }, () => { }, () => { }, previewRewards: () => rewards);
+        List<bool> countSound = [];
+        List<MenuSound> cues = [];
+        hud.ExperienceCountSoundRequested += countSound.Add;
+        hud.SoundRequested += cues.Add;
+
+        Confirm(hud);
+        hud.AdvancePresentation(TimeSpan.FromSeconds(2));
+
+        Assert.True(hud.ExperienceFinished);
+        Assert.Empty(countSound);
+        Assert.DoesNotContain(MenuSound.LevelUp, cues);
+    }
+
+    [Fact]
+    public void ExperiencePlaysLevelUpWhenTheDisplayedAmountReachesTheThreshold()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        NativeStatCurve curve = vitals.Definitions.Characters[vitals.Records[0].CharacterId];
+        const int level = 5;
+        uint threshold = NativeStatDefinitions.ExperienceForLevel(level + 1, curve);
+        uint step = Math.Max(1u, (threshold - NativeStatDefinitions.ExperienceForLevel(level, curve)) >> 7);
+        uint before = threshold - 4 * step;
+        uint after = threshold + 8 * step;
+        BattleRewardSummary rewards = Summary() with
+        {
+            CharacterExperience = new Dictionary<byte, ushort> { [0] = checked((ushort)(after - before)) },
+            CharacterGrowth = [new(0, before, after, level, level + 1, threshold - before, NativeStatDefinitions.ExperienceForLevel(level + 2, curve) - after)]
+        };
+        BattleHudController hud = new(Session(magicRecordId: 0, vitals: vitals), (_, _) => { }, () => { }, () => { }, previewRewards: () => rewards);
+        List<MenuSound> cues = [];
+        hud.SoundRequested += cues.Add;
+
+        Confirm(hud);
+        hud.AdvancePresentation(TimeSpan.FromMilliseconds(100));
+        Assert.DoesNotContain(MenuSound.LevelUp, cues);
+        hud.AdvancePresentation(TimeSpan.FromMilliseconds(34));
+        Assert.True(hud.ExperienceCounting);
+        Assert.Equal(MenuSound.LevelUp, cues[^1]);
+
+        hud.AdvancePresentation(TimeSpan.FromSeconds(2));
+        Assert.True(hud.ExperienceFinished);
+        Assert.Equal(1, cues.Count(cue => cue == MenuSound.LevelUp));
+    }
+
+    [Theory]
+    [InlineData(false, false, false, MenuSound.ItemUsed)]
+    [InlineData(false, true, true, MenuSound.LevelUp)]
+    [InlineData(true, true, false, MenuSound.GuardianForceAbilityLearned)]
+    [InlineData(true, false, true, MenuSound.GuardianForceAbilityLearned)]
+    public void EnteringGuardianSummaryPlaysExactlyOneNotification(bool learned, bool leveled, bool loot, MenuSound expected)
+    {
+        BattleRewardSummary rewards = Summary() with
+        {
+            AbilityPointsNotice = 7,
+            GuardianForceGrowth = [new(0, 1, (byte)(leveled ? 2 : 1), learned ? [11] : [])],
+            LootOffers = loot ? [new(false, 1, 1, true)] : []
+        };
+        BattleHudController hud = new(Session(), (_, _) => { }, () => { }, () => { }, previewRewards: () => rewards);
+        List<MenuSound> cues = [];
+        hud.SoundRequested += cues.Add;
+        Confirm(hud);
+        Confirm(hud);
+        Settle(hud);
+        if (loot)
+        {
+            hud.ConfirmResult();
+        }
+        cues.Clear();
+
+        if (loot)
+        {
+            hud.AdvancePresentation(TimeSpan.FromSeconds(2));
+        }
+        else
+        {
+            hud.ConfirmResult();
+        }
+        hud.AdvancePresentation(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(BattleResultPage.GuardianForce, hud.ResultPage);
+        Assert.Equal(expected, Assert.Single(cues));
+    }
+
     [Fact]
     public void ExplicitZeroNoticeSuppressesGuardianSummaryDespiteNonzeroAwards()
     {
@@ -379,9 +526,9 @@ public sealed class BattleResultsSequenceTests
         return new BattleRewardSummary(new Dictionary<byte, ushort>(), new Dictionary<byte, ushort>(), new Dictionary<int, ushort>(), [], []);
     }
 
-    private static BattleSession Session()
+    private static BattleSession Session(int? magicRecordId = null, NativeCharacterVitals? vitals = null)
     {
-        return BattleHudTestPresentation.Victory(new BattleDefinition { Combatants = [new() { Id = "party-0", Name = "Squall", IsPlayer = true }, new() { Id = "enemy-0", Name = "Bite Bug" }] }, BattleAtbMode.Normal);
+        return BattleHudTestPresentation.Victory(new BattleDefinition { Combatants = [new() { Id = "party-0", Name = "Squall", IsPlayer = true, MagicRecordId = magicRecordId }, new() { Id = "enemy-0", Name = "Bite Bug" }], MagicVitals = vitals }, BattleAtbMode.Normal);
     }
 
     private static void Settle(BattleHudController hud)

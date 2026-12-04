@@ -9,8 +9,10 @@ public enum MenuSound
     BattleCommandCursor = 4,
     Error = 5,
     ItemUsed = 8,
+    LevelUp = 9,
     Recovery = 10,
     StatusRecovery = 11,
+    GuardianForceAbilityLearned = 16,
     Junction = 17,
     SaveLoadComplete = 19,
     BattleLimitCursor = 21

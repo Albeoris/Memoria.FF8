@@ -847,6 +847,7 @@ public sealed partial class BattleHudController
     {
         if (session.Outcome != BattleOutcome.Active && (!session.CanReturnToField || !completionRequested))
         {
+            StopExperienceCountSound();
             completionRequested = session.CanReturnToField;
             try
             {

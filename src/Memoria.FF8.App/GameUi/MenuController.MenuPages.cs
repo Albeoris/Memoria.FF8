@@ -101,7 +101,8 @@ public sealed partial class MenuController
         }
         var sidebar = Grid([6.3f, 0.3f, 1.4f], [1], 0);
         Place(page, sidebar, 0, 1 - partyColumn, 3);
-        Place(sidebar, Panel(null, Commands(40, 29)), 0);
+        float commandRowHeight = CanRequestExit && TextScale <= 1 && !FontPreferences.ActiveAppearanceStyle.ComfortableRows ? Math.Min(40, 480f / (Entries.Count * TextScale)) : 40;
+        Place(sidebar, Panel(null, Commands(commandRowHeight, 29)), 0);
         Place(page, Panel(null, Label(Data.Location, 29)), 2, partyColumn);
         string time = Data.PlayTime.HasValue ? $"{(int)Data.PlayTime.Value.TotalHours:00}:{Data.PlayTime.Value.Minutes:00}" : "--:--";
         List<string> readouts = [FormatSystemText("ui.buildmain.details.play", "PLAY  {0}", time)];

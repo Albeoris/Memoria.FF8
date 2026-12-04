@@ -5,6 +5,18 @@ namespace Memoria.FF8.GameUi;
 /// <summary>Menu information architecture. Native effects remain owned by the live provider.</summary>
 public static class MenuCatalog
 {
+    private static IEnumerable<MenuEntry> MainCommands(MenuController controller)
+    {
+        foreach (MenuScreenDefinition screen in controller.Definitions.Where(screen => screen.MainCommand))
+        {
+            yield return MainCommand(controller, screen);
+            if (screen.Id == "save" && controller.CanRequestExit)
+            {
+                yield return new MenuEntry("exit", controller.SystemText("game.exit.title", "Exit game"), controller.SystemText("ui.register.entry.help.quit.game", "Exit the game."), Action: new MenuAction("quit-game"));
+            }
+        }
+    }
+
     private static MenuEntry MainCommand(MenuController controller, MenuScreenDefinition screen)
     {
         NativeCommandSeal seal = screen.Id switch
@@ -40,7 +52,7 @@ public static class MenuCatalog
             controller.Register(new MenuScreenDefinition { Id = id, Title = title, Help = help, Entries = entries, Details = details ?? (c => Boundary(c)), Layout = id.StartsWith("battle-", StringComparison.Ordinal) ? MenuLayout.BattleHud : layout, MainCommand = main, GalleryEligible = galleryEligible, Columns = columns });
         }
 
-        Add("main", "Menu", "Select a command.", true, c => [.. c.Definitions.Where(s => s.MainCommand).Select(s => MainCommand(c, s)), .. c.MainChocoboJourneyEntries()], layout: MenuLayout.Main);
+        Add("main", "Menu", "Select a command.", true, c => [.. MainCommands(c), .. c.MainChocoboJourneyEntries()], layout: MenuLayout.Main);
         Add("junction", "Junction", "Junction Guardian Forces, magic, commands and abilities.", true, c =>
         [
             Link(c, "junction-options", c.SystemText("ui.register.entry.help.junction", "Junction"), c.SystemText("ui.register.entry.help.junction.a.gf.or.magic", "Junction a GF or magic.")),
@@ -172,12 +184,11 @@ public static class MenuCatalog
         Add("debug-policy-confirm", "Confirm automatic victory", "This can immediately finish the active or pending encounter.", false, c => [Action(c, "cancel", c.SystemText("ui.register.entry.help.cancel", "Cancel"), c.SystemText("ui.register.entry.help.keep.the.current.encounter.policy", "Keep the current encounter policy."), "menu-back"), Action(c, "apply", c.SystemText("ui.register.entry.help.use.automatic.victory", "Use automatic victory"), c.SystemText("ui.register.entry.help.finish.the.current.encounter.and.use.automatic.victory", "Finish the current encounter and use automatic victory for later encounters."), "encounter-policy-confirm")]);
         Add("debug-gallery", "Debug Room / UI tools · Preview / Fixture", "Inspect isolated registered menu fixtures.", false, c => [Action(c, "reset", c.SystemText("ui.register.entry.help.reset.all.fixture.data", "Reset all fixture data"), c.SystemText("ui.register.entry.help.reset.only.this.isolated.menu.fixture", "Reset only this isolated menu fixture."), "demo-reset"), .. c.Definitions.Where(s => s.GalleryEligible).Select(s => new MenuEntry(s.Id, s.Title, c.FormatSystemText("ui.register.entry.help.preview", "Preview {0}. {1}", s.Title, s.Help), s.Id, PreviewCharacter(c, s.Id)))], c => [c.FormatSystemText("ui.register.details.registered.screens", "Registered screens: {0}", c.Definitions.Count), c.SystemText("ui.register.details.menu.fixture.writes.stay.in.memory", "Menu fixture writes stay in memory."), c.SystemText("ui.register.details.cancel.returns.to.debug.room", "Cancel returns to Debug Room.")], MenuLayout.Gallery);
         Add("debug-autoplay", "Automatic play", "Run automatic play and inspect saved reproductions.", false, c => c.AutoPlayEntries(), c => c.AutoPlayDetails());
-        Add("debug-quit", "Quit", "Return to the title screen or exit the game.", false, c =>
+        Add("debug-quit", "Quit", "Return to the title screen.", false, c =>
         [
-            new MenuEntry("title", c.SystemText("debug.quit.title-screen", "Return to title screen"), c.SystemText("debug.quit.title-help", "Return to the title screen. Unsaved game progress will be lost."), Action: new MenuAction("return-to-title"), Enabled: c.ReturnToTitleAvailable),
-            new MenuEntry("exit", c.SystemText("game.exit.title", "Exit game"), c.SystemText("ui.register.entry.help.quit.game", "Exit the game."), Action: new MenuAction("quit-game"), Enabled: c.QuitAvailable)
+            new MenuEntry("title", c.SystemText("debug.quit.title-screen", "Return to title screen"), c.SystemText("debug.quit.title-help", "Return to the title screen. Unsaved game progress will be lost."), Action: new MenuAction("return-to-title"), Enabled: c.ReturnToTitleAvailable)
         ], c => [c.SystemText("debug.quit.unsaved", "Unsaved game progress will be lost. Cancel to keep playing.")]);
-        Add("debug-session", "Session", "Change names, switch worlds or leave the game.", false, c => c.DebugSessionEntries());
+        Add("debug-session", "Session", "Change names, switch worlds or return to the title screen.", false, c => c.DebugSessionEntries());
         Add("debug-resources", "Scene and resources", "Inspect fields and work with installed or authored resources.", false, c => c.DebugResourceEntries());
         Add("debug-interface", "Interface and translation", "Preview game screens and open the translation workbench.", false, c => c.DebugInterfaceEntries());
         Add("debug-diagnostics", "Diagnostics", "Record frame timings, run automation and edit developer shortcuts.", false, c => c.DebugDiagnosticEntries());

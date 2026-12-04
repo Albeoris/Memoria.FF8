@@ -68,6 +68,7 @@ public sealed partial class MenuController
     public bool BattleDebugAvailable => BattleDebugRequested is not null;
     internal bool PerformanceTraceAvailable => PerformanceTraceRequested is not null;
     public bool QuitAvailable => QuitRequested is not null;
+    internal bool CanRequestExit => QuitAvailable && !IsDemo && !IsFixtureContext && !Ff7Settings;
     public bool ReturnToTitleAvailable => ReturnToTitleRequested is not null;
     public bool IsDemo { get; private set; }
     public bool IsFixtureContext { get; private set; }
@@ -1109,7 +1110,10 @@ public sealed partial class MenuController
                 }
                 return;
             case "quit-game":
-                QuitRequested?.Invoke();
+                if (IsOpen && ScreenId == "main" && CanRequestExit && !IsSelectingCharacter)
+                {
+                    QuitRequested?.Invoke();
+                }
                 return;
             case "open-battle-debug":
                 if (BattleDebugRequested is null)

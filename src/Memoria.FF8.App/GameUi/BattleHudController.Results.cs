@@ -28,9 +28,11 @@ public sealed partial class BattleHudController
     private bool resultInitialized;
     private bool experienceStarted;
     private bool experienceFinished;
+    private bool experienceCountSoundPlaying;
     private long experienceSubticks;
     private long experienceTicks;
     private const int ResultAnimationTicksPerSecond = 30;
+    private const int ExperienceCountSoundDelay = 2;
     private long resultAgeSubticks = 16 * TimeSpan.TicksPerSecond;
     private long itemTransitionSubticks;
     private int resultItem;
@@ -42,6 +44,7 @@ public sealed partial class BattleHudController
     private Func<int, string> resultAbilityName = id => $"Ability {id}";
 
     public BattleResultPage ResultPage { get; private set; }
+    internal event Action<bool>? ExperienceCountSoundRequested;
     public bool ExperienceCounting => experienceStarted && !experienceFinished;
     public bool ExperienceFinished => experienceFinished;
     internal BattleRewardSummary? ResultRewards
@@ -120,12 +123,45 @@ public sealed partial class BattleHudController
         if (ExperienceCounting)
         {
             experienceSubticks = checked(experienceSubticks + subticks);
-            experienceTicks += experienceSubticks / TimeSpan.TicksPerSecond;
+            long ticks = experienceSubticks / TimeSpan.TicksPerSecond;
             experienceSubticks %= TimeSpan.TicksPerSecond;
-            if (Party.All(actor => RemainingExperience(actor) == 0))
+            if (ticks > 0)
             {
-                experienceFinished = true;
+                AdvanceExperience(ticks);
             }
+        }
+    }
+
+    private void AdvanceExperience(long ticks, bool skip = false)
+    {
+        IReadOnlyList<BattleCombatant> party = Party;
+        var previousLevels = party.Where(actor => CharacterResult(actor) is { } growth && growth.FinalLevel > growth.PreviousLevel)
+            .Select(actor => (Actor: actor, Level: DisplayedExperience(actor).Level))
+            .ToArray();
+
+        experienceTicks += ticks;
+        experienceFinished = skip || party.All(actor => RemainingExperience(actor) == 0);
+        if (experienceFinished)
+        {
+            StopExperienceCountSound();
+        }
+        else if (experienceTicks >= ExperienceCountSoundDelay && !experienceCountSoundPlaying)
+        {
+            experienceCountSoundPlaying = true;
+            ExperienceCountSoundRequested?.Invoke(true);
+        }
+        if (previousLevels.Any(previous => DisplayedExperience(previous.Actor).Level > previous.Level))
+        {
+            SoundRequested?.Invoke(MenuSound.LevelUp);
+        }
+    }
+
+    internal void StopExperienceCountSound()
+    {
+        if (experienceCountSoundPlaying)
+        {
+            experienceCountSoundPlaying = false;
+            ExperienceCountSoundRequested?.Invoke(false);
         }
     }
 
@@ -238,11 +274,13 @@ public sealed partial class BattleHudController
             {
                 experienceStarted = true;
                 experienceSubticks = 0;
-                experienceFinished = Party.All(actor => AwardedExperience(actor) == 0);
+                experienceFinished = Party.All(actor => RemainingExperience(actor) == 0);
             }
             else if (!experienceFinished)
             {
-                experienceFinished = true;
+                SoundRequested?.Invoke(MenuSound.Confirm);
+                AdvanceExperience(0, skip: true);
+                return;
             }
             else
             {
@@ -263,6 +301,10 @@ public sealed partial class BattleHudController
             else if (count == 0 || resultItem + 1 < count)
             {
                 AdvanceResultItem();
+                if (ResultPage == BattleResultPage.GuardianForce)
+                {
+                    return;
+                }
             }
             else
             {
@@ -304,6 +346,18 @@ public sealed partial class BattleHudController
         {
             ResultPage = BattleResultPage.GuardianForce;
             resultAgeSubticks = 0;
+            if (resultGuardianForceRows.Any(row => row.AbilityId.HasValue))
+            {
+                SoundRequested?.Invoke(MenuSound.GuardianForceAbilityLearned);
+            }
+            else if (resultGuardianForceRows.Length > 0)
+            {
+                SoundRequested?.Invoke(MenuSound.LevelUp);
+            }
+            else
+            {
+                SoundRequested?.Invoke(MenuSound.ItemUsed);
+            }
         }
         else
         {
