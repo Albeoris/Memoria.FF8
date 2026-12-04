@@ -99,9 +99,12 @@ internal sealed partial class RecreateGame
 
     private GameState WriteImportedGameplaySave(GameState state, string path, Action<GameState>? validateContinuation)
     {
+        GameResourceHost? live = resourceHost;
+        using GameResourceHost? independent = OpenIndependentPlayerReadProfile(live, state.GameplayPreferences.Difficulty);
+        GameResourceHost? selected = independent ?? live;
         GameSession imported = new(state);
-        using MovieClock clock = new(imported, options.GameDirectory, options.MediaToolsDirectory, resourceHost is null ? null : resourceHost.ResolveGameFile);
-        using GameWorld candidate = new(imported, options.GameDirectory, clock, resourceHost?.Resources, sharedAssets: world?.ValidationAssets, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods);
+        using MovieClock clock = new(imported, options.GameDirectory, options.MediaToolsDirectory, selected is null ? null : selected.ResolveGameFile);
+        using GameWorld candidate = AllocateDetachedPlayerWorld(imported, clock, selected);
         candidate.EnsureField();
         return candidate.WriteGameplaySave(path, validateContinuation);
     }

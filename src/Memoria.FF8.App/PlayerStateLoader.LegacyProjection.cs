@@ -22,7 +22,7 @@ internal static partial class PlayerStateLoader
         }
         if (sharedAssets is null && resources is null && modelOverrides is null && readGameplayPolicy is null && prepareCharacterDefinitions is null)
         {
-            using GameResourceHost selected = OpenSelectedHost(new() { GameDirectory = directory });
+            using GameResourceHost selected = GameResourceHost.OpenForPlayerLoad(new() { GameDirectory = directory }, saved.GameplayPreferences.Difficulty);
             return ProjectLegacyPlayerState(saved, directory, resources: selected.Resources, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected));
         }
         using GameAssets? ownedAssets = sharedAssets is null ? new GameAssets(directory, resources: resources, modelOverrides: modelOverrides) : null;
@@ -35,6 +35,7 @@ internal static partial class PlayerStateLoader
         if (modelOverrides is GameResourceHost host)
         {
             host.PrepareStartupGameplayDifficulty(saved.GameplayPreferences.Difficulty);
+            readGameplayPolicy ??= () => host.GameplayPolicy;
         }
         GameSession source = new(saved);
         using GameWorld projection = new(source, directory, resources: resources, sharedAssets: assets, modelOverrides: modelOverrides, readGameplayPolicy: readGameplayPolicy, legacyGameplayProjection: true);

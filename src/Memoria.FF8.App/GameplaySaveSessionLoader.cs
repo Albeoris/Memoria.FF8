@@ -18,11 +18,19 @@ internal static class GameplaySaveSessionLoader
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Validate();
+        GameResourceHost? selectedHost = modelOverrides as GameResourceHost;
+        if (selectedHost is not null)
+        {
+            resources ??= sharedAssets?.Resources ?? selectedHost.Resources;
+            readGameplayPolicy ??= () => selectedHost.GameplayPolicy;
+            prepareCharacterDefinitions ??= initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selectedHost);
+            readSceneMods ??= () => selectedHost.SceneMods;
+        }
         if (document.CompletedGame is not null)
         {
             GameSession transfer = GameWorld.CreateColdProcess(gameDirectory);
             transfer.StartNewGame();
-            if (modelOverrides is GameResourceHost completedHost && completedHost.Mods.Catalog.Hardcore)
+            if (selectedHost?.Mods.Catalog.Hardcore == true)
             {
                 // Reading a transfer must not switch the live profile. The saved preferences are applied to the transfer below.
                 transfer.SetGameplayPreferences(transfer.State.GameplayPreferences with { Difficulty = BattleDifficulty.Hardcore });
@@ -53,11 +61,12 @@ internal static class GameplaySaveSessionLoader
         using GameAssets? ownedAssets = sharedAssets is null ? new GameAssets(gameDirectory, resources: resources, modelOverrides: modelOverrides) : null;
         GameAssets assets = sharedAssets ?? ownedAssets!;
         ResourceService selectedResources = resources ?? assets.Resources;
-        if (modelOverrides is GameResourceHost host)
+        BattleDifficulty difficulty = document.Progression!.Rules.Preferences.Difficulty;
+        if (selectedHost is not null && !selectedHost.HasGameplayDifficulty(difficulty))
         {
-            host.PrepareStartupGameplayDifficulty(document.Progression!.Rules.Preferences.Difficulty);
+            selectedHost.PrepareStartupGameplayDifficulty(difficulty);
         }
-        GameplayTuningPolicy? policy = readGameplayPolicy?.Invoke() ?? (modelOverrides as GameResourceHost)?.GameplayPolicy;
+        GameplayTuningPolicy? policy = readGameplayPolicy?.Invoke();
         Func<GameplayTuningPolicy>? selectedPolicy = policy is null ? null : () => policy;
         GameSession initializer;
         if (executionEnvironment is null)

@@ -10,6 +10,35 @@ namespace Memoria.FF8.App.Tests;
 public sealed class GameplaySaveConfiguredLoadTests
 {
     [Fact]
+    public void Saving_the_active_world_retains_a_pending_difficulty_request()
+    {
+        string game = TestResources.GameDirectory;
+        string folder = Directory.CreateTempSubdirectory("ff8-save-pending-profile-").FullName;
+        try
+        {
+            using GameResourceHost host = new(game, folder, watch: false, modsDirectory: Path.Combine(folder, "Mods"), startupDifficulty: BattleDifficulty.Normal);
+            using GameAssets assets = new(game, resources: host.Resources, modelOverrides: host);
+            GameplaySaveComponentDocument initial = GameplaySaveFieldPartyResumeTests.ThreePartyDocument(assets);
+            GameSession session = new(GameplaySaveSessionLoader.Restore(initial, game, assets, modelOverrides: host));
+            using GameWorld world = new(session, game, resources: host.Resources, sharedAssets: assets, modelOverrides: host);
+            world.EnsureField();
+            Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
+
+            ModCatalogSnapshot published = host.Mods.Catalog;
+            host.RequestGameplayDifficulty(BattleDifficulty.Hardcore);
+            GameState restored = world.WriteGameplaySave(Path.Combine(folder, "slot.sav"));
+            Assert.Equal(session.State.FieldId, restored.FieldId);
+            Assert.Equal(BattleDifficulty.Normal, restored.GameplayPreferences.Difficulty);
+            Assert.Same(published, host.Mods.Catalog);
+            Assert.True(host.Mods.HardcoreModeRequested);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Hardcore_startup_prepares_enabled_encounter_layers_before_restoring_the_save()
     {
         string directory = TestResources.GameDirectory;

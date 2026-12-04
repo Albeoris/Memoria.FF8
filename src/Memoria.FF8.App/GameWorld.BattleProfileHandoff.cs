@@ -21,19 +21,9 @@ internal sealed partial class GameWorld
         GameplaySaveComponentDocument document = CaptureGameplayDocument(source, resume);
         document = document with { Progression = document.Progression!.WithFieldContinuation(continuation), AudioPresentation = source.AudioPresentation };
         document.Validate();
-        GuardianForceAbilityProfile? profile = source.CharacterVitals?.GuardianForceProfile;
-        Func<NativeCharacterVitals, NativeCharacterVitals>? prepareDefinitions;
-        if (modelOverrides is GameResourceHost selected)
-        {
-            prepareDefinitions = initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected);
-        }
-        else
-        {
-            prepareDefinitions = profile is null ? null : initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, profile.AppliedLayers);
-        }
         NativeBattleEffectMemory executionEnvironment = expected.NativeBattleMemory?.EffectMemory ?? throw new InvalidDataException("Battle profile handoff lost its process execution environment.");
         NativeMusicPlaybackState musicProcessHistory = expected.GlobalSoundProcess?.MusicPlayback ?? throw new InvalidDataException("Battle profile handoff lost its process music history.");
-        GameState restored = GameplaySaveSessionLoader.Restore(document, assets.GameDirectory, assets, resources, modelOverrides, readGameplayPolicy, prepareDefinitions, executionEnvironment, musicProcessHistory);
+        GameState restored = GameplaySaveSessionLoader.Restore(document, assets.GameDirectory, assets, resources, modelOverrides, readGameplayPolicy, SavedGuardianForceDefinitions(source.CharacterVitals), executionEnvironment, musicProcessHistory, readSceneMods: readSceneMods);
         GameSession verificationSession = new(restored);
         using GameWorld verification = new(verificationSession, assets.GameDirectory, resources: resources, sharedAssets: assets, readSceneMods: readSceneMods, modelOverrides: modelOverrides, readGameplayPolicy: readGameplayPolicy, applyEncounterMods: applyEncounterMods);
         verification.EnsureField();

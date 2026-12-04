@@ -26,8 +26,6 @@ internal sealed partial class GameResourceHost
 
     internal GameState RestoreResourceRebindState(GameplaySaveComponentDocument document, GameState previous)
     {
-        return GameplaySaveSessionLoader.Restore(document, gameDirectory, resources: Resources, modelOverrides: this, readGameplayPolicy: () => GameplayPolicy,
-            prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, this), executionEnvironment: previous.NativeBattleMemory?.EffectMemory,
-            musicProcessHistory: previous.GlobalSoundProcess?.MusicPlayback, readSceneMods: () => SceneMods);
+        return GameplaySaveSessionLoader.Restore(document, gameDirectory, modelOverrides: this, executionEnvironment: previous.NativeBattleMemory?.EffectMemory, musicProcessHistory: previous.GlobalSoundProcess?.MusicPlayback);
     }
 }

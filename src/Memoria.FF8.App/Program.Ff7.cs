@@ -48,14 +48,14 @@ internal static partial class Program
         return RunCombined(options, PrepareCombined(options, envelope), mediaTools);
     }
 
-    private static PreparedCrossover PrepareCombined(LaunchOptions options, CombinedSessionSave envelope)
+    internal static PreparedCrossover PrepareCombined(LaunchOptions options, CombinedSessionSave envelope)
     {
         envelope.Validate();
         envelope = CrossoverSaveAdapter.NormalizeMappings(envelope);
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8ForResume(envelope);
         BattleDifficulty difficulty = document.Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal;
-        using GameResourceHost selected = new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, startupDifficulty: difficulty);
-        GameState ff8 = GameplaySaveSessionLoader.Restore(document, options.GameDirectory, resources: selected.Resources, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected));
+        using GameResourceHost selected = GameResourceHost.OpenForPlayerLoad(options, difficulty);
+        GameState ff8 = GameplaySaveSessionLoader.Restore(document, options.GameDirectory, modelOverrides: selected);
         bool extendedRosterEnabled = envelope.ActiveGame == SessionGame.Ff7 ? document.Characters.ExtendedRosterEnabled : ff8.CharacterVitals?.ExtendedRosterEnabled ?? document.Characters.ExtendedRosterEnabled;
         envelope = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(envelope, extendedRosterEnabled);
         if (ff8.Scene != SceneKind.Movie || ff8.EventState is not null)

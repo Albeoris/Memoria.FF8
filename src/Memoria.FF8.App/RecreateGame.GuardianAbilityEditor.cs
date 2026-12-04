@@ -32,7 +32,24 @@ internal sealed partial class RecreateGame
     private void ConnectGuardianAbilityEditor()
     {
         resourceHost!.PrepareGuardianForcePublication = PrepareGuardianModPublication;
-        gameMenus!.ConnectGuardianForceEditorAsync(ReadGuardianEditorContext, id => { EnsureLiveMenuCatalog(); return liveMenuCatalog!.GuardianForceName(id) ?? $"GF {id}"; }, id => { EnsureLiveMenuCatalog(); return liveMenuCatalog!.AbilityName(id) ?? ""; }, id => { EnsureLiveMenuCatalog(); return liveMenuCatalog!.AbilityDescription(id) ?? ""; }, keyboard.BindingPrompt, ReviewGuardianDraft, ApplyGuardianDraft, SaveGuardianDraft);
+        gameMenus!.ConnectGuardianForceEditorAsync(
+            ReadGuardianEditorContext,
+            id =>
+            {
+                EnsureLiveMenuCatalog();
+                return liveMenuCatalog!.GuardianForceName(id) ?? $"GF {id}";
+            },
+            id =>
+            {
+                EnsureLiveMenuCatalog();
+                return liveMenuCatalog!.AbilityName(id) ?? "";
+            },
+            id =>
+            {
+                EnsureLiveMenuCatalog();
+                return liveMenuCatalog!.AbilityDescription(id) ?? "";
+            },
+            action => keyboard.BindingPrompt(action), ReviewGuardianDraft, ApplyGuardianDraft, SaveGuardianDraft);
         gameMenus!.GuardianEditorEditionSupported = resourceHost.NativeGameplayModsSupported;
         gameMenus.ConnectGuardianPackageOwnership(ReviewGuardianPackageOwnership, ReviewRemoveMissingGuardianLayer);
         gameMenus.ConnectGuardianRecovery(ReviewRecoveredGuardianLayers);

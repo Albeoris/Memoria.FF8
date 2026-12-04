@@ -151,13 +151,6 @@ internal sealed partial class RecreateGame
     {
         MovieClock nextClock = new(nextSession, options.GameDirectory, options.MediaToolsDirectory, selected.ResolveGameFile);
         GameWorld? nextWorld = null;
-        MonoGameUiCanvas? nextCanvas = null;
-        GameSession previousSession = session;
-        MovieClock previousClock = movieClock;
-        GameWorld? previousWorld = world;
-        MonoGameUiCanvas? previousCanvas = uiCanvas;
-        var previousMenus = gameMenus;
-        bool libraryTransferred = false;
         try
         {
             if (!title)
@@ -166,8 +159,51 @@ internal sealed partial class RecreateGame
                 nextWorld.PrepareSavedBattleLoadouts();
                 nextWorld.EnsureField();
             }
-            nextCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, selected.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image);
+            BindReopenedResourcePresentation(previous, selected, nextSession, nextClock, nextWorld);
+        }
+        catch
+        {
+            nextWorld?.Dispose();
+            nextClock.Dispose();
+            throw;
+        }
 
+        GameSession previousSession = session;
+        MovieClock previousClock = movieClock;
+        GameWorld? previousWorld = world;
+        session = nextSession;
+        world = nextWorld;
+        movieClock = nextClock;
+        previousSession.StateChanged -= LogSessionState;
+        previousSession.CaptureAchievementOwner = null;
+        nextSession.StateChanged += LogSessionState;
+        nextSession.CaptureAchievementOwner = achievements is null ? null : achievements.CaptureOwner;
+        if (nextWorld is not null)
+        {
+            ConfigureWorldPresentation(nextWorld);
+        }
+        autoPlay?.BindSession(nextSession);
+        worldSimulationOwner = null;
+        worldSimulationClock.Reset();
+        fieldGpuPresented = false;
+        worldPresentationDeferred = false;
+        fieldSeconds = 0;
+        previousWorld?.Dispose();
+        previousClock.Dispose();
+    }
+
+    private void BindReopenedResourcePresentation(GameResourceHost previous, GameResourceHost selected, GameSession nextSession, MovieClock nextClock, GameWorld? nextWorld)
+    {
+        GameSession previousSession = session;
+        MovieClock previousClock = movieClock;
+        GameWorld? previousWorld = world;
+        MonoGameUiCanvas? previousCanvas = uiCanvas;
+        MenuController? previousMenus = gameMenus;
+        var previousTutorialCatalogs = nativeTutorialMenuCatalogs;
+        MonoGameUiCanvas nextCanvas = new(GraphicsDevice, batch, pixel, text, options.GameDirectory, selected.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image);
+        bool libraryTransferred = false;
+        try
+        {
             if (previous.ExistingModLibrary is not null)
             {
                 previous.TransferModLibrary(selected);
@@ -196,25 +232,19 @@ internal sealed partial class RecreateGame
             }
             gameMenus = previousMenus;
             resourceHost = previous;
+            uiCanvas = previousCanvas;
+            nativeTutorialMenuCatalogs = previousTutorialCatalogs;
+            nextCanvas.Dispose();
+            throw;
+        }
+        finally
+        {
             session = previousSession;
             world = previousWorld;
             movieClock = previousClock;
-            uiCanvas = previousCanvas;
-            nextCanvas?.Dispose();
-            nextWorld?.Dispose();
-            nextClock.Dispose();
-            throw;
         }
 
         previousMenus?.DisconnectMods();
-        previousSession.StateChanged -= LogSessionState;
-        previousSession.CaptureAchievementOwner = null;
-        nextSession.StateChanged += LogSessionState;
-        nextSession.CaptureAchievementOwner = achievements is null ? null : achievements.CaptureOwner;
-        if (nextWorld is not null)
-        {
-            ConfigureWorldPresentation(nextWorld);
-        }
         selected.PrepareTexturePublication = PrepareTexturePublication;
         liveMenuCatalog = null;
         nativeRefinementDefinitions = null;
@@ -228,14 +258,6 @@ internal sealed partial class RecreateGame
         nativeTextFont?.Dispose();
         nativeTextFont = null;
         languageInventory = null;
-        autoPlay?.BindSession(nextSession);
-        worldSimulationOwner = null;
-        worldSimulationClock.Reset();
-        fieldGpuPresented = false;
-        worldPresentationDeferred = false;
-        fieldSeconds = 0;
-        previousWorld?.Dispose();
-        previousClock.Dispose();
         previousCanvas?.Dispose();
     }
 

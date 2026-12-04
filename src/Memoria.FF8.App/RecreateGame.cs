@@ -102,7 +102,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             EnsureLiveMenuCatalog();
             return liveMenuCatalog!.LocationName(state);
-        }, originalDirectory: options.ControlExclusive || fieldEditor is not null ? null : ReadOriginalSaveDirectory(), loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: !options.ControlExclusive && fieldEditor is null, loadMemoria: path => PlayerStateLoader.Load(path, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, resourceHost, () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, initialized => resourceHost is null ? initialized : GameplaySaveGuardianForceDefinitions.Select(initialized, resourceHost)), gameDirectory: options.GameDirectory);
+        }, originalDirectory: options.ControlExclusive || fieldEditor is not null ? null : ReadOriginalSaveDirectory(), loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: !options.ControlExclusive && fieldEditor is null, loadMemoria: ReadPlayerState, gameDirectory: options.GameDirectory);
         ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: options.ControlExclusive ? null : ReadOriginalSaveDirectory(ff7: true), discoverOriginalSaves: false, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7);
         saveMenu = new PlayerSaveMenu(playerSaves);
         saveMenu.BeforeBankChange = EnsurePlayerSaveBank;
@@ -721,10 +721,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
         return next;
     }
 
-    private GameWorld AllocatePlayerWorld(GameSession owner, MovieClock clock)
+    private GameWorld AllocatePlayerWorld(GameSession owner, MovieClock clock, GameResourceHost? selected = null)
     {
-        resourceHost?.PrepareStartupGameplayDifficulty(owner.State.GameplayPreferences.Difficulty);
-        return new GameWorld(owner, options.GameDirectory, clock, resourceHost?.Resources, options.AudioEnabled, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods, audioOutput: audioOutput)
+        selected ??= resourceHost;
+        selected?.PrepareStartupGameplayDifficulty(owner.State.GameplayPreferences.Difficulty);
+        return new GameWorld(owner, options.GameDirectory, clock, selected?.Resources, options.AudioEnabled, readSceneMods: () => selected?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: selected, readGameplayPolicy: () => selected?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: selected is null ? null : selected.ApplyEncounterMods, audioOutput: audioOutput)
         {
             CaptureEditorPicking = fieldEditor is not null,
             EditorInitialScene = fieldEditor?.StartupScene,
@@ -1300,7 +1301,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 throw new InvalidOperationException("Saving is unavailable at the current FFVII boundary.");
             }
             Memoria.FF7.Runtime.CombinedSessionSave saved = ff7Scene.Capture();
-            GameState ff8 = RestoreFf8Payload(saved);
+            GameState ff8 = ReadWithPlayerProfile(resourceHost!, selectProfile => RestoreFf8Payload(saved, selectProfile));
             validateContinuation?.Invoke(ff8);
             Memoria.FF7.Runtime.CombinedSessionCodec.Save(path, saved);
             crossover = saved;
@@ -1313,16 +1314,54 @@ internal sealed partial class RecreateGame : GamePresentationHost
         return crossover is null ? world.WriteGameplaySave(path, validateContinuation, savedAtUtc, fieldAudio?.CapturePlaybackPositions()) : WriteCombinedPlayerSave(path, validateContinuation, savedAtUtc);
     }
 
+    private GameState ReadPlayerState(string path)
+    {
+        if (resourceHost is not { } live)
+        {
+            return PlayerStateLoader.LoadConfigured(path, options);
+        }
+        using FileStream source = File.OpenRead(path);
+        return ReadWithPlayerProfile(live, selectProfile => PlayerStateLoader.LoadForPlayer(source, path, options.GameDirectory, live, world?.ValidationAssets, selectProfile));
+    }
+
+    private static GameState ReadWithPlayerProfile(GameResourceHost live, Func<Func<BattleDifficulty, GameResourceHost>, GameState> read)
+    {
+        GameResourceHost? independent = null;
+        try
+        {
+            return read(difficulty => (independent ??= OpenIndependentPlayerReadProfile(live, difficulty)) ?? live);
+        }
+        finally
+        {
+            independent?.Dispose();
+        }
+    }
+
+    private static GameResourceHost? OpenIndependentPlayerReadProfile(GameResourceHost? live, BattleDifficulty difficulty)
+    {
+        // A save read must preserve any difficulty change already queued by the live session.
+        return live is not null && !live.HasStableGameplayDifficulty(difficulty) ? live.OpenIndependentGameplayProfile(difficulty, watch: false) : null;
+    }
+
     private void ValidatePlayerState(GameState state)
     {
-        // Validate the VM and asset continuation before replacing the running game.
-        var candidateSession = new GameSession(state);
-        if (state.Scene != SceneKind.Movie || state.EventState is not null)
+        if (state.Scene == SceneKind.Movie && state.EventState is null)
         {
-            using var candidateClock = new MovieClock(candidateSession, options.GameDirectory, options.MediaToolsDirectory, resourceHost is null ? null : resourceHost.ResolveGameFile);
-            using var candidate = new GameWorld(candidateSession, options.GameDirectory, candidateClock, resourceHost?.Resources, sharedAssets: world?.ValidationAssets, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods);
-            candidate.EnsureField();
+            return;
         }
+        GameResourceHost? live = resourceHost;
+        using GameResourceHost? independent = state.CompletedGame is null ? OpenIndependentPlayerReadProfile(live, state.GameplayPreferences.Difficulty) : null;
+        GameResourceHost? selected = independent ?? live;
+        GameSession candidateSession = new(state);
+        using MovieClock candidateClock = new(candidateSession, options.GameDirectory, options.MediaToolsDirectory, selected is null ? null : selected.ResolveGameFile);
+        using GameWorld candidate = AllocateDetachedPlayerWorld(candidateSession, candidateClock, selected);
+        candidate.EnsureField();
+    }
+
+    private GameWorld AllocateDetachedPlayerWorld(GameSession candidateSession, MovieClock candidateClock, GameResourceHost? selected)
+    {
+        GameAssets? sharedAssets = ReferenceEquals(selected, resourceHost) ? world?.ValidationAssets : null;
+        return new(candidateSession, options.GameDirectory, candidateClock, selected?.Resources, sharedAssets: sharedAssets, readSceneMods: () => selected?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: selected, readGameplayPolicy: () => selected?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: selected is null ? null : selected.ApplyEncounterMods);
     }
 
     private static void LogSessionState(GameState state)
@@ -1343,7 +1382,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         ReplacePlayerSession(new GameSession(ChocoboWorldSettings.Migrate(state, resourceHost!.Resources.Source.Edition)));
     }
 
-    private void ReplacePlayerSession(GameSession replacement, MovieClock? preparedClock = null, GameWorld? preparedWorld = null)
+    private void ReplacePlayerSession(GameSession replacement, MovieClock? preparedClock = null, GameWorld? preparedWorld = null, bool menusPrepared = false)
     {
         ExitChocoboJourney();
         EndStartup();
@@ -1408,7 +1447,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         fieldRenderFaulted = false;
         presentationTiming.DiscardPendingTime();
         presentationPacer.Reset();
-        if (gameMenus is not null)
+        if (!menusPrepared && gameMenus is not null)
         {
             InitializeSessionMenus();
         }
@@ -2140,7 +2179,6 @@ internal sealed partial class RecreateGame : GamePresentationHost
             traceReport?.Dispose();
             ff7Scene?.Dispose();
             crossoverSetup?.Dispose();
-            crossoverAssets?.Dispose();
             confirmationOverlay.Dispose();
             chocoboJourneyAudio?.Dispose();
             chocoboJourneyTexture?.Dispose();

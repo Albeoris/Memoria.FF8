@@ -1034,6 +1034,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         ReplaceOriginGameplayProfile(null);
         guestEffectResources.Dispose();
+        mappedAppearanceAssets?.Dispose();
         enemyIntegrationMods?.Dispose();
         DisposeDialoguePresentation();
         errorReporter?.Dispose();

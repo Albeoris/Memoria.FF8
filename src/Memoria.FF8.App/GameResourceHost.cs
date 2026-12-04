@@ -30,6 +30,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
 
+    internal static GameResourceHost OpenForPlayerLoad(LaunchOptions options, BattleDifficulty? startupDifficulty = null)
+    {
+        return new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, startupDifficulty: startupDifficulty);
+    }
+
     public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true, string? compatibilityCatalogDirectory = null, string? fieldScriptContentLanguage = null) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty, waitForStartupCapture: waitForStartupCapture, compatibilityCatalogDirectory: compatibilityCatalogDirectory, fieldScriptContentLanguage: fieldScriptContentLanguage)
     {
     }

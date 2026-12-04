@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -22,13 +23,15 @@ internal sealed partial class RecreateGame
         }
 
         Task firstFrame = playerLoadTransition.Begin();
+        GameResourceHost live = resourceHost!;
+        GameResourceHost? candidate = null;
         bool succeeded = false;
         try
         {
             string path = playerSaves.GetPath(slot);
             using FileStream selectedSource = File.OpenRead(path);
             await firstFrame;
-            (GameState state, CombinedSessionSave? savedCrossover) = CrossoverSaveAdapter.ReadFf8PlayerSelection(selectedSource, RestoreFf8Payload, () => RestoreStandaloneFf8Selection(selectedSource, playerSaves.IsOriginalSlot(slot)));
+            (GameState state, CombinedSessionSave? savedCrossover) = CrossoverSaveAdapter.ReadFf8PlayerSelection(selectedSource, saved => RestoreFf8Payload(saved, SelectProfile), () => RestoreStandaloneFf8Selection(selectedSource, playerSaves.IsOriginalSlot(slot), live, SelectProfile));
             await playerLoadTransition.PresentProgressAsync(0.42f);
             if (saveMenu.Mode == PlayerSaveMenuMode.CompletedSource && state.CompletedGame is null)
             {
@@ -41,21 +44,58 @@ internal sealed partial class RecreateGame
             }
             else
             {
-                await LoadFf8ContinuationAsync(state, savedCrossover);
+                await LoadFf8ContinuationAsync(state, savedCrossover, live, candidate ?? live);
             }
             succeeded = true;
         }
+        catch
+        {
+            // Opening the pinned selection can fail before the first loading frame.
+            await firstFrame;
+            throw;
+        }
         finally
         {
-            playerLoadTransition.Finish(succeeded);
+            try
+            {
+                if (candidate is not null && !ReferenceEquals(candidate, resourceHost))
+                {
+                    candidate.Dispose();
+                }
+            }
+            finally
+            {
+                playerLoadTransition.Finish(succeeded);
+            }
+        }
+
+        GameResourceHost SelectProfile(BattleDifficulty difficulty)
+        {
+            if (live.HasStableGameplayDifficulty(difficulty))
+            {
+                return live;
+            }
+            // Save reconstruction can still fail after preparing the selected mod profile.
+            candidate = live.OpenIndependentGameplayProfile(difficulty);
+            candidate.ConfigureGlobalSceneClock(globalSettings);
+            return candidate;
         }
     }
 
-    private GameState RestoreStandaloneFf8Selection(FileStream source, bool original)
+    private GameState RestoreStandaloneFf8Selection(FileStream source, bool original, GameResourceHost live, Func<BattleDifficulty, GameResourceHost> selectProfile)
     {
-        GameState state = original
-            ? OriginalPlayerSaveLoader.Load(source, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, options.MediaToolsDirectory, resourceHost is null ? null : resourceHost.ResolveGameFile)
-            : PlayerStateLoader.Load(source, source.Name, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, resourceHost, () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, initialized => resourceHost is null ? initialized : GameplaySaveGuardianForceDefinitions.Select(initialized, resourceHost));
+        GameAssets? sharedAssets = world?.ValidationAssets;
+        GameState state;
+        if (original)
+        {
+            // The original save format imports the original gameplay difficulty.
+            GameResourceHost selected = selectProfile(BattleDifficulty.Normal);
+            state = OriginalPlayerSaveLoader.Load(source, options.GameDirectory, ReferenceEquals(live, selected) ? sharedAssets : null, selected.Resources, options.MediaToolsDirectory, selected.ResolveGameFile);
+        }
+        else
+        {
+            state = PlayerStateLoader.LoadForPlayer(source, source.Name, options.GameDirectory, live, sharedAssets, selectProfile);
+        }
         if (state.Scene == SceneKind.Title && (original || state.CompletedGame is null))
         {
             throw new InvalidDataException("This save contains no active game.");
@@ -63,17 +103,17 @@ internal sealed partial class RecreateGame
         return state;
     }
 
-    private async Task LoadFf8ContinuationAsync(GameState state, CombinedSessionSave? savedCrossover)
+    private async Task LoadFf8ContinuationAsync(GameState state, CombinedSessionSave? savedCrossover, GameResourceHost live, GameResourceHost selected)
     {
-        GameSession replacement = new(ChocoboWorldSettings.Migrate(state, resourceHost!.Resources.Source.Edition));
-        MovieClock? preparedClock = new(replacement, options.GameDirectory, options.MediaToolsDirectory, resourceHost.ResolveGameFile);
+        GameSession replacement = new(ChocoboWorldSettings.Migrate(state, selected.Resources.Source.Edition));
+        MovieClock? preparedClock = new(replacement, options.GameDirectory, options.MediaToolsDirectory, selected.ResolveGameFile);
         GameWorld? preparedWorld = null;
         Ff7Scene? preparedFf7 = null;
         try
         {
             if (state.Scene != SceneKind.Movie || state.EventState is not null)
             {
-                preparedWorld = AllocatePlayerWorld(replacement, preparedClock);
+                preparedWorld = AllocatePlayerWorld(replacement, preparedClock, selected);
                 preparedWorld.PrepareSavedBattleLoadouts();
                 preparedWorld.EnsureField();
             }
@@ -83,17 +123,30 @@ internal sealed partial class RecreateGame
                 savedCrossover = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(savedCrossover, extendedRosterEnabled);
                 if (savedCrossover.ActiveGame == SessionGame.Ff7)
                 {
-                    preparedFf7 = PrepareFf7Scene(savedCrossover);
+                    preparedFf7 = PrepareFf7Scene(savedCrossover, selected);
                 }
             }
             await playerLoadTransition.PresentProgressAsync(0.8f);
 
+            bool replacingResources = !ReferenceEquals(live, selected);
+            if (replacingResources)
+            {
+                live.PersistGlobalSceneClock();
+                BindReopenedResourcePresentation(live, selected, replacement, preparedClock, preparedWorld);
+                DiscardResourceRebindCandidate();
+                failedResourceRebind = null;
+                resourceRebindBlockers = null;
+            }
             StopAutoPlayForPlayerSession();
-            ReplacePlayerSession(replacement, preparedClock, preparedWorld);
+            ReplacePlayerSession(replacement, preparedClock, preparedWorld, menusPrepared: replacingResources);
             preparedClock = null;
             preparedWorld = null;
             CommitCrossover(savedCrossover, preparedFf7);
             preparedFf7 = null;
+            if (replacingResources)
+            {
+                live.Dispose();
+            }
             ResumeGameplayAudio();
         }
         finally

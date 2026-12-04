@@ -46,13 +46,32 @@ internal static partial class PlayerStateLoader
             string directory = gameDirectory ?? sharedAssets?.GameDirectory ?? LaunchOptions.ConfiguredGameDirectory;
             if (sharedAssets is null && resources is null && modelOverrides is null && readGameplayPolicy is null && prepareCharacterDefinitions is null)
             {
-                using GameResourceHost host = OpenSelectedHost(new() { GameDirectory = directory });
-                return GameplaySaveSessionLoader.Restore(document, directory, resources: host.Resources, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, host));
+                using GameResourceHost host = GameResourceHost.OpenForPlayerLoad(new() { GameDirectory = directory }, document.Progression?.Rules.Preferences.Difficulty);
+                return GameplaySaveSessionLoader.Restore(document, directory, modelOverrides: host);
             }
             return GameplaySaveSessionLoader.Restore(document, directory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions);
         }
         GameState legacy = LoadLegacy(selected, path, gameDirectory, sharedAssets, resources);
         return ProjectLegacyPlayerState(legacy, gameDirectory ?? sharedAssets?.GameDirectory ?? LaunchOptions.ConfiguredGameDirectory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions);
+    }
+
+    internal static GameState LoadForPlayer(Stream source, string path, string gameDirectory, GameResourceHost live, GameAssets? sharedAssets, Func<BattleDifficulty, GameResourceHost> selectProfile)
+    {
+        GameplaySaveComponentDocument? document = ReadGameplayDocument(source);
+        if (document is not null)
+        {
+            return RestoreForPlayer(document, gameDirectory, live, sharedAssets, selectProfile);
+        }
+
+        GameState legacy = LoadLegacy(source, path, gameDirectory, sharedAssets, live.Resources);
+        GameResourceHost selected = legacy.Scene == SceneKind.Title ? live : selectProfile(legacy.GameplayPreferences.Difficulty);
+        return ProjectLegacyPlayerState(legacy, gameDirectory, ReferenceEquals(live, selected) ? sharedAssets : null, selected.Resources, selected);
+    }
+
+    internal static GameState RestoreForPlayer(GameplaySaveComponentDocument document, string gameDirectory, GameResourceHost live, GameAssets? sharedAssets, Func<BattleDifficulty, GameResourceHost> selectProfile)
+    {
+        GameResourceHost selected = document.CompletedGame is null && document.Progression is { } progression ? selectProfile(progression.Rules.Preferences.Difficulty) : live;
+        return GameplaySaveSessionLoader.Restore(document, gameDirectory, ReferenceEquals(live, selected) ? sharedAssets : null, selected.Resources, selected);
     }
 
     internal static GameState LoadConfigured(string path, LaunchOptions options)
@@ -64,19 +83,19 @@ internal static partial class PlayerStateLoader
         {
             if (document is not null)
             {
-                selected = OpenSelectedHost(options);
-                return GameplaySaveSessionLoader.Restore(document, options.GameDirectory, resources: selected.Resources, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected));
+                selected = GameResourceHost.OpenForPlayerLoad(options, document.Progression?.Rules.Preferences.Difficulty);
+                return GameplaySaveSessionLoader.Restore(document, options.GameDirectory, modelOverrides: selected);
             }
             GameState legacy = LoadLegacy(source, path, options.GameDirectory, openAssets: () =>
             {
-                selected ??= OpenSelectedHost(options);
+                selected ??= GameResourceHost.OpenForPlayerLoad(options);
                 return new(options.GameDirectory, resources: selected.Resources, modelOverrides: selected);
             });
             if (!RequiresLegacyGameplayProjection(legacy))
             {
                 return legacy;
             }
-            selected ??= OpenSelectedHost(options);
+            selected ??= GameResourceHost.OpenForPlayerLoad(options, legacy.GameplayPreferences.Difficulty);
             return ProjectLegacyPlayerState(legacy, options.GameDirectory, resources: selected.Resources, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected));
         }
         finally
@@ -85,18 +104,13 @@ internal static partial class PlayerStateLoader
         }
     }
 
-    private static GameResourceHost OpenSelectedHost(LaunchOptions options)
-    {
-        return new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations);
-    }
-
     internal static GameState LoadEditorBaseline(string path, LaunchOptions options, GameResourceHost? selected)
     {
         if (!HasOriginalPcEnvelope(path))
         {
             return LoadConfigured(path, options);
         }
-        using GameResourceHost? owned = selected is null ? OpenSelectedHost(options) : null;
+        using GameResourceHost? owned = selected is null ? GameResourceHost.OpenForPlayerLoad(options) : null;
         GameResourceHost host = selected ?? owned!;
         using GameAssets assets = new(options.GameDirectory, resources: host.Resources, modelOverrides: host);
         return OriginalPlayerSaveLoader.Load(path, options.GameDirectory, assets, host.Resources, options.MediaToolsDirectory, host.ResolveGameFile);

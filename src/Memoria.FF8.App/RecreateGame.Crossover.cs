@@ -2,7 +2,6 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Rendering;
-using Memoria.FF8.Assets;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 
@@ -15,7 +14,6 @@ internal sealed partial class RecreateGame
     private readonly CombinedSessionSave? initialCrossover;
     private Ff7Scene? ff7Scene;
     internal Ff7Scene? ActiveFf7Scene => ff7Scene;
-    private GameAssets? crossoverAssets;
     private CrossoverMappingMenu? crossoverSetup;
     private CombinedSessionSave? pendingMixedOriginResume;
     private bool InFf7 => crossover?.ActiveGame == SessionGame.Ff7;
@@ -167,21 +165,18 @@ internal sealed partial class RecreateGame
         });
     }
 
-    private Ff7Scene PrepareFf7Scene(CombinedSessionSave state)
+    private Ff7Scene PrepareFf7Scene(CombinedSessionSave state, GameResourceHost? selectedResources = null)
     {
+        GameResourceHost selected = selectedResources ?? resourceHost ?? throw new InvalidOperationException("The selected game resources are unavailable.");
         Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."));
         Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
         string tools = movieClock.ToolsDirectory;
-        if (state.Mappings.Length > 0)
-        {
-            crossoverAssets ??= new GameAssets(options.GameDirectory, resources: resourceHost!.Resources, modelOverrides: resourceHost);
-        }
-        IFf7ActorAppearance? appearance = Ff7AppearanceSelection.Create(state.Mappings, installation, crossoverAssets);
-        Ff7Scene scene = new(GraphicsDevice, installation, tools, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, state, appearance, options.AudioEnabled, audioOutput, options.SettingsDirectory);
+        Ff7Scene scene = new(GraphicsDevice, installation, tools, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, state, audioEnabled: options.AudioEnabled, audioOutput: audioOutput, isolatedSettingsDirectory: options.SettingsDirectory);
         try
         {
             scene.ConfigureEnemyIntegrationMods(options.ModsDirectory, options.ModLocations);
-            scene.UseSharedOriginGameplayResources(resourceHost!);
+            scene.UseSharedOriginGameplayResources(selected);
+            scene.PrepareMappedAppearance(options.GameDirectory, selected);
             scene.ConfigureCharacterIdentity(options.GameDirectory);
             ConfigureFf7Presentation(scene);
             scene.ConfigureSharedControls(keyboard, gameplayClock, profile => profile.Save(new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory).ControlsPreferencesPath));
@@ -248,10 +243,10 @@ internal sealed partial class RecreateGame
         BeginWorldTransfer(transaction.State);
     }
 
-    private GameState RestoreFf8Payload(CombinedSessionSave saved)
+    private GameState RestoreFf8Payload(CombinedSessionSave saved, Func<BattleDifficulty, GameResourceHost> selectProfile)
     {
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8ForResume(saved);
-        return GameplaySaveSessionLoader.Restore(document, options.GameDirectory, world?.ValidationAssets, resourceHost!.Resources, resourceHost, () => resourceHost.GameplayPolicy, initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, resourceHost));
+        return PlayerStateLoader.RestoreForPlayer(document, options.GameDirectory, resourceHost!, world?.ValidationAssets, selectProfile);
     }
 
     private void SwitchToFf8(CombinedSessionSave outgoing)

@@ -13,17 +13,16 @@ internal sealed partial class GameWorld
     internal GameState WriteGameplaySave(string path, Action<GameState>? validateContinuation, DateTime? savedAtUtc, GameplaySaveAudioPresentation? audioPresentation)
     {
         GameplaySaveComponentDocument document = CaptureGameplaySave() with { AudioPresentation = audioPresentation ?? session.State.AudioPresentation };
-        GuardianForceAbilityProfile? profile = session.State.CharacterVitals?.GuardianForceProfile;
-        Func<NativeCharacterVitals, NativeCharacterVitals>? prepareDefinitions;
-        if (modelOverrides is GameResourceHost selected)
+        return GameplaySaveSessionWriter.Write(path, document, assets.GameDirectory, assets, resources, modelOverrides, readGameplayPolicy, validateContinuation, savedAtUtc, SavedGuardianForceDefinitions(session.State.CharacterVitals), readSceneMods);
+    }
+
+    private Func<NativeCharacterVitals, NativeCharacterVitals>? SavedGuardianForceDefinitions(NativeCharacterVitals? vitals)
+    {
+        if (modelOverrides is GameResourceHost || vitals?.GuardianForceProfile is not { } profile)
         {
-            prepareDefinitions = initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected);
+            return null;
         }
-        else
-        {
-            prepareDefinitions = profile is null ? null : initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, profile.AppliedLayers);
-        }
-        return GameplaySaveSessionWriter.Write(path, document, assets.GameDirectory, assets, resources, modelOverrides, readGameplayPolicy, validateContinuation, savedAtUtc, prepareDefinitions, readSceneMods);
+        return initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, profile.AppliedLayers);
     }
 
     internal bool CanCaptureGameplaySave => !Events.HasAbilityShop && battle is null && !session.HasActiveBattle && (session.State.Scene switch

@@ -155,7 +155,7 @@ internal sealed partial class RecreateGame
 
     private IEnumerable<(GameState State, DateTimeOffset CapturedUtc)> ReadEarlierReportSnapshots()
     {
-        return ErrorReportSnapshotCapture.ReadEarlierPlayerSnapshots(playerSaves, options.StatePath, path => PlayerStateLoader.Load(path, options.GameDirectory, world?.ValidationAssets, resourceHost?.Resources, resourceHost, () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, initialized => resourceHost is null ? initialized : GameplaySaveGuardianForceDefinitions.Select(initialized, resourceHost)), failure => Console.Error.WriteLine("Earlier report save could not be loaded: " + failure.Message));
+        return ErrorReportSnapshotCapture.ReadEarlierPlayerSnapshots(playerSaves, options.StatePath, ReadPlayerState, failure => Console.Error.WriteLine("Earlier report save could not be loaded: " + failure.Message));
     }
 
     private void ReleasePreparedErrorReport() => sharedErrorReport?.Dispose();
