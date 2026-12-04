@@ -182,7 +182,7 @@ public sealed partial record NativeWorldForestState
     public NativeWorldForestState AdvanceGarden(byte groundType, NativeGardenWorldObject garden, int groundHeight, int priorGraphicsSpeed, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects)
     {
         Validate();
-        if (garden.ShapeId != 64 || random.Length != 256 || effects.Count is not (7 or 11 or 18) || effects[6].Type != 10 || priorGraphicsSpeed is < 0 or > 46340)
+        if (garden.ShapeId != 64 || random.Length != 256 || effects.Count is not (7 or 11 or 18 or 21) || effects[6].Type != 10 || priorGraphicsSpeed is < 0 or > 46340)
         {
             throw new InvalidDataException("Garden wake update requires its physical shape64, canonical prior speed and authenticated complete effect tables.");
         }

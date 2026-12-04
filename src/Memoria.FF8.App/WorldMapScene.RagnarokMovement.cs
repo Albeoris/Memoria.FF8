@@ -46,7 +46,7 @@ internal sealed partial class WorldMapScene
             // consumes the preceding accepted request, not this callback's new motor input.
             NativeWorldPathPosition previousMotion = runtime.PreviousParticleMotion ?? new(0, 0, 0);
             NativeWorldPathPosition follow = new(previousMotion.X, before.NativeHeight - previousHeight, previousMotion.Z);
-            forest = forest.AdvanceRagnarok(before.GroundType ?? throw new InvalidDataException("Ragnarok particle update lost its current native ground type."), drawBody, runtime.CurrentGroundHeight!.Value, priorGraphicsSpeed, follow, scriptMode, assets.ForestTables.RagnarokThrustOffsets, assets.ForestTables.Random, assets.ForestTables.Effects);
+            forest = forest.AdvanceRagnarok(before.GroundType ?? throw new InvalidDataException("Ragnarok particle update lost its current native ground type."), drawBody, runtime.CurrentGroundHeight!.Value, priorGraphicsSpeed, follow, scriptMode, assets.ForestTables.RagnarokThrustOffsets, assets.ForestTables.Random, assets.ForestTables.AllEffects);
             runtime = runtime with { DrawBody = drawBody, DrawGroundHeight = runtime.CurrentGroundHeight };
         }
         forest = forest with { CameraPitch = motor.State.CameraPitch };

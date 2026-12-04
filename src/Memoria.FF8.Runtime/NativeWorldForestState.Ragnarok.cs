@@ -5,7 +5,7 @@ public sealed partial record NativeWorldForestState
     public NativeWorldForestState AdvanceRagnarok(byte groundType, NativeRagnarokWorldObject body, int groundHeight, int priorGraphicsSpeed, NativeWorldPathPosition follow, byte scriptMode, IReadOnlyList<NativeWorldPathPosition> thrustOffsets, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects)
     {
         Validate();
-        if (body.ShapeId != 1 || random.Length != 256 || effects.Count != 18 || priorGraphicsSpeed is < 0 or > 46340 || thrustOffsets.Count != 2)
+        if (body.ShapeId != 1 || random.Length != 256 || effects.Count is not (18 or 21) || priorGraphicsSpeed is < 0 or > 46340 || thrustOffsets.Count != 2)
         {
             throw new InvalidDataException("Ragnarok effects require their actual body, prior movement, thrust offsets and complete original records.");
         }
