@@ -7,6 +7,7 @@
     <InternalsVisibleTo Include="Memoria.FF8.Platform.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.Assets" />
     <InternalsVisibleTo Include="Memoria.FF8.Mods" />
+    <InternalsVisibleTo Include="Memoria.FieldEditor" />
     <InternalsVisibleTo Include="Memoria.Launcher" />
     <InternalsVisibleTo Include="Memoria.Launcher.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.Distribution.Check" />

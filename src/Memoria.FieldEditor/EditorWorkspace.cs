@@ -6,6 +6,7 @@ using Memoria.FF8;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Platform.FieldEditing;
+using Memoria.Launcher;
 
 namespace Memoria.FieldEditor;
 
@@ -70,7 +71,7 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
 
     public static EditorMod Open(string directory)
     {
-        string fullDirectory = Path.GetFullPath(directory);
+        string fullDirectory = DistributionPaths.GetFullPath(directory);
         EditorFile.RequireRegularDirectory(fullDirectory);
         NativeModDescriptor descriptor = NativeModDescriptor.Read(Path.Combine(fullDirectory, NativeModDescriptor.FileName));
         return new(fullDirectory, descriptor.Id, descriptor.Name);
@@ -82,7 +83,7 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
         {
             throw new ArgumentException("Supply a name and a lowercase package ID containing letters, digits or hyphens.");
         }
-        string directory = Path.Combine(Path.GetFullPath(root), "Memoria", id);
+        string directory = Path.Combine(DistributionPaths.GetFullPath(root), "Memoria", id);
         if (System.IO.Directory.Exists(directory))
         {
             throw new IOException($"A package already exists at {directory}.");
@@ -103,15 +104,16 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
 
     public EditorMod CopyTo(string modsRoot)
     {
-        string destination = Path.GetFullPath(Path.Combine(modsRoot, "Memoria", Id));
-        string relative = Path.GetRelativePath(Directory, destination);
+        string source = DistributionPaths.GetFullPath(Directory);
+        string destination = DistributionPaths.GetFullPath(Path.Combine(modsRoot, "Memoria", Id));
+        string relative = Path.GetRelativePath(source, destination);
         bool outsidePackage = Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
         if (!outsidePackage)
         {
             throw new IOException("Choose a mods directory outside the package being copied.");
         }
         string parent = Path.GetDirectoryName(destination)!;
-        EditorFile.RequireRegularAncestors(Directory);
+        EditorFile.RequireRegularAncestors(source);
         EditorFile.RequireRegularAncestors(parent);
         if (System.IO.Directory.Exists(destination) || File.Exists(destination))
         {
@@ -121,7 +123,7 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
         string staging = Path.Combine(parent, $".field-editor-copy-{Guid.NewGuid():N}");
         try
         {
-            EditorFile.CopyTree(Directory, staging);
+            EditorFile.CopyTree(source, staging);
             _ = Open(staging);
             System.IO.Directory.Move(staging, destination);
             return Open(destination);
@@ -158,7 +160,7 @@ internal static class EditorFile
 
     public static void Commit(EditorMod target, IReadOnlyList<EditorFileUpdate> updates, Action? check)
     {
-        DirectoryInfo package = new(target.Directory);
+        DirectoryInfo package = new(DistributionPaths.GetFullPath(target.Directory));
         RequireRegularAncestors(package.FullName);
         string mods = package.Parent is { } source && source.Name.Equals("Memoria", StringComparison.OrdinalIgnoreCase) && source.Parent is { } root ? root.FullName : package.FullName;
         using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(mods, requestWriter: true);
@@ -173,7 +175,7 @@ internal static class EditorFile
         {
             foreach (EditorFileUpdate update in updates)
             {
-                string path = Path.GetFullPath(update.Path);
+                string path = DistributionPaths.GetFullPath(update.Path);
                 string relative = Path.GetRelativePath(package.FullName, path);
                 if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || relative == ".")
                 {
@@ -236,7 +238,8 @@ internal static class EditorFile
 
     public static void Write(string path, byte[] bytes, bool overwrite)
     {
-        string directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        path = DistributionPaths.GetFullPath(path);
+        string directory = Path.GetDirectoryName(path)!;
         RequireRegularAncestors(directory);
         Directory.CreateDirectory(directory);
         RequireRegularDirectory(directory);
@@ -334,7 +337,7 @@ internal static class EditorFile
 
     public static void RequireRegularAncestors(string path)
     {
-        for (DirectoryInfo? directory = new(path); directory is not null; directory = directory.Parent)
+        for (DirectoryInfo? directory = new(DistributionPaths.GetFullPath(path)); directory is not null; directory = directory.Parent)
         {
             if (directory.Exists)
             {

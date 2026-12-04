@@ -227,6 +227,62 @@ public sealed class EditorWorkspaceTests
         Assert.Empty(Directory.EnumerateDirectories(Path.GetDirectoryName(copy.Directory)!, ".field-editor-copy-*"));
     }
 
+    [Theory]
+    [InlineData("/tmp")]
+    [InlineData("/var/tmp")]
+    public void MacSystemAliasesIdentifyTheSamePackageDuringWritesAndCopies(string temporaryDirectory)
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS system directory aliases.");
+        DirectoryInfo directory = Directory.CreateDirectory(Path.Combine(temporaryDirectory, $"memoria-field-editor-alias-{Guid.NewGuid():N}"));
+        try
+        {
+            string aliasRoot = directory.FullName;
+            string canonicalRoot = "/private" + aliasRoot;
+            EditorMod mod = EditorMod.Create(aliasRoot, "system-path", "System path");
+            string aliasPackage = Path.Combine(aliasRoot, "Memoria", mod.Id);
+            Assert.Equal(Path.Combine(canonicalRoot, "Memoria", mod.Id), mod.Directory);
+            Assert.Equal(mod, EditorMod.Open(aliasPackage));
+
+            string field = mod.DocumentPath("sample");
+            string aliasField = Path.Combine(aliasPackage, Path.GetRelativePath(mod.Directory, field));
+            EditorFile.Write(aliasField, [1], overwrite: false);
+            EditorFile.Commit(mod, new EditorFileUpdate(aliasField, EditorFile.ReadRevision(aliasField), [2]));
+            Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(field));
+            Assert.Throws<IOException>(() => mod.CopyTo(Path.Combine(aliasPackage, "inside")));
+            EditorMod copy = mod.CopyTo(Path.Combine(aliasRoot, "copy"));
+            Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(copy.DocumentPath("sample")));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PackageWritesAndCopiesRejectCustomLinks()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix links; Windows creation requires additional machine privileges.");
+        using TemporaryFolder folder = new();
+        string outside = Directory.CreateDirectory(Path.Combine(folder.Path, "outside")).FullName;
+        string linkedRoot = Path.Combine(folder.Path, "linked-root");
+        Directory.CreateSymbolicLink(linkedRoot, outside);
+
+        Assert.Throws<IOException>(() => EditorMod.Create(linkedRoot, "outside", "Outside"));
+        Assert.Throws<IOException>(() => EditorMod.Open(linkedRoot));
+        EditorMod mod = EditorMod.Create(folder.Path, "links-test", "Links test");
+        Assert.Throws<IOException>(() => mod.CopyTo(linkedRoot));
+        string outsideFile = Path.Combine(outside, "outside.json");
+        File.WriteAllBytes(outsideFile, [1]);
+        string field = mod.DocumentPath("sample");
+        Directory.CreateDirectory(Path.GetDirectoryName(field)!);
+        File.CreateSymbolicLink(field, outsideFile);
+
+        Assert.Throws<IOException>(() => EditorFile.Write(field, [2], overwrite: true));
+        Assert.Throws<IOException>(() => EditorFile.Commit(mod, new EditorFileUpdate(field, EditorFile.Revision([1]), [2])));
+        Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(outsideFile));
+        Assert.False(Directory.Exists(Path.Combine(outside, "Memoria")));
+    }
+
     [Fact]
     public void BundledRescueFieldsReopenAndResaveWithoutChangingOtherProfiles()
     {
