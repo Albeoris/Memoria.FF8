@@ -92,18 +92,47 @@ public sealed class NativeCarTransferTests
         Assert.Equal(640, scene.State.NativeFootRuntime.CameraTransition!.ProjectionDistance);
         Assert.Equal((short)-512, scene.State.NativeFootRuntime.Forest!.CameraPitch);
         Assert.Equal(new NativeSavedWorldPose(parked.Position.X, -parked.Position.Z, checked((short)parked.Position.Y), checked((ushort)parked.BodyYaw)), session.State.SavedWorld!.Slot4.Pose);
+
+        WorldState footWithSplash = AddFootSplash(scene.State, worldAssets.ForestTables);
+        NativeWorldForestParticle splash = footWithSplash.NativeFootRuntime!.Forest!.Particles.First(particle => particle.Type == 2 && particle.Age == 0);
+        session.SetWorldState(footWithSplash);
+        restored.SetWorldState(AddFootSplash(replay.State, worldAssets.ForestTables));
         Assert.Equal(scene.Apply(new(PlayerActionKind.Wait, WorldButtons: 0x40)), replay.Apply(new(PlayerActionKind.Wait, WorldButtons: 0x40)));
         Assert.NotNull(scene.State.NativeCarRuntime);
+        Assert.Null(scene.State.NativeFootRuntime);
         Assert.Equal(648, scene.State.NativeCarRuntime.CameraTransition!.ProjectionDistance);
         Assert.Equal((short)-496, scene.State.NativeCarRuntime.Forest!.CameraPitch);
         Assert.Equal(640, scene.State.NativeCarRuntime.ProjectionCamera!.ProjectionDistance);
+        NativeWorldForestParticle boarded = Assert.Single(scene.State.NativeCarRuntime.Forest!.Particles, particle => particle.Slot == splash.Slot);
+        Assert.Equal(splash.Type, boarded.Type);
+        Assert.Equal(splash.Age + 1, boarded.Age);
+        Assert.True(boarded.Visible);
+
         GameSession transientSession = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
         using WorldMapScene transientReplay = new(transientSession, directory);
-        PlayerAction settle = new(PlayerActionKind.Wait, Frames: 48);
+        PlayerAction firstCarTick = new(PlayerActionKind.Wait);
+        Assert.Equal(scene.Apply(firstCarTick), transientReplay.Apply(firstCarTick));
+        NativeWorldForestParticle advanced = Assert.Single(scene.State.NativeCarRuntime!.Forest!.Particles, particle => particle.Slot == splash.Slot);
+        Assert.Equal(boarded.Type, advanced.Type);
+        Assert.Equal(boarded.Age + 1, advanced.Age);
+        Assert.True(advanced.Visible);
+        Assert.Equal(boarded.X + boarded.VelocityX, advanced.X);
+        Assert.Equal(boarded.NativeY + boarded.VelocityY, advanced.NativeY);
+        Assert.Equal(boarded.GraphicsZ + boarded.VelocityZ, advanced.GraphicsZ);
+
+        PlayerAction settle = new(PlayerActionKind.Wait, Frames: 47);
         Assert.Equal(scene.Apply(settle), transientReplay.Apply(settle));
         Assert.Equal(1024, scene.State.NativeCarRuntime!.CameraTransition!.ProjectionDistance);
         Assert.Equal(0, scene.State.NativeCarRuntime.CameraTransition.Flags);
         Assert.Equal((short)-112, scene.State.NativeCarRuntime.Forest!.CameraPitch);
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(transientSession.State)));
+    }
+
+    private static WorldState AddFootSplash(WorldState state, NativeWorldForestTables tables)
+    {
+        NativeFootWorldRuntimeState foot = state.NativeFootRuntime!;
+        // Seed the shared pool with a valid splash from a preceding foot callback.
+        NativeWorldForestState forest = foot.Forest!.EmitWaterSplash(30, 1, 304, 8, new(state.X, state.NativeHeight, -state.Z), tables.Random, tables.AllEffects);
+        return state with { NativeFootRuntime = foot with { Forest = forest } };
     }
 }

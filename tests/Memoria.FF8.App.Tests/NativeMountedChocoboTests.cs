@@ -87,9 +87,10 @@ public sealed class NativeMountedChocoboTests
         session.CommitPreparedWorldEntry(packet, ticket.InitialState, session.WorldControls!, ticket.ValidateAdoption, ticket.InitialSavedWorld);
         using WorldMapScene scene = ticket.Adopt(session);
         Assert.Equal((x, z, height), (scene.State.X, scene.State.Z, scene.State.NativeHeight));
-        Assert.NotNull(scene.State.NativeChocoboRuntime);
+        NativeChocoboWorldRuntimeState entered = Assert.IsType<NativeChocoboWorldRuntimeState>(scene.State.NativeChocoboRuntime);
         Assert.Null(scene.State.NativeFootRuntime);
-        NativeGardenWorldAllocation allocation = scene.State.NativeChocoboRuntime.Objects.Allocation;
+        Assert.Empty(entered.Objects.Forest.Particles);
+        NativeGardenWorldAllocation allocation = entered.Objects.Allocation;
         bool hasRagnarok = story == 3410;
         Assert.Equal(hasRagnarok ? new byte[] { 0, 2, 3, 1, 64, 65, 90, 91, 94 } : [0, 2, 3, 64, 65, 94], allocation.Objects.Select(item => item.ShapeId));
         if (hasRagnarok)
@@ -109,8 +110,22 @@ public sealed class NativeMountedChocoboTests
         Assert.Equal(6, scene.State.AnimationId);
         Assert.Equal(320 * 224 * 4, scene.Render(320, 224).Length);
         Assert.True(scene.Apply(new(PlayerActionKind.Wait, WorldButtons: 2)).Accepted);
-        Assert.Equal((byte)1, scene.State.NativeChocoboRuntime.Objects.AnimationVariant);
+        NativeChocoboWorldRuntimeState mounted = Assert.IsType<NativeChocoboWorldRuntimeState>(scene.State.NativeChocoboRuntime);
+        Assert.Equal((byte)1, mounted.Objects.AnimationVariant);
         Assert.Equal((byte)49, session.State.SavedWorld!.FootReturn!.EntityType105);
+
+        NativeWorldForestTables tables = new(directory);
+        NativeWorldPathPosition mountPosition = mounted.Objects.Objects[allocation.MountIndex].Position;
+        // Stage a splash already published by the preceding mounted particle pass.
+        NativeWorldForestState forest = mounted.Objects.Forest.EmitWaterSplash(30, 1, 304, 16, mountPosition, tables.Random, tables.AllEffects).AdvanceParticlesOnly(tables.AllEffects);
+        NativeWorldForestParticle splash = forest.Particles.First(particle => particle.Type == 2 && particle.Age == 1 && particle.Visible);
+        session.SetWorldState(scene.State with { NativeChocoboRuntime = mounted with { Objects = mounted.Objects with { Forest = forest } } });
+        Assert.True(scene.Apply(new(PlayerActionKind.Wait)).Accepted);
+        NativeWorldForestParticle advanced = Assert.Single(scene.State.NativeChocoboRuntime!.Objects.Forest.Particles, particle => particle.Slot == splash.Slot);
+        Assert.Equal(splash.Type, advanced.Type);
+        Assert.Equal(splash.Age + 1, advanced.Age);
+        Assert.True(advanced.Visible);
+        Assert.Equal((splash.X + splash.VelocityX, splash.NativeY + splash.VelocityY, splash.GraphicsZ + splash.VelocityZ), (advanced.X, advanced.NativeY, advanced.GraphicsZ));
 
         GameSession restored = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
         using WorldMapScene resumed = new(restored, directory);
