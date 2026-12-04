@@ -30,6 +30,30 @@ public sealed class BundledModPresentationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BundledSeiferCoatPhysicsAppearsInMemoriaFieldComponents(bool previouslyEnabled)
+    {
+        const string componentName = "Seifer Coat Physics";
+        Write($"BundledMods/Memoria/{componentName}/data.json", "{}");
+        Write($"BundledMods/Memoria/{componentName}/mod.ini", "enabled = 0\n");
+        if (previouslyEnabled)
+        {
+            Write($"Mods/Memoria/{componentName}/mod.ini", "enabled = 1\n");
+        }
+
+        using ModRuntime runtime = Runtime();
+        MenuController menu = Menu(runtime);
+
+        Assert.Equal(new[] { ModRuntime.MemoriaPackageId }, PackageIds(menu));
+        menu.Execute(new("mod-settings-open", ModRuntime.MemoriaPackageId));
+        menu.Execute(Assert.Single(menu.Entries, entry => entry.Id == "mod-settings-category-Field").Action!);
+        Assert.Single(menu.Entries, entry => entry.Label == componentName && entry is { Enabled: true, Action.Kind: "mod-settings-value" });
+        BehaviorModSetting setting = Assert.Single(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == componentName);
+        Assert.Equal(previouslyEnabled ? 1 : 0, setting.Value);
+    }
+
+    [Theory]
     [InlineData(960, 672)]
     [InlineData(2048, 1080)]
     public void BundledRowReusesSaveCrestWithinTheNameColumn(int width, int height)

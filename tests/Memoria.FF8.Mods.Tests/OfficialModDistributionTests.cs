@@ -398,20 +398,26 @@ public sealed class OfficialModDistributionTests : IDisposable
             Assert.Null(request.Headers.Authorization);
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) };
         }));
-        using ModDownloadCoordinator downloads = new(Path.Combine(root, "downloads"), client);
-        await downloads.InitializeAsync(Token);
-        Guid valid = downloads.Enqueue(entry, "Classic/en");
-        DownloadJobSnapshot verified = await Finish(downloads, valid);
-        Assert.True(verified.Phase == ModDownloadPhase.ReadyToInstall, verified.Details);
-        OfficialModComponent descriptor = entry.Official!;
-        OfficialModRelease release = descriptor.Latest!;
-        RemoteModEntry changedDigest = Entry(descriptor with { Latest = release with { Artifact = release.Artifact with { Sha256 = new('0', 64) } } });
-        Guid invalid = downloads.Enqueue(changedDigest, "Classic/en");
-        Assert.NotEqual(valid, invalid);
-        DownloadJobSnapshot rejected = await Finish(downloads, invalid);
-        Assert.Equal(ModDownloadPhase.Failed, rejected.Phase);
-        Assert.Null(rejected.ArchivePath);
-        await Task.Delay(100, Token);
+        ModDownloadCoordinator downloads = new(Path.Combine(root, "downloads"), client);
+        try
+        {
+            await downloads.InitializeAsync(Token);
+            Guid valid = downloads.Enqueue(entry, "Classic/en");
+            DownloadJobSnapshot verified = await Finish(downloads, valid);
+            Assert.True(verified.Phase == ModDownloadPhase.ReadyToInstall, verified.Details);
+            OfficialModComponent descriptor = entry.Official!;
+            OfficialModRelease release = descriptor.Latest!;
+            RemoteModEntry changedDigest = Entry(descriptor with { Latest = release with { Artifact = release.Artifact with { Sha256 = new('0', 64) } } });
+            Guid invalid = downloads.Enqueue(changedDigest, "Classic/en");
+            Assert.NotEqual(valid, invalid);
+            DownloadJobSnapshot rejected = await Finish(downloads, invalid);
+            Assert.Equal(ModDownloadPhase.Failed, rejected.Phase);
+            Assert.Null(rejected.ArchivePath);
+        }
+        finally
+        {
+            await downloads.StopAsync();
+        }
     }
 
     [Fact]
