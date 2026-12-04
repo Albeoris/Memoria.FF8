@@ -542,46 +542,13 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     }
                     return false;
                 }
-                if (!BattleDrawMods.TryPrepare(candidate, out BattleDrawMods battleDrawMods, out IReadOnlyList<ModDiagnostic> battleDrawErrors))
+                if (PrepareCatalogRules(candidate) is { } ruleFailure)
                 {
-                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(battleDrawErrors), nextAutoEnable, identity))
+                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(ruleFailure.Diagnostics), nextAutoEnable, identity))
                     {
                         return false;
                     }
-                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(battleDrawErrors).Append(new ModDiagnostic("reload-failed", "Battle Draw preparation failed; the last committed generation remains active.")).ToArray());
-                    updateOutcome = ModUpdateOutcome.Failed;
-                    ScheduleRetry();
-                    return false;
-                }
-                if (!BattleStatusTimingMods.TryPrepare(candidate, out BattleStatusTimingMods battleStatusTimingMods, out IReadOnlyList<ModDiagnostic> timingErrors))
-                {
-                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(timingErrors), nextAutoEnable, identity))
-                    {
-                        return false;
-                    }
-                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(timingErrors).Append(new ModDiagnostic("reload-failed", "Battle status timing preparation failed; the last committed generation remains active.")).ToArray());
-                    updateOutcome = ModUpdateOutcome.Failed;
-                    ScheduleRetry();
-                    return false;
-                }
-                if (!NativeGameplayRules.TryPrepare(candidate, out NativeGameplayRules nativeGameplayRules, out IReadOnlyList<ModDiagnostic> nativeGameplayErrors))
-                {
-                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(nativeGameplayErrors), nextAutoEnable, identity))
-                    {
-                        return false;
-                    }
-                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(nativeGameplayErrors).Append(new ModDiagnostic("reload-failed", "Native gameplay rule preparation failed; the last committed generation remains active.")).ToArray());
-                    updateOutcome = ModUpdateOutcome.Failed;
-                    ScheduleRetry();
-                    return false;
-                }
-                if (!NativeMenuRuleMods.TryPrepare(candidate, out NativeMenuRuleMods nativeMenuRules, out IReadOnlyList<ModDiagnostic> nativeMenuErrors))
-                {
-                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(nativeMenuErrors), nextAutoEnable, identity))
-                    {
-                        return false;
-                    }
-                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(nativeMenuErrors).Append(new ModDiagnostic("reload-failed", "Native menu rule preparation failed; the last committed generation remains active.")).ToArray());
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(ruleFailure.Diagnostics).Append(new ModDiagnostic("reload-failed", $"{ruleFailure.RuleName} preparation failed; the last committed generation remains active.")).ToArray());
                     updateOutcome = ModUpdateOutcome.Failed;
                     ScheduleRetry();
                     return false;
@@ -663,10 +630,6 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     ScheduleRetry();
                     return false;
                 }
-                candidate.PreparedNativeGameplayRules = nativeGameplayRules;
-                candidate.PreparedNativeMenuRules = nativeMenuRules;
-                candidate.PreparedBattleDrawMods = battleDrawMods;
-                candidate.PreparedBattleStatusTimingMods = battleStatusTimingMods;
                 candidate.PreparedStatusMods = statuses;
                 candidate.PreparedGuardianForceRules = guardianForceRules;
                 candidate.PreparedAngelWingMods = angelWingMods;
@@ -713,10 +676,10 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 if (result.UsablePackageIds is not null)
                 {
                     HashSet<string> usable = new(result.UsablePackageIds.Concat(candidateLighting.PackageIds).Concat(candidateScenes3D.PackageIds).Concat(guardianForceRules.PackageIds).Concat(candidate.Files.Where(file => file.CompatibilityContract is not null).Select(file => file.PackageId)), StringComparer.OrdinalIgnoreCase);
-                    usable.UnionWith(nativeGameplayRules.PackageIds);
-                    usable.UnionWith(nativeMenuRules.PackageIds);
+                    usable.UnionWith(candidate.PreparedNativeGameplayRules!.PackageIds);
+                    usable.UnionWith(candidate.PreparedNativeMenuRules!.PackageIds);
                     usable.UnionWith(appearance.UsablePackageIds!);
-                    usable.UnionWith(battleDrawMods.PackageIds);
+                    usable.UnionWith(candidate.PreparedBattleDrawMods!.PackageIds);
                     usable.UnionWith(candidate.Packages.Where(package => package.JunctionMetadata?.Behaviors.Any(behavior =>
                         behavior is JunctionBehavior.InstantManualSkip or JunctionBehavior.SaveAnywhere or JunctionBehavior.DreamJunctionCarry) == true).Select(package => package.Id));
                     usable.UnionWith(commandSelectionMods.PackageIds);
@@ -727,21 +690,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     }
                     preparedPackages = preparedPackages.Select(package => package.Status == ModEffectiveStatus.Active && !usable.Contains(package.Id) ? package with { Status = ModEffectiveStatus.NoUsableEntries } : package);
                 }
-                candidate = new(candidate.Generation, preparedPackages.Select(package => ApplyCompatibilityAssetWarnings(package, diagnostics)), candidate.Files, diagnostics)
-                {
-                    Hardcore = candidate.Hardcore,
-                    StatusPreferences = candidate.StatusPreferences,
-                    UiAppearancePresets = candidate.UiAppearancePresets,
-                    PreparedNativeGameplayRules = nativeGameplayRules,
-                    PreparedNativeMenuRules = nativeMenuRules,
-                    PreparedBattleDrawMods = battleDrawMods,
-                    PreparedBattleStatusTimingMods = battleStatusTimingMods,
-                    PreparedStatusMods = statuses,
-                    PreparedGuardianForceRules = guardianForceRules,
-                    PreparedAngelWingMods = angelWingMods,
-                    PreparedCommandSelectionMods = commandSelectionMods,
-                    PreparedPostActionHpCostMods = postActionHpCosts
-                };
+                candidate = candidate.WithPublication(diagnostics, preparedPackages.Select(package => ApplyCompatibilityAssetWarnings(package, diagnostics)));
                 autoEnable = nextAutoEnable;
                 installedPackages = candidate.Packages;
                 updateOutcome = ModUpdateOutcome.Updating;
@@ -767,6 +716,31 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 return false;
             }
         }
+    }
+
+    private static (string RuleName, IReadOnlyList<ModDiagnostic> Diagnostics)? PrepareCatalogRules(ModCatalogSnapshot candidate)
+    {
+        if (!BattleDrawMods.TryPrepare(candidate, out BattleDrawMods draw, out IReadOnlyList<ModDiagnostic> diagnostics))
+        {
+            return ("Battle Draw", diagnostics);
+        }
+        if (!BattleStatusTimingMods.TryPrepare(candidate, out BattleStatusTimingMods timing, out diagnostics))
+        {
+            return ("Battle status timing", diagnostics);
+        }
+        if (!NativeGameplayRules.TryPrepare(candidate, out NativeGameplayRules gameplay, out diagnostics))
+        {
+            return ("Native gameplay rule", diagnostics);
+        }
+        if (!NativeMenuRuleMods.TryPrepare(candidate, out NativeMenuRuleMods menu, out diagnostics))
+        {
+            return ("Native menu rule", diagnostics);
+        }
+        candidate.PreparedBattleDrawMods = draw;
+        candidate.PreparedBattleStatusTimingMods = timing;
+        candidate.PreparedNativeGameplayRules = gameplay;
+        candidate.PreparedNativeMenuRules = menu;
+        return null;
     }
 
     private bool RetryWithoutRejectedPackages(ModCatalogSnapshot candidate, ModPreparationResult result, bool nextAutoEnable, string identity)

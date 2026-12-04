@@ -37,9 +37,21 @@ public sealed class ModCatalogSnapshot
     public bool Hardcore { get; init; }
     public long Generation { get; }
     public IReadOnlyList<UiAppearancePreset> UiAppearancePresets { get; internal set; } = [];
-    public ReadOnlyCollection<ModPackage> Packages { get; }
+    public ReadOnlyCollection<ModPackage> Packages { get; private set; }
     public ReadOnlyCollection<ModFile> Files { get; }
-    public ReadOnlyCollection<ModDiagnostic> Diagnostics { get; }
+    public ReadOnlyCollection<ModDiagnostic> Diagnostics { get; private set; }
+
+    internal ModCatalogSnapshot WithPublication(IEnumerable<ModDiagnostic> diagnostics, IEnumerable<ModPackage>? packages = null)
+    {
+        // Publication keeps the file index and all prepared state for this generation.
+        ModCatalogSnapshot published = (ModCatalogSnapshot)MemberwiseClone();
+        published.Diagnostics = Array.AsReadOnly(diagnostics.ToArray());
+        if (packages is not null)
+        {
+            published.Packages = Array.AsReadOnly(packages.ToArray());
+        }
+        return published;
+    }
 
     public IReadOnlyList<ModFile> FindAll(ModFormat format, string relativePath)
     {

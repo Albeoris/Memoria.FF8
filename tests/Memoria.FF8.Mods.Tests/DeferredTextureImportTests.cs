@@ -132,6 +132,52 @@ public sealed class DeferredTextureImportTests
     }
 
     [Fact]
+    public void TexturePublicationKeepsThePreparedMenuRulesUntilTheNextGeneration()
+    {
+        using Fixture fixture = new();
+        string package = Path.Combine(fixture.Root, "Memoria", "menu-policy");
+        string rulesPath = Path.Combine(package, "tables", "menu-rules.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(rulesPath)!);
+        File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"menu-policy","name":"Menu policy","package":"Memoria","description":{"en":"Synthetic menu policy."}}""");
+        File.WriteAllText(rulesPath, """{"schemaVersion":1,"seeDExamLevelDivisor":2}""");
+        ModDiagnostic importDiagnostic = new("test-texture", "Prepared texture import.");
+        NativeMenuRuleMods? prepared = null;
+        using ModRuntime runtime = new(modsDirectory: fixture.Root, watch: false, prepare: candidate =>
+        {
+            if (candidate.Files.Any(file => file.PackageId == fixture.Package.Id))
+            {
+                prepared = ReadRules(candidate);
+                return new(true, Diagnostics: [importDiagnostic]);
+            }
+            return ModPreparationResult.Accepted;
+        });
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        ModCatalogSnapshot original = runtime.Catalog;
+        Assert.Equal(2, ReadRules(original).Rules.SeeDExamLevelDivisor);
+
+        Assert.Equal(TextureImportApplyResult.Applied, runtime.TryApplyTextureImport(fixture.Transaction, fixture.Package,
+            () => File.WriteAllText(rulesPath, """{"schemaVersion":1,"seeDExamLevelDivisor":12}""")));
+        ModCatalogSnapshot published = runtime.Catalog;
+        Assert.Equal(original.Generation + 1, published.Generation);
+        Assert.Contains(importDiagnostic, published.Diagnostics);
+        Assert.Same(prepared, ReadRules(published));
+        Assert.Equal(2, ReadRules(published).Rules.SeeDExamLevelDivisor);
+
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Equal(published.Generation + 1, runtime.Catalog.Generation);
+        Assert.Equal(12, ReadRules(runtime.Catalog).Rules.SeeDExamLevelDivisor);
+        Assert.Equal(2, ReadRules(published).Rules.SeeDExamLevelDivisor);
+
+        static NativeMenuRuleMods ReadRules(ModCatalogSnapshot catalog)
+        {
+            Assert.True(NativeMenuRuleMods.TryPrepare(catalog, out NativeMenuRuleMods rules, out IReadOnlyList<ModDiagnostic> diagnostics), string.Join(Environment.NewLine, diagnostics));
+            return rules;
+        }
+    }
+
+    [Fact]
     public void Normal_watch_preparation_keeps_deferred_candidate_alive_until_commit()
     {
         string root = Path.Combine(Path.GetTempPath(), "memoria-watch-deferred-" + Guid.NewGuid().ToString("N"));

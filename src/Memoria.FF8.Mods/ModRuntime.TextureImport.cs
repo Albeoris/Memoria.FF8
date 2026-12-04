@@ -135,6 +135,13 @@ public sealed partial class ModRuntime
             ModPreparationResult result;
             try
             {
+                if (PrepareCatalogRules(candidate) is { } ruleFailure)
+                {
+                    diagnostics = Array.AsReadOnly(ruleFailure.Diagnostics.Append(new ModDiagnostic("texture-import-failed", $"{ruleFailure.RuleName} preparation failed; destination and live generation remain unchanged.", candidatePackage.Id)).ToArray());
+                    active.Preparation?.Discard?.Invoke();
+                    explicitTextureImport = null;
+                    return TextureImportApplyResult.Failed;
+                }
                 if (!GuardianForceRules.TryPrepare(candidate, out GuardianForceRules rules, out IReadOnlyList<ModDiagnostic> ruleErrors))
                 {
                     diagnostics = Array.AsReadOnly(ruleErrors.Append(new ModDiagnostic("texture-import-failed", "GF rule preparation failed; destination and live generation remain unchanged.", candidatePackage.Id)).ToArray());
@@ -205,17 +212,7 @@ public sealed partial class ModRuntime
             }
             explicitTextureImport = null;
             diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(result.Diagnostics ?? []).ToArray());
-            catalog = new(candidate.Generation, candidate.Packages, candidate.Files, diagnostics)
-            {
-                Hardcore = candidate.Hardcore,
-                StatusPreferences = candidate.StatusPreferences,
-                UiAppearancePresets = candidate.UiAppearancePresets,
-                PreparedStatusMods = candidate.PreparedStatusMods,
-                PreparedGuardianForceRules = candidate.PreparedGuardianForceRules,
-                PreparedAngelWingMods = candidate.PreparedAngelWingMods,
-                PreparedCommandSelectionMods = candidate.PreparedCommandSelectionMods,
-                PreparedPostActionHpCostMods = candidate.PreparedPostActionHpCostMods
-            };
+            catalog = candidate.WithPublication(diagnostics);
             installedPackages = catalog.Packages;
             memoriaSettingsViews.Clear();
             pendingPreparation?.Discard?.Invoke();
