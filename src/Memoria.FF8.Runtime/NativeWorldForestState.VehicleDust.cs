@@ -4,10 +4,7 @@ public sealed partial record NativeWorldForestState
 {
     private NativeWorldForestState EmitVehicleDust(NativeWorldPathPosition position, short pitch, short bodyYaw, short bodyRoll, int groundHeight, int speed, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects)
     {
-        if (effects.Count <= 15 || effects[15].Type != 19)
-        {
-            throw new InvalidDataException("Vehicle dust requires its complete original type19 record.");
-        }
+        NativeWorldForestEffect effect = RequireEffect(effects, 19);
         short difference = unchecked((short)(groundHeight - position.Y));
         byte cursor = RandomCursor;
         byte offset = RandomOffset;
@@ -18,7 +15,7 @@ public sealed partial record NativeWorldForestState
             {
                 short yaw = unchecked((short)(bodyYaw + (side == 0 ? 800 : -800) + 8 * NextRandom(random, ref cursor, ref offset) - 1024));
                 short roll = unchecked((short)(bodyRoll + 4 * NextRandom(random, ref cursor, ref offset) - 512));
-                EmitParticle(particles, effects[15], new(position.X, groundHeight, position.Z), pitch, yaw, roll, 3, random, ref cursor, ref offset);
+                EmitParticle(particles, effect, new(position.X, groundHeight, position.Z), pitch, yaw, roll, 3, random, ref cursor, ref offset);
             }
         }
         return this with { RandomCursor = cursor, RandomOffset = offset, Particles = CaptureBySlot(particles) };

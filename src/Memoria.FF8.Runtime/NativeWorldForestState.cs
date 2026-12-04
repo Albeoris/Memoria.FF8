@@ -132,9 +132,9 @@ public sealed partial record NativeWorldForestState
     public NativeWorldForestState Advance(byte groundType, int x, int nativeHeight, int rawZ, int bodyYaw, int priorGraphicsSpeed, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects, NativeWorldContactSpark? contactSpark = null)
     {
         Validate();
-        if (random.Length != 256 || effects.Count is not (6 or 7 or 11 or 18 or 21) || priorGraphicsSpeed is < 0 or > 46340)
+        if (random.Length != 256 || priorGraphicsSpeed is < 0 or > 46340)
         {
-            throw new InvalidDataException("Native forest update requires its complete original random/effect tables.");
+            throw new InvalidDataException("Native forest update requires its original random table and canonical prior speed.");
         }
         byte cursor = RandomCursor;
         byte offset = RandomOffset;
@@ -146,6 +146,24 @@ public sealed partial record NativeWorldForestState
         }
         NativeWorldForestParticle[] advanced = AdvanceParticles(particles, effects);
         return this with { RandomCursor = cursor, RandomOffset = offset, Particles = advanced };
+    }
+
+    private static NativeWorldForestEffect RequireEffect(IReadOnlyList<NativeWorldForestEffect> effects, byte type)
+    {
+        NativeWorldForestEffect? match = null;
+        for (int index = 0; index < effects.Count; index++)
+        {
+            NativeWorldForestEffect effect = effects[index];
+            if (effect.Type == type)
+            {
+                if (match is not null)
+                {
+                    throw new InvalidDataException($"Native world particle effect catalog repeats type {type}.");
+                }
+                match = effect;
+            }
+        }
+        return match ?? throw new InvalidDataException($"Native world particle effect catalog is missing required type {type}.");
     }
 
     private static int FirstFreeSlot(List<NativeWorldForestParticle> particles)
@@ -170,7 +188,7 @@ public sealed partial record NativeWorldForestState
             int slot = FirstFreeSlot(particles);
             if (slot >= 0)
             {
-                NativeWorldForestEffect effect = effects[groundType];
+                NativeWorldForestEffect effect = RequireEffect(effects, (byte)(groundType + 4));
                 ushort scale = unchecked((ushort)(4096 + NextRandom(random, ref cursor, ref offset) - 128));
                 byte lifetime = unchecked((byte)(effect.Lifetime + (NextRandom(random, ref cursor, ref offset) & 7) - 4));
                 particles.RemoveAll(particle => particle.Slot == slot);
@@ -182,10 +200,11 @@ public sealed partial record NativeWorldForestState
     public NativeWorldForestState AdvanceGarden(byte groundType, NativeGardenWorldObject garden, int groundHeight, int priorGraphicsSpeed, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects)
     {
         Validate();
-        if (garden.ShapeId != 64 || random.Length != 256 || effects.Count is not (7 or 11 or 18 or 21) || effects[6].Type != 10 || priorGraphicsSpeed is < 0 or > 46340)
+        if (garden.ShapeId != 64 || random.Length != 256 || priorGraphicsSpeed is < 0 or > 46340)
         {
-            throw new InvalidDataException("Garden wake update requires its physical shape64, canonical prior speed and authenticated complete effect tables.");
+            throw new InvalidDataException("Garden wake update requires its physical shape64, canonical prior speed and original random table.");
         }
+        NativeWorldForestEffect wake = RequireEffect(effects, 10);
         if (groundType == 8)
         {
             NativeWorldForestState emitted = EmitVehicleDust(garden.Position, garden.RotationX, garden.RotationY, garden.RotationZ, groundHeight, priorGraphicsSpeed, random, effects);
@@ -204,10 +223,9 @@ public sealed partial record NativeWorldForestState
                 int slot = FirstFreeSlot(particles);
                 if (slot >= 0)
                 {
-                    NativeWorldForestEffect effect = effects[6];
                     ushort scale = unchecked((ushort)(4096 + NextRandom(random, ref cursor, ref offset) - 128));
-                    byte lifetime = unchecked((byte)(effect.Lifetime + (NextRandom(random, ref cursor, ref offset) & 7) - 4));
-                    (short vx, short vy, short vz) = RotateParticleVelocity(garden.RotationX, yaw, garden.RotationZ, effect.VelocityX, effect.VelocityY, effect.VelocityZ);
+                    byte lifetime = unchecked((byte)(wake.Lifetime + (NextRandom(random, ref cursor, ref offset) & 7) - 4));
+                    (short vx, short vy, short vz) = RotateParticleVelocity(garden.RotationX, yaw, garden.RotationZ, wake.VelocityX, wake.VelocityY, wake.VelocityZ);
                     particles.RemoveAll(particle => particle.Slot == slot);
                     particles.Add(new(slot, 10, garden.Position.X, groundHeight, garden.Position.Z, yaw, garden.RotationZ, scale, 0, lifetime, true) { Motion = new(garden.RotationX, vx, vy, vz) });
                 }
@@ -221,10 +239,11 @@ public sealed partial record NativeWorldForestState
     public NativeWorldForestState EmitCactuarBurst(NativeWorldPathPosition position, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects)
     {
         Validate();
-        if (random.Length != 256 || effects.Count is not (11 or 18) || effects[10].Type != 14)
+        if (random.Length != 256)
         {
-            throw new InvalidDataException("Cactuar556DE0 requires its actual position and complete original random/effect tables.");
+            throw new InvalidDataException("Cactuar556DE0 requires its original random table.");
         }
+        NativeWorldForestEffect effect = RequireEffect(effects, 14);
         byte cursor = RandomCursor;
         byte offset = RandomOffset;
         List<NativeWorldForestParticle> particles = [.. Particles];
@@ -233,7 +252,6 @@ public sealed partial record NativeWorldForestState
             int slot = FirstFreeSlot(particles);
             if (slot >= 0)
             {
-                NativeWorldForestEffect effect = effects[10];
                 ushort scale = unchecked((ushort)(4096 + NextRandom(random, ref cursor, ref offset) - 128));
                 byte lifetime = unchecked((byte)(effect.Lifetime + (NextRandom(random, ref cursor, ref offset) & 7) - 4));
                 particles.RemoveAll(particle => particle.Slot == slot);

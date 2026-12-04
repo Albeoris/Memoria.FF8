@@ -5,9 +5,9 @@ public sealed partial record NativeWorldForestState
     public NativeWorldForestState AdvanceRagnarok(byte groundType, NativeRagnarokWorldObject body, int groundHeight, int priorGraphicsSpeed, NativeWorldPathPosition follow, byte scriptMode, IReadOnlyList<NativeWorldPathPosition> thrustOffsets, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects)
     {
         Validate();
-        if (body.ShapeId != 1 || random.Length != 256 || effects.Count is not (18 or 21) || priorGraphicsSpeed is < 0 or > 46340 || thrustOffsets.Count != 2)
+        if (body.ShapeId != 1 || random.Length != 256 || priorGraphicsSpeed is < 0 or > 46340 || thrustOffsets.Count != 2)
         {
-            throw new InvalidDataException("Ragnarok effects require their actual body, prior movement, thrust offsets and complete original records.");
+            throw new InvalidDataException("Ragnarok effects require their actual body, prior movement, thrust offsets and original random table.");
         }
         NativeWorldForestState emitted = groundType == 8 ? EmitVehicleDust(body.Position, body.Pitch, body.Yaw, body.Roll, groundHeight, priorGraphicsSpeed, random, effects) : this;
         byte cursor = emitted.RandomCursor;
@@ -28,7 +28,7 @@ public sealed partial record NativeWorldForestState
         }
         if (spray)
         {
-            NativeWorldForestEffect effect = effects[sprayType!.Value - 4];
+            NativeWorldForestEffect effect = RequireEffect(effects, sprayType!.Value);
             for (int side = 0; side < 2; side++)
             {
                 short yaw = unchecked((short)(body.Yaw + (side == 0 ? 800 : -800) + 8 * NextRandom(random, ref cursor, ref offset) - 1024));
@@ -39,16 +39,18 @@ public sealed partial record NativeWorldForestState
         }
         if (scriptMode is not (5 or 6))
         {
+            NativeWorldForestEffect? movingThrust = priorGraphicsSpeed != 0 ? RequireEffect(effects, 12) : null;
+            NativeWorldForestEffect thrustEffect = RequireEffect(effects, 13);
             short roll = unchecked((short)-body.Roll);
             foreach (NativeWorldPathPosition thrust in thrustOffsets)
             {
                 (short x, short y, short z) = RotateParticleVelocity(body.Pitch, body.Yaw, roll, checked((short)thrust.X), checked((short)thrust.Y), checked((short)thrust.Z));
                 NativeWorldPathPosition position = new(body.Position.X + x, body.Position.Y - 146 + y, body.Position.Z + z);
-                if (priorGraphicsSpeed != 0)
+                if (movingThrust is not null)
                 {
-                    EmitParticle(particles, effects[8], position, body.Pitch, body.Yaw, roll, 2, random, ref cursor, ref offset);
+                    EmitParticle(particles, movingThrust, position, body.Pitch, body.Yaw, roll, 2, random, ref cursor, ref offset);
                 }
-                EmitParticle(particles, effects[9], position, body.Pitch, body.Yaw, roll, 2, random, ref cursor, ref offset);
+                EmitParticle(particles, thrustEffect, position, body.Pitch, body.Yaw, roll, 2, random, ref cursor, ref offset);
             }
         }
         return this with { RandomCursor = cursor, RandomOffset = offset, Particles = AdvanceParticles(particles, effects, follow) };
