@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Frozen;
 using Albeoris.Games.FF8.Imaging;
 using Albeoris.Games.FF8.Imaging.Tim;
 using Memoria.FF8.Runtime;
@@ -10,6 +11,7 @@ namespace Memoria.FF8.Assets;
 public sealed class NativeWorldForestTables
 {
     private readonly byte[] random;
+    private readonly FrozenDictionary<byte, NativeWorldForestEffect> effectsByType;
     public ReadOnlySpan<byte> Random => random;
     public string SourceHash { get; }
     public IReadOnlyList<NativeWorldForestEffect> Effects { get; }
@@ -18,7 +20,7 @@ public sealed class NativeWorldForestTables
     public NativeWorldForestEffect SteamEffect { get; }
     public IReadOnlyList<NativeWorldForestEffect> AllEffects { get; }
 
-    public NativeWorldForestEffect GetEffect(byte type) => AllEffects.Single(effect => effect.Type == type);
+    public NativeWorldForestEffect GetEffect(byte type) => effectsByType.GetValueOrDefault(type) ?? throw new InvalidOperationException($"No world particle effect record for type {type}.");
 
     public NativeWorldForestTables(string gameDirectory)
     {
@@ -31,6 +33,7 @@ public sealed class NativeWorldForestTables
         RagnarokThrustOffsets = tables.RagnarokThrustOffsets;
         SteamEffect = tables.SteamEffect;
         AllEffects = tables.AllEffects;
+        effectsByType = tables.effectsByType;
     }
 
     public NativeWorldForestTables(byte[] image) : this(new NativeExecutableMemory(image))
@@ -74,7 +77,8 @@ public sealed class NativeWorldForestTables
             palettes.Add(Word(6));
         }
         Effects = effects.AsReadOnly();
-        AllEffects = Effects.Concat(new[] { SteamEffect, ReadEffect(2, memory.Read(0xC76878 + 40 * 2, 40), 0), ReadEffect(3, memory.Read(0xC76878 + 40 * 3, 40), 0) }).ToArray();
+        AllEffects = Array.AsReadOnly(Effects.Concat(new[] { SteamEffect, ReadEffect(2, memory.Read(0xC76878 + 40 * 2, 40), 0), ReadEffect(3, memory.Read(0xC76878 + 40 * 3, 40), 0) }).ToArray());
+        effectsByType = AllEffects.ToFrozenDictionary(effect => effect.Type);
         PaletteY = palettes.AsReadOnly();
     }
 
