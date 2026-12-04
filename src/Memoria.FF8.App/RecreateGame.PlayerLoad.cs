@@ -109,6 +109,7 @@ internal sealed partial class RecreateGame
         MovieClock? preparedClock = new(replacement, options.GameDirectory, options.MediaToolsDirectory, selected.ResolveGameFile);
         GameWorld? preparedWorld = null;
         Ff7Scene? preparedFf7 = null;
+        savedCrossover ??= crossover is { ActiveGame: SessionGame.Ff8, Ff8Payload: null } ? crossover : null;
         try
         {
             if (state.Scene != SceneKind.Movie || state.EventState is not null)

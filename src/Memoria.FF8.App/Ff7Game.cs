@@ -93,7 +93,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
         }
     }
 
-    private void RequestCrossover(CombinedSessionSave saved)
+    private void RequestCrossover(CombinedSessionSave saved, bool openFf8Title)
     {
         saved.Validate();
         if (launchOptions is null)
@@ -104,7 +104,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
         {
             throw new InvalidOperationException("A world transfer is already in progress.");
         }
-        WorldProcessHandoff transfer = WorldProcessHandoff.Start(launchOptions! with { MediaToolsDirectory = mediaToolsDirectory }, saved, windowMode!.CaptureTransfer());
+        WorldProcessHandoff transfer = WorldProcessHandoff.Start(launchOptions! with { MediaToolsDirectory = mediaToolsDirectory }, saved, windowMode!.CaptureTransfer(), openFf8Title: openFf8Title);
         worldTransfer = new WorldTransferPresentation(transfer, incoming: false, DisposePlatform, static () =>
         {
         }, static () =>

@@ -43,15 +43,26 @@ internal static partial class Program
         return 0;
     }
 
-    private static int RunCombined(LaunchOptions options, CombinedSessionSave envelope, string mediaTools)
+    private static int RunCombined(LaunchOptions options, CombinedSessionSave envelope, string mediaTools, bool openFf8Title = false)
     {
-        return RunCombined(options, PrepareCombined(options, envelope), mediaTools);
+        return RunCombined(options, PrepareCombined(options, envelope, openFf8Title), mediaTools);
     }
 
-    internal static PreparedCrossover PrepareCombined(LaunchOptions options, CombinedSessionSave envelope)
+    internal static PreparedCrossover PrepareCombined(LaunchOptions options, CombinedSessionSave envelope, bool openFf8Title = false)
     {
         envelope.Validate();
         envelope = CrossoverSaveAdapter.NormalizeMappings(envelope);
+        if (openFf8Title)
+        {
+            if (envelope.ActiveGame != SessionGame.Ff7 || envelope.Ff8Payload is { Length: > 0 })
+            {
+                throw new InvalidDataException("Opening the FFVIII title from FFVII requires a standalone FFVII continuation.");
+            }
+            Ff7Installation source = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."));
+            using Ff7Session restored = Ff7Session.Restore(source, envelope.Ff7!);
+            // The first FFVIII save or departure supplies the FFVIII payload for this in-memory continuation.
+            return new PreparedCrossover(envelope with { ActiveGame = SessionGame.Ff8, Ff8Payload = null, Ff8PayloadFormat = null }, GameWorld.CreateColdProcess(options).State);
+        }
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8ForResume(envelope);
         BattleDifficulty difficulty = document.Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal;
         using GameResourceHost selected = GameResourceHost.OpenForPlayerLoad(options, difficulty);

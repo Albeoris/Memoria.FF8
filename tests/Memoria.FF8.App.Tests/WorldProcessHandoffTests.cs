@@ -313,8 +313,10 @@ public sealed class WorldProcessHandoffTests
         }
     }
 
-    [Fact]
-    public void Failure_after_writing_the_destination_removes_the_prepared_package()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Failure_after_writing_the_destination_removes_the_prepared_package(bool openFf8Title)
     {
         string? stagedDirectory = null;
         CombinedSessionSave destination = new() { ActiveGame = SessionGame.Ff7, Ff7 = CrossoverSaveAdapterTests.Ff7Fixture() };
@@ -324,10 +326,11 @@ public sealed class WorldProcessHandoffTests
             string specificationPath = start.ArgumentList[^1];
             stagedDirectory = Path.GetDirectoryName(specificationPath)!;
             WorldLaunchSpecification specification = WorldProcessHandoff.ReadLaunchSpecification(specificationPath);
+            Assert.Equal(openFf8Title, specification.OpenFf8Title);
             Assert.True(File.Exists(specification.Options.StatePath));
             Assert.True(Directory.Exists(stagedDirectory));
             throw expected;
-        }));
+        }, openFf8Title: openFf8Title));
 
         Assert.Same(expected, error);
         Assert.NotNull(stagedDirectory);

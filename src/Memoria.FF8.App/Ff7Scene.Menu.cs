@@ -32,6 +32,14 @@ internal sealed partial class Ff7Scene
     internal MenuController? ActivePlayerMenu => titleConfigMenu?.IsOpen == true ? titleConfigMenu : guestPlayerMenu?.IsOpen == true ? guestPlayerMenu : playerMenu?.IsOpen == true ? playerMenu : null;
     internal bool IsPlayerMenuOpen => ActivePlayerMenu is not null;
     private bool CanUsePlayerMenuPhs => Session?.CanUseMenuPhs == true;
+    private bool CanSwitchToFf8 => CanSave && WorldSwitchRequested is not null;
+
+    private string Ff8WorldMenuHelp(MenuController menu)
+    {
+        return CanSave
+            ? menu.SystemText("ff7.menu.world.help", "Review associations and switch to the FFVIII world.")
+            : menu.SystemText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed.");
+    }
 
     private void EnsurePlayerMenu()
     {
@@ -65,7 +73,7 @@ internal sealed partial class Ff7Scene
                 new("save", "Save", "Save the current continuation.", Action: new("ff7-save"), Enabled: CanSave && SaveRequested is not null),
                 new("load", "Load", "Load a saved continuation.", Action: new("ff7-load"), Enabled: ContinueRequested is not null),
                 .. PartyMenuSwitchEntry(controller, toGuests: true),
-                new("world", controller.SystemText("ff7.menu.world", "FFVIII world"), "Choose associations before returning to the FFVIII world.", Action: new("ff7-world"), Enabled: CanSave && WorldSwitchRequested is not null && envelope.Ff8Payload is { Length: > 0 }),
+                new("world", controller.SystemText("ff7.menu.world", "FFVIII world"), Ff8WorldMenuHelp(controller), Action: new("ff7-world"), Enabled: CanSwitchToFf8),
                 new("close", "Return", "Return to the game.", Action: new("ff7-close"))
             ]
         });
@@ -282,13 +290,17 @@ internal sealed partial class Ff7Scene
             }
             return;
         }
-        CombinedSessionSave? outgoing = action.Kind == "ff7-world" && CanSave ? Capture() : null;
+        if (action.Kind == "ff7-world" && !CanSwitchToFf8)
+        {
+            return;
+        }
+        CombinedSessionSave? outgoing = action.Kind == "ff7-world" ? Capture() : null;
         ClosePlayerMenu();
         if (action.Kind == "ff7-load")
         {
             ContinueRequested?.Invoke();
         }
-        else if (outgoing is not null && envelope.Ff8Payload is { Length: > 0 })
+        else if (outgoing is not null)
         {
             WorldSwitchRequested?.Invoke(outgoing);
         }

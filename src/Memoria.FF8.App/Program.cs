@@ -55,7 +55,7 @@ internal static partial class Program
                 {
                     envelope = Memoria.FF7.Runtime.CombinedSessionCodec.Read(save);
                 }
-                return RunCombined(destination, envelope, destination.MediaToolsDirectory ?? MediaToolsInstallation.ResolveDirectory(null));
+                return RunCombined(destination, envelope, destination.MediaToolsDirectory ?? MediaToolsInstallation.ResolveDirectory(null), transfer.Specification.OpenFf8Title);
             }
             if (args.Length > 0 && args[0] == "--probe-steam-achievements")
             {

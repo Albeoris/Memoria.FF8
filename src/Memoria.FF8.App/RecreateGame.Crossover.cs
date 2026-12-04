@@ -89,7 +89,7 @@ internal sealed partial class RecreateGame
         string? reason;
         if (InFf7)
         {
-            reason = ff7Scene?.CanSave != true ? "World switching is available only where saving is allowed." : outgoing?.Ff8Payload is not { Length: > 0 } ? "No suspended FFVIII session is available." : null;
+            reason = ff7Scene?.CanSave != true ? "World switching is available only where saving is allowed." : null;
         }
         else
         {
@@ -100,7 +100,7 @@ internal sealed partial class RecreateGame
         {
             throw new InvalidOperationException(reason);
         }
-        GameplaySaveCharacters? suspended = destination == SessionGame.Ff8 ? CrossoverSaveAdapter.ReadFf8(outgoing!).Characters : null;
+        GameplaySaveCharacters? suspended = outgoing?.Ff8Payload is { Length: > 0 } ? CrossoverSaveAdapter.ReadFf8(outgoing).Characters : null;
         NativeCharacterVitals? live = destination == SessionGame.Ff7 ? session.State.CharacterVitals as NativeCharacterVitals : null;
         bool? configuredRoster = resourceHost?.GameplayPolicy.ExtendedRosterEnabled;
         bool extendedRosterEnabled = destination == SessionGame.Ff8 ? configuredRoster ?? suspended?.ExtendedRosterEnabled ?? false : live?.ExtendedRosterEnabled == true && configuredRoster != false;
@@ -119,7 +119,8 @@ internal sealed partial class RecreateGame
                 if (destination == SessionGame.Ff8)
                 {
                     CombinedSessionSave current = outgoing ?? throw new InvalidOperationException("The outgoing FFVII continuation is absent.");
-                    BeginWorldTransfer(PrepareTransferToFf8(CrossoverSaveAdapter.WithMappings(current, mappings)));
+                    CombinedSessionSave target = PrepareTransferToFf8(CrossoverSaveAdapter.WithMappings(current, mappings));
+                    BeginWorldTransfer(target, openFf8Title: target.ActiveGame == SessionGame.Ff7);
                 }
                 else
                 {
@@ -257,9 +258,7 @@ internal sealed partial class RecreateGame
         {
             throw new InvalidOperationException("No combined game is active.");
         }
-        WorldSwitch transaction = new(outgoing);
-        transaction.ToFf8(new(ff7Scene?.CanSave == true), outgoing.Ff7!, (payload, codec) => CrossoverSaveAdapter.ReadFf8(outgoing with { Ff8Payload = payload, Ff8PayloadFormat = codec }));
-        return transaction.State;
+        return CrossoverSaveAdapter.PrepareFf8WorldSwitch(outgoing, ff7Scene?.CanSave == true);
     }
 
     private void RestoreCrossover(CombinedSessionSave? saved)

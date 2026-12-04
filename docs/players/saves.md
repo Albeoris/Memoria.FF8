@@ -16,6 +16,8 @@ Difficulty is stored in each Memoria save and standalone battle snapshot. Saves 
 
 The active game selects its own player save bank. F5/F6 and F9/F10 have the same actions in both games. FFVII slots, quick saves and autosaves live in the `ff7` subdirectory of the player save directory; FFVIII retains its existing directory. Each browser shows only its own game. Loading stays in the current game. Use **Switch world** or **Return** explicitly to cross between games.
 
+At any FFVII save point, choose **FFVIII world** in the party menu. You can edit appearance associations or continue with the current selection, including an empty selection. The switch resumes the suspended FFVIII game with its native party or opens the FFVIII title screen if you started in FFVII. Your FFVII progress is available when you travel back.
+
 Memoria preserves progress when opening older FFVII saves. When a combined save contains FFVII automatic exploration history for unavailable events, newly written saves store those records in a compact format. Earlier releases cannot open that format. Keep a save from the earlier release if you plan to switch back.
 
 In FFVII fields, use F5 for a Memoria quick save or F6 to select a Memoria slot, including during the opening before the first original save point. All FFVII battles disable saving, including quick saves, manual slots, update saves and durable session snapshots; saving resumes after the battle returns control. Diagnostic capture and older battle snapshot loading remain available. Direct saves to original slots and world switching still require the game's save permission.

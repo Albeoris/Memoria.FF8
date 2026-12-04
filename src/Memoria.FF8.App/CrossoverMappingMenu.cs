@@ -300,13 +300,13 @@ internal sealed class CrossoverMappingMenu : IDisposable
 
     private string? AppearanceUnavailableReason(int appearance)
     {
-        if (combatRecords is null)
-        {
-            return MappingText("no-roster", "The suspended FFVIII roster is unavailable.");
-        }
         if (destinationGame == SessionGame.Ff8)
         {
             return NativeCharacterVitals.IsExtendedRosterCharacter(appearance) && !extendedRosterEnabled ? MappingText("extended-roster", "Enable the extended FFVIII roster to map this character.") : null;
+        }
+        if (combatRecords is null)
+        {
+            return MappingText("no-roster", "The suspended FFVIII roster is unavailable.");
         }
         return CrossoverFf8BattleKit.SavedRecordUnavailableReason(combatRecords, extendedRosterEnabled, appearance, out _) switch
         {

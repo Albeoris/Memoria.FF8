@@ -51,7 +51,7 @@ internal sealed partial class Ff7Scene
     private bool DebugCommandEnabled(int index) => index switch
     {
         0 => CanSave,
-        1 => CanSave && envelope.Ff8Payload is { Length: > 0 },
+        1 => CanSwitchToFf8,
         2 => true,
         3 or BattlePolicyDebugCommand or RandomEncountersDebugCommand => !IsTitle,
         PerformanceTraceDebugCommand => PerformanceTraceRequested is not null,
@@ -62,7 +62,7 @@ internal sealed partial class Ff7Scene
     private (string Title, string Help) DebugCommandText(int index) => index switch
     {
         0 => (DebugText("debug.ff7.save", "Save"), DebugText("debug.ff7.save.help", "Save the current session where the game allows saving.")),
-        1 => (DebugText("debug.ff7.switch.ff8", "Switch world: FFVIII"), DebugText("debug.ff7.switch.help", "Continue the suspended FFVIII game from a valid save location.")),
+        1 => (DebugText("debug.ff7.switch.ff8", "Switch world: FFVIII"), DebugText("ff7.menu.world.help", "Review associations and switch to the FFVIII world.")),
         2 => (DebugValue("debug.ff7.dialogue", "Dialogue presentation · {0}", UseNativeDialogue ? DebugText("debug.ff7.dialogue.original", "Original FFVII") : DebugText("debug.ff7.dialogue.common", "Common")), DebugText("debug.ff7.dialogue.help", "Choose which interface presents FFVII dialogue.")),
         3 => (DebugValue("debug.ff7.automation", "Auto-play · {0}", autoPlay?.Running == true && !autoPlay.Paused ? DebugText("debug.ff7.pause", "Pause") : DebugText("debug.ff7.start", "Start")), DebugText("debug.ff7.automation.help", "Start or pause automation for the current game.")),
         BattlePolicyDebugCommand => (DebugValue("debug.ff7.battle.policy", "Battle policy · {0}", Session?.Progress.FullCombatEnabled == true ? DebugText("debug.ff7.battle.full", "Full combat") : DebugText("debug.ff7.battle.automatic", "Instant victory")), DebugText("debug.ff7.battle.policy.help", "Choose how the next encounter runs in the current game. This also applies in Config.")),
@@ -75,7 +75,6 @@ internal sealed partial class Ff7Scene
     private string DebugUnavailableReason(int index) => index switch
     {
         0 => DebugText("debug.ff7.save.unavailable", "Saving is unavailable here."),
-        1 when envelope.Ff8Payload is not { Length: > 0 } => DebugText("debug.ff7.switch.unavailable", "There is no suspended FFVIII game."),
         1 => DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
         3 or BattlePolicyDebugCommand or RandomEncountersDebugCommand => DebugText("debug.ff7.start-game-first", "Start or continue a game to use this action."),
         GuardianForceResetDebugCommand => DebugText("debug.gf-reset.unavailable", "Guardian Force progress can be reset between encounters."),

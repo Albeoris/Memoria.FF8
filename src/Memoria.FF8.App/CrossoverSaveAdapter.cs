@@ -47,6 +47,21 @@ internal static class CrossoverSaveAdapter
         return save.Ff8PayloadFormat == Ff8Codec && save.Ff8Payload is { Length: > 0 } ? ReadFf8(save) : null;
     }
 
+    internal static CombinedSessionSave PrepareFf8WorldSwitch(CombinedSessionSave outgoing, bool canSave)
+    {
+        WorldSwitch transaction = new(outgoing);
+        if (!canSave || outgoing.ActiveGame != SessionGame.Ff7)
+        {
+            throw new InvalidOperationException("Switch worlds from a place where saving is allowed in FFVII.");
+        }
+        if (outgoing.Ff8Payload is not { Length: > 0 })
+        {
+            return outgoing;
+        }
+        transaction.ToFf8(new(true), outgoing.Ff7!, (payload, codec) => ReadFf8(outgoing with { Ff8Payload = payload, Ff8PayloadFormat = codec }));
+        return transaction.State;
+    }
+
     internal static CombinedSessionSave WithFf8(CombinedSessionSave save, GameplaySaveComponentDocument document)
     {
         using MemoryStream destination = new();

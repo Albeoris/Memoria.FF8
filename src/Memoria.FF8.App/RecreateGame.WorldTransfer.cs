@@ -9,14 +9,14 @@ internal sealed partial class RecreateGame
     private bool worldTransferIncoming;
     private Task? worldTransferAuthoringSave;
 
-    private void BeginWorldTransfer(CombinedSessionSave destination)
+    private void BeginWorldTransfer(CombinedSessionSave destination, bool openFf8Title = false)
     {
         if (worldTransfer is not null)
         {
             throw new InvalidOperationException("A world transfer is already in progress.");
         }
         UpdateAchievements(force: true);
-        WorldProcessHandoff transfer = WorldProcessHandoff.Start(options, destination, windowMode!.CaptureTransfer());
+        WorldProcessHandoff transfer = WorldProcessHandoff.Start(options, destination, windowMode!.CaptureTransfer(), openFf8Title: openFf8Title);
         worldTransferIncoming = false;
         worldTransferAuthoringSave = null;
         worldTransfer = CreateWorldTransfer(transfer, incoming: false);

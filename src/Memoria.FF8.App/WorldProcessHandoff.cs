@@ -10,6 +10,7 @@ namespace Memoria.FF8;
 internal sealed record WorldLaunchSpecification(int Version, string Pipe, int ParentProcess, long ParentStarted, LaunchOptions Options, WindowTransferState Window)
 {
     internal const int CurrentVersion = 2;
+    public bool OpenFf8Title { get; init; }
 }
 
 /// <summary>A fresh host may initialize Steam only after an explicit release and its predecessor's exit.</summary>
@@ -41,7 +42,7 @@ internal sealed class WorldProcessHandoff : IDisposable
         protocol = new WorldHandoffProtocol(pipe, peer.WaitForExitAsync(cancellation.Token), cancellation.Token);
     }
 
-    internal static WorldProcessHandoff Start(LaunchOptions options, CombinedSessionSave state, WindowTransferState window, Func<ProcessStartInfo, Process>? launchDestination = null)
+    internal static WorldProcessHandoff Start(LaunchOptions options, CombinedSessionSave state, WindowTransferState window, Func<ProcessStartInfo, Process>? launchDestination = null, bool openFf8Title = false)
     {
         string directory = Path.Combine(Path.GetTempPath(), "Memoria", "world-transfer", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -55,7 +56,7 @@ internal sealed class WorldProcessHandoff : IDisposable
             server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 4096, 4096);
             using Process parent = Process.GetCurrentProcess();
             LaunchOptions destination = options with { InitialState = new(), Ff7Debug = false, Ff7StartNewGame = false, StatePath = save, CrossoverStatePath = save, ValidateOnly = false };
-            WorldLaunchSpecification spec = new(WorldLaunchSpecification.CurrentVersion, name, parent.Id, parent.StartTime.ToUniversalTime().Ticks, destination, window);
+            WorldLaunchSpecification spec = new(WorldLaunchSpecification.CurrentVersion, name, parent.Id, parent.StartTime.ToUniversalTime().Ticks, destination, window) { OpenFf8Title = openFf8Title };
             string specification = Path.Combine(directory, "launch.json");
             File.WriteAllText(specification, JsonSerializer.Serialize(spec));
             ProcessStartInfo start = CreateStartInfo(specification);
