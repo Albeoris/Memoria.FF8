@@ -141,7 +141,7 @@ internal static class GameplaySaveSessionLoader
 
     private static GameplaySaveSceneFacts RequireSupportedReconstruction(GameplaySaveComponentDocument document)
     {
-        if (document.Version is not (2 or GameplaySaveComponentDocument.CurrentVersion) || document.Progression?.SceneFacts is not { PersistentBattleMode: not null, ActiveBattleMode: not null } facts)
+        if (document.Progression?.SceneFacts is not { PersistentBattleMode: not null, ActiveBattleMode: not null } facts)
         {
             throw new NotSupportedException("Gameplay loading requires complete current components and current scene battle-mode words.");
         }

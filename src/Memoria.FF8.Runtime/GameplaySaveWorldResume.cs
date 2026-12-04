@@ -31,7 +31,8 @@ public static class GameplaySaveWorldResume
             }
             else
             {
-                result = InstallReturn(result, stored.Kind, stored.Pose, stored.EntityType, stored.LastFieldId, storyWord ?? throw new NotSupportedException("Gameplay world restoration requires known story bytes."), stored.CameraYaw, stored.AnimationVariant ?? throw new NotSupportedException("Gameplay world restoration requires a known animation variant."), stored.MapDisplayMode ?? throw new NotSupportedException("Gameplay world restoration requires a known map display mode."), stored.MapLocation, stored.RetireSelectedVehicle ?? false);
+                var (animation, mapDisplay) = saved.ResolvePresentation(stored.EntityType, stored.AnimationVariant, stored.MapDisplayMode);
+                result = InstallReturn(result, stored.Kind, stored.Pose, stored.EntityType, stored.LastFieldId, storyWord ?? throw new NotSupportedException("Gameplay world restoration requires known story bytes."), stored.CameraYaw, animation, mapDisplay, stored.MapLocation, stored.RetireSelectedVehicle ?? false);
             }
         }
         result.Validate();
@@ -45,11 +46,11 @@ public static class GameplaySaveWorldResume
         ArgumentNullException.ThrowIfNull(restored);
         ArgumentNullException.ThrowIfNull(metadata);
         document.Validate();
-        if (document.Version is not (2 or GameplaySaveComponentDocument.CurrentVersion) || document.Progression?.World is null || document.Resume is not { Kind: GameplaySaveResumeKind.World, World: { } current } resume || restored.Scene != SceneKind.WorldMap || restored.FieldId != resume.FieldId || restored.World is not null || restored.WorldArrival is not null || restored.EventState is not null || restored.WorldEventState is not null || restored.DepartingFieldState is not null || restored.SavedWorld is not { Origin.Kind: NativeSavedWorldOriginKind.GameplaySave } parked || restored.WorldEntryMemory is null || restored.WorldControls is null)
+        if (document.Progression?.World is null || document.Resume is not { Kind: GameplaySaveResumeKind.World, World: { } current } resume || restored.Scene != SceneKind.WorldMap || restored.FieldId != resume.FieldId || restored.World is not null || restored.WorldArrival is not null || restored.EventState is not null || restored.WorldEventState is not null || restored.DepartingFieldState is not null || restored.SavedWorld is not { Origin.Kind: NativeSavedWorldOriginKind.GameplaySave } parked || restored.WorldEntryMemory is null || restored.WorldControls is null)
         {
             throw new InvalidOperationException("Gameplay world completion requires an unallocated restored world, current resume descriptor and initialized semantic owners.");
         }
-        GameplaySaveWorldReturnKind kind = Kind(current.EntityType);
+        GameplaySaveWorldReturnKind kind = GetReturnKind(current.EntityType);
         if (parked.UnsupportedEntry is not null)
         {
             throw new NotSupportedException("Gameplay world resume cannot discard unresolved saved transport values.");
@@ -60,7 +61,7 @@ public static class GameplaySaveWorldResume
         return restored with { SavedWorld = saved, WorldArrival = new(62, current.EntityType, -1), WorldConfiguration = NativeWorldConfiguration.FromGameplaySave(current.EntityType, resume.FieldId) };
     }
 
-    private static GameplaySaveWorldReturnKind Kind(byte entity)
+    public static GameplaySaveWorldReturnKind GetReturnKind(byte entity)
     {
         return entity switch
         {
@@ -74,7 +75,7 @@ public static class GameplaySaveWorldResume
 
     private static NativeSavedWorldState InstallReturn(NativeSavedWorldState source, GameplaySaveWorldReturnKind kind, NativeSavedWorldPose pose, byte entity, ushort fieldId, ushort story, ushort camera, byte animation, byte mapDisplay, short location, bool retireSelectedVehicle)
     {
-        if (Kind(entity) != kind)
+        if (GetReturnKind(entity) != kind)
         {
             throw new NotSupportedException("Gameplay world return kind differs from its supported entity.");
         }

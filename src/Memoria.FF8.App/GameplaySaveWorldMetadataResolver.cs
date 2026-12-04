@@ -11,7 +11,7 @@ internal static class GameplaySaveWorldMetadataResolver
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Validate();
-        if (document.Version is not (2 or GameplaySaveComponentDocument.CurrentVersion) || document.Progression?.World is not { } saved)
+        if (document.Progression?.World is not { } saved)
         {
             throw new NotSupportedException("World resume metadata requires complete current gameplay components.");
         }
@@ -29,17 +29,12 @@ internal static class GameplaySaveWorldMetadataResolver
         {
             throw new InvalidOperationException("World resume metadata requires a current world position.");
         }
-        if (!NativeWorldEntityTypes.IsSupportedFoot(current.EntityType) && !NativeCarWorldRuntimeState.IsSupportedEntity(current.EntityType) && current.EntityType is not (48 or 49 or 50) || saved.UnresolvedEntry is not null)
+        if (saved.UnresolvedEntry is not null)
         {
             throw new NotSupportedException("World resume metadata requires a supported normal-load transport and resolved saved values.");
         }
-        // Older component documents may retain a matching transport's animation choice and a global map preference.
-        byte animation = current.AnimationVariant ?? (saved.Return?.EntityType == current.EntityType ? saved.Return.AnimationVariant : null) ?? throw new NotSupportedException("World resume requires its current animation choice or a known matching saved transport preference.");
-        byte mapDisplay = current.MapDisplayMode ?? saved.Return?.MapDisplayMode ?? saved.InitialMapDisplayMode ?? throw new NotSupportedException("World resume requires a known map-display preference.");
-        if (animation > 1 || mapDisplay > 2)
-        {
-            throw new InvalidDataException("World resume presentation preferences exceed the supported normal-load widths.");
-        }
+        _ = GameplaySaveWorldResume.GetReturnKind(current.EntityType);
+        var (animation, mapDisplay) = saved.ResolvePresentation(current.EntityType, current.AnimationVariant, current.MapDisplayMode);
         short location = resolveMapLocation(current.X, current.Z);
         if (location is < sbyte.MinValue or > sbyte.MaxValue)
         {

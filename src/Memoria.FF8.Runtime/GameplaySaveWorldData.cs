@@ -12,7 +12,7 @@ public enum GameplaySaveWorldReturnKind
 }
 
 /// <summary>Committed transport return values, not the loader, camera trajectory or source callback receipt.</summary>
-public sealed record GameplaySaveWorldReturn([property: JsonRequired] GameplaySaveWorldReturnKind Kind, [property: JsonRequired] ushort LastFieldId, [property: JsonRequired] ushort StoryWord, [property: JsonRequired] NativeSavedWorldPose Pose, [property: JsonRequired] ushort CameraYaw, [property: JsonRequired] byte EntityType, [property: JsonRequired] byte Channel0, [property: JsonRequired] byte Channel1, [property: JsonRequired] byte? AnimationVariant, [property: JsonRequired] byte? MapDisplayMode, [property: JsonRequired] short MapLocation)
+public sealed record GameplaySaveWorldReturn([property: JsonRequired] GameplaySaveWorldReturnKind Kind, [property: JsonRequired] ushort LastFieldId, [property: JsonRequired] ushort StoryWord, [property: JsonRequired] NativeSavedWorldPose Pose, [property: JsonRequired] ushort CameraYaw, [property: JsonRequired] byte EntityType, [property: JsonRequired] byte Channel0, [property: JsonRequired] byte Channel1, byte? AnimationVariant, byte? MapDisplayMode, [property: JsonRequired] short MapLocation)
 {
     public int? FootMode { get; init; }
     public bool? RetireSelectedVehicle { get; init; }
@@ -46,8 +46,7 @@ public sealed record GameplaySaveWorldData
     public required NativeSavedWorldPose? RagnarokPose { get; init; }
     [JsonRequired]
     public required GameplaySaveWorldReturn? Return { get; init; }
-    [JsonRequired]
-    public required byte? InitialMapDisplayMode { get; init; }
+    public byte? InitialMapDisplayMode { get; init; }
     [JsonRequired]
     public required uint? FuelDistance { get; init; }
     [JsonRequired]
@@ -64,6 +63,18 @@ public sealed record GameplaySaveWorldData
     public required NativeWorldTerrainFlags109? TerrainFlags { get; init; }
     [JsonRequired]
     public required NativeSavedWorldUnsupportedEntry? UnresolvedEntry { get; init; }
+
+    public (byte Animation, byte MapDisplay) ResolvePresentation(byte entityType, byte? animation, byte? mapDisplay)
+    {
+        // Old saves may predate the current preferences. A transport starts with its normal camera and a new game with map mode zero.
+        byte resolvedAnimation = animation ?? (Return?.EntityType == entityType ? Return.AnimationVariant : null) ?? 0;
+        byte resolvedMap = mapDisplay ?? Return?.MapDisplayMode ?? InitialMapDisplayMode ?? 0;
+        if (resolvedAnimation > 1 || resolvedMap > 2)
+        {
+            throw new InvalidDataException("World resume presentation preferences exceed the supported normal-load widths.");
+        }
+        return (resolvedAnimation, resolvedMap);
+    }
 
     internal static GameplaySaveWorldData Capture(NativeSavedWorldState source)
     {
@@ -117,7 +128,7 @@ public sealed record GameplaySaveWorldData
             RagnarokReturn = null,
             ScriptedReturn = null,
             DormantScriptedReturn = null,
-            InitialMapDisplayMode110 = saved.InitialMapDisplayMode,
+            InitialMapDisplayMode110 = saved.InitialMapDisplayMode ?? initialized.InitialMapDisplayMode110,
             FuelDistance112 = saved.FuelDistance,
             WorldEventFlags116 = saved.EventFlags,
             WorldEventVariable124 = saved.EventVariable0,

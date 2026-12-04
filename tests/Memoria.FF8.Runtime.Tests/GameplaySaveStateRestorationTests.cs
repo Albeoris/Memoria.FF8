@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -387,6 +388,29 @@ public sealed class GameplaySaveStateRestorationTests
     }
 
     [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Older_field_save_restores_parked_transport_without_presentation_members(int version)
+    {
+        GameplaySaveComponentDocument document = Document(Source()) with { Version = version };
+        GameplaySaveProgression progress = document.Progression!;
+        GameplaySaveWorldData saved = progress.World!;
+        NativeSavedWorldPose pose = new(111, 222, 333, 444);
+        GameplaySaveWorldReturn foot = new(GameplaySaveWorldReturnKind.Foot, 106, 1, pose, 444, 0, 255, 255, null, null, 7) { FootMode = 0 };
+        JsonObject json = JsonSerializer.SerializeToNode(saved with { Return = foot })!.AsObject();
+        json.Remove("InitialMapDisplayMode");
+        json["Return"]!.AsObject().Remove("AnimationVariant");
+        json["Return"]!.AsObject().Remove("MapDisplayMode");
+        GameplaySaveWorldData older = json.Deserialize<GameplaySaveWorldData>()!;
+        GameState restored = GameplaySaveStateRestoration.Restore(document with { Progression = progress with { World = older } }, Initialized());
+        Assert.Equal(pose, restored.SavedWorld!.FootReturn!.Pose0);
+        Assert.Equal((byte)0, restored.SavedWorld.FootReturn.AnimationVariant108);
+        Assert.Equal((byte)0, restored.SavedWorld.FootReturn.MapDisplayMode110);
+        Assert.Equal(saved.Slot4, restored.SavedWorld.Slot4);
+        Assert.Equal(saved.Slot5, restored.SavedWorld.Slot5);
+    }
+
+    [Theory]
     [InlineData(2, 0)]
     [InlineData(GameplaySaveComponentDocument.CurrentVersion, 0)]
     [InlineData(2, 1)]
@@ -415,6 +439,8 @@ public sealed class GameplaySaveStateRestorationTests
     [InlineData(GameplaySaveComponentDocument.CurrentVersion, 40)]
     [InlineData(2, 48)]
     [InlineData(GameplaySaveComponentDocument.CurrentVersion, 48)]
+    [InlineData(2, 49)]
+    [InlineData(3, 49)]
     [InlineData(2, 50)]
     [InlineData(GameplaySaveComponentDocument.CurrentVersion, 50)]
     public void World_completion_uses_current_pose_and_metadata_for_supported_normal_reload(int version, int entity)
@@ -444,7 +470,7 @@ public sealed class GameplaySaveStateRestorationTests
             Assert.False(car.RetireSelectedVehicle);
             Assert.Equal(NativeSavedWorldCarReturn.GameplaySaveRule, car.Rule);
         }
-        if (world.FootReturn is { } foot)
+        if (world.FootReturn is { } foot && NativeWorldEntityTypes.IsSupportedFoot(foot.EntityType105))
         {
             Assert.Equal((short)47, foot.MapLocationId);
             Assert.Equal((ushort)3072, foot.CameraYaw96);

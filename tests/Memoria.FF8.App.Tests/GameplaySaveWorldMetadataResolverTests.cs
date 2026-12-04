@@ -49,21 +49,18 @@ public sealed class GameplaySaveWorldMetadataResolverTests
     }
 
     [Fact]
-    public void Global_map_preference_can_survive_a_transport_change_but_animation_cannot_be_inferred_from_it()
+    public void A_different_transport_keeps_the_global_map_and_starts_with_its_normal_camera()
     {
         GameplaySaveWorldData saved = Saved() with { Return = Return(1, 2) with { EntityType = 1 } };
-        Assert.Throws<NotSupportedException>(() => GameplaySaveWorldMetadataResolver.ResolvePolicy(Resume(), saved, (_, _) => throw new InvalidOperationException("Lookup must not run.")));
+        Assert.Equal(new GameplaySaveWorldResumeMetadata(1024, 0, 2, 7), GameplaySaveWorldMetadataResolver.ResolvePolicy(Resume(), saved, (_, _) => 7));
         GameplaySaveResumeDescriptor current = Resume() with { World = Position() with { AnimationVariant = 0 } };
         Assert.Equal(new GameplaySaveWorldResumeMetadata(1024, 0, 2, 7), GameplaySaveWorldMetadataResolver.ResolvePolicy(current, saved, (_, _) => 7));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public void Missing_meaningful_preference_rejects_before_resource_lookup(int missing)
+    [Fact]
+    public void Missing_world_preferences_use_normal_camera_and_new_game_map_mode()
     {
-        GameplaySaveWorldPosition position = missing == 0 ? Position() with { MapDisplayMode = 0 } : Position() with { AnimationVariant = 0 };
-        Assert.Throws<NotSupportedException>(() => GameplaySaveWorldMetadataResolver.ResolvePolicy(Resume() with { World = position }, Saved(), (_, _) => throw new InvalidOperationException("Lookup must not run.")));
+        Assert.Equal(new GameplaySaveWorldResumeMetadata(1024, 0, 0, 7), GameplaySaveWorldMetadataResolver.ResolvePolicy(Resume(), Saved(), (_, _) => 7));
     }
 
     [Theory]
@@ -81,6 +78,7 @@ public sealed class GameplaySaveWorldMetadataResolverTests
     [InlineData(39)]
     [InlineData(40)]
     [InlineData(48)]
+    [InlineData(49)]
     [InlineData(50)]
     public void Supported_normal_load_entities_share_the_same_metadata_policy(byte entity)
     {
@@ -112,7 +110,7 @@ public sealed class GameplaySaveWorldMetadataResolverTests
 
     [Theory]
     [InlineData(2)]
-    [InlineData(GameplaySaveComponentDocument.CurrentVersion)]
+    [InlineData(3)]
     public void Configured_installed_lookup_uses_selected_resources_without_allocating_a_scene(int version)
     {
         string directory = TestResources.GameDirectory;

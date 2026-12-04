@@ -88,7 +88,14 @@ public sealed record GameplaySaveComponentDocument
 
     public void Validate()
     {
-        if (Format != CurrentFormat || (Version == 1 ? Coverage != InitialCoverage || Progression is not null : Version is not (2 or CurrentVersion) || Coverage != CurrentCoverage || Progression is null && CompletedGame is null) || Version < 3 && (CompletedGame is not null || NewGamePlus is not null || NewGamePlusRewards is not null))
+        bool validCoverage = Version switch
+        {
+            1 => Coverage == InitialCoverage && Progression is null,
+            >= 2 and <= CurrentVersion => Coverage == CurrentCoverage && (Progression is not null || CompletedGame is not null),
+            _ => false
+        };
+        bool hasTransferData = CompletedGame is not null || NewGamePlus is not null || NewGamePlusRewards is not null;
+        if (Format != CurrentFormat || !validCoverage || Version < 3 && hasTransferData)
         {
             throw new InvalidDataException("Unsupported gameplay component document format, version or coverage.");
         }

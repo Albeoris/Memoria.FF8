@@ -8,7 +8,7 @@ public static class GameplaySaveStateRestoration
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(initialized);
         document.Validate();
-        if (document.Version is not (2 or GameplaySaveComponentDocument.CurrentVersion) || document.Progression is null)
+        if (document.Progression is null)
         {
             throw new NotSupportedException("Component-only gameplay documents cannot restore a complete game.");
         }
