@@ -27,8 +27,8 @@ internal sealed partial class Ff7Scene
             Ff7Session session = Session!;
             if (battle.Outcome == Ff7BattleOutcome.Victory)
             {
-                PrepareBattleResult(session, battle);
-                if (battleResultPager!.MoveNext(battleResultRows.Length))
+                PrepareBattleResult(session);
+                if (battleResults!.MoveNext())
                 {
                     UpdateAudio();
                     return true;

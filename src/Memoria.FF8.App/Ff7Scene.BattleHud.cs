@@ -482,14 +482,11 @@ internal sealed partial class Ff7Scene
         return panel;
     }
 
-    private BattleResultPager? battleResultPager;
-    private string[] battleResultRows = [];
-    private Ff7BattleReward? battleResultReward;
-    private ushort? battleResultGuestAbilityPoints;
+    private Ff7BattleResultPages? battleResults;
 
-    private void PrepareBattleResult(Ff7Session session, Ff7BattleSession battle)
+    private void PrepareBattleResult(Ff7Session session)
     {
-        if (battleResultPager is not null)
+        if (battleResults is not null)
         {
             return;
         }
@@ -501,12 +498,10 @@ internal sealed partial class Ff7Scene
             string level = growth.Level == growth.PreviousLevel ? "" : $"   Lv {growth.PreviousLevel} ? {growth.Level}";
             rows.Add($"{growth.Name}   +{experience} EXP{level}");
         }
-        battleResultGuestAbilityPoints = null;
-        if (mixedCombat is { } mixed)
+        CrossoverGuestBattleRewardPreview? guestRewards = mixedCombat?.PreviewRewards(result.Reward);
+        if (guestRewards is not null)
         {
-            (ushort abilityPoints, string[] experienceRows) = mixed.PreviewRewards(result.Reward);
-            battleResultGuestAbilityPoints = abilityPoints;
-            rows.AddRange(experienceRows);
+            rows.AddRange(guestRewards.CharacterRows);
         }
         foreach (Ff7VictoryMateriaGrowth growth in result.Materia)
         {
@@ -521,9 +516,7 @@ internal sealed partial class Ff7Scene
             string rejected = item.Rejected > 0 ? $"   {item.Rejected} could not fit" : "";
             rows.Add($"{name}   ?{item.Accepted}{rejected}");
         }
-        battleResultRows = rows.ToArray();
-        battleResultReward = result.Reward;
-        battleResultPager = new(battle.GuestVitalsBindings.Count == 0 ? 6 : 5);
+        battleResults = new(result.Reward, rows.ToArray(), guestRewards);
     }
 
     private string ResultMateriaName(int id)
@@ -535,6 +528,14 @@ internal sealed partial class Ff7Scene
     {
         canvas.Fill(layout.Bounds, new(0, 0, 0));
         float fontSize = 20 * layout.Scale * textScale;
+        theme.Panel(canvas, layout.ResultRect(16, 184, 352, 26));
+        canvas.AlignedText("Confirm", fontSize, layout.ResultRect(26, 192, 332, 12), theme.Foreground, UiAlignment.Center);
+        if (battleResults is { ShowingGuardians: true } guardians)
+        {
+            DrawGuardianResults(canvas, theme, layout, textScale, guardians.GuardianAbilityPoints, guardians.GuardianRows, id => EnsureGuestMenuCatalog().AbilityName(id) ?? $"Ability {id}", localizeSystemText);
+            return;
+        }
+
         string result = battle.Outcome switch
         {
             Ff7BattleOutcome.Victory => "Victory!",
@@ -543,37 +544,31 @@ internal sealed partial class Ff7Scene
         };
         theme.Panel(canvas, layout.ResultRect(16, 8, 352, 26));
         canvas.Text(result, fontSize, layout.ResultRect(26, 17, 332, 12), theme.Foreground);
-        if (battleResultReward is { } reward && battleResultPager is { } pager)
+        if (battleResults is not { } pages)
         {
-            bool guests = battle.GuestVitalsBindings.Count != 0;
-            DrawBattleRewards(canvas, theme, layout, textScale, reward, battleResultGuestAbilityPoints);
-            string[] rows = pager.Rows(battleResultRows).ToArray();
-            if (rows.Length > 0)
+            return;
+        }
+        DrawBattleRewards(canvas, theme, layout, textScale, pages.Reward);
+        string[] rows = pages.PartyRows.ToArray();
+        if (rows.Length > 0)
+        {
+            const int start = 77;
+            theme.Panel(canvas, layout.ResultRect(30, start, 323, rows.Length * 15 + 8));
+            for (int index = 0; index < rows.Length; index++)
             {
-                int start = guests ? 92 : 77;
-                theme.Panel(canvas, layout.ResultRect(30, start, 323, rows.Length * 15 + 8));
-                for (int index = 0; index < rows.Length; index++)
-                {
-                    UiRect row = layout.ResultRect(40, start + 4 + index * 15, 303, 14);
-                    float measured = canvas.MeasureText(rows[index], fontSize, float.PositiveInfinity).Width;
-                    canvas.Text(rows[index], fontSize * Math.Min(1, row.Width / Math.Max(1, measured)), row, theme.Foreground, UiAlignment.Start, UiTextFlow.SingleLine);
-                }
+                UiRect row = layout.ResultRect(40, start + 4 + index * 15, 303, 14);
+                float measured = canvas.MeasureText(rows[index], fontSize, float.PositiveInfinity).Width;
+                canvas.Text(rows[index], fontSize * Math.Min(1, row.Width / Math.Max(1, measured)), row, theme.Foreground, UiAlignment.Start, UiTextFlow.SingleLine);
             }
         }
-        theme.Panel(canvas, layout.ResultRect(16, 184, 352, 26));
-        canvas.AlignedText("Confirm", fontSize, layout.ResultRect(26, 192, 332, 12), theme.Foreground, UiAlignment.Center);
     }
 
-    internal static void DrawBattleRewards(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleReward reward, ushort? guestAbilityPoints)
+    internal static void DrawBattleRewards(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleReward reward)
     {
         float fontSize = 20 * layout.Scale * textScale;
-        theme.Panel(canvas, layout.ResultRect(30, 34, 323, guestAbilityPoints.HasValue ? 58 : 43));
+        theme.Panel(canvas, layout.ResultRect(30, 34, 323, 43));
         canvas.Text($"{reward.Experience} EXP   {reward.Gil} Gil", fontSize, layout.ResultRect(40, 41, 303, 12), theme.Foreground);
         canvas.Text($"{reward.AbilityPoints} AP", fontSize, layout.ResultRect(40, 56, 303, 12), theme.Foreground);
-        if (guestAbilityPoints is ushort points)
-        {
-            canvas.Text($"{points} AP (FF8)", fontSize, layout.ResultRect(40, 71, 303, 12), theme.Foreground);
-        }
     }
 
     private void DrawBattleMessage(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleSession battle)

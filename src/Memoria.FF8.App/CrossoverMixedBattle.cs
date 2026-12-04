@@ -324,7 +324,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     private CrossoverGunbladeHostSnapshot CaptureAttack(CrossoverGuestHostActions guest) => guest.Attack.Capture() with { GlobalRandom = encounter.GlobalRandom };
 
-    internal (ushort AbilityPoints, string[] ExperienceRows) PreviewRewards(Ff7BattleReward reward)
+    internal CrossoverGuestBattleRewardPreview PreviewRewards(Ff7BattleReward reward)
     {
         NativeCharacterVitals working = encounter.Working;
         NativeCharacterVital[] records = working.Records.ToArray();
@@ -333,9 +333,12 @@ internal sealed class CrossoverMixedBattle : IDisposable
             NativeCharacterVital record = records[guest.OriginRow];
             records[guest.OriginRow] = record with { Status = Host.GetGuestOriginSavedStatuses(guest.HostSlot) };
         }
-        CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, originDocument, profile.RewardTuning!, working with { Records = records }, vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray(), profile.RewardGrowth!.Rule);
-        IEnumerable<string> bonusAp = projected.GuardianAbilityPoints.Where(entry => entry.Value != projected.AbilityPoints).OrderBy(entry => entry.Key).Select(entry => $"{GuardianName(entry.Key)}   +{entry.Value} AP");
-        return (projected.AbilityPoints, projected.ExperienceRows(vitals, GuardianName).Concat(bonusAp).ToArray());
+        NativeCharacterVitals before = working with { Records = records };
+        byte[] guestRows = vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray();
+        GameplayTuning tuning = profile.RewardTuning!;
+        CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, originDocument, tuning, before, guestRows, profile.RewardGrowth!.Rule);
+        NativeCharacterVitals after = projected.Apply(before, game, guestRows, tuning.PermanentStatIncrement);
+        return projected.Preview(before, after, vitals, GuardianName);
 
         string GuardianName(int id)
         {

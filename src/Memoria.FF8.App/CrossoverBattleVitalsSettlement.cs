@@ -242,14 +242,7 @@ internal static class CrossoverBattleVitalsSettlement
             byte[] guestParty = bindings.Select(binding => checked((byte)binding.OriginRow)).ToArray();
             GameplayTuning tuning = profile?.RewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
             CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(reward, rewardsSuppressed, document, tuning, rewarded, guestParty, profile?.RewardGrowth?.Rule);
-            if (rewards.Experience.Characters.Count > 0 || rewards.Experience.GuardianForces.Count > 0)
-            {
-                rewarded = rewarded.AwardBattleExperience(rewards.Experience.Characters, rewards.Experience.GuardianForces, game.ReadNativeBattleExperienceDefinition(), guestParty, tuning.PermanentStatIncrement);
-            }
-            foreach ((int id, ushort points) in rewards.GuardianAbilityPoints)
-            {
-                rewarded = rewarded.AwardGuardianForceAbilityPoints(id, points);
-            }
+            rewarded = rewards.Apply(rewarded, game, guestParty, tuning.PermanentStatIncrement);
             if (rewarded.MagicSystem.HistoriesInitialized)
             {
                 rewarded = MagicCastingService.RecoverVictory(rewarded, $"mixed:{first.EncounterId:N}");

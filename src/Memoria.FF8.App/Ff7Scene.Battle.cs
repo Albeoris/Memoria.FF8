@@ -96,18 +96,18 @@ internal sealed partial class Ff7Scene
             UpdateAudio();
             if (battle.Outcome == Ff7BattleOutcome.Victory)
             {
-                PrepareBattleResult(session, battle);
+                PrepareBattleResult(session);
                 if (semanticInput.MenuPage < 0 || semanticInput.MenuHorizontal < 0)
                 {
-                    battleResultPager!.MoveBack();
+                    battleResults!.MoveBack();
                     return;
                 }
                 if (semanticInput.MenuPage > 0 || semanticInput.MenuHorizontal > 0)
                 {
-                    battleResultPager!.MoveNext(battleResultRows.Length);
+                    battleResults!.MoveNext();
                     return;
                 }
-                if (semanticInput.Confirm && battleResultPager!.MoveNext(battleResultRows.Length))
+                if (semanticInput.Confirm && battleResults!.MoveNext())
                 {
                     return;
                 }
@@ -986,9 +986,7 @@ internal sealed partial class Ff7Scene
         highlightedBattleCategory = null;
         highlightedBattleArgument = null;
         highlightedBattleTarget = null;
-        battleResultPager = null;
-        battleResultRows = [];
-        battleResultReward = null;
+        battleResults = null;
         battleInputOwner = null;
         battleCommandOpenSoundPlayed = false;
         battleMenuView = null;

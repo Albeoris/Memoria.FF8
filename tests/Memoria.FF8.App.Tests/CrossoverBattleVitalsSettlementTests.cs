@@ -18,21 +18,6 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper output)
 {
     [Fact]
-    public void Guest_result_pages_show_each_projected_guardian_award_by_name()
-    {
-        Ff7BattleGuestVitalsBinding guest = new(Guid.NewGuid(), new('A', 64), 0, 0, 0, 0, 100, 100, 6, 12, 24, 17) { OriginName = "Guest" };
-        CrossoverGuestBattleRewards rewards = new(new(new Dictionary<byte, ushort> { [0] = 45 }, new Dictionary<byte, ushort> { [4] = 11, [0] = 7, [1] = 8, [2] = 9, [3] = 10 }), 3);
-        string[] rows = rewards.ExperienceRows([guest], id => id == 0 ? "Renamed" : GameNames.DefaultName(GameNames.GuardianForceSubject(id))).ToArray();
-        BattleResultPager pager = new(5);
-        Assert.Equal(new[] { "Guest   +45 EXP", "Renamed   +7 EXP", "Shiva   +8 EXP", "Ifrit   +9 EXP", "Siren   +10 EXP" }, pager.Rows(rows));
-        Assert.True(pager.MoveNext(rows.Length));
-        Assert.Equal("Brothers   +11 EXP", Assert.Single(pager.Rows(rows)));
-        Assert.False(pager.MoveNext(rows.Length));
-        CrossoverGuestBattleRewards suppressed = new(new(new Dictionary<byte, ushort>(), new Dictionary<byte, ushort>()), 0);
-        Assert.Empty(suppressed.ExperienceRows([guest], _ => throw new InvalidOperationException("No name should be read without an award.")));
-    }
-
-    [Fact]
     public void Mixed_reward_preview_uses_guest_junction_edits_admitted_to_the_battle()
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -45,6 +30,11 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         session.Host.StartEncounter(new(session.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(303)), 0);
         Ff7BattleSession host = Assert.IsType<Ff7BattleSession>(session.Battle);
         NativeCharacterVitals starting = game.ReadNewGameCharacterVitals().AcquireGuardianForce(0);
+        NativeStatCurve curve = starting.Definitions.GuardianForces[0];
+        byte nextLevel = checked((byte)(NativeStatDefinitions.Level(starting.GuardianForces[0].Experience, curve) + 1));
+        starting.GuardianForces[0] = starting.GuardianForces[0] with { Experience = NativeStatDefinitions.ExperienceForLevel(nextLevel, curve) - 1 };
+        NativeGuardianForceAbility learning = starting.GuardianForceAbilities(0).First(ability => !ability.Learned && ability.RequiredPoints > 1);
+        starting = starting.SelectGuardianForceLearning(0, learning.Ability).AwardGuardianForceAbilityPoints(0, checked((ushort)(learning.RequiredPoints - 1)));
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(starting) };
         CombinedSessionSave envelope = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture(), MixedCombat = new(0, 0) }, document);
         CrossoverSuspendedGuestState guests = new(envelope);
@@ -57,17 +47,26 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
 
         CombinedSessionSave admitted = guests.Capture(envelope);
         using CrossoverMixedBattle mixed = new(ff8Root!, admitted, host, originDocument: guests.Read());
-        Ff7BattleReward reward = new(0, 42, 8, []);
-        (ushort ap, string[] rows) = mixed.PreviewRewards(reward);
-        Assert.Equal(4, ap);
-        Assert.Contains($"{GameNames.DefaultName(GameNames.GuardianForceSubject(0))}   +42 EXP", rows);
+        Ff7BattleReward reward = new(0, 1, 8, []);
+        string before = JsonSerializer.Serialize(guests.Read());
+        byte[] mixedBefore = mixed.Capture();
+        CrossoverGuestBattleRewardPreview preview = mixed.PreviewRewards(reward);
+        Assert.Equal(4, preview.GuardianAbilityPoints);
+        Assert.Equal("Semantic   +1 EXP", Assert.Single(preview.CharacterRows));
+        Ff7GuardianResultRow guardian = Assert.Single(preview.Guardians);
+        Assert.Equal(game.ReadNameDefault(GameNames.GuardianForceSubject(0)), guardian.Name);
+        Assert.Equal(nextLevel, guardian.Level);
+        Assert.True(guardian.LeveledUp);
+        Assert.Equal(learning.Ability, Assert.Single(guardian.LearnedAbilities));
+        Assert.Null(guardian.AbilityPoints);
+        Assert.Equal(before, JsonSerializer.Serialize(guests.Read()));
+        Assert.Equal(mixedBefore, mixed.Capture());
 
         CombinedSessionSave saved = admitted with { Ff7 = session.Capture(), MixedBattlePayload = mixed.Capture() };
         using Ff7Session reopened = Ff7Session.Restore(installation, saved.Ff7!);
         using CrossoverMixedBattle cold = new(ff8Root!, saved, reopened.Battle!);
-        (ushort restoredAp, string[] restoredRows) = cold.PreviewRewards(reward);
-        Assert.Equal(ap, restoredAp);
-        Assert.Equal(rows, restoredRows);
+        CrossoverGuestBattleRewardPreview restored = cold.PreviewRewards(reward);
+        Assert.Equal(JsonSerializer.Serialize(preview), JsonSerializer.Serialize(restored));
     }
 
     [Theory]
@@ -250,6 +249,10 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         NativeGuardianForceVital rewardedGuardian = vitals.GuardianForces[0];
         vitals.GuardianForces[0] = rewardedGuardian with { HitPoints = 1, LearnedBank = rewardedGuardian.LearnedBank with { High = rewardedGuardian.LearnedBank.High | (1UL << (91 - 64)) } };
         vitals.GuardianForces[1] = vitals.GuardianForces[1] with { HitPoints = 1 };
+        for (int id = 0; id < 2; id++)
+        {
+            vitals = vitals.SelectGuardianForceLearning(id, vitals.GuardianForceAbilities(id).First(ability => !ability.Learned).Ability);
+        }
         byte squall = checked((byte)vitals.FindPhysicalRow(0));
         byte zell = checked((byte)vitals.FindPhysicalRow(1));
         byte quistis = checked((byte)vitals.FindPhysicalRow(4));
@@ -271,13 +274,19 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Equal(new ushort[] { 5, 5 }, allowed.Experience.GuardianForces.Values);
         Assert.Equal((ushort)5, allowed.AbilityPoints);
 
+        NativeCharacterVitals withoutLearning = vitals.DeepCopy();
+        for (int id = 0; id < 2; id++)
+        {
+            NativeGuardianForceVital guardian = withoutLearning.GuardianForces[id];
+            withoutLearning.GuardianForces[id] = guardian with { Learning = 0, LastProjection = guardian.LastProjection is { } projection ? projection with { Learning = 0 } : null };
+        }
+        CrossoverGuestBattleRewards apOnly = CrossoverGuestBattleRewards.Project(victory with { Experience = 0 }, false, document, tuning, withoutLearning, [squall, zell]);
+        Assert.False(apOnly.Preview(withoutLearning, apOnly.Apply(withoutLearning, game, [squall, zell], tuning.PermanentStatIncrement), [], id => $"Guardian {id}").HasGuardianPage);
+
         CrossoverGuestBattleRewards noEligibleGuardian = CrossoverGuestBattleRewards.Project(victory, false, document, tuning, vitals, [zell]);
         Assert.Empty(noEligibleGuardian.GuardianAbilityPoints);
         Assert.Equal((ushort)0, noEligibleGuardian.AbilityPoints);
-        BattleUiTests.TestCanvas canvas = new();
-        Ff7Scene.DrawBattleRewards(canvas, new(), new(new(0, 0, 960, 672)), 1, victory, noEligibleGuardian.AbilityPoints);
-        Assert.Single(canvas.TextDraws, draw => draw.Text == "0 AP (FF8)");
-        Assert.DoesNotContain(canvas.TextDraws, draw => draw.Text == "5 AP (FF8)");
+        Assert.False(noEligibleGuardian.Preview(vitals, vitals, [], _ => throw new InvalidOperationException()).HasGuardianPage);
 
         GuardianForceGrowthRule growth = new(91, RespectSavedExperienceSetting: true);
         CrossoverGuestBattleRewards boosted = CrossoverGuestBattleRewards.Project(victory, false, document, tuning, vitals, [squall, zell], growth);
@@ -285,6 +294,11 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Equal((ushort)5, boosted.Experience.GuardianForces[1]);
         Assert.Equal((ushort)10, boosted.GuardianAbilityPoints[0]);
         Assert.Equal((ushort)5, boosted.GuardianAbilityPoints[1]);
+        NativeCharacterVitals afterBoost = boosted.Apply(vitals, game, [squall, zell], tuning.PermanentStatIncrement);
+        CrossoverGuestBattleRewardPreview boostedPreview = boosted.Preview(vitals, afterBoost, [], id => $"Guardian {id}");
+        Assert.Equal(5, boostedPreview.GuardianAbilityPoints);
+        Assert.Equal((ushort)10, Assert.Single(boostedPreview.Guardians, guardian => guardian.Id == 0).AbilityPoints);
+        Assert.DoesNotContain(boostedPreview.Guardians, guardian => guardian.Id == 1 && guardian.AbilityPoints.HasValue);
 
         progression = document.Progression!;
         document = document with { Progression = progression with { Rules = progression.Rules with { Input = options with { Options = input.WithExperienceDisabled(true).Options } } } };

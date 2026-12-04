@@ -20,6 +20,10 @@ public static partial class SystemTextCatalog
         defaults["battle.hud.trigger"] = "TRIGGER!";
         defaults["battle.results.escaped"] = "Escaped - {0}";
         defaults["battle.results.experience-label"] = "EXP";
+        defaults["battle.results.guardian-ap"] = "{0} AP";
+        defaults["battle.results.guardian-ap-received"] = "Received {0} AP!";
+        defaults["battle.results.guardian-forces"] = "Guardian Forces";
+        defaults["battle.results.guardian-learned"] = "Learned {0}";
         defaults["battle.results.level"] = "Lv. {0}";
         defaults["battle.results.level-label"] = "Lv.";
         defaults["battle.results.standalone"] = "Standalone battle: rewards are not saved.";

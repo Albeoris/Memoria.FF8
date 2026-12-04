@@ -16,8 +16,13 @@ internal sealed class BattleResultPager(int rowsPerPage)
         return true;
     }
 
-    public void MoveBack()
+    public bool MoveBack()
     {
-        page = Math.Max(0, page - 1);
+        if (page == 0)
+        {
+            return false;
+        }
+        page--;
+        return true;
     }
 }

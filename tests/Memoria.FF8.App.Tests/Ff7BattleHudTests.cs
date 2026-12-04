@@ -22,30 +22,59 @@ public sealed class Ff7BattleHudTests
         Assert.All(canvas.TextDraws, draw => Assert.Equal(expected, draw.Text));
     }
 
-    [Theory]
-    [InlineData(5u, null)]
-    [InlineData(5u, (ushort)3)]
-    [InlineData(5u, (ushort)0)]
-    public void VictoryShowsOriginalApAndAnAdditionalFf8RowOnlyForGuestParties(uint abilityPoints, ushort? guestAbilityPoints)
+    [Fact]
+    public void VictoryShowsFf7RewardsBeforeOpeningGuardianResults()
     {
         BattleHudLayout layout = new(new(0, 0, 960, 672));
         BattleUiTests.TestCanvas canvas = new();
-        Ff7BattleReward reward = new(30, 100, abilityPoints, []);
+        Ff7BattleReward reward = new(30, 100, 5, []);
+        Ff7GuardianResultRow guardian = new(0, "Renamed", 17, true, 6, [12]);
+        Ff7GuardianResultRow[] guardians = [guardian, .. Enumerable.Range(1, 8).Select(id => new Ff7GuardianResultRow(id, $"Guardian {id}", 10, false, null, []))];
+        CrossoverGuestBattleRewardPreview guest = new(["Squall   +100 EXP"], 3, guardians);
+        string[] party = [.. guest.CharacterRows, "Cloud   +100 EXP", "Barret   +100 EXP", "Cloud   Restore   +5 AP", "Barret   Fire   +5 AP", "Barret   Ice   +5 AP", "Potion   ×1"];
+        Ff7BattleResultPages pages = new(reward, party, guest);
 
-        Ff7Scene.DrawBattleRewards(canvas, new UiTheme(), layout, 1, reward, guestAbilityPoints);
+        Ff7Scene.DrawBattleRewards(canvas, new UiTheme(), layout, 1, pages.Reward);
+        Assert.Equal(new[] { "100 EXP   30 Gil", "5 AP" }, canvas.Texts);
+        Assert.False(pages.ShowingGuardians);
+        Assert.Equal(party.Take(6), pages.PartyRows);
+        Assert.True(pages.MoveNext());
+        Assert.False(pages.ShowingGuardians);
+        Assert.Equal("Potion   ×1", Assert.Single(pages.PartyRows));
+        Assert.True(pages.MoveNext());
+        Assert.True(pages.ShowingGuardians);
 
-        Assert.Single(canvas.TextDraws, draw => draw.Text == "100 EXP   30 Gil");
-        var ap = Assert.Single(canvas.TextDraws, draw => draw.Text == $"{abilityPoints} AP");
-        Assert.Equal(guestAbilityPoints.HasValue ? 3 : 2, canvas.TextDraws.Count);
-        if (guestAbilityPoints.HasValue)
-        {
-            var ff8Ap = Assert.Single(canvas.TextDraws, draw => draw.Text == $"{guestAbilityPoints} AP (FF8)");
-            Assert.True(ff8Ap.Bounds.Y >= ap.Bounds.Bottom);
-        }
-        else
-        {
-            Assert.DoesNotContain(canvas.TextDraws, draw => draw.Text.Contains("AP (FF8)", StringComparison.Ordinal));
-        }
+        BattleUiTests.TestCanvas guardianCanvas = new();
+        Ff7Scene.DrawGuardianResults(guardianCanvas, new UiTheme(), layout, 1, pages.GuardianAbilityPoints, pages.GuardianRows, _ => "Boost");
+        Assert.Equal(new[] { "Guardian Forces", "Received 3 AP!", "Renamed", "↑ Lv. 17", "Learned Boost", "6 AP" }, guardianCanvas.Texts.Take(6));
+        Assert.DoesNotContain(guardianCanvas.Texts, value => value.Contains("EXP", StringComparison.Ordinal));
+        Assert.Equal(Enumerable.Range(0, 8), guardianCanvas.Images.Select(image => image.Source.Id));
+        Assert.True(guardianCanvas.Images[^1].Bounds.Bottom < layout.ResultRect(16, 184, 352, 26).Y);
+        Assert.True(pages.MoveNext());
+        Assert.Equal(8, Assert.Single(pages.GuardianRows).Id);
+        Assert.False(pages.MoveNext());
+        pages.MoveBack();
+        Assert.Equal(8, pages.GuardianRows.Count());
+        pages.MoveBack();
+        Assert.False(pages.ShowingGuardians);
+        Assert.Equal("Potion   ×1", Assert.Single(pages.PartyRows));
+    }
+
+    [Fact]
+    public void GuardianResultsOpenForApOrGrowthButSkipEmptyRewards()
+    {
+        Ff7BattleReward reward = new(0, 1, 0, []);
+        Assert.False(new Ff7BattleResultPages(reward, [], null).MoveNext());
+        Assert.False(new Ff7BattleResultPages(reward, [], new([], 0, [])).MoveNext());
+
+        Ff7BattleResultPages apOnly = new(reward, [], new([], 1, []));
+        Assert.True(apOnly.MoveNext());
+        Assert.Empty(apOnly.GuardianRows);
+        Assert.False(apOnly.MoveNext());
+
+        Ff7BattleResultPages levelOnly = new(reward, [], new([], 0, [new(0, "Quezacotl", 12, true, null, [])]));
+        Assert.True(levelOnly.MoveNext());
+        Assert.Equal(12, Assert.Single(levelOnly.GuardianRows).Level);
     }
 
     [Theory]
