@@ -206,6 +206,30 @@ public sealed class FieldSpringBoneTests
         AssertNear(posed[1].Translation, Vector3.Normalize(new Vector3(1, 0.1f, 0)));
     }
 
+    [Fact]
+    public void PresentationChecksTheCapsuleAtTheSampledAnimationPoseWithoutAdvancing()
+    {
+        FieldSpringBoneJoint joint = new(0, Vector3.UnitX, 0, 1, Vector3.Zero)
+        {
+            HitRadius = 0.1f,
+            Colliders = [new(2, new(0, 0, -1), 0.2f, new Vector3(0, 0, 1))]
+        };
+        FieldSpringBoneSimulation simulation = new([-1, 0, -1], [joint]);
+        Matrix4x4[] animated = [Matrix4x4.Identity, Matrix4x4.CreateTranslation(Vector3.UnitX), Matrix4x4.CreateTranslation(1, -0.5f, 0)];
+        _ = simulation.Step(animated, Matrix4x4.Identity, Tick);
+        var previous = simulation.Capture();
+        _ = simulation.Step(animated, Matrix4x4.Identity, Tick);
+        var current = simulation.Capture();
+
+        Matrix4x4[] interpolated = (Matrix4x4[])animated.Clone();
+        interpolated[2] = Matrix4x4.CreateTranslation(1, -0.2f, 0);
+        Matrix4x4[] collision = simulation.Pose(interpolated, Matrix4x4.Identity, previous, current, 0.5f);
+
+        Assert.True(collision[1].Translation.Y > 0.09f);
+        AssertNear(collision[1].Translation, simulation.Constrain(interpolated, Matrix4x4.Identity)[1].Translation);
+        AssertNear(Vector3.UnitX, simulation.Pose(animated, Matrix4x4.Identity)[1].Translation);
+    }
+
     private static void AssertNear(Vector3 actual, Vector3 expected)
     {
         Assert.True(Vector3.Distance(actual, expected) <= 1e-4f, $"Expected {expected}, found {actual}.");

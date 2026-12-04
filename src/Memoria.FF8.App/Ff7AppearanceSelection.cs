@@ -17,9 +17,49 @@ internal static class Ff7AppearanceSelection
         return new Selection(CharacterMappingAssociations.Normalize(mappings), installation, assets ?? throw new InvalidOperationException("A mapped character requires the primary game resources."));
     }
 
-    private sealed class Selection(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets assets) : IFf7ActorAppearance
+    internal sealed class Selection(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets assets) : IFf7ActorAppearance
     {
         private readonly Dictionary<(int Story, int Appearance, string Hrc, string NeutralClip, Ff7ActorPoseDomain Domain), Ff7ModelAppearance> profiles = [];
+
+        private static readonly HashSet<int> SpringCharacters = Ff8FieldAnatomy.Profiles.Where(profile => profile.RequiredSpringPackage is not null).Select(profile => (int)profile.Character).ToHashSet();
+
+        internal void AdvanceFieldSprings(Ff7Session session, Ff7FieldProcess state)
+        {
+            if (!mappings.Any(mapping => SpringCharacters.Contains(mapping.AppearanceCharacter)))
+            {
+                return;
+            }
+            foreach (Ff7Actor actor in state.Actors)
+            {
+                if (!actor.Visible)
+                {
+                    continue;
+                }
+                PcFieldModelDescriptor descriptor = session.Field.Models.Models[actor.Model];
+                CharacterAppearanceMapping? mapping = FindMapping(actor.PartyCharacter, descriptor);
+                if (mapping is null || !SpringCharacters.Contains(mapping.AppearanceCharacter))
+                {
+                    continue;
+                }
+                Ff7Actor presented = session.PrepareActorPresentation(actor);
+                if (!presented.Visible)
+                {
+                    continue;
+                }
+                Ff7FieldModelResources original = session.Models[actor.Model];
+                Ff7Actor normalized = Ff7Scene.NormalizeFieldActor(presented, state, descriptor, original, out _);
+                Ff7ActorVisual visual = Ff7Scene.CreateFieldActorVisual(normalized, state, 1);
+                Select(visual, descriptor, original)?.AdvanceFieldSprings(visual, descriptor, original, 1f / Ff7FieldTiming.CallbacksPerSecond);
+            }
+        }
+
+        internal void ResetFieldSprings()
+        {
+            foreach (Ff7ModelAppearance profile in profiles.Values)
+            {
+                profile.ResetFieldSprings();
+            }
+        }
 
         public bool SupportsPartVisibility => true;
         public bool SupportsVertexColorBindings => true;
@@ -45,10 +85,15 @@ internal static class Ff7AppearanceSelection
             return profile is not null && profile.TrySampleVertices(pose, descriptor, original, modelLocalScale, out worldVertices);
         }
 
+        private CharacterAppearanceMapping? FindMapping(int partyCharacter, PcFieldModelDescriptor descriptor)
+        {
+            int character = partyCharacter is >= 0 and <= 8 ? partyCharacter : CrossoverCharacterCatalog.IdentifyStoryCharacter(descriptor);
+            return mappings.SingleOrDefault(mapping => mapping.StoryCharacter == character);
+        }
+
         private Ff7ModelAppearance? Select(Ff7ActorVisual actor, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original)
         {
-            int character = actor.PartyCharacter is >= 0 and <= 8 ? actor.PartyCharacter : CrossoverCharacterCatalog.IdentifyStoryCharacter(descriptor);
-            CharacterAppearanceMapping? mapping = mappings.SingleOrDefault(mapping => mapping.StoryCharacter == character);
+            CharacterAppearanceMapping? mapping = FindMapping(actor.PartyCharacter, descriptor);
             if (mapping is null)
             {
                 return null;
@@ -56,7 +101,7 @@ internal static class Ff7AppearanceSelection
             bool legacy = actor.PoseDomain == Ff7ActorPoseDomain.Field && mapping.RigProfile is Ff7ModelAppearance.StandardFieldSquallProfileVersion or Ff7ModelAppearance.LegacyStandardFieldSquallProfileVersion;
             string hrc = Path.GetFileName(descriptor.Hrc).ToLowerInvariant();
             string neutralClip = legacy ? string.Empty : Path.GetFileNameWithoutExtension(descriptor.Animations[0]).ToLowerInvariant();
-            var key = (character, mapping.AppearanceCharacter, hrc, neutralClip, actor.PoseDomain);
+            var key = (mapping.StoryCharacter, mapping.AppearanceCharacter, hrc, neutralClip, actor.PoseDomain);
             if (!profiles.TryGetValue(key, out Ff7ModelAppearance? profile))
             {
                 profile = legacy ? Ff7ModelAppearance.CreateStandardFieldSquall(installation, assets) : Ff7ModelAppearance.CreateFieldCharacter(assets, mapping.AppearanceCharacter, descriptor, original, actor.PoseDomain == Ff7ActorPoseDomain.World);

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
+using Memoria.FF7.Resources;
 using Memoria.FF8.Rendering;
 
 namespace Memoria.FF8;
@@ -11,6 +12,7 @@ internal sealed partial class Ff7Scene
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.Tick == second.Tick,
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && second.Tick == first.Tick + 1,
         (first, second) => first.State.Movie is not { Playing: true } && second.State.Movie is not { Playing: true });
+    private Ff7FieldHost? springFieldOwner;
     public bool InterpolatePresentation { get; set; } = true;
 
     private void CommitScenePresentation()
@@ -38,6 +40,7 @@ internal sealed partial class Ff7Scene
         }
         else if (session.ChocoboRace is { } race)
         {
+            ResetFieldSprings();
             fieldHistory.Reset();
             waterAppearanceEffects.Clear();
             worldHistory.Reset();
@@ -48,15 +51,34 @@ internal sealed partial class Ff7Scene
             chocoboHistory.Reset();
             worldHistory.Reset();
             Ff7FieldProcess state = session.Host.Process;
+            if (appearance is Ff7AppearanceSelection.Selection mapped)
+            {
+                if (!ReferenceEquals(springFieldOwner, session.Host))
+                {
+                    ResetFieldSprings();
+                    springFieldOwner = session.Host;
+                }
+                mapped.AdvanceFieldSprings(session, state);
+            }
             fieldHistory.Commit((session.Host, state.Tick), () => PrepareFieldPresentation(session, state));
         }
     }
 
     private void ResetInterpolationPresentation()
     {
+        ResetFieldSprings();
         fieldHistory.Reset();
         chocoboHistory.Reset();
         waterAppearanceEffects.Clear();
+    }
+
+    private void ResetFieldSprings()
+    {
+        if (springFieldOwner is not null && appearance is Ff7AppearanceSelection.Selection mapped)
+        {
+            mapped.ResetFieldSprings();
+        }
+        springFieldOwner = null;
     }
 
     private float PresentationFraction(int fps)
@@ -65,7 +87,7 @@ internal sealed partial class Ff7Scene
         return interpolate ? CommittedPresentationTime.Fraction(tickRemainder, Ff7FieldTiming.CallbacksPerSecond) : 1;
     }
 
-    private (Ff7Actor[] Actors, Vector2 Camera, Vector2 Shake, Ff7FieldPresentationFrame Frame) SampleFieldPresentation(Ff7Session session, Ff7FieldProcess state, PcFieldCamera? movieCamera)
+    private (Ff7Actor[] Actors, Vector2 Camera, Vector2 Shake, Ff7FieldPresentationFrame Frame, float SpringFraction) SampleFieldPresentation(Ff7Session session, Ff7FieldProcess state, PcFieldCamera? movieCamera)
     {
         float fraction = PresentationFraction(PresentationPreferences.FieldFps);
         var (previous, current) = fieldHistory.Sample((session.Host, state.Tick), fraction, () => PrepareFieldPresentation(session, state), frame => Ff7FieldPresentation.Matches(frame.State, state));
@@ -73,7 +95,7 @@ internal sealed partial class Ff7Scene
         Vector2 shake = Ff7NativeCamera.PresentationShakeOffset(state);
         if (previous is null)
         {
-            return (current.Actors, camera, shake, current);
+            return (current.Actors, camera, shake, current, 1);
         }
         if (previous.Camera is Vector2 before && Ff7FieldPresentation.CanInterpolateCamera(previous.State, current.State))
         {
@@ -94,7 +116,14 @@ internal sealed partial class Ff7Scene
                 }
             }
         }
-        return (interpolated ?? current.Actors, camera, shake, current);
+        return (interpolated ?? current.Actors, camera, shake, current, fraction);
+    }
+
+    internal static Ff7Actor NormalizeFieldActor(Ff7Actor actor, Ff7FieldProcess state, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, out int animationFrames)
+    {
+        string animation = Path.ChangeExtension(descriptor.Animations[actor.Animation], ".a");
+        animationFrames = original.Animations[animation].Frames.Count;
+        return Ff7ActorPresentation.NormalizePlayback(actor, state, animationFrames);
     }
 
     private Ff7FieldPresentationFrame PrepareFieldPresentation(Ff7Session session, Ff7FieldProcess state)
@@ -108,10 +137,8 @@ internal sealed partial class Ff7Scene
             {
                 continue;
             }
-            string animation = Path.ChangeExtension(session.Field.Models.Models[actor.Model].Animations[actor.Animation], ".a");
-            int count = session.Models[actor.Model].Animations[animation].Frames.Count;
+            actors[index] = NormalizeFieldActor(actor, state, session.Field.Models.Models[actor.Model], session.Models[actor.Model], out int count);
             animationFrames.Add(actor.Slot, count);
-            actors[index] = Ff7ActorPresentation.NormalizePlayback(actor, state, count);
         }
         // Video supplies its own current camera on the draw path and never interpolates with field history.
         Vector2? camera = state.Movie is { Playing: true } ? null : FieldCameraOffset(state);

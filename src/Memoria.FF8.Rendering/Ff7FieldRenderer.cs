@@ -12,6 +12,8 @@ public enum Ff7ActorPoseDomain
     Scene
 }
 
+public readonly record struct Ff7ActorSpringSample(long Tick, long PlacementEpoch, long AppearanceEpoch, float Fraction);
+
 public sealed record Ff7ActorVisual(int EntityId, int ModelIndex, int X4096, int Y4096, int Z4096, byte Direction, int AnimationIndex, int AnimationFrame16, bool Visible = true)
 {
     public int PartyCharacter { get; init; } = -1;
@@ -23,6 +25,7 @@ public sealed record Ff7ActorVisual(int EntityId, int ModelIndex, int X4096, int
     public bool AnimationLoop { get; init; }
     public int ScriptedLoopStep16 { get; init; }
     public Ff7FieldPoseBlend? AnimationBlend { get; init; }
+    public Ff7ActorSpringSample? SpringSample { get; init; }
     public Ff7FieldPosePhase PosePhase => new(AnimationFrame16, FirstAnimationFrame, LastAnimationFrame, AnimationLoop) { Blend = AnimationBlend };
     public bool AutomaticBlinkDisabled { get; init; }
     public byte NativeEyeLeft { get; init; }

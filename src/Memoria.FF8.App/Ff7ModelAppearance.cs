@@ -21,11 +21,12 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
     private readonly Ff7SemanticRetargeter? retargeter;
     private readonly HashSet<string> loopingClips;
     private readonly bool holdUnmappedAnimations;
-    private readonly ConditionalWeakTable<Ff7FieldModelResources, Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Vector3[]>> compatiblePoses = new();
+    private readonly ConditionalWeakTable<Ff7FieldModelResources, Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Matrix4x4[]>> compatiblePoses = new();
 
     public Ff7ModelAppearance(FieldModel geometry, string nativeHrc, Matrix4x4 targetToFf7, IReadOnlyDictionary<string, int> animationBindings, Ff7SemanticRetargeter? retargeter = null, IEnumerable<string>? loopingAnimations = null, bool holdUnmappedAnimations = false, IReadOnlyList<ModelAnimation>? selectedClips = null)
     {
         this.geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
+        springParents = geometry.SpringBones.Count > 0 ? geometry.GetSpringBoneParents() : [];
         animatedGeometry = selectedClips is null || ReferenceEquals(selectedClips, geometry.Animations) ? geometry : geometry with { Animations = selectedClips };
         this.nativeHrc = nativeHrc;
         this.targetToFf7 = targetToFf7;
@@ -67,15 +68,16 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         return TryCreateCore(pose with { ModelEffects = null }, descriptor, original, false, out _, out worldVertices, modelLocalScale);
     }
 
-    private bool TryCreateCore(Ff7ActorVisual actor, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, bool createTriangles, out IReadOnlyList<Ff7AppearanceTriangle> triangles, out IReadOnlyList<Vector3> worldVertices, Vector3? modelLocalScale = null)
+    private bool TryCreateCore(Ff7ActorVisual actor, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, bool createTriangles, out IReadOnlyList<Ff7AppearanceTriangle> triangles, out IReadOnlyList<Vector3> worldVertices, Vector3? modelLocalScale = null, float springDeltaSeconds = 0)
     {
         triangles = [];
         worldVertices = [];
+        bool advanceSprings = springDeltaSeconds > 0;
         if (!Path.GetFileName(descriptor.Hrc).Equals(nativeHrc, StringComparison.OrdinalIgnoreCase))
         {
             if (variants.TryGetValue(Path.GetFileName(descriptor.Hrc), out Ff7ModelAppearance? variant))
             {
-                return variant.TryCreateCore(actor, descriptor, original, createTriangles, out triangles, out worldVertices, modelLocalScale);
+                return variant.TryCreateCore(actor, descriptor, original, createTriangles, out triangles, out worldVertices, modelLocalScale, springDeltaSeconds);
             }
             if (actor.PartyCharacter == 0)
             {
@@ -109,9 +111,9 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
             _ = Ff7FieldPoseSampler.Sample(original, sourceClip, actor.PosePhase, Ff7FieldRenderer.ModelBasis(descriptor).M11);
         }
         FieldModel target = geometry;
-        Vector3[] posed;
+        Matrix4x4[] pose;
         var poseOwner = (actor.EntityId, actor.ModelIndex, actor.PoseDomain);
-        Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Vector3[]>? actorPoses = holdUnmappedAnimations ? compatiblePoses.GetValue(original, _ => []) : null;
+        Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Matrix4x4[]>? actorPoses = holdUnmappedAnimations ? compatiblePoses.GetValue(original, _ => []) : null;
         try
         {
             bool useNativeClip = !nativeFieldLocomotion.Contains(originalName) || actor.PoseDomain == Ff7ActorPoseDomain.Field && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
@@ -124,7 +126,7 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
                 {
                     float previousFrame = MapAnimationPhase(blend.PreviousFrame, sourceClip.Frames.Count, targetFrames, loop);
                     float currentFrame = MapAnimationPhase(blend.CurrentFrame, sourceClip.Frames.Count, targetFrames, loop);
-                    posed = target.PoseInterpolated(slot, previousFrame, currentFrame, blend.Fraction, loop: loop);
+                    pose = target.ReadPresentationBoneTransforms(slot, currentFrame, null, 0, new(previousFrame, currentFrame, blend.Fraction, 0, null, loop));
                 }
                 else
                 {
@@ -132,12 +134,12 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
                     float targetFrame = fullScriptedLoop && actor.ScriptedLoopStep16 > 0
                         ? MapScriptedLoopPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, actor.ScriptedLoopStep16)
                         : MapAnimationPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, loop);
-                    posed = target.PoseInterpolated(slot, targetFrame, targetFrame, 0, loop: loop);
+                    pose = target.ReadPresentationBoneTransforms(slot, targetFrame, null, 0, new(targetFrame, targetFrame, 0, 0, null, loop));
                 }
             }
             else if (retargeter is not null)
             {
-                posed = retargeter.Pose(original, sourceClip, actor.PosePhase);
+                pose = retargeter.PoseBones(original, sourceClip, actor.PosePhase);
             }
             else
             {
@@ -147,15 +149,15 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
                 }
                 throw MappingGap ?? new Ff7AppearanceMappingException($"FF7 appearance motion '{originalName}' has no admitted target field animation binding or semantic retarget profile.");
             }
-            if (holdUnmappedAnimations)
+            if (holdUnmappedAnimations && (springParents.Length == 0 || advanceSprings || actor.SpringSample is null))
             {
-                actorPoses![poseOwner] = posed;
+                actorPoses![poseOwner] = pose;
             }
         }
         catch (Ff7AppearanceMappingException) when (holdUnmappedAnimations)
         {
             target = geometry;
-            posed = actorPoses!.TryGetValue(poseOwner, out Vector3[]? compatible) ? compatible : geometry.Pose(0, 0);
+            pose = actorPoses!.TryGetValue(poseOwner, out Matrix4x4[]? compatible) ? compatible : geometry.ReadPresentationBoneTransforms(0, 0, null, 0, null);
         }
         float descriptorRatio = 1;
         if (calibrationSourceScale is float referenceScale)
@@ -167,6 +169,19 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
             }
         }
         Matrix4x4 world = targetToFf7 * Matrix4x4.CreateScale(descriptorRatio) * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256) * Matrix4x4.CreateTranslation(actor.X4096 / 4096f, actor.Y4096 / 4096f, actor.Z4096 / 4096f);
+        if (springParents.Length > 0)
+        {
+            pose = ApplyFieldSprings(actor, pose, world, springDeltaSeconds);
+        }
+        if (advanceSprings)
+        {
+            return true;
+        }
+        Vector3[] posed = target.PosePresentationBones(pose, null);
+        if (posed.Any(vertex => !float.IsFinite(vertex.X) || !float.IsFinite(vertex.Y) || !float.IsFinite(vertex.Z)))
+        {
+            throw new InvalidDataException("The compatible source pose exceeds finite target geometry coordinates.");
+        }
         Vector3[] vertices = posed.Select(vertex => Vector3.Transform(vertex * (modelLocalScale ?? Vector3.One), world)).ToArray();
         worldVertices = Array.AsReadOnly(vertices);
         if (!createTriangles)

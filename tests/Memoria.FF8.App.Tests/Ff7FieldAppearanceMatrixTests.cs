@@ -44,7 +44,21 @@ public sealed class Ff7FieldAppearanceMatrixTests
         foreach (Ff8FieldAnatomy anatomy in Ff8FieldAnatomy.Profiles)
         {
             string[] address = anatomy.Source.Split('/');
-            FieldModel target = assets.LoadFieldModelSource(assets.GetFieldModelSource(address[1], int.Parse(address[2], System.Globalization.CultureInfo.InvariantCulture)));
+            ModelCatalogEntry entry = assets.GetFieldModelSource(address[1], int.Parse(address[2], System.Globalization.CultureInfo.InvariantCulture));
+            FieldModel target = CrossWorldSpringPackages.Apply(anatomy, entry, assets.LoadFieldModelSource(entry));
+            bool[] springInfluence = new bool[target.Bones.Count];
+            foreach (int bone in target.SpringBones.Select(joint => joint.Bone))
+            {
+                springInfluence[bone] = true;
+            }
+            for (int bone = 0; bone < springInfluence.Length; bone++)
+            {
+                int parent = target.Bones[bone].Parent;
+                if (parent >= 0)
+                {
+                    springInfluence[bone] |= springInfluence[parent];
+                }
+            }
             Ff7AppearanceCalibration calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, descriptor, original, anatomy.LeftArm[^1], anatomy.RightArm[^1], source.Feet, source.Hands, alignHandSides: !feetHaveMeshes);
             IFf7ActorAppearance appearance = Assert.IsAssignableFrom<IFf7ActorAppearance>(Ff7AppearanceSelection.Create(CharacterMappingAssociations.Assign([], story, (int)anatomy.Character), installation, assets));
             Ff7FieldRenderer renderer = new(field, models, new(50, 32000), appearance);
@@ -80,6 +94,10 @@ public sealed class Ff7FieldAppearanceMatrixTests
                 Assert.Equal(expected.Length, submitted.Count);
                 for (int vertex = 0; vertex < expected.Length; vertex++)
                 {
+                    if (springInfluence[target.Vertices[vertex].Bone])
+                    {
+                        continue;
+                    }
                     float difference = Vector3.Distance(Vector3.Transform(expected[vertex], calibration.Transform), submitted[vertex]);
                     Assert.True(difference < 0.003f, $"{pair}, {clipName}, vertex {vertex}, native gait difference {difference}.");
                 }

@@ -135,6 +135,16 @@ internal sealed class Ff7SemanticRetargeter
 
     public Vector3[] Pose(Ff7FieldModelResources original, PcFieldAnimation animation, Ff7FieldPosePhase phase)
     {
+        Vector3[] posed = target.PosePresentationBones(PoseBones(original, animation, phase), null);
+        if (posed.Any(vertex => !float.IsFinite(vertex.X) || !float.IsFinite(vertex.Y) || !float.IsFinite(vertex.Z)))
+        {
+            throw new InvalidDataException("The compatible source pose exceeds finite target geometry coordinates.");
+        }
+        return posed;
+    }
+
+    internal Matrix4x4[] PoseBones(Ff7FieldModelResources original, PcFieldAnimation animation, Ff7FieldPosePhase phase)
+    {
         if (HierarchyIdentity(original.Hierarchy) != sourceIdentity || phase.Frame16 < 0 || phase.Frame16 >> 4 >= animation.Frames.Count)
         {
             throw new InvalidDataException("Retarget source hierarchy, animation binding or original frame is incompatible with this profile.");
@@ -166,23 +176,19 @@ internal sealed class Ff7SemanticRetargeter
             localRotation.Translation = restLocal.Translation + (parent < 0 ? rootMotion : Vector3.Zero);
             adjusted[bone] = localRotation * parentCurrent;
         }
-        Vector3[] posed = target.PoseWithBoneTransforms(adjusted);
         if (footContact is not null)
         {
+            Vector3[] posed = target.PoseWithBoneTransforms(adjusted);
             HashSet<int> sourceFeet = original.Hierarchy.Bones.Where(bone => footContact.SourceFeet.Contains(bone.Name, StringComparer.OrdinalIgnoreCase)).Select(bone => bone.Index).ToHashSet();
             float sourceFloor = original.Geometry.Where(part => sourceFeet.Contains(part.BoneIndex)).SelectMany(part => part.Polygon.Vertices.Select(vertex => Vector3.Transform(vertex, current[part.BoneIndex]).Z)).Min();
             float targetFloor = target.Vertices.Select((vertex, index) => (vertex.Bone, Position: posed[index])).Where(vertex => footContact.TargetFeet.Contains(vertex.Bone)).Min(vertex => Vector3.Transform(vertex.Position, calibration).Z);
             Vector3 correction = Vector3.TransformNormal(new Vector3(0, 0, sourceFloor - targetFloor), inverseCalibration);
-            for (int index = 0; index < posed.Length; index++)
+            for (int index = 0; index < adjusted.Length; index++)
             {
-                posed[index] += correction;
+                adjusted[index].Translation += correction;
             }
         }
-        if (posed.Any(vertex => !float.IsFinite(vertex.X) || !float.IsFinite(vertex.Y) || !float.IsFinite(vertex.Z)))
-        {
-            throw new InvalidDataException("The compatible source pose exceeds finite target geometry coordinates.");
-        }
-        return posed;
+        return adjusted;
     }
 
     private static Quaternion Rotation(Matrix4x4 matrix)

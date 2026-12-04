@@ -682,20 +682,10 @@ internal sealed partial class Ff7Scene : IDisposable
         Ff7FieldProcess state = session.Host.Process;
         PcFieldCamera? camera = CurrentMovieCamera();
         PcFieldCamera effectCamera = camera ?? session.Field.Cameras[0];
-        var (sampledActors, cameraOffset, cameraShake, presentation) = SampleFieldPresentation(session, state, camera);
+        var (sampledActors, cameraOffset, cameraShake, presentation, springFraction) = SampleFieldPresentation(session, state, camera);
         PcFieldCamera? eligibilityCamera = state.Movie is { Playing: true } ? BlinkCamera() : effectCamera;
-        Ff7ActorVisual[] actors = sampledActors.Where(actor => IsDrawableActor(actor, eligibilityCamera, cameraOffset, state.CameraFollowPlayer == false)).Select(actor => new Ff7ActorVisual(actor.Entity, actor.Model, checked(actor.X4096 + actor.OffsetX * 4096), checked(actor.Y4096 + actor.OffsetY * 4096), checked(actor.Z4096 + actor.OffsetZ * 4096), checked((byte)actor.Direction), actor.Animation, actor.AnimationFrame16, actor.Visible)
+        Ff7ActorVisual[] actors = sampledActors.Where(actor => IsDrawableActor(actor, eligibilityCamera, cameraOffset, state.CameraFollowPlayer == false)).Select(actor => CreateFieldActorVisual(actor, state, springFraction) with
         {
-            PartyCharacter = actor.PartyCharacter,
-            PhysicalSlot = actor.Slot,
-            NativeTransparencyMode = actor.NativeTransparency?.Mode ?? 0,
-            AutomaticBlinkDisabled = actor.AutomaticBlinkDisabled,
-            NativeEyeLeft = actor.NativeEyeLeft,
-            NativeEyeRight = actor.NativeEyeRight,
-            FirstAnimationFrame = actor.FirstAnimationFrame,
-            LastAnimationFrame = actor.LastAnimationFrame,
-            AnimationLoop = actor.AnimationLoop && !actor.HoldAnimation && !actor.AnimationStopped,
-            ScriptedLoopStep16 = Ff7ActorPresentation.ScriptedLoopStep16(actor, state),
             ModelEffects = presentation.WaterEffects.TryGetValue(actor.Slot, out Ff7ModelRenderOverrides? waterEffect) ? waterEffect : ModelEffects(actor, effectCamera)
         }).ToArray();
         Ff7FieldRenderFrame frame = new(0, cameraOffset, actors, state.BackgroundStates, state.Movie is { Playing: true }, camera, state.MovieBackgroundEnabled, state.PaletteRows, state.PaletteVersion)
@@ -715,6 +705,24 @@ internal sealed partial class Ff7Scene : IDisposable
             PlayerPointer = PlayerPointer(sampledActors, effectCamera, cameraOffset)
         };
         renderer.Render(triangles, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height), frame);
+    }
+
+    internal static Ff7ActorVisual CreateFieldActorVisual(Ff7Actor actor, Ff7FieldProcess state, float fraction)
+    {
+        return new Ff7ActorVisual(actor.Entity, actor.Model, checked(actor.X4096 + actor.OffsetX * 4096), checked(actor.Y4096 + actor.OffsetY * 4096), checked(actor.Z4096 + actor.OffsetZ * 4096), checked((byte)actor.Direction), actor.Animation, actor.AnimationFrame16, actor.Visible)
+        {
+            PartyCharacter = actor.PartyCharacter,
+            PhysicalSlot = actor.Slot,
+            NativeTransparencyMode = actor.NativeTransparency?.Mode ?? 0,
+            AutomaticBlinkDisabled = actor.AutomaticBlinkDisabled,
+            NativeEyeLeft = actor.NativeEyeLeft,
+            NativeEyeRight = actor.NativeEyeRight,
+            FirstAnimationFrame = actor.FirstAnimationFrame,
+            LastAnimationFrame = actor.LastAnimationFrame,
+            AnimationLoop = actor.AnimationLoop && !actor.HoldAnimation && !actor.AnimationStopped,
+            ScriptedLoopStep16 = Ff7ActorPresentation.ScriptedLoopStep16(actor, state),
+            SpringSample = new(state.Tick, actor.PlacementEpoch, actor.AppearanceEpoch, fraction)
+        };
     }
 
     internal static bool IsDrawableActor(Ff7Actor presented, PcFieldCamera? camera, Vector2N cameraOffset, bool screenMarginOverride)

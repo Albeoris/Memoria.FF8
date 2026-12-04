@@ -62,6 +62,10 @@ internal sealed partial class Ff7ModelAppearance
             throw new NotSupportedException("Selected target source does not contain its named native character geometry.");
         }
         FieldModel target = assets.LoadFieldModelSource(entry);
+        if (!worldModel)
+        {
+            target = CrossWorldSpringPackages.Apply(anatomy, entry, target);
+        }
         FieldCharacterCatalog catalog = FieldCharacterCatalog.Create([entry], _ => target);
         Ff7FieldAnatomy sourceAnatomy;
         IReadOnlyList<Ff7SemanticJointBinding> bindings;

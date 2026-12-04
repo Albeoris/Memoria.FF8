@@ -92,6 +92,12 @@ public sealed class FieldSpringBoneSimulation
         return Evaluate(animatedGlobals, modelToWorld, 0, previous, current, fraction);
     }
 
+    /// <summary>Constrain an animation sample for an actor without committed spring history.</summary>
+    public Matrix4x4[] Constrain(IReadOnlyList<Matrix4x4> animatedGlobals, Matrix4x4 modelToWorld)
+    {
+        return Evaluate(animatedGlobals, modelToWorld, 0, constrainUninitialized: true);
+    }
+
     public FieldSpringBonePose Capture()
     {
         Vector3?[] positions = new Vector3?[tails.Length];
@@ -110,7 +116,7 @@ public sealed class FieldSpringBoneSimulation
         Array.Clear(tails);
     }
 
-    private Matrix4x4[] Evaluate(IReadOnlyList<Matrix4x4> animatedGlobals, Matrix4x4 modelToWorld, float deltaSeconds, FieldSpringBonePose? previous = null, FieldSpringBonePose? current = null, float fraction = 0)
+    private Matrix4x4[] Evaluate(IReadOnlyList<Matrix4x4> animatedGlobals, Matrix4x4 modelToWorld, float deltaSeconds, FieldSpringBonePose? previous = null, FieldSpringBonePose? current = null, float fraction = 0, bool constrainUninitialized = false)
     {
         ArgumentNullException.ThrowIfNull(animatedGlobals);
         if (animatedGlobals.Count != parents.Length)
@@ -136,7 +142,7 @@ public sealed class FieldSpringBoneSimulation
                 Matrix4x4 posedParent = parent < 0 ? Matrix4x4.Identity : results[parent];
                 if (Matrix4x4.Invert(posedParent, out Matrix4x4 inverseParent))
                 {
-                    transform = EvaluateJoint(jointIndex, transform, posedParent, inverseParent, modelToWorld, animatedGlobals, corrections, deltaSeconds, previous, current, fraction);
+                    transform = EvaluateJoint(jointIndex, transform, posedParent, inverseParent, modelToWorld, animatedGlobals, corrections, deltaSeconds, previous, current, fraction, constrainUninitialized);
                     inherited = inverseAnimated * transform;
                 }
             }
@@ -150,12 +156,12 @@ public sealed class FieldSpringBoneSimulation
         return results;
     }
 
-    private Matrix4x4 EvaluateJoint(int index, Matrix4x4 animated, Matrix4x4 posedParent, Matrix4x4 inverseParent, Matrix4x4 modelToWorld, IReadOnlyList<Matrix4x4> animatedGlobals, Matrix4x4?[] corrections, float deltaSeconds, FieldSpringBonePose? previous, FieldSpringBonePose? current, float fraction)
+    private Matrix4x4 EvaluateJoint(int index, Matrix4x4 animated, Matrix4x4 posedParent, Matrix4x4 inverseParent, Matrix4x4 modelToWorld, IReadOnlyList<Matrix4x4> animatedGlobals, Matrix4x4?[] corrections, float deltaSeconds, FieldSpringBonePose? previous, FieldSpringBonePose? current, float fraction, bool constrainUninitialized)
     {
         FieldSpringBoneJoint joint = joints[index];
         ref TailState tail = ref tails[index];
         bool advance = deltaSeconds > 0;
-        if (!advance && (previous is null ? !tail.Initialized : previous.ReadPosition(index) is null && current?.ReadPosition(index) is null))
+        if (!advance && !constrainUninitialized && (previous is null ? !tail.Initialized : previous.ReadPosition(index) is null && current?.ReadPosition(index) is null))
         {
             return animated;
         }
@@ -209,7 +215,7 @@ public sealed class FieldSpringBoneSimulation
         }
 
         Vector3 restCenter = Vector3.Transform(restWorld, worldToCenter);
-        Vector3 start = tail.Initialized ? tail.Current : restCenter;
+        Vector3 start = !constrainUninitialized && tail.Initialized ? tail.Current : restCenter;
         if (previous is not null && current is not null)
         {
             start = Vector3.Lerp(previous.ReadPosition(index) ?? restCenter, current.ReadPosition(index) ?? restCenter, fraction);
@@ -221,12 +227,15 @@ public sealed class FieldSpringBoneSimulation
             // Stiffness and gravity add a world-space displacement scaled by the tick duration.
             Vector3 inertia = tail.Initialized ? (tail.Current - tail.Previous) * (1 - joint.DragForce) : Vector3.Zero;
             prediction += Vector3.TransformNormal(inertia, centerToWorld) + (worldRestDirection * joint.Stiffness + joint.WorldGravity) * deltaSeconds;
-            prediction = ConstrainLength(prediction, origin, worldRestDirection, length);
-            foreach (FieldSpringBoneCollider collider in joint.Colliders)
-            {
-                Matrix4x4 colliderToWorld = ReadCorrectedTransform(collider.Bone, animatedGlobals, corrections) * modelToWorld;
-                prediction = ResolveCollision(prediction, origin, worldRestDirection, length, joint.HitRadius, collider, colliderToWorld);
-            }
+        }
+        prediction = ConstrainLength(prediction, origin, worldRestDirection, length);
+        foreach (FieldSpringBoneCollider collider in joint.Colliders)
+        {
+            Matrix4x4 colliderToWorld = ReadCorrectedTransform(collider.Bone, animatedGlobals, corrections) * modelToWorld;
+            prediction = ResolveCollision(prediction, origin, worldRestDirection, length, joint.HitRadius, collider, colliderToWorld);
+        }
+        if (advance)
+        {
             Vector3 next = Vector3.Transform(prediction, worldToCenter);
             tail = IsFinite(next) ? new TailState(true, next, start) : default;
         }
