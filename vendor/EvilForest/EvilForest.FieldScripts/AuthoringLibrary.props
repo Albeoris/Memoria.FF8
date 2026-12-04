@@ -1,6 +1,8 @@
 <Project>
-  <!-- These assemblies ship inside every field export. Use the same source paths in every checkout. -->
   <PropertyGroup>
+    <TargetFramework Condition="'$(MemoriaEvilForestTargetFramework)' == ''">net8.0</TargetFramework>
+    <TargetFramework Condition="'$(MemoriaEvilForestTargetFramework)' != ''">$(MemoriaEvilForestTargetFramework)</TargetFramework>
+    <!-- Preserve deterministic authoring assemblies across checkout paths. -->
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildProjectDirectory)=/_/$(MSBuildProjectName)</PathMap>
     <EnableSourceLink>false</EnableSourceLink>
