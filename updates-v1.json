@@ -31,33 +31,33 @@
       }
     },
     "nightly": {
+      "buildId": "7077ed57f37e831d0eac56ea7e5476dd9116bd6e",
+      "engineCompatibilityVersion": "0.9.39",
+      "publishedAt": "2026-12-04T09:30:18.0000000+00:00",
       "name": "Nightly - 2026-10-27 02:22:56 UTC",
-      "buildId": "601e6c447d711255deaa9c9c4fe6b6718e6da23d",
-      "engineCompatibilityVersion": "0.9.38",
+      "tag": "nightly",
       "artifacts": {
         "win-x64": {
-          "sha256": "8d8051307d7fd29a3a2eac0242f9eb7ffd200b286b9287b0bed1105d18308d9b",
-          "size": 719014261,
+          "size": 719013634,
+          "sha256": "a8f2a18801b4d57cceadaffc4592817185c1cddab1748aa5832cf4b85787e467",
           "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-win-x64.zip"
         },
         "linux-x64": {
-          "sha256": "6aa87b54acfa9b04439a48911f3d94dd8aae92df6aac74115a114cdc7cbc8be3",
-          "size": 408567490,
+          "size": 408568549,
+          "sha256": "3f5f21867a292dafc5f5e1ddca5b8f68583fd4b0f803e998eeba30e55cebe078",
           "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-linux-x64.tar.gz"
         },
         "osx-x64": {
-          "sha256": "d35f0e7595953ecb51c89182a4af673d468f8c233c11285d08d3efe1f5141fdb",
-          "size": 410485226,
+          "size": 410482324,
+          "sha256": "3cd9839c379e8da07b00b1669f6022cdc042b97cef1703056e257fab74027f3b",
           "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-osx-x64.tar.gz"
         },
         "osx-arm64": {
-          "sha256": "ef91eea113ff255cc2c1345267f33c20fe40da0007c19cb94e07014dfaf233ad",
-          "size": 383755510,
+          "size": 383755097,
+          "sha256": "054226b0f91925da24f625d803d7dda68637ca4b9b9805c12ad2d73ec64e06cd",
           "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/nightly/Memoria-FF8-osx-arm64.tar.gz"
         }
-      },
-      "tag": "nightly",
-      "publishedAt": "2026-12-04T02:43:06.0000000+00:00"
+      }
     }
   }
 }
