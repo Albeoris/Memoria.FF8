@@ -5,6 +5,7 @@ using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using SkiaSharp;
 
@@ -122,6 +123,20 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 throw new TimeoutException("The live journey clock did not advance.");
             }
 
+            void CheckScreen(string filename, bool showRouteMap)
+            {
+                string path = Path.Combine(root, filename);
+                OwnerField("pendingCapture").SetValue(game, path);
+                Frame();
+                Color[] ReadLcd(string field)
+                {
+                    Color[] pixels = new Color[ChocoboJourneyLcd.Side * ChocoboJourneyLcd.Side];
+                    Read<Texture2D>(game, field).GetData(pixels);
+                    return pixels;
+                }
+                AssertMonochromeViewport(path, ReadLcd("chocoboJourneyTexture"), showRouteMap ? ReadLcd("chocoboJourneyMapTexture") : null);
+            }
+
             ChocoboWorldPlayState firstRun = NextJourneyTick(Keys.Left);
             ChocoboWorldPlayState secondRun = NextJourneyTick(Keys.Left);
             Assert.True(firstRun.TravelAccelerated);
@@ -147,6 +162,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick(Keys.LeftControl).Phase);
             Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick(Keys.RightControl).Phase);
             Assert.Equal(ChocoboWorldPhase.Status, NextJourneyTick().Phase);
+            CheckScreen("status.png", showRouteMap: false);
             Assert.Equal(ChocoboWorldPhase.Status, NextJourneyTick(Keys.X).Phase);
             Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick().Phase);
             ChocoboWorldPlayState confirm = NextJourneyTick(Keys.X, Keys.Up);
@@ -166,10 +182,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Assert.Equal(ChocoboWorldPhase.Travel, NextJourneyTick().Phase);
             inputManager.Profile = standard;
 
-            string journeyFrame = Path.Combine(root, "journey.png");
-            OwnerField("pendingCapture").SetValue(game, journeyFrame);
-            Frame();
-            AssertMonochromeViewport(journeyFrame, Read<Color[]>(game, "chocoboJourneyPixels"));
+            CheckScreen("journey.png", showRouteMap: true);
 
             long fieldFrame = events.Frame;
             long? worldFrame = session.State.World?.Frame;
@@ -238,8 +251,8 @@ public sealed class ChocoboJourneyGraphicsHostTests
 
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
-            ChocoboJourneyLayout journeyLayout = ChocoboJourneyLayout.Measure(game.GraphicsDevice.Viewport.Bounds);
-            Click(journeyLayout.Display.Center);
+            ChocoboJourneyLayout journeyLayout = ChocoboJourneyLayout.Measure(game.GraphicsDevice.Viewport.Bounds, showRouteMap: true);
+            Click(journeyLayout.RouteMap.Center);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
             Assert.Equal("Actions", OwnerField("chocoboJourneyOverlay").GetValue(game)?.ToString());
             Click(journeyLayout.OverlayRow(2).Center);
@@ -276,12 +289,18 @@ public sealed class ChocoboJourneyGraphicsHostTests
         }
     }
 
-    private static void AssertMonochromeViewport(string path, Color[] lcd)
+    private static void AssertMonochromeViewport(string path, Color[] lcd, Color[]? map)
     {
         using SKBitmap frame = SKBitmap.Decode(path);
         Rectangle viewport = new(0, 0, frame.Width, frame.Height);
-        Rectangle display = ChocoboJourneyLayout.Measure(viewport).Display;
-        int scale = Math.Min(frame.Width, frame.Height) / ChocoboJourneyLcd.Side;
+        ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(viewport, showRouteMap: map is not null);
+        int scale = layout.Display.Width / ChocoboJourneyLcd.Side;
+        if (map is not null)
+        {
+            Assert.Contains(Color.Black, map);
+            Assert.Contains(Color.White, map);
+            Assert.False(lcd.SequenceEqual(map));
+        }
         Assert.True(scale > 0);
         Assert.Contains(Color.Black, lcd);
         Assert.Contains(Color.White, lcd);
@@ -292,11 +311,13 @@ public sealed class ChocoboJourneyGraphicsHostTests
             for (int x = 0; x < frame.Width; x++)
             {
                 SKColor expected = SKColors.White;
+                bool insideMap = layout.RouteMap.Contains(x, y);
+                Rectangle display = insideMap ? layout.RouteMap : layout.Display;
                 if (display.Contains(x, y))
                 {
                     int lcdX = (x - display.X) / scale;
                     int lcdY = (y - display.Y) / scale;
-                    expected = lcd[lcdY * ChocoboJourneyLcd.Side + lcdX] == Color.Black ? SKColors.Black : SKColors.White;
+                    expected = (insideMap ? map! : lcd)[lcdY * ChocoboJourneyLcd.Side + lcdX] == Color.Black ? SKColors.Black : SKColors.White;
                 }
                 SKColor actual = frame.GetPixel(x, y);
                 if (actual != expected)

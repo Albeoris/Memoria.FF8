@@ -36,6 +36,39 @@ public sealed class ChocoboJourneyNativeDisplayTests
     }
 
     [Theory]
+    [InlineData(0, 0, 17)]
+    [InlineData(1, 17, 0)]
+    [InlineData(2, 8, 8)]
+    [InlineData(3, 17, 17)]
+    public void Live_route_map_matches_the_status_map_for_this_position_and_heading(byte facing, int x, int y)
+    {
+        ChocoboJourneyNativeDisplay display = Open();
+        byte[] image = World(1);
+        image[15] = facing;
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(16), (ushort)(x << 10));
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(18), (ushort)(y << 10));
+        ChocoboWorldPlayState travel = new() { World = image.ToImmutableArray(), RandomSeed = 17 };
+        uint[] boko = display.Compose(travel).ToArray();
+        uint[] route = display.ComposeRouteMap(travel).ToArray();
+        Assert.Equal(boko, display.Compose(travel).ToArray());
+
+        image[47] = 4;
+        image[52] = 3;
+        image[55] = 2;
+        var status = travel with { World = image.ToImmutableArray() };
+        Assert.Equal(Open().Compose(status).ToArray(), route);
+        Assert.NotEqual(0u, route[y + 1] & (1u << (x + 2)));
+        var turned = travel with { World = travel.World.SetItem(15, (byte)((facing + 1) % 4)) };
+        Assert.False(display.ComposeRouteMap(turned).SequenceEqual(route));
+
+        // With an event under Boko, its cell must still blink to identify the player.
+        var overlap = travel.World.SetItem(24, (byte)x).SetItem(25, (byte)y);
+        Assert.NotEqual(0u, display.ComposeRouteMap(travel with { World = overlap })[y + 1] & (1u << (x + 2)));
+        var hidden = travel with { World = overlap.SetItem(8, 4) };
+        Assert.Equal(0u, display.ComposeRouteMap(hidden)[y + 1] & (1u << (x + 2)));
+    }
+
+    [Theory]
     [InlineData(0, 0, "348024dfaf34166b3199d98a7d11c51f3388d78510eeb2e0a6e9f46dd9d4e9a2")]
     [InlineData(0, 2, "100d4335e154329ae143d973a40562f73eb5e1209ec8dc0293a5c0c9e19eb511")]
     [InlineData(1, 0, "54b763dd6339ebaa2cf48632d9368b8c5da0feee431d8f4a0f98b76ee0827622")]

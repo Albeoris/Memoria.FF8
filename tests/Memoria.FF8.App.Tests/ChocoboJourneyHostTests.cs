@@ -129,10 +129,45 @@ public sealed class ChocoboJourneyHostTests
         Assert.Equal(expectedSide, layout.Display.Width);
         Assert.Equal(expectedSide, layout.Display.Height);
         Assert.Equal(viewport.Center, layout.Display.Center);
+        Assert.Equal(Rectangle.Empty, layout.RouteMap);
         Assert.True(viewport.Contains(layout.Display));
         Assert.True(viewport.Contains(layout.Overlay));
         Assert.True(layout.Overlay.Contains(layout.OverlayRow(2)));
         Assert.False(layout.OverlayRow(0).Intersects(layout.OverlayRow(1)));
+    }
+
+    [Theory]
+    [InlineData(64, 32, 1, 0)]
+    [InlineData(65, 32, 1, 1)]
+    [InlineData(66, 32, 1, 2)]
+    [InlineData(321, 241, 4, 8)]
+    [InlineData(721, 1281, 10, 20)]
+    [InlineData(1921, 721, 22, 44)]
+    public void Route_map_centers_two_squares_at_the_largest_shared_whole_pixel_scale(int width, int height, int scale, int gap)
+    {
+        Rectangle viewport = new(7, 11, width, height);
+        ChocoboJourneyLayout single = ChocoboJourneyLayout.Measure(viewport);
+        ChocoboJourneyLayout pair = ChocoboJourneyLayout.Measure(viewport, showRouteMap: true);
+        int side = 32 * scale;
+        Assert.Equal(new Point(side, side), pair.Display.Size);
+        Assert.Equal(pair.Display.Size, pair.RouteMap.Size);
+        Assert.Equal(pair.Display.Top, pair.RouteMap.Top);
+        Assert.Equal(gap, pair.RouteMap.Left - pair.Display.Right);
+        Rectangle bounds = Rectangle.Union(pair.Display, pair.RouteMap);
+        Assert.Equal(viewport.Center, bounds.Center);
+        Assert.True(viewport.Contains(bounds));
+        Assert.Equal(single.Overlay, pair.Overlay);
+        Assert.Equal(single.Unit, pair.Unit);
+    }
+
+    [Theory]
+    [InlineData(63, 64)]
+    [InlineData(320, 31)]
+    [InlineData(1, 1)]
+    public void Route_map_uses_the_single_lcd_layout_when_two_screens_do_not_fit(int width, int height)
+    {
+        Rectangle viewport = new(7, 11, width, height);
+        Assert.Equal(ChocoboJourneyLayout.Measure(viewport), ChocoboJourneyLayout.Measure(viewport, showRouteMap: true));
     }
 
     [Fact]

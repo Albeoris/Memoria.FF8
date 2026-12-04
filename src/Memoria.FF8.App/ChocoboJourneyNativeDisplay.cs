@@ -10,7 +10,9 @@ namespace Memoria.FF8;
 internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentationAssets assets, TimeProvider? clock = null)
 {
     private readonly ChocoboWorldDisplayData data = assets.DisplayData ?? throw new ArgumentException("Missing companion display resources.", nameof(assets));
+    private const uint StatusBank = 0x417248;
     private readonly uint[] rows = new uint[32];
+    private readonly uint[] routeMapRows = new uint[32];
     private readonly byte[] channels = new byte[128];
     private uint? displayedRevision;
     private ImmutableArray<uint> ground;
@@ -62,7 +64,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
         NativeChocoboWorldExportProjection.InitializeChannels(play.World.AsSpan(), target);
         if (play.Phase == ChocoboWorldPhase.Status && play.StatusPage == 0)
         {
-            Set(target.Slice(16, 16), 0x417248, (byte)(play.Facing + 1));
+            Set(target.Slice(16, 16), StatusBank, (byte)(play.Facing + 1));
         }
         if (play.Phase == ChocoboWorldPhase.WeaponChoice)
         {
@@ -206,12 +208,16 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
     }
 
     private void Sprite(int frame, int x = 0, int y = 0) => assets.DrawSprite(rows, frame, x, y);
-    private void Glyph(int digit, int x, int y) => Sprite(ChocoboWorldPresentationResource.FirstHexGlyphId + (digit & 15), x, y);
+    private void Glyph(Span<uint> target, int digit, int x, int y) => assets.DrawSprite(target, ChocoboWorldPresentationResource.FirstHexGlyphId + (digit & 15), x, y);
 
     private void Channel(int slot, int x = 0, int y = 0)
     {
-        ReadOnlySpan<byte> c = channels.AsSpan(slot * 16, 16);
-        Sprite(BinaryPrimitives.ReadUInt16LittleEndian(c[4..]), x + (sbyte)c[12], y + (sbyte)c[13]);
+        DrawChannel(rows, channels.AsSpan(slot * 16, 16), x, y);
+    }
+
+    private void DrawChannel(Span<uint> target, ReadOnlySpan<byte> channel, int x, int y)
+    {
+        assets.DrawSprite(target, BinaryPrimitives.ReadUInt16LittleEndian(channel[4..]), x + (sbyte)channel[12], y + (sbyte)channel[13]);
     }
 
     private void Ground()

@@ -12,6 +12,7 @@ internal sealed class ChocoboJourneyLcd
     private static readonly ushort[] Boko = [0x020, 0x070, 0x278, 0x1de, 0x1fc, 0x1f0, 0x3f8, 0x3fc, 0x1fc, 0x150, 0x198];
     private static readonly ushort[] Opponent = [0x010, 0x030, 0x0fa, 0x1fc, 0x2f2, 0x3fe, 0x39e, 0x3fe, 0x0fc, 0x186];
     private readonly uint[] rows = new uint[Side];
+    private readonly uint[] routeMapRows = new uint[Side];
 
     internal ReadOnlySpan<uint> Compose(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
     {
@@ -46,7 +47,7 @@ internal sealed class ChocoboJourneyLcd
             case ChocoboWorldPhase.Victory:
                 if (play.Phase == ChocoboWorldPhase.Status && play.StatusPage == 0)
                 {
-                    DrawMap(play);
+                    DrawMap(play, rows);
                 }
                 else
                 {
@@ -175,26 +176,35 @@ internal sealed class ChocoboJourneyLcd
         }
     }
 
-    private void DrawMap(ChocoboWorldPlayState play)
+    internal ReadOnlySpan<uint> ComposeRouteMap(ChocoboWorldPlayState play)
     {
+        Array.Clear(routeMapRows);
+        DrawMap(play, routeMapRows);
+        return routeMapRows;
+    }
+
+    private static void DrawMap(ChocoboWorldPlayState play, uint[] target)
+    {
+        void Mark(int x, int y) => target[y] |= 1u << x;
+
         const int edge = 6;
         for (int coordinate = edge; coordinate < Side - edge; coordinate++)
         {
-            SetPixel(coordinate, edge);
-            SetPixel(edge, coordinate);
-            SetPixel(coordinate, Side - edge - 1);
-            SetPixel(Side - edge - 1, coordinate);
+            Mark(coordinate, edge);
+            Mark(edge, coordinate);
+            Mark(coordinate, Side - edge - 1);
+            Mark(Side - edge - 1, coordinate);
         }
         for (int point = 0; point < 8; point++)
         {
-            SetPixel(play.World[24 + point * 2] + edge + 1, play.World[25 + point * 2] + edge + 1);
+            Mark(play.World[24 + point * 2] + edge + 1, play.World[25 + point * 2] + edge + 1);
         }
         int x = play.X + edge + 1;
         int y = play.Y + edge + 1;
-        SetPixel(x, y);
+        Mark(x, y);
         int forwardX = play.Facing switch { 0 => 1, 2 => -1, _ => 0 };
         int forwardY = play.Facing switch { 1 => -1, 3 => 1, _ => 0 };
-        SetPixel(x + forwardX, y + forwardY);
+        Mark(x + forwardX, y + forwardY);
     }
 
     private void DrawWeapon(int x, int y)

@@ -18,7 +18,7 @@ public sealed class ChocoboJourneyLcdTests
     }
 
     [Fact]
-    public void The_route_map_is_visible_only_on_its_status_page()
+    public void The_companion_scene_and_live_route_map_render_independently()
     {
         ChocoboJourneyLcd lcd = new();
         ChocoboWorldPlayState travel = Travel();
@@ -29,7 +29,12 @@ public sealed class ChocoboJourneyLcdTests
         Assert.Equal(0U, lcd.Compose(travel, null)[6]);
         Assert.Equal(0U, lcd.Compose(waiting, null)[6]);
         Assert.Equal(0U, lcd.Compose(otherStatusPage, null)[6]);
-        Assert.Equal(0x03FFFFC0U, lcd.Compose(map, null)[6]);
+        uint[] statusMap = lcd.Compose(map, null).ToArray();
+        Assert.Equal(0x03FFFFC0U, statusMap[6]);
+        ReadOnlySpan<uint> scene = lcd.Compose(travel, null);
+        uint[] expectedScene = scene.ToArray();
+        Assert.Equal(statusMap, lcd.ComposeRouteMap(travel).ToArray());
+        Assert.True(scene.SequenceEqual(expectedScene));
     }
 
     private static ChocoboWorldPlayState Travel(byte position = 0)

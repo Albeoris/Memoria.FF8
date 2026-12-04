@@ -2187,6 +2187,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             confirmationOverlay.Dispose();
             chocoboJourneyAudio?.Dispose();
             chocoboJourneyTexture?.Dispose();
+            chocoboJourneyMapTexture?.Dispose();
             windowCloseConfirmation.Dispose();
             if (ModelBrowserDialogs.Confirmation?.Target == this)
             {

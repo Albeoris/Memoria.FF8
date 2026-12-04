@@ -5,29 +5,29 @@ namespace Memoria.FF8;
 
 internal sealed partial class ChocoboJourneyNativeDisplay
 {
-    private void Number(int packed, int x, int y, bool leadingZero = false)
+    private void Number(Span<uint> target, int packed, int x, int y, bool leadingZero = false)
     {
         if (leadingZero || (packed & 240) != 0)
         {
-            Glyph(packed >> 4, x, y);
+            Glyph(target, packed >> 4, x, y);
         }
-        Glyph(packed, x + 4, y);
+        Glyph(target, packed, x + 4, y);
     }
 
-    private void Level(int level, int x, int y)
+    private void Level(Span<uint> target, int level, int x, int y)
     {
         if (level == 100)
         {
-            Glyph(1, x - 4, y);
+            Glyph(target, 1, x - 4, y);
         }
-        Number((level / 10 << 4) + level % 10, x, y, level == 100);
+        Number(target, (level / 10 << 4) + level % 10, x, y, level == 100);
     }
 
     private void Digits(int word, int count, int x, int y)
     {
         for (int i = 0; i < count; i++)
         {
-            Glyph(word, x, y);
+            Glyph(rows, word, x, y);
             word >>= 4;
             x -= 6;
         }
@@ -87,8 +87,8 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         {
             int scroll = Math.Clamp(22 - (sbyte)world[54], 0, 8);
             int x = play.Level < 10 ? 10 : 13;
-            Level(play.Level == 1 ? 100 : play.Level - 1, x, 1);
-            Level(play.Level, x, 9);
+            Level(rows, play.Level == 1 ? 100 : play.Level - 1, x, 1);
+            Level(rows, play.Level, x, 9);
             Span<uint> digits = stackalloc uint[8];
             rows.AsSpan(scroll, 8).CopyTo(digits);
             Array.Clear(rows);
@@ -110,6 +110,43 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         }
     }
 
+    internal ReadOnlySpan<uint> ComposeRouteMap(ChocoboWorldPlayState play)
+    {
+        Array.Clear(routeMapRows);
+        Span<byte> map = stackalloc byte[16];
+        Span<byte> compass = stackalloc byte[16];
+        Set(map, StatusBank, 5);
+        Set(compass, StatusBank, (byte)(play.Facing + 1));
+        // The native blink counter belongs to the status page. Use the journey clock while walking.
+        bool showPosition = (Revision(play) & 4) == 0;
+        DrawStatusMap(routeMapRows, play, 0, compass, showPosition);
+        if (!showPosition)
+        {
+            // Keep the marker visible as a blink even when Boko and an event occupy the same cell.
+            routeMapRows[play.Y + 1] &= ~(1u << (play.X + 2));
+        }
+        DrawChannel(routeMapRows, map, 0, 0);
+        return routeMapRows;
+    }
+
+    private void DrawStatusMap(Span<uint> target, ChocoboWorldPlayState play, int y, ReadOnlySpan<byte> compass, bool showPosition)
+    {
+        var world = play.World;
+        for (int i = 24; i < 40; i += 2)
+        {
+            target[world[i + 1] + 1] |= 1u << (world[i] + 2);
+        }
+        if (showPosition)
+        {
+            target[play.Y + 1] |= 1u << (play.X + 2);
+        }
+        DrawChannel(target, compass, 0, y);
+        Level(target, play.Level, 23, y + 21);
+        DateTime now = (clock ?? TimeProvider.System).GetLocalNow().DateTime;
+        Number(target, (now.Hour / 10 << 4) + now.Hour % 10, 11, 27);
+        Number(target, (now.Minute / 10 << 4) + now.Minute % 10, 23, 27, true);
+    }
+
     private void DrawStatus(ChocoboWorldPlayState play)
     {
         var world = play.World;
@@ -117,27 +154,15 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         switch (play.StatusPage)
         {
             case 0:
-                for (int i = 24; i < 40; i += 2)
-                {
-                    rows[world[i + 1] + 1] |= 1u << (world[i] + 2);
-                }
-                if ((world[55] & 2) != 0)
-                {
-                    rows[1 + play.Y] |= 1u << (2 + play.X);
-                }
-                Channel(1, 0, y);
-                Level(play.Level, 23, y + 21);
-                DateTime now = (clock ?? TimeProvider.System).GetLocalNow().DateTime;
-                Number((now.Hour / 10 << 4) + now.Hour % 10, 11, 27);
-                Number((now.Minute / 10 << 4) + now.Minute % 10, 23, 27, true);
+                DrawStatusMap(rows, play, y, channels.AsSpan(16, 16), showPosition: (world[55] & 2) != 0);
                 break;
             case 1:
                 Digits(play.Weapon, 4, 22, y + 3);
-                Level(play.Level, 23, y + 12);
-                Number(world[2], 12, y + 19);
-                Number(world[3], 23, y + 19);
-                Number(world[13], 15, y + 26);
-                Number(world[12], 23, y + 26, true);
+                Level(rows, play.Level, 23, y + 12);
+                Number(rows, world[2], 12, y + 19);
+                Number(rows, world[3], 23, y + 19);
+                Number(rows, world[13], 15, y + 26);
+                Number(rows, world[12], 23, y + 26, true);
                 for (int tier = 0; tier < world[45]; tier++)
                 {
                     rows[2 + 3 * tier] |= 0x30000000u;
@@ -147,7 +172,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay
             case 2:
                 for (int i = 0; i < 4; i++)
                 {
-                    Number(world[20 + i], 7 + (i % 2) * 16, y + 19 + (i / 2) * 7);
+                    Number(rows, world[20 + i], 7 + (i % 2) * 16, y + 19 + (i / 2) * 7);
                 }
                 break;
             case 4:
@@ -213,10 +238,10 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         var world = play.World;
         Channel(3);
         rows[23] = uint.MaxValue;
-        Number(world[508], 1, 25);
-        Number(world[500], 24, 25);
-        Glyph(play.EnemyReadiness >> 10, 11, 25);
-        Glyph(play.BokoReadiness >> 10, 18, 25);
+        Number(rows, world[508], 1, 25);
+        Number(rows, world[500], 24, 25);
+        Glyph(rows, play.EnemyReadiness >> 10, 11, 25);
+        Glyph(rows, play.BokoReadiness >> 10, 18, 25);
         Channel(1);
         Channel(0);
         if (world[56] != 255 && damageAge < 6)
@@ -224,7 +249,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay
             int y = 13 - BinaryPrimitives.ReadUInt16LittleEndian(data.DamageOffsets.AsSpan(damageAge * 2, 2));
             int x = world[57] == 0 ? 4 : 25;
             Sprite(204, x, y);
-            Glyph(world[56], x, y);
+            Glyph(rows, world[56], x, y);
         }
         if (world[52] == 18)
         {
