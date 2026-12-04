@@ -4,6 +4,7 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
+    private const float ClassicJunctionEffectPanelLeft = 280;
     private static readonly string[] ClassicJunctionStatSlots = ["HP", "Str", "Vit", "Mag", "Spr", "Spd", "Eva", "Hit", "Luck"];
     private static readonly UiColor ClassicJunctionIncrease = new(125, 193, 252);
     private static readonly UiColor ClassicJunctionDecrease = new(255, 133, 119);
@@ -20,7 +21,7 @@ public sealed partial class MenuController
         IReadOnlyList<MenuEntry> candidates = editing ? Entries : _screens[choiceScreen].Entries(this);
         int start = editing ? SelectedIndex / 11 * 11 : 0;
         string caption = command ? SystemText("ui.buildabilityjunction.panel.command", "COMMAND") : SystemText("ui.buildabilityjunction.panel.ability", "ABILITY");
-        AddClassicJunctionSection(page, "classic-junction-ability-pool", BuildClassicJunctionRows(candidates, start, 11, editing), 435, 150, 405, 480, caption);
+        AddClassicJunctionSection(page, "classic-junction-ability-pool", BuildClassicJunctionRows(candidates, start, 11, editing, reserveCursorSpace: true), 435, 150, 405, 480, caption);
     }
 
     private UiElement BuildClassicJunctionAbilitySlots(string screen, bool editing)
@@ -32,7 +33,11 @@ public sealed partial class MenuController
             int slot = index;
             MenuEntry entry = slots[slot];
             UiElement item = ClassicJunctionRow(entry.Label, EntryImage(entry), null, muted: !entry.Enabled);
-            if (!editing)
+            if (editing)
+            {
+                item.Margin = new UiThickness(ClassicJunctionCursorInset, 0, 4, 0);
+            }
+            else
             {
                 bool active = screen == ScreenId;
                 string id = active ? ClassicJunctionChoiceId(slot) : $"classic-junction-inactive-{screen}-{slot}";
@@ -56,6 +61,8 @@ public sealed partial class MenuController
         BuildClassicJunctionCharacter(page);
         BuildClassicJunctionCommands(page);
         AddClassicJunctionSection(page, "classic-junction-stats", new UiElement(), 0, 414, 840, 216);
+        // The effect tables cover the right side of the hint frame on the status page.
+        BuildClassicJunctionPageTabs(page, magicPage, !picking);
         UiAnchorPanel incoming = BuildClassicJunctionMagicLayer(magicPage, !picking);
         int direction = ClassicJunctionMagicPageDirection;
         if (ClassicJunctionPreviousMagicPage is { } previous && direction != 0)
@@ -71,12 +78,11 @@ public sealed partial class MenuController
             page.Children.Add(incoming);
         }
         BuildClassicJunctionStock(page, picking);
-        BuildClassicJunctionPageTabs(page, magicPage, !picking);
     }
 
     private UiAnchorPanel BuildClassicJunctionMagicLayer(string magicPage, bool interactive)
     {
-        UiAnchorPanel layer = new() { Id = "classic-junction-slots" };
+        UiAnchorPanel layer = new() { Id = "classic-junction-slots", HitTestBackground = false };
         if (magicPage == "junction-magic")
         {
             PlaceClassicJunction(layer, BuildClassicJunctionStats(interactive, selectingMagic: true), 8, 417, 824, 210);
@@ -98,7 +104,7 @@ public sealed partial class MenuController
             return;
         }
         float height = ClassicJunctionContentHeight - top;
-        UiAnchorPanel clip = new() { Id = id };
+        UiAnchorPanel clip = new() { Id = id, HitTestBackground = false };
         layer.Anchors = new UiAnchors((offset - left) / width, -top / height, (ClassicJunctionContentWidth + offset - left) / width, 1);
         clip.Children.Add(layer);
         PlaceClassicJunction(page, clip, left, top, width, height);
@@ -143,7 +149,10 @@ public sealed partial class MenuController
             ClassicJunctionText(38, SystemText("ui.buildmagicjunction.panel.status", "Stats"))
         ];
         int current = Array.IndexOf(screens, magicPage);
-        var links = new ClassicJunctionHeaderChoices(topLevel: false, leadingSpace: 4, showCursor: false);
+        UiGrid links = new() { Gap = 0 };
+        links.RowDefinitions.Add(UiGridLength.Star());
+        links.ColumnDefinitions.Add(UiGridLength.Pixel(142.5f));
+        links.ColumnDefinitions.Add(UiGridLength.Pixel(ClassicJunctionEffectPanelLeft - 8 - 142.5f));
         for (int index = 0; index < screens.Length; index++)
         {
             if (index == current)
@@ -151,13 +160,24 @@ public sealed partial class MenuController
                 continue;
             }
             string target = screens[index];
-            string text = index < current ? "\u2039 " + labels[index] : labels[index] + " \u203a";
-            UiButton link = ClassicJunctionPageButton(text, enabled, () => SelectClassicJunctionMagicPage(target));
-            link.Text = "";
-            UiLabel caption = ClassicJunctionDisplay(text, 23);
+            int column = index < current ? index : index - 1;
+            int arrow = (index - current) switch
+            {
+                -2 => 125,
+                -1 => 124,
+                1 => 126,
+                _ => 127
+            };
+            UiButton link = ClassicJunctionPageButton("", enabled, () => SelectClassicJunctionMagicPage(target));
+            var content = Grid([1], [1], 0);
+            content.Padding = new UiThickness(12, 0, 4, 0);
+            content.ColumnDefinitions.Insert(0, UiGridLength.Pixel(column == 0 ? 20 : 25));
+            Place(content, new UiImage { Source = new UiImageSource(UiImageKind.Icon, arrow), Width = 20, Height = 20, VerticalAlignment = UiAlignment.Center }, 0);
+            UiLabel caption = ClassicJunctionDisplay(labels[index], 23);
             caption.Muted = !enabled;
-            link.Children.Add(caption);
-            links.Children.Add(link);
+            Place(content, caption, 0, 1);
+            link.Children.Add(content);
+            Place(links, link, 0, column);
         }
         AddClassicJunctionSection(page, "classic-junction-pages", links, 0, 345, 435, 66);
     }
@@ -201,14 +221,14 @@ public sealed partial class MenuController
         }
         UiGrid badges = new() { Gap = 0 };
         badges.RowDefinitions.Add(UiGridLength.Star());
-        badges.ColumnDefinitions.Add(UiGridLength.Pixel(200));
+        badges.ColumnDefinitions.Add(UiGridLength.Pixel(216));
         string[] effectSlots = ["ST-Atk", "ST-Def 1", "Elem-Atk", "Elem-Def 1"];
         for (int index = 0; index < effectSlots.Length; index++)
         {
             badges.ColumnDefinitions.Add(UiGridLength.Pixel(40));
             string slot = effectSlots[index];
             bool learned = IsDemo || Character?.AvailableJunctionSlots.Contains(slot) == true;
-            UiImage badge = new() { Id = "classic-junction-badge-" + slot, Source = new UiImageSource(UiImageKind.Icon, 296 + index, Opacity: learned ? (byte)255 : (byte)110), Width = 25, Height = 25, HorizontalAlignment = UiAlignment.Center, VerticalAlignment = UiAlignment.Center };
+            UiImage badge = new() { Id = "classic-junction-badge-" + slot, Source = new UiImageSource(UiImageKind.Icon, 296 + index, Palette: learned ? 2 : 7), Width = 40, Height = 40, HorizontalAlignment = UiAlignment.Center, VerticalAlignment = UiAlignment.Center };
             Place(badges, badge, 0, index + 1);
         }
         badges.ColumnDefinitions.Add(UiGridLength.Star());
@@ -233,14 +253,14 @@ public sealed partial class MenuController
             string slot = effectSlots[index].Id;
             MenuEntry? entry = interactive ? effectSlots[index] : null;
             string material = picking && slot == _junctionSlot && spell is not null ? CommandMagic(spell)?.Name ?? "----" : Character?.Junctions.GetValueOrDefault(slot, "----") ?? "----";
-            var row = Grid([1], [1.1f, 1], 2);
+            var row = Grid([1], [1.1f, 1], 8);
             bool muted = !(entry?.Enabled ?? (IsDemo || Character?.AvailableJunctionSlots.Contains(slot) == true));
             UiLabel label = ClassicJunctionDisplay((picking && slot == _junctionSlot ? "\u203a " : "") + ClassicJunctionStatText(slot), 21);
             UiLabel junctioned = ClassicJunctionDisplay(material, 21);
             label.Muted = muted;
             junctioned.Muted = muted;
-            Place(row, label, 0);
-            Place(row, junctioned, 0, 1);
+            Place(row, new ClassicJunctionFittedLabel(label), 0);
+            Place(row, new ClassicJunctionFittedLabel(junctioned), 0, 1);
             UiElement item = entry is null ? row : ClassicJunctionChoice(entry, index, row);
             if (entry is null)
             {
@@ -259,9 +279,10 @@ public sealed partial class MenuController
             int effectIndex = effects[index];
             MenuJunctionPercentage value = before[effectIndex];
             MenuJunctionPercentage? projected = after.ElementAtOrDefault(effectIndex);
-            var row = Grid([1], [1.6f, 1], 2);
+            var row = Grid([1], [1], 8);
+            row.ColumnDefinitions.Add(UiGridLength.Auto);
             int icon = (elemental ? 288 : 272) + effectIndex;
-            Place(row, ClassicJunctionRow(value.Name, new UiImageSource(UiImageKind.Icon, icon), null), 0);
+            Place(row, ClassicJunctionRow(value.Name, new UiImageSource(UiImageKind.Icon, icon), null, fitText: true), 0);
             string kind = attack ? "attack" : "defense";
             Place(row, ClassicJunctionProjectedValue($"junction-{prefix}-{kind}-{effectIndex}", attack ? value.Attack : value.Defense, attack ? projected?.Attack : projected?.Defense, "%", 15), 0, 1);
             Place(values, row, index % columnRows, index / columnRows);
@@ -275,7 +296,7 @@ public sealed partial class MenuController
         };
         float top = elemental ? 423 : attack ? 363 : 342;
         float height = elemental ? 201 : ClassicJunctionContentHeight - top;
-        AddClassicJunctionSection(layer, "classic-junction-effect-values", values, 280, top, 545, height, caption);
+        AddClassicJunctionSection(layer, "classic-junction-effect-values", values, ClassicJunctionEffectPanelLeft, top, 545, height, caption);
     }
 
     private UiElement ClassicJunctionProjectedValue(string id, int? before, int? after, string suffix, float fontSize)
@@ -291,34 +312,44 @@ public sealed partial class MenuController
         if (changes)
         {
             label.Color = after > before ? ClassicJunctionIncrease : ClassicJunctionDecrease;
-            return new ClassicJunctionFittedNumber(label);
+            return new ClassicJunctionFittedLabel(label);
         }
         return label;
     }
 
-    private sealed class ClassicJunctionFittedNumber : UiElement
+    private sealed class ClassicJunctionFittedLabel : UiElement
     {
         private readonly UiLabel label;
         private readonly float preferredSize;
 
-        public ClassicJunctionFittedNumber(UiLabel label)
+        public ClassicJunctionFittedLabel(UiLabel label)
         {
             this.label = label;
             preferredSize = label.FontSize;
             Children.Add(label);
         }
 
+        public override UiSize Measure(UiSize available)
+        {
+            label.FontSize = preferredSize;
+            return base.Measure(available);
+        }
+
         public override void Arrange(UiRect bounds)
         {
             Bounds = bounds;
             label.FontSize = preferredSize;
-            float width = label.Measure(new UiSize(float.PositiveInfinity, bounds.Height)).Width;
-            if (width > bounds.Width && bounds.Width > 0)
+            UiSize available = new(float.PositiveInfinity, bounds.Height);
+            float width = label.Measure(available).Width;
+            while (width > bounds.Width && bounds.Width > 0 && label.FontSize > 1)
             {
-                label.FontSize *= bounds.Width / width;
+                // Glyph widths can round at the output scale, so check the fitted size with the current renderer.
+                label.FontSize = Math.Max(1, Math.Min(label.FontSize - 1, label.FontSize * bounds.Width / width));
+                width = label.Measure(available).Width;
             }
-            float left = bounds.Right - Math.Min(width, bounds.Width);
-            label.Arrange(new UiRect(left, bounds.Y, bounds.Right - left, bounds.Height));
+            width = Math.Min(width, bounds.Width);
+            float left = label.HorizontalAlignment == UiAlignment.End ? bounds.Right - width : bounds.X;
+            label.Arrange(new UiRect(left, bounds.Y, width, bounds.Height));
         }
     }
 }

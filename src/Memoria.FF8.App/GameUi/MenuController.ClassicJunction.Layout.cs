@@ -7,6 +7,7 @@ public sealed partial class MenuController
     internal const int ClassicJunctionDesignWidth = 960;
     internal const int ClassicJunctionDesignHeight = 720;
     internal const float ClassicJunctionCursorSize = 31;
+    private const float ClassicJunctionCursorInset = 51;
     private const float ClassicJunctionContentWidth = 840;
     private const float ClassicJunctionContentHeight = 630;
 
@@ -146,21 +147,23 @@ public sealed partial class MenuController
         return strip;
     }
 
-    private sealed class ClassicJunctionHeaderChoices(bool topLevel, float? leadingSpace = null, bool showCursor = true) : UiElement
+    private sealed class ClassicJunctionHeaderChoices(bool topLevel) : UiElement
     {
+        private const float CursorLead = ClassicJunctionCursorSize * 1.5f + 6;
         private static readonly float[] TopLevelMinimumWidths = [136, 76, 92, 0];
 
         public override void Arrange(UiRect bounds)
         {
             Bounds = bounds;
-            float x = bounds.X + (leadingSpace ?? (topLevel ? 56 : 42));
+            float x = bounds.X + (topLevel ? 56 : CursorLead);
             for (int index = 0; index < Children.Count; index++)
             {
                 UiElement child = Children[index];
                 UiSize available = new(Math.Max(0, bounds.Right - x), bounds.Height);
                 UiElement text = child is UiButton ? child.Children[0] : child;
                 float minimum = topLevel ? TopLevelMinimumWidths.ElementAtOrDefault(index) : 114;
-                float width = Math.Min(available.Width, Math.Max(minimum, text.Measure(available).Width + 18));
+                float spacing = index < Children.Count - 1 ? CursorLead : 18;
+                float width = Math.Min(available.Width, Math.Max(minimum, text.Measure(available).Width + spacing));
                 child.Arrange(new UiRect(x, bounds.Y, width, bounds.Height));
                 x += width;
             }
@@ -169,9 +172,9 @@ public sealed partial class MenuController
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
             UiElement? focused = Children.FirstOrDefault(child => child.IsFocused);
-            if (showCursor && focused is not null && !focused.Bounds.IsEmpty)
+            if (focused is not null && !focused.Bounds.IsEmpty)
             {
-                theme.Pointer(canvas, focused.Bounds.X - ClassicJunctionCursorSize * 1.5f - 6, focused.Bounds.Y + (focused.Bounds.Height - ClassicJunctionCursorSize) / 2, ClassicJunctionCursorSize);
+                theme.Pointer(canvas, focused.Bounds.X - CursorLead, focused.Bounds.Y + (focused.Bounds.Height - ClassicJunctionCursorSize) / 2, ClassicJunctionCursorSize);
             }
         }
     }
@@ -191,7 +194,8 @@ public sealed partial class MenuController
         level.Children.Add(ClassicJunctionDisplay(Number(Character?.Level), 31));
         if (Character?.InParty == true)
         {
-            level.Children.Add(new UiImage { Id = "classic-junction-in-party", Source = new UiImageSource(UiImageKind.Icon, 214, Palette: 6), Width = 24, Height = 24, VerticalAlignment = UiAlignment.Center });
+            float size = ClassicJunctionFontSize(40);
+            level.Children.Add(new UiImage { Id = "classic-junction-in-party", Source = new UiImageSource(UiImageKind.Icon, 214), Width = size, Height = size, VerticalAlignment = UiAlignment.Center });
         }
         PlaceClassicJunction(page, level, 270, 202, 126, 41);
         PlaceClassicJunction(page, ClassicJunctionDisplay(StatText("HP"), 31), 137, 253, 104, 41);
@@ -288,7 +292,7 @@ public sealed partial class MenuController
         PlaceClassicJunction(page, notice, left + 10, 164, 92, 23);
     }
 
-    private UiElement BuildClassicJunctionRows(IReadOnlyList<MenuEntry> entries, int start, int count, bool interactive = true, float fontSize = 26)
+    private UiElement BuildClassicJunctionRows(IReadOnlyList<MenuEntry> entries, int start, int count, bool interactive = true, float fontSize = 26, bool reserveCursorSpace = false)
     {
         var rows = Grid(Enumerable.Repeat(1f, count).ToArray(), [1], 0);
         for (int index = start; index < Math.Min(entries.Count, start + count); index++)
@@ -297,7 +301,7 @@ public sealed partial class MenuController
             UiElement row = ClassicJunctionRow(entry.Label, EntryImage(entry), null, muted: !entry.Enabled, fontSize: fontSize);
             if (!interactive)
             {
-                row.Margin = new UiThickness(8, 0, 4, 0);
+                row.Margin = new UiThickness(reserveCursorSpace ? ClassicJunctionCursorInset : 8, 0, 4, 0);
             }
             Place(rows, interactive ? ClassicJunctionChoice(entry, index, row) : row, index - start);
         }
@@ -339,7 +343,7 @@ public sealed partial class MenuController
         }
         if (inlineCursor)
         {
-            content.Margin = new UiThickness(51, 0, 4, 0);
+            content.Margin = new UiThickness(ClassicJunctionCursorInset, 0, 4, 0);
             button.Children.Add(new ClassicJunctionCursor(button));
         }
         button.Children.Add(content);
@@ -361,17 +365,19 @@ public sealed partial class MenuController
 
     private static string ClassicJunctionChoiceId(int index) => $"classic-junction-choice-{index}";
 
-    private UiElement ClassicJunctionRow(string text, UiImageSource? icon, string? value, bool muted = false, float fontSize = 26)
+    private UiElement ClassicJunctionRow(string text, UiImageSource? icon, string? value, bool muted = false, float fontSize = 26, bool fitText = false)
     {
-        var row = Grid([1], icon is null ? value is null ? [1] : [3, 1] : value is null ? [0.35f, 2.65f] : [0.35f, 2.65f, 1], 4);
+        var row = Grid([1], value is null ? [1] : [3, 1], 4);
         int textColumn = icon is null ? 0 : 1;
         if (icon is { } source)
         {
-            Place(row, new UiImage { Source = source, Width = 24, Height = 24, HorizontalAlignment = UiAlignment.Center, VerticalAlignment = UiAlignment.Center }, 0);
+            float size = ClassicJunctionFontSize(fontSize * 1.5f);
+            row.ColumnDefinitions.Insert(0, UiGridLength.Pixel(size));
+            Place(row, new UiImage { Source = source, Width = size, Height = size, HorizontalAlignment = UiAlignment.Center, VerticalAlignment = UiAlignment.Center }, 0);
         }
         UiLabel label = ClassicJunctionDisplay(text, fontSize);
         label.Muted = muted;
-        Place(row, label, 0, textColumn);
+        Place(row, fitText ? new ClassicJunctionFittedLabel(label) : label, 0, textColumn);
         if (value is not null)
         {
             UiLabel valueLabel = ClassicJunctionNumber(value, fontSize);

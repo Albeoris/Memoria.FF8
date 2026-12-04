@@ -28,8 +28,10 @@ public sealed class ClassicJunctionLayoutTests
         string[] badges = ["ST-Atk", "ST-Def 1", "Elem-Atk", "Elem-Def 1"];
         for (int index = 0; index < badges.Length; index++)
         {
-            UiRect badge = Find(view, "classic-junction-badge-" + badges[index]).Bounds;
-            Assert.InRange(Math.Abs(badge.X + badge.Width / 2 - (704 + index * 40)), 0, .01f);
+            UiImage badge = Assert.IsType<UiImage>(Find(view, "classic-junction-badge-" + badges[index]));
+            Assert.InRange(Math.Abs(badge.Bounds.X - (700 + index * 40)), 0, .01f);
+            Assert.InRange(badge.Bounds.Width, 39.99f, 40.01f);
+            Assert.Equal(new UiImageSource(UiImageKind.Icon, 296 + index, Palette: 2), badge.Source);
         }
         UiImage portrait = Assert.IsType<UiImage>(Find(view, "classic-junction-portrait"));
         Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, 0), portrait.Source);
@@ -82,7 +84,25 @@ public sealed class ClassicJunctionLayoutTests
         menu.Open("junction");
         menu.SelectEntry("junction", "junction-command");
         menu.Navigate(MenuInput.Confirm);
-        Check("ability", "command-slots", "ability-slots", "ability-pool");
+        UiView slots = Check("ability", "command-slots", "ability-slots", "ability-pool");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("junction-command-choice", menu.ScreenId);
+        UiView commandPicker = Check("command-picker", "command-slots", "ability-slots", "ability-pool");
+        foreach (string section in new[] { "command-slots", "ability-slots", "ability-pool" })
+        {
+            UiElement[] before = Descendants(Find(slots, "classic-junction-" + section)).Where(element => element is UiLabel or UiImage).ToArray();
+            UiElement[] after = Descendants(Find(commandPicker, "classic-junction-" + section)).Where(element => element is UiLabel or UiImage).ToArray();
+            Assert.NotEmpty(before);
+            Assert.Equal(before.Length, after.Length);
+            for (int index = 0; index < before.Length; index++)
+            {
+                AssertRectNear(before[index].Bounds, after[index].Bounds);
+            }
+        }
+        UiImage commandIcon = Descendants(Find(commandPicker, "classic-junction-command-slots")).OfType<UiImage>().First();
+        Assert.InRange(commandIcon.Bounds.Width, 38.99f, 55);
+        Assert.InRange(commandIcon.Bounds.Height, 38.99f, 55);
+        menu.Navigate(MenuInput.Cancel);
         menu.SelectEntry("junction-command", "3");
         menu.Navigate(MenuInput.Down);
         Assert.Equal("junction-ability", menu.ScreenId);
@@ -105,11 +125,20 @@ public sealed class ClassicJunctionLayoutTests
         menu.Navigate(MenuInput.Cancel);
         menu.Navigate(MenuInput.Left);
         Assert.Equal("junction-element", menu.ScreenId);
-        Check("elemental", "pages", "stats");
+        AssertUnobscuredEffects(Check("elemental", "pages", "stats"), 124, 126);
         menu.Navigate(MenuInput.Left);
         Assert.Equal("junction-status", menu.ScreenId);
+        AssertUnobscuredEffects(Check("status-attack", "pages", "stats"), 126, 127);
         menu.Navigate(MenuInput.Down);
-        Check("status-defense", "pages", "stats");
+        AssertUnobscuredEffects(Check("status-defense", "pages", "stats"), 126, 127);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("junction-stock", menu.ScreenId);
+        AssertUnobscuredEffects(Check("status-defense-picker", "pages", "stats", "stock"), 126, 127);
+        menu.Navigate(MenuInput.Cancel);
+        UiView statusView = Check("status-defense-tabs", "pages", "stats");
+        UiRect statsTab = Descendants(Find(statusView, "classic-junction-pages")).OfType<UiButton>().Last().Bounds;
+        statusView.Pointer(offsetX + (statsTab.X + statsTab.Width / 2) * scale, offsetY + (statsTab.Y + statsTab.Height / 2) * scale, true);
+        Assert.Equal("junction-magic", menu.ScreenId);
 
         menu.ShowTutorialMessage("Tutorial position", 192, 104);
         UiView popupView = Check("tutorial-overlay");
@@ -117,6 +146,17 @@ public sealed class ClassicJunctionLayoutTests
         AssertRectNear(stage, popup.Bounds);
         Assert.Equal(.5f, popup.CenterX);
         Assert.Equal(104 / 256f, popup.CenterY);
+
+        static void AssertUnobscuredEffects(UiView view, int firstArrow, int secondArrow)
+        {
+            UiElement tabs = Find(view, "classic-junction-pages");
+            UiElement effects = Find(view, "classic-junction-effect-values");
+            UiElement[] drawOrder = Descendants(view.Root).ToArray();
+            Assert.True(Array.IndexOf(drawOrder, tabs) < Array.IndexOf(drawOrder, effects));
+            Assert.All(Descendants(tabs).OfType<UiButton>(), button => Assert.True(button.Bounds.Right <= effects.Bounds.X + .01f));
+            Assert.Equal(new[] { firstArrow, secondArrow }, Descendants(tabs).OfType<UiImage>().Select(image => image.Source?.Id ?? -1));
+            Assert.All(Descendants(effects).OfType<UiLabel>(), label => Assert.True(label.Bounds.Width + .01f >= label.Measure(new UiSize(float.PositiveInfinity, label.Bounds.Height)).Width, label.Text));
+        }
 
         UiView Check(string label, params string[] sections)
         {
@@ -141,13 +181,21 @@ public sealed class ClassicJunctionLayoutTests
                 PointerCanvas canvas = new();
                 current.Draw(canvas, menu.CreateTheme());
                 UiRect pointer = Assert.Single(canvas.Pointers);
+                AssertRectNear(pointer, Assert.Single(canvas.ClippedPointers));
                 UiRect buttonOutput = new(offsetX + button.Bounds.X * scale, offsetY + button.Bounds.Y * scale, button.Bounds.Width * scale, button.Bounds.Height * scale);
-                bool inCommandStrip = Descendants(current.Root).Where(element => element.Id == "classic-junction-top").SelectMany(Descendants).Contains(button);
+                UiElement? commandStrip = Descendants(current.Root).FirstOrDefault(element => element.Id == "classic-junction-top")?.Children.Single();
+                int headerIndex = commandStrip?.Children.IndexOf(button) ?? -1;
                 float pointerWidth = MenuController.ClassicJunctionCursorSize * 1.5f;
-                float expectedX = inCommandStrip ? buttonOutput.X - (pointerWidth + 6) * scale : buttonOutput.X;
+                float expectedX = headerIndex >= 0 ? buttonOutput.X - (pointerWidth + 6) * scale : buttonOutput.X;
                 Assert.InRange(Math.Abs(pointer.Y + pointer.Height / 2 - (buttonOutput.Y + buttonOutput.Height / 2)), 0, .1f);
                 Assert.InRange(Math.Abs(pointer.Height - MenuController.ClassicJunctionCursorSize * scale), 0, .1f);
                 Assert.InRange(Math.Abs(pointer.X - expectedX), 0, .1f);
+                if (headerIndex > 0)
+                {
+                    UiElement previousLabel = Assert.Single(commandStrip!.Children[headerIndex - 1].Children);
+                    float previousTextWidth = previousLabel.Measure(new UiSize(float.PositiveInfinity, previousLabel.Bounds.Height)).Width;
+                    Assert.True(pointer.X >= offsetX + (previousLabel.Bounds.X + previousTextWidth) * scale - .01f);
+                }
             }
             if (!string.IsNullOrEmpty(renderDirectory))
             {
@@ -192,18 +240,40 @@ public sealed class ClassicJunctionLayoutTests
     }
 
     [Fact]
-    public void InstalledPortraitAndSelectionHandResolveThroughOrdinaryArtwork()
+    public void InstalledJunctionArtworkUsesTheNativePartyIndicatorAndBadgePalettes()
     {
         string? directory = InstalledGameDirectory();
         Assert.SkipUnless(directory is not null, "Installed original menu artwork is required.");
         MenuController menu = CreateMenu(100);
         menu.Open("junction");
-        UiImage portrait = Assert.IsType<UiImage>(Find(menu.BuildView(), "classic-junction-portrait"));
-        var image = new MenuArtworkProvider(directory!).Read(portrait.Source!.Value);
+        MenuArtworkProvider artwork = new(directory!);
+        UiView view = menu.BuildView();
+        UiImage portrait = Assert.IsType<UiImage>(Find(view, "classic-junction-portrait"));
+        var image = artwork.Read(portrait.Source!.Value);
         Assert.NotNull(image);
         Assert.Contains(image.Pixels, pixel => pixel.A > 0);
         NativeMenuPointer pointer = NativeMenuPointer.Read(directory!);
         Assert.Contains(pointer.Image.Pixels, pixel => pixel.A > 0);
+        UiImage party = Assert.IsType<UiImage>(Find(view, "classic-junction-in-party"));
+        UiImageSource partySource = Assert.IsType<UiImageSource>(party.Source);
+        Assert.Equal(new UiImageSource(UiImageKind.Icon, 214), partySource);
+        var indicator = artwork.Read(partySource);
+        Assert.NotNull(indicator);
+        Assert.Contains(indicator.Pixels, pixel => pixel.A > 0);
+
+        Assert.True(menu.Character!.AvailableJunctionSlots.Remove("ST-Atk"));
+        menu.Open("junction");
+        view = menu.BuildView();
+        UiImage locked = Assert.IsType<UiImage>(Find(view, "classic-junction-badge-ST-Atk"));
+        UiImageSource source = Assert.IsType<UiImageSource>(locked.Source);
+        Assert.Equal(new UiImageSource(UiImageKind.Icon, 296, Palette: 7), source);
+        var dim = artwork.Read(source);
+        var bright = artwork.Read(source with { Palette = 2 });
+        Assert.NotNull(dim);
+        Assert.NotNull(bright);
+        Assert.Contains(dim.Pixels, pixel => pixel.A > 0);
+        Assert.Contains(bright.Pixels, pixel => pixel.A > 0);
+        Assert.False(dim.Pixels.SequenceEqual(bright.Pixels));
     }
 
     private static MenuController CreateMenu(int textScale)
@@ -254,15 +324,21 @@ public sealed class ClassicJunctionLayoutTests
 
     private sealed class PointerCanvas : IUiCanvas
     {
+        private readonly Stack<UiRect> clips = new();
         public List<UiRect> Pointers { get; } = [];
-        public void MenuPointer(UiRect bounds) => Pointers.Add(bounds);
+        public List<UiRect> ClippedPointers { get; } = [];
+        public void MenuPointer(UiRect bounds)
+        {
+            Pointers.Add(bounds);
+            ClippedPointers.Add(clips.TryPeek(out UiRect clip) ? clip.Intersect(bounds) : bounds);
+        }
         public UiSize MeasureText(string text, float fontSize, float maximumWidth) => new(Math.Min(text.Length * fontSize / 2, maximumWidth), fontSize);
         public void Fill(UiRect bounds, UiColor color) { }
         public void Text(string text, float fontSize, UiRect bounds, UiColor color) { }
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment verticalAlignment) { }
         public void Image(UiImageSource source, UiRect bounds) { }
         public void Line(float x1, float y1, float x2, float y2, UiColor color, float thickness) { }
-        public void PushClip(UiRect bounds) { }
-        public void PopClip() { }
+        public void PushClip(UiRect bounds) => clips.Push(clips.TryPeek(out UiRect clip) ? clip.Intersect(bounds) : bounds);
+        public void PopClip() => clips.Pop();
     }
 }

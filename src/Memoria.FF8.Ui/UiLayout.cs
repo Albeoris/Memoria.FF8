@@ -270,6 +270,14 @@ public sealed class UiGrid : UiElement
 public sealed class UiAnchorPanel : UiElement
 {
     public UiThickness Padding { get; set; }
+    /// <summary>Lets the panel intercept pointer input where it has no child under the pointer.</summary>
+    public bool HitTestBackground { get; set; } = true;
+
+    public override UiElement? HitTest(float x, float y)
+    {
+        UiElement? hit = base.HitTest(x, y);
+        return !HitTestBackground && hit == this ? null : hit;
+    }
 
     public override void Arrange(UiRect bounds)
     {
