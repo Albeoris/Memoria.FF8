@@ -50,10 +50,5 @@ public sealed partial class EventEngine
         SetSoundVolumeByte(198, block[NativePcSaveData.EventBankOffset + 198]);
         ushort mode = BinaryPrimitives.ReadUInt16LittleEndian(block.AsSpan(NativePcSaveData.EventBankOffset + 182));
         Scene.NativeBattleFlagWrites = [new NativeBattleFlagWrite(1, NativeBattleFlagWriter.OriginalSave, session.State.FieldId, sourceHash, 0, -1, -1, -1, null, mode, mode)];
-        if (session.State.Scene == SceneKind.WorldMap && session.State.WorldArrival is { } arrival)
-        {
-            // This conversion default records the silent newly allocated process, with no fabricated field VM.
-            Scene.WorldMusicLoad = new NativeWorldMusicLoad(1, session.State.FieldId, 0, arrival, 0, 255, 0, 0, NativeWorldMusicOperation.Stop, null, null, 127, 127, 0);
-        }
     }
 }

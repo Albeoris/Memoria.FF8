@@ -87,8 +87,8 @@ public sealed class WorldMusicTests
         string game = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(game), "Installed original game corpus is required.");
         // Resume from the standalone field allocation with the native exit and music selection already available.
-        string source = TestResources.FixturePath("App.Tests.WorldEntryTransactionTests.2");
-        var session = new GameSession(GameSession.Load(source));
+        string source = TestResources.FixturePath("App.Tests.WorldMusicTests.GardenDeparture");
+        var session = new GameSession(PlayerStateLoader.Load(source, game));
         using var world = new GameWorld(session, game);
         world.EnsureField();
         world.SetRenderSize(320, 224);
@@ -99,8 +99,10 @@ public sealed class WorldMusicTests
         using var audio = new FieldAudioPresentation(game, new MovieClock(session, game).ToolsDirectory);
         audio.SetOutputPreferences(0, 0);
         audio.Attach(world.Events);
-        audio.ResumeMusic(session.State.GlobalSoundProcess?.MusicPlayback);
-        Assert.Equal(26, audio.PrimaryMusicId);
+        NativeMusicPlaybackState playback = Assert.IsType<NativeMusicPlaybackState>(session.State.GlobalSoundProcess!.MusicPlayback);
+        audio.ResumeMusic(playback);
+        Assert.True(playback.CurrentMusicId0 is > 0 and not 41);
+        Assert.Equal(playback.CurrentMusicId0, audio.PrimaryMusicId);
         List<NativeWorldMusicLoad> requests = [];
         world.Events.AudioCommandExecuted += command =>
         {

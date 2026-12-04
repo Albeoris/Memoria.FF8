@@ -9,7 +9,6 @@ public sealed class NativeEstharWorldMusicTests
     [Fact]
     public void Actual422WorldDeparturePreservesPendingFieldPreloadAndRestores()
     {
-        string root = AppContext.BaseDirectory;
         GameSession session = new(GameSession.Load(TestResources.FixturePath("App.Tests.NativeEstharWorldMusicTests.1")));
         using GameWorld world = new(session, TestResources.GameDirectory);
         world.EnsureField();
@@ -26,7 +25,12 @@ public sealed class NativeEstharWorldMusicTests
         Assert.Equal((byte)41, load.Music);
         Assert.Equal(42, load.Resource!.Section);
         Assert.Equal((byte)(before.Bank201!.Value ^ 1), load.Bank);
-        Assert.Equal(before with { Bank201 = load.Bank }, world.Events.Scene.MusicProcess);
+        NativeMusicProcessState expected = before.LoadBuffer(load.Bank, new NativeMusicBufferIdentity(42, NativeMusicBufferProducer.WorldWmset5306E0)) with
+        {
+            Bank201 = load.Bank,
+            SelectionAuthority = NativeMusicSelectionAuthority.World
+        };
+        Assert.Equal(expected, world.Events.Scene.MusicProcess);
         Assert.Equal(new NativeMusicChannelState(0, 41), world.Events.Scene.MusicChannel108);
         session.SetDepartingFieldState(world.Events.Capture());
         GameState saved = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!;

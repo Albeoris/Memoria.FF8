@@ -106,7 +106,9 @@ public sealed partial class EventEngine
         //of field MUSICLOAD's pending1D9CDE0/B213/B214. World loading neither
         //requires nor clears that pending owner, even when it replaces the bank.
         bool mode2 = battleReturn is not null;
-        if (services.CurrentScene != (mode2 ? SceneKind.WorldMap : SceneKind.Field) || mode2 && (battleReturn!.ReturnBank is null or > 1 || !System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(battleReturn.Buffers), System.Text.Json.JsonSerializer.SerializeToElement(process))) || NativeRuntimeProfile is not { IsVerified: true } || process.Bank201 is not byte bank || bank > 1 || Scene.MusicChannel108?.MusicId is not byte prior || EventMemory.Cells.Any(pair => pair.Key <= 268 && (long)pair.Key + pair.Value.Width > 268))
+        bool originalWorldLoad = services is GameSession { State: { Scene: SceneKind.WorldMap, OriginalSave: not null } state } && state.WorldArrival == packet && process is { Bootstrap.Rule: NativeMusicBootstrap.OriginalSaveRule, SelectionAuthority: null };
+        bool validSourceScene = mode2 ? services.CurrentScene == SceneKind.WorldMap : services.CurrentScene == SceneKind.Field || originalWorldLoad;
+        if (!validSourceScene || mode2 && (battleReturn!.ReturnBank is null or > 1 || !System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(battleReturn.Buffers), System.Text.Json.JsonSerializer.SerializeToElement(process))) || NativeRuntimeProfile is not { IsVerified: true } || process.Bank201 is not byte bank || bank > 1 || Scene.MusicChannel108?.MusicId is not byte prior || EventMemory.Cells.Any(pair => pair.Key <= 268 && (long)pair.Key + pair.Value.Width > 268))
         {
             throw new NotSupportedException("World music requires authenticated native bank, channel and unaliased BYTE268 authority.");
         }

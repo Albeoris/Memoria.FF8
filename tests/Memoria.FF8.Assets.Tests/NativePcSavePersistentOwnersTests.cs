@@ -74,7 +74,9 @@ public sealed partial class NativePcSaveConverterTests
         Assert.Equal((byte)27, imported.SeeD!.TestLevel);
         NativePcSaveData image = imported.OriginalSave!;
         Assert.Equal((byte)73, image.Block[NativePcSaveData.MainOffset + 2707]);
-        Assert.Equal((byte)0xDA, imported.RandomEncounters!.Native.FieldIndex);
+        Assert.True(imported.FullBattlePlaythrough);
+        Assert.True(imported.RandomEncounters!.Enabled);
+        Assert.Equal((byte)0xDA, imported.RandomEncounters.Native.FieldIndex);
         Assert.Equal((byte)0xB4, imported.RandomEncounters.Native.FieldOffset);
     }
 

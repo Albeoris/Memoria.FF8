@@ -245,15 +245,27 @@ internal sealed partial class GameWorld : IDisposable
                 session.SetWorldEventState(Events.CaptureWorldEventState());
             }
         }
-        else if (session.State.WorldEventState is { } retainedWorldEvents && session.State.EventState is null && session.State.DepartingFieldState is null)
+        else if (session.State.EventState is null && session.State.DepartingFieldState is null && (session.State.WorldEventState is not null || session.State.Scene == SceneKind.WorldMap))
         {
-            Events.RestoreWorldEventState(retainedWorldEvents, assets.NativeRuntimeProfile ?? throw new NotSupportedException("World save restoration requires a supported installed native runtime profile."));
-        }
-        else if (session.State.Scene == SceneKind.WorldMap && session.State.EventState is null && session.State.DepartingFieldState is null)
-        {
-            NativeFieldRuntimeProfile profile = assets.NativeRuntimeProfile ?? throw new NotSupportedException("World save initialization requires a supported installed native runtime profile.");
-            Events.InitializeWorldSave(profile);
-            session.SetWorldEventState(Events.CaptureWorldEventState());
+            NativeFieldRuntimeProfile profile = assets.NativeRuntimeProfile ?? throw new NotSupportedException("World save loading requires a supported installed native runtime profile.");
+            bool capture = session.State.WorldEventState is null;
+            if (session.State.WorldEventState is { } retainedWorldEvents)
+            {
+                Events.RestoreWorldEventState(retainedWorldEvents, profile);
+            }
+            else
+            {
+                Events.InitializeWorldSave(profile);
+            }
+            if (session.State is { Scene: SceneKind.WorldMap, OriginalSave: not null, WorldArrival: { } arrival } && Events.Scene.MusicProcess is { Bootstrap.Rule: NativeMusicBootstrap.OriginalSaveRule, SelectionAuthority: null })
+            {
+                PrepareInstalledWorldMusic(arrival)();
+                capture = true;
+            }
+            if (capture)
+            {
+                session.SetWorldEventState(Events.CaptureWorldEventState());
+            }
         }
         else if (session.State.OriginalSave is not null && session.State.EventState is null && session.State.FieldLoadContext?.Origin == NativeFieldLoadOrigin.OriginalSave)
         {
