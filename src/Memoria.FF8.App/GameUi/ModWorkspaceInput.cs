@@ -4,11 +4,9 @@ namespace Memoria.FF8.GameUi;
 
 internal static class ModWorkspaceInput
 {
-    private static bool IsDestination(string screen) => screen is "mods" or "mods-catalog" or "mods-downloads" or "mods-create";
-
-    internal static bool Handles(MenuController menu) => menu.IsOpen && (IsDestination(menu.ScreenId) || menu.ScreenId is
-        "mods-search" or "mods-catalog-search" or "mods-actions" or "mods-installed-filters" or "mods-confirm-delete" or "mods-diagnostics" or "mods-package-diagnostics" or
-        "mods-library-actions" or "mods-library-confirm" or "mods-library-filters" or "mods-library-details" or "mods-compare-select" or "mods-compare-cards");
+    internal static bool Handles(MenuController menu) => menu.IsOpen && (MenuController.IsModDestination(menu.ScreenId) || menu.ScreenId is
+        "mods-search" or "mods-catalog-search" or "mods-actions" or "mods-installed-filters" or "mods-confirm-delete" or "mods-package-diagnostics" or
+        "mod-settings" or "mods-library-actions" or "mods-library-confirm" or "mods-library-filters" or "mods-library-details" or "mods-compare-select" or "mods-compare-cards");
 
     internal static bool TryDispatch(MenuController menu, KeyboardInput keyboard, InputFrame input, long sliderInputFrame)
     {
@@ -49,7 +47,7 @@ internal static class ModWorkspaceInput
         }
         if (keyboard.GameMenuRequested)
         {
-            Navigate(!editing && IsDestination(screen) && !menu.IsSettingsModalOpen ? MenuInput.Actions : MenuInput.Cancel);
+            Navigate(!editing && (MenuController.IsModDestination(screen) && screen != "mods-diagnostics" || screen == "mod-settings") && !menu.IsSettingsModalOpen ? MenuInput.Actions : MenuInput.Cancel);
             return true;
         }
 
@@ -62,7 +60,7 @@ internal static class ModWorkspaceInput
             Navigate(MenuInput.Alternate);
             return true;
         }
-        if (keyboard.UiCharacterPage != 0 && (!editing && IsDestination(screen) || screen is "mods-search" or "mods-catalog-search"))
+        if (keyboard.UiCharacterPage != 0 && (!editing && MenuController.IsModDestination(screen) || screen is "mods-package-diagnostics" or "mods-search" or "mods-catalog-search"))
         {
             Navigate(keyboard.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
             return true;

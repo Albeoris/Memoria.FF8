@@ -6,7 +6,7 @@ public sealed partial class MenuController
 {
     internal bool IsCatalogSearchEditing => IsOpen && (ScreenId == "mods-catalog-search" || ScreenId == "mods-catalog" && catalogSearchEditing);
     internal bool IsModSearchEditing => IsCatalogSearchEditing || IsOpen && (ScreenId == "mods-search" || ScreenId == "mods" && installedSearchEditing);
-    internal bool IsModManager => IsOpen && (IsModDestination(ScreenId) || IsCatalogOverlayScreen || ScreenId is "mods-preview" or "mod-settings");
+    internal bool IsModManager => IsOpen && (IsModDestination(ScreenId) || IsModDiagnosticsScreen || IsCatalogOverlayScreen || ScreenId is "mods-preview" or "mod-settings");
 
     private bool NavigateModManager(MenuInput input)
     {
@@ -93,17 +93,21 @@ public sealed partial class MenuController
             {
                 OpenCatalogActions();
             }
-            else
+            else if (!IsModDiagnosticsScreen)
             {
                 OpenInstalledActions();
             }
             return true;
         }
         UiView view = BuildView();
+        if (NavigateInstalledRowToggle(view.FocusedElement, input))
+        {
+            return true;
+        }
         if (input is MenuInput.FocusLeft or MenuInput.FocusRight)
         {
-            string target = input == MenuInput.FocusLeft ? "commands" : "mod-inspector";
-            bool showInspector = target == "mod-inspector";
+            bool showInspector = input == MenuInput.FocusRight;
+            string target = showInspector ? IsModDiagnosticsScreen ? ModDiagnosticMessage : "mod-inspector" : "commands";
             if (ScreenId == "mods" && modInspectorOpen != showInspector)
             {
                 modInspectorOpen = showInspector;
@@ -126,7 +130,7 @@ public sealed partial class MenuController
                 _view = null;
                 view = BuildView();
             }
-            UiElement? control = FocusableDescendants(view.Root).FirstOrDefault(element => element.Id == target);
+            UiElement? control = FocusableDescendants(view.Root).FirstOrDefault(element => element.Id == target && element.Visible && element.Enabled);
             if (control is not null)
             {
                 view.Focus(control);
@@ -143,12 +147,14 @@ public sealed partial class MenuController
             }
             return true;
         }
-        if (view.FocusedElement?.Id is "installed-tab" or "catalog-tab" or "downloads-tab" or "create-tab" or "mods-installed-tab" or "mods-create-tab" or "mods-catalog-tab" or "mods-downloads-tab" && input is MenuInput.Left or MenuInput.Right)
+        if (view.FocusedElement?.Id is "installed-tab" or "catalog-tab" or "downloads-tab" or "create-tab" or "diagnostics-tab" or "mods-installed-tab" or "mods-create-tab" or "mods-catalog-tab" or "mods-downloads-tab" or "mods-diagnostics-tab" && input is MenuInput.Left or MenuInput.Right)
         {
-            if (modLibrary is not null || ScreenId == "mods" && input == MenuInput.Right || ScreenId == "mods-create" && input == MenuInput.Left)
-            {
-                SwitchModTab(input == MenuInput.Left ? -1 : 1);
-            }
+            SwitchModTab(input == MenuInput.Left ? -1 : 1);
+            return true;
+        }
+        if (view.FocusedElement is UiScrollPanel { Id: ModDiagnosticMessage } message && input is MenuInput.Up or MenuInput.Down)
+        {
+            message.ScrollBy(input == MenuInput.Up ? -36 * TextScale : 36 * TextScale);
             return true;
         }
         UiKey? key = input switch
@@ -175,8 +181,9 @@ public sealed partial class MenuController
 
     private void SwitchModTab(int direction)
     {
-        string[] destinations = modLibrary is null ? ["mods", "mods-create"] : ["mods", "mods-catalog", "mods-downloads", "mods-create"];
-        int index = Math.Max(0, Array.IndexOf(destinations, ScreenId));
+        string[] destinations = ModDestinations().Select(destination => destination.Screen).ToArray();
+        string current = IsModDiagnosticsScreen ? ModDiagnosticsScreen : ScreenId;
+        int index = Math.Max(0, Array.IndexOf(destinations, current));
         string destination = destinations[(index + direction + destinations.Length) % destinations.Length];
         OpenModDestination(destination);
     }

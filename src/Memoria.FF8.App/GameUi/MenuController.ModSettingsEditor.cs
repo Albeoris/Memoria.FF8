@@ -11,7 +11,10 @@ public sealed partial class MenuController
         private readonly UiGrid options;
         private readonly UiLabel title;
         private readonly UiLabel help;
+        private readonly string helpText;
+        private readonly IReadOnlyList<ModSettingsRow> rows;
         private readonly List<UiElement> navigationControls = [];
+        private readonly HashSet<UiElement> componentActionsControls = [];
 
         internal IEnumerable<UiElement> NavigationControls => navigationControls;
         internal UiScrollPanel Scroll { get; }
@@ -20,12 +23,13 @@ public sealed partial class MenuController
         public ModSettingsEditor(MenuController menus)
         {
             this.menus = menus;
-            IReadOnlyList<ModSettingsRow> rows = menus.ModSettingsRows();
+            rows = menus.ModSettingsRows();
             title = menus.Label(menus.CurrentScreen.Title, 25, UiTextFlow.Wrap);
             options = new UiGrid { Columns = 1, Gap = 4, Padding = new UiThickness(8) };
             Scroll = new UiScrollPanel
             {
                 Id = "mod-settings-options",
+                Focusable = false,
                 ScrollbarWidth = 12,
                 MeasureContent = true,
                 OffsetChanged = offset => menus.modSettingsScrollOffset = offset
@@ -37,26 +41,34 @@ public sealed partial class MenuController
             {
                 ModSettingsRow row = rows[index];
                 UiElement control;
-                UiElement item;
+                bool summary = row.Entry.Id == "mod-compatibility-status";
                 if (row.SettingIndex is int settingIndex)
                 {
                     control = SettingControl(row, settingIndex);
-                    item = SettingRow(row, control);
+                }
+                else if (summary)
+                {
+                    control = menus.Label(row.Entry.Label, 17, UiTextFlow.Wrap);
+                    control.Id = row.Entry.Id;
                 }
                 else
                 {
                     string chevron = row.Entry.Action?.Kind == "mod-settings-category" ? menus.modSettingsExpanded.Contains(row.Entry.Action.SubjectId) ? "▾ " : "▸ " : "";
                     control = ActionButton(row.Entry, index, chevron + row.Entry.Label);
-                    item = row.Entry.Action?.Kind is "official-setting" or "official-batch" ? SettingRow(row, control) : control;
                 }
-                TrackControl(control, index);
+                if (control.Focusable)
+                {
+                    TrackControl(control, index);
+                }
+                UiElement item = row.SettingIndex is not null || summary || row.HasComponentActions || row.Entry.Action?.Kind == "official-batch"
+                    ? SettingRow(row, control, index) : control;
                 Place(options, item, index);
                 options.RowDefinitions.Add(UiGridLength.Auto);
             }
-            string helpText = menus.Message.Length > 0 ? menus.Message : menus.CurrentScreen.Help;
-            if (menus.Message.Length == 0 && menus.modSettings.All(setting => menus.ModSettingLockReason(setting) is not null))
+            helpText = menus.Message.Length > 0 ? menus.Message : menus.CurrentScreen.Help;
+            if (menus.Message.Length == 0 && menus.modSettings.All(setting => setting.Behavior != "component" && menus.ModSettingLockReason(setting) is not null))
             {
-                helpText = menus.modSettings.Select(menus.ModSettingLockReason).FirstOrDefault() ?? helpText;
+                helpText = menus.LocalizedModSettingLockReason(menus.modSettings.Select(menus.ModSettingLockReason).FirstOrDefault()) ?? helpText;
             }
             help = menus.Label(helpText, 15, UiTextFlow.Wrap);
             help.Id = "mod-settings-help";
@@ -64,6 +76,26 @@ public sealed partial class MenuController
             HelpScroll = new UiScrollPanel { Id = "mod-settings-help-scroll", MeasureContent = true };
             HelpScroll.Children.Add(help);
             Children.Add(HelpScroll);
+            SetSelectedRow(menus.SelectedIndex);
+        }
+
+        internal bool IsComponentActionsControl(UiElement element)
+        {
+            return componentActionsControls.Contains(element);
+        }
+
+        internal void SetSelectedRow(int index)
+        {
+            string text = helpText;
+            if (menus.Message.Length == 0 && rows.ElementAtOrDefault(index)?.HasComponentActions == true)
+            {
+                text += "   " + menus.FormatSystemText("mods.settings.component-actions", "{0} · Actions", menus.CurrentBindingText(ControlAction.Card));
+            }
+            if (help.Text != text)
+            {
+                help.Text = text;
+                menus._view?.InvalidateLayout();
+            }
         }
 
         private UiButton ActionButton(MenuEntry entry, int index, string text)
@@ -106,7 +138,7 @@ public sealed partial class MenuController
                     OffText = menus.SystemText("ui.moddetails.details.off", "Off"),
                     FontSize = 18 * scale,
                     Value = setting.Value != 0,
-                    Enabled = entry.Enabled || row.Expanded.HasValue,
+                    Enabled = entry.Enabled || row.Expanded.HasValue || row.HasComponentActions,
                     ReadOnly = !entry.Enabled,
                     ToggleFromLabel = true,
                     ValueChanged = value => menus.ApplyModSetting(index, value ? 1 : 0, row.Expanded.HasValue)
@@ -131,7 +163,7 @@ public sealed partial class MenuController
             };
         }
 
-        private UiElement SettingRow(ModSettingsRow row, UiElement control)
+        private UiElement SettingRow(ModSettingsRow row, UiElement control, int index)
         {
             float scale = menus.TextScale;
             UiGrid grid = new()
@@ -140,16 +172,65 @@ public sealed partial class MenuController
                 Gap = 0,
                 Padding = new UiThickness(row.Depth * 16 * scale, 0, 8, 5)
             };
-            grid.RowDefinitions.Add(UiGridLength.Auto);
-            Place(grid, control, 0);
+            void Add(UiElement element)
+            {
+                Place(grid, element, grid.RowDefinitions.Count);
+                grid.RowDefinitions.Add(UiGridLength.Auto);
+            }
+
+            if (row.HasComponentActions)
+            {
+                UiButton actions = new()
+                {
+                    Id = ComponentActionsControlId(row.Entry.Id),
+                    Text = "⋯",
+                    Click = () =>
+                    {
+                        menus.FocusModSettingsRow(true, index);
+                        menus.OpenComponentActions(row);
+                    },
+                    DrawBackground = false,
+                    FontSize = 22 * scale,
+                    TextInset = 6 * scale,
+                    Width = 42 * scale
+                };
+                componentActionsControls.Add(actions);
+                TrackControl(actions, index);
+                UiGrid header = new() { Columns = 2, Gap = 8 };
+                header.ColumnDefinitions.Add(UiGridLength.Star());
+                header.ColumnDefinitions.Add(UiGridLength.Auto);
+                header.RowDefinitions.Add(UiGridLength.Auto);
+                Place(header, control, 0);
+                Place(header, actions, 0, 1);
+                Add(header);
+            }
+            else
+            {
+                Add(control);
+            }
+            if (row.Warning is { } warning)
+            {
+                UiLabel label = menus.Label(warning, 14, UiTextFlow.Wrap);
+                label.Id = row.Entry.Id + "-lock-reason";
+                label.Margin = new UiThickness(22, 0, 0, 0);
+                label.Color = new UiColor(232, 184, 99);
+                Add(label);
+            }
             if (!string.IsNullOrWhiteSpace(row.Entry.Help))
             {
                 UiLabel description = menus.Label(row.Entry.Help, 14, UiTextFlow.Wrap);
                 description.Id = row.Entry.Id.StartsWith("mod-setting-", StringComparison.Ordinal) ? "mod-setting-description-" + row.Entry.Id["mod-setting-".Length..] : row.Entry.Id + "-description";
                 description.Margin = new UiThickness(22, 0, 0, 0);
                 description.Muted = true;
-                grid.RowDefinitions.Add(UiGridLength.Auto);
-                Place(grid, description, 1);
+                Add(description);
+            }
+            if (row.Official is { } official)
+            {
+                UiLabel state = menus.Label(menus.OfficialComponentStatus(official, row.SettingIndex is not null), 14, UiTextFlow.Wrap);
+                state.Id = row.Entry.Id + "-status";
+                state.Margin = new UiThickness(22, 0, 0, 0);
+                state.Muted = true;
+                Add(state);
             }
             return grid;
         }
@@ -177,8 +258,8 @@ public sealed partial class MenuController
 
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
-            canvas.Fill(Bounds, new UiColor(21, 31, 46));
-            canvas.Fill(Scroll.Bounds, new UiColor(26, 39, 56));
+            theme.Panel(canvas, Bounds);
+            theme.Panel(canvas, Scroll.Bounds);
         }
 
         internal void Page(UiView view, int direction)

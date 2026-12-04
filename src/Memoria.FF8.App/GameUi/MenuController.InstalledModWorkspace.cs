@@ -5,8 +5,14 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
+    private const string InstalledIncompatibleGroup = "installed-incompatible-group";
+    private const string InstalledRowTogglePrefix = "mod-row-toggle-";
+    private sealed record InstalledModRow(string Id, string Name, ModPackageView? View, int IncompatibleCount = 0, bool IsGroupMember = false);
+
     private bool installedModNarrow;
     private bool installedSearchEditing;
+    private bool? installedIncompatibleExpanded;
+    private string? installedActionPackageId;
     private readonly UiMultilineEditor installedSearchEditor = new() { Id = "mod-search" };
     private readonly Dictionary<string, string> modWorkspaceFocus = new(StringComparer.Ordinal);
 
@@ -33,21 +39,137 @@ public sealed partial class MenuController
             || (entry?.Author ?? package.JunctionMetadata?.Author)?.Contains(modSearch, StringComparison.OrdinalIgnoreCase) == true;
     }
 
+    private IEnumerable<ModPackageView> InstalledPackageViews => OrdinaryModViews.SelectMany(view => view.Package.IsSettingsGroup ? view.Components : [view]).Where(view => !IsInstalledLanguage(view.Package));
+
+    private static bool IsInstalledIncompatible(ModPackageView view) => view.CommittedStatus != ModEffectiveStatus.Active
+        && (view.PresentationKind is ModPackagePresentationKind.Incompatible or ModPackagePresentationKind.NoUsableEntries
+            || view.Package.Status is ModEffectiveStatus.IncompatibleEdition or ModEffectiveStatus.NoUsableEntries
+            || view.PresentationKind == ModPackagePresentationKind.JunctionCompatibilityBlocked && view.CompatibilityAcquisition is null);
+
+    private static bool IsInstalledUnavailable(ModPackageView view) => view.CommittedStatus != ModEffectiveStatus.Active
+        && (IsInstalledIncompatible(view) || view.PresentationKind is ModPackagePresentationKind.NoUsableEntries or ModPackagePresentationKind.LoadFailed or ModPackagePresentationKind.JunctionCompatibilityBlocked);
+
+    private bool ShowIncompatibleChildren => installedIncompatibleExpanded ?? modSearch.Length > 0;
+
+    private bool MatchesInstalledFilters(ModPackageView view)
+    {
+        return (modFilter switch
+        {
+            1 => view.Package.RequestedEnabled,
+            2 => !view.Package.RequestedEnabled,
+            3 => view.NeedsAttention,
+            _ => true
+        }) && (modFormat == 0 || view.Package.Format.ToString() == ModFormats[modFormat]);
+    }
+
+    private InstalledModRow[] InstalledModRows()
+    {
+        ModPackageView[] packages = OrdinaryModViews.ToArray();
+        if (!packages.Any(view => view.Package.Id == ModRuntime.MemoriaPackageId) && OfficialEntries.Any())
+        {
+            ModPackage group = new(ModRuntime.MemoriaPackageId, ModRuntime.MemoriaPackageId, ModFormat.Memoria, null, false, ModEffectiveStatus.Disabled, "") { IsSettingsGroup = true };
+            packages = [new(group, null, "", null, false, false), ..packages];
+        }
+        List<InstalledModRow> rows = [];
+        foreach (ModPackageView view in packages.OrderByDescending(view => IsBundledMemoriaMod(view.Package)))
+        {
+            if (!IsInstalledIncompatible(view) && (MatchesInstalledFilters(view) && MatchesInstalledSearch(view.Package)
+                || view.Components.Any(component => !IsInstalledLanguage(component.Package) && !IsInstalledIncompatible(component) && MatchesInstalledFilters(component) && MatchesInstalledSearch(component.Package))))
+            {
+                rows.Add(new(view.Package.Id, view.Package.Name, view));
+            }
+        }
+        ModPackageView[] incompatible = packages.SelectMany(view => view.Package.IsSettingsGroup ? view.Components : [view])
+            .Where(view => !IsInstalledLanguage(view.Package) && IsInstalledIncompatible(view) && MatchesInstalledFilters(view) && MatchesInstalledSearch(view.Package)).ToArray();
+        if (incompatible.Length > 0)
+        {
+            string title = SystemText("mods.installed.incompatible-group", "Incompatible mods");
+            rows.Add(new(InstalledIncompatibleGroup, title, null, incompatible.Length));
+            if (ShowIncompatibleChildren)
+            {
+                rows.AddRange(incompatible.Select(view => new InstalledModRow(view.Package.Id, view.Package.Name, view, IsGroupMember: true)));
+            }
+        }
+        return rows.ToArray();
+    }
+
+    private string InstalledGroupSummary(ModPackageView view)
+    {
+        OfficialModComponent girlNextDoor = OfficialModCatalog.GirlNextDoor;
+        ModPackageView[] components = view.Components.Where(component => !IsInstalledLanguage(component.Package))
+            .GroupBy(component => MatchesOfficialComponent(component.Package, girlNextDoor) ? girlNextDoor.RuntimePackageId : component.Package.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.OrderByDescending(component => component.Package.Descriptor?.RuntimePackageId == group.Key)
+                .ThenByDescending(component => component.Package.Descriptor is not null)
+                .ThenByDescending(component => component.CommittedStatus == ModEffectiveStatus.Active).First()).ToArray();
+        return FormatSystemText("mods.installed.component-count", "Components: {0} · Unavailable: {1}", components.Length, components.Count(IsInstalledUnavailable));
+    }
+
+    private string InstalledRowStatus(InstalledModRow row) => row.View is { } view
+        ? IsMemoriaSettingsPackage(view.Package) ? InstalledGroupSummary(view) : ModStatusText(view)
+        : FormatSystemText("mods.installed.incompatible-count", "Packages: {0}", row.IncompatibleCount);
+
+    private bool CanToggleInstalled(ModPackageView view) => !IsMemoriaSettingsPackage(view.Package) && view.CanToggle && modService?.GetPackageLockReason(view.Package.Id) is null;
+
     private void OpenInstalledActions()
     {
+        if (ScreenId != "mods" || SelectedModView is not { } view || ModActions(view).Count == 0)
+        {
+            return;
+        }
+        installedActionPackageId = view.Package.Id;
         _selections["mods-actions"] = 0;
         Push("mods-actions");
     }
 
     private void OpenInstalledCard()
     {
+        if (selectedModId == InstalledIncompatibleGroup)
+        {
+            installedIncompatibleExpanded = !ShowIncompatibleChildren;
+            modFocusedControlId = "commands";
+            _view = null;
+            return;
+        }
         if (SelectedModView is not { } view)
         {
             return;
         }
         modInspectorOpen = true;
-        modFocusedControlId = IsMemoriaSettingsPackage(view.Package) ? "mod-settings" : view.CanToggle && modService?.GetPackageLockReason(view.Package.Id) is null ? "mod-selected-toggle" : "installed-mod-description";
+        modFocusedControlId = IsMemoriaSettingsPackage(view.Package) ? "mod-settings" : CanToggleInstalled(view) ? "mod-selected-toggle" : "installed-mod-description";
         _view = null;
+    }
+
+    private bool NavigateInstalledRowToggle(UiElement? focused, MenuInput input)
+    {
+        if (ScreenId != "mods" || input is not (MenuInput.Up or MenuInput.Down or MenuInput.PageUp or MenuInput.PageDown)
+            || focused is not UiToggleSettingRow { Id: { } id })
+        {
+            return false;
+        }
+        if (id.StartsWith(InstalledRowTogglePrefix, StringComparison.Ordinal))
+        {
+            SelectMod(id[InstalledRowTogglePrefix.Length..]);
+        }
+        else if (installedModNarrow || id != "mod-selected-toggle")
+        {
+            return false;
+        }
+
+        MoveModSelection(input is MenuInput.Down or MenuInput.PageDown ? 1 : -1, input is MenuInput.PageUp or MenuInput.PageDown);
+        modFocusedControlId = SelectedModView is { } view && CanToggleInstalled(view)
+            ? installedModNarrow ? InstalledRowTogglePrefix + view.Package.Id : "mod-selected-toggle"
+            : "commands";
+        return true;
+    }
+
+    private void SetInstalledSearch(string query)
+    {
+        if (modSearch != query)
+        {
+            modSearch = query;
+            installedIncompatibleExpanded = null;
+            RestoreModSelection(true);
+        }
     }
 
     internal void ConnectModSearchClipboard(Func<string> paste, Action<string> copy)
@@ -78,11 +200,7 @@ public sealed partial class MenuController
         }
         installedSearchEditor.SetText(modSearch);
         installedSearchEditor.Select(modSearch.Length, 0);
-        installedSearchEditor.Changed = () =>
-        {
-            modSearch = installedSearchEditor.Text;
-            RestoreModSelection(true);
-        };
+        installedSearchEditor.Changed = () => SetInstalledSearch(installedSearchEditor.Text);
         installedSearchEditing = true;
         _view = null;
     }

@@ -1,4 +1,7 @@
 id	en	fr	de	it	es	ja	ru
+mods.catalog-workspace.nothing-to-compare	No previewable changes in this package.	Ce paquet ne contient aucune modification à prévisualiser.	Dieses Paket enthält keine Änderungen mit Vorschau.	Questo pacchetto non contiene modifiche visualizzabili.	Este paquete no contiene cambios con vista previa.	このパッケージにプレビューできる変更はありません。	В этом пакете нет изменений для предпросмотра.
+mods.catalog-workspace.expand-group	Show mods	Afficher les mods	Mods anzeigen	Mostra mod	Mostrar mods	MODを表示	Показать моды
+mods.catalog-workspace.collapse-group	Collapse group	Replier le groupe	Gruppe zuklappen	Comprimi gruppo	Contraer grupo	グループを閉じる	Свернуть группу
 mods.catalog-workspace.actions	Actions	Actions	Aktionen	Azioni	Acciones	操作	Действия
 mods.catalog-workspace.author	Author: {0}	Auteur : {0}	Autor: {0}	Autore: {0}	Autor: {0}	作者：{0}	Автор: {0}
 mods.catalog-workspace.back	Back	Retour	Zurück	Indietro	Volver	戻る	Назад

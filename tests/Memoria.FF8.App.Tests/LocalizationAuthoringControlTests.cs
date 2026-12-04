@@ -268,7 +268,8 @@ public sealed class LocalizationAuthoringControlTests(ITestOutputHelper output)
                 Assert.True(target >= 0, "Missing menu entry " + id);
                 for (int attempt = 0; state.GetProperty("SelectedIndex").GetInt32() != target && attempt < entries.Length * 2; attempt++)
                 {
-                    state = await Request("ui-input", new(Input: MenuInput.Down));
+                    int selected = state.GetProperty("SelectedIndex").GetInt32();
+                    state = await Request("ui-input", new(Input: selected < target ? MenuInput.Down : MenuInput.Up));
                 }
                 Assert.Equal(target, state.GetProperty("SelectedIndex").GetInt32());
                 await Request("ui-input", new(Input: MenuInput.Confirm));

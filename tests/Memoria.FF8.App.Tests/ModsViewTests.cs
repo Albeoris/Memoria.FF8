@@ -28,7 +28,9 @@ public sealed class ModsViewTests : IDisposable
 
         table.Pointer(table.Bounds.X + 15, y);
         Assert.False(runtime.IsReloadPending);
-        Element(Arrange(menu), "mod-selected-toggle").Key(UiKey.Confirm);
+        UiToggleSettingRow toggle = Assert.IsType<UiToggleSettingRow>(Element(Arrange(menu), "mod-selected-toggle"));
+        Assert.True(toggle.Value);
+        toggle.Pointer(toggle.Bounds.X + 2, toggle.Bounds.Y + toggle.Bounds.Height / 2);
         Assert.True(runtime.IsReloadPending);
         Assert.False(runtime.View.Packages.Single(package => package.Package.Id == "Demaster/Package02").Package.RequestedEnabled);
         Assert.Equal("Demaster/Package02", menu.SelectedEntry?.Id);
@@ -43,9 +45,11 @@ public sealed class ModsViewTests : IDisposable
         MenuController menu = Menu(runtime);
         UiView view = Arrange(menu);
         UiElement table = Element(view, "commands");
-        table.Pointer(table.Bounds.X + 90, table.Bounds.Y + 45);
+        Assert.DoesNotContain(menu.Entries, entry => entry.Id == "Tonberry/Incompatible");
+        table.Pointer(table.Bounds.X + 90, table.Bounds.Y + RowHeight(table) / 2);
+        table = Element(Arrange(menu), "commands");
+        table.Pointer(table.Bounds.X + 90, table.Bounds.Y + RowHeight(table) * 1.5f);
         Assert.Contains("In use: Incompatible edition", menu.CurrentScreen.Details(menu));
-        table.Pointer(table.Bounds.X + 15, table.Bounds.Y + 45);
         Assert.False(runtime.IsReloadPending);
         Assert.False(Element(Arrange(menu), "mod-selected-toggle").Enabled);
         Assert.False(Assert.Single(runtime.View.Packages).Package.RequestedEnabled);
@@ -93,6 +97,39 @@ public sealed class ModsViewTests : IDisposable
     }
 
     [Fact]
+    public void ClickingARowSwitchOnTheSecondPageChangesItsPackageAndKeepsFocus()
+    {
+        AddPackages(27);
+        using ModRuntime runtime = Runtime();
+        MenuController menu = Menu(runtime);
+        UiView view = Arrange(menu);
+        Element(view, "commands").Key(UiKey.PageDown);
+        view = Arrange(menu);
+        string previous = menu.SelectedEntry!.Id;
+        UiToggleSettingRow toggle = Descendants(Element(view, "commands")).OfType<UiToggleSettingRow>()
+            .First(toggle => toggle.Visible && toggle.Id!.StartsWith("mod-row-toggle-", StringComparison.Ordinal));
+        string clicked = toggle.Id!["mod-row-toggle-".Length..];
+        Assert.True(toggle.Value);
+        view.Pointer(toggle.Bounds.X + toggle.Bounds.Width / 2, toggle.Bounds.Y + toggle.Bounds.Height / 2, true);
+        Assert.Equal(clicked, menu.SelectedEntry!.Id);
+        Assert.True(runtime.View.Packages.Single(view => view.Package.Id == previous).Package.RequestedEnabled);
+        Assert.False(runtime.View.Packages.Single(view => view.Package.Id == clicked).Package.RequestedEnabled);
+        view = Arrange(menu);
+        Assert.Equal("mod-selected-toggle", view.FocusedElement?.Id);
+        Assert.False(Element(view, "mod-card-toggle").Visible);
+
+        menu.Navigate(MenuInput.Down);
+        view = Arrange(menu);
+        int next = PackageIndex(menu, menu.SelectedEntry!.Id);
+        Assert.Equal(PackageIndex(menu, clicked) + 1, next);
+        Assert.Equal("mod-selected-toggle", view.FocusedElement?.Id);
+        menu.Navigate(MenuInput.PageDown);
+        view = Arrange(menu);
+        Assert.True(PackageIndex(menu, menu.SelectedEntry!.Id) > next);
+        Assert.Equal("mod-selected-toggle", view.FocusedElement?.Id);
+    }
+
+    [Fact]
     public void FiltersComposeAndInspectorRetainsPackageWhileToolbarHasFocus()
     {
         AddPackages(3);
@@ -109,8 +146,9 @@ public sealed class ModsViewTests : IDisposable
         menu.Execute(new("mod-filter"));
         Assert.Contains("Package02", menu.CurrentScreen.Details(menu));
         menu.Execute(new("mod-format"));
-        Assert.Single(PackageEntries(menu));
-        Assert.Equal("Tonberry/Other", PackageEntries(menu)[0].Id);
+        Assert.Equal("installed-incompatible-group", Assert.Single(PackageEntries(menu)).Id);
+        menu.Execute(new("mod-open-card", "installed-incompatible-group"));
+        Assert.Contains(PackageEntries(menu), entry => entry.Id == "Tonberry/Other");
         menu.Execute(new("mod-clear"));
         Assert.Equal(4, PackageEntries(menu).Length);
         menu.SelectEntry("mods", "mod-search");
@@ -129,7 +167,7 @@ public sealed class ModsViewTests : IDisposable
         menu.Execute(new("mod-filter"));
         menu.Execute(new("mod-filter"));
         menu.Execute(new("mod-filter"));
-        Assert.Equal("Tonberry/Other", Assert.Single(PackageEntries(menu)).Id);
+        Assert.Equal("installed-incompatible-group", Assert.Single(PackageEntries(menu)).Id);
         Assert.False(runtime.IsReloadPending);
     }
 
@@ -260,7 +298,7 @@ public sealed class ModsViewTests : IDisposable
             return;
         }
         Directory.CreateDirectory(output);
-        foreach (string scenario in new[] { "two-packages", "full-page", "full-page-warning", "partial-page", "requested-mismatch", "review-required", "changes-blocked", "create-mods" })
+        foreach (string scenario in new[] { "two-packages", "full-page", "full-page-warning", "partial-page", "incompatible", "requested-mismatch", "review-required", "changes-blocked", "create-mods" })
         {
             string scenarioRoot = Path.Combine(root, scenario);
             int count = scenario is "full-page" or "full-page-warning" or "partial-page" ? 27 : 2;
@@ -270,9 +308,21 @@ public sealed class ModsViewTests : IDisposable
                 Directory.CreateDirectory(directory);
                 File.WriteAllText(Path.Combine(directory, "image.png"), "synthetic metadata");
             }
+            if (scenario == "incompatible")
+            {
+                foreach (string name in new[] { "Edition-specific textures", "Legacy font pack" })
+                {
+                    string directory = Path.Combine(scenarioRoot, "Mods", "Tonberry", name, "hashmap");
+                    Directory.CreateDirectory(directory);
+                    File.WriteAllText(Path.Combine(directory, "test.csv"), "not parsed");
+                }
+                string empty = Path.Combine(scenarioRoot, "Mods", "Demaster", "Package without usable entries");
+                Directory.CreateDirectory(empty);
+                File.WriteAllText(Path.Combine(empty, "mod.ini"), "[Mod]\nenabled=1\n");
+            }
             bool reject = false;
             string code = scenario == "review-required" ? "Memoria.GuardianForceReview" : scenario == "changes-blocked" ? "Memoria.GuardianForceBoundary" : "validation-failed";
-            using ModRuntime runtime = new(scenarioRoot, prepare: _ => reject ? new(false, Diagnostics: [new(code, "Synthetic proposed gameplay changes require a safe review boundary.")]) : ModPreparationResult.Accepted, watch: false, debounce: TimeSpan.Zero);
+            using ModRuntime runtime = new(scenarioRoot, isCompatible: format => scenario != "incompatible" || format != ModFormat.Tonberry, prepare: _ => reject ? new(false, Diagnostics: [new(code, "Synthetic proposed gameplay changes require a safe review boundary.")]) : ModPreparationResult.Accepted, watch: false, debounce: TimeSpan.Zero);
             Assert.True(runtime.PreparePending(force: true));
             Assert.True(runtime.CommitPending());
             if (scenario == "full-page-warning")
@@ -298,6 +348,11 @@ public sealed class ModsViewTests : IDisposable
                         {
                             ConnectAuthoring(menu);
                             menu.Open("mods-create");
+                        }
+                        else if (scenario == "incompatible")
+                        {
+                            menu.Execute(new("mod-open-card", "installed-incompatible-group"));
+                            menu.SelectEntry("mods", "Tonberry/Edition-specific textures");
                         }
                         UiView view = Arrange(menu, width, height);
                         if (scenario == "partial-page")
@@ -376,7 +431,7 @@ public sealed class ModsViewTests : IDisposable
         return view;
     }
 
-    private static float RowHeight(UiElement table) => 59;
+    private static float RowHeight(UiElement table) => 60;
 
     private static MenuEntry[] PackageEntries(MenuController menu) => menu.Entries.Where(entry => entry.Action?.Kind == "mod-open-card").ToArray();
 

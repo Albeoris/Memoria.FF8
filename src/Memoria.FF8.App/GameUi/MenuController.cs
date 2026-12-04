@@ -49,6 +49,7 @@ public sealed partial class MenuController
         RegisterMagazineScreens();
         RegisterItemImageScreen();
         RegisterJunctionDashboard();
+        RegisterModDiagnostics();
     }
 
     public bool IsOpen { get; private set; }
@@ -194,6 +195,7 @@ public sealed partial class MenuController
             return;
         }
         CancelPendingCatalogComparison();
+        ClearPreviewIndex();
         CloseModPreview();
         catalogSearchEditing = false;
         screenId = ResolveSettingsAlias(screenId);
@@ -317,6 +319,7 @@ public sealed partial class MenuController
     public void Close()
     {
         CancelPendingCatalogComparison();
+        ClearPreviewIndex();
         installedSearchEditing = false;
         catalogSearchEditing = false;
         CancelSliderRepeat();
@@ -768,7 +771,7 @@ public sealed partial class MenuController
         if (ScreenId == "mods" && SelectedEntry?.Action is { Kind: "mod-open-card" or "mod-toggle" or "mod-settings-open" } modAction)
         {
             selectedModId = modAction.SubjectId;
-            modSelectedOrdinal = Math.Max(0, Array.FindIndex(FilteredModViews(), view => view.Package.Id.Equals(selectedModId, StringComparison.OrdinalIgnoreCase)));
+            modSelectedOrdinal = Math.Max(0, Array.FindIndex(InstalledModRows(), row => row.Id.Equals(selectedModId, StringComparison.OrdinalIgnoreCase)));
             modFocusedControlId = "commands";
         }
         else if (ScreenId == "mods" && SelectedEntry is { } modEntry)

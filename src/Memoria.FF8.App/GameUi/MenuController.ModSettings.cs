@@ -8,7 +8,6 @@ public sealed partial class MenuController
 {
     private string? modSettingsPackageId;
     private BehaviorModSetting[] modSettings = [];
-    private IGrouping<string, int>[] modSettingsCategories = [];
     private readonly HashSet<string> modSettingsExpanded = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> modSettingsComponentExpansion = [];
     private float modSettingsScrollOffset;
@@ -19,8 +18,6 @@ public sealed partial class MenuController
     {
         return package.IsSettingsGroup || IsBundledMemoriaMod(package) && package.Id.Equals(ModRuntime.MemoriaPackageId, StringComparison.OrdinalIgnoreCase);
     }
-
-    private bool HasSelectedModSettings => selectedModId is not null && (ReadOrdinaryModSettings(selectedModId).Length > 0 || selectedModId == ModRuntime.MemoriaPackageId && OfficialEntries.Any());
 
     private BehaviorModSetting[] ReadOrdinaryModSettings(string packageId)
     {
@@ -41,6 +38,8 @@ public sealed partial class MenuController
 
     private void RegisterModSettingsScreen()
     {
+        ScreenOpened -= RefreshModSettingsOnOpen;
+        ScreenOpened += RefreshModSettingsOnOpen;
         string? packageName = OrdinaryModViews.FirstOrDefault(view => view.Package.Id.Equals(modSettingsPackageId, StringComparison.OrdinalIgnoreCase))?.Package.Name
             ?? OrdinaryInstalledMods.FirstOrDefault(package => package.Id.Equals(modSettingsPackageId, StringComparison.OrdinalIgnoreCase))?.Name;
         Register(new MenuScreenDefinition
@@ -94,7 +93,9 @@ public sealed partial class MenuController
         {
             return SystemText("mods.level-based-stat-bonuses.description", SystemTextCatalog.LevelBasedStatBonusesDescriptionForLanguage(interfaceLanguage?.Invoke()));
         }
-        string description = SystemText($"mods.behavior.{setting.Behavior}.{setting.Parameter}.description", setting.Description);
+        string description = setting is { Behavior: "component", Parameter: OfficialModCatalog.LegacyGirlNextDoorSettingsKey }
+            ? LocalizedOfficialDescription(OfficialModCatalog.GirlNextDoor, setting.Description)
+            : SystemText($"mods.behavior.{setting.Behavior}.{setting.Parameter}.description", setting.Description);
         if (setting.Control == "toggle")
         {
             return description;
@@ -103,32 +104,85 @@ public sealed partial class MenuController
         return string.IsNullOrWhiteSpace(description) ? bounds : description + "\n" + bounds;
     }
 
+    private IEnumerable<ModSettingsItem> ModSettingsItems()
+    {
+        bool memoria = modSettingsPackageId == ModRuntime.MemoriaPackageId;
+        ModPackage[] installed = modSettings.Any(setting => setting.Behavior == "component") ? OrdinaryInstalledMods.ToArray() : [];
+        RemoteModEntry[] entries = memoria ? OfficialSettingsEntries().ToArray() : [];
+        OfficialModComponent[] components = memoria
+            ? entries.Select(entry => entry.Official!).Append(OfficialModCatalog.GirlNextDoor).Concat(installed.Select(package => package.Official).OfType<OfficialModComponent>())
+                .DistinctBy(component => component.CatalogId).ToArray()
+            : [];
+        var componentSettings = components.ToDictionary(component => component.CatalogId, FindOfficialComponentSettingIndex);
+        var officialEntries = entries.ToDictionary(entry => entry.Official!.CatalogId);
+        for (int index = 0; index < modSettings.Length; index++)
+        {
+            BehaviorModSetting setting = modSettings[index];
+            if (setting.ParentComponent is not null)
+            {
+                continue;
+            }
+            OfficialModComponent? component = components.FirstOrDefault(component => MatchesOfficialComponent(setting, component));
+            if (component is not null && componentSettings[component.CatalogId] != index)
+            {
+                continue;
+            }
+            RemoteModEntry? entry = component is not null ? officialEntries.GetValueOrDefault(component.CatalogId) : null;
+            ModPackage? package = setting.Behavior == "component" ? installed.FirstOrDefault(package =>
+                setting.Descriptor is { } descriptor ? package.Id == descriptor.RuntimePackageId
+                : package.Official?.SettingsKey == setting.Parameter || package.Id == ModRuntime.MemoriaPackageId + "/" + setting.Parameter) : null;
+            string category = (component ?? package?.Official) is { Category.Length: > 0 } metadata ? metadata.Category : setting.Category;
+            if (category.Length == 0 && setting.Behavior == "component")
+            {
+                bool battle = package?.NativeGameplayContentOnly == true
+                    || modSettings.Any(child => child.ParentComponent == setting.Parameter && child.Behavior == "status");
+                category = battle ? "Battle" : "Other";
+            }
+            yield return new(category, index, component, entry, package);
+        }
+        foreach (RemoteModEntry entry in entries.Where(entry => componentSettings[entry.Official!.CatalogId] < 0))
+        {
+            yield return new(entry.Official!.Category, null, entry.Official, entry, null);
+        }
+    }
+
     private IReadOnlyList<ModSettingsRow> ModSettingsRows()
     {
         List<ModSettingsRow> rows = [];
-        for (int index = 0; index < modSettingsCategories.Length; index++)
+        var children = Enumerable.Range(0, modSettings.Length).Where(index => modSettings[index].ParentComponent is not null)
+            .ToLookup(index => modSettings[index].ParentComponent, StringComparer.Ordinal);
+        foreach (var category in ModSettingsItems().GroupBy(item => item.Category, StringComparer.Ordinal))
         {
-            IGrouping<string, int> category = modSettingsCategories[index];
             if (category.Key.Length > 0)
             {
                 bool expanded = modSettingsExpanded.Contains(category.Key);
                 string label = SystemText("mods.settings.category." + category.Key.ToLowerInvariant(), category.Key);
                 string help = ModSettingsExpansionLabel(expanded);
-                rows.Add(new(new("mod-settings-category-" + (modLibrary is null ? index.ToString() : category.Key), label, help, Action: new("mod-settings-category", category.Key))));
+                rows.Add(new(new("mod-settings-category-" + category.Key, label, help, Action: new("mod-settings-category", category.Key))));
                 if (!expanded)
                 {
                     continue;
                 }
             }
             int depth = category.Key.Length > 0 ? 1 : 0;
-            var children = category.Where(index => modSettings[index].ParentComponent is not null).ToLookup(index => modSettings[index].ParentComponent, StringComparer.Ordinal);
-            foreach (int settingIndex in category)
+            foreach (ModSettingsItem item in category)
             {
+                if (item.SettingIndex is not int settingIndex)
+                {
+                    rows.Add(OfficialComponentRow(item.Official!, depth));
+                    continue;
+                }
                 BehaviorModSetting setting = modSettings[settingIndex];
                 if (setting is { Behavior: "compatibility", Parameter: "status/summary" })
                 {
-                    string label = modLibrary is null ? setting.Label : setting.Label + " · " + SystemText("mods.retry", "Retry");
-                    rows.Add(new(new("mod-compatibility-status", label, setting.Description, Action: new("mod-compatibility-retry"), Enabled: modLibrary is not null)));
+                    ModPackage? package = CompatibilitySettingsPackage(modSettingsPackageId);
+                    string label = CompatibilitySummaryLabel(package?.Compatibility, setting.Label);
+                    string detail = setting.Description == setting.Label ? "" : setting.Description;
+                    rows.Add(new(new("mod-compatibility-status", label, detail, Enabled: false), Depth: depth));
+                    if (package is not null && CanRetryModCompatibility(package))
+                    {
+                        rows.Add(new(new("mod-compatibility-retry", RetryCompatibilityLabel, "", Action: new("mod-compatibility-retry", package.Id)), Depth: depth));
+                    }
                     continue;
                 }
                 if (setting.Control == "notice")
@@ -136,37 +190,72 @@ public sealed partial class MenuController
                     rows.Add(new(new(SettingId(setting), ModSettingLabel(setting), ModSettingDescription(setting), Enabled: false)));
                     continue;
                 }
-                if (setting.ParentComponent is not null)
-                {
-                    continue;
-                }
-                bool? expanded = setting.Control == "toggle" && children.Contains(setting.Parameter) ? modSettingsComponentExpansion.GetValueOrDefault(SettingId(setting), setting.Value != 0) : null;
-                rows.Add(ModSettingRow(settingIndex, depth, expanded));
+                bool? expanded = setting.Behavior == "component" && children.Contains(setting.Parameter)
+                    ? modSettingsComponentExpansion.GetValueOrDefault(SettingId(setting), setting.Value != 0) : null;
+                string? lockReason = ModSettingLockReason(setting);
+                rows.Add(ModSettingRow(settingIndex, depth, lockReason, expanded, item));
                 if (expanded == true)
                 {
-                    rows.AddRange(children[setting.Parameter].Select(childIndex => ModSettingRow(childIndex, depth + 1)));
+                    rows.AddRange(children[setting.Parameter].Select(childIndex => ModSettingRow(childIndex, depth + 1, parentLockReason: lockReason)));
                 }
             }
         }
         if (modSettingsPackageId == ModRuntime.MemoriaPackageId)
         {
-            AddOfficialSettingsRows(rows);
+            AddBatchRow(rows, false);
+            AddBatchRow(rows, true);
         }
         return rows;
     }
 
-    private ModSettingsRow ModSettingRow(int index, int depth, bool? expanded = null)
+    private ModSettingsRow ModSettingRow(int index, int depth, string? lockReason = null, bool? expanded = null, ModSettingsItem? item = null, string? parentLockReason = null)
     {
         BehaviorModSetting setting = modSettings[index];
-        string? lockReason = ModSettingLockReason(setting);
+        lockReason ??= ModSettingLockReason(setting);
+        string? warning = lockReason != parentLockReason ? LocalizedModSettingLockReason(lockReason) : null;
         string description = ModSettingDescription(setting);
-        string help = lockReason is null ? description : string.IsNullOrWhiteSpace(description) ? lockReason : lockReason + "\n" + description;
-        if (expanded is bool isExpanded)
+        string id = item?.Component is { } component ? OfficialSettingsId(component) : SettingId(setting);
+        return new(new(id, ModSettingLabel(setting), description, Action: new("mod-settings-value"), Enabled: lockReason is null), index, depth, expanded, item?.Official, warning, item?.LocalPackage);
+    }
+
+    private ModPackage? CompatibilitySettingsPackage(string? packageId)
+    {
+        return modService?.InstalledPackages.FirstOrDefault(package => package.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool CanRetryModCompatibility(ModPackage package)
+    {
+        return modLibrarySnapshot?.OfficialSupported == true && package.RequestedEnabled && package.JunctionHextDocuments.Count > 0
+            && package.Status is ModEffectiveStatus.Active or ModEffectiveStatus.NoUsableEntries
+            && package.Compatibility is { Support: CompatibilitySupport.FailedPreparation } or { Support: CompatibilitySupport.Partial, CompanionVersion: null };
+    }
+
+    private string RetryCompatibilityLabel => SystemText("mods.settings.compatibility.retry", "Retry compatibility");
+
+    private string CompatibilitySummaryLabel(ModCompatibilityState? compatibility, string fallback)
+    {
+        string label = compatibility?.Support switch
         {
-            help += "\n" + CurrentBindingText(ControlAction.Card) + " · " + ModSettingsExpansionLabel(isExpanded);
+            CompatibilitySupport.Full => SystemText("mods.settings.compatibility.full", "Supported"),
+            CompatibilitySupport.Partial => SystemText("mods.settings.compatibility.partial", "Partial compatibility"),
+            CompatibilitySupport.FailedPreparation => SystemText("mods.settings.compatibility.failed", "Compatibility preparation failed"),
+            _ => fallback
+        };
+        return compatibility?.CompanionVersion is { Length: > 0 } version ? label + " · " + version : label;
+    }
+
+    private string? LocalizedModSettingLockReason(string? reason)
+    {
+        if (reason is null)
+        {
+            return null;
         }
-        string id = modLibrary is null && setting.Descriptor is null && setting.Stat is null ? "mod-setting-" + index : SettingId(setting);
-        return new(new(id, ModSettingLabel(setting), help, Action: new("mod-settings-value"), Enabled: lockReason is null), index, depth, expanded);
+        return ModRuntime.HardcoreRequiredPackages.FirstOrDefault(requirement => requirement.Reason == reason)?.PackageId switch
+        {
+            "Memoria/memoria-meltdown" => SystemText("mods.settings.locked.meltdown", reason),
+            "Memoria/Level-Based Stat Bonuses" => SystemText("mods.settings.locked.level-based-stat-bonuses", reason),
+            _ => reason
+        };
     }
 
     private string ModSettingsExpansionLabel(bool expanded)
@@ -181,6 +270,7 @@ public sealed partial class MenuController
             return;
         }
         focusedModSettingsId = ModSettingsRows().ElementAtOrDefault(index)?.Entry.Id;
+        modSettingsEditor?.SetSelectedRow(index);
         if (SelectedIndex != index)
         {
             _selections[ScreenId] = index;
@@ -195,7 +285,7 @@ public sealed partial class MenuController
             return;
         }
         BehaviorModSetting setting = modSettings[index];
-        if (setting.Value == value)
+        if (setting.Value == value || ModSettingLockReason(setting) is not null)
         {
             return;
         }
@@ -234,13 +324,16 @@ public sealed partial class MenuController
             case MenuInput.Down:
             case MenuInput.Tab:
             case MenuInput.ReverseTab:
-                UiElement[] controls = editor.NavigationControls.Where(control => control.Enabled && !control.Bounds.IsEmpty).ToArray();
+                bool tab = input is MenuInput.Tab or MenuInput.ReverseTab;
+                UiElement[] controls = editor.NavigationControls.Where(control => control.Enabled && !control.Bounds.IsEmpty && (tab || !editor.IsComponentActionsControl(control))).ToArray();
                 if (controls.Length > 0)
                 {
-                    int index = Array.IndexOf(controls, view.FocusedElement);
+                    UiElement? focused = view.FocusedElement;
+                    int index = !tab && focused is not null && editor.IsComponentActionsControl(focused)
+                        ? Array.FindIndex(controls, control => control.Id == SelectedEntry?.Id) : Array.IndexOf(controls, focused);
                     int direction = input is MenuInput.Up or MenuInput.ReverseTab ? -1 : 1;
                     int next = index < 0 ? direction < 0 ? controls.Length - 1 : 0 : index + direction;
-                    next = input is MenuInput.Tab or MenuInput.ReverseTab ? (next + controls.Length) % controls.Length : Math.Clamp(next, 0, controls.Length - 1);
+                    next = tab ? (next + controls.Length) % controls.Length : Math.Clamp(next, 0, controls.Length - 1);
                     view.Focus(controls[next]);
                 }
                 break;
@@ -274,6 +367,14 @@ public sealed partial class MenuController
                         Activate(SelectedIndex);
                     }
                 }
+                else if (ModSettingsRows().ElementAtOrDefault(SelectedIndex) is { SettingIndex: int settingIndex, Expanded: bool expanded } component && view.FocusedElement?.Id == component.Entry.Id)
+                {
+                    bool expand = directionKey == UiKey.Right;
+                    if (expanded != expand)
+                    {
+                        SetModSettingsComponentExpanded(settingIndex, expand);
+                    }
+                }
                 else
                 {
                     view.Key(directionKey);
@@ -282,10 +383,12 @@ public sealed partial class MenuController
             case MenuInput.Confirm:
                 view.Key(UiKey.Confirm);
                 break;
+            case MenuInput.Actions:
             case MenuInput.Alternate:
-                if (ModSettingsRows().ElementAtOrDefault(SelectedIndex) is { SettingIndex: int settingIndex, Expanded: bool expanded } row && view.FocusedElement?.Id == row.Entry.Id)
+                if (ModSettingsRows().ElementAtOrDefault(SelectedIndex) is { HasComponentActions: true } row
+                    && (view.FocusedElement?.Id == row.Entry.Id || view.FocusedElement?.Id == ComponentActionsControlId(row.Entry.Id)))
                 {
-                    SetModSettingsComponentExpanded(settingIndex, !expanded);
+                    OpenComponentActions(row);
                 }
                 break;
             case MenuInput.Cancel:
@@ -305,19 +408,29 @@ public sealed partial class MenuController
         }
     }
 
+    private static string ComponentActionsControlId(string rowId) => rowId + "-actions";
+
     private static string SettingId(BehaviorModSetting setting) => "mod-setting-" + setting.Behavior + "/" + setting.Parameter;
+
+    private void RefreshModSettingsOnOpen(string screen)
+    {
+        if (screen == "mod-settings")
+        {
+            RefreshModSettingsRows();
+        }
+    }
 
     private void RefreshModSettingsRows()
     {
-        if (ScreenId != "mod-settings" || modSettingsPackageId is null || modService is null)
+        if (ScreenId != "mod-settings" || modSettingsPackageId is null)
         {
             return;
         }
         string? selectedId = focusedModSettingsId ?? _view?.FocusedElement?.Id ?? SelectedEntry?.Id;
         modSettings = ReadOrdinaryModSettings(modSettingsPackageId);
-        modSettingsCategories = Enumerable.Range(0, modSettings.Length).GroupBy(index => modSettings[index].Category, StringComparer.Ordinal).ToArray();
         int selected = ModSettingsRows().ToList().FindIndex(row => row.Entry.Id == selectedId);
         _selections[ScreenId] = Math.Max(0, selected);
+        focusedModSettingsId = selected >= 0 ? selectedId : null;
         _view = null;
     }
 
@@ -327,11 +440,19 @@ public sealed partial class MenuController
         {
             return true;
         }
+        if (action.Kind == "official-component-actions")
+        {
+            if (ModSettingsRows().ElementAtOrDefault(SelectedIndex) is { } row)
+            {
+                OpenComponentActions(row);
+            }
+            return true;
+        }
         if (action.Kind == "mod-compatibility-retry")
         {
-            if (modSettingsPackageId is { } packageId && !RejectCatalogMutation())
+            if (CompatibilitySettingsPackage(action.SubjectId) is { } package && CanRetryModCompatibility(package) && !RejectCatalogMutation())
             {
-                modLibrary?.RetryCompatibility(packageId);
+                modLibrary!.RetryCompatibility(package.Id);
             }
             return true;
         }
@@ -361,10 +482,9 @@ public sealed partial class MenuController
             if (packageId is not null)
             {
                 modSettings = ReadOrdinaryModSettings(packageId);
-                if (modSettings.Length > 0 || packageId == ModRuntime.MemoriaPackageId && OfficialEntries.Any())
+                if (modSettings.Length > 0 || packageId == ModRuntime.MemoriaPackageId && OfficialSettingsEntries().Any())
                 {
                     modSettingsPackageId = packageId;
-                    modSettingsCategories = Enumerable.Range(0, modSettings.Length).GroupBy(index => modSettings[index].Category, StringComparer.Ordinal).ToArray();
                     modSettingsExpanded.Clear();
                     if (modSettings.Any(setting => setting.Behavior == "compatibility"))
                     {
@@ -382,5 +502,9 @@ public sealed partial class MenuController
         return false;
     }
 
-    private sealed record ModSettingsRow(MenuEntry Entry, int? SettingIndex = null, int Depth = 0, bool? Expanded = null);
+    private sealed record ModSettingsItem(string Category, int? SettingIndex, OfficialModComponent? Component, RemoteModEntry? Official, ModPackage? LocalPackage);
+    private sealed record ModSettingsRow(MenuEntry Entry, int? SettingIndex = null, int Depth = 0, bool? Expanded = null, RemoteModEntry? Official = null, string? Warning = null, ModPackage? LocalPackage = null)
+    {
+        public bool HasComponentActions => Official is not null || LocalPackage is not null;
+    }
 }

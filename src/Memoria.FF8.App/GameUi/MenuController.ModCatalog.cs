@@ -105,6 +105,8 @@ public sealed partial class MenuController
     private IEnumerable<ModLibraryJob> OrdinaryJobs => (modLibrarySnapshot?.Jobs ?? []).Where(job => !LanguagePackages.IsLanguage(job.Entry));
     private IEnumerable<RemoteModEntry> OrdinaryCatalogEntries => (modLibrarySnapshot?.Catalog.Entries ?? []).Where(entry => !LanguagePackages.IsLanguage(entry));
     private ModLibraryJob? SelectedDownload => OrdinaryJobs.FirstOrDefault(job => job.Id == selectedDownloadId);
+    private const string CatalogIncompatibleId = "group:incompatible";
+    private bool catalogIncompatibleExpanded;
     private const string CatalogMemoriaId = "package:Memoria";
     private sealed record CatalogRow(string Id, string Name, string Status, RemoteModEntry? Entry = null);
     private bool IsCatalogMemoriaSelected => selectedCatalogId == CatalogMemoriaId;
@@ -181,6 +183,10 @@ public sealed partial class MenuController
         {
             return SystemText("mods.library.delisted", "No longer listed");
         }
+        if (entry.CompatibilityError is { Length: > 0 } incompatible)
+        {
+            return incompatible;
+        }
         if (ManagedMod(entry) is { Available: true })
         {
             return CatalogUpdateAvailable(entry) ? SystemText("mods.official.update", "Update available")
@@ -215,12 +221,50 @@ public sealed partial class MenuController
     {
         RemoteModEntry[] filtered = FilteredCatalog();
         List<CatalogRow> rows = [];
-        if (filtered.Any(entry => entry.Official is not null))
+        RemoteModEntry[] components = filtered.Where(entry => entry.Official is not null).DistinctBy(entry => entry.Official!.CatalogId).ToArray();
+        if (components.Length > 0)
         {
-            rows.Add(new(CatalogMemoriaId, ModRuntime.MemoriaPackageId, MemoriaAvailability("Memoria")));
+            rows.Add(new(CatalogMemoriaId, ModRuntime.MemoriaPackageId, string.Join(" · ", CatalogComponentCounts(components))));
         }
-        rows.AddRange(filtered.Where(entry => entry.Official is null).Select(entry => new CatalogRow(CatalogIdentity(entry), entry.Name, CatalogStatus(entry), entry)));
+        List<CatalogRow> incompatible = [];
+        foreach (RemoteModEntry entry in filtered.Where(entry => entry.Official is null))
+        {
+            var row = new CatalogRow(CatalogIdentity(entry), entry.Name, CatalogStatus(entry), entry);
+            if (IsCatalogIncompatible(entry) && catalogSearch.Length == 0)
+            {
+                incompatible.Add(row);
+            }
+            else
+            {
+                rows.Add(row);
+            }
+        }
+        if (incompatible.Count > 0)
+        {
+            rows.Add(new(CatalogIncompatibleId, SystemText("mods.installed.incompatible-group", "Incompatible mods"), FormatSystemText("mods.installed.incompatible-count", "Packages: {0}", incompatible.Count)));
+            if (catalogIncompatibleExpanded)
+            {
+                rows.AddRange(incompatible);
+            }
+        }
         return rows.ToArray();
+    }
+
+    private bool IsCatalogIncompatible(RemoteModEntry entry)
+    {
+        if (AssociatedMod(entry) is { } local)
+        {
+            return IsInstalledIncompatible(local);
+        }
+        return entry.CompatibilityError is not null || modLibrarySnapshot is { TargetSupported: false };
+    }
+
+    private void ToggleIncompatibleCatalogGroup()
+    {
+        catalogIncompatibleExpanded = !catalogIncompatibleExpanded;
+        catalogInspectorOpen = false;
+        modFocusedControlId = "commands";
+        _view = null;
     }
 
     private IReadOnlyList<MenuEntry> LibraryEntries() => IsDownloads
@@ -230,6 +274,10 @@ public sealed partial class MenuController
     private IReadOnlyList<string> LibraryDetails()
     {
         bool downloadDetails = IsDownloads || ScreenId == "mods-library-details" && libraryDetailsForDownload;
+        if (!downloadDetails && selectedCatalogId == CatalogIncompatibleId && CatalogRows().FirstOrDefault(row => row.Id == CatalogIncompatibleId) is { } group)
+        {
+            return [group.Name, group.Status];
+        }
         if (!downloadDetails && IsCatalogMemoriaSelected)
         {
             return CatalogMemoriaDetails();

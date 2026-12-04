@@ -94,7 +94,7 @@ public sealed class ModWorkspaceInputTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OfficialSearchShowsMatchingComponentsAndOpensTheFirstMatch(bool unavailable)
+    public async Task OfficialSearchSummarizesMatchesAndOpensTheFirstComponentCard(bool unavailable)
     {
         RemoteModEntry first = OfficialEntry("first-find", "Audio ambience", unavailable ? "This target does not support the component." : null);
         RemoteModEntry otherMatch = OfficialEntry("last-find", "Audio layers");
@@ -113,8 +113,10 @@ public sealed class ModWorkspaceInputTests
         UiView catalog = workspace.View();
         UiElement description = Assert.Single(Descendants(catalog.Root), element => element.Id == "library-description");
         string visible = string.Join("\n", Descendants(description).OfType<UiLabel>().Select(label => label.Text));
-        Assert.Contains(first.Name, visible);
-        Assert.Contains(otherMatch.Name, visible);
+        Assert.Contains("Components: 2", visible);
+        Assert.Contains(unavailable ? "Unavailable: 1" : "Unavailable: 0", visible);
+        Assert.DoesNotContain(first.Name, visible);
+        Assert.DoesNotContain(otherMatch.Name, visible);
         Assert.DoesNotContain(unrelated[0].Name, visible);
 
         if (unavailable)
@@ -135,11 +137,30 @@ public sealed class ModWorkspaceInputTests
         UiElement target = Assert.Single(Descendants(settings.Root), element => element.Id == firstComponent);
         UiElement options = Assert.Single(Descendants(settings.Root), element => element.Id == "mod-settings-options");
         Assert.False(options.Bounds.Intersect(target.Bounds).IsEmpty);
-        Assert.Equal(!unavailable, target.Enabled);
-        if (!unavailable)
+        Assert.Same(target, settings.FocusedElement);
+        workspace.Key(Keys.Tab);
+        Assert.Equal(firstComponent + "-actions", workspace.View().FocusedElement?.Id);
+        if (unavailable)
         {
-            Assert.Same(target, settings.FocusedElement);
+            workspace.Pad(Buttons.X);
+            Assert.Equal("mods-library-actions", workspace.Menu.ScreenId);
+            Assert.DoesNotContain(Descendants(workspace.View().Root), element => element.Id == "official-action-enable");
+            workspace.Pad(Buttons.B);
         }
+        else
+        {
+            workspace.Key(Keys.S);
+            Assert.Equal("mods-library-actions", workspace.Menu.ScreenId);
+            Assert.Contains(Descendants(workspace.View().Root), element => element.Id == "official-action-enable");
+            workspace.Key(Keys.Escape);
+        }
+        Assert.Equal("mod-settings", workspace.Menu.ScreenId);
+        Assert.Equal(firstComponent, workspace.View().FocusedElement?.Id);
+        workspace.FocusWithTab("mod-settings-category-Items");
+        workspace.Pad(Buttons.DPadLeft);
+        Assert.DoesNotContain(workspace.Menu.Entries, entry => entry.Id == firstComponent);
+        workspace.Pad(Buttons.DPadRight);
+        Assert.Contains(workspace.Menu.Entries, entry => entry.Id == firstComponent);
     }
 
     [Fact]
@@ -246,7 +267,8 @@ public sealed class ModWorkspaceInputTests
 
         workspace.Key(Keys.S);
         Assert.Equal("mods-library-actions", workspace.Menu.ScreenId);
-        workspace.FocusWithTab("library-compare-original");
+        Assert.DoesNotContain(Descendants(workspace.View().Root), element => element.Id == "library-compare-original");
+        workspace.FocusWithTab("library-download-compare");
         workspace.Pad(Buttons.A);
         Assert.Equal("mods-library-confirm", workspace.Menu.ScreenId);
         Assert.Equal("library-back", workspace.View().FocusedElement?.Id);
@@ -256,7 +278,7 @@ public sealed class ModWorkspaceInputTests
         Assert.Equal(0, requests);
 
         workspace.Pad(Buttons.X);
-        workspace.FocusWithTab("library-compare-original");
+        workspace.FocusWithTab("library-download-compare");
         workspace.Pad(Buttons.A);
         workspace.FocusWithTab("library-confirm-action");
         workspace.Pad(Buttons.A);
@@ -307,6 +329,10 @@ public sealed class ModWorkspaceInputTests
         workspace.Pad(Buttons.LeftShoulder);
         Assert.Equal("mods-downloads", workspace.Menu.ScreenId);
         workspace.Pad(Buttons.RightShoulder);
+        Assert.Equal("mods-create", workspace.Menu.ScreenId);
+        workspace.Pad(Buttons.RightShoulder);
+        Assert.Equal("mods-diagnostics", workspace.Menu.ScreenId);
+        workspace.Pad(Buttons.LeftShoulder);
         Assert.Equal("mods-create", workspace.Menu.ScreenId);
 
         workspace.FocusWithTab("workshop-family-gf");

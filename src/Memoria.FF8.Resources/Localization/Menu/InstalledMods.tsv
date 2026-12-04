@@ -1,0 +1,7 @@
+﻿id	en	fr	de	it	es	ja	ru
+mods.installed.incompatible-group	Incompatible mods	Mods incompatibles	Inkompatible Mods	Mod incompatibili	Mods incompatibles	非互換のMod	Несовместимые моды
+mods.installed.incompatible-count	Packages: {0}	Paquets : {0}	Pakete: {0}	Pacchetti: {0}	Paquetes: {0}	パッケージ数：{0}	Пакетов: {0}
+mods.installed.component-count	Components: {0} · Unavailable: {1}	Composants : {0} · Indisponibles : {1}	Komponenten: {0} · Nicht verfügbar: {1}	Componenti: {0} · Non disponibili: {1}	Componentes: {0} · No disponibles: {1}	コンポーネント数：{0} · 利用不可：{1}	Компонентов: {0} · Недоступно: {1}
+mods.installed.enabled	Enabled in settings	Activé dans les paramètres	In den Einstellungen aktiviert	Abilitato nelle impostazioni	Activado en los ajustes	設定で有効	Включён в настройках
+mods.state.active-warning	Active · warning	Actif · avertissement	Aktiv · Warnung	Attivo · avviso	Activo · advertencia	有効 · 警告	Активен · предупреждение
+mods.state.warning	Warning	Avertissement	Warnung	Avviso	Advertencia	警告	Предупреждение

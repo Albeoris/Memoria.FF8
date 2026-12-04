@@ -24,6 +24,10 @@ public sealed partial class MenuController
         RefreshLocalizationView();
         RefreshAutoPlayView();
         RefreshLanguageChangeView();
+        if (IsModDiagnosticsScreen)
+        {
+            RefreshModDiagnostics();
+        }
         if (_viewControllerPresentation != CurrentControllerPresentation || _viewControlDevice != CurrentControlDevice)
         {
             _view = null;
@@ -44,7 +48,7 @@ public sealed partial class MenuController
         {
             RestorePlayerSettingsSelection();
         }
-        bool modWorkspace = IsModDestination(ScreenId) || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mods-search" or "mods-catalog-search" or "mods-preview" or "mods-library-details" or "mod-settings";
+        bool modWorkspace = IsModDestination(ScreenId) || IsModDiagnosticsScreen || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mods-search" or "mods-catalog-search" or "mods-preview" or "mods-library-details" or "mod-settings";
         var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel();
         root.Children.Add(anchored);
@@ -114,11 +118,15 @@ public sealed partial class MenuController
                 ?? focusables.FirstOrDefault(element => element.Id == "preview-back"));
             return _view;
         }
-        if (IsModDestination(ScreenId))
+        if (IsModDestination(ScreenId) || IsModDiagnosticsScreen)
         {
             UiElement[] available = focusables.Where(element => element.Visible && element.Enabled && !element.Bounds.IsEmpty).ToArray();
-            string preferred = ScreenId == "mods-create" ? createModsFocusedControlId : modFocusedControlId;
-            _view.Focus(available.FirstOrDefault(element => element.Id == preferred) ?? available.FirstOrDefault(element => element.Id == "commands") ?? available.FirstOrDefault());
+            string preferred = IsModDiagnosticsScreen ? modDiagnosticsFocus : ScreenId == "mods-create" ? createModsFocusedControlId : modFocusedControlId;
+            _view.Focus(available.FirstOrDefault(element => element.Id == preferred)
+                ?? available.FirstOrDefault(element => element.Id == "commands")
+                ?? available.FirstOrDefault(element => IsModDiagnosticsScreen && element.Id == ModDiagnosticBack)
+                ?? available.FirstOrDefault(element => IsModDiagnosticsScreen && element.Id == ModDiagnosticsTab)
+                ?? available.FirstOrDefault());
             return _view;
         }
         _view.Focus(IsSelectingCharacter ? focusables.FirstOrDefault(element => element.Id == selectedCharacterId) : focusables.OfType<UiList>().FirstOrDefault(list => list.Id == commandListId) ?? focusables.FirstOrDefault(element => element.Id == SelectedEntry?.Id) ?? focusables.FirstOrDefault());

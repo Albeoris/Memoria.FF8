@@ -492,11 +492,12 @@ public sealed class UiToggleSettingRow : UiSettingRow
     public bool ToggleFromLabel { get; set; }
     public Action<bool>? ValueChanged { get; set; }
     private float SwitchWidth => Math.Max(32, EffectiveFontSize * 2);
+    private bool HasStateText => OnText.Length > 0 || OffText.Length > 0;
     private string StateText => Value ? OnText : OffText;
 
     protected override float MeasureValueWidth()
     {
-        return SwitchWidth + 8 + Math.Max(MeasureText(OffText, EffectiveFontSize).Width, MeasureText(OnText, EffectiveFontSize).Width);
+        return HasStateText ? SwitchWidth + 8 + Math.Max(MeasureText(OffText, EffectiveFontSize).Width, MeasureText(OnText, EffectiveFontSize).Width) : SwitchWidth;
     }
 
     protected override float MeasureValueHeight(float width)
@@ -504,7 +505,7 @@ public sealed class UiToggleSettingRow : UiSettingRow
         return Math.Max(SwitchWidth / 2, MeasureText(StateText, EffectiveFontSize, width - GetSwitchWidth(width) - 8).Height);
     }
 
-    private float GetSwitchWidth(float valueWidth) => Math.Min(SwitchWidth, valueWidth / 2);
+    private float GetSwitchWidth(float valueWidth) => Math.Min(SwitchWidth, HasStateText ? valueWidth / 2 : valueWidth);
 
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
     {

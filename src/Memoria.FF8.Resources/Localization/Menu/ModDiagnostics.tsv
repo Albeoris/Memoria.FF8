@@ -1,0 +1,21 @@
+id	en	fr	de	it	es	ja	ru
+mods.diagnostics.title	Diagnostics	Diagnostic	Diagnose	Diagnostica	Diagnóstico	診断	Диагностика
+mods.diagnostics.general	Mod manager	Gestionnaire de mods	Mod-Verwaltung	Gestore mod	Gestor de mods	MOD管理	Менеджер модов
+mods.diagnostics.none	No current diagnostics	Aucun problème signalé	Keine aktuellen Meldungen	Nessuna segnalazione	No hay avisos	診断結果はありません	Нет текущих проблем
+mods.diagnostics.back	Back	Retour	Zurück	Indietro	Volver	戻る	Назад
+mods.diagnostics.compatibility	Compatibility	Compatibilité	Kompatibilität	Compatibilità	Compatibilidad	互換性	Совместимость
+mods.diagnostics.metadata	Package metadata	Métadonnées du mod	Paketmetadaten	Metadati del pacchetto	Metadatos del paquete	パッケージ情報	Метаданные пакета
+mods.diagnostics.settings	Mod settings	Paramètres du mod	Mod-Einstellungen	Impostazioni della mod	Ajustes del mod	MOD設定	Настройки мода
+mods.diagnostics.duplicate	Duplicate mod	Mod en double	Doppelter Mod	Mod duplicata	Mod duplicado	MODの重複	Дубликат мода
+mods.diagnostics.file-conflict	Conflicting files	Conflit de fichiers	Dateikonflikt	Conflitto tra file	Conflicto de archivos	ファイルの競合	Конфликт файлов
+mods.diagnostics.file-access	File access	Accès aux fichiers	Dateizugriff	Accesso ai file	Acceso a archivos	ファイルへのアクセス	Доступ к файлам
+mods.diagnostics.texture	Invalid texture	Texture non valide	Ungültige Textur	Texture non valida	Textura no válida	無効なテクスチャ	Недопустимая текстура
+mods.diagnostics.resource	Resource could not load	Ressource impossible à charger	Ressource konnte nicht geladen werden	Impossibile caricare la risorsa	No se pudo cargar el recurso	リソースを読み込めません	Не удалось загрузить ресурс
+mods.diagnostics.waiting	Changes pending	Modifications en attente	Ausstehende Änderungen	Modifiche in attesa	Cambios pendientes	変更の適用待ち	Ожидающие изменения
+mods.diagnostics.review	Gameplay changes need review	Modifications de jeu à vérifier	Spieländerungen müssen geprüft werden	Modifiche al gioco da verificare	Cambios de juego por revisar	ゲームプレイ変更の確認が必要です	Изменения игрового процесса требуют проверки
+mods.diagnostics.apply-failed	Changes could not apply	Modifications impossibles à appliquer	Änderungen konnten nicht übernommen werden	Impossibile applicare le modifiche	No se pudieron aplicar los cambios	変更を適用できません	Не удалось применить изменения
+mods.diagnostics.texture-import	Texture import	Import de textures	Texturimport	Importazione texture	Importación de texturas	テクスチャのインポート	Импорт текстур
+mods.diagnostics.mod-conflict	Conflicting changes	Modifications incompatibles	Widersprüchliche Änderungen	Conflitto tra modifiche	Cambios en conflicto	変更の競合	Конфликт изменений
+mods.diagnostics.missing	Missing mod files	Fichiers du mod manquants	Fehlende Mod-Dateien	File della mod mancanti	Faltan archivos del mod	MODのファイルが不足しています	Отсутствуют файлы мода
+mods.diagnostics.invalid-data	Invalid mod data	Données du mod non valides	Ungültige Mod-Daten	Dati della mod non validi	Datos del mod no válidos	無効なMODデータ	Недопустимые данные мода
+mods.diagnostics.other	Mod notice	Message du mod	Mod-Hinweis	Avviso della mod	Aviso del mod	MODからのお知らせ	Сообщение мода

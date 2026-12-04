@@ -1,0 +1,24 @@
+id	en	fr	de	it	es	ja	ru
+mods.settings.component-actions	{0} · Actions	{0} · Actions	{0} · Aktionen	{0} · Azioni	{0} · Acciones	{0} · 操作	{0} · Действия
+mods.settings.component-count	Components: {0}	Composants : {0}	Komponenten: {0}	Componenti: {0}	Componentes: {0}	コンポーネント数：{0}	Компонентов: {0}
+mods.settings.unavailable-count	Unavailable: {0}	Indisponibles : {0}	Nicht verfügbar: {0}	Non disponibili: {0}	No disponibles: {0}	利用不可：{0}	Недоступно: {0}
+mods.settings.category.field	Field	Terrain	Feld	Campo	Campo	フィールド	Поле
+mods.settings.category.battle	Battle	Combat	Kampf	Battaglia	Combate	バトル	Бой
+mods.settings.category.party	Party	Équipe	Gruppe	Squadra	Grupo	パーティ	Отряд
+mods.settings.category.items	Items	Objets	Gegenstände	Oggetti	Objetos	アイテム	Предметы
+mods.settings.category.other	Other	Autres	Sonstige	Altro	Otros	その他	Прочее
+mods.settings.component.girl-next-door.description	Open the magazine from the item menu.	Ouvrez le magazine depuis le menu des objets.	Öffne das Magazin über das Gegenstandsmenü.	Apri la rivista dal menu degli oggetti.	Abre la revista desde el menú de objetos.	アイテムメニューから雑誌を開きます。	Откройте журнал из меню предметов.
+mods.settings.locked.meltdown	Hardcore requires Meltdown and its default settings.	Le mode Hardcore exige Meltdown et ses paramètres par défaut.	Hardcore erfordert Meltdown mit seinen Standardeinstellungen.	La modalità Hardcore richiede Meltdown con le impostazioni predefinite.	El modo Extremo requiere Meltdown y sus ajustes predeterminados.	ハードコアではメルトンと既定の設定が必須です。	В режиме Hardcore необходимы Meltdown и его настройки по умолчанию.
+mods.settings.locked.level-based-stat-bonuses	Hardcore requires Level-Based Stat Bonuses. The mod cannot be disabled.	Le mode Hardcore exige les bonus de stats liés au niveau. Ce mod est obligatoire.	Hardcore erfordert Level-Based Stat Bonuses. Die Mod muss aktiv bleiben.	La modalità Hardcore richiede i bonus alle statistiche in base al livello. La mod deve rimanere attiva.	El modo Extremo requiere las bonificaciones de atributos por nivel. El mod debe permanecer activo.	ハードコアではレベルに応じた能力値ボーナスが必須です。このMODは常に有効です。	В режиме Hardcore требуются бонусы к характеристикам за уровень. Мод всегда включён.
+mods.official.download	Download	Télécharger	Herunterladen	Scarica	Descargar	ダウンロード	Скачать
+mods.official.cancel	Cancel	Annuler	Abbrechen	Annulla	Cancelar	キャンセル	Отмена
+mods.official.legacy	Installed · Legacy copy	Installé · ancienne copie	Installiert · ältere Fassung	Installato · copia precedente	Instalado · copia anterior	インストール済み · 旧版	Установлена старая копия
+mods.official.new	New · Download required	Nouveau · téléchargement nécessaire	Neu · Download erforderlich	Nuovo · download necessario	Nuevo · requiere descarga	新規 · ダウンロードが必要	Новый · требуется загрузка
+mods.official.repair	Repair required	Réparation nécessaire	Reparatur erforderlich	Riparazione necessaria	Reparación necesaria	修復が必要	Требуется восстановление
+mods.official.waiting	Waiting to apply	En attente d’application	Anwendung ausstehend	In attesa di applicazione	Pendiente de aplicar	適用待ち	Ожидает применения
+mods.official.update	Update available	Mise à jour disponible	Update verfügbar	Aggiornamento disponibile	Actualización disponible	更新があります	Доступно обновление
+mods.settings.category.compatibility	Compatibility	Compatibilité	Kompatibilität	Compatibilità	Compatibilidad	互換性	Совместимость
+mods.settings.compatibility.retry	Retry compatibility	Réessayer la compatibilité	Kompatibilität erneut prüfen	Riprova la compatibilità	Reintentar compatibilidad	互換性の確認を再試行	Повторить проверку совместимости
+mods.settings.compatibility.full	Supported	Pris en charge	Unterstützt	Compatibile	Compatible	対応済み	Поддерживается
+mods.settings.compatibility.partial	Partial compatibility	Compatibilité partielle	Teilweise Kompatibilität	Compatibilità parziale	Compatibilidad parcial	一部対応	Частичная совместимость
+mods.settings.compatibility.failed	Compatibility preparation failed	Échec de la préparation de la compatibilité	Kompatibilitätsvorbereitung fehlgeschlagen	Preparazione della compatibilità non riuscita	Error al preparar la compatibilidad	互換性の準備に失敗しました	Не удалось подготовить совместимость

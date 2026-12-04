@@ -10,9 +10,14 @@ public sealed partial class MenuController
 
     private string ModStatusText(ModPackageView view)
     {
-        string state = view.CommittedStatus == ModEffectiveStatus.Active ? SystemText("mods.state.active", "Active") : SystemText("mods.state.not-active", "Not active");
-        string status = view.PresentationKind switch
+        if (IsMemoriaSettingsPackage(view.Package))
         {
+            return InstalledGroupSummary(view);
+        }
+        string state = view.CommittedStatus == ModEffectiveStatus.Active ? SystemText("mods.state.active", "Active") : SystemText("mods.state.not-active", "Not active");
+        return view.PresentationKind switch
+        {
+            ModPackagePresentationKind.Basic or ModPackagePresentationKind.Incompatible when view.CommittedStatus == ModEffectiveStatus.Active && view.NeedsAttention => SystemText("mods.state.active-warning", "Active · warning"),
             ModPackagePresentationKind.Basic => ModStateText(view),
             ModPackagePresentationKind.Incompatible => SystemText("mods.state.incompatible", "Incompatible edition"),
             ModPackagePresentationKind.NoUsableEntries => view.CommittedStatus == ModEffectiveStatus.Active ? SystemText("mods.state.active-no-update", "Active · no usable update") : SystemText("mods.state.no-entries", "No usable entries"),
@@ -28,7 +33,6 @@ public sealed partial class MenuController
             ModPackagePresentationKind.Enabling => SystemText("mods.state.enabling", "Enabling…"),
             _ => view.StatusText
         };
-        return view.Package.Id == ModRuntime.MemoriaPackageId ? MemoriaAvailability(status) : status;
     }
 
     private string? ModProblemText(ModPackageView view) => view.ProblemKind switch

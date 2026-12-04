@@ -9,6 +9,8 @@ public interface IModService
     bool AutoEnableNewMods { get; }
     bool IsReloadPending { get; }
     IReadOnlyList<ModDiagnostic> Diagnostics { get; }
+    /// <summary>Current diagnostics for presentation, including temporary publication blockers.</summary>
+    IReadOnlyList<ModDiagnostic> PresentationDiagnostics => Diagnostics;
     ModOperationResult SetEnabled(string packageId, bool enabled);
     ModOperationResult SetAutoEnableNewMods(bool enabled);
     bool CanDeleteLocalPackage(ModPackage package) => false;

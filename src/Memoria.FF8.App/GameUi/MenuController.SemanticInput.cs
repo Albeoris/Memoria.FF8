@@ -19,6 +19,10 @@ public sealed partial class MenuController
         {
             HandleModsWheel(x, y, delta);
         }
+        else if (IsModDiagnosticsScreen)
+        {
+            ScrollModDiagnostics(x, y, delta);
+        }
         else if (HandleWorkshopWheel(x, y, delta))
         {
             return;

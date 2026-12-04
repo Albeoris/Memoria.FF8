@@ -4,13 +4,19 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private IEnumerable<RemoteModEntry> MatchingOfficialCatalogComponents() => FilteredCatalog().Where(entry => entry.Official is not null);
+    private IEnumerable<RemoteModEntry> MatchingOfficialCatalogComponents() => FilteredCatalog().Where(entry => entry.Official is not null).DistinctBy(entry => entry.Official!.CatalogId);
 
-    private IReadOnlyList<string> CatalogMemoriaDetails()
+    private string[] CatalogComponentCounts(RemoteModEntry[] components)
     {
-        IEnumerable<RemoteModEntry> components = catalogSearch.Length > 0 ? MatchingOfficialCatalogComponents() : OfficialEntries.Select(PresentCatalogEntry);
-        return [ModRuntime.MemoriaPackageId, MemoriaAvailability("Memoria"), .. components.Select(entry => entry.Name + " · " + CatalogStatus(entry))];
+        int unavailable = components.Count(entry => !ApplicableOfficialComponent(entry) || entry.CompatibilityError is not null);
+        return
+        [
+            FormatSystemText("mods.settings.component-count", "Components: {0}", components.Length),
+            FormatSystemText("mods.settings.unavailable-count", "Unavailable: {0}", unavailable)
+        ];
     }
+
+    private IReadOnlyList<string> CatalogMemoriaDetails() => [ModRuntime.MemoriaPackageId, .. CatalogComponentCounts(MatchingOfficialCatalogComponents().ToArray())];
 
     private void OpenCatalogMemoriaComponents()
     {
@@ -26,17 +32,12 @@ public sealed partial class MenuController
             return;
         }
 
-        string id = "official-" + component.Id;
-        int index = ModSettingsRows().ToList().FindIndex(row => row.Entry.Id == id);
-        if (index < 0 && FindOfficialComponentSetting(component) is { } setting)
+        if (component.Category.Length > 0)
         {
-            if (setting.Category.Length > 0)
-            {
-                modSettingsExpanded.Add(setting.Category);
-            }
-            id = SettingId(setting);
-            index = ModSettingsRows().ToList().FindIndex(row => row.Entry.Id == id);
+            modSettingsExpanded.Add(component.Category);
         }
+        string id = OfficialSettingsId(component);
+        int index = ModSettingsRows().ToList().FindIndex(row => row.Entry.Id == id);
         if (index >= 0)
         {
             focusedModSettingsId = id;
@@ -44,8 +45,4 @@ public sealed partial class MenuController
             _view = null;
         }
     }
-
-    private BehaviorModSetting? FindOfficialComponentSetting(OfficialModComponent component) => modSettings.FirstOrDefault(setting => setting.Behavior == "component" &&
-        (setting.Parameter == component.SettingsKey || OfficialModCatalog.SameComponent(setting.Descriptor?.Id, component.Id) ||
-        OfficialModCatalog.SameComponent(component.Id, OfficialModCatalog.GirlNextDoor.Id) && setting.Parameter == OfficialModCatalog.LegacyGirlNextDoorSettingsKey));
 }

@@ -2,7 +2,7 @@
 
 The launcher also provides **Mods > Installed / Catalog** with search, category counts, component toggles, details, downloads and transfer controls. Select a mod in the left list to read its scrollable description on the right; drag the divider to resize the columns. **Download missing components** queues compatible missing official components. Unavailable downloads show their reason; engine-delivered components are excluded from this action. You can keep the launcher open during play and manage packages for the running game. Each manager displays its own transfers and reads the shared installed packages. Advanced configuration and load order use the in-game manager.
 
-Open **Mods** from the game menu. **Installed** shows local packages and their current state. **Catalog** lists available releases, **Downloads** tracks transfers, and **Workshop** opens projects for lighting, 3D field scenes, Guardian Force abilities and translations.
+Open **Mods** from the game menu. **Installed** shows a switch for each local mod. Expand **Incompatible mods** to inspect an unavailable package. **Catalog** lists available releases, **Downloads** tracks transfers, and **Workshop** opens projects for lighting, 3D field scenes, Guardian Force abilities and translations. The yellow **Diagnostics** tab lists packages with current messages. The number at the right of each row is its message count. To use the blue background from the Installed screen throughout the custom interface, choose **Slate Blue** in its **Preset** setting.
 
 Set **Mods > Install mods in** in the launcher to choose the destination for new installations and verified updates. The in-game manager reads the same setting. A destination change leaves installed mods available where they are. An accepted update can move the managed package to the chosen destination and carries its existing settings with it. If the destination is busy or a file already occupies it, the manager keeps the source and reports what blocked the move.
 
@@ -10,7 +10,7 @@ The Junction catalog is available for browsing independently of installed mods. 
 
 Select a catalog row to read the description and see its artwork when available. Choose **Install** to download, check and apply that specific release. A version warning pauses installation for your decision. The card shows progress while you continue browsing. In **Actions**, you can download and check a release for later, compare two catalog descriptions, or compare the checked package with the original game. Open **Installed** to enable or disable a package. **Update** and **Reinstall** are available for eligible managed packages.
 
-New installations follow **Automatically enable new mods**. Updates preserve explicit enablement, priority and valid existing option overrides. Resource validation can restore the previous managed installation if an update fails. The manager reports preparation failures. If the running scene has already loaded data that must be reopened, finish the current battle or interaction and close the menu where a quick save is available. The game can then restore the scene with the new resources in the same process.
+New installations follow **Installed → Filters → Automatically enable new mods**. Updates preserve explicit enablement, priority and valid existing option overrides. Resource validation can restore the previous managed installation if an update fails. The manager reports preparation failures. If the running scene has already loaded data that must be reopened, finish the current battle or interaction and close the menu where a quick save is available. The game can then restore the scene with the new resources in the same process.
 
 ## Transfers and recovery
 
@@ -45,7 +45,7 @@ For manually installed packages, choose **Delete local mod** in the in-game pack
 
 ## Previewing changes
 
-Choose **Preview changes** on an installed Memoria, Junction or Demaster package, or on a catalog release after the download is checked. In the game, individual Memoria components are listed under **Components** on the Memoria catalog row. The comparison uses the selected game's original resources on the left and the selected package on the right. It leaves installations, mod settings and saves alone.
+The game offers **Preview changes** for an installed package or checked download when it contains a change the game can display. For an unchecked catalog release, **Actions → Download and compare** checks the package first. For an individual Memoria component, open **Components**, select its row and press the Card button. The comparison uses the selected game's original resources on the left and the selected package on the right. It leaves installations, mod settings and saves alone.
 
 When the preview opens, the tree selects the first change and expands its path. Selecting a folder keeps the current comparison visible. Use the disclosure arrow to open or close a folder. Folder counts show how many package files they contain. Expand a supported atlas to compare individual images and see the number of images in that atlas. Select **Expand comparison** to give both sides more space. World map comparisons apply the package's world resources together and move both views to the same position. Selecting a supported model texture shows the model with its original materials on the left and the package's replacements on the right. Use the shared orientation and pose controls to compare the same view on both sides. The **Use item** button previews the package's image action inside the comparison.
 
@@ -63,7 +63,7 @@ Use Up and Down to select a row. Confirm opens its card. The card has explicit a
 
 Select Search or press Ctrl+F on Installed or Catalog to type directly. Use the arrow keys, Home and End to move the caret. Backspace and Delete remove characters, and Enter or Escape leaves the field. With a controller, Search opens a character grid with English, Symbols and Cyrillic pages. Choose **Done** to return to the catalog.
 
-Open **Expand details** to read the full description, requirements, release notes or download errors. Scroll with Up and Down, the page bindings or the mouse wheel. Back returns to the selected package. If the preview image is unavailable, the package details are still available.
+Open **Full details** to read the full description, requirements, release notes or download errors. Scroll with Up and Down, the page bindings or the mouse wheel. Back returns to the selected package. If the preview image is unavailable, the package details are still available.
 
 Download caches use the application's per-user cache directory, scoped to the selected target. Transaction state and verified backups use a `.memoria-mod-library-*` directory beside the chosen mod root, outside package discovery. Do not delete unresolved journals or their referenced backups. Cancel individual uncommitted jobs or remove an installed job's downloaded cache to reclaim compressed downloads. Recovery backups and abandoned preparation data are retained for review; automatic pruning is not implemented. Preview storage has its own small bounded cache.
 

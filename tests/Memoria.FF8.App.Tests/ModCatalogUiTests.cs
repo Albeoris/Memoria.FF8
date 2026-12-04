@@ -31,12 +31,17 @@ public sealed class ModCatalogUiTests
             view.Draw(canvas, new UiTheme());
         }
         Assert.Equal("Components", Assert.IsType<UiButton>(Element(view, "library-primary")).Text);
-        Assert.Contains(menu.CurrentScreen.Details(menu), line => line.Contains(girl.Name));
+        Assert.Contains("Components: 2", menu.CurrentScreen.Details(menu));
         Element(view, "library-primary").Key(UiKey.Confirm);
         Assert.Equal("mod-settings", menu.ScreenId);
+        Assert.DoesNotContain(menu.Entries, entry => entry.Id.StartsWith("official-memoria-", StringComparison.Ordinal));
+        menu.Navigate(MenuInput.Right);
         Assert.Contains(menu.Entries, entry => entry.Id == "official-memoria-girl-next-door");
         Assert.Contains(menu.Entries, entry => entry.Id == "official-another-cover");
-        menu.Execute(new("official-setting", official.SourceId + ":" + official.Id, Value: "enable"));
+        menu.SelectEntry("mod-settings", "official-memoria-girl-next-door");
+        menu.Navigate(MenuInput.Alternate);
+        Assert.Equal("mods-library-actions", menu.ScreenId);
+        Element(Arrange(menu), "official-action-enable").Key(UiKey.Confirm);
         Assert.Equal(["enable:Girl Next Door"], service.Commands);
         menu.Back();
         service.Publish(entries: [official, external, second]);
@@ -64,24 +69,67 @@ public sealed class ModCatalogUiTests
         string root = Path.Combine(Path.GetTempPath(), "mod-catalog-identity-" + Guid.NewGuid().ToString("N"));
         string folder = Path.Combine(root, "Mods", "Memoria", "Retained Folder");
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "mod.json"), """{"id":"girl-next-door","name":"Girl Next Door","package":"Memoria","description":{"en":"Read the magazine."}}""");
+        File.WriteAllText(Path.Combine(folder, "mod.json"), """{"id":"girl-next-door","name":"Girl Next Door","package":"Memoria","description":{"en":"Read the magazine.","fr":"Lire le magazine."}}""");
+        File.WriteAllText(Path.Combine(folder, "mod.ini"), "enabled = 1");
+        string bundled = Path.Combine(root, "BundledMods", "Memoria", "Girl Next Door");
+        Directory.CreateDirectory(bundled);
+        File.WriteAllText(Path.Combine(bundled, "mod.ini"), "enabled = 0");
         try
         {
             Library service = new();
             OfficialModComponent component = OfficialModCatalog.GirlNextDoor;
             service.UseOfficialProfile();
-            service.Publish(entries: [new(OfficialModCatalog.SourceId, component.CatalogId, component.Name, "") { Official = component }]);
+            OfficialModArtifact artifact = new("https://example.invalid/cover.zip", 1000, 1200, new('a', 64));
+            component = component with { Latest = new("1.0.4", "[0.8.10,)", "memoria-girl-next-door-v1.0.4", "", artifact) };
+            RemoteModEntry entry = new(OfficialModCatalog.SourceId, component.CatalogId, component.Name, "1.0.4") { Official = component, Links = [artifact.Url] };
+            service.Managed(entry, "1.0.4", packageId: "Memoria/girl-next-door");
+            service.AllowUninstall();
+            service.Publish(entries: [entry], jobs: [Job(Guid.NewGuid(), entry, "Installed") with { CanDeleteDownload = true }]);
             using ModRuntime mods = new(root, watch: false);
             Assert.True(mods.PreparePending(force: true));
             Assert.True(mods.CommitPending());
             MenuController menu = new();
             menu.ConnectMods(mods);
             menu.ConnectModLibrary(service);
+            menu.ConnectLocalizationText((_, original) => original, () => "fr");
             menu.Open("mods");
+            Assert.Equal("Composants : 1 · Indisponibles : 1", Assert.Single(menu.Entries, row => row.Id == ModRuntime.MemoriaPackageId).Help);
             menu.Execute(new("mod-settings-open", "Memoria"));
+            menu.Navigate(MenuInput.Right);
+            MenuEntry componentRow = Assert.Single(menu.Entries, row => row.Label == "Girl Next Door");
+            Assert.Equal("official-memoria-girl-next-door", componentRow.Id);
+            Assert.Equal("Lire le magazine.", componentRow.Help);
+            Assert.DoesNotContain(menu.Entries, row => row.Label.Contains("Reinstall") || row.Label.Contains("Uninstall"));
             UiView view = Arrange(menu);
-            Assert.Contains(Descendants(view.Root), element => element.Id == "mod-setting-component/girl-next-door");
-            Assert.DoesNotContain(Descendants(view.Root), element => element.Id == "official-memoria-girl-next-door");
+            Assert.IsType<UiToggleSettingRow>(Element(view, componentRow.Id));
+            Assert.Equal("Lire le magazine.", Assert.IsType<UiLabel>(Element(view, componentRow.Id + "-description")).Text);
+            menu.Navigate(MenuInput.Down);
+            Assert.Equal(componentRow.Id, menu.SelectedEntry?.Id);
+
+            menu.Navigate(MenuInput.Alternate);
+            Assert.Equal("mods-library-actions", menu.ScreenId);
+            Assert.Equal("Désactiver", Assert.IsType<UiButton>(Element(Arrange(menu), "component-action-toggle")).Text);
+            Assert.IsType<UiButton>(Element(Arrange(menu), "library-delete-download"));
+            Assert.Equal("Réinstaller", Assert.IsType<UiButton>(Element(Arrange(menu), "official-action-reinstall")).Text);
+            Assert.Equal("Désinstaller", Assert.IsType<UiButton>(Element(Arrange(menu), "official-action-uninstall")).Text);
+            menu.Navigate(MenuInput.Cancel);
+            Assert.Equal("mod-settings", menu.ScreenId);
+            Assert.Equal(componentRow.Id, Arrange(menu).FocusedElement?.Id);
+
+            menu.Navigate(MenuInput.Alternate);
+            Element(Arrange(menu), "component-action-toggle").Key(UiKey.Confirm);
+            Assert.False(Assert.IsType<UiToggleSettingRow>(Element(Arrange(menu), componentRow.Id)).Value);
+            Assert.Equal(0, Assert.Single(mods.ReadBehaviorSettings("Memoria"), setting => setting.Parameter == "girl-next-door").Value);
+
+            menu.Navigate(MenuInput.Alternate);
+            Element(Arrange(menu), "official-action-reinstall").Key(UiKey.Confirm);
+            Assert.Equal(["Reinstall:Girl Next Door"], service.Commands);
+            menu.Navigate(MenuInput.Alternate);
+            Element(Arrange(menu), "official-action-uninstall").Key(UiKey.Confirm);
+            Assert.Equal("mods-library-confirm", menu.ScreenId);
+            Element(Arrange(menu), "library-confirm-action").Key(UiKey.Confirm);
+            Assert.Equal(["Reinstall:Girl Next Door", "uninstall:Girl Next Door"], service.Commands);
+            Assert.Equal(componentRow.Id, Arrange(menu).FocusedElement?.Id);
             menu.DisconnectMods();
         }
         finally
@@ -103,12 +151,16 @@ public sealed class ModCatalogUiTests
         menu.ConnectMods(mods);
         menu.ConnectModLibrary(service);
         menu.Open("mods");
-        Assert.Contains(menu.Entries, entry => entry.Id == "Memoria" && entry.Help.Contains("Not downloaded"));
+        Assert.Contains(menu.Entries, entry => entry.Id == "Memoria");
         menu.Execute(new("mod-settings-open", "Memoria"));
         Assert.Equal("mod-settings", menu.ScreenId);
+        menu.Navigate(MenuInput.Right);
         UiButton unavailable = Assert.IsType<UiButton>(Element(Arrange(menu), "official-memoria-girl-next-door"));
-        Assert.False(unavailable.Enabled);
-        Assert.Contains("Girl Next Door", unavailable.Text);
+        Assert.Equal("Girl Next Door", unavailable.Text);
+        menu.Navigate(MenuInput.Down);
+        menu.Navigate(MenuInput.Alternate);
+        Assert.DoesNotContain(Descendants(Arrange(menu).Root), element => element.Id?.StartsWith("official-action-", StringComparison.Ordinal) == true);
+        menu.Navigate(MenuInput.Cancel);
 
         OfficialModArtifact artifact = new("https://example.invalid/cover.zip", 1000, 1200, new('a', 64));
         girl = girl with { Latest = new("1.0.0", "[0.8.10,)", "memoria-girl-next-door-v1.0.0", "", artifact) };
@@ -118,8 +170,10 @@ public sealed class ModCatalogUiTests
         UiView ready = Arrange(menu);
         UiButton action = Assert.IsType<UiButton>(Element(ready, "official-memoria-girl-next-door"));
         ready.Focus(action);
-        Assert.Contains("Download & enable", action.Text);
+        Assert.Equal("Girl Next Door", action.Text);
         action.Key(UiKey.Confirm);
+        Assert.Equal("Download & enable", Assert.IsType<UiButton>(Element(Arrange(menu), "official-action-enable")).Text);
+        menu.Navigate(MenuInput.Confirm);
         Assert.Equal(["enable:Girl Next Door"], service.Commands);
 
         OfficialModComponent another = girl with { Id = "another-cover", RuntimePackageId = "Memoria/Another", SettingsKey = "Another", Name = "Another" };
@@ -127,8 +181,113 @@ public sealed class ModCatalogUiTests
         service.Publish(entries: [available with { Id = another.CatalogId, Official = another, Name = another.Name }, available], jobs: [Job(jobId, available, "Downloading", pause: true, cancel: true)]);
         menu.RefreshModView();
         Assert.Equal("official-memoria-girl-next-door", Arrange(menu).FocusedElement?.Id);
-        Assert.Contains("Downloading", Assert.IsType<UiButton>(Element(Arrange(menu), "official-memoria-girl-next-door")).Text);
+        Assert.Contains("Downloading", Assert.IsType<UiLabel>(Element(Arrange(menu), "official-memoria-girl-next-door-status")).Text);
+        menu.Navigate(MenuInput.Alternate);
+        Element(Arrange(menu), "library-pause").Key(UiKey.Confirm);
+        Assert.Contains("pause:" + jobId, service.Commands);
+        menu.Navigate(MenuInput.Alternate);
+        Element(Arrange(menu), "official-action-transfer").Key(UiKey.Confirm);
+        Assert.Equal("mods-downloads", menu.ScreenId);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("mod-settings", menu.ScreenId);
+        Assert.Equal("official-memoria-girl-next-door", Arrange(menu).FocusedElement?.Id);
         menu.DisconnectMods();
+    }
+
+    [Fact]
+    public void ComponentCardAndBatchUseTheCurrentRelease()
+    {
+        Library service = new();
+        service.UseOfficialProfile();
+        OfficialModArtifact artifact = new("https://example.invalid/cover.zip", 1000, 1200, new('a', 64));
+        OfficialModComponent component = OfficialModCatalog.GirlNextDoor with { Latest = new("1.0.4", "[0.8.10,)", "memoria-girl-next-door-v1.0.4", "", artifact), RequiresExplicitEnable = true };
+        RemoteModEntry entry = new(OfficialModCatalog.SourceId, component.CatalogId, component.Name, "1.0.4") { Official = component, Links = [artifact.Url] };
+        service.Publish(entries: [entry]);
+        MenuController menu = Menu(service);
+        menu.Execute(new("mod-settings-open", "Memoria"));
+        menu.SelectEntry("mod-settings", "official-batch-missing");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("official-download-confirm", menu.ScreenId);
+        menu.SelectEntry("official-download-confirm", "official-confirm");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(["queue:Girl Next Door"], service.Commands);
+
+        Guid downloadId = Guid.NewGuid();
+        service.Publish(jobs: [Job(downloadId, entry, "Ready to install", install: true)]);
+        menu.RefreshModView();
+        menu.SelectEntry("mod-settings", "mod-settings-category-Items");
+        menu.Navigate(MenuInput.Right);
+        menu.Navigate(MenuInput.Down);
+        menu.Navigate(MenuInput.Alternate);
+        Assert.Equal("Install", Assert.IsType<UiButton>(Element(Arrange(menu), "official-action-install")).Text);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(["queue:Girl Next Door", "install:" + downloadId], service.Commands);
+
+        service.Managed(entry, "1.0.3");
+        service.AllowUninstall();
+        service.Publish(jobs: []);
+        menu.RefreshModView();
+        menu.Navigate(MenuInput.Alternate);
+        Assert.Equal("Update", Assert.IsType<UiButton>(Element(Arrange(menu), "official-action-update")).Text);
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry("mod-settings", "official-batch-updates");
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry("official-download-confirm", "official-confirm");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(["queue:Girl Next Door", "install:" + downloadId, "Update:Girl Next Door", "Update:Girl Next Door"], service.Commands);
+
+        service.SetPendingEnable();
+        service.Publish();
+        menu.RefreshModView();
+        menu.SelectEntry("mod-settings", "official-memoria-girl-next-door");
+        menu.Navigate(MenuInput.Alternate);
+        Assert.Equal("Cancel enable request", Assert.IsType<UiButton>(Element(Arrange(menu), "official-action-cancel-enable")).Text);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("cancel-enable:Girl Next Door", service.Commands[^1]);
+    }
+
+    [Theory]
+    [InlineData(CompatibilitySupport.Full, "companion 1", false)]
+    [InlineData(CompatibilitySupport.Partial, "companion 1", false)]
+    [InlineData(CompatibilitySupport.Partial, null, true)]
+    [InlineData(CompatibilitySupport.FailedPreparation, null, true)]
+    public void CompatibilityRetryIsAvailableOnlyForAnUnresolvedCompanion(CompatibilitySupport support, string? version, bool canRetry)
+    {
+        const string packageId = "Junction/Compatibility example";
+        CompatibilityMods mods = new(new(packageId, "Compatibility example", ModFormat.Junction, true, true, ModEffectiveStatus.Active, "")
+        {
+            Compatibility = new(support, version, "Compatibility details.", []),
+            JunctionHextDocuments = [new("patch.txt", "Classic/en/test", 0, null, [], [], true)]
+        });
+        Library library = new();
+        library.UseOfficialProfile();
+        MenuController menu = new();
+        menu.ConnectMods(mods);
+        menu.ConnectModLibrary(library);
+        menu.Open("mods");
+        menu.SelectEntry("mods", packageId);
+        menu.Navigate(MenuInput.Alternate);
+        Assert.Equal("mods-actions", menu.ScreenId);
+        Assert.Equal(canRetry, menu.Entries.Any(entry => entry.Id == "mod-compatibility-retry"));
+        menu.Back();
+
+        menu.Execute(new("mod-settings-open", packageId));
+        UiView view = Arrange(menu);
+        UiLabel summary = Assert.IsType<UiLabel>(Element(view, "mod-compatibility-status"));
+        Assert.DoesNotContain("Retry", summary.Text);
+        Assert.False(summary.Focusable);
+        Assert.Equal(canRetry, menu.Entries.Any(entry => entry.Id == "mod-compatibility-retry"));
+        if (canRetry)
+        {
+            menu.SelectEntry("mod-settings", "mod-compatibility-retry");
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal(["compatibility:" + packageId], library.Commands);
+        }
+        else
+        {
+            menu.Execute(new("mod-compatibility-retry", packageId));
+            Assert.Empty(library.Commands);
+        }
     }
 
     [Fact]
@@ -151,7 +310,7 @@ public sealed class ModCatalogUiTests
     }
 
     [Fact]
-    public async Task InstalledInspectorConfirmsLocalDeletionAndPreservesNeighborFiles()
+    public void InstalledInspectorConfirmsLocalDeletionAndPreservesNeighborFiles()
     {
         string root = Path.Combine(Path.GetTempPath(), "mod-local-delete-ui-" + Guid.NewGuid().ToString("N"));
         string junction = Path.Combine(root, "Mods", "Junction");
@@ -160,6 +319,8 @@ public sealed class ModCatalogUiTests
         File.WriteAllText(Path.Combine(package, "mod.xml"), $"<ModInfo><ID>{Guid.NewGuid()}</ID><Name>Local package</Name><Version>1</Version></ModInfo>");
         string neighbor = Path.Combine(junction, "notes.txt");
         File.WriteAllText(neighbor, "Keep this file.");
+        string other = Directory.CreateDirectory(Path.Combine(root, "Mods", "Demaster", "Other")).FullName;
+        File.WriteAllText(Path.Combine(other, "image.png"), "Other installed package.");
         try
         {
             using ModRuntime mods = new(root, watch: false);
@@ -168,28 +329,86 @@ public sealed class ModCatalogUiTests
             MenuController menu = new();
             menu.ConnectMods(mods);
             menu.Open("mods");
+            RevealInstalledPackage(menu, Assert.Single(mods.InstalledPackages, candidate => candidate.Format == ModFormat.Junction).Id);
 
-            Element(Arrange(menu), "mod-actions").Key(UiKey.Confirm);
+            UiView view = Arrange(menu);
+            string packageId = menu.SelectedEntry!.Id;
+            Assert.True(view.Focus(Element(view, "mod-actions")));
+            view.Key(UiKey.Confirm);
+            Assert.DoesNotContain(menu.Entries, action => action.Id is "refresh" or "policy" or "search" or "status" or "format" or "diagnostics" or "controls" or "catalog" or "downloads");
             menu.Execute(Assert.Single(menu.Entries, action => action.Id == "delete-local").Action!);
             Assert.Equal("mods-confirm-delete", menu.ScreenId);
             menu.Navigate(MenuInput.Confirm);
             Assert.Equal("mods", menu.ScreenId);
+            Assert.Equal(packageId, menu.SelectedEntry?.Id);
+            Assert.Equal("mod-actions", Arrange(menu).FocusedElement?.Id);
             Assert.True(Directory.Exists(package));
 
             Element(Arrange(menu), "mod-actions").Key(UiKey.Confirm);
             menu.Execute(Assert.Single(menu.Entries, action => action.Id == "delete-local").Action!);
             menu.Navigate(MenuInput.Down);
             menu.Navigate(MenuInput.Confirm);
-            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-            deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            while (menu.Message.Length == 0)
+            Assert.True(SpinWait.SpinUntil(() =>
             {
+                TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
                 menu.RefreshModView();
-                await Task.Delay(20, deadline.Token);
-            }
+                return menu.Message.Length > 0;
+            }, TimeSpan.FromSeconds(5)));
             Assert.Equal("Mod removed.", menu.Message);
             Assert.False(Directory.Exists(package));
             Assert.Equal("Keep this file.", File.ReadAllText(neighbor));
+            Assert.True(mods.PreparePending(true));
+            Assert.True(mods.CommitPending());
+            Assert.Equal("Demaster/Other", menu.SelectedEntry?.Id);
+            Assert.Equal("commands", Arrange(menu).FocusedElement?.Id);
+            menu.DisconnectMods();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void InstalledCardMeasuresFullTitleArtworkAndMultilineDescription()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "mod-installed-card-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(root, "Mods", "Junction", "Long package");
+        Directory.CreateDirectory(folder);
+        Library library = new();
+        string name = string.Join(' ', Enumerable.Repeat("Long localized package name", 8));
+        string description = string.Join('\n', Enumerable.Repeat("A localized description with a real paragraph break and enough content to scroll.", 24));
+        RemoteModEntry entry = library.View.Catalog.Entries[0] with { Name = name, Description = description, PreviewUrl = "https://example.invalid/preview.png" };
+        library.Publish(entries: [entry]);
+        File.WriteAllText(Path.Combine(folder, "mod.xml"), $"<ModInfo><ID>{entry.Id}</ID><Name>{name}</Name><Version>{entry.Version}</Version></ModInfo>");
+        File.WriteAllText(Path.Combine(folder, "mod.ini"), "[Mod]\nenabled=0\n");
+        try
+        {
+            using ModRuntime mods = new(root, watch: false);
+            Assert.True(mods.PreparePending(true));
+            Assert.True(mods.CommitPending());
+            MenuController menu = new();
+            menu.ConnectMods(mods);
+            menu.ConnectModLibrary(library);
+            menu.Open("mods");
+            menu.Data.Settings["Text scale"] = "150%";
+            UiView view = Arrange(menu, 640, 448);
+            Element(view, "commands").Key(UiKey.Confirm);
+            UiScrollPanel card = Assert.IsType<UiScrollPanel>(Element(Arrange(menu, 640, 448), "installed-mod-description"));
+            UiStack reading = Assert.IsType<UiStack>(Assert.Single(card.Children));
+            Assert.Equal(3, reading.Children.Count);
+            UiLabel title = Assert.IsType<UiLabel>(reading.Children[0]);
+            Assert.Equal(name, title.Text);
+            Assert.True(title.Bounds.Height > title.FontSize * 2);
+            Assert.True(title.Bounds.Bottom < reading.Children[1].Bounds.Y);
+            Assert.True(reading.Children[1].Bounds.Bottom < reading.Children[2].Bounds.Y);
+            Assert.Contains(description, Assert.IsType<UiLabel>(reading.Children[2]).Text);
+            Assert.True(card.MaximumOffset > 0);
+            Assert.True(card.Key(UiKey.PageDown));
+            Assert.True(card.Offset > 0);
+            menu.Navigate(MenuInput.Actions);
+            Assert.Equal("mods-actions", menu.ScreenId);
+            Assert.DoesNotContain(menu.Entries, action => action.Id == "compare-cards");
             menu.DisconnectMods();
         }
         finally
@@ -220,9 +439,11 @@ public sealed class ModCatalogUiTests
             menu.ConnectMods(mods);
             menu.ConnectModLibrary(library);
             menu.Open("mods");
+            RevealInstalledPackage(menu, package.Id);
             Element(Arrange(menu), "mod-actions").Key(UiKey.Confirm);
 
             MenuEntry reinstall = Assert.Single(menu.Entries, action => action.Label == "Reinstall");
+            Assert.DoesNotContain(menu.Entries, action => action.Id == "delete-local");
             menu.Execute(reinstall.Action!);
             if (menu.ScreenId == "mods")
             {
@@ -240,6 +461,15 @@ public sealed class ModCatalogUiTests
         {
             Directory.Delete(root, true);
         }
+    }
+
+    private static void RevealInstalledPackage(MenuController menu, string id)
+    {
+        if (menu.Entries.FirstOrDefault(entry => entry.Id == "installed-incompatible-group") is { Action: { } group })
+        {
+            menu.Execute(group);
+        }
+        menu.SelectEntry("mods", id);
     }
 
     [Fact]
@@ -289,7 +519,7 @@ public sealed class ModCatalogUiTests
         UiView view = Arrange(menu);
         Assert.Equal("mods-catalog", menu.ScreenId);
         Assert.Contains("Package 01", menu.CurrentScreen.Details(menu));
-        Assert.False(Element(view, "library-refresh").Key(UiKey.Confirm));
+        Assert.DoesNotContain(Descendants(view.Root), element => element.Id == "library-refresh");
         Assert.False(Element(view, "library-primary").Key(UiKey.Confirm));
         Assert.DoesNotContain(Descendants(view.Root), element => element.Id == "library-preview");
 
@@ -299,6 +529,30 @@ public sealed class ModCatalogUiTests
         Element(view, "library-compare-two").Key(UiKey.Confirm);
         Assert.Equal("mods-compare-select", menu.ScreenId);
         Assert.Empty(service.Commands);
+    }
+
+    [Fact]
+    public void CatalogGroupsIncompatibleEntriesAndScopesCardActionsToItsSelection()
+    {
+        Library service = new();
+        RemoteModEntry available = service.View.Catalog.Entries[0];
+        RemoteModEntry blocked = service.View.Catalog.Entries[1] with { CompatibilityError = "Requires another engine version." };
+        service.Publish(entries: [available, blocked]);
+        MenuController menu = Menu(service);
+        Assert.Equal([available.Name, "Incompatible mods"], menu.Entries.Select(row => row.Label));
+        menu.Navigate(MenuInput.Alternate);
+        UiView actions = Arrange(menu);
+        Assert.Equal("Install", Assert.IsType<UiButton>(Element(actions, "library-install")).Text);
+        Assert.DoesNotContain(Descendants(actions.Root), element => element.Id == "library-activity");
+        Element(actions, "library-install").Key(UiKey.Confirm);
+        Assert.Equal(["download-and-install:" + available.Name], service.Commands);
+        menu.Navigate(MenuInput.Down);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal([available.Name, "Incompatible mods", blocked.Name], menu.Entries.Select(row => row.Label));
+        menu.Navigate(MenuInput.Down);
+        Assert.Contains(blocked.CompatibilityError, menu.CurrentScreen.Details(menu));
+        menu.Navigate(MenuInput.Alternate);
+        Assert.DoesNotContain(Descendants(Arrange(menu).Root), element => element.Id == "library-install");
     }
 
     [Fact]
@@ -370,9 +624,10 @@ public sealed class ModCatalogUiTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task OriginalComparisonOpensOnlyWhileItsSelectedCardRemainsOpen(bool stayOnCard)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task OriginalComparisonOpensOnlyForPreviewableDownloadsWhileTheirCardRemainsOpen(bool stayOnCard, bool containsPreview)
     {
         string root = Path.Combine(Path.GetTempPath(), "mod-catalog-compare-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -383,8 +638,14 @@ public sealed class ModCatalogUiTests
             using MemoryStream package = new();
             using (ZipArchive archive = new(package, ZipArchiveMode.Create, leaveOpen: true))
             {
-                using StreamWriter manifest = new(archive.CreateEntry("mod.xml").Open());
-                manifest.Write($"<ModInfo><ID>{id}</ID><Name>Comparison fixture</Name><Version>1</Version></ModInfo>");
+                using (StreamWriter manifest = new(archive.CreateEntry("mod.xml").Open()))
+                {
+                    manifest.Write($"<ModInfo><ID>{id}</ID><Name>Comparison fixture</Name><Version>1</Version></ModInfo>");
+                }
+                if (containsPreview)
+                {
+                    archive.CreateEntry("movies/disc00_00.cam");
+                }
             }
             TaskCompletionSource releaseDownload = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using HttpClient client = new(new ComparisonDownloadHandler(catalog, package.ToArray(), releaseDownload.Task));
@@ -400,7 +661,9 @@ public sealed class ModCatalogUiTests
             deadline.CancelAfter(TimeSpan.FromSeconds(15));
             await WaitFor(() => library.View.Catalog.Entries.Count == 1);
             Element(Arrange(menu, 640, 448), "commands").Key(UiKey.Confirm);
-            Element(Arrange(menu, 640, 448), "library-preview").Key(UiKey.Confirm);
+            Assert.DoesNotContain(Descendants(Arrange(menu, 640, 448).Root), element => element.Id == "library-preview");
+            menu.Navigate(MenuInput.Alternate);
+            Element(Arrange(menu, 640, 448), "library-download-compare").Key(UiKey.Confirm);
             Assert.Equal("mods-library-confirm", menu.ScreenId);
             Assert.Empty(library.View.Jobs);
             Assert.Equal("library-back", Arrange(menu, 640, 448).FocusedElement?.Id);
@@ -413,10 +676,19 @@ public sealed class ModCatalogUiTests
             }
             releaseDownload.SetResult();
             await WaitFor(() => library.View.Jobs.Any(job => job.CanPreview));
-            Assert.Equal(stayOnCard ? "mods-preview" : "mods-catalog", menu.ScreenId);
+            if (stayOnCard)
+            {
+                await WaitFor(() => menu.ScreenId == "mods-preview" || menu.Message.Length > 0);
+            }
+            Assert.Equal(stayOnCard && containsPreview ? "mods-preview" : "mods-catalog", menu.ScreenId);
+            if (stayOnCard && !containsPreview)
+            {
+                Assert.Contains("No previewable changes", menu.Message);
+                Assert.DoesNotContain(Descendants(Arrange(menu, 640, 448).Root), element => element.Id == "library-preview");
+            }
             Assert.Single(library.View.Jobs, job => job.CanInstall);
             Assert.Empty(library.View.Installations);
-            if (stayOnCard)
+            if (stayOnCard && containsPreview)
             {
                 menu.Back();
                 Assert.Equal("mods-catalog", menu.ScreenId);
@@ -426,6 +698,7 @@ public sealed class ModCatalogUiTests
             {
                 while (!ready())
                 {
+                    menu.RefreshModView();
                     await Task.Delay(20, deadline.Token);
                 }
                 menu.RefreshModView();
@@ -723,7 +996,7 @@ public sealed class ModCatalogUiTests
                     menu.Data.Settings["Text scale"] = scale;
                     UiView view = Arrange(menu, width, height);
                     UiElement table = Element(view, "commands");
-                    Assert.True(Element(view, "library-refresh").Bounds.Bottom <= table.Bounds.Y);
+                    Assert.DoesNotContain(Descendants(view.Root), element => element.Id == "library-refresh");
                     Assert.True(table.Bounds.Height > 64);
                     Assert.True(Element(view, "library-prev").Bounds.Y >= table.Bounds.Bottom);
                     UiElement[] visible = Descendants(view.Root).Where(element => element is UiButton or UiChoiceRow && element.Visible && !element.Bounds.IsEmpty).ToArray();
@@ -739,9 +1012,9 @@ public sealed class ModCatalogUiTests
                     {
                         view.Draw(canvas, vector ? new VectorUiTheme() : new UiTheme());
                     }
-                    UiElement toolbar = Element(view, "library-refresh");
+                    UiElement toolbar = Element(view, "mod-workspace-tabs");
                     float workWidth = table.Bounds.Width + (width >= 940 ? Element(view, "library-description").Bounds.Width : 0);
-                    float workHeight = Element(view, "library-prev").Bounds.Bottom - toolbar.Bounds.Y;
+                    float workHeight = Element(view, "library-prev").Bounds.Bottom - toolbar.Bounds.Bottom;
                     float ratio = workWidth * workHeight / (view.Root.Bounds.Width * view.Root.Bounds.Height);
                     Assert.True(ratio >= 0.75f, $"Visible workspace at {width}x{height}, {scale}, {screen}: {ratio:P1}");
                     if (!string.IsNullOrWhiteSpace(output))
@@ -887,6 +1160,24 @@ public sealed class ModCatalogUiTests
         public void Dispose() => canvas.Dispose();
     }
 
+    private sealed class CompatibilityMods(ModPackage package) : IModService
+    {
+        public ModCatalogSnapshot Catalog { get; } = new(0, [package], []);
+        public bool AutoEnableNewMods => true;
+        public bool IsReloadPending => false;
+        public IReadOnlyList<ModDiagnostic> Diagnostics => [];
+        public ModOperationResult SetEnabled(string packageId, bool enabled) => ModOperationResult.Completed;
+        public ModOperationResult SetAutoEnableNewMods(bool enabled) => ModOperationResult.Completed;
+        public void Refresh()
+        {
+        }
+        public IDisposable Subscribe(Action<ModCatalogSnapshot> changed) => new CancellationTokenSource();
+        public IReadOnlyList<BehaviorModSetting> ReadBehaviorSettings(string packageId)
+        {
+            return [new("compatibility", "status/summary", "Compatibility status", 0, 1, 0, 0) { Category = "Compatibility", Control = "toggle", Description = "Compatibility details." }];
+        }
+    }
+
     private sealed class Library : IModLibraryService
     {
         public ModLibrarySnapshot View { get; private set; } = new(1, new(Enumerable.Range(1, 24).Select(index => new RemoteModEntry("fixture", new Guid(index, 0, 0, new byte[8]), $"Package {index:D2}", "2.4")
@@ -898,13 +1189,16 @@ public sealed class ModCatalogUiTests
         public void MarkStale() => View = View with { Catalog = View.Catalog with { IsStale = true, Error = "Source unavailable" } };
         public void Managed(RemoteModEntry entry, string version, bool available = true, string packageId = "local-package") => View = View with { Installations = [new(entry.SourceId, entry.Id, version, packageId, false) { Available = available, Error = available ? null : "Synthetic missing package." }] };
         public void AllowUninstall() => View = View with { Installations = View.Installations.Select(item => item with { CanUninstall = true }).ToArray() };
+        public void SetPendingEnable() => View = View with { Installations = View.Installations.Select(item => item with { Pending = true, PendingEnable = true }).ToArray() };
         public void Publish(IReadOnlyList<RemoteModEntry>? entries = null, IReadOnlyList<ModLibraryJob>? jobs = null) => View = View with { Revision = View.Revision + 1, Catalog = View.Catalog with { Entries = entries ?? View.Catalog.Entries }, Jobs = jobs ?? View.Jobs };
         public void RefreshCatalog() => Commands.Add("refresh");
+        public void RetryCompatibility(string packageId) => Commands.Add("compatibility:" + packageId);
         public void Queue(RemoteModEntry entry) => Commands.Add("queue:" + entry.Name);
         public void QueueReplacement(RemoteModEntry entry, ModPackageReplacement replacement) => Commands.Add(replacement + ":" + entry.Name);
         public void DownloadAndInstall(RemoteModEntry entry) => Commands.Add("download-and-install:" + entry.Name);
         public void QueueReplacementAndInstall(RemoteModEntry entry, ModPackageReplacement replacement) => Commands.Add("download-and-" + replacement + ":" + entry.Name);
         public void DownloadAndEnable(RemoteModEntry entry) => Commands.Add("enable:" + entry.Name);
+        public void CancelPendingEnable(RemoteModEntry entry) => Commands.Add("cancel-enable:" + entry.Name);
         public void Pause(Guid id) => Commands.Add("pause:" + id);
         public void Resume(Guid id) => Commands.Add("resume:" + id);
         public void Cancel(Guid id) => Commands.Add("cancel:" + id);

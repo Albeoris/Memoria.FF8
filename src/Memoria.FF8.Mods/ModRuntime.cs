@@ -214,8 +214,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             lock (gate)
             {
                 bool updating = reloadRequested || pending is not null;
-                IReadOnlyList<ModDiagnostic> notices = updating && publicationBoundary is { } boundary
-                    ? [..diagnostics, boundary] : diagnostics;
+                IReadOnlyList<ModDiagnostic> notices = ReadPresentationDiagnostics(updating);
                 ModServiceView view = ModServiceView.Create(catalog, installedPackages, autoEnable, updating, notices, updateOutcome, changedPackageIds);
                 view = view with { Packages = Array.AsReadOnly(view.Packages.Select(package => package with
                 {
@@ -227,6 +226,19 @@ public sealed partial class ModRuntime : IModService, IDisposable
             }
         }
     }
+
+    public IReadOnlyList<ModDiagnostic> PresentationDiagnostics
+    {
+        get
+        {
+            lock (gate)
+            {
+                return ReadPresentationDiagnostics(reloadRequested || pending is not null);
+            }
+        }
+    }
+
+    private IReadOnlyList<ModDiagnostic> ReadPresentationDiagnostics(bool updating) => updating && publicationBoundary is { } boundary ? [..diagnostics, boundary] : diagnostics;
 
     /// <summary>Returns discovered files for inspection, including disabled packages, without activating them.</summary>
     public IReadOnlyList<ModFile> ReadInstalledFiles(ModFormat format)

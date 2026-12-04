@@ -63,6 +63,25 @@ public sealed class CustomAppearancePreferencesTests
     }
 
     [Fact]
+    public void Slate_blue_is_a_selectable_persistent_custom_preset()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            UiPreferences selected = new UiPreferences().WithSetting("Appearance preset", "slate-blue");
+            selected.Save(path);
+            UiPreferences restored = UiPreferences.Load(path);
+            Assert.Equal(MenuPresentation.Classic, restored.MenuPresentation);
+            Assert.Equal("slate-blue", restored.SelectedAppearancePresetId);
+            Assert.Equal("#1A2738", restored.ActiveAppearanceStyle.WindowColor);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Missing_package_recovers_when_reenabled_and_its_saved_copy_is_standalone()
     {
         UiAppearancePreset authored = new("theme/sample", "Sample", UiAppearanceStyle.Graphite with { FocusColor = "#FFE099" });

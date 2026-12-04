@@ -272,6 +272,7 @@ public sealed class UiButton : UiElement
     public bool SuppressSelection { get; set; }
     public float TextInset { get; set; } = 24;
     public float FontSize { get; set; }
+    public UiColor? TextAccent { get; set; }
     public float PointerSize { get; set; } = 10;
     /// <summary>Wrap gives localized commands a measured width and height.</summary>
     public UiTextFlow TextFlow { get; set; } = UiTextFlow.SingleLine;
@@ -303,7 +304,8 @@ public sealed class UiButton : UiElement
             theme.Selection(canvas, Bounds.Inset(3));
         }
 
-        canvas.Text(Text, FontSize > 0 ? FontSize : theme.FontSize, new UiRect(Bounds.X + TextInset, Bounds.Y, Math.Max(0, Bounds.Width - TextInset - 8), Bounds.Height), Enabled ? theme.Foreground : theme.Muted, UiAlignment.Center, TextFlow);
+        UiColor color = Enabled ? TextAccent is { } accent ? theme.ReadableAccent(accent) : theme.Foreground : theme.Muted;
+        canvas.Text(Text, FontSize > 0 ? FontSize : theme.FontSize, new UiRect(Bounds.X + TextInset, Bounds.Y, Math.Max(0, Bounds.Width - TextInset - 8), Bounds.Height), color, UiAlignment.Center, TextFlow);
     }
 
     protected override void DrawPointer(IUiCanvas canvas, UiTheme theme)

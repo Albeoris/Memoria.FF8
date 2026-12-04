@@ -14,6 +14,30 @@ namespace Memoria.FF8.App.Tests;
 public sealed class ModCatalogComparisonTests
 {
     [Fact]
+    public async Task ResourceListingWithoutAComparisonDoesNotOfferPreviewChanges()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "preview-availability-" + Guid.NewGuid().ToString("N"));
+        string payload = Path.Combine(root, "sample");
+        Directory.CreateDirectory(payload);
+        try
+        {
+            using ModRuntime mods = new(root, watch: false);
+            ModPackageInstaller installer = new(Path.Combine(root, "state"), Path.Combine(root, "Mods"), "Classic/en/test");
+            using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", false);
+            await library.StopAsync();
+            File.WriteAllText(Path.Combine(payload, "notes.txt"), "A package file with no comparison renderer.");
+            ModPackage package = new("sample", "Sample", ModFormat.Memoria, null, false, ModEffectiveStatus.Disabled, payload);
+            ModPreviewDocument document = await library.OpenPreviewAsync(null, package, TestContext.Current.CancellationToken);
+            Assert.Single(document.Entries);
+            Assert.Empty(document.CreateComparisonTree(new(root)).Branches);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public async Task JunctionMovieCameraUsesTheOriginalTrackAndHonorsTheConfiguredVideoExtension()
     {
         string game = TestResources.GameDirectory;
@@ -66,14 +90,15 @@ public sealed class ModCatalogComparisonTests
         Directory.CreateDirectory(mod);
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(payload, "mod.json"), """{"id":"inventory-example","name":"Inventory example","package":"Memoria"}""", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(payload, "mod.json"), """{"id":"inventory-example","name":"Inventory example","package":"Memoria","description":{"en":"Adds a magazine to the item menu."}}""", TestContext.Current.CancellationToken);
             string document = Path.Combine(mod, "example.json");
             await File.WriteAllTextAsync(document, """{"id":1,"type":"Magazine","use":{"action":"ShowImage","image":"sample.png"}}""", TestContext.Current.CancellationToken);
             await File.WriteAllBytesAsync(Path.Combine(mod, "sample.png"), LocalizationArtworkExporter.EncodePng(new PixelImage(1, 1, [new(10, 20, 30)])), TestContext.Current.CancellationToken);
             for (int index = 0; index < 32; index++)
             {
-                File.WriteAllBytes(Path.Combine(mod, $"test-{index:00}.bin"), []);
+                File.Copy(Path.Combine(mod, "sample.png"), Path.Combine(mod, $"tile-{index:00}.png"));
             }
+            File.WriteAllText(Path.Combine(payload, "notes.txt"), "Package notes have no comparison view.");
             using ModRuntime mods = new(root, watch: false);
             Assert.True(mods.PreparePending(force: true));
             Assert.True(mods.CommitPending());
@@ -101,8 +126,32 @@ public sealed class ModCatalogComparisonTests
             {
                 UiView view = menu.BuildView();
                 view.Resize(1280, 720);
-                Assert.True(Find(view.Root, "mod-preview").Visible);
-                Find(view.Root, "mod-preview").Key(UiKey.Confirm);
+                Assert.DoesNotContain(Descendants(view.Root), element => element.Id == "mod-preview");
+                Find(view.Root, "mod-settings").Key(UiKey.Confirm);
+                const string componentId = "mod-setting-component/inventory-example";
+                if (!menu.Entries.Any(entry => entry.Id == componentId))
+                {
+                    MenuEntry category = Assert.Single(menu.Entries, entry => entry.Action?.Kind == "mod-settings-category");
+                    menu.Execute(category.Action!);
+                }
+                menu.SelectEntry("mod-settings", componentId);
+                menu.Navigate(MenuInput.Alternate);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(10));
+                UiElement? action;
+                do
+                {
+                    menu.RefreshModView();
+                    view = menu.BuildView();
+                    view.Resize(1280, 720);
+                    action = Descendants(view.Root).FirstOrDefault(element => element.Id == "component-action-preview");
+                    if (action is null)
+                    {
+                        await Task.Delay(20, deadline.Token);
+                    }
+                }
+                while (action is null);
+                action.Key(UiKey.Confirm);
                 Assert.Equal("mods-preview", menu.ScreenId);
                 await WaitForPreviewAsync();
                 view = menu.BuildView();
@@ -159,7 +208,7 @@ public sealed class ModCatalogComparisonTests
                 Assert.Equal(1, tree.SelectedIndex);
                 Assert.True(Find(view.Root, "preview-use").Visible);
                 menu.Navigate(MenuInput.Cancel);
-                Assert.Equal("mods", menu.ScreenId);
+                Assert.Equal("mod-settings", menu.ScreenId);
             }
             finally
             {

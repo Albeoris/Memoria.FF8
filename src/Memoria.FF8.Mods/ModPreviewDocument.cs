@@ -158,6 +158,51 @@ public sealed class ModPreviewDocument
     public const string WorldSceneId = "scene:world";
     public const string LocalizationSceneId = "scene:localization";
 
+    public ModPreviewTree CreateComparisonTree(ModPreviewResourcesProfile profile)
+    {
+        return ModPreviewTree.Create(Entries.Where(CanPresent).ToArray(), files.Keys);
+
+        bool CanPresent(ModPreviewEntry entry)
+        {
+            if (entry.Id.StartsWith(BattleStagePrefix, StringComparison.Ordinal))
+            {
+                return profile.RenderBattleStage is not null;
+            }
+            if (entry.Id.StartsWith(FieldScenePrefix, StringComparison.Ordinal))
+            {
+                return profile.RenderField is not null;
+            }
+            if (!files.TryGetValue(entry.SourcePath ?? entry.Id, out ModFile? file))
+            {
+                return true; // Synthetic entries have dedicated scene or gameplay presenters.
+            }
+            string path = file.RelativePath;
+            if (entry.IsMedia || TextureModPaths.IsImage(path) || ItemOverrideMods.IsItemDocument(file) || ModPreviewResources.DescribeGameplayPath(file) is not null)
+            {
+                return true;
+            }
+            if (entry is { Category: "Text", Group: "Localization" } or { Category: "Video", Group: "Camera tracks" })
+            {
+                return true;
+            }
+            if (file.Format == ModFormat.Memoria)
+            {
+                return entry.Category == "Models" && path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)
+                    || entry.Category == "Fields" && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && (profile.CompareFieldScene is not null || profile.RenderFieldPatch is not null);
+            }
+            if (file.Format != ModFormat.Junction)
+            {
+                return false;
+            }
+            if (entry.Category == "Models" && JunctionEncodedResources.ModelPreviewAddress(path) is { } model &&
+                (model.Path.StartsWith("field/main_chr/", StringComparison.Ordinal) || model.Path.StartsWith("battle/", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+            return JunctionEncodedResources.Address(path) is { } key && (key.Path.EndsWith(".msd", StringComparison.OrdinalIgnoreCase) || profile.RenderField is not null && JunctionEncodedResources.FieldGroup(key) is not null);
+        }
+    }
+
     public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.Junction or ModFormat.Demaster, IsSettingsGroup: false };
 
     internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null)

@@ -25,7 +25,7 @@ internal sealed partial record UiPreferences
 {
     internal const string GraphiteId = "graphite";
     internal const int MaximumAppearanceNameLength = 48;
-    private static readonly UiAppearancePreset[] BuiltInAppearancePresets = [new(GraphiteId, "Graphite", UiAppearanceStyle.Graphite), new("midnight", "Midnight", UiAppearanceStyle.Midnight)];
+    private static readonly UiAppearancePreset[] BuiltInAppearancePresets = [new(GraphiteId, "Graphite", UiAppearanceStyle.Graphite), new("midnight", "Midnight", UiAppearanceStyle.Midnight), new("slate-blue", "Slate Blue", UiAppearanceStyle.SlateBlue)];
 
     public string SelectedAppearancePresetId { get; init; } = GraphiteId;
     public UiAppearanceLibrary AppearanceLibrary { get; init; } = new([]);

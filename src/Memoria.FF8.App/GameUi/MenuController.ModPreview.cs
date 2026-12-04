@@ -9,7 +9,13 @@ public sealed partial class MenuController
 {
     private ModPreviewResourcesProfile? modPreviewProfile;
     private CancellationTokenSource? modPreviewCancellation;
-    private Task<ModPreviewDocument>? modPreviewOpening;
+    private sealed record IndexedPreview(ModPreviewDocument Document, ModPreviewTree Tree);
+    private sealed record PreviewSource(IModLibraryService Library, Guid? CheckedJob, ModPackage? Installed, long Generation);
+    private PreviewSource? previewSource;
+    private CancellationTokenSource? previewIndexCancellation;
+    private Task<IndexedPreview>? previewIndex;
+    private bool previewIndexPending;
+    private ModPreviewTree? modPreviewTree;
     private Task<ModPreviewComparison>? modPreviewComparing;
     private ModPreviewDocument? modPreviewDocument;
     private ModPreviewEntry? modPreviewSelected;
@@ -32,6 +38,7 @@ public sealed partial class MenuController
 
     internal void ConnectModPreview(ModPreviewResourcesProfile profile, string? mediaTools = null, bool mediaAudioEnabled = true, PcmAudioOutput? audioOutput = null)
     {
+        ClearPreviewIndex();
         modPreviewProfile = profile;
         modPreviewMediaTools = mediaTools;
         modPreviewMediaAudioEnabled = mediaAudioEnabled;
@@ -53,29 +60,76 @@ public sealed partial class MenuController
     private ModPackage? PreviewInstalledPackage(RemoteModEntry entry)
     {
         return entry.Official is { } official
-            ? OrdinaryModViews.FirstOrDefault(view => view.Package.Id.Equals(official.RuntimePackageId, StringComparison.OrdinalIgnoreCase))?.Package
+            ? OrdinaryInstalledMods.Where(package => MatchesOfficialComponent(package, official))
+                .OrderByDescending(package => package.Descriptor?.Id == official.Id)
+                .ThenByDescending(package => package.Descriptor is not null).FirstOrDefault()
             : AssociatedMod(entry)?.Package;
     }
 
-    private bool HasModPreview(RemoteModEntry entry) => modPreviewProfile is not null && (EntryJob(entry)?.CanPreview == true || PreviewInstalledPackage(entry) is not null);
+    private bool HasModPreview(RemoteModEntry entry) => GetPreviewIndex(entry, PreviewInstalledPackage(entry)) is { IsCompletedSuccessfully: true } index && index.Result.Tree.Branches.Count > 0;
 
-    private bool HasInstalledModPreview(ModPackage package) => modLibrary is not null && modPreviewProfile is not null && ModPreviewDocument.CanOpenInstalled(package);
+    private bool HasInstalledModPreview(ModPackage package) => GetPreviewIndex(null, package) is { IsCompletedSuccessfully: true } index && index.Result.Tree.Branches.Count > 0;
 
-    private void OpenModPreview(RemoteModEntry entry)
+    private Task<IndexedPreview>? GetPreviewIndex(RemoteModEntry? entry, ModPackage? installed)
     {
-        OpenModPreview(entry, PreviewInstalledPackage(entry));
+        if (modLibrary is not { } library || modPreviewProfile is not { } profile)
+        {
+            return null;
+        }
+        ModLibraryJob? job = entry is null ? null : OrdinaryJobs.LastOrDefault(candidate => candidate.CanPreview && SameCatalogRelease(candidate.Entry, entry));
+        if (job is null && !ModPreviewDocument.CanOpenInstalled(installed))
+        {
+            return null;
+        }
+        var source = new PreviewSource(library, job?.Id, job is null ? installed : null, job is null ? modService?.Catalog.Generation ?? 0 : 0);
+        if (source != previewSource)
+        {
+            ClearPreviewIndex();
+            previewSource = source;
+            previewIndexCancellation = new();
+            previewIndex = ReadIndexAsync(previewIndexCancellation.Token);
+            previewIndexPending = !previewIndex.IsCompleted;
+        }
+        return previewIndex;
+
+        async Task<IndexedPreview> ReadIndexAsync(CancellationToken token)
+        {
+            ModPreviewDocument document = await library.OpenPreviewAsync(job?.Entry, source.Installed, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return new(document, document.CreateComparisonTree(profile));
+        }
     }
+
+    private void ClearPreviewIndex()
+    {
+        previewIndexCancellation?.Cancel();
+        previewIndexCancellation?.Dispose();
+        previewIndexCancellation = null;
+        ObserveAbandonedPreview(previewIndex);
+        previewIndex = null;
+        previewSource = null;
+        previewIndexPending = false;
+    }
+
+    private void OpenModPreview(RemoteModEntry entry) => OpenModPreview(entry, PreviewInstalledPackage(entry));
 
     private void OpenModPreview(RemoteModEntry? entry, ModPackage? package)
     {
+        if (GetPreviewIndex(entry, package) is not { IsCompletedSuccessfully: true } index || index.Result.Tree.InitialPath.LastOrDefault()?.Entry is not { } first)
+        {
+            return;
+        }
         CloseModPreview();
         modPreviewExpanded = false;
         modPreviewTreeOffset = null;
         modPreviewFocus = "preview-tree";
-        modPreviewMessage = "Reading package changes…";
-        modPreviewCancellation = new();
-        modPreviewOpening = modLibrary!.OpenPreviewAsync(entry, package, modPreviewCancellation.Token);
+        modPreviewDocument = index.Result.Document;
+        modPreviewTree = index.Result.Tree;
+        var path = modPreviewTree.InitialPath;
+        modPreviewOpenFolders.UnionWith(path.Take(path.Count - 1));
+        modPreviewTreeSelection = path[^1];
         Push("mods-preview");
+        SelectModPreview(first);
     }
 
     private void SelectModPreview(ModPreviewEntry selection)
@@ -192,36 +246,17 @@ public sealed partial class MenuController
 
     private void PollModPreview()
     {
+        if (previewIndexPending && previewIndex is { IsCompleted: true })
+        {
+            previewIndexPending = false;
+            _view = null;
+            RefreshPendingCatalogComparison();
+        }
         if (ScreenId != "mods-preview")
         {
             return;
         }
         PollModMedia();
-        if (modPreviewOpening is { IsCompleted: true } opening)
-        {
-            modPreviewOpening = null;
-            if (opening.IsCompletedSuccessfully)
-            {
-                modPreviewDocument = opening.Result;
-                IReadOnlyList<ModPreviewTreeNode> path = modPreviewDocument.Tree.InitialPath;
-                if (path.LastOrDefault() is { Entry: { } first } leaf)
-                {
-                    modPreviewOpenFolders.UnionWith(path.Take(path.Count - 1));
-                    modPreviewTreeSelection = leaf;
-                    modPreviewFocus = "preview-tree";
-                    SelectModPreview(first);
-                }
-                else
-                {
-                    modPreviewMessage = "No changes are available for comparison.";
-                }
-            }
-            else
-            {
-                modPreviewMessage = opening.Exception?.GetBaseException().Message ?? "The preview was cancelled.";
-            }
-            _view = null;
-        }
         if (modPreviewComparing is { IsCompleted: true } comparing)
         {
             bool rebuild = modPreviewLocalization is null || modPreviewResult is null;
@@ -352,9 +387,7 @@ public sealed partial class MenuController
         modPreviewCancellation?.Cancel();
         modPreviewCancellation?.Dispose();
         modPreviewCancellation = null;
-        ObserveAbandonedPreview(modPreviewOpening);
         ObserveAbandonedPreview(modPreviewComparing);
-        modPreviewOpening = null;
         modPreviewComparing = null;
     }
 
@@ -371,6 +404,7 @@ public sealed partial class MenuController
         modPreviewWorld?.Dispose();
         modPreviewWorld = null;
         modPreviewDocument = null;
+        modPreviewTree = null;
         modPreviewSelected = null;
         modPreviewTreeSelection = null;
         modPreviewOpenFolders.Clear();
@@ -395,7 +429,7 @@ public sealed partial class MenuController
         {
             this.menus = menus;
             List<string> labels = [];
-            AddRows(menus.modPreviewDocument?.Tree.Branches ?? [], 0);
+            AddRows(menus.modPreviewTree?.Branches ?? [], 0);
             tree = new()
             {
                 Id = "preview-tree",

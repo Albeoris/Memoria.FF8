@@ -13,6 +13,7 @@ public sealed partial class MenuController
     private const string CatalogChoiceListId = "library-overlay-options";
 
     private CatalogActionMenu? catalogActionMenu;
+    private Func<CatalogActionMenu>? buildCatalogActions;
     private CatalogDownloadComparison? pendingCatalogComparison;
     private RemoteModEntry? catalogCompareFirst;
     private RemoteModEntry? catalogCompareSecond;
@@ -51,7 +52,7 @@ public sealed partial class MenuController
         Register(new()
         {
             Id = CatalogActionsScreen, Title = "Mod actions", Help = "", Entries = _ => [],
-            BuildContent = (_, panel) => panel.Children.Add(new CatalogOverlayElement(this, catalogActionMenu))
+            BuildContent = (_, panel) => panel.Children.Add(new CatalogOverlayElement(this, buildCatalogActions?.Invoke() ?? catalogActionMenu))
         });
         Register(new()
         {
@@ -96,10 +97,87 @@ public sealed partial class MenuController
         _view = null;
     }
 
-    private void OpenCatalogOverlay(string screen, string? focus = null)
+    private void OpenCatalogOverlay(string screen, string? focus = null, Func<CatalogActionMenu>? buildActions = null)
     {
+        if (screen == CatalogActionsScreen)
+        {
+            buildCatalogActions = buildActions;
+        }
         catalogOverlayFocus = focus;
         Push(screen);
+    }
+
+    private CatalogAction CatalogPrimaryAction(RemoteModEntry? entry, ModLibraryJob? job, bool memoria, bool downloads)
+    {
+        string Caption(string id, string fallback) => SystemText("mods.library." + id, fallback);
+        CatalogAction Action(string id, string label, Action click, bool enabled = true) => new(id, label, click, enabled);
+        CatalogAction Mutation(string id, string label, Action click) => Action(id, label, () => MutateCatalog(click), !IsFixtureContext);
+        if (memoria)
+        {
+            return Action("library-components", CatalogWorkspaceText("components", "Components"), OpenCatalogMemoriaComponents);
+        }
+        if (job is { IsHistory: false })
+        {
+            if (job.CanInstall)
+            {
+                return Mutation("library-install", InstallJobLabel(job), () => ConfirmCheckedInstall(job));
+            }
+            if (job.CanOpenDownloadPage)
+            {
+                return Mutation("library-open-provider", Caption("open-download-page", "Open download page"), () => modLibrary!.OpenDownloadPage(job.Id));
+            }
+            if (job.CanRetry)
+            {
+                return Mutation("library-retry", Caption("retry", "Retry"), () => modLibrary!.Retry(job.Id));
+            }
+            if (job.CanResume)
+            {
+                return Mutation("library-resume", Caption("resume", "Resume"), () => modLibrary!.Resume(job.Id));
+            }
+            if (job.CanPause)
+            {
+                return Mutation("library-pause", Caption("pause", "Pause"), () => modLibrary!.Pause(job.Id));
+            }
+            return Action("library-phase", LibraryJobPhase(job), OpenLibraryDetails, false);
+        }
+        if (entry is not null)
+        {
+            if (ManagedMod(entry) is { Pending: true })
+            {
+                return Action("library-pending", Caption("view-pending", "View pending change"), OpenLibraryDetails);
+            }
+            if (CanRequestCatalogDownload(entry, null) && (ManagedRepairNeeded(entry) || ManagedMod(entry) is { Version.Length: 0 }))
+            {
+                return Mutation("library-repair", Caption("repair", "Download & check repair"), () => QueueCatalogForReview(entry));
+            }
+            if (ReplacementFor(entry) is ModPackageReplacement.Update)
+            {
+                return Mutation("library-update", ReplacementLabel(ModPackageReplacement.Update), () => modLibrary!.QueueReplacementAndInstall(entry, ModPackageReplacement.Update));
+            }
+            if (AssociatedMod(entry) is { } local)
+            {
+                if (local.CanToggle && modService?.GetPackageLockReason(local.Package.Id) is null)
+                {
+                    string label = local.Package.RequestedEnabled ? CatalogWorkspaceText("disable", "Disable") : CatalogWorkspaceText("enable", "Enable");
+                    return Mutation("library-toggle", label, () => ExecuteModAction(new("mod-toggle", local.Package.Id)));
+                }
+                return Action("library-open-installed", Caption("view-installed", "View installed mod"), () => OpenInstalledCatalogMod(local.Package.Id));
+            }
+            if (ReplacementFor(entry) is ModPackageReplacement.Reinstall)
+            {
+                return Mutation("library-reinstall", ReplacementLabel(ModPackageReplacement.Reinstall), () => modLibrary!.QueueReplacementAndInstall(entry, ModPackageReplacement.Reinstall));
+            }
+            if (ManagedMod(entry) is { FailedInitialInstall: false } || downloads)
+            {
+                return Action("library-more", Caption("full-details", "Full details"), OpenLibraryDetails);
+            }
+            if (CanRequestCatalogDownload(entry, null))
+            {
+                return Mutation("library-install", SystemText("mods.package.install", "Install"), () => modLibrary!.DownloadAndInstall(entry));
+            }
+            return Action("library-more", Caption("full-details", "Full details"), OpenLibraryDetails);
+        }
+        return Action("library-more", Caption("full-details", "Full details"), OpenLibraryDetails, false);
     }
 
     private void OpenCatalogActions()
@@ -124,8 +202,31 @@ public sealed partial class MenuController
 
     private void OpenCatalogActions(RemoteModEntry? entry, ModLibraryJob? job, bool memoria)
     {
+        if (entry is null && !memoria)
+        {
+            return;
+        }
+        bool downloads = IsDownloads;
+        OpenCatalogOverlay(CatalogActionsScreen, buildActions: () =>
+        {
+            ModLibraryJob? currentJob = downloads ? OrdinaryJobs.FirstOrDefault(candidate => candidate.Id == job?.Id) : entry is null ? null : CatalogCardJob(entry);
+            return CatalogActions(entry, currentJob, memoria, downloads);
+        });
+    }
+
+    private CatalogActionMenu CatalogActions(RemoteModEntry? entry, ModLibraryJob? job, bool memoria, bool downloads)
+    {
         var actions = new List<CatalogAction>();
-        void Add(string id, string label, Action action, bool mutation = false) => actions.Add(new(id, label, () =>
+        CatalogAction primary = CatalogPrimaryAction(entry, job, memoria, downloads);
+        if (primary.Id != "library-phase")
+        {
+            actions.Add(primary with { Execute = () =>
+            {
+                Back();
+                primary.Execute();
+            } });
+        }
+        void Add(string id, string label, Action action, bool mutation = false) => AddWhenMissing(new(id, label, () =>
         {
             Back();
             if (!mutation || !RejectCatalogMutation())
@@ -134,43 +235,22 @@ public sealed partial class MenuController
             }
         }, !mutation || !IsFixtureContext));
 
-        if (memoria)
+        void AddWhenMissing(CatalogAction action)
         {
-            Add("library-components", CatalogWorkspaceText("components", "Components"), OpenCatalogMemoriaComponents);
+            if (actions.All(existing => existing.Id != action.Id))
+            {
+                actions.Add(action);
+            }
         }
+
         if (entry is not null)
         {
-            if (job?.CanOpenDownloadPage == true)
-            {
-                Add("library-open-provider", SystemText("mods.library.open-download-page", "Open download page"), () => modLibrary!.OpenDownloadPage(job.Id), mutation: true);
-            }
-            if (job?.CanPause == true)
-            {
-                Add("library-pause", SystemText("mods.library.pause", "Pause"), () => modLibrary!.Pause(job.Id), mutation: true);
-            }
-            if (job?.CanResume == true)
-            {
-                Add("library-resume", SystemText("mods.library.resume", "Resume"), () => modLibrary!.Resume(job.Id), mutation: true);
-            }
-            if (job?.CanRetry == true)
-            {
-                Add("library-retry", SystemText("mods.library.retry", "Retry"), () => modLibrary!.Retry(job.Id), mutation: true);
-            }
-            if (job?.CanDeleteDownload == true)
-            {
-                Add("library-delete-download", CatalogWorkspaceText("delete-download", "Delete downloaded archive…"), () => OpenCatalogConfirmation(
-                    entry.Name, "delete-download", "Delete downloaded archive…", "delete-download-description", "Remove the downloaded archive and its verification data. The installed mod stays in the game.", "delete-archive", "Delete archive", () => modLibrary!.DeleteDownload(job.Id)), mutation: true);
-            }
-            if (job?.CanCancel == true && !job.IsHistory)
-            {
-                Add("library-cancel-job", SystemText("mods.library.cancel-job", "Cancel job"), () => OpenCatalogConfirmation(
-                    entry.Name, "cancel-job", "Cancel job?", "cancel-job-description", "Stop this job and discard its unfinished transfer.", "stop-job", "Cancel job", () => modLibrary!.Cancel(job.Id)), mutation: true);
-            }
+            AddCatalogTransferActions(entry, job, Add);
             if (ManagedMod(entry) is { CanUninstall: true, Pending: false, PendingRemoval: false })
             {
                 Add("library-uninstall", CatalogWorkspaceText("uninstall", "Remove installed mod…"), () => ConfirmManagedUninstall(entry), mutation: true);
             }
-            if (CanRequestCatalogDownload(entry, job))
+            if (CanRequestCatalogDownload(entry, job) && primary.Id != "library-repair")
             {
                 Add("library-download-only", CatalogWorkspaceText("download-only", "Download without installing"), () => QueueCatalogForReview(entry), mutation: true);
                 if (ReplacementFor(entry) is ModPackageReplacement.Reinstall && AssociatedMod(entry) is not null)
@@ -178,9 +258,13 @@ public sealed partial class MenuController
                     Add("library-reinstall", ReplacementLabel(ModPackageReplacement.Reinstall), () => modLibrary!.QueueReplacementAndInstall(entry, ModPackageReplacement.Reinstall), mutation: true);
                 }
             }
-            if (CanCompareOriginal(entry, job))
+            if (HasModPreview(entry))
             {
                 Add("library-compare-original", CatalogWorkspaceText("compare-original", "Compare with original"), () => CompareCatalogWithOriginal(entry, job));
+            }
+            else if (CanAcquireForComparison(entry, job))
+            {
+                Add("library-download-compare", CatalogWorkspaceText("download-and-compare", "Download and compare"), () => CompareCatalogWithOriginal(entry, job));
             }
             if (CanCompareCatalogCards(entry))
             {
@@ -188,28 +272,59 @@ public sealed partial class MenuController
             }
             if (AssociatedMod(entry) is { } local)
             {
-                Add("library-open-installed", SystemText("mods.library.view-installed", "View installed mod"), () => OpenInstalledCatalogMod(local.Package.Id));
+                if (CanToggleInstalled(local))
+                {
+                    string label = local.Package.RequestedEnabled ? CatalogWorkspaceText("disable", "Disable") : CatalogWorkspaceText("enable", "Enable");
+                    Add("library-toggle", label, () => ExecuteModAction(new("mod-toggle", local.Package.Id)), mutation: true);
+                }
+                if (ReadOrdinaryModSettings(local.Package.Id).Length > 0)
+                {
+                    Add("library-settings", SystemText("mods.settings.title", "Settings"), () => ExecuteModSettingsAction(new("mod-settings-open", local.Package.Id)));
+                }
+                if (ManagedMod(entry) is null && OwnedCatalogReceipt(local.Package) is null && modService?.CanDeleteLocalPackage(local.Package) == true)
+                {
+                    Add("library-delete-local", SystemText("mods.package.confirm-delete", "Delete local mod"), () => ConfirmLocalModDeletion(local.Package), mutation: true);
+                }
             }
         }
-        if (entry is not null || memoria)
+        if (entry is not null && primary.Id != "library-pending")
         {
             Add("library-more", SystemText("mods.library.full-details", "Full details"), OpenLibraryDetails);
         }
-        if (!IsDownloads)
-        {
-            string label = job is not null ? SystemText("mods.library.view-download", "View download") : SystemText("mods.library.downloads", "Downloads");
-            Add("library-activity", label, () =>
-            {
-                if (job is not null)
-                {
-                    selectedDownloadId = job.Id;
-                }
-                OpenModDestination("mods-downloads");
-            });
-        }
-        catalogActionMenu = new(entry?.Name ?? (memoria ? ModRuntime.MemoriaPackageId : CatalogWorkspaceText("actions", "Actions")),
+        return new(entry?.Name ?? (memoria ? ModRuntime.MemoriaPackageId : CatalogWorkspaceText("actions", "Actions")),
             entry is not null ? job is not null ? LibraryJobPhase(job) : CatalogStatus(entry) : "", actions);
-        OpenCatalogOverlay(CatalogActionsScreen, actions.FirstOrDefault()?.Id);
+    }
+
+    private void AddCatalogTransferActions(RemoteModEntry entry, ModLibraryJob? job, Action<string, string, Action, bool> add)
+    {
+        if (job?.CanOpenDownloadPage == true)
+        {
+            add("library-open-provider", SystemText("mods.library.open-download-page", "Open download page"), () => modLibrary!.OpenDownloadPage(job.Id), true);
+        }
+        if (job?.CanPause == true)
+        {
+            add("library-pause", SystemText("mods.library.pause", "Pause"), () => modLibrary!.Pause(job.Id), true);
+        }
+        if (job?.CanResume == true)
+        {
+            add("library-resume", SystemText("mods.library.resume", "Resume"), () => modLibrary!.Resume(job.Id), true);
+        }
+        if (job?.CanRetry == true)
+        {
+            add("library-retry", SystemText("mods.library.retry", "Retry"), () => modLibrary!.Retry(job.Id), true);
+        }
+        ModLibraryJob? archive = job is { CanDeleteDownload: true } ? job
+            : OrdinaryJobs.LastOrDefault(candidate => candidate.IsHistory && candidate.CanDeleteDownload && SameCatalogRelease(entry, candidate.Entry));
+        if (archive is not null)
+        {
+            add("library-delete-download", CatalogWorkspaceText("delete-download", "Delete downloaded archive…"), () => OpenCatalogConfirmation(
+                entry.Name, "delete-download", "Delete downloaded archive…", "delete-download-description", "Remove the downloaded archive and its verification data. The installed mod stays in the game.", "delete-archive", "Delete archive", () => modLibrary!.DeleteDownload(archive.Id)), true);
+        }
+        if (job?.CanCancel == true && !job.IsHistory)
+        {
+            add("library-cancel-job", SystemText("mods.library.cancel-job", "Cancel job"), () => OpenCatalogConfirmation(
+                entry.Name, "cancel-job", "Cancel job?", "cancel-job-description", "Stop this job and discard its unfinished transfer.", "stop-job", "Cancel job", () => modLibrary!.Cancel(job.Id)), true);
+        }
     }
 
     private void ConfirmManagedUninstall(RemoteModEntry entry)
@@ -280,8 +395,7 @@ public sealed partial class MenuController
         }
     }
 
-    private bool CanCompareOriginal(RemoteModEntry entry, ModLibraryJob? job) => modPreviewProfile is not null
-        && (job?.CanPreview == true || PreviewInstalledPackage(entry) is { } package && HasInstalledModPreview(package) || !IsFixtureContext && CanRequestCatalogDownload(entry, job));
+    private bool CanAcquireForComparison(RemoteModEntry entry, ModLibraryJob? job) => modPreviewProfile is not null && !IsFixtureContext && PreviewInstalledPackage(entry) is null && CanRequestCatalogDownload(entry, job);
 
     private void CompareCatalogWithOriginal(RemoteModEntry entry, ModLibraryJob? job)
     {
@@ -289,11 +403,11 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (job?.CanPreview == true || PreviewInstalledPackage(entry) is { } package && HasInstalledModPreview(package))
+        if (HasModPreview(entry))
         {
             OpenModPreview(job?.CanPreview == true ? job.Entry : entry);
         }
-        else if (!IsFixtureContext && CanRequestCatalogDownload(entry, job))
+        else if (CanAcquireForComparison(entry, job))
         {
             OpenCatalogConfirmation(entry.Name, "compare-original", "Compare with original", "compare-download-description",
                 "Download and check this release, then open the comparison. The checked archive will be available in Downloads.", "download-and-compare", "Download and compare", () =>
@@ -324,8 +438,20 @@ public sealed partial class MenuController
         ModLibraryJob? job = OrdinaryJobs.LastOrDefault(item => SameCatalogRelease(item.Entry, pending.Entry) && !pending.ExistingJobs.Contains(item));
         if (job?.CanPreview == true)
         {
+            var index = GetPreviewIndex(job.Entry, null);
+            if (index is not { IsCompleted: true })
+            {
+                return;
+            }
             CancelPendingCatalogComparison();
-            OpenModPreview(job.Entry);
+            if (index.IsCompletedSuccessfully && index.Result.Tree.Branches.Count > 0)
+            {
+                OpenModPreview(job.Entry);
+            }
+            else
+            {
+                SetSystemMessage(() => index.Exception?.GetBaseException().Message ?? CatalogWorkspaceText("nothing-to-compare", "No previewable changes in this package."));
+            }
         }
         else if (job is { Error: not null } or { CanOpenDownloadPage: true } or { IsHistory: true })
         {
@@ -341,7 +467,15 @@ public sealed partial class MenuController
     private void OpenInstalledCatalogMod(string id)
     {
         SelectMod(id);
+        if (SelectedModView is null)
+        {
+            modSearch = "";
+            modFilter = 0;
+            modFormat = 0;
+            SelectMod(id);
+        }
         OpenModDestination("mods");
+        OpenInstalledCard();
     }
 
     private void OpenCatalogFilters()
@@ -384,7 +518,7 @@ public sealed partial class MenuController
     {
         RemoteCatalogSnapshot? catalog = modLibrarySnapshot?.Catalog;
         string freshness = catalog is null ? "" : catalog.IsRefreshing ? SystemText("mods.library.refreshing-catalog", "Refreshing catalog…")
-            : catalog.Error ?? (catalog.FetchedAt is null ? SystemText("mods.library.catalog-not-loaded", "Catalog not loaded · Refresh")
+            : catalog.Error ?? (catalog.FetchedAt is null ? SystemText("mods.library.catalog-not-loaded", "Catalog not loaded")
             : catalog.IsStale ? SystemText("mods.library.saved-catalog", "Saved catalog") : SystemText("mods.library.catalog-current", "Catalog up to date"));
         return string.Join(" · ", new[] { modLibrarySnapshot?.TargetLabel, freshness, catalog?.FetchedAt?.ToLocalTime().ToString("g") }.Where(value => !string.IsNullOrEmpty(value)));
     }
@@ -416,6 +550,10 @@ public sealed partial class MenuController
         Back();
         Back();
         string identity = entry.Official is not null ? CatalogMemoriaId : CatalogIdentity(entry);
+        if (entry.Official is null && IsCatalogIncompatible(entry))
+        {
+            catalogIncompatibleExpanded = true;
+        }
         if (!CatalogRows().Any(row => row.Id == identity))
         {
             ClearCatalogFilters();

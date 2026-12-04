@@ -1,6 +1,7 @@
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Ui;
+using SkiaSharp;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -144,16 +145,18 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("mod-settings", menu.BuildView().FocusedElement?.Id);
         menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Right);
+        menu.Navigate(MenuInput.Down);
         string toggleId = Assert.Single(menu.Entries, entry => entry.Label == "Meltdown").Id;
         Assert.Equal(toggleId, menu.SelectedEntry?.Id);
         Assert.False(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.DoesNotContain(menu.Entries, entry => entry.Label == "Vitality reduction");
 
-        menu.Navigate(MenuInput.Alternate);
+        menu.Navigate(MenuInput.Right);
         Assert.False(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.Equal(toggleId, menu.SelectedEntry?.Id);
         Assert.Contains(menu.Entries, entry => entry.Label == "Spirit");
-        menu.Navigate(MenuInput.Alternate);
+        menu.Navigate(MenuInput.Left);
         Assert.DoesNotContain(menu.Entries, entry => entry.Label == "Spirit");
 
         menu.Navigate(MenuInput.Confirm);
@@ -165,10 +168,10 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         menu.Navigate(MenuInput.Down);
         menu.Navigate(MenuInput.Right);
         menu.Navigate(MenuInput.Up);
-        menu.Navigate(MenuInput.Alternate);
+        menu.Navigate(MenuInput.Left);
         Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.DoesNotContain(menu.Entries, entry => entry.Id == vitalityId);
-        menu.Navigate(MenuInput.Alternate);
+        menu.Navigate(MenuInput.Right);
         Assert.Equal(51, Assert.IsType<UiNumericSlider>(Element(menu, vitalityId)).Value);
 
         UiView view = menu.BuildView();
@@ -177,10 +180,10 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         view.Pointer(toggle.Bounds.X + 10, toggle.Bounds.Y + 10, pressed: true);
         Assert.False(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.DoesNotContain(menu.Entries, entry => entry.Id == vitalityId);
-        menu.Navigate(MenuInput.Right);
+        menu.Navigate(MenuInput.Confirm);
         Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.Equal(51, Assert.IsType<UiNumericSlider>(Element(menu, vitalityId)).Value);
-        menu.Navigate(MenuInput.Alternate);
+        menu.Navigate(MenuInput.Left);
         Assert.Equal(1, Assert.Single(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "memoria-meltdown").Value);
         Assert.Equal(51, Assert.Single(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "memoria-meltdown/Vit0/Vitality").Value);
     }
@@ -206,21 +209,45 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.Equal("mod-settings", menu.ScreenId);
         Assert.Equal(new[] { "Field", "Battle", "Party", "Items", "FFVII" }, menu.Entries.Where(entry => entry.Action?.Kind == "mod-settings-category").Select(entry => entry.Label));
 
+        menu.SelectEntry("mod-settings", "mod-settings-category-Battle");
+        menu.Navigate(MenuInput.Right);
         string meltdownId = Assert.Single(menu.Entries, entry => entry.Label == "Meltdown").Id;
         menu.SelectEntry("mod-settings", meltdownId, allowDisabled: true);
         string lockedSliderId = Assert.Single(menu.Entries, entry => entry.Label == "Vitality reduction").Id;
         Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, meltdownId)).Value);
-        menu.Navigate(MenuInput.Alternate);
+        menu.Navigate(MenuInput.Left);
         Assert.DoesNotContain(menu.Entries, entry => entry.Id == lockedSliderId);
-        menu.Navigate(MenuInput.Alternate);
-        Assert.False(Element(menu, lockedSliderId).Enabled);
-        Assert.Contains("Hardcore", Assert.IsType<UiLabel>(Element(menu, "mod-setting-description-" + lockedSliderId["mod-setting-".Length..])).Text);
-        menu.Navigate(MenuInput.Alternate);
+        menu.Navigate(MenuInput.Right);
+        string spiritSliderId = Assert.Single(menu.Entries, entry => entry.Label == "Spirit").Id;
+        foreach (string sliderId in new[] { lockedSliderId, spiritSliderId })
+        {
+            UiNumericSlider locked = Assert.IsType<UiNumericSlider>(Element(menu, sliderId));
+            Assert.False(locked.Enabled);
+            Assert.True(locked.ReadOnly);
+        }
+        UiLabel warning = Assert.IsType<UiLabel>(Element(menu, meltdownId + "-lock-reason"));
+        Assert.Equal("Hardcore requires Meltdown and its default settings.", warning.Text);
+        Assert.Equal(new UiColor(232, 184, 99), warning.Color);
+        Assert.False(warning.Muted);
+        Assert.Equal(Element(menu, meltdownId).Bounds.Bottom, warning.Bounds.Y);
+        Assert.Single(Descendants(menu.BuildView().Root).OfType<UiLabel>(), label => label.Text == warning.Text);
+        Assert.DoesNotContain(Descendants(menu.BuildView().Root), element => element.Id == "mod-setting-description-" + lockedSliderId["mod-setting-".Length..]);
+        Assert.DoesNotContain("Hardcore", Assert.IsType<UiLabel>(Element(menu, "mod-setting-description-" + spiritSliderId["mod-setting-".Length..])).Text);
+        menu.PrepareViewport(1280, 720);
+        UiView warningView = menu.BuildView();
+        warningView.Resize(1280, 720);
+        warning = Assert.Single(Descendants(warningView.Root).OfType<UiLabel>(), label => label.Id == meltdownId + "-lock-reason");
+        warningView.Pointer(warning.Bounds.X + 4, warning.Bounds.Y + 4, pressed: true);
+        warningView.Pointer(warning.Bounds.X + 4, warning.Bounds.Y + 4, pressed: false);
+        Assert.Equal(meltdownId, warningView.FocusedElement?.Id);
+        Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, meltdownId)).Value);
+        Assert.False(runtime.IsReloadPending);
+        menu.Navigate(MenuInput.Left);
         Assert.DoesNotContain(menu.Entries, entry => entry.Id == lockedSliderId);
 
         UiView pointerView = menu.BuildView();
         pointerView.Resize(1280, 768);
-        UiElement itemsCategory = Descendants(pointerView.Root).Single(element => element.Id == "mod-settings-category-3");
+        UiElement itemsCategory = Descendants(pointerView.Root).Single(element => element.Id == "mod-settings-category-Items");
         pointerView.Pointer(itemsCategory.Bounds.X + 10, itemsCategory.Bounds.Y + 10, pressed: true);
         string bookId = Assert.Single(menu.Entries, entry => entry.Label == "Girl Next Door").Id;
         menu.Navigate(MenuInput.Down);
@@ -229,7 +256,9 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, bookId)).Value);
         Assert.Equal(1, Assert.Single(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "Girl Next Door").Value);
 
-        foreach (string category in new[] { "Field", "Battle", "Party", "FFVII" })
+        CaptureHardcoreComponents(menu, meltdownId, bookId);
+
+        foreach (string category in new[] { "Field", "Party", "FFVII" })
         {
             menu.Execute(new("mod-settings-category", category));
         }
@@ -254,6 +283,29 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         menu.Navigate(MenuInput.Cancel);
         Assert.Equal("mods", menu.ScreenId);
         Assert.Equal(1, Assert.Single(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "Girl Next Door").Value);
+    }
+
+    private static void CaptureHardcoreComponents(MenuController menu, string meltdownId, string bookId)
+    {
+        if (Environment.GetEnvironmentVariable("MEMORIA_MODS_PREVIEW_OUTPUT") is not { Length: > 0 } output)
+        {
+            return;
+        }
+
+        menu.SelectEntry("mod-settings", meltdownId, allowDisabled: true);
+        menu.Navigate(MenuInput.Right);
+        menu.PrepareViewport(1280, 768);
+        UiView view = menu.BuildView();
+        view.Resize(1280, 768);
+        using SKBitmap bitmap = new(1280, 768, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        using (BattlePreviewCanvas canvas = new(bitmap, gameDirectory: ""))
+        {
+            view.Draw(canvas, new UiTheme());
+        }
+        Directory.CreateDirectory(output);
+        bitmap.SavePng(Path.Combine(output, "mod-settings-hardcore.png"));
+        menu.Navigate(MenuInput.Left);
+        menu.SelectEntry("mod-settings", bookId);
     }
 
     [Theory]
@@ -416,6 +468,7 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.Equal("mod-settings", menu.BuildView().FocusedElement?.Id);
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("mod-settings", menu.ScreenId);
+        menu.Navigate(MenuInput.Right);
         AssertLanguage("French description");
 
         foreach ((string language, string description) in new[] { ("ja", "Japanese description"), ("ru", "Russian description"), ("it", "English description") })
@@ -437,6 +490,66 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
             Assert.Equal(description, setting.Help);
             Assert.Equal(description, Assert.IsType<UiLabel>(Element(menu, "mod-setting-description-component/" + id)).Text);
         }
+    }
+
+    [Fact]
+    public void OfflineSettingsGroupInstalledAndBundledCopiesByComponentIdentity()
+    {
+        WriteBundled("Girl Next Door/mod.ini", "enabled=0");
+        string folder = Path.Combine(root, "Mods", "Memoria", "Magazine");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "mod.json"), """{"id":"girl-next-door","name":"Girl Next Door","package":"Memoria","description":{"fr":"Lire le magazine.","en":"Read the magazine."}}""");
+        WriteStatusMod("Meltdown", "memoria-meltdown");
+        using ModRuntime runtime = new(root, watch: false, debounce: TimeSpan.Zero);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Contains(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "Girl Next Door");
+        Assert.Contains(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "girl-next-door");
+
+        MenuController menu = Menu(runtime, ModRuntime.MemoriaPackageId);
+        menu.ConnectLocalizationText((_, original) => original, () => "fr");
+        menu.Execute(new("mod-settings-open", ModRuntime.MemoriaPackageId));
+        Assert.DoesNotContain(menu.Entries, entry => entry.Label is "Girl Next Door" or "Meltdown");
+        menu.SelectEntry("mod-settings", "mod-settings-category-Items");
+        menu.Navigate(MenuInput.Right);
+        MenuEntry cover = Assert.Single(menu.Entries, entry => entry.Label == "Girl Next Door");
+        Assert.Equal("official-memoria-girl-next-door", cover.Id);
+        Assert.Equal("Lire le magazine.", cover.Help);
+        menu.SelectEntry("mod-settings", "mod-settings-category-Battle");
+        menu.Navigate(MenuInput.Right);
+        Assert.Contains(menu.Entries, entry => entry.Label == "Meltdown");
+        Assert.Single(menu.Entries, entry => entry.Label == "Girl Next Door");
+    }
+
+    [Fact]
+    public void LocalComponentsInDescriptorGroupsHaveTheirOwnCard()
+    {
+        const string component = "local-example";
+        string folder = Path.Combine(root, "Mods", "Memoria", "Example");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "mod.json"), """{"id":"local-example","name":"Local example","package":"Example group","description":{"en":"Component settings."}}""");
+        using ModRuntime runtime = new(root, watch: false, debounce: TimeSpan.Zero);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        ModPackage package = Assert.Single(runtime.InstalledPackages, installed => installed.Descriptor?.Id == component);
+        string groupId = Assert.IsType<string>(ModRuntime.SettingsGroupId(package));
+        MenuController menu = new();
+        menu.ConnectMods(runtime);
+        menu.Open("mods");
+        menu.Execute(new("mod-settings-open", groupId));
+        menu.Navigate(MenuInput.Right);
+        menu.Navigate(MenuInput.Down);
+        Assert.Equal("mod-setting-component/" + component, menu.SelectedEntry?.Id);
+        UiButton actions = Assert.IsType<UiButton>(Element(menu, "mod-setting-component/" + component + "-actions"));
+        Assert.Equal("⋯", actions.Text);
+        Assert.Contains("Actions", Assert.IsType<UiLabel>(Element(menu, "mod-settings-help")).Text);
+        menu.Navigate(MenuInput.Tab);
+        Assert.Same(actions, menu.BuildView().FocusedElement);
+        menu.Navigate(MenuInput.Alternate);
+        Assert.Equal("mods-library-actions", menu.ScreenId);
+        Assert.IsType<UiButton>(Element(menu, "component-action-toggle"));
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("mod-setting-component/" + component, menu.BuildView().FocusedElement?.Id);
     }
 
     private void WriteBundled(string relativePath, string content)

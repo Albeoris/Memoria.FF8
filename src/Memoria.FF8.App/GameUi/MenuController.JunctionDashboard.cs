@@ -36,7 +36,7 @@ public sealed partial class MenuController
         bool changed = junctionViewportWidth != width || junctionViewportHeight != height;
         junctionViewportWidth = width;
         junctionViewportHeight = height;
-        if (changed && (IsJunctionDashboard || IsModDestination(ScreenId) || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mod-settings" or "mods-preview" or "mods-library-details"))
+        if (changed && (IsJunctionDashboard || IsModDestination(ScreenId) || IsModDiagnosticsScreen || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mod-settings" or "mods-preview" or "mods-library-details"))
         {
             _view = null;
         }

@@ -47,6 +47,7 @@ public sealed record ModPackageView(ModPackage Package, ModEffectiveStatus? Comm
     public ModPackagePresentationKind PresentationKind { get; init; }
     public ModPackageProblemKind ProblemKind { get; init; }
     public string? CompatibilityAcquisition { get; init; }
+    public IReadOnlyList<ModPackageView> Components { get; init; } = [];
 }
 
 /// <summary>An immutable presentation snapshot. Reading it never discovers files or changes activation.</summary>

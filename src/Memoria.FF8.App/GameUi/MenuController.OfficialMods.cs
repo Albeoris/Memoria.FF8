@@ -4,7 +4,16 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private IEnumerable<RemoteModEntry> OfficialEntries => OrdinaryCatalogEntries.Where(entry => entry.Official is not null);
+    private IEnumerable<RemoteModEntry> OfficialEntries => OrdinaryCatalogEntries.Where(entry => entry.Official is not null)
+        .DistinctBy(entry => entry.Official!.CatalogId);
+
+    private IEnumerable<RemoteModEntry> OfficialSettingsEntries()
+    {
+        IEnumerable<RemoteModEntry> retained = (modLibrarySnapshot?.Installations ?? []).Select(installation => installation.Entry).OfType<RemoteModEntry>()
+            .Concat(OrdinaryJobs.Select(job => job.Entry)).Where(entry => entry.Official is not null && !LanguagePackages.IsLanguage(entry))
+            .Select(entry => entry with { IsStale = true });
+        return OfficialEntries.Concat(retained).DistinctBy(entry => entry.Official!.CatalogId);
+    }
 
     private bool ApplicableOfficialComponent(RemoteModEntry entry)
     {
@@ -30,113 +39,182 @@ public sealed partial class MenuController
             : entry;
     }
 
-    private string MemoriaAvailability(string status)
+    private static string OfficialSettingsId(OfficialModComponent component)
     {
-        RemoteModEntry[] applicable = OfficialEntries.Where(ApplicableOfficialComponent).ToArray();
-        if (applicable.Length == 0)
-        {
-            return status;
-        }
-        int local = OrdinaryInstalledMods.Count(package => package is { Format: ModFormat.Memoria } && (package.Descriptor is { } descriptor ? descriptor.Group.Equals(ModRuntime.MemoriaPackageId, StringComparison.OrdinalIgnoreCase) : package.IsBundled)
-            && package.Status != ModEffectiveStatus.IncompatibleEdition && !applicable.Any(entry => MatchesOfficialComponent(package, entry.Official!)));
-        int installed = local + applicable.Count(entry => ManagedMod(entry) is { Available: true, Pending: false }
-            || OrdinaryInstalledMods.Any(package => MatchesOfficialComponent(package, entry.Official!) && package.Status != ModEffectiveStatus.IncompatibleEdition));
-        int cached = applicable.Count(entry => ManagedMod(entry) is not { Available: true, Pending: false } && (EntryJob(entry) is { CanInstall: true } || ManagedMod(entry) is { Pending: true }));
-        int total = local + applicable.Length;
-        int available = installed + cached;
-        List<string> badges = [];
-        if (installed > 0)
-        {
-            badges.Add(status);
-        }
-        if (available == 0)
-        {
-            badges.Add(SystemText("mods.official.not-downloaded", "Not downloaded"));
-        }
-        else if (available < total)
-        {
-            badges.Add(FormatSystemText("mods.official.partial", "Partially downloaded · {0} of {1} components available locally", available, total));
-        }
-        else if (installed == 0)
-        {
-            badges.Add(SystemText("mods.official.downloaded", "Downloaded · Ready to install"));
-        }
-        if (cached > 0)
-        {
-            badges.Add(FormatSystemText("mods.official.local-counts", "{0} installed · {1} downloaded", installed, cached));
-        }
-        if (applicable.Any(CatalogUpdateAvailable))
-        {
-            badges.Add(SystemText("mods.official.update", "Update available"));
-        }
-        return badges.Count == 0 ? status : string.Join(" · ", badges);
+        return "official-" + (OfficialModCatalog.SameComponent(component.Id, OfficialModCatalog.GirlNextDoor.Id) ? OfficialModCatalog.GirlNextDoor.Id : component.Id);
     }
 
-    private void AddOfficialSettingsRows(List<ModSettingsRow> rows)
+    private static bool MatchesOfficialComponent(BehaviorModSetting setting, OfficialModComponent component)
     {
-        foreach (RemoteModEntry entry in OfficialEntries)
+        return setting is { Behavior: "component", ParentComponent: null }
+            && (setting.Parameter.Equals(component.SettingsKey, StringComparison.OrdinalIgnoreCase)
+                || OfficialModCatalog.SameComponent(setting.Descriptor?.Id, component.Id)
+                || OfficialModCatalog.SameComponent(setting.Parameter, component.Id)
+                || OfficialModCatalog.SameComponent(component.Id, OfficialModCatalog.GirlNextDoor.Id)
+                    && setting.Parameter.Equals(OfficialModCatalog.LegacyGirlNextDoorSettingsKey, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private int FindOfficialComponentSettingIndex(OfficialModComponent component)
+    {
+        string canonicalId = OfficialModCatalog.SameComponent(component.Id, OfficialModCatalog.GirlNextDoor.Id) ? OfficialModCatalog.GirlNextDoor.Id : component.Id;
+        return Enumerable.Range(0, modSettings.Length).Where(index => MatchesOfficialComponent(modSettings[index], component))
+            .OrderByDescending(index => modSettings[index].Descriptor?.Id == canonicalId)
+            .ThenByDescending(index => modSettings[index].Descriptor is not null)
+            .ThenByDescending(index => modSettings[index].Parameter == component.SettingsKey).FirstOrDefault(-1);
+    }
+
+    private ModSettingsRow OfficialComponentRow(RemoteModEntry entry, int depth)
+    {
+        OfficialModComponent component = entry.Official!;
+        NativeModDescriptor? descriptor = InstalledOfficialDescriptor(component);
+        string label = descriptor?.Name ?? entry.Name;
+        string description = descriptor?.DescriptionForLanguage(interfaceLanguage?.Invoke())
+            ?? LocalizedOfficialDescription(component, string.IsNullOrWhiteSpace(entry.Description) ? component.Description : entry.Description);
+        return new(new(OfficialSettingsId(component), label, description, Action: new("official-component-actions")), Depth: depth, Official: entry);
+    }
+
+    private string LocalizedOfficialDescription(OfficialModComponent component, string description)
+    {
+        return OfficialModCatalog.SameComponent(component.Id, OfficialModCatalog.GirlNextDoor.Id) && description == OfficialModCatalog.GirlNextDoor.Description
+            ? SystemText("mods.settings.component.girl-next-door.description", description) : description;
+    }
+
+    private string OfficialComponentStatus(RemoteModEntry entry, bool installed)
+    {
+        ModLibraryInstallation? installation = ManagedMod(entry);
+        ModLibraryJob? job = EntryJob(entry);
+        string status = installed && installation is null && job is null
+            ? SystemText("mods.library.installed-manually", "Installed manually")
+            : CatalogStatus(entry);
+        return job is { CanPause: true } or { CanResume: true } or { CanRetry: true } or { CanCancel: true }
+            ? status + " · " + DownloadProgress(job) : status;
+    }
+
+    private void OpenComponentActions(ModSettingsRow row)
+    {
+        if (!row.HasComponentActions)
         {
-            OfficialModComponent component = entry.Official!;
-            ModLibraryInstallation? installation = ManagedMod(entry);
-            ModLibraryJob? job = EntryJob(entry);
-            ModPackageReplacement? replacement = ReplacementFor(entry);
-            BehaviorModSetting? toggle = FindOfficialComponentSetting(component);
-            NativeModDescriptor? installed = InstalledOfficialDescriptor(component);
-            bool hasToggle = toggle is not null || installed is not null;
-            if (hasToggle && job is null && installation is not ({ Pending: true } or { Available: false } or { Version.Length: 0 } or { LastChangeError: not null }) && replacement is null)
+            return;
+        }
+        if (!_screens.ContainsKey(CatalogActionsScreen))
+        {
+            RegisterCatalogWorkspaceScreens();
+        }
+        OpenCatalogOverlay(CatalogActionsScreen, buildActions: () =>
+        {
+            ModSettingsRow current = ModSettingsRows().FirstOrDefault(candidate => candidate.Entry.Id == row.Entry.Id) ?? row;
+            return BuildComponentActions(current);
+        });
+    }
+
+    private CatalogActionMenu BuildComponentActions(ModSettingsRow row)
+    {
+        List<CatalogAction> actions = [];
+        void Add(string id, string label, Action execute, bool mutation = true)
+        {
+            actions.Add(new(id, label, () =>
             {
-                continue;
-            }
-            string label = installed?.Name ?? (toggle is null ? component.Name : ModSettingLabel(toggle));
-            string description = installed?.DescriptionForLanguage(interfaceLanguage?.Invoke()) ?? (toggle is null ? component.Description : ModSettingDescription(toggle));
-            string action = "";
-            string state = CatalogStatus(entry);
-            if (job is { CanInstall: true } && installation is not { Pending: true })
-            {
-                action = job.Replacement is not null || component.RequiresExplicitEnable ? "install" : "enable";
-                state = action == "install" ? InstallJobLabel(job) : SystemText("mods.official.install-enable", "Install & enable");
-            }
-            else if (job is { CanPause: true } or { CanResume: true } or { CanRetry: true } or { CanCancel: true })
-            {
-                action = "transfer";
-                state += " · " + DownloadProgress(job);
-            }
-            else if (installation is { Pending: true })
-            {
-                if (installation.PendingEnable)
+                Back();
+                if (!mutation || !RejectCatalogMutation())
                 {
-                    action = "cancel-enable";
-                    state += " · " + SystemText("mods.official.cancel-enable", "Cancel enable request");
+                    execute();
                 }
-            }
-            else if (replacement is { } replace)
+            }, !mutation || !IsFixtureContext));
+        }
+        if (row is { SettingIndex: int toggleIndex, Entry.Enabled: true } && modSettings[toggleIndex] is { Control: "toggle" } setting)
+        {
+            string label = setting.Value != 0 ? CatalogWorkspaceText("disable", "Disable") : CatalogWorkspaceText("enable", "Enable");
+            Add("component-action-toggle", label, () =>
             {
-                action = replace is ModPackageReplacement.Update ? "update" : "reinstall";
-                state = ReplacementLabel(replace);
+                if (ModSettingsRows().FirstOrDefault(candidate => candidate.Entry.Id == row.Entry.Id) is { SettingIndex: int index } current)
+                {
+                    ApplyModSetting(index, setting.Value != 0 ? 0 : 1, current.Expanded.HasValue);
+                }
+            });
+        }
+        if (row.Expanded is bool expanded)
+        {
+            Add("component-action-expand", ModSettingsExpansionLabel(expanded), () =>
+            {
+                if (ModSettingsRows().FirstOrDefault(candidate => candidate.Entry.Id == row.Entry.Id) is { SettingIndex: int settingIndex })
+                {
+                    SetModSettingsComponentExpanded(settingIndex, !expanded);
+                }
+            }, mutation: false);
+        }
+        if (row.LocalPackage is { } package && modService?.CanDeleteLocalPackage(package) == true && localModDeletion is null)
+        {
+            Add("component-action-delete", SystemText("mods.package.confirm-delete", "Delete local mod"), () => ConfirmLocalModDeletion(package));
+        }
+        if (row.Official is not { } entry)
+        {
+            if (row.LocalPackage is { } local && HasInstalledModPreview(local))
+            {
+                Add("component-action-preview", SystemText("mods.library.preview", "Preview changes"), () => OpenModPreview(null, local), mutation: false);
+            }
+            return new(row.Entry.Label, row.Warning ?? "", actions);
+        }
+
+        void AddPackageAction(string id, string label, bool mutation = true)
+        {
+            Add("official-action-" + id, label, () => ExecuteOfficialSettingsAction(new("official-setting", CatalogIdentity(entry), Value: id)), mutation);
+        }
+        OfficialModComponent component = entry.Official!;
+        ModLibraryInstallation? installation = ManagedMod(entry);
+        ModLibraryJob? job = EntryJob(entry);
+        bool hasToggle = row.SettingIndex is not null;
+        if (job is { CanInstall: true } && installation is not { Pending: true })
+        {
+            AddPackageAction("install", job.Replacement is not null || component.RequiresExplicitEnable || job.VersionWarning is not null
+                ? InstallJobLabel(job) : SystemText("mods.official.install-enable", "Install & enable"));
+        }
+        AddCatalogTransferActions(entry with { Name = row.Entry.Label }, job, Add);
+        if (job is not null)
+        {
+            Add("official-action-transfer", SystemText("mods.library.view-download", "View download"), () =>
+            {
+                selectedDownloadId = job.Id;
+                Push("mods-downloads");
+            }, mutation: false);
+        }
+        if (installation is { Pending: true })
+        {
+            if (installation.PendingEnable)
+            {
+                AddPackageAction("cancel-enable", SystemText("mods.official.cancel-enable", "Cancel enable request"));
+            }
+        }
+        else if (job is null)
+        {
+            if (ReplacementFor(entry) is { } replacement)
+            {
+                AddPackageAction(replacement == ModPackageReplacement.Update ? "update" : "reinstall", ReplacementLabel(replacement));
             }
             else if (CanDownload(entry) && (!hasToggle && installation is null || installation is { Available: false } or { Version.Length: 0 }))
             {
-                action = component.RequiresExplicitEnable || hasToggle || installation is not null ? "download" : "enable";
-                state = installation is { Available: false, FailedInitialInstall: false } or { Version.Length: 0 }
-                    ? SystemText("mods.official.download-repair", "Download & check repair")
+                bool repair = installation is { Available: false, FailedInitialInstall: false } or { Version.Length: 0 };
+                bool enable = !component.RequiresExplicitEnable && !hasToggle && installation is null;
+                if (enable)
+                {
+                    AddPackageAction("enable", SystemText("mods.official.download-enable", "Download & enable"));
+                }
+                string label = repair ? SystemText("mods.library.repair", "Download & check repair")
                     : hasToggle || installation is { FailedInitialInstall: false } ? SystemText("mods.official.download-update", "Download update")
-                    : component.RequiresExplicitEnable ? SystemText("mods.official.download", "Download") : SystemText("mods.official.download-enable", "Download & enable");
-                state += " · " + FormatOfficialSize(entry.Official!.Latest!.Artifact.Size);
-            }
-            rows.Add(new(new("official-" + component.Id, label + " · " + state, description + "\n" + (entry.CompatibilityError ?? installation?.LastChangeError ?? CatalogStatus(entry)), Action: new("official-setting", CatalogIdentity(entry), Value: action), Enabled: action.Length > 0)));
-            if (HasModPreview(entry))
-            {
-                rows.Add(new(new("official-preview-" + component.Id, "Preview changes · " + label, "Compare this component with the original game.", Action: new("official-setting", CatalogIdentity(entry), Value: "preview"))));
+                    : SystemText("mods.official.download", "Download");
+                AddPackageAction("download", label);
             }
         }
-        foreach (RemoteModEntry entry in OfficialEntries.Where(entry => ManagedMod(entry) is { CanUninstall: true, Pending: false } or { PendingRemoval: true }))
+        if (installation is { CanUninstall: true, Pending: false, PendingRemoval: false })
         {
-            bool pending = ManagedMod(entry)!.PendingRemoval;
-            string state = pending ? SystemText("mods.package.waiting-to-uninstall", "Uninstall pending") : SystemText("mods.package.uninstall", "Uninstall");
-            rows.Add(new(new("official-uninstall-" + entry.Official!.Id, entry.Name + " \u00b7 " + state, SystemText("mods.package.uninstall-description", "Schedule removal of this managed package."), Action: new("official-setting", CatalogIdentity(entry), Value: "uninstall"), Enabled: !pending)));
+            AddPackageAction("uninstall", SystemText("mods.package.uninstall", "Uninstall"));
         }
-        AddBatchRow(rows, false);
-        AddBatchRow(rows, true);
+        if (HasModPreview(entry))
+        {
+            Add("component-action-preview", SystemText("mods.library.preview", "Preview changes"), () => ExecuteOfficialSettingsAction(new("official-setting", CatalogIdentity(entry), Value: "preview")), mutation: false);
+        }
+        string status = OfficialComponentStatus(entry, hasToggle);
+        string description = string.Join("\n", new[] { status, entry.CompatibilityError, installation?.LastChangeError }.Where(line => !string.IsNullOrWhiteSpace(line)).Distinct());
+        return new(row.Entry.Label, description, actions);
     }
 
     private static string FormatOfficialSize(long bytes)
@@ -167,7 +245,7 @@ public sealed partial class MenuController
         {
             return false;
         }
-        if ((action.Kind is "official-batch" or "official-confirm" || action.Kind == "official-setting" && action.Value is not ("preview" or "transfer")) && RejectCatalogMutation())
+        if ((action.Kind is "official-batch" or "official-confirm" || action.Kind == "official-setting" && action.Value != "preview") && RejectCatalogMutation())
         {
             return true;
         }
@@ -212,7 +290,7 @@ public sealed partial class MenuController
         {
             return false;
         }
-        RemoteModEntry? selected = OfficialEntries.FirstOrDefault(entry => CatalogIdentity(entry) == action.SubjectId);
+        RemoteModEntry? selected = OfficialSettingsEntries().FirstOrDefault(entry => CatalogIdentity(entry) == action.SubjectId);
         if (action.Value == "preview" && selected is not null && HasModPreview(selected))
         {
             OpenModPreview(selected);
@@ -222,36 +300,38 @@ public sealed partial class MenuController
         {
             return true;
         }
-        if (action.Value == "enable" && CanDownload(selected))
+        if (action.Value == "enable" && CanDownload(selected) && EntryJob(selected) is null && ManagedMod(selected) is null)
         {
             modLibrary.DownloadAndEnable(selected);
         }
-        else if (action.Value == "download" && CanDownload(selected))
+        else if (action.Value == "download" && CanDownload(selected) && EntryJob(selected) is null && ManagedMod(selected) is not { Pending: true })
         {
             modLibrary.Queue(selected);
         }
-        else if (action.Value == "install" && EntryJob(selected) is { CanInstall: true } installJob)
+        else if (action.Value == "install" && EntryJob(selected) is { CanInstall: true } installJob && ManagedMod(selected) is not { Pending: true })
         {
-            ConfirmCheckedInstall(installJob);
+            if (installJob.Replacement is null && installJob.VersionWarning is null && !selected.Official!.RequiresExplicitEnable)
+            {
+                modLibrary.DownloadAndEnable(selected);
+            }
+            else
+            {
+                ConfirmCheckedInstall(installJob);
+            }
         }
-        else if (action.Value == "update" && ReplacementFor(selected) == ModPackageReplacement.Update)
+        else if (action.Value == "update" && ReplacementFor(selected) == ModPackageReplacement.Update && EntryJob(selected) is null)
         {
             modLibrary.QueueReplacement(selected, ModPackageReplacement.Update);
         }
-        else if (action.Value == "reinstall" && ReplacementFor(selected) == ModPackageReplacement.Reinstall)
+        else if (action.Value == "reinstall" && ReplacementFor(selected) == ModPackageReplacement.Reinstall && EntryJob(selected) is null)
         {
             modLibrary.QueueReplacement(selected, ModPackageReplacement.Reinstall);
         }
-        else if (action.Value == "transfer" && EntryJob(selected) is { } job)
-        {
-            selectedDownloadId = job.Id;
-            Push("mods-downloads");
-        }
-        else if (action.Value == "uninstall" && ManagedMod(selected) is { CanUninstall: true, Pending: false })
+        else if (action.Value == "uninstall" && ManagedMod(selected) is { CanUninstall: true, Pending: false, PendingRemoval: false })
         {
             ConfirmManagedUninstall(selected);
         }
-        else if (action.Value == "cancel-enable")
+        else if (action.Value == "cancel-enable" && ManagedMod(selected) is { Pending: true, PendingEnable: true })
         {
             modLibrary.CancelPendingEnable(selected);
         }

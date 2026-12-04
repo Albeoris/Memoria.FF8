@@ -253,23 +253,13 @@ public sealed partial class ModRuntime
 
     private static ModPackageView CreateMemoriaGroup(string name, ModPackageView[] components)
     {
-        ModPackageView representative = components.FirstOrDefault(item => item.NeedsAttention)
-            ?? components.FirstOrDefault(item => item.ProblemKind == ModPackageProblemKind.Pending)
-            ?? components.FirstOrDefault(item => item.CommittedStatus == ModEffectiveStatus.Active)
-            ?? components.FirstOrDefault(item => item.Package.RequestedEnabled)
-            ?? components[0];
-        ModPackage package = representative.Package with
+        ModPackage package = new(ComponentGroupId(name), name, ModFormat.Memoria, null, components.Any(item => item.Package.RequestedEnabled), ModEffectiveStatus.Disabled, "")
         {
-            Id = ComponentGroupId(name),
-            Name = name,
-            Descriptor = null,
-            IsSettingsGroup = true,
-            RequestedEnabled = components.Any(item => item.Package.RequestedEnabled),
-            RootDirectory = Path.GetDirectoryName(representative.Package.RootDirectory) ?? representative.Package.RootDirectory,
-            HasLocalization = false,
-            LocalizationOnly = false
+            IsSettingsGroup = true
         };
-        ModEffectiveStatus? committedStatus = components.Any(item => item.CommittedStatus == ModEffectiveStatus.Active) ? ModEffectiveStatus.Active : representative.CommittedStatus;
-        return representative with { Package = package, CommittedStatus = committedStatus, CanToggle = false };
+        return new(package, null, "", null, components.Any(item => item.NeedsAttention), false)
+        {
+            Components = Array.AsReadOnly(components)
+        };
     }
 }

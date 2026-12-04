@@ -5,6 +5,7 @@ namespace Memoria.FF8.Ui;
 public sealed record UiAppearanceStyle
 {
     public static UiAppearanceStyle Graphite { get; } = new();
+    public static UiAppearanceStyle SlateBlue { get; } = new() { WindowColor = "#1A2738", FocusColor = "#C7DBEF", Texture = "Smooth", BorderThickness = 1 };
     public static UiAppearanceStyle Midnight { get; } = new() { WindowColor = "#203A56", FocusColor = "#7EE3EC", Texture = "Smooth", BorderThickness = 1, ComfortableRows = true };
 
     public string WindowColor { get; init; } = "#414347";

@@ -32,6 +32,7 @@ public sealed partial class MenuController
 
         private int Count => downloads ? jobs.Length : entries.Length;
         private bool IsMemoriaPackage => !downloads && entries.ElementAtOrDefault(selected)?.Id == CatalogMemoriaId;
+        private bool IsIncompatibleGroup => !downloads && entries.ElementAtOrDefault(selected)?.Id == CatalogIncompatibleId;
         private RemoteModEntry? Entry => downloads ? jobs.ElementAtOrDefault(selected)?.Entry : entries.ElementAtOrDefault(selected)?.Entry ?? menus.RetainedUnlistedCatalogEntry;
         private ModLibraryJob? Job => downloads ? jobs.ElementAtOrDefault(selected) : Entry is { } entry ? menus.CatalogCardJob(entry) : null;
 
@@ -80,14 +81,16 @@ public sealed partial class MenuController
                 AddButton("library-filters", menus.CatalogWorkspaceText("filter-button", "Filters"), menus.OpenCatalogFilters);
                 AddButton("library-clear", menus.CatalogWorkspaceText("clear-button", "Clear"), menus.ClearCatalogFilters);
             }
-            AddButton("library-refresh", Caption("refresh", "Refresh"), () => menus.MutateCatalog(() => menus.modLibrary!.RefreshCatalog()));
-            controls["library-refresh"].Enabled = !menus.IsFixtureContext && !menus.modLibrarySnapshot!.Catalog.IsRefreshing;
+            if (!downloads && !menus.IsFixtureContext && menus.modLibrarySnapshot!.Catalog is { Error: not null, IsRefreshing: false })
+            {
+                AddButton("library-refresh", Caption("retry", "Retry"), () => menus.modLibrary!.RefreshCatalog());
+            }
             table = new CatalogTable(this) { Id = "commands", Focusable = true };
             Add(table);
 
             description = new() { Id = "library-description", MeasureContent = true, OffsetChanged = offset => menus.catalogInspectorOffset = offset };
             UiStack reading = new() { Gap = 8, UseMeasuredSizes = true };
-            title = new() { Text = IsMemoriaPackage ? ModRuntime.MemoriaPackageId : Entry?.Name ?? "", TextFlow = UiTextFlow.Wrap };
+            title = new() { Text = !downloads && entries.ElementAtOrDefault(selected) is { } row ? row.Name : Entry?.Name ?? "", TextFlow = UiTextFlow.Wrap };
             text = new() { Text = InspectorDescription(), TextFlow = UiTextFlow.Wrap };
             if (title.Text.Length > 0)
             {
@@ -98,14 +101,19 @@ public sealed partial class MenuController
             Add(description);
             menus.catalogInspectorScroll = description;
 
-            CatalogAction primary = PrimaryAction();
-            AddButton(primary.Id, primary.Label, primary.Execute);
-            controls[primary.Id].Enabled = primary.Enabled;
-            if (Entry is { } entry && menus.CanCompareOriginal(entry, Job))
+            CatalogAction primary = IsIncompatibleGroup
+                ? new("library-expand-group", menus.CatalogWorkspaceText(menus.catalogIncompatibleExpanded ? "collapse-group" : "expand-group", menus.catalogIncompatibleExpanded ? "Collapse group" : "Show mods"), menus.ToggleIncompatibleCatalogGroup)
+                : menus.CatalogPrimaryAction(Entry, Job, IsMemoriaPackage, downloads);
+            AddButton("library-primary", primary.Label, primary.Execute);
+            controls["library-primary"].Enabled = primary.Enabled;
+            if (Entry is { } entry && menus.HasModPreview(entry))
             {
                 AddButton("library-preview", menus.CatalogWorkspaceText("compare-original", "Compare with original"), () => menus.CompareCatalogWithOriginal(entry, Job));
             }
-            AddButton("library-actions", menus.CatalogWorkspaceText("actions", "Actions"), () => menus.OpenCatalogActions(Entry, Job, IsMemoriaPackage));
+            if (Entry is not null || IsMemoriaPackage)
+            {
+                AddButton("library-actions", menus.CatalogWorkspaceText("actions", "Actions"), () => menus.OpenCatalogActions(Entry, Job, IsMemoriaPackage));
+            }
             AddButton("library-prev", Caption("previous", "← Previous"), () => Move(-1, true));
             AddButton("library-next", Caption("next", "Next →"), () => Move(1, true));
             progress = new() { Id = "library-progress", Min = 0, Max = 1, Value = Job?.TotalBytes is > 0 ? (float)((double)Job.ReceivedBytes / Job.TotalBytes.Value) : 0 };
@@ -123,80 +131,13 @@ public sealed partial class MenuController
             _ => Caption("recent", "Recent")
         };
 
-        private CatalogAction PrimaryAction()
-        {
-            CatalogAction Action(string label, Action click, bool enabled = true) => new("library-primary", label, click, enabled);
-            CatalogAction Mutation(string label, Action click) => Action(label, () => menus.MutateCatalog(click), !menus.IsFixtureContext);
-            if (IsMemoriaPackage)
-            {
-                return Action(menus.CatalogWorkspaceText("components", "Components"), menus.OpenCatalogMemoriaComponents);
-            }
-            if (Job is { IsHistory: false } job)
-            {
-                if (job.CanInstall)
-                {
-                    return Mutation(menus.InstallJobLabel(job), () => menus.ConfirmCheckedInstall(job));
-                }
-                if (job.CanOpenDownloadPage)
-                {
-                    return Mutation(Caption("open-download-page", "Open download page"), () => menus.modLibrary!.OpenDownloadPage(job.Id));
-                }
-                if (job.CanRetry)
-                {
-                    return Mutation(Caption("retry", "Retry"), () => menus.modLibrary!.Retry(job.Id));
-                }
-                if (job.CanResume)
-                {
-                    return Mutation(Caption("resume", "Resume"), () => menus.modLibrary!.Resume(job.Id));
-                }
-                if (job.CanPause)
-                {
-                    return Mutation(Caption("pause", "Pause"), () => menus.modLibrary!.Pause(job.Id));
-                }
-                return Action(menus.LibraryJobPhase(job), menus.OpenLibraryDetails, false);
-            }
-            if (Entry is { } entry)
-            {
-                if (menus.ManagedMod(entry) is { Pending: true })
-                {
-                    return Action(Caption("view-pending", "View pending change"), menus.OpenLibraryDetails);
-                }
-                if (menus.CanRequestCatalogDownload(entry, null) && (menus.ManagedRepairNeeded(entry) || menus.ManagedMod(entry) is { Version.Length: 0 }))
-                {
-                    return Mutation(Caption("repair", "Download & check repair"), () => menus.QueueCatalogForReview(entry));
-                }
-                if (menus.ReplacementFor(entry) is ModPackageReplacement.Update)
-                {
-                    return Mutation(menus.ReplacementLabel(ModPackageReplacement.Update), () => menus.modLibrary!.QueueReplacementAndInstall(entry, ModPackageReplacement.Update));
-                }
-                if (menus.AssociatedMod(entry) is { } local)
-                {
-                    if (local.CanToggle && menus.modService?.GetPackageLockReason(local.Package.Id) is null)
-                    {
-                        string label = local.Package.RequestedEnabled ? menus.CatalogWorkspaceText("disable", "Disable") : menus.CatalogWorkspaceText("enable", "Enable");
-                        return Mutation(label, () => menus.ExecuteModAction(new("mod-toggle", local.Package.Id)));
-                    }
-                    return Action(Caption("view-installed", "View installed mod"), () => menus.OpenInstalledCatalogMod(local.Package.Id));
-                }
-                if (menus.ReplacementFor(entry) is ModPackageReplacement.Reinstall)
-                {
-                    return Mutation(menus.ReplacementLabel(ModPackageReplacement.Reinstall), () => menus.modLibrary!.QueueReplacementAndInstall(entry, ModPackageReplacement.Reinstall));
-                }
-                if (menus.ManagedMod(entry) is { FailedInitialInstall: false } || downloads)
-                {
-                    return Action(Caption("full-details", "Full details"), menus.OpenLibraryDetails);
-                }
-                if (menus.CanRequestCatalogDownload(entry, null))
-                {
-                    return Mutation(menus.SystemText("mods.package.install", "Install"), () => menus.modLibrary!.DownloadAndInstall(entry));
-                }
-                return Action(Caption("full-details", "Full details"), menus.OpenLibraryDetails);
-            }
-            return Action(Caption("full-details", "Full details"), menus.OpenLibraryDetails, false);
-        }
-
         private void OpenInspector()
         {
+            if (IsIncompatibleGroup)
+            {
+                menus.ToggleIncompatibleCatalogGroup();
+                return;
+            }
             if (Entry is null && !IsMemoriaPackage)
             {
                 return;
@@ -312,9 +253,9 @@ public sealed partial class MenuController
             float buttonWidth = Math.Min(160 * scale, content.Width * 0.22f);
             bool listVisible = wide || !showCard;
             bool showSearch = !downloads && listVisible;
-            float refreshWidth = Math.Min(136 * scale, content.Width * 0.19f);
+            float refreshWidth = controls.ContainsKey("library-refresh") ? Math.Min(136 * scale, content.Width * 0.19f) : 0;
             Place("library-refresh", new(content.Right - refreshWidth, top, refreshWidth, height), listVisible);
-            float filtersX = content.Right - refreshWidth - gap - buttonWidth;
+            float filtersX = content.Right - (refreshWidth == 0 ? 0 : refreshWidth + gap) - buttonWidth;
             Place("library-filters", new(filtersX, top, buttonWidth, height), showSearch);
             bool clear = showSearch && Count == 0 && menus.HasCatalogFilters;
             float clearX = filtersX - gap - buttonWidth;
@@ -352,18 +293,20 @@ public sealed partial class MenuController
         {
             float gap = 6;
             UiRect inner = card.Inset(8);
+            bool hasSelection = Entry is not null || IsMemoriaPackage || IsIncompatibleGroup;
             bool hasComparison = controls.ContainsKey("library-preview");
-            float actions = Math.Min(inner.Width * 0.28f, 150 * scale);
-            float width = Math.Max(0, inner.Width - actions - gap);
+            bool hasActions = controls.TryGetValue("library-actions", out UiElement? actionButton);
+            float actions = hasActions ? Math.Min(inner.Width * 0.28f, 150 * scale) : 0;
+            float width = Math.Max(0, inner.Width - actions - (hasActions ? gap : 0));
             float primary = hasComparison ? width * 0.42f : width;
             float compare = Math.Max(0, width - primary - gap);
-            float height = Math.Max(controls["library-primary"].Measure(new(primary, inner.Height)).Height, controls["library-actions"].Measure(new(actions, inner.Height)).Height);
+            float height = Math.Max(controls["library-primary"].Measure(new(primary, inner.Height)).Height, actionButton?.Measure(new(actions, inner.Height)).Height ?? 0);
             if (hasComparison)
             {
                 height = Math.Max(height, controls["library-preview"].Measure(new(compare, inner.Height)).Height);
             }
-            float y = inner.Bottom - height;
-            Place("library-primary", new(inner.X, y, primary, height), showCard);
+            float y = hasSelection ? inner.Bottom - height : inner.Bottom;
+            Place("library-primary", new(inner.X, y, primary, height), showCard && hasSelection);
             Place("library-preview", new(inner.X + primary + gap, y, compare, height), showCard && hasComparison);
             Place("library-actions", new(inner.Right - actions, y, actions, height), showCard);
             bool showProgress = showCard && Job is { Phase: "Downloading", TotalBytes: > 0 };
@@ -410,6 +353,10 @@ public sealed partial class MenuController
 
         private string InspectorDescription()
         {
+            if (IsIncompatibleGroup)
+            {
+                return entries[selected].Status;
+            }
             if (IsMemoriaPackage)
             {
                 return string.Join("\n", menus.LibraryDetails().Skip(1));
@@ -457,6 +404,8 @@ public sealed partial class MenuController
 
         private sealed class CatalogTable(ModCatalogElement owner) : UiElement
         {
+            private readonly ModListText listText = new();
+
             protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
             {
                 theme.Panel(canvas, Bounds);
@@ -479,7 +428,7 @@ public sealed partial class MenuController
                     {
                         string empty = owner.downloads ? owner.Caption("no-downloads", "No downloads. Browse Catalog to download and check a package.")
                             : owner.menus.HasCatalogFilters ? owner.Caption("no-matches", "No matching mods · Clear filters")
-                            : owner.Caption("catalog-unavailable", "Catalog unavailable · Refresh to retry. Installed mods remain available.");
+                            : owner.menus.modLibrarySnapshot?.Catalog.IsRefreshing == true ? owner.Caption("refreshing-catalog", "Refreshing catalog…") : owner.Caption("catalog-unavailable", "Catalog unavailable");
                         canvas.Text(empty, 17 * owner.scale, Bounds.Inset(10), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
                     }
                 }
@@ -499,18 +448,17 @@ public sealed partial class MenuController
                 }
                 float width = Math.Max(0, right - x);
                 string name = owner.downloads ? entry!.Name : owner.entries[index].Name;
+                if (!owner.downloads && owner.entries[index].Id == CatalogIncompatibleId)
+                {
+                    name = (owner.menus.catalogIncompatibleExpanded ? "▾ " : "▸ ") + name;
+                }
                 string caption = owner.downloads ? owner.JobGroupLabel(owner.jobs[index]) + " · " + owner.menus.LibraryJobPhase(owner.jobs[index])
                     : entry is null ? owner.entries[index].Status : string.Join(" · ", new[] { entry.Author, entry.Category, owner.menus.CatalogStatus(entry) }.Where(value => value.Length > 0));
-                canvas.Text(name, 18 * owner.scale, new(x, row.Y + 3, width, row.Height * 0.35f), theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);
-                canvas.Text(caption, 13 * owner.scale, new(x, row.Y + row.Height * 0.37f, width, row.Height * 0.28f), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
+                canvas.Text(listText.Fit(canvas, name, 18 * owner.scale, width), 18 * owner.scale, new(x, row.Y + 3, width, row.Height * 0.35f), theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);
+                canvas.Text(listText.Fit(canvas, caption, 13 * owner.scale, width), 13 * owner.scale, new(x, row.Y + row.Height * 0.37f, width, row.Height * 0.28f), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
                 string excerpt = owner.downloads ? owner.menus.DownloadProgress(owner.jobs[index]) : entry is null
-                    ? owner.menus.CatalogWorkspaceText("components-description", "Manage Memoria components and their settings.") : entry.Description;
-                int newline = excerpt.AsSpan().IndexOfAny('\r', '\n');
-                if (newline >= 0)
-                {
-                    excerpt = excerpt[..newline];
-                }
-                canvas.Text(excerpt, 14 * owner.scale, new(x, row.Y + row.Height * 0.65f, width, row.Height * 0.31f), theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);
+                    ? owner.entries[index].Id == CatalogMemoriaId ? owner.menus.CatalogWorkspaceText("components-description", "Manage Memoria components and their settings.") : "" : entry.Description;
+                canvas.Text(listText.Fit(canvas, excerpt, 14 * owner.scale, width), 14 * owner.scale, new(x, row.Y + row.Height * 0.65f, width, row.Height * 0.31f), theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);
             }
 
             public override bool Key(UiKey key)
@@ -541,7 +489,11 @@ public sealed partial class MenuController
                 }
                 owner.menus.modFocusedControlId = "commands";
                 owner.Select(owner.first + offset);
-                if (!owner.wide)
+                if (owner.IsIncompatibleGroup)
+                {
+                    owner.menus.ToggleIncompatibleCatalogGroup();
+                }
+                else if (!owner.wide)
                 {
                     owner.menus.catalogInspectorOpen = true;
                     owner.menus.modFocusedControlId = "library-description";
