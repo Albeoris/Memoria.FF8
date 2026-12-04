@@ -28,8 +28,8 @@ internal sealed partial class Ff7ModelAppearance
         using LgpArchive characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
         Ff7FieldModelResources original = Ff7FieldModelResources.Load(characters, field.Models.Models[0]);
         ModelCatalogEntry entry = assets.GetFieldModelSource("bghall_1", 0);
-        var catalog = Memoria.FF8.Assets.FieldCharacterCatalog.Create([entry], assets.LoadFieldModelSource);
         FieldModel target = assets.LoadFieldModelSource(entry);
+        var catalog = Memoria.FF8.Assets.FieldCharacterCatalog.Create([entry], _ => target);
         if (entry.ModelLibraryResource != "field/main_chr/d000.mch" || catalog.GetSource(entry.Id).RigId != StandardFieldSquallRig || Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy) != OpeningCloudRig)
         {
             throw new NotSupportedException("The selected field source does not implement the standard field Squall rig profile.");
@@ -40,13 +40,13 @@ internal sealed partial class Ff7ModelAppearance
             throw new NotSupportedException("The selected standard field geometry does not retain the calibrated anatomical sides.");
         }
         Ff7SemanticRetargeter retargeter = new(target, field.Models.Models[0], original, measured.Transform, StandardFieldSquallJoints, StandardFieldSquallFeet);
-        Dictionary<string, string> motions = new(StringComparer.OrdinalIgnoreCase)
+        Dictionary<string, int> motions = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["acfe.a"] = catalog.GetAnimation(entry.Id, 0).Id,
-            ["aaff.a"] = catalog.GetAnimation(entry.Id, 1).Id,
-            ["aaga.a"] = catalog.GetAnimation(entry.Id, 2).Id
+            ["acfe.a"] = 0,
+            ["aaff.a"] = 1,
+            ["aaga.a"] = 2
         };
-        Ff7ModelAppearance appearance = new(assets, catalog, entry.Id, "aaaa.hrc", measured.Transform, motions, retargeter, ["aaff.a", "aaga.a"], holdUnmappedAnimations: true)
+        Ff7ModelAppearance appearance = new(target, "aaaa.hrc", measured.Transform, motions, retargeter, ["aaff.a", "aaga.a"], holdUnmappedAnimations: true, selectedClips: assets.ResolveNativeFieldClips(entry, target))
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
             eyeHeadBone = StandardSquallHead,
@@ -67,7 +67,7 @@ internal sealed partial class Ff7ModelAppearance
         }
         Ff7FootContactBinding closeupFeet = new(["l_foot", "l_toes", "r_foot", "r_toes"], [19, 20]);
         Ff7SemanticRetargeter closeupRetargeter = new(target, closeupDescriptor, closeup, closeupCalibration.Transform, StandardFieldSquallJoints, closeupFeet);
-        appearance.variants.Add("clgd.hrc", new(assets, catalog, entry.Id, "clgd.hrc", closeupCalibration.Transform, new Dictionary<string, string>(), closeupRetargeter, holdUnmappedAnimations: true)
+        appearance.variants.Add("clgd.hrc", new(target, "clgd.hrc", closeupCalibration.Transform, new Dictionary<string, int>(), closeupRetargeter, holdUnmappedAnimations: true)
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(closeup.Hierarchy),
             eyeHeadBone = StandardSquallHead,

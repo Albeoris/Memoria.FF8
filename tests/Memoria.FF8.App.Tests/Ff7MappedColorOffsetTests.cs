@@ -6,7 +6,6 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
-using FieldCharacterCatalog = Memoria.FF8.Assets.FieldCharacterCatalog;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -41,9 +40,8 @@ public sealed class Ff7MappedColorOffsetTests
         }
 
         ModelCatalogEntry entry = assets.GetFieldModelSource("bghall_1", 0);
-        FieldCharacterCatalog catalog = FieldCharacterCatalog.Create([entry], assets.LoadFieldModelSource, TestContext.Current.CancellationToken);
         string clip = Path.GetFileNameWithoutExtension(descriptor.Animations[0]) + ".a";
-        Ff7ModelAppearance withoutPartBinding = new(assets, catalog, entry.Id, descriptor.Hrc, Matrix4x4.Identity, new Dictionary<string, string> { [clip] = catalog.GetAnimation(entry.Id, 0).Id });
+        Ff7ModelAppearance withoutPartBinding = new(assets.LoadFieldModelSource(entry), descriptor.Hrc, Matrix4x4.Identity, new Dictionary<string, int> { [clip] = 0 });
         Assert.True(withoutPartBinding.TryCreate(actor, descriptor, original, out _));
         Assert.Throws<NotSupportedException>(() => withoutPartBinding.TryCreate(actor with { ModelEffects = Offset(0, 0, 0) }, descriptor, original, out _));
     }

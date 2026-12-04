@@ -136,6 +136,12 @@ public sealed partial class GameAssets
         return applyModelOverride ? modelOverrides?.Apply(entry.Id, model) ?? model : model;
     }
 
+    /// <summary>Resolves published clips on a field source whose presentation consumer retains the native mesh and rig.</summary>
+    public IReadOnlyList<ModelAnimation> ResolveNativeFieldClips(ModelCatalogEntry entry, FieldModel original)
+    {
+        return modelOverrides?.ResolveNativeFieldClips(entry.Id, original) ?? original.Animations;
+    }
+
     private FieldModel ReadFieldModelCatalogSource(ModelCatalogEntry entry)
     {
         if (entry.Category != "Field" || entry.FieldId is not int fieldId || (uint)fieldId >= fieldNames.Length || entry.ResourcePath != $"field/{fieldNames[fieldId]}/chara.one" || entry.LoadError is not null)

@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using Memoria.FF7.Formats;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
-using FieldCharacterCatalog = Memoria.FF8.Assets.FieldCharacterCatalog;
 using Ff7FieldModelResources = Memoria.FF7.Resources.Ff7FieldModelResources;
 
 namespace Memoria.FF8;
@@ -12,43 +11,36 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
 {
     private readonly Dictionary<string, Ff7ModelAppearance> variants = new(StringComparer.OrdinalIgnoreCase);
-    private readonly GameAssets assets;
-    private readonly FieldCharacterCatalog catalog;
-    private readonly string sourceId;
     private readonly string nativeHrc;
     private readonly Matrix4x4 targetToFf7;
     private float? calibrationSourceScale;
     private IReadOnlySet<string> nativeFieldLocomotion = new HashSet<string>();
-    private readonly IReadOnlyDictionary<string, string> clips;
+    private readonly IReadOnlyDictionary<string, int> clips;
     private readonly FieldModel geometry;
+    private readonly FieldModel animatedGeometry;
     private readonly Ff7SemanticRetargeter? retargeter;
     private readonly HashSet<string> loopingClips;
-    private readonly Dictionary<string, FieldModel> loadedClips = new(StringComparer.Ordinal);
     private readonly bool holdUnmappedAnimations;
     private readonly ConditionalWeakTable<Ff7FieldModelResources, Dictionary<(int Entity, int Model, Ff7ActorPoseDomain Domain), Vector3[]>> compatiblePoses = new();
 
-    public Ff7ModelAppearance(GameAssets assets, FieldCharacterCatalog catalog, string sourceId, string nativeHrc, Matrix4x4 targetToFf7, IReadOnlyDictionary<string, string> animationBindings, Ff7SemanticRetargeter? retargeter = null, IEnumerable<string>? loopingAnimations = null, bool holdUnmappedAnimations = false)
+    public Ff7ModelAppearance(FieldModel geometry, string nativeHrc, Matrix4x4 targetToFf7, IReadOnlyDictionary<string, int> animationBindings, Ff7SemanticRetargeter? retargeter = null, IEnumerable<string>? loopingAnimations = null, bool holdUnmappedAnimations = false, IReadOnlyList<ModelAnimation>? selectedClips = null)
     {
-        this.assets = assets ?? throw new ArgumentNullException(nameof(assets));
-        this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-        this.sourceId = sourceId;
+        this.geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
+        animatedGeometry = selectedClips is null || ReferenceEquals(selectedClips, geometry.Animations) ? geometry : geometry with { Animations = selectedClips };
         this.nativeHrc = nativeHrc;
         this.targetToFf7 = targetToFf7;
         this.retargeter = retargeter;
         this.holdUnmappedAnimations = holdUnmappedAnimations;
         loopingClips = new(loopingAnimations ?? [], StringComparer.OrdinalIgnoreCase);
-        clips = new Dictionary<string, string>(animationBindings, StringComparer.OrdinalIgnoreCase);
+        clips = new Dictionary<string, int>(animationBindings, StringComparer.OrdinalIgnoreCase);
         if (!Matrix4x4.Invert(targetToFf7, out _) || !Finite(targetToFf7))
         {
             throw new ArgumentException("A field appearance requires an explicit finite invertible source-to-FF7 basis/scale calibration.", nameof(targetToFf7));
         }
-        FieldCharacterSource source = catalog.GetSource(sourceId);
-        HashSet<string> compatible = catalog.CompatibleAnimations(sourceId).Select(animation => animation.Id).ToHashSet(StringComparer.Ordinal);
-        if (clips.Values.Any(identity => !compatible.Contains(identity)))
+        if (animatedGeometry.Animations.Count != geometry.Animations.Count || clips.Values.Any(slot => (uint)slot >= geometry.Animations.Count))
         {
-            throw new InvalidDataException("Appearance bindings must select witnessed compatible target field animations.");
+            throw new InvalidDataException("Appearance bindings must select existing slots on the target field rig.");
         }
-        geometry = assets.LoadFieldModelSource(source.Entry);
     }
 
     public bool SupportsPartVisibility => true;
@@ -123,27 +115,21 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         try
         {
             bool useNativeClip = !nativeFieldLocomotion.Contains(originalName) || actor.PoseDomain == Ff7ActorPoseDomain.Field && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
-            if (useNativeClip && clips.TryGetValue(originalName, out string? targetIdentity))
+            if (useNativeClip && clips.TryGetValue(originalName, out int slot))
             {
-                if (!loadedClips.TryGetValue(targetIdentity, out FieldModel? selected))
-                {
-                    ModelAnimation animation = assets.LoadFieldCharacterAnimation(catalog, sourceId, targetIdentity);
-                    selected = geometry with { Animations = new[] { animation } };
-                    loadedClips.Add(targetIdentity, selected);
-                }
-                target = selected;
-                int targetFrames = target.Animations[0].Frames.Count;
+                target = animatedGeometry;
+                int targetFrames = target.Animations[slot].Frames.Count;
                 bool loop = loopingClips.Contains(originalName);
                 if (actor.AnimationBlend is { } blend)
                 {
                     float previousFrame = MapAnimationPhase(blend.PreviousFrame, sourceClip.Frames.Count, targetFrames, loop);
                     float currentFrame = MapAnimationPhase(blend.CurrentFrame, sourceClip.Frames.Count, targetFrames, loop);
-                    posed = target.PoseInterpolated(0, previousFrame, currentFrame, blend.Fraction, loop: loop);
+                    posed = target.PoseInterpolated(slot, previousFrame, currentFrame, blend.Fraction, loop: loop);
                 }
                 else
                 {
                     float targetFrame = MapAnimationPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, loop);
-                    posed = target.PoseInterpolated(0, targetFrame, targetFrame, 0, loop: loop);
+                    posed = target.PoseInterpolated(slot, targetFrame, targetFrame, 0, loop: loop);
                 }
             }
             else if (retargeter is not null)

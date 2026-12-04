@@ -120,6 +120,8 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         ModelPublication publication = modelPublication;
         return publication.Springs.Apply(modelId, original, publication.Models.Apply(modelId, original));
     }
+
+    public IReadOnlyList<ModelAnimation> ResolveNativeFieldClips(string modelId, FieldModel original) => ModelMods.ResolveNativeFieldClips(modelId, original);
     internal FieldModel ApplySpringPreview(string modelId, FieldModel original, FieldModel selected)
     {
         return modelPublication.Springs.Apply(modelId, original, selected);

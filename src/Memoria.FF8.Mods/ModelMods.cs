@@ -189,6 +189,12 @@ public sealed class ModelMods : IModelOverrideSource
     }
 
     public FieldModel Apply(string modelId, FieldModel original) => Apply(modelId, "embedded", original, model => ModelExchange.FromField(model, modelId.StartsWith("world/", StringComparison.OrdinalIgnoreCase) ? ModelExchange.WorldFramesPerSecond : ModelExchange.FramesPerSecond), (model, source) => ApplyResolvedFieldModel(source, model, HasGeometryOverride(modelId, "embedded")));
+
+    public IReadOnlyList<ModelAnimation> ResolveNativeFieldClips(string modelId, FieldModel original)
+    {
+        // The crossover adapters bind anatomical owners from original field geometry.
+        return HasGeometryOverride(modelId, "embedded") ? original.Animations : Apply(modelId, original).Animations;
+    }
     public BattleModel Apply(string modelId, BattleModel original) => ApplyBattleBank(modelId, "embedded", original);
     public BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original) => Apply(modelId, bank, original, ModelExchange.FromBattle, (model, source) => ModelModAnimationConverter.ToBattle(model, HasGeometryOverride(modelId, bank) ? ApplyBattleGeometry(model, source) : source with { EditableOverride = model }));
     public BattleStage Apply(string modelId, BattleStage original) => Apply(modelId, "embedded", original, ModelExchange.FromStage, (model, source) => throw new NotSupportedException("Battle stage replacement requires an unsupported native stage geometry binding. Stage export remains available."));

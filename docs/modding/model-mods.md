@@ -85,6 +85,8 @@ World targets use `models/world/<shape-id>` or `models/world/static/<shape-id>` 
 
 Installation stages and validates all selected files, shows conflicts and rolls back touched files on failure. Unselected assets, unrelated files and package enable/priority settings are retained. Original game archives are never rewritten. A field occurrence's clip affects that exact entry, including every actor using that entry; it does not replace identical clips in other fields.
 
+When an FFVIII guest appears in the FFVII field, an embedded clip replacement applies to motions that the appearance profile binds to that donor slot. For example, Cloud's mapped Squall idle uses `field/bghall_1/0`, embedded slot 0. This crossover binding needs the original mesh and rig. A geometry replacement for that donor keeps the FFVII appearance on the original donor clips. The FFVII actor still supplies the playback phase, loop limits and script completion.
+
 ## Edit field rest rotations
 
 Export the exact field occurrence and its native actions. Keep every joint's exported `FF8_bone_index` or unambiguous original name, its native parent, and its local rest translation and scale. The translation and scale distance tolerances are each `0.001`; equivalent quaternion signs are accepted and the rotation comparison uses `1 - abs(dot(q1, q2)) <= 0.00001`. Use a complete mesh and skin export with the intended inverse bind matrices. Apply transforms on intermediary exporter helpers before import. Adding joints, removing joints, changing hierarchy, and changing native attachments fall outside this contract.

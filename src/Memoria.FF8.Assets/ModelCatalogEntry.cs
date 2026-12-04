@@ -11,6 +11,7 @@ public sealed record ModelCatalogEntry(string Id, string Name, string Category, 
 public interface IModelOverrideSource
 {
     FieldModel Apply(string modelId, FieldModel original);
+    IReadOnlyList<ModelAnimation> ResolveNativeFieldClips(string modelId, FieldModel original) => original.Animations;
     BattleModel Apply(string modelId, BattleModel original);
     BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original) => original;
     IReadOnlyList<string> BattleBanks(string modelId) => [];

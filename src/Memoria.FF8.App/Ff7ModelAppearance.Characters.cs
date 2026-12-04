@@ -32,15 +32,14 @@ internal sealed partial class Ff7ModelAppearance
             throw new NotSupportedException("Native clip coverage requires an explicit semantic retarget profile.");
         }
         retargeter.ValidateSource(original);
-        if (nativeName is not null && clips.TryGetValue(nativeName, out string? targetIdentity))
+        if (nativeName is not null && clips.TryGetValue(nativeName, out int slot))
         {
-            ModelAnimation animation = assets.LoadFieldCharacterAnimation(catalog, sourceId, targetIdentity);
-            FieldModel nativeTarget = geometry with { Animations = [animation] };
+            ModelAnimation animation = animatedGeometry.Animations[slot];
             bool loop = loopingClips.Contains(nativeName);
             for (int frame = 0; frame < clip.Frames.Count; frame++)
             {
                 float phase = MapAnimationPhase(frame, clip.Frames.Count, animation.Frames.Count, loop);
-                _ = nativeTarget.PoseInterpolated(0, phase, phase, 0, loop: loop);
+                _ = animatedGeometry.PoseInterpolated(slot, phase, phase, 0, loop: loop);
             }
             if (!nativeFieldLocomotion.Contains(nativeName))
             {
@@ -74,7 +73,7 @@ internal sealed partial class Ff7ModelAppearance
         catch (Ff7AppearanceMappingException gap)
         {
             System.Numerics.Matrix4x4 neutralCalibration = MatchOriginalNeutralBounds(target, descriptor, original, System.Numerics.Matrix4x4.Identity);
-            return new(assets, catalog, entry.Id, Path.GetFileName(descriptor.Hrc), neutralCalibration, new Dictionary<string, string>(), holdUnmappedAnimations: true)
+            return new(target, Path.GetFileName(descriptor.Hrc), neutralCalibration, new Dictionary<string, int>(), holdUnmappedAnimations: true)
             {
                 MappingGap = gap,
                 eyeHeadBone = anatomy.Head,
@@ -92,19 +91,19 @@ internal sealed partial class Ff7ModelAppearance
         }
         Ff7FootContactBinding feet = new(sourceAnatomy.FootGeometryOwners(original), [anatomy.LeftLeg[^1], anatomy.RightLeg[^1]]);
         Ff7SemanticRetargeter retarget = new(target, descriptor, original, calibration.Transform, bindings, feet);
-        Dictionary<string, string> native = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> native = new(StringComparer.OrdinalIgnoreCase);
         List<string> loops = ["aaff.a", "aaga.a"];
         HashSet<string> fieldLocomotion = new(StringComparer.OrdinalIgnoreCase);
         if (character == 0 && target.Animations.Count >= 3)
         {
-            native["acfe.a"] = catalog.GetAnimation(entry.Id, 0).Id;
-            native["aaff.a"] = catalog.GetAnimation(entry.Id, 1).Id;
-            native["aaga.a"] = catalog.GetAnimation(entry.Id, 2).Id;
+            native["acfe.a"] = 0;
+            native["aaff.a"] = 1;
+            native["aaga.a"] = 2;
             if (worldModel)
             {
-                native[Path.GetFileNameWithoutExtension(descriptor.Animations[0]) + ".a"] = catalog.GetAnimation(entry.Id, 0).Id;
+                native[Path.GetFileNameWithoutExtension(descriptor.Animations[0]) + ".a"] = 0;
                 string walk = Path.GetFileNameWithoutExtension(descriptor.Animations[1]) + ".a";
-                native[walk] = catalog.GetAnimation(entry.Id, 1).Id;
+                native[walk] = 1;
                 loops.Add(walk);
             }
         }
@@ -113,7 +112,7 @@ internal sealed partial class Ff7ModelAppearance
             BindLocomotion(locomotion.Walk, 1);
             BindLocomotion(locomotion.Run, 2);
         }
-        return new(assets, catalog, entry.Id, Path.GetFileName(descriptor.Hrc), calibration.Transform, native, retarget, loops, holdUnmappedAnimations: true)
+        return new(target, Path.GetFileName(descriptor.Hrc), calibration.Transform, native, retarget, loops, holdUnmappedAnimations: true, selectedClips: native.Count > 0 ? assets.ResolveNativeFieldClips(entry, target) : null)
         {
             ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(original.Hierarchy),
             eyeHeadBone = anatomy.Head,
@@ -124,10 +123,9 @@ internal sealed partial class Ff7ModelAppearance
 
         void BindLocomotion(string[] clips, int targetSlot)
         {
-            string identity = catalog.GetAnimation(entry.Id, targetSlot).Id;
             foreach (string clip in clips)
             {
-                native[clip] = identity;
+                native[clip] = targetSlot;
             }
             fieldLocomotion.UnionWith(clips);
             loops.AddRange(clips);
