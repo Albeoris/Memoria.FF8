@@ -199,15 +199,19 @@ public sealed partial class MenuController
             }
             Place(rows, item, index < 5 ? index : index - 4, index < 5 ? 0 : 1);
         }
-        var badges = Grid([1], [1, 1, 1, 1, 1], 4);
+        UiGrid badges = new() { Gap = 0 };
+        badges.RowDefinitions.Add(UiGridLength.Star());
+        badges.ColumnDefinitions.Add(UiGridLength.Pixel(200));
         string[] effectSlots = ["ST-Atk", "ST-Def 1", "Elem-Atk", "Elem-Def 1"];
         for (int index = 0; index < effectSlots.Length; index++)
         {
+            badges.ColumnDefinitions.Add(UiGridLength.Pixel(40));
             string slot = effectSlots[index];
             bool learned = IsDemo || Character?.AvailableJunctionSlots.Contains(slot) == true;
             UiImage badge = new() { Id = "classic-junction-badge-" + slot, Source = new UiImageSource(UiImageKind.Icon, 296 + index, Opacity: learned ? (byte)255 : (byte)110), Width = 25, Height = 25, HorizontalAlignment = UiAlignment.Center, VerticalAlignment = UiAlignment.Center };
-            Place(badges, badge, 0, index);
+            Place(badges, badge, 0, index + 1);
         }
+        badges.ColumnDefinitions.Add(UiGridLength.Star());
         Place(rows, badges, 0, 1);
         return rows;
     }

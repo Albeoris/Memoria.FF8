@@ -25,6 +25,12 @@ public sealed class ClassicJunctionLayoutTests
         UiView view = Check("root", "top", "title", "help", "portrait", "commands", "stats");
         AssertRectNear(new UiRect(60, 57, 610, 54), Find(view, "classic-junction-top").Bounds);
         AssertRectNear(new UiRect(60, 459, 840, 216), Find(view, "classic-junction-stats").Bounds);
+        string[] badges = ["ST-Atk", "ST-Def 1", "Elem-Atk", "Elem-Def 1"];
+        for (int index = 0; index < badges.Length; index++)
+        {
+            UiRect badge = Find(view, "classic-junction-badge-" + badges[index]).Bounds;
+            Assert.InRange(Math.Abs(badge.X + badge.Width / 2 - (704 + index * 40)), 0, .01f);
+        }
         UiImage portrait = Assert.IsType<UiImage>(Find(view, "classic-junction-portrait"));
         Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, 0), portrait.Source);
         menu.Navigate(MenuInput.Right);
