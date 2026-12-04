@@ -8,9 +8,14 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class FieldRenderer
 {
     private readonly Dictionary<FieldModel, FieldModelNormals> normalTopology = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<int, LitActorPose> litActorPoses = [];
+    private Dictionary<int, LitActorPose> litActorPoses = [];
+    private Dictionary<int, LitActorPose> previousLitActorPoses = [];
+    private Vector3[] lightingFaceNormals = [];
     private readonly Dictionary<int, FieldActorShadowState> lightingShadowStates = [];
+    private readonly HashSet<int> nativeShadowFallbackActors = [];
     private readonly HashSet<int> shadowReceiverIds = [];
+    private readonly HashSet<int> visitedShadowReceivers = [];
+    private readonly Queue<int> pendingShadowReceivers = new();
     private readonly List<WalkmeshTriangle> nativeShadowReceiverDiagnostics = [];
     private readonly List<FieldShadowReceiverGeometry> authoredShadowReceivers = [];
     private readonly List<FieldShadowTriangle> shadowCasters = [];
@@ -107,9 +112,11 @@ public sealed partial class FieldRenderer
         effectiveLighting = null;
         LightingUnavailableReason = null;
         LightingShadowDiagnostic = null;
-        litActorPoses.Clear();
         lightingShadowStates.Clear();
+        nativeShadowFallbackActors.Clear();
         shadowReceiverIds.Clear();
+        visitedShadowReceivers.Clear();
+        pendingShadowReceivers.Clear();
         nativeShadowReceiverDiagnostics.Clear();
         authoredShadowReceivers.Clear();
         shadowCasters.Clear();
@@ -117,6 +124,7 @@ public sealed partial class FieldRenderer
         IFieldLightingRenderer? backend = TriangleRenderer as IFieldLightingRenderer;
         if (ActiveLighting is null || ActiveLighting.Lights.Count == 0 || !string.Equals(ActiveLighting.FieldName, field.Name, StringComparison.OrdinalIgnoreCase))
         {
+            litActorPoses.Clear();
             if (backend?.FieldLightingSupported == true)
             {
                 backend.SetFieldLighting(null);
@@ -125,9 +133,13 @@ public sealed partial class FieldRenderer
         }
         if (backend is null || !backend.FieldLightingSupported)
         {
+            litActorPoses.Clear();
             LightingUnavailableReason = backend?.FieldLightingUnavailableReason ?? "This renderer does not support authored field lighting.";
             return;
         }
+        // Move buffers used again by this frame into its lookup, then release poses for actors that left it.
+        (litActorPoses, previousLitActorPoses) = (previousLitActorPoses, litActorPoses);
+        litActorPoses.Clear();
         effectiveLighting = ActiveLighting;
         backend.SetFieldLighting(effectiveLighting);
         FieldLight? primary = effectiveLighting.Lights.FirstOrDefault(light => light.Id == effectiveLighting.PrimaryLightId);
@@ -145,13 +157,16 @@ public sealed partial class FieldRenderer
                 }
             }
         }
-        HashSet<int> nativeFallbackActors = [];
         foreach (ActorVisual actor in actors)
         {
             lightingShadowStates[actor.ObjectId] = FieldActorShadowState.IntentionalNone;
         }
-        foreach (ActorVisual actor in actors.Where(actor => actor.Visible && (uint)actor.ModelId < field.Models.Count))
+        foreach (ActorVisual actor in actors)
         {
+            if (!actor.Visible || (uint)actor.ModelId >= field.Models.Count)
+            {
+                continue;
+            }
             FieldModel model = field.Models[actor.ModelId];
             if (model.Bones.Count == 0 || model.Faces.Count == 0)
             {
@@ -161,15 +176,20 @@ public sealed partial class FieldRenderer
             Matrix4x4[]? springBoneTransforms = ActorSpringBoneTransforms(model, actor);
             ReadOnlyMemory<Vector3> pose = ActorPose(model, actor, springBoneTransforms);
             Matrix4x4 modelToField = actor.ModelToField();
-            Vector3[] world = new Vector3[pose.Length];
-            for (int vertex = 0; vertex < world.Length; vertex++)
-            {
-                world[vertex] = Vector3.Transform(pose.Span[vertex], modelToField);
-            }
             if (!normalTopology.TryGetValue(model, out FieldModelNormals? topology))
             {
                 topology = new FieldModelNormals(model, model.Pose(0, 0));
                 normalTopology.Add(model, topology);
+            }
+            if (!previousLitActorPoses.Remove(actor.ObjectId, out LitActorPose? litPose) || !ReferenceEquals(litPose.Model, model) || litPose.World.Length != pose.Length)
+            {
+                litPose = new(model, new Vector3[pose.Length], topology.CreatePoseBuffer());
+            }
+            Vector3[] world = litPose.World;
+            ReadOnlySpan<Vector3> source = pose.Span;
+            for (int vertex = 0; vertex < world.Length; vertex++)
+            {
+                world[vertex] = Vector3.Transform(source[vertex], modelToField);
             }
             Vector3[]? imported = null;
             if (springBoneTransforms is not null)
@@ -186,15 +206,18 @@ public sealed partial class FieldRenderer
                 imported = ModelExchange.PoseNativeNormals(edited, actor.AnimationId, phase / edited.NativeFramesPerSecond);
             }
             MemoryMarshal.TryGetArray(pose, out ArraySegment<Vector3> positions);
-            Vector3[][] normals = topology.Pose(positions, imported);
-            foreach (Vector3[] corners in normals)
+            if (lightingFaceNormals.Length < model.Faces.Count)
+            {
+                lightingFaceNormals = new Vector3[model.Faces.Count];
+            }
+            topology.WritePose(positions, imported, lightingFaceNormals, litPose.Normals);
+            foreach (Vector3[] corners in litPose.Normals)
             {
                 for (int corner = 0; corner < corners.Length; corner++)
                 {
                     corners[corner] = Vector3.TransformNormal(corners[corner], modelToField);
                 }
             }
-            LitActorPose litPose = new(world, normals);
             litActorPoses.Add(actor.ObjectId, litPose);
             if (!CanCastShadow(actor, primary, world))
             {
@@ -203,7 +226,7 @@ public sealed partial class FieldRenderer
             FieldActorShadowState nativeState = SelectNativeReceiver(actor, primary!, out int support);
             if (nativeState != FieldActorShadowState.IntentionalNone && (!CustomSceneOwnsNativeShadows || nativeState == FieldActorShadowState.NativeFallback))
             {
-                nativeFallbackActors.Add(actor.ObjectId);
+                nativeShadowFallbackActors.Add(actor.ObjectId);
             }
             if (nativeState == FieldActorShadowState.Silhouette && !CustomSceneOwnsNativeShadows)
             {
@@ -221,6 +244,7 @@ public sealed partial class FieldRenderer
             lightingShadowStates[actor.ObjectId] = FieldActorShadowState.Silhouette;
             AddShadowCasters(actor, model, litPose);
         }
+        previousLitActorPoses.Clear();
         if (shadowCasters.Count == 0)
         {
             shadowReceiverIds.Clear();
@@ -250,9 +274,12 @@ public sealed partial class FieldRenderer
         if (!backend.PrepareFieldShadow(shadowCasters, out string? reason, sunlight ? sunlightReceiverVertices : null))
         {
             LightingShadowDiagnostic = reason;
-            foreach (int actor in lightingShadowStates.Where(pair => pair.Value == FieldActorShadowState.Silhouette).Select(pair => pair.Key).ToArray())
+            foreach (ActorVisual actor in actors)
             {
-                lightingShadowStates[actor] = nativeFallbackActors.Contains(actor) ? FieldActorShadowState.NativeFallback : FieldActorShadowState.IntentionalNone;
+                if (lightingShadowStates[actor.ObjectId] == FieldActorShadowState.Silhouette)
+                {
+                    lightingShadowStates[actor.ObjectId] = nativeShadowFallbackActors.Contains(actor.ObjectId) ? FieldActorShadowState.NativeFallback : FieldActorShadowState.IntentionalNone;
+                }
             }
             shadowReceiverIds.Clear();
             authoredShadowReceivers.Clear();
@@ -302,12 +329,12 @@ public sealed partial class FieldRenderer
 
     private void AddShadowReceivers(int support, FieldLight light)
     {
-        Queue<int> pending = new();
-        HashSet<int> visited = [];
-        pending.Enqueue(support);
-        while (pending.TryDequeue(out int id))
+        // All casters share this frame's primary light, so an already visited triangle
+        // has the same eligibility and outgoing neighbors for each caster.
+        pendingShadowReceivers.Enqueue(support);
+        while (pendingShadowReceivers.TryDequeue(out int id))
         {
-            if ((uint)id >= field.Walkmesh.Triangles.Count || !visited.Add(id))
+            if ((uint)id >= field.Walkmesh.Triangles.Count || !visitedShadowReceivers.Add(id))
             {
                 continue;
             }
@@ -328,9 +355,9 @@ public sealed partial class FieldRenderer
             }
             // Native adjacency is the authority for connected floors; no proximity weld can join stacked floors.
             shadowReceiverIds.Add(id);
-            pending.Enqueue(triangle.NeighborA);
-            pending.Enqueue(triangle.NeighborB);
-            pending.Enqueue(triangle.NeighborC);
+            pendingShadowReceivers.Enqueue(triangle.NeighborA);
+            pendingShadowReceivers.Enqueue(triangle.NeighborB);
+            pendingShadowReceivers.Enqueue(triangle.NeighborC);
         }
     }
 
@@ -437,7 +464,7 @@ public sealed partial class FieldRenderer
         QueueDraw(deferredGpuTriangles, MathF.Floor((a.Depth + b.Depth + c.Depth) / 12) * 4, new(va, vb, vc, material));
     }
 
-    private sealed record LitActorPose(Vector3[] World, Vector3[][] Normals);
+    private sealed record LitActorPose(FieldModel Model, Vector3[] World, Vector3[][] Normals);
 
     private void DrawLitModelTriangle(ActorVisual actor, ModelFace face, LitActorPose pose, int faceIndex, int a, int b, int c, Albeoris.Games.FF8.Imaging.PixelImage texture, Vector2 textureScale)
     {

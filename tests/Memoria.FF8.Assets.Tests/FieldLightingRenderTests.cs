@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using System.Text.Json;
 using Memoria.FF8.Assets;
@@ -178,14 +179,53 @@ public sealed class FieldLightingRenderTests
         RecordingLightingBackend backend = new();
         FieldLight light = new() { Id = "lamp", Name = "Lamp", Position = new(0, 0, 10), Range = 30 };
         FieldRenderer renderer = new(field) { TriangleRenderer = backend, ActiveLighting = new FieldLightingScene { FieldName = field.Name, Lights = [light], PrimaryLightId = light.Id } };
-        renderer.Render(new Dictionary<int, int>(), [FixtureActor(0), FixtureActor(1)], TimeSpan.Zero);
+        ActorVisual first = FixtureActor(0);
+        ActorVisual second = FixtureActor(1) with { X = 5, Y = 5, GroundShadowCentre = new Vector3(5, 5, 0) };
+        renderer.Render(new Dictionary<int, int>(), [first, second], TimeSpan.Zero);
         Assert.Equal(2, backend.CasterCount);
         Assert.Equal(2, backend.GroundTriangles);
         Assert.All(renderer.LightingShadowStates.Values, value => Assert.Equal(FieldActorShadowState.Silhouette, value));
-        renderer.Render(new Dictionary<int, int>(), [FixtureActor(0) with { GroundShadowLevel609 = 0 }], TimeSpan.Zero);
+
+        Vector3 firstCasterVertex = backend.FirstCasterVertex;
+        renderer.Render(new Dictionary<int, int>(), [first with { X = 4 }, second], TimeSpan.Zero);
+        Assert.Equal(firstCasterVertex + new Vector3(4, 0, 0), backend.FirstCasterVertex);
+        Assert.Equal(2, backend.GroundTriangles);
+
+        renderer.Render(new Dictionary<int, int>(), [first with { GroundShadowLevel609 = 0 }], TimeSpan.Zero);
         Assert.Equal(FieldActorShadowState.IntentionalNone, renderer.LightingShadowStates[0]);
         Assert.Equal(0, backend.CasterCount);
         Assert.Equal(0, backend.GroundTriangles);
+    }
+
+    [Fact]
+    public void Repeated_authored_lighting_frames_reuse_actor_normal_buffers()
+    {
+        FieldAssets field = FixtureField(false, faceCount: 128);
+        RecordingLightingBackend backend = new();
+        FieldLight light = new() { Id = "lamp", Name = "Lamp" };
+        FieldRenderer renderer = new(field, 320, 240, allocateSoftwareFramebuffer: false)
+        {
+            TriangleRenderer = backend,
+            ActiveLighting = new() { FieldName = field.Name, Lights = [light] }
+        };
+        Dictionary<int, int> background = [];
+        IEnumerable<ActorVisual> actors = ImmutableArray.Create(FixtureActor(0), FixtureActor(1));
+        for (int frame = 0; frame < 5; frame++)
+        {
+            renderer.Render(background, actors, TimeSpan.Zero);
+        }
+
+        const int frames = 20;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < frames; frame++)
+        {
+            renderer.Render(background, actors, TimeSpan.Zero);
+        }
+        long bytesPerFrame = (GC.GetAllocatedBytesForCurrentThread() - before) / frames;
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"Allocated bytes per frame: {bytesPerFrame}");
+        Assert.True(renderer.UsesAuthoredLighting);
+        Assert.InRange(bytesPerFrame, 0, 2048);
     }
 
     [Theory]
@@ -238,10 +278,20 @@ public sealed class FieldLightingRenderTests
 
     private static ActorVisual FixtureActor(int id) => new(id, 0, 0, 0, 1, -64, 0, 0, true, PolygonColor: new Vector3(128), GroundShadowRadius601To608: 1, GroundShadowLevel609: 128, GroundShadowCentre: Vector3.Zero);
 
-    private static FieldAssets FixtureField(bool ground)
+    private static FieldAssets FixtureField(bool ground, int faceCount = 1)
     {
         PixelImage texture = new(1, 1, [new Rgba32(255, 255, 255, 255)]);
-        FieldModel model = new("fixture", [new(-1, 0)], [new(new(0, -1, -1), 0), new(new(0, -1, 1), 0), new(new(0, 1, -1), 0)], [new([0, 1, 2], new Vector2[3], 0, false)], [texture], [new([new(Vector3.Zero, [Vector3.Zero])])]);
+        ModelVertex[] vertices = new ModelVertex[faceCount * 3];
+        ModelFace[] faces = new ModelFace[faceCount];
+        for (int face = 0; face < faces.Length; face++)
+        {
+            int vertex = face * 3;
+            vertices[vertex] = new(new(0, -1, -1), 0);
+            vertices[vertex + 1] = new(new(0, -1, 1), 0);
+            vertices[vertex + 2] = new(new(0, 1, -1), 0);
+            faces[face] = new([vertex, vertex + 1, vertex + 2], new Vector2[3], 0, false);
+        }
+        FieldModel model = new("fixture", [new(-1, 0)], vertices, faces, [texture], [new([new(Vector3.Zero, [Vector3.Zero])])]);
         FieldWalkmesh walkmesh = new(ground ? [new(new(-20, -20, 0), new(20, -20, 0), new(-20, 20, 0), 1, -1, -1), new(new(20, -20, 0), new(20, 20, 0), new(-20, 20, 0), 0, -1, -1)] : []);
         return new(0, "scene_a", [], [], [], new(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new(0, 0, 100), Vector2.Zero, 100), walkmesh, [model]);
     }
@@ -251,6 +301,7 @@ public sealed class FieldLightingRenderTests
         public bool FieldLightingSupported => true;
         public string? FieldLightingUnavailableReason => null;
         public int CasterCount { get; private set; }
+        public Vector3 FirstCasterVertex { get; private set; }
         public int GroundTriangles { get; private set; }
         public float ReceiverArea { get; private set; }
         public FieldLightingScene? Scene { get; private set; }
@@ -277,6 +328,7 @@ public sealed class FieldLightingRenderTests
         public bool PrepareFieldShadow(IReadOnlyList<FieldShadowTriangle> casters, out string? reason, IReadOnlyList<Vector3>? receivers = null)
         {
             CasterCount = casters.Count;
+            FirstCasterVertex = casters[0].A.WorldPosition;
             reason = null;
             return true;
         }
