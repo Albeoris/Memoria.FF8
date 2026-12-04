@@ -44,6 +44,7 @@ public sealed record ModPackageInstallResult(Guid InstallationId, string Package
     public bool AwaitingValidation { get; init; }
     public string? LastChangeError { get; init; }
     internal Guid Revision { get; init; }
+    internal bool CanReplace { get; init; }
     public bool CanUninstall { get; init; }
     public bool Relocated { get; init; }
     public string? NativeDestinationName { get; internal init; }

@@ -1,10 +1,13 @@
 using System.IO.Compression;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.FlArchives;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -14,6 +17,104 @@ public sealed class ModLibraryStartupTests : IDisposable
     private readonly Guid modId = Guid.NewGuid();
     private string Mods => Path.Combine(root, "Mods");
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task LegacyGirlNextDoorCanBeUpdatedFromDiagnostics()
+    {
+        CreateItemArchive();
+        string destination = RecordLegacyArtwork();
+        string settings = Path.Combine(Mods, "Memoria", "memoria-settings.json");
+        File.WriteAllText(settings, """{"components":{"Girl Next Door":false}}""");
+        var (archive, entry) = OfficialPackage("1.0.4", OfficialModCatalog.GirlNextDoor, usable: true);
+        byte[] catalog = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = 1,
+            sourceId = OfficialModCatalog.SourceId,
+            revision = 1,
+            publishedAt = DateTimeOffset.UtcNow,
+            components = new[] { entry.Official }
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        byte[] payload = File.ReadAllBytes(archive);
+        TaskCompletionSource releaseCatalog = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HttpClient client = new(new OfficialUpdateHandler(catalog, new Uri(entry.Official!.Latest!.Artifact.Url), payload, releaseCatalog.Task));
+        Guid installation;
+        using (GameResourceHost host = Host())
+        {
+            ModPackageInstallResult previous = Assert.IsType<ModPackageInstallResult>(host.PackageInstaller.GetStatus(entry));
+            installation = previous.InstallationId;
+            const string profile = "Classic/en/test";
+            await using ModLibraryService library = new(Path.Combine(root, "library"), host.PackageInstaller, host.Mods, profile, false, client, officialCacheDirectory: Path.Combine(root, "official"), officialSupported: true);
+            MenuController menu = new();
+            menu.ConnectMods(host.Mods);
+            menu.ConnectModLibrary(library);
+            menu.Open("mods-diagnostics");
+            menu.SelectEntry("mods-diagnostics", "diagnostic-mod-" + OfficialModCatalog.LegacyGirlNextDoorRuntimePackageId);
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal("mods-package-diagnostics", menu.ScreenId);
+            Assert.Equal("Compatibility", Assert.Single(menu.Entries).Label);
+            Assert.Null(UpdateButton());
+
+            releaseCatalog.SetResult();
+            library.RefreshCatalog();
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            await WaitFor(() => library.View.Installations.Any(item => item.Id == entry.Id && item.CanReplace)
+                && library.View.Catalog.Entries.Any(item => item.Id == entry.Id && item.Version == entry.Version));
+            ModLibraryInstallation migrated = Assert.Single(library.View.Installations, item => item.Id == entry.Id);
+            Assert.False(migrated.CanUninstall);
+            UiButton update = Assert.IsType<UiButton>(UpdateButton());
+            Assert.Equal("Update", update.Text);
+            Assert.True(update.Key(UiKey.Confirm));
+
+            await WaitFor(() => library.View.Installations.Any(item => item.Id == entry.Id && item.Version == entry.Version && item.Pending));
+            Assert.Null(UpdateButton());
+            menu.DisconnectMods();
+
+            UiElement? UpdateButton()
+            {
+                menu.RefreshModView();
+                return Find(menu.BuildView().Root, "mods-diagnostic-update");
+            }
+
+            async Task WaitFor(Func<bool> ready)
+            {
+                while (!ready())
+                {
+                    Assert.Null(library.View.Error);
+                    Assert.All(library.View.Jobs, job => Assert.Null(job.Error));
+                    await Task.Delay(20, timeout.Token);
+                }
+            }
+
+            static UiElement? Find(UiElement element, string id)
+            {
+                return element.Id == id ? element : element.Children.Select(child => Find(child, id)).OfType<UiElement>().FirstOrDefault();
+            }
+        }
+
+        using GameResourceHost updated = Host();
+        ModPackageInstallResult current = Assert.IsType<ModPackageInstallResult>(updated.PackageInstaller.GetStatus(entry));
+        Assert.Equal((installation, entry.Version, true, true), (current.InstallationId, current.Version, current.Installed, current.CanUninstall));
+        ModPackage package = Assert.Single(updated.Mods.InstalledPackages, item => item.Id == entry.Official.RuntimePackageId);
+        Assert.Equal(destination, package.RootDirectory);
+        Assert.False(package.RequestedEnabled);
+        Assert.DoesNotContain(updated.Mods.Diagnostics, diagnostic => diagnostic.Code == "native-availability" && diagnostic.PackageId == OfficialModCatalog.LegacyGirlNextDoorRuntimePackageId);
+    }
+
+    private sealed class OfficialUpdateHandler(byte[] catalog, Uri artifact, byte[] payload, Task releaseCatalog) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri == OfficialModCatalog.Feed)
+            {
+                await releaseCatalog.WaitAsync(cancellationToken);
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(catalog) };
+            }
+            return request.RequestUri == artifact
+                ? new(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) }
+                : new(HttpStatusCode.NotFound);
+        }
+    }
 
     [Theory]
     [InlineData(true, true)]

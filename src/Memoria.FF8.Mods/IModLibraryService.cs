@@ -53,6 +53,7 @@ public sealed record ModLibraryInstallation(string SourceId, Guid Id, string Ver
     public bool PendingEnable { get; init; }
     public bool PendingRemoval { get; init; }
     public bool AwaitingValidation { get; init; }
+    public bool CanReplace { get; init; }
     public bool CanUninstall { get; init; }
     public bool Available { get; init; } = true;
     public string? Error { get; init; }
@@ -63,7 +64,7 @@ public sealed record ModLibraryInstallation(string SourceId, Guid Id, string Ver
 
     public ModPackageReplacement? ReplacementFor(RemoteModEntry entry)
     {
-        if (Pending || PendingRemoval || !Available || !CanUninstall || entry.IsStale || entry.Links.Count == 0 || entry.CompatibilityError is not null || entry.SourceId != SourceId || entry.Id != Id)
+        if (Pending || PendingRemoval || !Available || !CanReplace || entry.IsStale || entry.Links.Count == 0 || entry.CompatibilityError is not null || entry.SourceId != SourceId || entry.Id != Id)
         {
             return null;
         }

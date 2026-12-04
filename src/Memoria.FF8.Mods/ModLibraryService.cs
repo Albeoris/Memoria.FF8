@@ -187,7 +187,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("This mod is waiting to be uninstalled. Wait for removal before downloading it again.");
         }
-        if (replacement is { } kind && (status is not { Installed: true, CanUninstall: true, RestartRequired: false, AwaitingValidation: false } ||
+        if (replacement is { } kind && (status is not { Installed: true, CanReplace: true, RestartRequired: false, AwaitingValidation: false } ||
             (kind == ModPackageReplacement.Update ? entry.CompareVersion(status.Version) is not > 0 : entry.CompareVersion(status.Version) != 0)))
         {
             throw new InvalidOperationException("The managed installation changed. Review the current installation before requesting a replacement.");
@@ -478,7 +478,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         bool reinstall = false;
         if (GetReplacement(job) is { } replacement)
         {
-            if (!IsCurrentRelease(state.Plan.Entry) || local is not { Installed: true, CanUninstall: true, RestartRequired: false, AwaitingValidation: false } ||
+            if (!IsCurrentRelease(state.Plan.Entry) || local is not { Installed: true, CanReplace: true, PendingRemoval: false, RestartRequired: false, AwaitingValidation: false } ||
                 !MatchesOwner(replacement.Owner, owner, local, pathComparison))
             {
                 state.Cached = true;
@@ -796,6 +796,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                                     PendingEnable = status.PendingEnable,
                                     PendingRemoval = status.PendingRemoval,
                                     AwaitingValidation = status.AwaitingValidation,
+                                    CanReplace = status.CanReplace,
                                     CanUninstall = status.CanUninstall,
                                     NeedsFileApplication = status.RestartRequired && !status.Installed
                                 });

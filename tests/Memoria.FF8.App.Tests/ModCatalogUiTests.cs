@@ -1314,7 +1314,7 @@ public sealed class ModCatalogUiTests
         public void UseOfficialProfile() => View = View with { TargetProfile = "Classic/fr/test", OfficialSupported = true };
         public void MarkStale() => View = View with { Catalog = View.Catalog with { IsStale = true, Error = "Source unavailable" } };
         public void Managed(RemoteModEntry entry, string version, bool available = true, string packageId = "local-package") => View = View with { Installations = [new(entry.SourceId, entry.Id, version, packageId, false) { Available = available, Error = available ? null : "Synthetic missing package." }] };
-        public void AllowUninstall() => View = View with { Installations = View.Installations.Select(item => item with { CanUninstall = true }).ToArray() };
+        public void AllowUninstall() => View = View with { Installations = View.Installations.Select(item => item with { CanReplace = true, CanUninstall = true }).ToArray() };
         public void SetPendingEnable() => View = View with { Installations = View.Installations.Select(item => item with { Pending = true, PendingEnable = true }).ToArray() };
         public void Publish(IReadOnlyList<RemoteModEntry>? entries = null, IReadOnlyList<ModLibraryJob>? jobs = null) => View = View with { Revision = View.Revision + 1, Catalog = View.Catalog with { Entries = entries ?? View.Catalog.Entries }, Jobs = jobs ?? View.Jobs };
         public void RefreshCatalog() => Commands.Add("refresh");

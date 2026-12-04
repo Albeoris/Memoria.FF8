@@ -12,6 +12,7 @@ public sealed partial class MenuController
     private const string ModDiagnosticsTab = "diagnostics-tab";
     private const string ModDiagnosticMessage = "mods-diagnostic-message";
     private const string ModDiagnosticBack = "mods-diagnostic-back";
+    private const string ModDiagnosticUpdate = "mods-diagnostic-update";
 
     private sealed record DiagnosticGroup(string? PackageId, string? Name, ModDiagnostic[] Diagnostics);
 
@@ -148,6 +149,17 @@ public sealed partial class MenuController
         diagnosticMessageOffset = 0;
     }
 
+    private RemoteModEntry? DiagnosticUpdateEntry()
+    {
+        if (OpenDiagnosticGroup() is not { PackageId: { } id } || modLibrary is null)
+        {
+            return null;
+        }
+        ModPackage? package = observedDiagnosticPackages.FirstOrDefault(package => package.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+        return package is not null && OwnedCatalogEntry(package) is { } entry && EntryJob(entry) is null && ReplacementFor(entry) == ModPackageReplacement.Update
+            ? entry : null;
+    }
+
     private string ModDiagnosticType(ModDiagnostic diagnostic)
     {
         return diagnostic.Code switch
@@ -194,6 +206,7 @@ public sealed partial class MenuController
         private readonly ModWorkspaceTabs tabs;
         private readonly UiList list;
         private readonly UiButton? back;
+        private readonly UiButton? update;
         private readonly UiLabel? package;
         private readonly UiScrollPanel? message;
 
@@ -259,6 +272,31 @@ public sealed partial class MenuController
             };
             IReadOnlyList<string> content = menus.ModDiagnosticDetails();
             package = menus.Label(content[0], 24, UiTextFlow.Wrap);
+            if (menus.DiagnosticUpdateEntry() is not null)
+            {
+                update = new()
+                {
+                    Id = ModDiagnosticUpdate,
+                    Text = menus.ReplacementLabel(ModPackageReplacement.Update),
+                    FontSize = 17 * menus.TextScale,
+                    TextInset = 12,
+                    Enabled = !menus.IsFixtureContext,
+                    Click = () =>
+                    {
+                        if (!menus.RejectCatalogMutation() && menus.DiagnosticUpdateEntry() is { } entry)
+                        {
+                            menus.modLibrary!.QueueReplacementAndInstall(entry, ModPackageReplacement.Update);
+                        }
+                    }
+                };
+                update.FocusChanged = focused =>
+                {
+                    if (focused)
+                    {
+                        menus.modDiagnosticsFocus = ModDiagnosticUpdate;
+                    }
+                };
+            }
             message = new()
             {
                 Id = ModDiagnosticMessage,
@@ -281,6 +319,10 @@ public sealed partial class MenuController
             message.Children.Add(lines);
             Children.Add(back);
             Children.Add(package);
+            if (update is not null)
+            {
+                Children.Add(update);
+            }
             Children.Add(message);
         }
 
@@ -298,10 +340,12 @@ public sealed partial class MenuController
             }
 
             float backWidth = Math.Min(bounds.Width * 0.32f, 130 * menus.TextScale);
-            float headerHeight = Math.Max(40 * menus.TextScale, package.Measure(new UiSize(Math.Max(0, bounds.Width - backWidth - gap), bounds.Height)).Height);
+            float updateWidth = update is null ? 0 : Math.Min(bounds.Width * 0.32f, 160 * menus.TextScale);
+            float titleWidth = Math.Max(0, bounds.Width - backWidth - gap - (update is null ? 0 : updateWidth + gap));
+            float headerHeight = Math.Max(40 * menus.TextScale, package.Measure(new UiSize(titleWidth, bounds.Height)).Height);
             back.Arrange(new(bounds.X, top, backWidth, headerHeight));
-            float headerLeft = back.Bounds.Right + gap;
-            package.Arrange(new(headerLeft, top, Math.Max(0, bounds.Right - headerLeft), headerHeight));
+            package.Arrange(new(back.Bounds.Right + gap, top, titleWidth, headerHeight));
+            update?.Arrange(new(bounds.Right - updateWidth, top, updateWidth, headerHeight));
             top = package.Bounds.Bottom + gap;
             float availableHeight = Math.Max(0, bounds.Bottom - top);
             if (message.Visible && bounds.Width < 680 * menus.TextScale)

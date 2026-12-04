@@ -359,7 +359,8 @@ public sealed partial class ModPackageInstaller
                 return null;
             }
             ModPackageInstallResult status = NativeResult(receipt);
-            return status with { CanUninstall = status.Installed && !receipt.Migrated && receipt.Version.Length > 0, LastChangeError = failure?.Message };
+            bool canReplace = status.Installed && receipt.Version.Length > 0;
+            return status with { CanReplace = canReplace, CanUninstall = canReplace && !receipt.Migrated, LastChangeError = failure?.Message };
         }
         if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || receipt.Target != targetProfile || receipt.DestinationName != key + (receipt.Folder ? "" : ".iroj"))
         {
@@ -369,7 +370,7 @@ public sealed partial class ModPackageInstaller
         {
             return null;
         }
-        return Result(receipt, false, true) with { CanUninstall = true, LastChangeError = failure?.Message };
+        return Result(receipt, false, true) with { CanReplace = true, CanUninstall = true, LastChangeError = failure?.Message };
     }
 
     private void Apply(Journal journal, string journalPath, bool additionsOnly)

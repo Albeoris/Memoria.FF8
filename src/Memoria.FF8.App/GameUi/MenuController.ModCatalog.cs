@@ -452,13 +452,15 @@ public sealed partial class MenuController
         {
             return;
         }
+        RemoteModEntry? diagnosticUpdate = ScreenId == ModDiagnosticDetailsScreen ? DiagnosticUpdateEntry() : null;
         modLibrarySnapshot = modLibrary.View;
         RefreshPendingCatalogComparison();
         if (ScreenId == "mod-settings")
         {
             RefreshModSettingsRows();
         }
-        if (IsLanguageScreen || IsLibraryScreen || IsCatalogOverlayScreen || ScreenId is "mods" or "mods-actions" or "mods-library-details")
+        if (IsLanguageScreen || IsLibraryScreen || IsCatalogOverlayScreen || ScreenId is "mods" or "mods-actions" or "mods-library-details"
+            || ScreenId == ModDiagnosticDetailsScreen && diagnosticUpdate != DiagnosticUpdateEntry())
         {
             _view = null;
         }
