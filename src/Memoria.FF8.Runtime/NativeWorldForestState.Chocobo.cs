@@ -15,6 +15,6 @@ public sealed partial record NativeWorldForestState
         byte offset = forest.RandomOffset;
         List<NativeWorldForestParticle> particles = [.. forest.Particles];
         EmitForestDust(particles, groundType, position, yaw, priorGraphicsSpeed, random, effects, ref cursor, ref offset);
-        return new(forest with { RandomCursor = cursor, RandomOffset = offset, Particles = particles.OrderBy(particle => particle.Slot).ToArray() }, step.Edges);
+        return new(forest with { RandomCursor = cursor, RandomOffset = offset, Particles = CaptureBySlot(particles) }, step.Edges);
     }
 }

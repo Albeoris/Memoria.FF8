@@ -24,6 +24,23 @@ public sealed class NativeWorldForestTests
         Assert.Equal((byte)(8 + (unchecked((byte)(5 - 12)) & 7) - 4), particle.Lifetime);
     }
 
+    [Theory]
+    [InlineData(true, 5)]
+    [InlineData(false, 3)]
+    public void Full_pool_reuses_only_an_expired_slot_and_preserves_random_draws(bool expireLast, int expectedCursor)
+    {
+        NativeWorldForestParticle[] particles = Enumerable.Range(0, NativeWorldForestState.SlotCount)
+            .Select(slot => new NativeWorldForestParticle(slot, 4, 10, 0, 0, 0, 0, 4096, (byte)(expireLast && slot == 63 ? 8 : 1), 8, true))
+            .Reverse().ToArray();
+        NativeWorldForestState state = NativeWorldForestState.Create(0, 0) with { Particles = particles };
+        NativeWorldForestState next = state.Advance(0, 200, 0, 0, 0, 32, new byte[256], Effects);
+
+        Assert.Equal(expectedCursor, next.RandomCursor);
+        Assert.Equal(Enumerable.Range(0, NativeWorldForestState.SlotCount), next.Particles.Select(particle => particle.Slot));
+        Assert.Equal(expireLast ? 200 : 10, next.Particles[^1].X);
+        Assert.Equal(10, particles[0].X);
+    }
+
     [Fact]
     public void Pool_reuses_first_expired_slot_and_restored_next_callback_matches()
     {

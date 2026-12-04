@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -42,6 +43,8 @@ public sealed record NativeWorldForestParticle([property: JsonRequired] int Slot
 /// <summary>Shared first-free64-slot5562B0/555B80 pool, normal forest and Garden wake550070, and late Cactuar556DE0 emission.</summary>
 public sealed partial record NativeWorldForestState
 {
+    public const int SlotCount = 64;
+
     [JsonRequired]
     public required uint SeedCounter { get; init; }
     [JsonRequired]
@@ -81,14 +84,14 @@ public sealed partial record NativeWorldForestState
 
     public void Validate()
     {
-        if (CameraPitch is < -512 or > 0 || Particles is null || Particles.Length > 64)
+        if (CameraPitch is < -512 or > 0 || Particles is null || Particles.Length > SlotCount)
         {
             throw new InvalidDataException("Invalid executed native forest presentation state.");
         }
         ulong occupied = 0;
         foreach (NativeWorldForestParticle particle in Particles)
         {
-            if (particle is null || particle.Slot is < 0 or >= 64 || particle.Type is not (0 or 2 or 3 or >= 4 and <= 10 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21) || particle.Lifetime < MinimumLifetime(particle.Type) || particle.Lifetime > MaximumLifetime(particle.Type) || particle.Age > particle.Lifetime || (particle.Type is 0 or 2 or 3 or 10 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21) != (particle.Motion is not null))
+            if (particle is null || particle.Slot is < 0 or >= SlotCount || particle.Type is not (0 or 2 or 3 or >= 4 and <= 10 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21) || particle.Lifetime < MinimumLifetime(particle.Type) || particle.Lifetime > MaximumLifetime(particle.Type) || particle.Age > particle.Lifetime || (particle.Type is 0 or 2 or 3 or 10 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21) != (particle.Motion is not null))
             {
                 throw new InvalidDataException("Invalid executed native forest presentation state.");
             }
@@ -145,13 +148,26 @@ public sealed partial record NativeWorldForestState
         return this with { RandomCursor = cursor, RandomOffset = offset, Particles = advanced };
     }
 
+    private static int FirstFreeSlot(List<NativeWorldForestParticle> particles)
+    {
+        ulong occupied = 0;
+        foreach (NativeWorldForestParticle particle in particles)
+        {
+            if (particle.Age < particle.Lifetime)
+            {
+                occupied |= 1UL << particle.Slot;
+            }
+        }
+        return occupied == ulong.MaxValue ? -1 : BitOperations.TrailingZeroCount(~occupied);
+    }
+
     private static void EmitForestDust(List<NativeWorldForestParticle> particles, byte groundType, NativeWorldPathPosition position, int bodyYaw, int priorGraphicsSpeed, ReadOnlySpan<byte> random, IReadOnlyList<NativeWorldForestEffect> effects, ref byte cursor, ref byte offset)
     {
         if (groundType <= 5 && 8 * priorGraphicsSpeed > NextRandom(random, ref cursor, ref offset))
         {
             short yaw = unchecked((short)(bodyYaw + 8 * NextRandom(random, ref cursor, ref offset) - 1024));
             short roll = unchecked((short)(4 * NextRandom(random, ref cursor, ref offset) - 512));
-            int slot = Enumerable.Range(0, 64).FirstOrDefault(candidate => !particles.Any(particle => particle.Slot == candidate && particle.Age < particle.Lifetime), -1);
+            int slot = FirstFreeSlot(particles);
             if (slot >= 0)
             {
                 NativeWorldForestEffect effect = effects[groundType];
@@ -185,7 +201,7 @@ public sealed partial record NativeWorldForestState
             if (threshold > NextRandom(random, ref cursor, ref offset))
             {
                 short yaw = unchecked((short)(garden.RotationY + 16 * (NextRandom(random, ref cursor, ref offset) - 128)));
-                int slot = Enumerable.Range(0, 64).FirstOrDefault(candidate => !particles.Any(particle => particle.Slot == candidate && particle.Age < particle.Lifetime), -1);
+                int slot = FirstFreeSlot(particles);
                 if (slot >= 0)
                 {
                     NativeWorldForestEffect effect = effects[6];
@@ -214,7 +230,7 @@ public sealed partial record NativeWorldForestState
         List<NativeWorldForestParticle> particles = [.. Particles];
         if (NextRandom(random, ref cursor, ref offset) < 128)
         {
-            int slot = Enumerable.Range(0, 64).FirstOrDefault(candidate => !particles.Any(particle => particle.Slot == candidate && particle.Age < particle.Lifetime), -1);
+            int slot = FirstFreeSlot(particles);
             if (slot >= 0)
             {
                 NativeWorldForestEffect effect = effects[10];
@@ -226,18 +242,39 @@ public sealed partial record NativeWorldForestState
                 particles.Add(new(slot, 14, position.X, position.Y, position.Z, 0, 0, scale, 0, lifetime, false) { Motion = new(0, effect.VelocityX, effect.VelocityY, effect.VelocityZ) });
             }
         }
-        return this with { RandomCursor = cursor, RandomOffset = offset, Particles = particles.OrderBy(particle => particle.Slot).ToArray() };
+        return this with { RandomCursor = cursor, RandomOffset = offset, Particles = CaptureBySlot(particles) };
     }
 
-    private static NativeWorldForestParticle[] AdvanceParticles(IEnumerable<NativeWorldForestParticle> particles, IReadOnlyList<NativeWorldForestEffect> effects, NativeWorldPathPosition? follow = null)
+    private static NativeWorldForestParticle[] CaptureBySlot(ICollection<NativeWorldForestParticle> particles)
     {
-        return particles.OrderBy(particle => particle.Slot).Select(particle =>
+        NativeWorldForestParticle[] result = particles.ToArray();
+        Array.Sort(result, static (left, right) => left.Slot.CompareTo(right.Slot));
+        return result;
+    }
+
+    private static NativeWorldForestParticle[] AdvanceParticles(ICollection<NativeWorldForestParticle> particles, IReadOnlyList<NativeWorldForestEffect> effects, NativeWorldPathPosition? follow = null)
+    {
+        NativeWorldForestParticle[] result = CaptureBySlot(particles);
+        for (int index = 0; index < result.Length; index++)
         {
+            NativeWorldForestParticle particle = result[index];
             if (particle.Age >= particle.Lifetime)
             {
-                return particle with { Visible = false };
+                if (particle.Visible)
+                {
+                    result[index] = particle with { Visible = false };
+                }
+                continue;
             }
-            NativeWorldForestEffect? effect = effects.FirstOrDefault(effect => effect.Type == particle.Type);
+            NativeWorldForestEffect? effect = null;
+            for (int effectIndex = 0; effectIndex < effects.Count; effectIndex++)
+            {
+                if (effects[effectIndex].Type == particle.Type)
+                {
+                    effect = effects[effectIndex];
+                    break;
+                }
+            }
             if (effect is null)
             {
                 throw new InvalidDataException("Live world particle lost its original effect record.");
@@ -247,7 +284,7 @@ public sealed partial record NativeWorldForestState
             {
                 displacement = follow ?? throw new NotSupportedException("Live thrust particles require the actual current movement and preceding native height owner.");
             }
-            return particle with
+            result[index] = particle with
             {
                 Scale = unchecked((ushort)(particle.Scale * effect.Shrink / 4096)),
                 X = unchecked(particle.X + particle.VelocityX + 5 * (short)displacement.X / 6),
@@ -257,7 +294,8 @@ public sealed partial record NativeWorldForestState
                 Age = unchecked((byte)(particle.Age + 1)),
                 Visible = true
             };
-        }).ToArray();
+        }
+        return result;
     }
 
     private static (short X, short Y, short Z) RotateParticleVelocity(short pitch, short yaw, short roll, short x, short y, short z)

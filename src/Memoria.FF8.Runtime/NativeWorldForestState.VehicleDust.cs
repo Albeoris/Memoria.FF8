@@ -21,12 +21,12 @@ public sealed partial record NativeWorldForestState
                 EmitParticle(particles, effects[15], new(position.X, groundHeight, position.Z), pitch, yaw, roll, 3, random, ref cursor, ref offset);
             }
         }
-        return this with { RandomCursor = cursor, RandomOffset = offset, Particles = particles.OrderBy(particle => particle.Slot).ToArray() };
+        return this with { RandomCursor = cursor, RandomOffset = offset, Particles = CaptureBySlot(particles) };
     }
 
     private static void EmitParticle(List<NativeWorldForestParticle> particles, NativeWorldForestEffect effect, NativeWorldPathPosition position, short pitch, short yaw, short roll, byte flags, ReadOnlySpan<byte> random, ref byte cursor, ref byte offset)
     {
-        int slot = Enumerable.Range(0, 64).FirstOrDefault(candidate => !particles.Any(particle => particle.Slot == candidate && particle.Age < particle.Lifetime), -1);
+        int slot = FirstFreeSlot(particles);
         if (slot < 0)
         {
             return;

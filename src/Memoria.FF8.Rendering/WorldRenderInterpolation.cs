@@ -233,10 +233,38 @@ public static class WorldRenderInterpolation
         {
             return null;
         }
-        List<WorldForestParticleFrame> particles = [];
-        foreach (NativeWorldForestParticle particle in current.Particles.Where(item => item.Visible))
+        int visibleCount = current.Particles.Count(static particle => particle.Visible);
+        if (visibleCount == 0)
         {
-            NativeWorldForestParticle? before = previous?.Particles.SingleOrDefault(item => item.Slot == particle.Slot && item.Type == particle.Type && item.Visible && item.Age + 1 == particle.Age && item.Lifetime == particle.Lifetime);
+            return Array.Empty<WorldForestParticleFrame>();
+        }
+        NativeWorldForestParticle[] previousParticles = previous?.Particles ?? [];
+        Span<int> previousBySlot = stackalloc int[NativeWorldForestState.SlotCount];
+        previousBySlot.Fill(-1);
+        for (int index = 0; index < previousParticles.Length; index++)
+        {
+            int slot = previousParticles[index].Slot;
+            if ((uint)slot >= (uint)previousBySlot.Length || previousBySlot[slot] >= 0)
+            {
+                throw new InvalidDataException("Previous world particles require unique native slots.");
+            }
+            previousBySlot[slot] = index;
+        }
+
+        WorldForestParticleFrame[] particles = new WorldForestParticleFrame[visibleCount];
+        int written = 0;
+        foreach (NativeWorldForestParticle particle in current.Particles)
+        {
+            if (!particle.Visible)
+            {
+                continue;
+            }
+            int previousIndex = previousBySlot[particle.Slot];
+            NativeWorldForestParticle? before = previousIndex < 0 ? null : previousParticles[previousIndex];
+            if (before is not null && (!before.Visible || before.Type != particle.Type || before.Age + 1 != particle.Age || before.Lifetime != particle.Lifetime))
+            {
+                before = null;
+            }
             Vector3 anchor = new(particle.X, particle.NativeY, -particle.GraphicsZ);
             Matrix4x4 rotation = ForestRotation(particle);
             float scale = particle.Scale;
@@ -251,9 +279,9 @@ public static class WorldRenderInterpolation
                     selected = before;
                 }
             }
-            particles.Add(new WorldForestParticleFrame(selected, Near(anchor, position), rotation, scale, before is not null && alpha > 0) { PreviousScale = before?.Scale ?? particle.Scale, Blend = alpha, PreviousParticle = before });
+            particles[written++] = new WorldForestParticleFrame(selected, Near(anchor, position), rotation, scale, before is not null && alpha > 0) { PreviousScale = before?.Scale ?? particle.Scale, Blend = alpha, PreviousParticle = before };
         }
-        return particles.AsReadOnly();
+        return Array.AsReadOnly(particles);
     }
 
     private static Matrix4x4 ForestRotation(NativeWorldForestParticle particle)

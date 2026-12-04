@@ -25,6 +25,6 @@ public sealed partial record NativeWorldForestState
             roll = unchecked((short)(roll + 4 * NextRandom(random, ref cursor, ref offset) - 512));
             EmitParticle(particles, effect, position, 0, yaw, roll, 3, random, ref cursor, ref offset);
         }
-        return this with { RandomCursor = cursor, RandomOffset = offset, Particles = particles.OrderBy(particle => particle.Slot).ToArray() };
+        return this with { RandomCursor = cursor, RandomOffset = offset, Particles = CaptureBySlot(particles) };
     }
 }

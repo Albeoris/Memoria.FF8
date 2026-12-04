@@ -56,6 +56,6 @@ public sealed partial record NativeWorldForestState
         byte offset = RandomOffset;
         List<NativeWorldForestParticle> particles = [.. Particles];
         EmitParticle(particles, effect, position, pitch, unchecked((short)(yaw + (side == 0 ? -128 : 128))), roll, 0, [], ref cursor, ref offset);
-        return new(this with { Particles = particles.OrderBy(particle => particle.Slot).ToArray() }, edges);
+        return new(this with { Particles = CaptureBySlot(particles) }, edges);
     }
 }
