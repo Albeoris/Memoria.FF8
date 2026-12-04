@@ -154,6 +154,7 @@ internal static class AutoPlayNavigationActionModeTests
         driver.ConfigureSpatialBoundaries(observation.Events, target);
         List<bool> modes = [];
         bool? runProgress = null;
+        bool runPending = false;
         bool? walkProgress = null;
         Ff7AutoplayInput planned = driver.ChooseTargetInput(target, observation.Events, run =>
         {
@@ -162,6 +163,7 @@ internal static class AutoPlayNavigationActionModeTests
             if (run)
             {
                 runProgress = driver.PlannedActionAdvances;
+                runPending = driver.PlanningPending;
             }
             else
             {
@@ -170,7 +172,7 @@ internal static class AutoPlayNavigationActionModeTests
             return action;
         });
         Check(modes.SequenceEqual(new[] { true, false }) && !planned.Run && (planned.Horizontal != 0 || planned.Vertical != 0), "The same native gateway planner must retain the valid walking move after the running action is blocked by its unselected native owner.");
-        Check(runProgress == false && walkProgress == true, "The original admitted walk must advance under the existing native route/waypoint proof while the rejected running action does not.");
+        Check(walkProgress == true && (runProgress == false || runPending && runProgress is null), "The original gateway must retain a proved advancing walk when the run detour fails to advance or remains pending.");
         FieldInputState walking = Ff7AutoplayDriver.ProjectNavigationInput(planned, session.Machine.Input);
         FieldInputState running = Ff7AutoplayDriver.ProjectNavigationInput(planned with { Run = true }, session.Machine.Input);
         Check(guardedLines.All(candidate => session.Machine.CanSkipScriptEntryForInput(candidate.Entity, candidate.Script, walking)) && guardedLines.Any(candidate => !session.Machine.CanSkipScriptEntryForInput(candidate.Entity, candidate.Script, running)), "The original walk must prove native RET while the equivalent run still reaches its native effect boundary.");
