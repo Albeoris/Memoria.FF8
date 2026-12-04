@@ -19,11 +19,24 @@ internal static class AtomicFile
                     stream.Flush(true);
                 }
             }
-            File.Move(temporary, destination, true);
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Move(temporary, destination, true);
+                    break;
+                }
+                catch (Exception exception) when (OperatingSystem.IsWindows() && attempt < 6 && exception is IOException or UnauthorizedAccessException && (exception.HResult & 0xFFFF) is 5 or 32 or 33 && !Directory.Exists(destination))
+                {
+                    // A concurrent replacement can briefly deny delete access to the destination.
+                    Thread.Sleep(5 << attempt);
+                }
+            }
         }
-        finally
+        catch
         {
             File.Delete(temporary);
+            throw;
         }
     }
 }

@@ -9,8 +9,14 @@ public sealed class AtomicFileTests
         try
         {
             string path = Path.Combine(directory, "settings.json");
-            byte[][] payloads = [new byte[65536], Enumerable.Repeat((byte)79, 65536).ToArray()];
-            await Task.WhenAll(payloads.Select(bytes => Task.Run(() => AtomicFile.WriteAllBytes(path, bytes))));
+            byte[][] payloads = Enumerable.Range(0, 8).Select(value => Enumerable.Repeat((byte)value, 65536).ToArray()).ToArray();
+            await Task.WhenAll(payloads.Select(bytes => Task.Run(() =>
+            {
+                for (int attempt = 0; attempt < 16; attempt++)
+                {
+                    AtomicFile.WriteAllBytes(path, bytes);
+                }
+            })));
             byte[] written = File.ReadAllBytes(path);
             Assert.Contains(payloads, payload => payload.AsSpan().SequenceEqual(written));
             Assert.Equal(path, Assert.Single(Directory.GetFileSystemEntries(directory)));
