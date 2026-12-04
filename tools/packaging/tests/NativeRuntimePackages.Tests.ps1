@@ -158,6 +158,7 @@ if ($Backend -cne 'vulkan' -or $RuntimeIdentifier -cne 'linux-x64' -or $CacheDir
 }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls.txt') 'package'
+Set-Content -LiteralPath (Join-Path $PSScriptRoot 'vulkan-package-path.txt') $OutputDirectory
 '@ | Set-Content -LiteralPath (Join-Path $tools 'Restore-NativeRuntimePackage.ps1')
     @'
 param($RuntimeIdentifier, $OutputDirectory, $Distro)
@@ -182,20 +183,65 @@ Add-Content -LiteralPath (Join-Path $PSScriptRoot 'calls.txt') 'source'
         $env:MEMORIA_NATIVE_PACKAGE_CACHE = Join-Path $scriptRoot 'offline-native'
         $env:MEMORIA_NUGET_FEED = Join-Path $scriptRoot 'offline-nuget'
         & $build -Scope Portable -RuntimeIdentifier linux-x64 -Test 6>$null
-        if ((Get-Content -LiteralPath $selection -Raw).Trim() -cne 'package' -or $dotnetCalls.Count -ne 7 -or $dotnetCalls[0] -cnotcontains '-p:MemoriaNativePackages=true' -or $dotnetCalls[0] -cnotcontains "-p:MemoriaNativePackagesCache=$env:MEMORIA_NATIVE_PACKAGE_CACHE") {
-            throw 'Release portable tests did not run against the verified Vulkan package.'
+        $graphPath = Join-Path $artifacts 'build/linux-x64/graph'
+        $verifiedVulkan = Get-Content -LiteralPath (Join-Path $tools 'vulkan-package-path.txt')
+        if ((Get-Content -LiteralPath $selection -Raw).Trim() -cne 'package' -or
+            $dotnetCalls.Count -eq 0 -or
+            $dotnetCalls[0][0] -cne 'build' -or
+            $dotnetCalls[0][1] -cne 'Memoria.FF8.Portable.slnx' -or
+            $dotnetCalls[0] -cnotcontains $graphPath -or
+            $dotnetCalls[0] -cnotcontains '-p:MemoriaNativePackages=true' -or
+            $dotnetCalls[0] -cnotcontains "-p:MemoriaNativePackagesCache=$env:MEMORIA_NATIVE_PACKAGE_CACHE" -or
+            $dotnetCalls[0] -cnotcontains "-p:MemoriaNativeVulkanDirectory=$verifiedVulkan") {
+            throw 'Release portable graph did not build against the verified Vulkan package.'
+        }
+        $expectedTestProjects = @(
+            'tests/Memoria.FF8.Platform.Tests'
+            'tests/Memoria.FF8.Bootstrap.Tests'
+            'tests/Memoria.FF8.Audio.Tests'
+            'tests/Memoria.FF8.Presentation.Tests'
+            'tests/Memoria.Launcher.Tests'
+            'tests/Memoria.FF8.LinuxTesting.Tests'
+            'tests/Memoria.FieldEditor.Tests'
+        )
+        $actualTestProjects = @(foreach ($call in ($dotnetCalls | Select-Object -Skip 1)) {
+            if ($call.Count -lt 8 -or
+                ($call[0..1] -join ' ') -cne 'run --project' -or
+                ($call[3..5] -join ' ') -cne '-c Release --no-build' -or
+                $call[6] -cne '--artifacts-path' -or
+                $call[7] -cne $graphPath -or
+                $call -cnotcontains '-p:MemoriaBuildRuntimeIdentifier=linux-x64' -or
+                $call -cnotcontains '-p:MemoriaGraphicsBackend=Vulkan') {
+                throw "Release portable test did not use the already built Vulkan graph: dotnet $($call -join ' ')"
+            }
+            $call[2]
+        })
+        if ((($actualTestProjects | Sort-Object) -join ',') -cne (($expectedTestProjects | Sort-Object) -join ',')) {
+            throw "Release portable tests ran an unexpected set of projects: $($actualTestProjects -join ', ')."
         }
         if (@(Get-ChildItem -LiteralPath $artifacts -Directory -Filter 'native-packages-work-*').Count -ne 0) {
             throw 'Portable packaging left an extracted native work directory.'
         }
+        $dotnetCalls.Clear()
         & $build -Scope Launcher -RuntimeIdentifier linux-x64 6>$null
-        if ((Get-Content -LiteralPath $selection -Raw).Trim() -cne 'package' -or $dotnetCalls[7][0] -cne 'publish') {
+        if ((Get-Content -LiteralPath $selection -Raw).Trim() -cne 'package' -or
+            $dotnetCalls.Count -ne 1 -or
+            $dotnetCalls[0][0] -cne 'publish' -or
+            $dotnetCalls[0][1] -cne 'src/Memoria.Launcher/Memoria.Launcher.csproj') {
             throw 'Launcher-only publishing unexpectedly prepared native graphics.'
         }
-        & $build -Scope Portable -RuntimeIdentifier linux-x64 -Configuration Debug 6>$null
-        & $build -Scope Portable -RuntimeIdentifier linux-x64 -BuildNativeFromSource 6>$null
-        if ((@(Get-Content -LiteralPath $selection) -join ',') -cne 'package,source,source' -or $dotnetCalls[8] -cnotcontains '-p:MemoriaNativeVulkanPrepared=true' -or $dotnetCalls[9] -ccontains '-p:MemoriaNativePackages=true') {
-            throw 'Debug and explicit source portable builds must prepare the historical recipe.'
+        $expectedSelection = 'package'
+        foreach ($sourceOptions in @(@{ Configuration = 'Debug' }, @{ BuildNativeFromSource = $true })) {
+            $dotnetCalls.Clear()
+            $expectedSelection += ',source'
+            & $build -Scope Portable -RuntimeIdentifier linux-x64 @sourceOptions 6>$null
+            if (((Get-Content -LiteralPath $selection) -join ',') -cne $expectedSelection -or
+                $dotnetCalls.Count -ne 1 -or
+                $dotnetCalls[0][0] -cne 'build' -or
+                $dotnetCalls[0] -cnotcontains '-p:MemoriaNativeVulkanPrepared=true' -or
+                $dotnetCalls[0] -ccontains '-p:MemoriaNativePackages=true') {
+                throw 'Debug and explicit source portable builds must prepare the historical recipe.'
+            }
         }
     }
     finally {
