@@ -42,6 +42,29 @@ public sealed class Ff7ModelAppearanceLoopTests
             }
         }
 
+        foreach (int speed16 in new[] { 16, 24 })
+        {
+            int last16 = (sourceFrames - 1) * 16;
+            int samples = (last16 + speed16 - 1) / speed16;
+            for (int tick = 0; tick < samples; tick++)
+            {
+                int previous = Math.Min((tick + 1) * speed16, last16);
+                int next = tick + 1 == samples ? sourceFrames * 16 + speed16 : Math.Min(previous + speed16, last16);
+                foreach (float fraction in new[] { 0f, 0.5f })
+                {
+                    int phase16 = (int)float.Lerp(previous, next, fraction) % (sourceFrames * 16);
+                    float phase = (tick + fraction) * targetFrames / samples;
+                    Vector3[] expected = target.PoseInterpolated(slot, phase, phase, 0, loop: true);
+                    Assert.True(appearance.TrySampleVertices(actor with { AnimationFrame16 = phase16, ScriptedLoopStep16 = speed16 }, descriptor, original, out var submitted));
+                    Assert.Equal(expected.Length, submitted.Count);
+                    for (int vertex = 0; vertex < expected.Length; vertex++)
+                    {
+                        Assert.InRange(Vector3.Distance(Vector3.Transform(expected[vertex], calibration), submitted[vertex]), 0, 0.002f);
+                    }
+                }
+            }
+        }
+
         Ff7ActorVisual held = actor with { AnimationFrame16 = 8 * 16, FirstAnimationFrame = 4, LastAnimationFrame = 8, AnimationLoop = false };
         Assert.True(appearance.TrySampleVertices(held, descriptor, original, out var endpoint));
         Assert.True(appearance.TrySampleVertices(held with { AnimationFrame16 = held.AnimationFrame16 + 8 }, descriptor, original, out var heldEndpoint));

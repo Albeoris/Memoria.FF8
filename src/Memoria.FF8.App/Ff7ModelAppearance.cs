@@ -128,7 +128,10 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
                 }
                 else
                 {
-                    float targetFrame = MapAnimationPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, loop);
+                    bool fullScriptedLoop = loop && actor.AnimationLoop && (actor.LastAnimationFrame < 0 || actor.LastAnimationFrame >= sourceClip.Frames.Count - 1);
+                    float targetFrame = fullScriptedLoop && actor.ScriptedLoopStep16 > 0
+                        ? MapScriptedLoopPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, actor.ScriptedLoopStep16)
+                        : MapAnimationPhase(sourceFrame, sourceClip.Frames.Count, targetFrames, loop);
                     posed = target.PoseInterpolated(slot, targetFrame, targetFrame, 0, loop: loop);
                 }
             }
@@ -270,6 +273,36 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
             throw new InvalidDataException("Appearance phase must remain within its native source clip.");
         }
         return sourceFrames <= 1 ? 0 : loop ? sourceFrame * targetFrames / sourceFrames : Math.Min(sourceFrame, sourceFrames - 1) * (targetFrames - 1f) / (sourceFrames - 1);
+    }
+
+    private static float MapScriptedLoopPhase(float sourceFrame, int sourceFrames, int targetFrames, int step16)
+    {
+        float last = sourceFrames - 1;
+        float step = step16 / 16f;
+        if (step >= last)
+        {
+            return MapAnimationPhase(sourceFrame, sourceFrames, targetFrames, loop: true);
+        }
+
+        // Scripted playback resets at the last source frame and advances on that same callback.
+        // Give the clamped final advance and the wrap one donor step each.
+        float ticks = MathF.Ceiling(last / step);
+        float penultimate = (ticks - 1) * step;
+        float elapsed;
+        if (sourceFrame >= last || sourceFrame < step)
+        {
+            float unwrapped = sourceFrame < step ? sourceFrame + sourceFrames : sourceFrame;
+            elapsed = ticks - 1 + (unwrapped - last) / (1 + step);
+        }
+        else if (sourceFrame > penultimate)
+        {
+            elapsed = ticks - 2 + (sourceFrame - penultimate) / (last - penultimate);
+        }
+        else
+        {
+            elapsed = sourceFrame / step - 1;
+        }
+        return elapsed * targetFrames / ticks;
     }
 
     private static bool Finite(Matrix4x4 matrix) => new[] { matrix.M11, matrix.M12, matrix.M13, matrix.M14, matrix.M21, matrix.M22, matrix.M23, matrix.M24, matrix.M31, matrix.M32, matrix.M33, matrix.M34, matrix.M41, matrix.M42, matrix.M43, matrix.M44 }.All(float.IsFinite);

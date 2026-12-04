@@ -5,7 +5,6 @@ using System.Text;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Rendering;
-using FieldCharacterCatalog = Memoria.FF8.Assets.FieldCharacterCatalog;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -59,9 +58,8 @@ public sealed class Ff7MappedAnimationAdmissionTests
         Ff7FieldModelResources resources = original with { Animations = new Dictionary<string, PcFieldAnimation> { ["mapped.a"] = clip, ["unmapped.a"] = clip, ["bad.a"] = PcFieldAnimation.Read(wrongOrder) } };
         ModelCatalogEntry entry = assets.GetFieldModelSource("bghall_1", 0);
         FieldModel target = assets.LoadFieldModelSource(entry);
-        FieldCharacterCatalog catalog = FieldCharacterCatalog.Create([entry], _ => target, TestContext.Current.CancellationToken);
-        Dictionary<string, string> bindings = new() { ["mapped.a"] = catalog.GetAnimation(entry.Id, 1).Id };
-        Ff7ModelAppearance appearance = new(assets, catalog, entry.Id, Path.GetFileName(descriptor.Hrc), Matrix4x4.Identity, bindings, holdUnmappedAnimations: true) { ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(resources.Hierarchy) };
+        Dictionary<string, int> bindings = new() { ["mapped.a"] = 1 };
+        Ff7ModelAppearance appearance = new(target, Path.GetFileName(descriptor.Hrc), Matrix4x4.Identity, bindings, holdUnmappedAnimations: true) { ExpectedSourceRig = Ff7SemanticRetargeter.HierarchyIdentity(resources.Hierarchy) };
         Ff7ActorVisual actor = new(7, 0, 0, 0, 0, 0, 0, Math.Min(7, clip.Frames.Count - 1) * 16) { PartyCharacter = 0 };
         Assert.True(appearance.TrySampleVertices(actor, descriptor, resources, out var admitted));
         Assert.NotEmpty(admitted);
@@ -87,7 +85,7 @@ public sealed class Ff7MappedAnimationAdmissionTests
         Assert.Throws<InvalidDataException>(() => appearance.TrySampleVertices(unsupported, descriptor, resources with { HrcName = "unrelated.hrc" }, out _));
         Assert.Throws<InvalidDataException>(() => appearance.TrySampleVertices(unsupported with { AnimationFrame16 = clip.Frames.Count * 16 }, descriptor, resources, out _));
         Assert.Throws<NotSupportedException>(() => appearance.TryCreate(unsupported with { ModelEffects = new(_ => true, (_, _, color) => color, false) }, descriptor, resources, out _));
-        Ff7ModelAppearance strict = new(assets, catalog, entry.Id, Path.GetFileName(descriptor.Hrc), Matrix4x4.Identity, bindings);
+        Ff7ModelAppearance strict = new(target, Path.GetFileName(descriptor.Hrc), Matrix4x4.Identity, bindings);
         Assert.Throws<NotSupportedException>(() => strict.TrySampleVertices(unsupported, descriptor, resources, out _));
         Assert.Throws<NotSupportedException>(() => Ff7FieldPoseSampler.Sample(resources, resources.Animations["bad.a"], unsupported.PosePhase));
     }

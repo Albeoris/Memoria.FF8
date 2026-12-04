@@ -2,7 +2,6 @@ using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Rendering;
-using FieldCharacterCatalog = Memoria.FF8.Assets.FieldCharacterCatalog;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -88,22 +87,20 @@ public sealed class Ff7ModelAppearanceTests
         string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") ?? Environment.GetEnvironmentVariable("FF8_GAME_DIRECTORY");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(ff7) || string.IsNullOrWhiteSpace(ff8), "Explicit FF7 and FF8 installed resources are required for the appearance adapter check.");
         using GameAssets assets = new(ff8);
-        FieldCharacterCatalog catalog = FieldCharacterCatalog.Create([assets.GetFieldModelSource("bghall_1", 0)], assets.LoadFieldModelSource, TestContext.Current.CancellationToken);
-        var source = catalog.GetSource("field/bghall_1/0");
+        FieldModel target = assets.LoadFieldModelSource(assets.GetFieldModelSource("bghall_1", 0));
         Ff7Installation installation = Ff7Installation.Discover(ff7);
         Ff7FieldResources field = Ff7FieldResources.Load(installation, "md1stin");
         using LgpArchive characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
         Ff7FieldModelResources original = Ff7FieldModelResources.Load(characters, field.Models.Models[0]);
-        FieldModel calibrationTarget = assets.LoadFieldModelSource(source.Entry);
-        Ff7AppearanceCalibration measured = Ff7ModelAppearance.CalibrateNeutralGeometry(calibrationTarget, field.Models.Models[0], original, 21, 22);
+        Ff7AppearanceCalibration measured = Ff7ModelAppearance.CalibrateNeutralGeometry(target, field.Models.Models[0], original, 21, 22);
         Matrix4x4 calibration = measured.Transform;
-        var map = new Dictionary<string, string>
+        var map = new Dictionary<string, int>
         {
-            ["acfe.a"] = catalog.GetAnimation(source.Entry.Id, 0).Id,
-            ["aaff.a"] = catalog.GetAnimation(source.Entry.Id, 1).Id,
-            ["aaga.a"] = catalog.GetAnimation(source.Entry.Id, 2).Id
+            ["acfe.a"] = 0,
+            ["aaff.a"] = 1,
+            ["aaga.a"] = 2
         };
-        Ff7ModelAppearance appearance = new(assets, catalog, source.Entry.Id, "AAAA.HRC", calibration, map);
+        Ff7ModelAppearance appearance = new(target, "AAAA.HRC", calibration, map);
         Ff7ActorVisual actor = new(0, 0, 100 * 4096, 200 * 4096, 300 * 4096, 0, 1, 7 * 16);
         Assert.True(appearance.TryCreate(actor, field.Models.Models[0], original, out var first));
         Assert.NotEmpty(first);
@@ -114,7 +111,6 @@ public sealed class Ff7ModelAppearanceTests
         Assert.Throws<NotSupportedException>(() => appearance.TryCreate(actor with { AnimationIndex = 3 }, field.Models.Models[0], original, out _));
         Assert.Throws<InvalidDataException>(() => appearance.TryCreate(actor with { AnimationFrame16 = 30 * 16 }, field.Models.Models[0], original, out _));
         Assert.False(appearance.TryCreate(actor, field.Models.Models[0] with { Hrc = "OTHER.HRC" }, original, out _));
-        FieldModel target = assets.LoadFieldModelSource(source.Entry);
         Ff7SemanticJointBinding[] diagnosticBindings =
         [
             new("hip", 2), new("chest", 1), new("head", 9),
@@ -131,7 +127,7 @@ public sealed class Ff7ModelAppearanceTests
         Vector3[] unique = retargeter.Pose(original, original.Animations["bvjf.a"], 40 * 16);
         Assert.All(unique, vertex => Assert.True(float.IsFinite(vertex.X) && float.IsFinite(vertex.Y) && float.IsFinite(vertex.Z)));
         Assert.Contains(unique.Select((vertex, index) => Vector3.Distance(vertex, neutral[index])), distance => distance > 0.1f);
-        Ff7ModelAppearance withRetarget = new(assets, catalog, source.Entry.Id, "AAAA.HRC", calibration, map, retargeter);
+        Ff7ModelAppearance withRetarget = new(target, "AAAA.HRC", calibration, map, retargeter);
         Assert.True(withRetarget.TryCreate(actor with { AnimationIndex = 3, AnimationFrame16 = 40 * 16 }, field.Models.Models[0], original, out var gesture));
         Assert.NotEmpty(gesture);
         Assert.Throws<InvalidDataException>(() => new Ff7SemanticRetargeter(target, field.Models.Models[0], original, calibration, [new("absent", 1)]));

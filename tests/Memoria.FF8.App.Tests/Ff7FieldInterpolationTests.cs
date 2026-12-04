@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -21,6 +22,25 @@ public sealed class Ff7FieldInterpolationTests
         Assert.False(rendered.HoldAnimation);
         Assert.False(rendered.AnimationStopped);
         Assert.Same(actor, Ff7ActorPresentation.NormalizePlayback(actor, state with { PlayerLocked = true }, 50));
+    }
+
+    [Fact]
+    public void TheScriptedRunSeamRetainsItsNativeClockForTheAppearance()
+    {
+        const int runFrames = 15;
+        Ff7Actor runner = new() { Slot = 1, Entity = 2, Model = 1, Animation = 2, AnimationStatus = 1, AnimationLoop = true, AnimationSpeed = 16, AnimationFrame16 = (runFrames - 1) * 16, LastAnimationFrame = runFrames - 1 };
+        Ff7FieldProcess state = new() { Actors = [runner] };
+        Ff7FieldResources field = new("scripted-run", null!, null!, null!, [], [], null!, null!, null!);
+        Ff7FieldHost host = new(field, (_, _) => runFrames, state);
+
+        host.AdvanceActors();
+        Ff7Actor next = Assert.Single(host.Process.Actors);
+        Assert.Equal(16, next.AnimationFrame16);
+        Ff7Actor middle = Ff7ActorPresentation.Interpolate(runner, next, 0.5f, runFrames);
+        Assert.Equal(0, middle.AnimationFrame16);
+        Assert.Equal(16, Ff7ActorPresentation.ScriptedLoopStep16(middle, host.Process));
+        Assert.Equal(0, Ff7ActorPresentation.ScriptedLoopStep16(middle with { PlayerControlled = true }, host.Process));
+        Assert.Equal(0, Ff7ActorPresentation.ScriptedLoopStep16(middle with { AnimationStatus = 2 }, host.Process));
     }
 
     [Theory]

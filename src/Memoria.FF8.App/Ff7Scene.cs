@@ -693,6 +693,7 @@ internal sealed partial class Ff7Scene : IDisposable
             FirstAnimationFrame = actor.FirstAnimationFrame,
             LastAnimationFrame = actor.LastAnimationFrame,
             AnimationLoop = actor.AnimationLoop && !actor.HoldAnimation && !actor.AnimationStopped,
+            ScriptedLoopStep16 = Ff7ActorPresentation.ScriptedLoopStep16(actor, state),
             ModelEffects = presentation.WaterEffects.TryGetValue(actor.Slot, out Ff7ModelRenderOverrides? waterEffect) ? waterEffect : ModelEffects(actor, effectCamera)
         }).ToArray();
         Ff7FieldRenderFrame frame = new(0, cameraOffset, actors, state.BackgroundStates, state.Movie is { Playing: true }, camera, state.MovieBackgroundEnabled, state.PaletteRows, state.PaletteVersion)

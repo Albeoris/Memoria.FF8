@@ -165,10 +165,20 @@ internal static class Ff7FieldPresentation
 
 internal static class Ff7ActorPresentation
 {
+    public static int ScriptedLoopStep16(Ff7Actor actor, Ff7FieldProcess state)
+    {
+        return !UsesFreePlayerClock(actor, state) && actor.Ladder is null && actor.Jump is null && actor.AnimationStatus is 0 or 1 ? actor.AnimationSpeed : 0;
+    }
+
+    private static bool UsesFreePlayerClock(Ff7Actor actor, Ff7FieldProcess state)
+    {
+        return actor.PlayerControlled && !state.PlayerLocked && state.Join is null && actor.Ladder is null && actor.Jump is null;
+    }
+
     public static Ff7Actor NormalizePlayback(Ff7Actor actor, Ff7FieldProcess state, int animationFrames)
     {
         // The native free-player clock wraps the whole clip even if a script left hold flags behind.
-        if (actor.PlayerControlled && !state.PlayerLocked && state.Join is null && actor.Ladder is null && actor.Jump is null)
+        if (UsesFreePlayerClock(actor, state))
         {
             return actor with { FirstAnimationFrame = 0, LastAnimationFrame = animationFrames - 1, AnimationLoop = true, HoldAnimation = false, AnimationStopped = false };
         }
