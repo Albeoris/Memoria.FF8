@@ -260,9 +260,9 @@ public sealed partial class MenuController
 
     private UiLabel WorkshopLabel(string text, float size, bool muted = false) => new() { Text = text, FontSize = size * TextScale, Muted = muted, TextFlow = UiTextFlow.Wrap };
 
-    private UiElement WorkshopRow(string id, string title, string description, Action action, bool enabled = true, bool selected = false, Action<string>? focus = null)
+    private UiElement WorkshopRow(string id, string title, string description, Action action, bool enabled = true, bool selected = false, Action<string>? focus = null, bool compact = false)
     {
-        return new WorkshopCommand(this, title, description, action, selected)
+        return new WorkshopCommand(this, title, description, action, selected, compact)
         {
             Id = id,
             Enabled = enabled,
@@ -304,10 +304,11 @@ public sealed partial class MenuController
             Children.Add(tabs);
 
             UiStack families = menus.WorkshopStack();
+            families.Padding = new(6);
             foreach (string family in WorkshopFamilies)
             {
                 (string title, string description) = menus.WorkshopFamilyText(family);
-                families.Children.Add(menus.WorkshopRow("workshop-family-" + family, title, description, () => menus.SelectWorkshopFamily(family), selected: family == menus.workshopFamily, focus: TrackFocus));
+                families.Children.Add(menus.WorkshopRow("workshop-family-" + family, title, description, () => menus.SelectWorkshopFamily(family), selected: family == menus.workshopFamily, focus: TrackFocus, compact: true));
             }
             rail = menus.WorkshopScroll("workshop-families", families, "families");
             Children.Add(rail);
@@ -375,16 +376,18 @@ public sealed partial class MenuController
         private readonly MenuController menus;
         private readonly Action action;
         private readonly bool selected;
+        private readonly float horizontalInset;
         private readonly UiLabel titleLabel;
         private readonly UiLabel descriptionLabel;
 
-        public WorkshopCommand(MenuController menus, string title, string description, Action action, bool selected)
+        public WorkshopCommand(MenuController menus, string title, string description, Action action, bool selected, bool compact)
         {
             this.menus = menus;
             this.action = action;
             this.selected = selected;
-            titleLabel = menus.WorkshopLabel(title, 18);
-            descriptionLabel = menus.WorkshopLabel(description, 15, true);
+            horizontalInset = (compact ? 8 : 12) * menus.TextScale;
+            titleLabel = menus.WorkshopLabel(title, compact ? 16 : 18);
+            descriptionLabel = menus.WorkshopLabel(description, compact ? 13 : 15, true);
             descriptionLabel.Visible = description.Length > 0;
             Children.Add(titleLabel);
             Children.Add(descriptionLabel);
@@ -392,8 +395,7 @@ public sealed partial class MenuController
 
         public override UiSize Measure(UiSize available)
         {
-            float inset = 24 * menus.TextScale;
-            UiSize textSpace = new(Math.Max(0, available.Width - inset), float.PositiveInfinity);
+            UiSize textSpace = new(Math.Max(0, available.Width - horizontalInset * 2), float.PositiveInfinity);
             float height = titleLabel.Measure(textSpace).Height + (descriptionLabel.Visible ? descriptionLabel.Measure(textSpace).Height : 0);
             return new(available.Width, height + 12 * menus.TextScale);
         }
@@ -401,12 +403,11 @@ public sealed partial class MenuController
         public override void Arrange(UiRect bounds)
         {
             Bounds = bounds;
-            float inset = 12 * menus.TextScale;
-            float width = Math.Max(0, bounds.Width - inset * 2);
+            float width = Math.Max(0, bounds.Width - horizontalInset * 2);
             float titleHeight = titleLabel.Measure(new(width, float.PositiveInfinity)).Height;
             float top = bounds.Y + 6 * menus.TextScale;
-            titleLabel.Arrange(new(bounds.X + inset, top, width, titleHeight));
-            descriptionLabel.Arrange(new(bounds.X + inset, top + titleHeight, width, Math.Max(0, bounds.Bottom - top - titleHeight)));
+            titleLabel.Arrange(new(bounds.X + horizontalInset, top, width, titleHeight));
+            descriptionLabel.Arrange(new(bounds.X + horizontalInset, top + titleHeight, width, Math.Max(0, bounds.Bottom - top - titleHeight)));
         }
 
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)

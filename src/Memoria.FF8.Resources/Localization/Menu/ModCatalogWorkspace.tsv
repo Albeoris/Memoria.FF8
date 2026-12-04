@@ -1,40 +1,40 @@
 id	en	fr	de	it	es	ja	ru
-mods.catalog-workspace.actions	Actions						Действия
-mods.catalog-workspace.author	Author: {0}						Автор: {0}
-mods.catalog-workspace.back	Back						Назад
-mods.catalog-workspace.back-to-list	Back to list						К списку
-mods.catalog-workspace.cancel-job	Cancel job?						Отменить задание?
-mods.catalog-workspace.cancel-job-description	Stop this job and discard its unfinished transfer.						Задание остановится. Незавершённая загрузка будет удалена.
-mods.catalog-workspace.category	Category						Категория
-mods.catalog-workspace.choose-compare	Compare {0} with…						Сравнить {0} с…
-mods.catalog-workspace.clear-button	Clear						Сбросить
-mods.catalog-workspace.compare-download-description	Download and check this release, then open the comparison. The checked archive will be available in Downloads.						Скачать и проверить этот выпуск, затем открыть сравнение. Проверенный архив останется в «Загрузках».
-mods.catalog-workspace.compare-original	Compare with original						Сравнить с оригиналом
-mods.catalog-workspace.compare-two	Compare two mods…						Сравнить два мода…
-mods.catalog-workspace.components	Components						Компоненты
-mods.catalog-workspace.components-description	Manage Memoria components and their settings.						Управление компонентами и настройками Memoria.
-mods.catalog-workspace.delete-archive	Delete archive						Удалить архив
-mods.catalog-workspace.delete-download	Delete downloaded archive…						Удалить скачанный архив…
-mods.catalog-workspace.delete-download-description	Remove the downloaded archive and its verification data. The installed mod stays in the game.						Архив и данные его проверки будут удалены. Установленный мод останется в игре.
-mods.catalog-workspace.disable	Disable						Отключить
-mods.catalog-workspace.download-and-compare	Download and compare						Скачать и сравнить
-mods.catalog-workspace.download-count	{0} active · {1} in history						Активных: {0} · В истории: {1}
-mods.catalog-workspace.download-only	Download without installing						Скачать без установки
-mods.catalog-workspace.enable	Enable						Включить
-mods.catalog-workspace.filter-button	Filters						Фильтры
-mods.catalog-workspace.filters	Filters & sort						Фильтры и сортировка
-mods.catalog-workspace.keep	Go back						Вернуться
-mods.catalog-workspace.open-card	Open mod						Открыть мод
-mods.catalog-workspace.page	{0}–{1} of {2}						{0}–{1} из {2}
-mods.catalog-workspace.remove-mod	Remove mod						Удалить мод
-mods.catalog-workspace.sort	Sort by						Сортировка
-mods.catalog-workspace.sort-author	Author						По автору
-mods.catalog-workspace.sort-az	Name (A–Z)						По названию (А–Я)
-mods.catalog-workspace.sort-za	Name (Z–A)						По названию (Я–А)
-mods.catalog-workspace.source-saved	Saved						Из кеша
-mods.catalog-workspace.source-unavailable	Unavailable						Недоступен
-mods.catalog-workspace.status	Status						Состояние
-mods.catalog-workspace.stop-job	Cancel job						Отменить задание
-mods.catalog-workspace.uninstall	Remove installed mod…						Удалить установленный мод…
-mods.catalog-workspace.uninstall-description	Schedule removal of this package from the game.						Этот пакет будет удалён из игры при применении изменений.
-mods.catalog-workspace.version-mismatch	The package version differs						Версия пакета отличается
+mods.catalog-workspace.actions	Actions	Actions	Aktionen	Azioni	Acciones	操作	Действия
+mods.catalog-workspace.author	Author: {0}	Auteur : {0}	Autor: {0}	Autore: {0}	Autor: {0}	作者：{0}	Автор: {0}
+mods.catalog-workspace.back	Back	Retour	Zurück	Indietro	Volver	戻る	Назад
+mods.catalog-workspace.back-to-list	Back to list	Retour à la liste	Zurück zur Liste	Torna all’elenco	Volver a la lista	一覧に戻る	К списку
+mods.catalog-workspace.cancel-job	Cancel job?	Annuler la tâche ?	Vorgang abbrechen?	Annullare l’operazione?	¿Cancelar la tarea?	処理をキャンセルしますか？	Отменить задание?
+mods.catalog-workspace.cancel-job-description	Stop this job and discard its unfinished transfer.	Arrêter cette tâche et supprimer les données déjà transférées.	Diesen Vorgang abbrechen und die unvollständigen Übertragungsdaten löschen.	Interrompi l’operazione ed elimina i dati già trasferiti.	Detén esta tarea y elimina los datos que ya se han transferido.	処理を停止し、途中までダウンロードしたデータを削除します。	Задание остановится. Незавершённая загрузка будет удалена.
+mods.catalog-workspace.category	Category	Catégorie	Kategorie	Categoria	Categoría	カテゴリ	Категория
+mods.catalog-workspace.choose-compare	Compare {0} with…	Comparer {0} avec…	{0} vergleichen mit…	Confronta {0} con…	Comparar {0} con…	{0} と比較するMODを選択…	Сравнить {0} с…
+mods.catalog-workspace.clear-button	Clear	Effacer	Zurücksetzen	Azzera	Borrar	解除	Сбросить
+mods.catalog-workspace.compare-download-description	Download and check this release, then open the comparison. The checked archive will be available in Downloads.	Télécharger et vérifier cette version, puis ouvrir la comparaison. L’archive vérifiée sera disponible dans Téléchargements.	Diese Version herunterladen und prüfen, dann den Vergleich öffnen. Das geprüfte Archiv ist unter „Downloads“ verfügbar.	Scarica e verifica questa versione, quindi apri il confronto. L’archivio verificato sarà disponibile in Download.	Descarga y verifica esta versión y, a continuación, abre la comparación. El archivo verificado estará disponible en Descargas.	このバージョンをダウンロードして検証し、比較画面を開きます。検証済みのアーカイブは「ダウンロード」から利用できます。	Скачать и проверить этот выпуск, затем открыть сравнение. Проверенный архив останется в «Загрузках».
+mods.catalog-workspace.compare-original	Compare with original	Comparer à l’original	Mit dem Original vergleichen	Confronta con l’originale	Comparar con el original	オリジナルと比較	Сравнить с оригиналом
+mods.catalog-workspace.compare-two	Compare two mods…	Comparer deux mods…	Zwei Mods vergleichen…	Confronta due mod…	Comparar dos mods…	2つのMODを比較…	Сравнить два мода…
+mods.catalog-workspace.components	Components	Composants	Komponenten	Componenti	Componentes	コンポーネント	Компоненты
+mods.catalog-workspace.components-description	Manage Memoria components and their settings.	Gérer les composants de Memoria et leurs paramètres.	Komponenten und Einstellungen von Memoria verwalten.	Gestisci i componenti di Memoria e le relative impostazioni.	Gestiona los componentes de Memoria y su configuración.	Memoriaのコンポーネントとその設定を管理します。	Управление компонентами и настройками Memoria.
+mods.catalog-workspace.delete-archive	Delete archive	Supprimer l’archive	Archiv löschen	Elimina l’archivio	Eliminar archivo	アーカイブを削除	Удалить архив
+mods.catalog-workspace.delete-download	Delete downloaded archive…	Supprimer l’archive téléchargée…	Heruntergeladenes Archiv löschen…	Elimina l’archivio scaricato…	Eliminar el archivo descargado…	ダウンロード済みのアーカイブを削除…	Удалить скачанный архив…
+mods.catalog-workspace.delete-download-description	Remove the downloaded archive and its verification data. The installed mod stays in the game.	Supprimer l’archive téléchargée et ses données de vérification. Le mod reste installé dans le jeu.	Das heruntergeladene Archiv und seine Prüfdaten löschen. Der Mod bleibt im Spiel installiert.	Elimina l’archivio scaricato e i dati di verifica. Il mod rimane installato nel gioco.	Elimina el archivo descargado y sus datos de verificación. El mod seguirá instalado en el juego.	ダウンロード済みのアーカイブと検証データを削除します。ゲームにインストール済みのMODは残ります。	Архив и данные его проверки будут удалены. Установленный мод останется в игре.
+mods.catalog-workspace.disable	Disable	Désactiver	Deaktivieren	Disattiva	Desactivar	無効にする	Отключить
+mods.catalog-workspace.download-and-compare	Download and compare	Télécharger et comparer	Herunterladen und vergleichen	Scarica e confronta	Descargar y comparar	ダウンロードして比較	Скачать и сравнить
+mods.catalog-workspace.download-count	{0} active · {1} in history	En cours : {0} · Historique : {1}	Aktiv: {0} · Im Verlauf: {1}	Attivi: {0} · Nella cronologia: {1}	Activas: {0} · En el historial: {1}	進行中：{0} · 履歴：{1}	Активных: {0} · В истории: {1}
+mods.catalog-workspace.download-only	Download without installing	Télécharger sans installer	Ohne Installation herunterladen	Scarica senza installare	Descargar sin instalar	ダウンロードのみ	Скачать без установки
+mods.catalog-workspace.enable	Enable	Activer	Aktivieren	Attiva	Activar	有効にする	Включить
+mods.catalog-workspace.filter-button	Filters	Filtres	Filter	Filtri	Filtros	絞り込み	Фильтры
+mods.catalog-workspace.filters	Filters & sort	Filtres et tri	Filter und Sortierung	Filtri e ordinamento	Filtros y orden	絞り込みと並べ替え	Фильтры и сортировка
+mods.catalog-workspace.keep	Go back	Revenir	Zurück	Torna indietro	Volver	戻る	Вернуться
+mods.catalog-workspace.open-card	Open mod	Ouvrir le mod	Mod öffnen	Apri il mod	Abrir mod	MODを開く	Открыть мод
+mods.catalog-workspace.page	{0}–{1} of {2}	{0}–{1} sur {2}	{0}–{1} von {2}	{0}–{1} di {2}	{0}–{1} de {2}	{2}件中 {0}～{1}件	{0}–{1} из {2}
+mods.catalog-workspace.remove-mod	Remove mod	Désinstaller le mod	Mod deinstallieren	Disinstalla il mod	Desinstalar mod	MODをアンインストール	Удалить мод
+mods.catalog-workspace.sort	Sort by	Trier par	Sortieren nach	Ordina per	Ordenar por	並べ替え	Сортировка
+mods.catalog-workspace.sort-author	Author	Auteur	Autor	Autore	Autor	作者	По автору
+mods.catalog-workspace.sort-az	Name (A–Z)	Nom (A–Z)	Name (A–Z)	Nome (A–Z)	Nombre (A–Z)	名前（昇順）	По названию (А–Я)
+mods.catalog-workspace.sort-za	Name (Z–A)	Nom (Z–A)	Name (Z–A)	Nome (Z–A)	Nombre (Z–A)	名前（降順）	По названию (Я–А)
+mods.catalog-workspace.source-saved	Saved	En cache	Aus dem Cache	Dalla cache	En caché	キャッシュ済み	Из кеша
+mods.catalog-workspace.source-unavailable	Unavailable	Indisponible	Nicht verfügbar	Non disponibile	No disponible	利用不可	Недоступен
+mods.catalog-workspace.status	Status	État	Status	Stato	Estado	状態	Состояние
+mods.catalog-workspace.stop-job	Cancel job	Annuler la tâche	Vorgang abbrechen	Annulla operazione	Cancelar tarea	処理をキャンセル	Отменить задание
+mods.catalog-workspace.uninstall	Remove installed mod…	Désinstaller le mod installé…	Installierten Mod entfernen…	Rimuovi il mod installato…	Desinstalar el mod instalado…	インストール済みのMODを削除…	Удалить установленный мод…
+mods.catalog-workspace.uninstall-description	Schedule removal of this package from the game.	Programmer la suppression de ce paquet du jeu.	Die Entfernung dieses Pakets aus dem Spiel vormerken.	Programma la rimozione di questo pacchetto dal gioco.	Programa la eliminación de este paquete del juego.	このパッケージをゲームから削除するよう予約します。	Этот пакет будет удалён из игры при применении изменений.
+mods.catalog-workspace.version-mismatch	The package version differs	La version du paquet diffère	Die Paketversion weicht ab	La versione del pacchetto è diversa	La versión del paquete es distinta	パッケージのバージョンが異なります	Версия пакета отличается

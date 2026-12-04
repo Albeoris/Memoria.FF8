@@ -69,3 +69,4 @@ workshop.scene.exit.continue	Continue editing	Continuer la modification	Weiter b
 workshop.scene.exit.save	Save and exit	Enregistrer et quitter	Speichern und schließen	Salva ed esci	Guardar y salir	保存して終了	Сохранить и выйти
 workshop.scene.lighting	Open {0}. Closing the light editor returns to this scene draft.	Ouvrez {0}. Fermez l’éditeur de lumière pour revenir à ce brouillon.	Öffne {0}. Beim Schließen des Lichteditors kehrst du zu diesem Szenenentwurf zurück.	Apri {0}. Chiudendo l’editor delle luci torni a questa bozza.	Abre {0}. Al cerrar el editor de luces volverás a este borrador.	{0} を開きます。ライティングエディターを閉じるとこのシーンの下書きに戻ります。	Открыть {0}. После закрытия редактора света вы вернётесь к этому черновику.
 workshop.package.space	Space	Espace	Leertaste	Spazio	Espacio	空白	Пробел
+workshop.gf.results	Abilities · {0}	Compétences · {0}	Fähigkeiten · {0}	Abilità · {0}	Habilidades · {0}	アビリティ · {0}	Способности · {0}

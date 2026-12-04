@@ -78,6 +78,11 @@ public sealed class ModWorkshopTests
         float percent = (rail.Width * rail.Height + commands.Width * commands.Height) / (width * height) * 100;
         Console.WriteLine($"Workshop {width}×{height}, {scale}% text: rail {rail.Width:F1}×{rail.Height:F1}, commands {commands.Width:F1}×{commands.Height:F1}, area {percent:F2}%");
         Assert.True(percent >= 75);
+        if (width == 1280 && scale == 150 && Environment.GetEnvironmentVariable("MEMORIA_FF8_WORKSHOP_RENDER_DIR") is not null)
+        {
+            menu.ConnectLocalizationText((_, fallback) => fallback, () => "ru");
+            CaptureWorkshop(menu, width, height, "workshop-ru");
+        }
     }
 
     [Fact]

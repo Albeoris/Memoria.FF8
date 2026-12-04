@@ -34,6 +34,7 @@ public sealed partial class MenuController
         IReadOnlyList<MenuEntry> entries = Entries;
         (string Id, string Title, string[] Entries) group = Scene3DWorkshopGroups.First(group => group.Id == scene3DWorkspaceGroup);
         UiStack navigation = WorkshopStack();
+        navigation.Padding = new(6);
         if (main)
         {
             foreach ((string id, string title, string[] commands) in Scene3DWorkshopGroups)
@@ -51,12 +52,12 @@ public sealed partial class MenuController
                     {
                         _view = null;
                     }
-                }, selected: id == scene3DWorkspaceGroup));
+                }, selected: id == scene3DWorkspaceGroup, compact: true));
             }
         }
         else
         {
-            navigation.Children.Add(WorkshopRow("scene3d-workshop-back", SystemText("common.back", "Back"), "", Back));
+            navigation.Children.Add(WorkshopRow("scene3d-workshop-back", SystemText("common.back", "Back"), "", Back, compact: true));
         }
 
         UiStack inspector = WorkshopStack();

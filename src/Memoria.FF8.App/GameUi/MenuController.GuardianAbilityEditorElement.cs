@@ -29,6 +29,7 @@ public sealed partial class MenuController
             float gap = 9 * scale;
             float x = Bounds.X + gap;
             float width = Math.Max(0, Bounds.Width - gap * 2);
+            bool compact = width < 690 * scale;
             float top = Bounds.Y + 7 * scale;
             float buttonHeight = 27 * scale;
             bool previewing = menus.guardianPreview;
@@ -42,7 +43,6 @@ public sealed partial class MenuController
             float actionWidth = 83 * scale;
             float primaryWidth = 112 * scale;
             float right = x + width;
-            bool compact = width < 690 * scale;
             Button("actions", menus.SystemText("ui.drawself.button.actions", "Actions"), new(right - actionWidth, top, actionWidth, buttonHeight), menus.GuardianOpenActions);
             float titleRight = right - actionWidth - gap;
             if (!previewing)
@@ -68,7 +68,7 @@ public sealed partial class MenuController
             float gfX = x + catalogWidth + (previewing ? 0 : gap);
             float gfWidth = Math.Max(0, width - catalogWidth - (previewing ? 0 : gap));
             float paneHeaderHeight = (compact ? 72 : 80) * scale;
-            float footerHeight = (previewing && compact ? 90 : 115) * scale;
+            float footerHeight = (compact ? 94 : 115) * scale;
             float bodyTop = top + paneHeaderHeight;
             float footerTop = Math.Max(bodyTop + rowHeight, Bounds.Bottom - footerHeight);
             int visible = Math.Max(1, (int)((footerTop - bodyTop) / rowHeight));
@@ -85,10 +85,14 @@ public sealed partial class MenuController
 
             if (!previewing)
             {
-                Text(menus.FormatSystemText("ui.drawself.canvas.available.abilities.results", "Available abilities \u00B7 {0} results", catalog.Length), new(x, top, catalogWidth - gap, 23 * scale), PaneColor("catalog"));
+                string available = compact
+                    ? menus.FormatSystemText("workshop.gf.results", "Abilities · {0}", catalog.Length)
+                    : menus.FormatSystemText("ui.drawself.canvas.available.abilities.results", "Available abilities \u00B7 {0} results", catalog.Length);
+                Text(available, new(x, top, catalogWidth - gap, 23 * scale), PaneColor("catalog"));
                 float categoryWidth = Math.Min(110 * scale, catalogWidth * 0.36f);
                 float clearWidth = Math.Min(43 * scale, catalogWidth * 0.19f);
-                Button("search", menus.guardianSearchEditing ? menus.guardianSearch.Insert(Math.Clamp(menus.guardianSearchCaret, 0, menus.guardianSearch.Length), "|") : menus.guardianSearch.Length == 0 ? menus.SystemText("ui.drawself.button.search.abilities", "Search abilities…") : menus.guardianSearch,
+                string searchPrompt = compact ? menus.SystemText("ui.modentries.entry.label.search", "Search") : menus.SystemText("ui.drawself.button.search.abilities", "Search abilities…");
+                Button("search", menus.guardianSearchEditing ? menus.guardianSearch.Insert(Math.Clamp(menus.guardianSearchCaret, 0, menus.guardianSearch.Length), "|") : menus.guardianSearch.Length == 0 ? searchPrompt : menus.guardianSearch,
                     new(x, top + 24 * scale, Math.Max(0, catalogWidth - categoryWidth - clearWidth - gap * 3), 26 * scale), menus.GuardianStartSearch);
                 Button("clear-search", menus.SystemText("ui.drawself.button.clear", "Clear"), new(x + catalogWidth - categoryWidth - clearWidth - gap * 2, top + 24 * scale, clearWidth, 26 * scale), menus.GuardianClearSearch, enabled: menus.guardianSearch.Length > 0);
                 Button("category", menus.GuardianCategoryLabel(menus.guardianCategory), new(x + catalogWidth - categoryWidth - gap, top + 24 * scale, categoryWidth, 26 * scale), () => menus.GuardianTool(9));
@@ -229,7 +233,6 @@ public sealed partial class MenuController
             int selectedAbility = menus.guardianPane == 0 && !previewing ? catalog.ElementAtOrDefault(menus.guardianCatalogCursor) : rows.ElementAtOrDefault(menus.guardianRowCursor)?.Ability ?? 0;
             float detailsY = footerTop + 56 * scale;
             string detail = menus.guardianAbilityName!(selectedAbility) + " · " + menus.guardianAbilityDescription!(selectedAbility).Replace('\n', ' ');
-            Text(detail, new(x, detailsY, Math.Max(0, width - 77 * scale), 22 * scale), theme.Foreground, small);
             string diagnostics = string.Join(" · ", composition.Outcomes.Where(outcome => outcome.GuardianForce == menus.guardianSubject && outcome.Status is not ("Applied" or "AlreadySatisfied")).Take(1).Select(outcome => outcome.FormatMessage(menus.SystemText)));
             GuardianForceAbilityTemplate? selectedEntry = rows.FirstOrDefault(entry => entry.Ability == selectedAbility);
             NativeGuardianForceAbility? current = context.Current?.GuardianForceAbilities(menus.guardianSubject).FirstOrDefault(entry => entry.Ability == selectedAbility);
@@ -248,7 +251,12 @@ public sealed partial class MenuController
             {
                 secondLine = menus.Message;
             }
-            Text(secondLine, new(x, detailsY + 21 * scale, Math.Max(0, width - 77 * scale), 19 * scale), theme.Muted, small);
+            bool showContextInsteadOfDescription = compact && (menus.guardianPending is not null || diagnostics.Length > 0 || !string.IsNullOrWhiteSpace(menus.Message));
+            Text(showContextInsteadOfDescription ? secondLine : detail, new(x, detailsY, Math.Max(0, width - 77 * scale), 22 * scale), theme.Foreground, small);
+            if (!compact)
+            {
+                Text(secondLine, new(x, detailsY + 21 * scale, Math.Max(0, width - 77 * scale), 19 * scale), theme.Muted, small);
+            }
             Button("details", menus.SystemText("ui.drawself.button.details", "Details"), new(x + width - 73 * scale, detailsY, 73 * scale, 25 * scale), menus.GuardianDetails);
             string tabBinding = menus.guardianBinding!(ControlAction.UiTab);
             if (string.IsNullOrWhiteSpace(tabBinding) || tabBinding.Equals("Unbound", StringComparison.OrdinalIgnoreCase))
@@ -257,7 +265,10 @@ public sealed partial class MenuController
             }
             string confirmHint = menus.GuardianConfirmHint();
             string hints = menus.FormatSystemText("ui.drawself.hints.next.control.template", "{0}: {1} \u00B7 {2}: next control \u00B7 {3}: Actions \u00B7 \u2190/\u2192: page", menus.guardianBinding!(ControlAction.Confirm), confirmHint, tabBinding, menus.guardianBinding!(ControlAction.Menu));
-            Text(hints, new(x, Bounds.Bottom - 22 * scale, width, 20 * scale), theme.Muted, 13 * scale);
+            if (!compact)
+            {
+                Text(hints, new(x, Bounds.Bottom - 22 * scale, width, 20 * scale), theme.Muted, 13 * scale);
+            }
 
             string[] controlOrder = previewing
                 ? ["back", "actions", "mode-0", "mode-1", "mode-2", "include", "previous-gf", "gf", "next-gf", "rows", "gf-prev-page", "gf-next-page", "details"]
@@ -277,7 +288,9 @@ public sealed partial class MenuController
                 {
                     canvas.Line(rect.X, rect.Bottom - 1, rect.Right, rect.Bottom - 1, theme.Foreground, 2);
                 }
-                Text(value, rect.Inset(3 * scale), enabled ? theme.Foreground : theme.Muted, small);
+                UiRect textBounds = rect.Inset(3 * scale);
+                float fontSize = compact && id == "clear-search" ? 12 * scale : small;
+                Text(value, textBounds, enabled ? theme.Foreground : theme.Muted, fontSize);
                 if (enabled)
                 {
                     menus.guardianControls.Add((id, action));
@@ -306,7 +319,8 @@ public sealed partial class MenuController
                 Button(isCatalog ? "catalog-previous" : "gf-prev-page", "‹", new(left, footerTop, arrowWidth, 25 * scale), () => menus.GuardianPage(isCatalog, -1), enabled: start > 0);
                 string range = count == 0 ? "0 / 0" : $"{start + 1}–{Math.Min(count, start + pageCapacity)} / {count}";
                 int pageCount = Math.Max(1, (count + pageCapacity - 1) / pageCapacity);
-                Text(range + menus.FormatSystemText("ui.drawself.canvas.page", " \u00B7 Page {0}/{1}", start / pageCapacity + 1, pageCount), new(left + arrowWidth + 2 * scale, footerTop, Math.Max(0, paneWidth - arrowWidth * 2 - 4 * scale), 25 * scale), theme.Foreground, small);
+                string page = compact && isCatalog ? range : range + menus.FormatSystemText("ui.drawself.canvas.page", " \u00B7 Page {0}/{1}", start / pageCapacity + 1, pageCount);
+                Text(page, new(left + arrowWidth + 2 * scale, footerTop, Math.Max(0, paneWidth - arrowWidth * 2 - 4 * scale), 25 * scale), theme.Foreground, small);
                 Button(isCatalog ? "catalog-next" : "gf-next-page", "›", new(left + paneWidth - arrowWidth, footerTop, arrowWidth, 25 * scale), () => menus.GuardianPage(isCatalog, 1), enabled: start + pageCapacity < count);
             }
         }

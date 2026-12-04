@@ -53,6 +53,14 @@ public sealed partial class MenuController
             if (menus.installedSearchEditing)
             {
                 menus.installedSearchEditor.FontSize = 17 * menus.TextScale;
+                menus.installedSearchEditor.FocusChanged = focused =>
+                {
+                    if (!focused && menus.installedSearchEditing)
+                    {
+                        menus.installedSearchEditing = false;
+                        menus._view = null;
+                    }
+                };
                 Children.Add(search);
             }
             string filterLabel = menus.SystemText("mods.workspace.filters", "Filters");

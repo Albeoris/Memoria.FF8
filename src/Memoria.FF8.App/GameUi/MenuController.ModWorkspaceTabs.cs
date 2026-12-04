@@ -10,6 +10,8 @@ public sealed partial class MenuController
     {
         if (screen != ScreenId)
         {
+            installedSearchEditing = false;
+            catalogSearchEditing = false;
             CancelPendingCatalogComparison();
             Push(screen);
         }
