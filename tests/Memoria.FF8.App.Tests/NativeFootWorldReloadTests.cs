@@ -6,6 +6,30 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeFootWorldReloadTests
 {
+    [Fact]
+    public void FreshConfirmOnFootWithoutTransportOrDrawKeepsTheWorldRunning()
+    {
+        string directory = GameDirectory();
+        GameSession session = new(FirstEntry());
+        using WorldMapScene scene = new(session, directory);
+        Assert.True(scene.Apply(new(PlayerActionKind.Wait, Frames: 54)).Accepted);
+        WorldState before = scene.State;
+        Assert.Null(before.NativeFootRuntime!.ParkedCar);
+        Assert.Null(before.NativeGardenRuntime);
+        Assert.Null(before.NativeRagnarokRuntime);
+
+        PlayerActionResult result = scene.Apply(new(PlayerActionKind.Confirm));
+
+        Assert.True(result.Accepted);
+        Assert.Equal(PlayerTriggerKind.WorldMap, result.Trigger.Kind);
+        Assert.Equal(before.Frame + 1, scene.State.Frame);
+        Assert.Equal(before.X, scene.State.X);
+        Assert.Equal(before.Z, scene.State.Z);
+        Assert.Null(scene.State.DrawPoint);
+        NativeWorldInputHistory input = Assert.IsType<NativeWorldInputHistory>(session.WorldProcess!.InputHistory);
+        Assert.Equal((ushort)0, input.PreviousButtons);
+        Assert.Equal((ushort)0x40, input.CurrentButtons);
+    }
 
     [Fact]
     public void ActualFirstLoaderAuxiliariesSurviveOrdinaryActionsAndRestore()

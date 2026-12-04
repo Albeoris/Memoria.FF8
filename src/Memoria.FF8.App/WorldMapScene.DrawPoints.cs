@@ -8,6 +8,9 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
+    private readonly record struct DrawPointContact(long Frame, int BroadContact);
+    private DrawPointContact? drawPointContact;
+
     public Func<NativeDrawPointCatalog>? ReadDrawPointCatalog { get; set; }
 
     private NativeDrawPointCatalog DrawPointCatalog => ReadDrawPointCatalog?.Invoke() ?? throw new NotSupportedException("World Draw requires the installed draw-point catalog.");
@@ -98,7 +101,7 @@ internal sealed partial class WorldMapScene
         {
             return state;
         }
-        if (transportContactPublication is { } contact && contact.Frame == state.Frame && contact.BroadContact != -1)
+        if (drawPointContact is { } contact && contact.Frame == state.Frame && contact.BroadContact != -1)
         {
             return state;
         }
@@ -113,7 +116,7 @@ internal sealed partial class WorldMapScene
         {
             return state;
         }
-        if (transportContactPublication is not { } publication || publication.Frame != state.Frame)
+        if (drawPointContact is not { } publication || publication.Frame != state.Frame)
         {
             if (foot.NormalObjects is not null && HasNormalFootObjectContact(foot, state.X, state.Z, state.NativeHeight, 200) ||
                 foot.StationTrains is not null && HasStationContact(foot, state.X, state.Z, state.NativeHeight, 200))

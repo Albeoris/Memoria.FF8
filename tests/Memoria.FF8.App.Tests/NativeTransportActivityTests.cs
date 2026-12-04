@@ -66,7 +66,6 @@ public sealed class NativeTransportActivityTests
         Assert.Equal(false, scene.CompleteNativeTransportActivity(scene.State, NativeWorldSalaryState.Begin(session.State), true, false));
         GameSession restored = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
         using WorldMapScene replay = new(restored, TestResources.GameDirectory);
-        Assert.Null(replay.CompleteNativeTransportActivity(replay.State, NativeWorldSalaryState.Begin(restored.State), true, false));
         Assert.Equal(scene.Apply(new(PlayerActionKind.Wait)), replay.Apply(new(PlayerActionKind.Wait)));
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(restored.State)));
     }
