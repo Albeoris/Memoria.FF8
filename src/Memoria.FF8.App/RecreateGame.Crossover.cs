@@ -14,6 +14,7 @@ internal sealed partial class RecreateGame
     private readonly CombinedSessionSave? initialCrossover;
     private Ff7Scene? ff7Scene;
     internal Ff7Scene? ActiveFf7Scene => ff7Scene;
+    internal GameResourceHost ActiveResourceHost => resourceHost ?? throw new InvalidOperationException("The selected game resources are unavailable.");
     private CrossoverMappingMenu? crossoverSetup;
     private CombinedSessionSave? pendingMixedOriginResume;
     private bool InFf7 => crossover?.ActiveGame == SessionGame.Ff7;
@@ -28,7 +29,7 @@ internal sealed partial class RecreateGame
         return path is null ? null : CrossoverSaveAdapter.ReadEnvelope(path);
     }
 
-    private string? Ff8WorldSwitchUnavailable()
+    internal string? Ff8WorldSwitchUnavailable()
     {
         if (ff7InstallationIssue.Value is string issue)
         {
@@ -117,11 +118,12 @@ internal sealed partial class RecreateGame
             {
                 if (destination == SessionGame.Ff8)
                 {
-                    SwitchToFf8(CrossoverSaveAdapter.WithMappings(outgoing ?? throw new InvalidOperationException("The outgoing FFVII continuation is absent."), mappings));
+                    CombinedSessionSave current = outgoing ?? throw new InvalidOperationException("The outgoing FFVII continuation is absent.");
+                    BeginWorldTransfer(PrepareTransferToFf8(CrossoverSaveAdapter.WithMappings(current, mappings)));
                 }
                 else
                 {
-                    SwitchToFf7(mappings);
+                    BeginWorldTransfer(PrepareTransferToFf7(mappings));
                 }
                 CloseCrossoverSetup();
             }
@@ -167,7 +169,7 @@ internal sealed partial class RecreateGame
 
     private Ff7Scene PrepareFf7Scene(CombinedSessionSave state, GameResourceHost? selectedResources = null)
     {
-        GameResourceHost selected = selectedResources ?? resourceHost ?? throw new InvalidOperationException("The selected game resources are unavailable.");
+        GameResourceHost selected = selectedResources ?? ActiveResourceHost;
         Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."));
         Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
         string tools = movieClock.ToolsDirectory;
@@ -214,7 +216,7 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void SwitchToFf7(CharacterAppearanceMapping[] mappings)
+    internal CombinedSessionSave PrepareTransferToFf7(CharacterAppearanceMapping[] mappings)
     {
         string? reason = Ff8WorldSwitchUnavailable();
         if (reason is not null)
@@ -240,7 +242,7 @@ internal sealed partial class RecreateGame
             // The destination process prepares resources before acknowledging readiness.
         });
         CrossoverFf8BattleKit.ValidateWorldSwitchMappings(transaction.State, options.GameDirectory);
-        BeginWorldTransfer(transaction.State);
+        return transaction.State;
     }
 
     private GameState RestoreFf8Payload(CombinedSessionSave saved, Func<BattleDifficulty, GameResourceHost> selectProfile)
@@ -249,7 +251,7 @@ internal sealed partial class RecreateGame
         return PlayerStateLoader.RestoreForPlayer(document, options.GameDirectory, resourceHost!, world?.ValidationAssets, selectProfile);
     }
 
-    private void SwitchToFf8(CombinedSessionSave outgoing)
+    internal CombinedSessionSave PrepareTransferToFf8(CombinedSessionSave outgoing)
     {
         if (crossover is null)
         {
@@ -257,7 +259,7 @@ internal sealed partial class RecreateGame
         }
         WorldSwitch transaction = new(outgoing);
         transaction.ToFf8(new(ff7Scene?.CanSave == true), outgoing.Ff7!, (payload, codec) => CrossoverSaveAdapter.ReadFf8(outgoing with { Ff8Payload = payload, Ff8PayloadFormat = codec }));
-        BeginWorldTransfer(transaction.State);
+        return transaction.State;
     }
 
     private void RestoreCrossover(CombinedSessionSave? saved)

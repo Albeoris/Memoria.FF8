@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.FlArchives;
@@ -414,52 +413,13 @@ public sealed class ModLibraryStartupTests : IDisposable
 
     private (string Path, RemoteModEntry Entry) OfficialPackage(string version, OfficialModComponent component, bool usable)
     {
-        byte[] descriptor = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            id = component.Id,
-            name = component.Name,
-            package = component.GroupId,
-            description = new { en = component.Description }
-        });
-        Dictionary<string, byte[]> payload = new() { [NativeModDescriptor.FileName] = descriptor };
+        Dictionary<string, byte[]> payload = [];
         if (usable)
         {
             payload.Add("items/magazine.json", """{"id":163,"type":"Magazine"}"""u8.ToArray());
         }
-        OfficialModFile[] files = payload.Select(file => new OfficialModFile(file.Key, file.Value.Length, Digest(file.Value), false)).ToArray();
-        string engineVersionRange = $"[{EngineBuildMetadata.CompatibilityVersion},)";
-        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            schemaVersion = 1,
-            sourceId = OfficialModCatalog.SourceId,
-            componentId = component.Id,
-            runtimePackageId = component.RuntimePackageId,
-            version,
-            engineVersionRange,
-            target = component.Target,
-            files
-        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        string path = Path.Combine(root, version + ".zip");
-        using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
-        {
-            Write(archive, "mod.manifest.json", manifest);
-            foreach ((string name, byte[] bytes) in payload)
-            {
-                Write(archive, "payload/" + name, bytes);
-            }
-        }
-        OfficialModArtifact artifact = new("https://example.invalid/mod.zip", new FileInfo(path).Length, manifest.Length + files.Sum(file => file.Size), Digest(File.ReadAllBytes(path)));
-        component = component with { Latest = new(version, engineVersionRange, component.Id + "-v" + version, "Fixture", artifact) };
-        return (path, new(OfficialModCatalog.SourceId, component.CatalogId, component.Name, version) { Official = component });
+        return ManagedNativeModFixture.Create(root, version, component, payload);
     }
-
-    private static void Write(ZipArchive archive, string name, byte[] bytes)
-    {
-        using Stream stream = archive.CreateEntry(name).Open();
-        stream.Write(bytes);
-    }
-
-    private static string Digest(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
     private string Package(string version, bool media, string compatibility = "")
     {
