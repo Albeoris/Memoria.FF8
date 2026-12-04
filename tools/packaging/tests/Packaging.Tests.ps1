@@ -107,7 +107,7 @@ try {
         }
     }
     $package = Join-Path $temporary 'package'
-    foreach ($relative in @('Memoria.Launcher', 'Data/Memoria.FF8', 'Data/audio-host/Memoria.FF8.Music', 'Data/Game/vulkan/Memoria.FF8', 'Data/Game/vulkan/Memoria.PsfDecoder')) {
+    foreach ($relative in @('Memoria.Launcher', 'Data/Memoria.FF8', 'Data/audio-host/Memoria.FF8.Music', 'Data/FieldEditor/Memoria.FF8', 'Data/Game/vulkan/Memoria.FF8', 'Data/Game/vulkan/Memoria.PsfDecoder')) {
         $path = Join-Path $package $relative
         New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($path)) | Out-Null
         $elf = [byte[]]::new(32)
@@ -118,12 +118,20 @@ try {
     New-Item -ItemType Directory -Force -Path $desktop | Out-Null
     Copy-Item -LiteralPath (Join-Path $product 'tools/packaging/install-desktop.sh') -Destination $desktop
     Copy-Item -LiteralPath (Join-Path $product 'Artwork/Application/application.png') -Destination $desktop
+    $archive = Join-Path $temporary 'package.tar.gz'
+    & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
+    Invoke-Checker @('--create-tar', $package, $archive)
+    Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'without-compiler-notice')) -ExpectFailure -ErrorPattern 'missing the field compiler.+EvilForest\.LICENSE notice'
+    Copy-Item -LiteralPath (Join-Path $product 'vendor/EvilForest/LICENSE') -Destination (Join-Path $package 'Data/EvilForest.LICENSE')
     & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
     $manifest = Get-Content -LiteralPath (Join-Path $package 'Data/distribution.json') -Raw | ConvertFrom-Json
-    if ($manifest.SchemaVersion -ne 2 -or $manifest.RuntimeIdentifier -cne 'linux-x64' -or $manifest.Files.Count -ne 8 -or @($manifest.Files | Where-Object UnixMode -eq 493).Count -ne 5 -or @($manifest.Files | Where-Object { $_.Path.StartsWith('Data/Desktop/') -and $_.UnixMode -eq 420 }).Count -ne 2) {
+    if ($manifest.SchemaVersion -ne 2 -or $manifest.RuntimeIdentifier -cne 'linux-x64' -or $manifest.Files.Count -ne 10 -or @($manifest.Files | Where-Object UnixMode -eq 493).Count -ne 6 -or @($manifest.Files | Where-Object { $_.Path.StartsWith('Data/Desktop/') -and $_.UnixMode -eq 420 }).Count -ne 2) {
         throw 'Linux descriptor identity, inventory or executable modes are incorrect.'
     }
-    $archive = Join-Path $temporary 'package.tar.gz'
+    $editor = @($manifest.Files | Where-Object Path -ceq 'Data/FieldEditor/Memoria.FF8')
+    if ($editor.Count -ne 1 -or $editor[0].UnixMode -ne 493) {
+        throw 'The packaged Linux field editor must be executable.'
+    }
     Invoke-Checker @('--create-tar', $package, $archive)
     Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'extracted'))
     Invoke-Checker @('--set-version', $archive, 'v1.2.3', $manifest.BuildId)
@@ -138,7 +146,7 @@ try {
     [IO.File]::WriteAllBytes((Join-Path $package 'Data/audio-host/Memoria.FF8.Music'), $foreign)
     & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
     Invoke-Checker @('--create-tar', $package, $archive)
-    Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'foreign')) -ExpectFailure
+    Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'foreign')) -ExpectFailure -ErrorPattern 'required linux-x64 ABI'
     # Explicit pre-signing version tools must update bundle metadata and inventory
     # while retaining payload bytes/modes. CI publishes source archives unchanged.
     foreach ($macRid in @('osx-x64', 'osx-arm64')) {
