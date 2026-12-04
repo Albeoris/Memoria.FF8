@@ -47,7 +47,7 @@ internal sealed class ChocoboJourneyLcd
             case ChocoboWorldPhase.Victory:
                 if (play.Phase == ChocoboWorldPhase.Status && play.StatusPage == 0)
                 {
-                    DrawMap(play, rows);
+                    DrawMap(play, rows, showPosition: true);
                 }
                 else
                 {
@@ -179,11 +179,11 @@ internal sealed class ChocoboJourneyLcd
     internal ReadOnlySpan<uint> ComposeRouteMap(ChocoboWorldPlayState play)
     {
         Array.Clear(routeMapRows);
-        DrawMap(play, routeMapRows);
+        DrawMap(play, routeMapRows, showPosition: (play.World[8] & 4) == 0);
         return routeMapRows;
     }
 
-    private static void DrawMap(ChocoboWorldPlayState play, uint[] target)
+    private static void DrawMap(ChocoboWorldPlayState play, uint[] target, bool showPosition)
     {
         void Mark(int x, int y) => target[y] |= 1u << x;
 
@@ -201,10 +201,24 @@ internal sealed class ChocoboJourneyLcd
         }
         int x = play.X + edge + 1;
         int y = play.Y + edge + 1;
-        Mark(x, y);
+        if (showPosition)
+        {
+            Mark(x, y);
+        }
+        else
+        {
+            target[y] &= ~(1u << x);
+        }
         int forwardX = play.Facing switch { 0 => 1, 2 => -1, _ => 0 };
         int forwardY = play.Facing switch { 1 => -1, 3 => 1, _ => 0 };
-        Mark(x + forwardX, y + forwardY);
+        const int compassX = 28;
+        const int compassY = 15;
+        for (int step = -2; step <= 2; step++)
+        {
+            Mark(compassX + step * forwardX, compassY + step * forwardY);
+        }
+        Mark(compassX + forwardX - forwardY, compassY + forwardY + forwardX);
+        Mark(compassX + forwardX + forwardY, compassY + forwardY - forwardX);
     }
 
     private void DrawWeapon(int x, int y)

@@ -37,6 +37,19 @@ public sealed class ChocoboJourneyLcdTests
         Assert.True(scene.SequenceEqual(expectedScene));
     }
 
+    [Fact]
+    public void Fallback_map_shows_heading_and_blinks_the_player_on_an_event_at_the_boundary()
+    {
+        ChocoboJourneyLcd lcd = new();
+        ChocoboWorldPlayState east = Travel();
+        uint[] pointingEast = lcd.ComposeRouteMap(east).ToArray();
+        uint[] pointingWest = lcd.ComposeRouteMap(east with { World = east.World.SetItem(15, 2) }).ToArray();
+        Assert.NotEqual(pointingEast[14], pointingWest[14]);
+        Assert.NotEqual(0u, pointingEast[7] & (1u << 7));
+        uint[] hidden = lcd.ComposeRouteMap(east with { World = east.World.SetItem(8, 4) }).ToArray();
+        Assert.Equal(0u, hidden[7] & (1u << 7));
+    }
+
     private static ChocoboWorldPlayState Travel(byte position = 0)
     {
         byte[] world = new byte[512];
