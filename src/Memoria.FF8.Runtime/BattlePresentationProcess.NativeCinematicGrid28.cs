@@ -19,7 +19,8 @@ public sealed partial class BattlePresentationProcess
         NativeBattleActionMatrix? matrix = null;
         long referencedSlotBirth = 0;
         NativeBattleCommonPacketTransaction? commonTransaction = null;
-        NativeBattleEffectMemory? pendingCommonMemory = null;
+        NativeBattlePrimitiveProcess? acceptedCommonProcess = null;
+        NativeBattleWaterExecutionFrame? acceptedCommonFrame = null;
         NativeBattleCinematicGrid28Services services = new((current, texture) => NativeBattleWaterTextureMetadata.SelectTPageB665C0(current, resources, texture), (current, texture) => new(current, NativeBattleWaterTextureMetadata.ReadClutB66640(current, resources, texture)), (current, selector) =>
         {
             NativeBattleWaterSlotBank bank = NativeBattleWaterInstructionDispatcher.CurrentBank(current, resourceLength);
@@ -92,59 +93,64 @@ public sealed partial class BattlePresentationProcess
             return new(current, projected.Projected.Depth >> 2) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix!, NativeBattleScriptedMeshPreparation.Vector(position)), projection) };
         }, (current, output, ordering, batch) =>
         {
-            NativeBattleEffectMemory previousMemory = pendingCommonMemory ?? RequireWaterMemory();
+            NativeBattleEffectMemory previousMemory = RequireWaterMemory();
             bool common = !(output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= NativeBattleEffectArena.Length);
+            ushort flags = selectedHandler is 0xAAB290 or 0xAAB6D0 ? (ushort)1 : (ushort)0;
+            if (orderingTransaction is not null && !ReferenceEquals(graphics.PrimitiveFrame!.Pending, orderingTransaction.View))
+            {
+                graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = orderingTransaction.View } };
+            }
             // After projection the cell loop only reads the work arena. COMMON stores cannot change that input.
-            bool deferCommon = common && arenaTransaction is not null && orderingTransaction is not null && (pendingCommonMemory is not null || previousMemory.PrimitiveProcess is { CommonTransaction: null });
+            if (common && arenaTransaction is not null && orderingTransaction is not null && previousMemory.PrimitiveProcess is { CommonTransaction: null } source)
+            {
+                commonTransaction ??= new(source);
+                commonTransaction.BeginCheckpoint();
+                (NativeBattleGraphicsState Graphics, NativeBattlePrimitiveProcess Process) packet;
+                try
+                {
+                    packet = AppendNativeCinematicCommonPackets(graphics, acceptedCommonProcess ?? commonTransaction.View, output, OtBucket(ordering), batch, flags);
+                }
+                catch
+                {
+                    commonTransaction.RollbackCheckpoint();
+                    throw;
+                }
+                commonTransaction.CommitCheckpoint();
+                acceptedCommonFrame = current;
+                acceptedCommonProcess = packet.Process;
+                graphics = packet.Graphics;
+                return current;
+            }
+
             NativeBattleEffectMemory appendMemory = previousMemory;
             if (common && previousMemory.PrimitiveProcess is { CommonTransaction: null } process)
             {
                 commonTransaction ??= new(process);
                 appendMemory = previousMemory with { PrimitiveProcess = process with { CommonTransaction = commonTransaction } };
             }
-            if (!deferCommon)
-            {
-                arenaTransaction?.BeginCheckpoint();
-            }
+            arenaTransaction?.BeginCheckpoint();
             if (common)
             {
                 commonTransaction?.BeginCheckpoint();
             }
-            if (orderingTransaction is not null && !ReferenceEquals(graphics.PrimitiveFrame!.Pending, orderingTransaction.View))
-            {
-                graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = orderingTransaction.View } };
-            }
             (NativeBattleWaterExecutionFrame Frame, NativeBattleGraphicsState Graphics, NativeBattleEffectMemory Memory) written;
             try
             {
-                ushort flags = selectedHandler is 0xAAB290 or 0xAAB6D0 ? (ushort)1 : (ushort)0;
                 written = AppendNativeCinematicPacketsUnpublished(current, output, ordering, batch, graphics, appendMemory, flags);
             }
             catch
             {
-                if (!deferCommon)
-                {
-                    arenaTransaction?.RollbackCheckpoint();
-                }
+                arenaTransaction?.RollbackCheckpoint();
                 if (common)
                 {
                     commonTransaction?.RollbackCheckpoint();
                 }
                 throw;
             }
-            if (!deferCommon)
-            {
-                arenaTransaction?.CommitCheckpoint();
-            }
+            arenaTransaction?.CommitCheckpoint();
             if (common)
             {
                 commonTransaction?.CommitCheckpoint();
-            }
-            if (deferCommon)
-            {
-                pendingCommonMemory = written.Memory;
-                graphics = written.Graphics;
-                return written.Frame;
             }
             NativeBattleEffectMemory acceptedMemory = written.Memory;
             if (arenaTransaction is not null)
@@ -195,16 +201,16 @@ public sealed partial class BattlePresentationProcess
         {
             try
             {
-                if (pendingCommonMemory is { } pending)
+                if (acceptedCommonFrame is { } accepted)
                 {
                     // A later bad cell rolls back its own writes. Publish the cells already accepted by the grid.
                     NativeBattleEffectArena arena = publishedArena ?? arenaTransaction!.Freeze();
-                    NativeBattlePrimitiveProcess acceptedProcess = commonTransaction!.Freeze(pending.PrimitiveProcess!);
+                    NativeBattlePrimitiveProcess acceptedProcess = commonTransaction!.Freeze(acceptedCommonProcess!);
                     if (publishedArena is null)
                     {
                         orderingTransaction!.Freeze();
                     }
-                    NativeEffectMemory = pending with { Arena = arena, PrimitiveProcess = acceptedProcess };
+                    NativeEffectMemory = RequireWaterMemory() with { Arena = arena, ScriptedEffects = accepted.Core, PrimitiveProcess = acceptedProcess };
                 }
                 else if (arenaTransaction is not null && NativeEffectMemory is { } memory && ReferenceEquals(memory.Arena?.Transaction, arenaTransaction))
                 {

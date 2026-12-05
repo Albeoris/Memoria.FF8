@@ -151,26 +151,17 @@ public sealed partial class BattlePresentationProcess
 
     private (NativeBattleWaterExecutionFrame Frame, NativeBattleGraphicsState Graphics, NativeBattleEffectMemory Memory) AppendNativeCinematicPacketsUnpublished(NativeBattleWaterExecutionFrame current, uint output, uint? ordering, NativeBattleGfGeometryBatch batch, NativeBattleGraphicsState graphics, NativeBattleEffectMemory inputMemory, ushort flags20 = 0)
     {
-        if (ordering is uint tableAddress)
-        {
-            int bucket = OtBucket(tableAddress);
-            batch = batch with { Attempts = batch.Attempts.Select(attempt => attempt.Primitive is { } primitive ? attempt with { Primitive = primitive with { Bucket = bucket } } : attempt).ToImmutableArray() };
-        }
-        if (graphics.OriginalEffect is { Binding.Effect: 331 })
-        {
-            batch = NativeBattleCinematic33Presentation.Depths(batch);
-        }
+        int? bucket = ordering is uint tableAddress ? OtBucket(tableAddress) : null;
         NativeBattleEffectMemory memory = ReferenceEquals(inputMemory.Arena, current.Arena) && ReferenceEquals(inputMemory.ScriptedEffects, current.Core)
             ? inputMemory
             : inputMemory with { Arena = current.Arena, ScriptedEffects = current.Core };
         NativeBattlePrimitiveFrame primitiveFrame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic packets require their current ordering table.");
         if (output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= current.Arena.LogicalLength)
         {
-            if (graphics.OriginalEffect is { } selected && (selected.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(selected.Binding.Effect))))
-            {
-                graphics = graphics with { OriginalEffect = selected with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(selected.PresentationPackets, "20DFAB8", 0, checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress)), batch) } };
-            }
-            NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(memory, checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress)), primitiveFrame.Pending, batch, flags20, null, current.Arena.LogicalLength);
+            batch = PrepareNativeCinematicPacketGeometry(graphics, batch);
+            int offset = checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress));
+            graphics = RecordNativeCinematicPackets(graphics, "20DFAB8", 0, offset, batch);
+            NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(memory, offset, primitiveFrame.Pending, batch, flags20, null, current.Arena.LogicalLength, bucket);
             memory = written.Memory;
             if (!ReferenceEquals(primitiveFrame.Pending, written.Ordering))
             {
@@ -179,26 +170,49 @@ public sealed partial class BattlePresentationProcess
         }
         else
         {
-            NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Native cinematic packets require their current COMMON packet owner.");
-            if (process.ByteCursor != output)
-            {
-                throw new InvalidDataException("Native cinematic output disagrees with its COMMON packet cursor.");
-            }
-            if (graphics.OriginalEffect is { } selected && (selected.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(selected.Binding.Effect))))
-            {
-                graphics = graphics with { OriginalEffect = selected with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(selected.PresentationPackets, process.PacketBank!, process.PacketBuffer, process.ByteCursor!.Value, batch) } };
-            }
-            NativeBattleCommonPacketWrite written = NativeBattleCommonPacketArena.Append(process, primitiveFrame.Pending, batch, flags20);
+            var written = AppendNativeCinematicCommonPackets(graphics, memory.PrimitiveProcess, output, bucket, batch, flags20);
+            graphics = written.Graphics;
             memory = memory with { PrimitiveProcess = written.Process };
-            if (!ReferenceEquals(primitiveFrame.Pending, written.Ordering))
-            {
-                graphics = graphics with { PrimitiveFrame = primitiveFrame with { Pending = written.Ordering } };
-            }
         }
         if (!ReferenceEquals(current.Arena, memory.Arena) || !ReferenceEquals(current.Core, memory.ScriptedEffects))
         {
             current = current with { Arena = memory.Arena!, Core = memory.ScriptedEffects! };
         }
         return (current, graphics, memory);
+    }
+
+    private static (NativeBattleGraphicsState Graphics, NativeBattlePrimitiveProcess Process) AppendNativeCinematicCommonPackets(NativeBattleGraphicsState graphics, NativeBattlePrimitiveProcess? process, uint output, int? bucket, NativeBattleGfGeometryBatch batch, ushort flags20)
+    {
+        if (process is null)
+        {
+            throw new NotSupportedException("Native cinematic packets require their current COMMON packet owner.");
+        }
+        if (process.ByteCursor != output)
+        {
+            throw new InvalidDataException("Native cinematic output disagrees with its COMMON packet cursor.");
+        }
+        batch = PrepareNativeCinematicPacketGeometry(graphics, batch);
+        NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic packets require their current ordering table.");
+        graphics = RecordNativeCinematicPackets(graphics, process.PacketBank!, process.PacketBuffer, process.ByteCursor!.Value, batch);
+        NativeBattleCommonPacketWrite written = NativeBattleCommonPacketArena.Append(process, frame.Pending, batch, flags20, null, bucket);
+        if (!ReferenceEquals(frame.Pending, written.Ordering))
+        {
+            graphics = graphics with { PrimitiveFrame = frame with { Pending = written.Ordering } };
+        }
+        return (graphics, written.Process);
+    }
+
+    private static NativeBattleGfGeometryBatch PrepareNativeCinematicPacketGeometry(NativeBattleGraphicsState graphics, NativeBattleGfGeometryBatch batch)
+    {
+        return graphics.OriginalEffect is { Binding.Effect: 331 } ? NativeBattleCinematic33Presentation.Depths(batch) : batch;
+    }
+
+    private static NativeBattleGraphicsState RecordNativeCinematicPackets(NativeBattleGraphicsState graphics, string bank, byte buffer, int offset, NativeBattleGfGeometryBatch batch)
+    {
+        if (graphics.OriginalEffect is { } selected && (selected.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || NativeBattleCinematic30Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(selected.Binding.Effect)))
+        {
+            graphics = graphics with { OriginalEffect = selected with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(selected.PresentationPackets, bank, buffer, offset, batch) } };
+        }
+        return graphics;
     }
 }

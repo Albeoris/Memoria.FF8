@@ -55,6 +55,11 @@ public static class NativeBattleCommonPacketArena
 
     public static NativeBattleCommonPacketWrite Append(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20 = 0, int? moduleDraw = null)
     {
+        return Append(process, ordering, batch, flags20, moduleDraw, null);
+    }
+
+    internal static NativeBattleCommonPacketWrite Append(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20, int? moduleDraw, int? orderingBucket)
+    {
         process.Validate();
         int start = process.ByteCursor ?? throw new NotSupportedException("Native common packet receipts require their allocated current cursor.");
         string bank = process.PacketBank ?? throw new NotSupportedException("Native common packet receipts require their allocated physical bank.");
@@ -83,7 +88,7 @@ public static class NativeBattleCommonPacketArena
                 }
                 if (state != NativeBattleGfPacketByteState.Untouched)
                 {
-                    links.InvalidatePacketRange(new(bank, process.PacketBuffer, checked(address + offset)), runEnd - offset);
+                    links.InvalidatePacketRange(bank, process.PacketBuffer, checked(address + offset), runEnd - offset);
                 }
                 offset = runEnd;
             }
@@ -98,7 +103,7 @@ public static class NativeBattleCommonPacketArena
                 throw new InvalidDataException("Native linked common packet leaves its accepted allocation.");
             }
             bool linked = links.ProxyCount < NativeBattlePrimitiveOrdering.ProxyCapacity;
-            links.Prepend(primitive.Bucket, new(bank, process.PacketBuffer, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, pilotGeometry: primitive.PilotGeometry, screenCoverage: primitive.ScreenCoverage, sceneCapture: primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
+            links.Prepend(orderingBucket ?? primitive.Bucket, new(bank, process.PacketBuffer, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, pilotGeometry: primitive.PilotGeometry, screenCoverage: primitive.ScreenCoverage, sceneCapture: primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
             if (linked)
             {
                 stores.Add(new(address, ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleLogicalOrdering.LinkBytes(links.LastHeaderLink)), KnownLinkMask));

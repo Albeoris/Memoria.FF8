@@ -60,16 +60,26 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
 
     public static NativeBattlePrimitiveReference NormalizeCommonReference(NativeBattlePrimitiveReference reference)
     {
-        int stride = reference.Bank switch { "off_B6D070" => Bank070Stride, "off_B6D094" => Bank094Stride, _ => 0 };
+        (byte buffer, _) = CommonPhysicalPacketPosition(reference.Bank, reference.Buffer, reference.ByteOffset);
+        return reference.Buffer == buffer ? reference : NormalizedCommonReferences.GetValue(reference, static original =>
+        {
+            (byte normalizedBuffer, int offset) = CommonPhysicalPacketPosition(original.Bank, original.Buffer, original.ByteOffset);
+            return original with { Buffer = normalizedBuffer, ByteOffset = offset };
+        });
+    }
+
+    internal static (byte Buffer, int ByteOffset) CommonPhysicalPacketPosition(string bank, byte buffer, int byteOffset)
+    {
+        int stride = bank switch { "off_B6D070" => Bank070Stride, "off_B6D094" => Bank094Stride, _ => 0 };
         if (stride == 0)
         {
-            return reference;
+            return (buffer, byteOffset);
         }
-        if (reference.Buffer > 1 || reference.ByteOffset < 0)
+        if (buffer > 1 || byteOffset < 0)
         {
             throw new InvalidDataException("Native common packet identity requires its actual selected buffer and offset.");
         }
-        return reference.Buffer == 0 ? reference : NormalizedCommonReferences.GetValue(reference, static original => original with { Buffer = 0, ByteOffset = checked(original.ByteOffset + (original.Bank == "off_B6D070" ? Bank070Stride : Bank094Stride)) });
+        return (0, checked(byteOffset + buffer * stride));
     }
 
     public NativeBattlePrimitiveProcess ApplyCommonWrite(int offset, ImmutableArray<byte> data, ImmutableArray<NativeBattleGfPacketByteState> mask)

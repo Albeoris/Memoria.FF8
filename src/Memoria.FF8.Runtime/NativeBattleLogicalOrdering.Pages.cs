@@ -7,6 +7,20 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial record NativeBattleLogicalOrdering
 {
+    private readonly record struct PhysicalPacketAddress(string Bank, byte Buffer, int ByteOffset)
+    {
+        internal static PhysicalPacketAddress From(NativeBattlePrimitiveReference reference)
+        {
+            return From(reference.Bank, reference.Buffer, reference.ByteOffset);
+        }
+
+        internal static PhysicalPacketAddress From(string bank, byte buffer, int byteOffset)
+        {
+            (byte physicalBuffer, int physicalOffset) = NativeBattlePrimitiveProcess.CommonPhysicalPacketPosition(bank, buffer, byteOffset);
+            return new(bank, physicalBuffer, physicalOffset);
+        }
+    }
+
     private record struct PacketSlot(NativeBattlePrimitiveReference Reference, NativeBattleImmutableSlice<uint> Words, NativeBattlePrimitiveLink Next, long Generation)
     {
         internal byte? NextTableBuffer { readonly get; set; }
@@ -263,7 +277,7 @@ public sealed partial record NativeBattleLogicalOrdering
     private sealed class PacketBank
     {
         internal readonly OrderingPages<PacketSlot> Rows = new();
-        internal readonly Dictionary<NativeBattlePrimitiveReference, int> Indices = [];
+        internal readonly Dictionary<PhysicalPacketAddress, int> Indices = [];
         internal readonly Dictionary<(string Bank, byte Buffer), PacketRangeIndex> Ranges = [];
 
         private readonly Stack<PacketRangeIndex> reusableRanges = [];

@@ -10,11 +10,11 @@ public static partial class NativeBattleEffectPacketArena
         return Append(memory, cursor, ordering, batch, flags20, moduleDraw, NativeBattleEffectArena.Length);
     }
 
-    internal static NativeBattleEffectPacketWrite Append(NativeBattleEffectMemory memory, int cursor, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20, int? moduleDraw, int capacity)
+    internal static NativeBattleEffectPacketWrite Append(NativeBattleEffectMemory memory, int cursor, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20, int? moduleDraw, int capacity, int? orderingBucket = null)
     {
         using NativeBattleEffectArenaWriter arena = new(memory.Arena ?? throw new NotSupportedException("Native effect packet attempts require their actual571870 arena bytes."));
         using NativeBattleLogicalOrdering.Builder links = new(ordering);
-        AppendAttempts(arena, links, cursor, batch, flags20, moduleDraw, capacity: capacity);
+        AppendAttempts(arena, links, cursor, batch, flags20, moduleDraw, capacity: capacity, orderingBucket: orderingBucket);
         return new(memory with { Arena = arena.Freeze() }, checked(cursor + batch.AllocationBytes), links.ToImmutable());
     }
 
@@ -29,7 +29,7 @@ public static partial class NativeBattleEffectPacketArena
         return new(memory with { Arena = owned?.Freeze() ?? view }, checked(cursor + batch.AllocationBytes), links.ToImmutable());
     }
 
-    internal static void AppendAttempts(NativeBattleEffectArenaWriter arena, NativeBattleLogicalOrdering.Builder links, int cursor, NativeBattleGfGeometryBatch batch, ushort flags20 = 0, int? moduleDraw = null, uint? privateOrderingAddress = null, string bank = "20DFAB8", int capacity = NativeBattleEffectArena.Length)
+    internal static void AppendAttempts(NativeBattleEffectArenaWriter arena, NativeBattleLogicalOrdering.Builder links, int cursor, NativeBattleGfGeometryBatch batch, ushort flags20 = 0, int? moduleDraw = null, uint? privateOrderingAddress = null, string bank = "20DFAB8", int capacity = NativeBattleEffectArena.Length, int? orderingBucket = null)
     {
         using NativeBattlePhaseTiming.DetailScope timing = NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.EffectPacketAppend);
         if (batch.Attempts.IsDefault || batch.AllocationBytes < 0 || (batch.AllocationBytes & 3) != 0 || cursor < 0 || cursor > capacity - batch.AllocationBytes)
@@ -58,7 +58,7 @@ public static partial class NativeBattleEffectPacketArena
                 }
                 if (state != NativeBattleGfPacketByteState.Untouched)
                 {
-                    links.InvalidatePacketRange(new(bank, 0, checked(address + offset)), end - offset);
+                    links.InvalidatePacketRange(bank, 0, checked(address + offset), end - offset);
                 }
                 arena = state switch
                 {
@@ -79,13 +79,14 @@ public static partial class NativeBattleEffectPacketArena
                 }
                 acceptedEnd = Math.Max(acceptedEnd, end);
                 bool linked = links.ProxyCount < NativeBattlePrimitiveOrdering.ProxyCapacity;
+                int bucket = orderingBucket ?? primitive.Bucket;
                 int? rootOffset = null;
                 uint proxyAddress = 0x1C48828u + (uint)(24 * links.ProxyCount);
                 if (privateOrderingAddress is uint orderingBase)
                 {
                     if (linked)
                     {
-                        uint root = unchecked(orderingBase + (uint)(4 * primitive.Bucket));
+                        uint root = unchecked(orderingBase + (uint)(4 * bucket));
                         rootOffset = NativeBattleWaterExecutionFields.ArenaOffset(root, 4);
                         uint previous = BinaryPrimitives.ReadUInt32LittleEndian(arena.ReadCurrent(rootOffset.Value, 4));
                         links.PrependAddressed(previous, new(bank, 0, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, primitive.PilotGeometry, primitive.ScreenCoverage, primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
@@ -93,7 +94,7 @@ public static partial class NativeBattleEffectPacketArena
                 }
                 else
                 {
-                    links.Prepend(primitive.Bucket, new(bank, 0, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, pilotGeometry: primitive.PilotGeometry, screenCoverage: primitive.ScreenCoverage, sceneCapture: primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
+                    links.Prepend(bucket, new(bank, 0, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, pilotGeometry: primitive.PilotGeometry, screenCoverage: primitive.ScreenCoverage, sceneCapture: primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
                 }
                 if (linked)
                 {

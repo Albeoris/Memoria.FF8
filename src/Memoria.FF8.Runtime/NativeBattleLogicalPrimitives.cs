@@ -145,7 +145,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
     private readonly Owner? owner;
     private readonly NativeBattleLogicalOrderingData? snapshot;
     private readonly NativeBattleLogicalOrderingTransaction? transaction;
-    private readonly Dictionary<NativeBattlePrimitiveReference, int>? snapshotIndices;
+    private readonly Dictionary<PhysicalPacketAddress, int>? snapshotIndices;
     private readonly bool snapshotDuplicateIdentity;
 
     public NativeBattleLogicalOrdering(ImmutableArray<NativeBattlePrimitiveLink> Table, ImmutableArray<NativeBattleLogicalProxy> Proxies, ImmutableArray<NativeBattleLogicalPacket> Packets, int? proxyCursor = null, byte? tableBuffer = null, ImmutableArray<NativeBattlePrimitiveLink>? otherTable = null)
@@ -162,7 +162,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         {
             for (int index = 0; index < snapshot.Packets.Length; index++)
             {
-                snapshotDuplicateIdentity |= !snapshotIndices.TryAdd(NativeBattlePrimitiveProcess.NormalizeCommonReference(snapshot.Packets[index].Reference), index);
+                snapshotDuplicateIdentity |= !snapshotIndices.TryAdd(PhysicalPacketAddress.From(snapshot.Packets[index].Reference), index);
             }
         }
     }
@@ -433,7 +433,13 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         public void InvalidatePacketRange(NativeBattlePrimitiveReference reference, int length)
         {
             RequireActive();
-            storage.InvalidatePacketRange(reference, length);
+            storage.InvalidatePacketRange(PhysicalPacketAddress.From(reference), length);
+        }
+
+        internal void InvalidatePacketRange(string bank, byte buffer, int byteOffset, int length)
+        {
+            RequireActive();
+            storage.InvalidatePacketRange(PhysicalPacketAddress.From(bank, buffer, byteOffset), length);
         }
         public void Prepend(int bucket, NativeBattlePrimitiveReference reference, ImmutableArray<uint> words, ushort flags20, ImmutableArray<int> vertexPayload4, int? moduleDraw = null, ImmutableArray<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotVisualGeometry? pilotGeometry = null, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null)
         {
@@ -619,7 +625,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         private readonly OrderingPages<(OrderingPages<ProxySlot> Rows, int Index, ProxySlot Value)> proxyUndo = new();
         private readonly OrderingPages<(OrderingPages<PacketSlot> Rows, int Index, PacketSlot Value)> packetUndo = new();
         private readonly OrderingPages<(PacketRangeIndex Ranges, (int Offset, int Index) Value)> rangeUndo = new();
-        private readonly OrderingPages<(Dictionary<NativeBattlePrimitiveReference, int> Indices, NativeBattlePrimitiveReference Key)> indexUndo = new();
+        private readonly OrderingPages<(Dictionary<PhysicalPacketAddress, int> Indices, PhysicalPacketAddress Key)> indexUndo = new();
         private readonly List<JournalEntry> edits = [];
         internal bool HasMarks => marks.Count != 0;
         private int ProxyCount => proxyCursor!.Value;
@@ -661,8 +667,9 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 {
                     PacketSlot packet = new(record);
                     int index = Packets.Count;
-                    duplicateIdentity |= !bank.Indices.TryAdd(NativeBattlePrimitiveProcess.NormalizeCommonReference(packet.Reference), index);
-                    RegisterPacketRange(in packet, index);
+                    PhysicalPacketAddress address = PhysicalPacketAddress.From(packet.Reference);
+                    duplicateIdentity |= !bank.Indices.TryAdd(address, index);
+                    RegisterPacketRange(in packet, index, address);
                     Packets.Add(in packet);
                 }
             }
@@ -730,7 +737,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
 
         internal bool TryPacketIndex(NativeBattlePrimitiveReference reference, out int index)
         {
-            return bank.Indices.TryGetValue(NativeBattlePrimitiveProcess.NormalizeCommonReference(reference), out index);
+            return bank.Indices.TryGetValue(PhysicalPacketAddress.From(reference), out index);
         }
         internal void ValidatePacketIdentityIndex()
         {
@@ -764,7 +771,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             }
         }
 
-        internal void InvalidatePacketRange(NativeBattlePrimitiveReference reference, int length)
+        internal void InvalidatePacketRange(PhysicalPacketAddress reference, int length)
         {
             operationDepth++;
             try
@@ -785,7 +792,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             }
         }
 
-        private void RetainInvalidation(NativeBattlePrimitiveReference reference, int length)
+        private void RetainInvalidation(PhysicalPacketAddress reference, int length)
         {
             edits.Add(new(() => InvalidatePacketRange(reference, length)));
         }
@@ -833,9 +840,8 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             PacketInsertion packet = new(0, previousAddress, words, vertexPayload4, projectedCoordinates, pilotGeometry, null, screenCoverage, sceneCapture, modelTextureOwner, retainAuthoredPayload);
             PrependModel(new(reference, packet, 0, flags20, moduleDraw, null));
         }
-        private bool InvalidatePacketRangeCore(NativeBattlePrimitiveReference reference, int length)
+        private bool InvalidatePacketRangeCore(PhysicalPacketAddress reference, int length)
         {
-            reference = NativeBattlePrimitiveProcess.NormalizeCommonReference(reference);
             if (length == 0 || !bank.Ranges.TryGetValue((reference.Bank, reference.Buffer), out PacketRangeIndex? ranges) || reference.ByteOffset >= ranges.MaximumEnd)
             {
                 return false;
@@ -851,7 +857,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                     break;
                 }
                 ref readonly PacketSlot packet = ref Packets.Slot(index);
-                NativeBattlePrimitiveReference physical = NativeBattlePrimitiveProcess.NormalizeCommonReference(packet.Reference);
+                PhysicalPacketAddress physical = PhysicalPacketAddress.From(packet.Reference);
                 if ((!packet.ReadsPhysicalBytes(drawGeneration) || packet.ProjectedCoordinates is not null || packet.TextureSourceOwner is not null || packet.ModelTextureOwner is { Invalidated: false } || !packet.Pilot.IsEmpty || packet.PresentationActorId is not null || packet.ScreenCoverage is not null || packet.SceneCapture is not null) && physical.Bank == reference.Bank && physical.Buffer == reference.Buffer && physical.ByteOffset < reference.ByteOffset + length && reference.ByteOffset < physical.ByteOffset + packet.Words.Length * 4)
                 {
                     if (HasMarks)
@@ -865,13 +871,12 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             return changed;
         }
 
-        private void RegisterPacketRange(in PacketSlot packet, int index)
+        private void RegisterPacketRange(in PacketSlot packet, int index, PhysicalPacketAddress reference)
         {
             if (packet.RequiresPhysicalRead && packet.ProjectedCoordinates is null && packet.TextureSourceOwner is null && packet.ModelTextureOwner is null && packet.Pilot.IsEmpty && packet.PresentationActorId is null && packet.ScreenCoverage is null && packet.SceneCapture is null)
             {
                 return;
             }
-            NativeBattlePrimitiveReference reference = NativeBattlePrimitiveProcess.NormalizeCommonReference(packet.Reference);
             var key = (reference.Bank, reference.Buffer);
             if (!bank.Ranges.TryGetValue(key, out PacketRangeIndex? ranges))
             {
@@ -942,9 +947,9 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
 
         private void AppendProxy(NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw, NativeBattlePrimitiveLink next, byte nextBuffer, uint previousAddress, bool physicalRead, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, uint? addressedNextAddress = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0, bool hosted = false)
         {
-            InvalidatePacketRange(reference, words.Length * 4);
+            PhysicalPacketAddress identity = PhysicalPacketAddress.From(reference);
+            InvalidatePacketRangeCore(identity, words.Length * 4);
             lastHeaderLink = previousAddress;
-            NativeBattlePrimitiveReference identity = NativeBattlePrimitiveProcess.NormalizeCommonReference(reference);
             bool existing = bank.Indices.TryGetValue(identity, out int index);
             if (existing)
             {
@@ -982,7 +987,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             packet.Placement = placement;
             packet.PlacementRow = placementRow;
             packet.Observation = null;
-            RegisterPacketRange(in packet, index);
+            RegisterPacketRange(in packet, index, identity);
             ProxySlot proxy = new(reference, flags20, vertexPayload4, moduleDraw, (byte)(LastHeaderLink >> 24)) { Placement = placement, PlacementRow = placementRow };
             OrderingPages<ProxySlot> rows = hosted ? hostedProxies : proxies;
             int row = hosted ? hostedProxyCursor : ProxyCount;
@@ -1486,7 +1491,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         RequireReadAccess();
         return owner is not null
             ? owner.TryPacketIndex(reference, out index)
-            : snapshotIndices!.TryGetValue(NativeBattlePrimitiveProcess.NormalizeCommonReference(reference), out index);
+            : snapshotIndices!.TryGetValue(PhysicalPacketAddress.From(reference), out index);
     }
     object INativeBattleStorageNode.CaptureDetached(NativeBattleStorageCaptureContext context)
     {
