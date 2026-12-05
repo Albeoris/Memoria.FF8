@@ -8,27 +8,27 @@
   "effects": [
     {
       "source": "src/Memoria.FF8.App/Shaders/Triangles.fx",
-      "sourceSha256": "5d53c640be9a65224f798847334a1dcff8bb4c2c51fd342099fededd7d441519",
+      "sourceSha256": "860a8d737ceb21cc46323c5956bb9888b152f15ac3063f67661f6b8cc976ca53",
       "profile": "DirectX_11",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/Triangles.mgfxo",
-      "outputSha256": "a68a3c9f194f00fb359ac80a1b5e0130d6624def384994d65e9ba66e1e8f77e4"
+      "outputSha256": "25a0beac7150702e0cd28dbcd168e2f22c58b3d3b1672aa42eabe4e476bc2c7f"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/Triangles.fx",
-      "sourceSha256": "5d53c640be9a65224f798847334a1dcff8bb4c2c51fd342099fededd7d441519",
+      "sourceSha256": "860a8d737ceb21cc46323c5956bb9888b152f15ac3063f67661f6b8cc976ca53",
       "profile": "DirectX_12",
       "defines": "DIRECTX12=1",
       "output": "src/Memoria.FF8.App/Shaders/Triangles.dx12.mgfxo",
-      "outputSha256": "aac3a7a4a7bc326836962f28f6c1f2300aad035ba1f46de2d6dbe60aaf0eaad2"
+      "outputSha256": "44cd96a42012f37d64f37955299935cd13b7b3fb9ba22c5c02353792287e77c2"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/Triangles.fx",
-      "sourceSha256": "5d53c640be9a65224f798847334a1dcff8bb4c2c51fd342099fededd7d441519",
+      "sourceSha256": "860a8d737ceb21cc46323c5956bb9888b152f15ac3063f67661f6b8cc976ca53",
       "profile": "Vulkan",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/Triangles.vulkan.mgfxo",
-      "outputSha256": "76655f97fceac1a4895adc76f09d7823fbbffe2a366b2777b5cdea3f1c489e2a"
+      "outputSha256": "3639e622aa39c5fa37e7ccdc978727a0b3a3f2e093c26ef6b142493e5bcb3ffa"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/FrameDifference.fx",

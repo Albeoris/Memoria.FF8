@@ -132,6 +132,11 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal long TextureCacheBudget => maximumCachedTextureBytes;
     internal int? RequestedMsaaSamples { get; set; }
     internal bool ReuseResolvedTarget { get; init; }
+#if MEMORIA_NATIVE
+    public bool SupportsNativePointAlternatePalette => false;
+#else
+    public bool SupportsNativePointAlternatePalette => true;
+#endif
 
     internal void InvalidatePresentation()
     {
@@ -753,6 +758,17 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is not null || hasDeviceTexture ? 1 : 0, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
         effect.Parameters["ActorOpacityParameters"].SetValue(new Vector2(material.ActorOpacity, material.ActorOpacityReplacesAlpha ? 1 : 0));
         effect.Parameters["AlphaParameters"].SetValue(new Vector4(material.MinimumAlpha, material.MaximumAlpha, material.MinimumReciprocalW, multiplier));
+        float alternatePaletteScale = 0;
+        if (material.NativeAlternatePaletteShift is byte paletteShift)
+        {
+            if (!SupportsNativePointAlternatePalette || paletteShift > 1 || material.Texture is null ||
+                material.Sampler is not (TriangleSampler.PointClamp or TriangleSampler.PointWrap) || material.SceneCoverage != SceneAlphaCoverage.Legacy)
+            {
+                throw new NotSupportedException("The native alternate palette requires a supported point-sampled battle texture.");
+            }
+            alternatePaletteScale = 2 - paletteShift;
+        }
+        effect.Parameters["NativeAlternatePaletteScale"].SetValue(alternatePaletteScale);
         float textureFilter = material.Sampler switch
         {
             TriangleSampler.CutoutLinearClamp => 1,

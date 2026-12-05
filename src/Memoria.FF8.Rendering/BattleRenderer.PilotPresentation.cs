@@ -107,6 +107,7 @@ public sealed partial class BattleRenderer
         private INativeBattleEffectTextureSource? materialSource;
         private long materialGeneration;
         private bool materialFiltering;
+        private bool materialDevicePalette;
         private bool materialsPrepared;
         private bool geometryPrepared;
         private NativeBattlePilotStageCommands? stage;
@@ -200,7 +201,7 @@ public sealed partial class BattleRenderer
             materialSource = null;
         }
 
-        internal NativeBattlePilotTextureMaterial[]? PrepareMaterials(NativeBattlePrimitiveCapabilities? capabilities, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? source, bool sameModels, bool filtering, bool diagnostics)
+        internal NativeBattlePilotTextureMaterial[]? PrepareMaterials(NativeBattlePrimitiveCapabilities? capabilities, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? source, bool sameModels, bool filtering, bool devicePalette, bool diagnostics)
         {
             if (Earlier.Textures?.SceneCopies is not null || source is not (null or NativeBattleEffectTextureSource) || diagnostics)
             {
@@ -211,7 +212,7 @@ public sealed partial class BattleRenderer
                 return null;
             }
             long generation = source?.Generation ?? 0;
-            if (!materialsPrepared || !sameModels || !ReferenceEquals(materialReplacements, replacements) || materialCapabilities != capabilities || !ReferenceEquals(materialSource, source) || materialGeneration != generation || materialFiltering != filtering)
+            if (!materialsPrepared || !sameModels || !ReferenceEquals(materialReplacements, replacements) || materialCapabilities != capabilities || !ReferenceEquals(materialSource, source) || materialGeneration != generation || materialFiltering != filtering || materialDevicePalette != devicePalette)
             {
                 // Every interior phase reads the same earlier texture publication, ordered words and UVs.
                 // Resource generation and filtering still determine which image and sampler those words select.
@@ -221,6 +222,7 @@ public sealed partial class BattleRenderer
                 materialSource = source;
                 materialGeneration = generation;
                 materialFiltering = filtering;
+                materialDevicePalette = devicePalette;
                 materialsPrepared = true;
             }
             const int maximumCachedCommands = 16384;

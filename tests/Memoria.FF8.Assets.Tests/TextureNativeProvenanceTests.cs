@@ -49,6 +49,24 @@ public sealed class TextureNativeProvenanceTests
         Assert.Equal(0, resources.ResidentTextureCount);
     }
 
+    [Fact]
+    public void DevicePalettePreviewAppliesTheShiftOnlyWhenCaptured()
+    {
+        using InMemoryResourceSource storage = new(new("synthetic", GameDataEdition.Classic, []));
+        ResourceService resources = new(storage);
+        using NativeBattleEffectTextureSource source = new(resources);
+        PixelImage authored = PixelImage.FromDeferredPixels(4, 1, () => [new(255, 255, 255, 1), new(255, 255, 255, 0), new(0, 255, 0, 127), new(0, 0, 0, 255)]);
+
+        source.ObservePresented(authored, State("alternate.tim"), 0, 0, 0, 0, 4, 1, null, 0);
+        Assert.False(authored.HasExposedPixels);
+
+        TextureSourceSnapshot captured = Assert.Single(resources.CaptureTextureSourcesForImages([authored]));
+
+        Assert.Equal(new TextureTarget("ff8", "magic/alternate.tim", "texture/2"), captured.Target);
+        Assert.Equal([new Rgba32(0, 0, 0, 186), new Rgba32(0, 0, 0, 0), new Rgba32(0, 0, 0, 62), new Rgba32(0, 0, 0, 0)], captured.Original.Pixels);
+        Assert.Equal(new Rgba32(255, 255, 255, 1), authored.Pixels[0]);
+    }
+
     private static NativeBattleEffectTextureState State(string name)
     {
         NativeBattleTextureOrigin origin = new(name, 2, NativeBattleTextureRole.Pixels, 4, 1, 1) { Kind = NativeBattleTextureSourceKind.Tim };

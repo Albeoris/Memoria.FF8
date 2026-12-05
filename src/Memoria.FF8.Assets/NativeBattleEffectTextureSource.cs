@@ -71,7 +71,10 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
     public long Generation => resources.CatalogGeneration;
 
     /// <summary>Attach source-only descriptors once when a material is built. F2 alone evaluates its cropped previews.</summary>
-    public void ObservePresented(PixelImage image, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null)
+    public void ObservePresented(PixelImage image, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null) =>
+        ObservePresented(image, state, page, clut, u, v, width, height, retainedPixels, null);
+
+    public void ObservePresented(PixelImage image, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? devicePaletteShift)
     {
         ImmutableArray<NativeBattleTextureSourceRegion>? live = retainedPixels is null ? state.LiveTextureSources : retainedPixels.LiveTextureSources;
         int depth = page >> 7 & 3;
@@ -114,6 +117,10 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
         {
             TextureSourceAddress alias = source.Alias;
             PixelImage preview = PresentedCrop(image, width, height, source);
+            if (devicePaletteShift is byte shift)
+            {
+                preview = Alternate(preview, shift);
+            }
             TextureBuildContext context = new(new(alias.Owner, alias.Subresource, alias.Palette), descriptor, generation, "native-effect-texture", alias.CanvasWidth, alias.CanvasHeight, () => preview, source.Region) { NativeAlias = alias };
             return new TextureSourceSnapshot(context, new(preview, alias.CanvasWidth, alias.CanvasHeight, "captured-native-material"), generation);
         }).ToArray());
@@ -175,8 +182,8 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
         return sampling is null ? null : NativeBattleSamplerTexture.Select(sampling, width, height, 0, 0, width, height);
     }
 
-    /// <summary>Resolves a replacement for the complete original page before decoding its base pixels.</summary>
-    public PixelImage? TryApplyFullPageReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePcTextureWindowPixels pixels, TexturePrimitiveSample sample)
+    /// <summary>Resolves the unconverted replacement for the complete original page before decoding its base pixels.</summary>
+    public PixelImage? TryApplyFullPageReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePcTextureWindowPixels pixels, TexturePrimitiveSample sample, byte? alternatePaletteShift = null)
     {
         int depth = (page >> 7) & 3;
         int paletteStart = ((clut & 0x7FFF) >> 6) * 1024 + (clut & 63) * 16;
@@ -184,7 +191,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
         {
             return null;
         }
-        PixelImage? replacement = ApplyCore(null, null, state, page, clut, 0, 0, 256, 256, pixels, null, null, sample, out _, out _, fullWindowOnly: true);
+        PixelImage? replacement = ApplyCore(null, null, state, page, clut, 0, 0, 256, 256, pixels, alternatePaletteShift, null, sample, out _, out _, fullWindowOnly: true);
         if (replacement is not null)
         {
             state.Validate();

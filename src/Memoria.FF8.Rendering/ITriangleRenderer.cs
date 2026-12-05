@@ -88,11 +88,13 @@ public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlen
     public SceneDirectionalLighting SceneSun { get; init; }
     public SceneAlphaCoverage SceneCoverage { get; init; }
     public FieldSceneSampler SceneSampler { get; init; }
+    public byte? NativeAlternatePaletteShift { get; init; }
 }
 
 /// <summary>A scene's ordered triangle stream, independent of its raster backend.</summary>
 public interface ITriangleRenderer
 {
+    bool SupportsNativePointAlternatePalette => false;
     void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1);
     void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material);
     void End();

@@ -12,6 +12,7 @@ float2 ViewportSize;
 float4 MaterialParameters; // texture present, selects alpha, alpha multiplier, positive depth mapping
 float2 ActorOpacityParameters; // opacity, replace native alpha after coverage test
 float4 AlphaParameters; // minimum, maximum, minimum reciprocal W, source RGB multiplier
+float NativeAlternatePaletteScale; // zero for the original texels, otherwise native alpha scale
 float4 NativePcCaptureMaximum;
 float4 NativePcCaptureDiffuse;
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
@@ -612,6 +613,12 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
         if (nativePcTail)
         {
             texel = NativePcCaptureColor(texel);
+        }
+        if (NativeAlternatePaletteScale > 0)
+        {
+            float3 rgb555 = floor(texel.rgb * 31 + 0.5);
+            float alpha = texel.a == 0 ? 0 : (rgb555.r + rgb555.g + rgb555.b) * NativeAlternatePaletteScale / 255;
+            texel = float4(0, 0, 0, alpha);
         }
         if (FogParameters.w > 2.5)
         {
