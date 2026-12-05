@@ -7,6 +7,8 @@ namespace Memoria.FF8.Assets.Remastered;
 
 public sealed partial class RemasteredGameDataSource : INativeBattleGfAtlasSource
 {
+    public bool HasStableAddresses => true;
+
     public TextureSourceAtlasAddress? TryGetGfAtlasAddress(ImmutableArray<NativeBattleTextureRegistration> registrations, ushort page, ushort clut, int x, int y, int width, int height, TexturePrimitiveSample? sample = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

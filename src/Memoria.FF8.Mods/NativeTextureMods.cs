@@ -254,6 +254,8 @@ public sealed class NativeTextureMods : ITextureReplacementResolver
         return TextureImageDecoder.Decode(bytes, path);
     }
 
+    public bool CanCacheMissing(TextureBuildContext context) => true;
+
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         string requested = context.RequestedVariant ?? "";

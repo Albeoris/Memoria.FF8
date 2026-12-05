@@ -152,6 +152,18 @@ public sealed partial class RemasteredGameDataSource
         return model;
     }
 
+    public bool CanCacheMissing(TextureBuildContext context)
+    {
+        // These keys are separate from the model bindings populated during asset loading.
+        return context.Layout switch
+        {
+            "native-effect-texture" => context.Key.Subresource.StartsWith("effect/", StringComparison.Ordinal),
+            "native-pc-texture-upload" => context.Key.Subresource.StartsWith("upload/", StringComparison.Ordinal),
+            "native-battle-gf-atlas" => context.Key.Subresource.StartsWith("atlas/", StringComparison.Ordinal),
+            _ => false
+        };
+    }
+
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

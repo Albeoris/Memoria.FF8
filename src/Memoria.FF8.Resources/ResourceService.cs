@@ -328,17 +328,24 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
 
     public AssetHandle<TextureValue> GetTexture(TextureBuildContext context, bool retain = false)
     {
-        return GetTextureCore(context, retain, false)!;
+        return GetTextureCore(context, retain, false, false, out _)!;
     }
 
     /// <summary>Resolves and retains replacements normally; a miss does not decode or register the unused native fallback.</summary>
     public AssetHandle<TextureValue>? GetTextureReplacement(TextureBuildContext context, bool retain = false)
     {
-        return GetTextureCore(context, retain, true);
+        return GetTextureCore(context, retain, true, false, out _);
     }
 
-    private AssetHandle<TextureValue>? GetTextureCore(TextureBuildContext context, bool retain, bool replacementOnly)
+    /// <summary>Distinguishes a reusable catalog miss from a resolver failure or a previously published fallback.</summary>
+    public AssetHandle<TextureValue>? GetTextureReplacement(TextureBuildContext context, out bool stableMiss, bool retain = false)
     {
+        return GetTextureCore(context, retain, true, true, out stableMiss);
+    }
+
+    private AssetHandle<TextureValue>? GetTextureCore(TextureBuildContext context, bool retain, bool replacementOnly, bool checkStableMiss, out bool stableMiss)
+    {
+        stableMiss = false;
         long expectedVersion = mutationVersion;
         if (notifying)
         {
@@ -362,12 +369,14 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
             return handles[context.Key];
         }
         TextureValue? value;
+        bool recovered = false;
         try
         {
             value = replacementOnly ? ResolveReplacement(context, resolver) : Resolve(context, resolver);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
+            recovered = true;
             value = replacementOnly ? ResolveReplacement(context, null) : Resolve(context, null);
             ReportReplacementFailure(context.Key, exception);
         }
@@ -377,6 +386,8 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
             {
                 throw new InvalidOperationException("The source or preparation graph changed while resolving the texture replacement.");
             }
+            stableMiss = checkStableMiss && !recovered && resolver?.CanCacheMissing(context) != false &&
+                (source is not ITextureReplacementResolver installed || installed.CanCacheMissing(context));
             return null;
         }
         Publication current = published;

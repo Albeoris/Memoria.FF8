@@ -50,11 +50,15 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
 {
     private sealed record PresentedSource(TextureSourceAddress Alias, TextureSourceRegion Region, int X, int Y, int Width, int Height);
     private const int MaximumResidentContexts = 256;
+    private const int MaximumAbsentReplacements = 256;
     private static long nextRevision;
     private static long nextScope;
     private readonly long scope = Interlocked.Increment(ref nextScope);
     private readonly ConditionalWeakTable<NativeBattleEffectTextureState, SourceRevision> revisions = new();
     private readonly ConditionalWeakTable<NativeBattlePcTextureWindowPixels, SourceRevision> retainedRevisions = new();
+    private readonly ConditionalWeakTable<NativeBattleEffectTextureState, SourceRevision> absenceRevisions = new();
+    private readonly HashSet<AbsentReplacement> absentReplacements = [];
+    private long absenceGeneration = -1;
     private readonly Dictionary<TextureKey, LinkedListNode<TextureKey>> retained = [];
     private readonly LinkedList<TextureKey> recent = [];
     private object? lastVramPublication;
@@ -70,6 +74,15 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
     private sealed class SourceRevision
     {
         public long Value { get; } = Interlocked.Increment(ref nextRevision);
+    }
+
+    private readonly record struct AbsentReplacement(long SourceRevision, long RetainedRevision, ushort Page, ushort Clut, int U, int V, int Width, int Height, byte? AlternatePaletteShift, NativeBattlePcDirectTextureFormat? DirectTextureFormat, TexturePrimitiveSample? Sample);
+
+    private enum ReplacementAbsence
+    {
+        Unknown,
+        CurrentQuery,
+        Stable
     }
 
     public long Generation => resources.CatalogGeneration;
@@ -172,8 +185,37 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
     public bool TryProveNoReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null, byte? alternatePaletteShift = null, NativeBattlePcDirectTextureFormat? directTextureFormat = null, TexturePrimitiveSample? sample = null)
     {
         long generation = Generation;
-        _ = ApplyCore(null, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out bool noReplacement, out _);
-        return noReplacement && Generation == generation;
+        if (absenceGeneration != generation)
+        {
+            absentReplacements.Clear();
+            absenceGeneration = generation;
+        }
+        bool cacheable = state.SceneCopies is not { Length: > 0 } && retainedPixels?.SceneCopies is not { Length: > 0 };
+        AbsentReplacement key = new(0, 0, page, clut, u, v, width, height, alternatePaletteShift, directTextureFormat, sample);
+        SourceRevision? rememberedPixels = null;
+        if (cacheable && absentReplacements.Count != 0 && absenceRevisions.TryGetValue(state, out SourceRevision? rememberedState) &&
+            (retainedPixels is null || retainedRevisions.TryGetValue(retainedPixels, out rememberedPixels)) &&
+            absentReplacements.Contains(key with { SourceRevision = rememberedState.Value, RetainedRevision = rememberedPixels?.Value ?? 0 }))
+        {
+            return Generation == generation;
+        }
+        _ = ApplyCore(null, null, state, page, clut, u, v, width, height, retainedPixels, alternatePaletteShift, directTextureFormat, sample, out ReplacementAbsence absence, out _, checkStableMiss: cacheable);
+        if (absence == ReplacementAbsence.Unknown || Generation != generation)
+        {
+            return false;
+        }
+        if (absence == ReplacementAbsence.Stable)
+        {
+            if (absentReplacements.Count >= MaximumAbsentReplacements)
+            {
+                absentReplacements.Clear();
+            }
+            // The exact state identity also covers the live CLUT for retained pixel windows.
+            long sourceRevision = absenceRevisions.GetValue(state, static _ => new()).Value;
+            long retainedRevision = retainedPixels is null ? 0 : retainedRevisions.GetValue(retainedPixels, static _ => new()).Value;
+            absentReplacements.Add(key with { SourceRevision = sourceRevision, RetainedRevision = retainedRevision });
+        }
+        return true;
     }
 
     public NativeBattleSamplerTexture? TrySelectNativeBinding(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample sample)
@@ -204,11 +246,12 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
         return replacement;
     }
 
-    private PixelImage? ApplyCore(PixelImage? original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample? sample, out bool noReplacement, out TextureNativeBattleSampling? sampling, bool fullWindowOnly = false)
+    private PixelImage? ApplyCore(PixelImage? original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample? sample, out ReplacementAbsence absence, out TextureNativeBattleSampling? sampling, bool fullWindowOnly = false, bool checkStableMiss = false)
     {
         sampling = null;
-        noReplacement = false;
+        absence = ReplacementAbsence.Unknown;
         bool originalRequested = false;
+        bool lookedForReplacement = false;
         // A replacement query only needs the binding. The alpha-palette image is needed when drawing it.
         byte? replacementShift = original is null ? null : alternatePaletteShift;
         int depth = (page >> 7) & 3;
@@ -217,13 +260,19 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
             throw new InvalidDataException("Native effect texture queries require a supported depth and positive logical crop.");
         }
         // Primitive-dependent atlas absence cannot be inferred without the actual sample selector.
-        if (original is null && sample is null && resources.Source.Layouts.Contains("native-battle-gf-atlas"))
+        bool hasAtlases = resources.Source.Layouts.Contains("native-battle-gf-atlas");
+        if (original is null && sample is null && hasAtlases)
         {
             return null;
         }
-        long retainedRevision = retainedPixels is null ? 0 : retainedRevisions.GetValue(retainedPixels, _ => new()).Value;
+        long retainedRevision = retainedPixels is null ? 0 : retainedRevisions.GetValue(retainedPixels, static _ => new()).Value;
         ImmutableArray<NativeBattleTextureRegistration>? registrations = retainedPixels is null ? state.TextureRegistrations : retainedPixels.TextureRegistrations;
-        if (resources.Source.Layouts.Contains("native-battle-gf-atlas") && registrations is { } atlasRegistrations && resources.GetSource<INativeBattleGfAtlasSource>()?.TryGetGfAtlasAddress(atlasRegistrations, page, clut, u, v, width, height, sample) is { } atlas)
+        INativeBattleGfAtlasSource? atlasSource = hasAtlases && registrations.HasValue ? resources.GetSource<INativeBattleGfAtlasSource>() : null;
+        if (atlasSource is { HasStableAddresses: false })
+        {
+            checkStableMiss = false;
+        }
+        if (atlasSource is not null && atlasSource.TryGetGfAtlasAddress(registrations!.Value, page, clut, u, v, width, height, sample) is { } atlas)
         {
             if (original is null && atlas.UnsupportedReason is not null)
             {
@@ -240,7 +289,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
                 NativeAtlas = atlas
             };
             AssetHandle<TextureValue>? atlasHandle = original is null
-                ? resources.GetTextureReplacement(atlasContext, !retained.ContainsKey(atlasKey))
+                ? ResolveReplacement(atlasContext)
                 : resources.GetTexture(atlasContext, !retained.ContainsKey(atlasKey));
             if (atlasHandle is not null)
             {
@@ -266,7 +315,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
                 NativeUpload = upload
             };
             AssetHandle<TextureValue>? uploadHandle = original is null
-                ? resources.GetTextureReplacement(uploadContext, !retained.ContainsKey(uploadKey))
+                ? ResolveReplacement(uploadContext)
                 : resources.GetTexture(uploadContext, !retained.ContainsKey(uploadKey));
             if (uploadHandle is not null)
             {
@@ -286,7 +335,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
         ImmutableArray<NativeBattleTextureSourceRegion>? sources = retainedPixels is null ? state.LiveTextureSources : retainedPixels.LiveTextureSources;
         if (sources is null)
         {
-            noReplacement = !originalRequested;
+            absence = NoReplacement();
             return original;
         }
         int pixelsPerWord = 4 >> depth;
@@ -333,7 +382,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
                 NativeAlias = alias,
                 NativePage = nativePage
             };
-            AssetHandle<TextureValue>? handle = resources.GetTextureReplacement(context, !retained.ContainsKey(key));
+            AssetHandle<TextureValue>? handle = ResolveReplacement(context);
             if (handle is null)
             {
                 if (retained.Remove(key, out LinkedListNode<TextureKey>? removed))
@@ -351,8 +400,33 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
                 replacements.Add((replacementShift is byte shift ? Alternate(value.Image, shift) : value.Image, localX, localY, cropWidth, cropHeight));
             }
         }
-        noReplacement = replacements.Count == 0 && !originalRequested;
+        if (replacements.Count == 0)
+        {
+            absence = NoReplacement();
+        }
         return original is null ? null : Compose(original, width, height, replacements);
+
+        AssetHandle<TextureValue>? ResolveReplacement(TextureBuildContext context)
+        {
+            bool retain = !retained.ContainsKey(context.Key);
+            if (!checkStableMiss)
+            {
+                return resources.GetTextureReplacement(context, retain);
+            }
+            AssetHandle<TextureValue>? handle = resources.GetTextureReplacement(context, out bool stableMiss, retain);
+            lookedForReplacement = true;
+            checkStableMiss = stableMiss;
+            return handle;
+        }
+
+        ReplacementAbsence NoReplacement()
+        {
+            if (originalRequested)
+            {
+                return ReplacementAbsence.Unknown;
+            }
+            return checkStableMiss && lookedForReplacement ? ReplacementAbsence.Stable : ReplacementAbsence.CurrentQuery;
+        }
     }
 
     private SourceRevision Revision(NativeBattleEffectTextureState state)
@@ -410,6 +484,8 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
 
     private void Retain(TextureKey key)
     {
+        // A newer publication can hold the same resource key. Let an older query run its normal release path.
+        absentReplacements.Clear();
         if (retained.TryGetValue(key, out LinkedListNode<TextureKey>? node))
         {
             recent.Remove(node);
@@ -471,6 +547,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources, o
         resources.Release(retained.Keys.ToArray());
         retained.Clear();
         recent.Clear();
+        absentReplacements.Clear();
         lastVramPublication = null;
         lastLiveSources = null;
         lastRegistrations = null;

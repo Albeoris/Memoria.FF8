@@ -66,6 +66,8 @@ public sealed class ShellArtworkMods : ITextureReplacementResolver
         return null;
     }
 
+    public bool CanCacheMissing(TextureBuildContext context) => true;
+
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         return context.Key == NativeStartupArtwork.SquareLogoTexture && context.LogicalWidth == NativeStartupArtwork.Width && context.LogicalHeight == NativeStartupArtwork.Height

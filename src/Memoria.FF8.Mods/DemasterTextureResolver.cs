@@ -119,6 +119,8 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
             or "ff8-en_hw.reg" or "layout_pc/logo/title-logo.png" or "layout_pc/logo/title-logo_jp.png";
     }
 
+    public bool CanCacheMissing(TextureBuildContext context) => true;
+
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         ValidateSelectedTextureLayout(context);

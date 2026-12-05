@@ -174,6 +174,9 @@ public sealed record TextureValue(PixelImage Image, int LogicalWidth, int Logica
 public interface ITextureReplacementResolver
 {
     TextureReplacement? Resolve(TextureBuildContext context);
+
+    /// <summary>Whether a clean miss for these inputs can be reused until the catalog changes.</summary>
+    bool CanCacheMissing(TextureBuildContext context) => false;
 }
 
 /// <summary>A native preparation step applied to already resolved source textures.</summary>
@@ -204,6 +207,18 @@ public sealed class AssetHandle<T> where T : class
 
 public sealed class OrderedTextureResolver(params ITextureReplacementResolver[] resolvers) : ITextureReplacementResolver
 {
+    public bool CanCacheMissing(TextureBuildContext context)
+    {
+        foreach (ITextureReplacementResolver resolver in resolvers)
+        {
+            if (!resolver.CanCacheMissing(context))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         foreach (ITextureReplacementResolver resolver in resolvers)

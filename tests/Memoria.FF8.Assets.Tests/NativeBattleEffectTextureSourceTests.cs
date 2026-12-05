@@ -114,6 +114,154 @@ public sealed class NativeBattleEffectTextureSourceTests
         Assert.Equal(0, resources.ResidentTextureCount);
     }
 
+    [Fact]
+    public void Stable_native_absence_expires_when_catalog_adds_and_removes_a_replacement()
+    {
+        NativeBattleEffectTextureState state = PixelState(new("fixture.tim", 0, NativeBattleTextureRole.Pixels, 4, 1, 1));
+        using InMemoryResourceSource source = Source();
+        ResourceService resources = new(source);
+        RecordingResolver absent = new(_ => null, stableMisses: true);
+        resources.Prepare(absent).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+
+        Assert.True(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.True(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.Single(absent.Contexts);
+        Assert.Equal(0, resources.ResidentTextureCount);
+
+        RecordingResolver present = new(context => Solid(context, new(90, 0, 0, 127)), stableMisses: true);
+        resources.Prepare(present).Commit();
+        Assert.False(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.Equal((byte)90, textures.Apply(new(4, 1), state, 0, 0, 0, 0, 4, 1)[0, 0].R);
+        Assert.Single(present.Contexts);
+
+        resources.Prepare(absent).Commit();
+        int afterReload = absent.Contexts.Count;
+        Assert.True(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.True(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.Equal(afterReload + 1, absent.Contexts.Count);
+        Assert.Equal(0, resources.ResidentTextureCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Recovered_or_mutable_misses_are_retried_in_the_same_catalog(bool failFirst)
+    {
+        NativeBattleEffectTextureState state = PixelState(new("fixture.tim", 0, NativeBattleTextureRole.Pixels, 4, 1, 1));
+        using InMemoryResourceSource source = Source();
+        ResourceService resources = new(source);
+        bool ready = false;
+        RecordingResolver resolver = new(context =>
+        {
+            if (ready)
+            {
+                return Solid(context, new(90, 0, 0, 127));
+            }
+            if (failFirst)
+            {
+                throw new IOException("Fixture is temporarily unavailable.");
+            }
+            return null;
+        }, stableMisses: failFirst);
+        resources.Prepare(new OrderedTextureResolver(new RecordingResolver(_ => null, stableMisses: true), resolver)).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+        int failures = 0;
+        resources.ReplacementFailed += (_, _) => failures++;
+        long generation = resources.CatalogGeneration;
+
+        Assert.True(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        ready = true;
+        Assert.False(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.Equal(2, resolver.Contexts.Count);
+        Assert.Equal(failFirst ? 1 : 0, failures);
+        Assert.Equal(generation, resources.CatalogGeneration);
+    }
+
+    [Fact]
+    public void Stable_probe_keeps_palette_publications_retained_history_and_sampling_distinct()
+    {
+        NativeBattleEffectTextureState state = AnchoredState();
+        NativeBattlePcTextureWindowPixels origin = NativeBattlePcTextureWindowPixels.Capture(17, new(0, 0, 8, 1), state);
+        NativeBattlePcTextureWindowPixels differentHistory = origin with { TextureRegistrations = [] };
+        NativeBattleEffectTextureState changedPalette = state.PublishVramSpan(2 * 33 * 1024, [31, 0]);
+        using InMemoryResourceSource source = Source();
+        ResourceService resources = new(source);
+        RecordingResolver absent = new(_ => null, stableMisses: true);
+        resources.Prepare(absent).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+
+        bool Probe(NativeBattleEffectTextureState live, NativeBattlePcTextureWindowPixels pixels, ushort clut, TexturePrimitiveSample sample, byte? alternatePaletteShift = null, NativeBattlePcDirectTextureFormat? directFormat = null)
+        {
+            return textures.TryProveNoReplacement(live, 17, clut, 0, 0, 8, 1, pixels, alternatePaletteShift, directFormat, sample);
+        }
+
+        ushort selected = Clut(0, 33);
+        Assert.True(Probe(state, origin, selected, new(0, 0)));
+        Assert.True(Probe(state, origin, selected, new(0, 0)));
+        Assert.True(Probe(changedPalette, origin, selected, new(0, 0)));
+        Assert.True(Probe(state, differentHistory, selected, new(0, 0)));
+        Assert.True(Probe(state, origin, Clut(0, 32), new(0, 0)));
+        Assert.True(Probe(state, origin, selected, new(0, 0.75f)));
+        Assert.True(Probe(state, origin, selected, new(0, 0), alternatePaletteShift: 1));
+        Assert.True(Probe(state, origin, selected, new(0, 0), directFormat: NativeBattlePcDirectTextureFormat.Rgb565));
+        Assert.True(Probe(state, origin, selected, new(0, 0)));
+        Assert.Equal(7, absent.Contexts.Count);
+        Assert.Equal(new Rgba32(255, 0, 0, 127), absent.Contexts[1].Original[0, 0]);
+        Assert.NotEqual(absent.Contexts[0].Original[0, 0], absent.Contexts[1].Original[0, 0]);
+        Assert.Empty(absent.Contexts[2].NativePage!.Members);
+    }
+
+    [Fact]
+    public void Stable_probe_retains_only_a_bounded_set_and_clears_on_disposal()
+    {
+        NativeBattleEffectTextureState state = PixelState(new("fixture.tim", 0, NativeBattleTextureRole.Pixels, 4, 1, 1));
+        using InMemoryResourceSource source = Source();
+        ResourceService resources = new(source);
+        RecordingResolver absent = new(_ => null, stableMisses: true);
+        resources.Prepare(absent).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+
+        for (ushort clut = 0; clut < 300; clut++)
+        {
+            Assert.True(textures.TryProveNoReplacement(state, 0, clut, 0, 0, 4, 1));
+        }
+        Assert.True(textures.TryProveNoReplacement(state, 0, 299, 0, 0, 4, 1));
+        Assert.Equal(300, absent.Contexts.Count);
+        Assert.True(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.Equal(301, absent.Contexts.Count);
+        textures.Dispose();
+        Assert.True(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1));
+        Assert.Equal(302, absent.Contexts.Count);
+        Assert.Equal(0, resources.ResidentTextureCount);
+    }
+
+    [Fact]
+    public void Revisited_absence_releases_the_same_resource_key_after_a_newer_publication()
+    {
+        NativeBattleEffectTextureState earlier = PixelState(new("fixture.tim", 0, NativeBattleTextureRole.Pixels, 4, 1, 1));
+        NativeBattleEffectTextureState later = earlier.PublishVramSpan(2 * 33 * 1024, [31, 0]);
+        using InMemoryResourceSource source = Source();
+        ResourceService resources = new(source);
+        long? absentRevision = null;
+        RecordingResolver resolver = new(context =>
+        {
+            absentRevision ??= context.Revision;
+            return absentRevision == context.Revision ? null : Solid(context, new(90, 0, 0, 127));
+        }, stableMisses: true);
+        resources.Prepare(resolver).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+        Assert.True(textures.TryProveNoReplacement(earlier, 0, 0, 0, 0, 4, 1));
+        Assert.False(textures.TryProveNoReplacement(later, 0, 0, 0, 0, 4, 1));
+        Assert.Equal(1, resources.ResidentTextureCount);
+        Assert.True(textures.TryProveNoReplacement(earlier, 0, 0, 0, 0, 4, 1));
+
+        Assert.Equal(3, resolver.Contexts.Count);
+        Assert.Equal(resolver.Contexts[0].Key, resolver.Contexts[1].Key);
+        Assert.Equal(resolver.Contexts[0].Revision, resolver.Contexts[2].Revision);
+        Assert.Equal(0, resources.ResidentTextureCount);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -669,9 +817,11 @@ public sealed class NativeBattleEffectTextureSourceTests
 
     private static InMemoryResourceSource Source() => new(new("fixture", GameDataEdition.Classic, ["classic-ffnx"]));
 
-    private sealed class RecordingResolver(Func<TextureBuildContext, TextureReplacement?> resolve) : ITextureReplacementResolver
+    private sealed class RecordingResolver(Func<TextureBuildContext, TextureReplacement?> resolve, bool stableMisses = false) : ITextureReplacementResolver
     {
         public List<TextureBuildContext> Contexts { get; } = [];
+
+        public bool CanCacheMissing(TextureBuildContext context) => stableMisses;
 
         public TextureReplacement? Resolve(TextureBuildContext context)
         {
