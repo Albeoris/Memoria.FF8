@@ -33,8 +33,8 @@ public sealed partial class ModRuntime : IModService, IDisposable
     private readonly Func<ModCatalogSnapshot, ModPreparationResult> prepare;
     private readonly TimeSpan debounce;
     private readonly List<Action<ModCatalogSnapshot>> subscribers = [];
-    private readonly Dictionary<string, FileEntry> fileEntries = new(StringComparer.Ordinal);
-    private Dictionary<string, FileEntry> committedFileEntries = new(StringComparer.Ordinal);
+    private readonly Dictionary<ModFileKey, FileEntry> fileEntries = [];
+    private Dictionary<ModFileKey, FileEntry> committedFileEntries = [];
     private readonly List<(string ModsDirectory, FileSystemWatcher Watcher)> watchers = [];
     private readonly Queue<string> watcherErrors = [];
     private ModCatalogSnapshot catalog = new(0, [], []);
@@ -47,7 +47,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
     private FieldScene3DMods fieldScenes3D = FieldScene3DMods.Empty;
     private FieldLightingMods? pendingLighting;
     private FieldLightingMods lighting = FieldLightingMods.Empty;
-    private (ModCatalogSnapshot Candidate, bool AutoEnable, string Identity)? deferredDiscovery;
+    private (ModCatalogSnapshot Candidate, bool AutoEnable, CatalogIdentity Identity)? deferredDiscovery;
     private ModPreparationResult? deferredPreparation;
     private IReadOnlyList<ModDiagnostic> diagnostics = Array.Empty<ModDiagnostic>();
     private DateTime requestedAt = DateTime.MinValue;
@@ -61,8 +61,8 @@ public sealed partial class ModRuntime : IModService, IDisposable
     private long fileRevision;
     private long explicitRefreshRevision;
     private long localizationChangeEpoch;
-    private string? lastIdentity;
-    private string? pendingIdentity;
+    private CatalogIdentity? lastIdentity;
+    private CatalogIdentity? pendingIdentity;
 
     public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null, bool useReadGenerations = false, Func<string, bool>? ownsDiscoveryCapture = null, string? compatibilityCatalogDirectory = null)
     {
@@ -509,7 +509,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             {
                 ModCatalogSnapshot candidate;
                 bool nextAutoEnable;
-                string identity;
+                CatalogIdentity identity;
                 if (deferredDiscovery is { } deferred)
                 {
                     candidate = deferred.Candidate;
@@ -528,9 +528,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     changedPackageIds.Clear();
                     foreach (string id in candidate.Packages.Select(package => package.Id).Concat(catalog.Packages.Select(package => package.Id)).Distinct(StringComparer.OrdinalIgnoreCase))
                     {
-                        var before = committedFileEntries.Where(entry => entry.Value.File.PackageId.Equals(id, StringComparison.OrdinalIgnoreCase)).OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => (entry.Key, entry.Value.Stamp, entry.Value.LocalizationEpoch, entry.Value.TextureLayoutIdentity));
-                        var after = fileEntries.Where(entry => entry.Value.File.PackageId.Equals(id, StringComparison.OrdinalIgnoreCase)).OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => (entry.Key, entry.Value.Stamp, entry.Value.LocalizationEpoch, entry.Value.TextureLayoutIdentity));
-                        if (!before.SequenceEqual(after) || candidate.Packages.SingleOrDefault(package => package.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Priority != catalog.Packages.SingleOrDefault(package => package.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Priority)
+                        if (PackageFileVersionsChanged(id) || candidate.Packages.SingleOrDefault(package => package.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Priority != catalog.Packages.SingleOrDefault(package => package.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Priority)
                         {
                             changedPackageIds.Add(id);
                         }
@@ -540,7 +538,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 }
                 deferredDiscovery = null;
                 autoEnable = nextAutoEnable;
-                if (identity == lastIdentity)
+                if (identity.Matches(lastIdentity))
                 {
                     installedPackages = catalog.Packages;
                     HashSet<string> rejected = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.ReloadFailure).Select(package => package.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -755,7 +753,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         return null;
     }
 
-    private bool RetryWithoutRejectedPackages(ModCatalogSnapshot candidate, ModPreparationResult result, bool nextAutoEnable, string identity)
+    private bool RetryWithoutRejectedPackages(ModCatalogSnapshot candidate, ModPreparationResult result, bool nextAutoEnable, CatalogIdentity identity)
     {
         if (result.RejectedPackageIds.Count == 0)
         {
@@ -828,7 +826,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             fieldScenes3D = pendingFieldScenes3D ?? FieldScene3DMods.Empty;
             pendingLighting = null;
             pendingFieldScenes3D = null;
-            committedFileEntries = new(fileEntries, StringComparer.Ordinal);
+            committedFileEntries = new(fileEntries);
             updateOutcome = ModUpdateOutcome.Idle;
             changedPackageIds.Clear();
             installedPackages = catalog.Packages;
@@ -896,7 +894,25 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
     }
 
-    private ModCatalogSnapshot Discover(out bool nextAutoEnable, out string identity)
+    private bool PackageFileVersionsChanged(string packageId)
+    {
+        int previousCount = 0;
+        foreach ((ModFileKey key, FileEntry before) in committedFileEntries)
+        {
+            if (!key.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            previousCount++;
+            if (!fileEntries.TryGetValue(key, out FileEntry? after) || before.Stamp != after.Stamp || before.LocalizationEpoch != after.LocalizationEpoch || before.TextureLayoutIdentity != after.TextureLayoutIdentity)
+            {
+                return true;
+            }
+        }
+        return fileEntries.Keys.Count(key => key.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase)) != previousCount;
+    }
+
+    private ModCatalogSnapshot Discover(out bool nextAutoEnable, out CatalogIdentity identity)
     {
         ReadLocalizationPreferences();
         memoriaSettingsViews.Clear();
@@ -911,9 +927,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
         {
             notices.Add(new("watcher-error", error));
         }
-        List<string> identities = [nextAutoEnable.ToString(), hardcore.ToString(), forceFf7EnemyIntegration.ToString(), string.Join(";", LocalizationOrder ?? []), LocalizationPrimaryTarget ?? ""];
-        identities.AddRange(memoriaSettings.StatusSettings.OrderBy(setting => setting.Key, StringComparer.Ordinal).Select(setting => $"status-setting\0{setting.Key}\0{setting.Value}"));
-        HashSet<string> visitedFiles = new(StringComparer.Ordinal);
+        CatalogIdentity identities = new([nextAutoEnable.ToString(), hardcore.ToString(), forceFf7EnemyIntegration.ToString(), string.Join(";", LocalizationOrder ?? []), LocalizationPrimaryTarget ?? ""]);
+        foreach (var setting in memoriaSettings.StatusSettings.OrderBy(setting => setting.Key, StringComparer.Ordinal))
+        {
+            identities.Add($"status-setting\0{setting.Key}\0{setting.Value}");
+        }
+        HashSet<ModFileKey> visitedFiles = [];
         Dictionary<string, IReadOnlyDictionary<string, ModPackageInstallResult>> managed = new(ApplicationInstallation.ModPathComparer);
         foreach (ModFormat format in Enum.GetValues<ModFormat>())
         {
@@ -1242,7 +1261,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                             continue;
                         }
                         FileInfo info = new(physical);
-                        string key = id + "/" + relative + "\0" + physical;
+                        ModFileKey key = new(id, relative, physical);
                         visitedFiles.Add(key);
                         FileStamp stamp = new(info.Length, info.LastWriteTimeUtc.Ticks);
                         bool localizationManifest = hasLocalization && relative.Equals("Localization/localization.manifest.json", StringComparison.OrdinalIgnoreCase);
@@ -1271,7 +1290,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                             }, localizationEpoch, textureLayouts.Identity);
                             fileEntries[key] = previous;
                         }
-                        identities.Add($"{key}\0{previous.File.Revision}");
+                        identities.AddFile(previous.File.Revision);
                         if (requested && compatible)
                         {
                             files.Add(previous.File);
@@ -1280,12 +1299,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 }
             }
         }
-        foreach (string key in fileEntries.Keys.Where(key => !visitedFiles.Contains(key)).ToArray())
+        foreach (ModFileKey key in fileEntries.Keys.Where(key => !visitedFiles.Contains(key)).ToArray())
         {
             fileEntries.Remove(key);
         }
         ApplyCompatibility(packages, files, notices, identities);
-        identity = string.Join('\n', identities);
+        identity = identities;
         forceRevalidate = false;
         return new(catalog.Generation + 1, packages, OrderFiles(files, packages), notices) { Hardcore = hardcore, StatusPreferences = memoriaSettings.StatusSettings.ToImmutableDictionary(StringComparer.Ordinal) };
     }
@@ -1632,9 +1651,9 @@ public sealed partial class ModRuntime : IModService, IDisposable
         {
             return;
         }
-        foreach ((string key, FileEntry entry) in fileEntries.Where(item => item.Value.File.PackageId.Equals(package.Id, StringComparison.OrdinalIgnoreCase)))
+        foreach ((ModFileKey key, FileEntry entry) in fileEntries.Where(item => item.Key.PackageId.Equals(package.Id, StringComparison.OrdinalIgnoreCase)))
         {
-            string path = key.Split('\0')[1];
+            string path = key.PhysicalPath;
             FileInfo file = new(path);
             if (!file.Exists || new FileStamp(file.Length, file.LastWriteTimeUtc.Ticks) != entry.Stamp)
             {
@@ -1673,6 +1692,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         return exception is not OutOfMemoryException and not StackOverflowException and not AccessViolationException;
     }
 
+    private readonly record struct ModFileKey(string PackageId, string RelativePath, string PhysicalPath, string? SourcePath = null);
     private sealed record FileEntry(FileStamp Stamp, ModFile File, long LocalizationEpoch = 0, string? TextureLayoutIdentity = null);
     internal readonly record struct FileStamp(long Length, long LastWriteTicks);
 

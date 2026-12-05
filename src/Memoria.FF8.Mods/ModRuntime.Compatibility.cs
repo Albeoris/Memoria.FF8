@@ -68,7 +68,7 @@ public sealed partial class ModRuntime
         return FindInstalledCompatibility(candidate, [], index).Any();
     }
 
-    private void ApplyCompatibility(List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, List<string> identities)
+    private void ApplyCompatibility(List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, CatalogIdentity identities)
     {
         if (!packages.Any(package => package.JunctionHextDocuments.Count > 0))
         {
@@ -250,7 +250,7 @@ public sealed partial class ModRuntime
         }
     }
 
-    private static void AddReviewedGameplayRules(ModPackage package, List<ModFile> files, List<string> identities)
+    private static void AddReviewedGameplayRules(ModPackage package, List<ModFile> files, CatalogIdentity identities)
     {
         if (package.Status != ModEffectiveStatus.Active || package.JunctionMetadata is not { } metadata)
         {

@@ -254,6 +254,40 @@ public sealed class ModRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void DiscoveryReusesUnchangedVersionsAndPublishesAnInstalledOnlyChangeInPlace()
+    {
+        Write("mods.ini", "auto_enable_new_mods = 0\n");
+        Write("Demaster/Alpha/mod.ini", "enabled = 1\n");
+        Write("Demaster/Alpha/test.png", "alpha");
+        Write("Demaster/Hidden/mod.ini", "enabled = 0\n");
+        Write("Demaster/Hidden/test.png", "original hidden");
+        Write("Demaster/Zeta/mod.ini", "enabled = 1\n");
+        Write("Demaster/Zeta/test.png", "zeta");
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+        ModCatalogSnapshot initial = runtime.Catalog;
+        ModFile[] active = initial.FindAll(ModFormat.Demaster, "test.png").ToArray();
+        Assert.Equal(new[] { "Demaster/Alpha", "Demaster/Zeta" }, active.Select(file => file.PackageId));
+        ModFile hidden = Assert.Single(runtime.ReadInstalledFiles(ModFormat.Demaster), file => file.PackageId == "Demaster/Hidden");
+        byte[] cached = hidden.ReadBytes();
+
+        runtime.RequestRefresh();
+        Assert.False(runtime.PreparePending(force: true));
+        Assert.Same(initial, runtime.Catalog);
+        Assert.Same(hidden, Assert.Single(runtime.ReadInstalledFiles(ModFormat.Demaster), file => file.PackageId == "Demaster/Hidden"));
+
+        Write("Demaster/Hidden/test.png", "updated hidden file");
+        runtime.RequestRefresh();
+        Publish(runtime);
+        Assert.Equal(initial.Generation + 1, runtime.Catalog.Generation);
+        Assert.Equal(active, runtime.Catalog.FindAll(ModFormat.Demaster, "TEST.PNG"));
+        ModFile updated = Assert.Single(runtime.ReadInstalledFiles(ModFormat.Demaster), file => file.PackageId == "Demaster/Hidden");
+        Assert.True(updated.Revision > hidden.Revision);
+        Assert.Equal("updated hidden file", System.Text.Encoding.UTF8.GetString(updated.ReadBytes()));
+        Assert.Equal(cached, hidden.ReadBytes());
+    }
+
+    [Fact]
     public void MultipleRootsMergePackagesByNameAndPreferEarlierRootsIgnoringPackageCase()
     {
         string gameRoot = Path.Combine(root, "game");

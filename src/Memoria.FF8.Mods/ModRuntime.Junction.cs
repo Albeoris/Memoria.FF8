@@ -7,7 +7,7 @@ public sealed partial class ModRuntime
         return format == ModFormat.Junction && root.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase) ? root + ".ini" : Path.Combine(root, "mod.ini");
     }
 
-    private void DiscoverJunction(bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, List<string> identities, HashSet<string> visitedFiles)
+    private void DiscoverJunction(bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, CatalogIdentity identities, HashSet<ModFileKey> visitedFiles)
     {
         HashSet<string> packageIds = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, Func<JunctionHextAnalysis, string, JunctionManifestMetadata>> reviewedResolvers = new(StringComparer.OrdinalIgnoreCase);
@@ -101,7 +101,7 @@ public sealed partial class ModRuntime
                     string physical = isFolder ? Path.Combine(resourceRoot, replacement.SourcePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar)) : resourceRoot;
                     FileInfo info = new(physical);
                     FileStamp stamp = isFolder ? new(info.Length, info.LastWriteTimeUtc.Ticks) : metadataStamp;
-                    string key = id + "/" + replacement.RelativePath + "\0" + physical + "\0" + replacement.SourcePath;
+                    ModFileKey key = new(id, replacement.RelativePath, physical, replacement.SourcePath);
                     visitedFiles.Add(key);
                     if (!fileEntries.TryGetValue(key, out FileEntry? previous) || previous.Stamp != stamp || forceRevalidate)
                     {
@@ -125,7 +125,7 @@ public sealed partial class ModRuntime
                         previous = new(stamp, new ModFile(id, ModFormat.Junction, replacement.RelativePath, ++fileRevision, Read, Copy, ResolveSegment));
                         fileEntries[key] = previous;
                     }
-                    identities.Add($"{key}\0{previous.File.Revision}");
+                    identities.AddFile(previous.File.Revision);
                     if (requested && compatible)
                     {
                         files.Add(previous.File);

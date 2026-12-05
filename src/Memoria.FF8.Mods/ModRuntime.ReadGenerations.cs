@@ -67,7 +67,7 @@ public sealed partial class ModRuntime
         return backing.Path;
     }
 
-    private bool TryDiscover(out ModCatalogSnapshot candidate, out bool nextAutoEnable, out string identity, bool captureInBackground = false)
+    private bool TryDiscover(out ModCatalogSnapshot candidate, out bool nextAutoEnable, out CatalogIdentity identity, bool captureInBackground = false)
     {
         if (readGenerations is null)
         {
@@ -77,7 +77,7 @@ public sealed partial class ModRuntime
 
         candidate = null!;
         nextAutoEnable = false;
-        identity = string.Empty;
+        identity = null!;
         string[] roots = CaptureRoots().ToArray();
         bool background = captureInBackground && roots.All(root => ownsDiscoveryCapture?.Invoke(root) != true);
         if (background && !PrepareGenerationCapture(roots))
