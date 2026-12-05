@@ -1186,7 +1186,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                     return refusal;
                 }
             }
-            fire = PreparePresentationOnly(invocation, source, target, action) with { PreparedMonsterCard = preparedCard };
+            fire = PreparePresentationOnly(invocation, source, target, action, cardResult: preparedCard) with { PreparedMonsterCard = preparedCard };
             return null;
         }
         if (invocation.GuestAbility == ScanMagicId)
@@ -1208,7 +1208,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         return null;
     }
 
-    private CrossoverGuestFireHostState PreparePresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, BattleNativeAction action, bool hostedScan = false)
+    private CrossoverGuestFireHostState PreparePresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, BattleNativeAction action, bool hostedScan = false, bool? cardResult = null)
     {
         if (!action.PresentationOnly || Invocation is not null || attack.Visual is not { } visual)
         {
@@ -1216,7 +1216,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         }
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(target.Slot) : ReadPresentationOwner(target.Slot);
-        NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
+        NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, cardResult == false ? (byte)0 : (byte)1, cardResult == false ? (byte)4 : (byte)0, 0, 0, 0);
         NativeBattleCameraPose? camera = hostedScan ? CrossoverBattleCamera.CaptureHostPose(host.RenderCameraOutput, placement) : CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement);
         CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: camera, sourceLimitFamily: RetainedCastFamily(action)) with { HostedScan = hostedScan };
         BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));

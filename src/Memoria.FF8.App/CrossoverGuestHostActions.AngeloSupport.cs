@@ -50,7 +50,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
                 }
                 break;
             case Ff7BattleGuestSupportStage.Defeat:
-                if (NativeBattleSupportPolicy.RollPhoenix((flags & 4) != 0, excludedEncounter: false, summonOccupied, party.Any(actor => actor.Targetable && (actor.SavedStatuses & 5) == 1), legalEnemies != 0, () => nextRandomByte()))
+                if (NativeBattleSupportPolicy.RollPhoenix((flags & 4) != 0 || encounter.PhoenixUnlockedByPinion, excludedEncounter: false, summonOccupied, party.Any(actor => actor.Targetable && (actor.SavedStatuses & 5) == 1), legalEnemies != 0, () => nextRandomByte()))
                 {
                     return Guardian(1);
                 }

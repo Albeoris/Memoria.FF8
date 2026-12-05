@@ -98,9 +98,10 @@ public sealed class NativeBattleRecover93ControllerTests
         for (int callback = 0; callback < 160; callback++)
         {
             frame = ResetFramePackets(frame);
-            NativeBattleRecover93Frame restored = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleRecover93Frame>(SnapshotJson(frame))!);
+            NativeBattleRecover93Frame restored = NativeBattleStorageSnapshots.Fork(frame);
             NativeBattleRecover93Frame next = NativeBattleRecover93Controller.Advance74E520(frame, inputs, resources);
             NativeBattleRecover93Frame coldNext = NativeBattleRecover93Controller.Advance74E520(restored, inputs, resources);
+            Assert.Equal(next.Effect.Parameters, coldNext.Effect.Parameters);
             Assert.Equal(SnapshotJson(next), SnapshotJson(coldNext));
             if (callback is 20 or 50 or 80 or 110)
             {

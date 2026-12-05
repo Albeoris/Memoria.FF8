@@ -101,12 +101,26 @@ internal sealed partial class Ff7Scene
             Details = _ =>
             [
                 $"Preference: {(envelope.EnemyIntegration ?? new()).Preference}",
-                $"Effective for the next encounter: {((envelope.EnemyIntegration ?? new()).Effective && enemyExtensionCatalog.Count > 0 ? "Enabled" : "Disabled")}",
+                NextEnemyIntegrationDescription(),
                 enemyExtensionCatalog.Count == 0 ? "No active FFVII enemy extension package is available. Check installed packages and diagnostics." : $"Prepared enemy extensions: {enemyExtensionCatalog.Count}",
                 (envelope.EnemyIntegration ?? new()).EnteredFromFf8 ? "This FFVII segment was entered from FFVIII." : "No FFVIII entry is recorded for this segment.",
                 "The current encounter retains its captured rules."
             ]
         });
+    }
+
+    private string NextEnemyIntegrationDescription()
+    {
+        Ff7EnemyIntegrationContext integration = envelope.EnemyIntegration ?? new();
+        if (enemyExtensionCatalog.Count > 0 && integration.Effective)
+        {
+            return "Enemy integration is enabled for the next encounter.";
+        }
+        if (integration.Preference == Ff7EnemyIntegrationPreference.Automatic && MixedCombatEnabled && enemyExtensionCatalog.HasMonsterActions)
+        {
+            return "Card and Devour are enabled for the next mixed encounter.";
+        }
+        return "Enemy integration is disabled for the next encounter.";
     }
 
     private bool ApplyEnemyIntegrationMenuAction(MenuAction action)

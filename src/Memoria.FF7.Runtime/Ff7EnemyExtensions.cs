@@ -177,6 +177,7 @@ public sealed class Ff7EnemyExtensionCatalog
     public static Ff7EnemyExtensionCatalog Empty { get; } = new([]);
     private readonly Dictionary<short, Ff7EnemyExtensionDelta> enemies = [];
     public int Count => enemies.Count;
+    public bool HasMonsterActions => enemies.Values.Any(enemy => enemy.Removal is not null && (enemy.Card is not null || enemy.Devour is not null));
     public IReadOnlyDictionary<short, Ff7EnemyCollectibleCard> Cards => enemies.Values.Where(enemy => enemy.Card is not null).ToDictionary(enemy => enemy.EnemyId, enemy => enemy.Card!);
     internal bool ScalesLevels => enemies.Values.Any(enemy => enemy.ScalesLevel);
 

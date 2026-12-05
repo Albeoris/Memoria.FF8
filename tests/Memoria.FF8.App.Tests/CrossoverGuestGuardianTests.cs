@@ -1,5 +1,6 @@
 using System.Reflection;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -282,6 +283,54 @@ public sealed class CrossoverGuestGuardianTests
         Assert.Equal(2, draws);
         Assert.Null(guest.SelectAutomaticSupport(fixture.ProcessHost, Ff7BattleGuestSupportStage.Periodic, true, false, () => throw new InvalidOperationException("Repeated Gilgamesh drew RNG.")));
         Assert.Null(guest.SelectAutomaticSupport(fixture.ProcessHost, Ff7BattleGuestSupportStage.Periodic, false, true, () => throw new InvalidOperationException("Occupied Gilgamesh drew RNG.")));
+        fixture.SetSupportClock(entry: false);
+        fixture.SelectBattleRandom(random => random.NextByte() <= 8 && random.NextByte() / 64 == variant / 64);
+        Ff7BattleSession host = fixture.ProcessHost;
+        Ff7BattleSnapshot opening = host.Capture();
+        int[] enemies = opening.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => actor.Actor.Slot).ToArray();
+        if (ability == 0xF50A)
+        {
+            int row = Array.FindIndex(opening.Actors, actor => actor.Actor.Slot == enemies[^1]);
+            Ff7BattleActorState previous = opening.Actors[row];
+            uint statuses = previous.Actor.Statuses | Ff7NativeBattleStatuses.DeathForce;
+            opening.Actors[row] = previous with { Actor = previous.Actor with { Statuses = statuses }, Timers = Ff7NativeBattleStatusClock.Apply(previous.Timers, previous.Actor.Statuses, statuses) };
+            typeof(Ff7BattleSession).GetField("state", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, opening);
+        }
+        bool dispatched = false;
+        bool rendered = false;
+        List<int> contacts = [];
+        for (int tick = 0; tick < 6000 && (!dispatched || host.IsGuestAutomaticSummonOccupied); tick++)
+        {
+            host.Advance(waitForCommand: true);
+            Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
+            dispatched |= host.Action?.Command.GuestAbility == ability;
+            contacts.AddRange(host.PresentedGuestContacts.Select(contact => contact.HitDescription.PreparedContact!.Invocation.TargetSlot));
+            if (ability == 0xF50A && !rendered)
+            {
+                rendered = DrawHostSwordSlice(guest, host);
+            }
+        }
+        Assert.True(dispatched);
+        Assert.False(host.IsGuestAutomaticSummonOccupied);
+        Assert.True(host.Capture().GuestAutomaticSupport!.GilgameshUsed);
+        Assert.Equal(ability == 0xF50A, rendered);
+        Assert.Equal(enemies, contacts.Order());
+        foreach (int slot in enemies)
+        {
+            uint hp = host.Actors.Single(actor => actor.Actor.Slot == slot).Actor.HitPoints;
+            if (ability == 0xF50A)
+            {
+                Assert.Equal(slot == enemies[^1] ? 60000u : 0u, hp);
+            }
+            else if (ability == 0xF508)
+            {
+                Assert.Equal(59999u, hp);
+            }
+            else
+            {
+                Assert.InRange(hp, 1u, 59999u);
+            }
+        }
     }
 
     [Theory]
@@ -305,41 +354,81 @@ public sealed class CrossoverGuestGuardianTests
             typeof(Ff7BattleSession).GetField("state", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, state);
         }
         bool dispatched = false;
+        bool rendered = false;
         for (int tick = 0; tick < 6000 && host.Outcome == Ff7BattleOutcome.Fighting; tick++)
         {
             host.Advance(waitForCommand: true);
             Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
             dispatched |= host.Action?.Command.GuestAbility == 0xF500;
+            if (!rendered)
+            {
+                rendered = DrawHostSwordSlice(fixture.ProcessProvider, host);
+            }
             if (protectedTarget && host.Capture().GuestAutomaticSupport?.EntryInitialized == true)
             {
                 break;
             }
         }
         Assert.Equal(!protectedTarget, dispatched);
+        Assert.Equal(!protectedTarget, rendered);
         Assert.Equal(protectedTarget ? Ff7BattleOutcome.Fighting : Ff7BattleOutcome.Victory, host.Outcome);
         Assert.All(host.Actors.Where(actor => actor.Actor.Slot >= 4), actor => Assert.Equal(protectedTarget, actor.Actor.HitPoints != 0));
     }
 
-    [Fact]
-    public void Periodic_Angelo_uses_its_origin_clock_and_restores_a_resident_recovery()
+    private static bool DrawHostSwordSlice(CrossoverGuestHostActions guest, Ff7BattleSession host)
     {
-        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true, acquiredGuardianForSupport: true, deadTarget: 1);
-        fixture.BindAutomaticSupport(0, 4);
+        if (guest.EffectVisual is not { Ordering: { } ordering } visual)
+        {
+            return false;
+        }
+        NativeBattlePilotVisualGeometry[] slices = ordering.Packets.Select(packet => packet.PilotGeometry)
+            .OfType<NativeBattlePilotVisualGeometry>().Where(shape => shape.Identity.ModelOwner?.Side == BattleSide.Enemies && shape.ForeignSurface is not null).ToArray();
+        if (slices.Length == 0)
+        {
+            return false;
+        }
+        Assert.All(slices, slice =>
+        {
+            NativeBattleForeignSurface surface = Assert.IsType<NativeBattleForeignSurface>(slice.ForeignSurface);
+            Assert.IsType<NativeBattleForeignRenderMaterial>(surface.Material);
+            Assert.Equal(slice.CornerCount, surface.Uv.Length);
+            Assert.Equal(slice.CornerCount, surface.Colors.Length);
+        });
+        Assert.True(visual.Draw(new CrossoverEffectViewportCapture(), host.RenderCameraOutput, 320, 240) > 0);
+        return true;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Periodic_Angelo_uses_its_origin_clock_and_restores_a_resident_recovery(bool revive)
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true, acquiredGuardianForSupport: true, deadTarget: revive ? 1 : null);
+        fixture.BindAutomaticSupport(0, revive ? (byte)4 : (byte)2);
         fixture.SetSupportClock(entry: true);
         Ff7BattleSession host = fixture.ProcessHost;
-        fixture.SelectBattleRandom(random => RollAfterHostEscapeSample(host, random, 2) && random.NextByte() % 2 == 1);
+        if (!revive)
+        {
+            Ff7BattleSnapshot state = host.Capture();
+            int row = Array.FindIndex(state.Actors, actor => actor.Actor.Slot == 1);
+            Ff7BattleActorState previous = state.Actors[row];
+            state.Actors[row] = previous with { Actor = previous.Actor with { HitPoints = 1000 } };
+            typeof(Ff7BattleSession).GetField("state", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, state);
+        }
+        uint initial = host.Actors.Single(actor => actor.Actor.Slot == 1).Actor.HitPoints;
+        fixture.SelectBattleRandom(random => RollAfterHostEscapeSample(host, random, revive ? 2 : 8) && random.NextByte() % 2 == 1);
         ushort gauge = host.Actors.Single(actor => actor.Actor.Slot == 0).Gauge;
         host.Advance();
         Ff7BattleQueuedCommand command = Assert.Single(host.Capture().Queue.Slots, slot => slot?.Command.GuestReaction == Ff7BattleGuestReaction.AngeloPeriodic)!.Command;
         Assert.Equal((ushort)2, command.TargetMask);
         fixture.RestoreCapturedGuest(fixture.ProcessProvider.Capture());
         host = fixture.ProcessHost;
-        for (int tick = 0; tick < 3000 && host.Actors.Single(actor => actor.Actor.Slot == 1).Actor.HitPoints == 0; tick++)
+        for (int tick = 0; tick < 3000 && host.Actors.Single(actor => actor.Actor.Slot == 1).Actor.HitPoints == initial; tick++)
         {
             host.Advance(waitForCommand: true);
             Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
         }
-        Assert.True(host.Actors.Single(actor => actor.Actor.Slot == 1).Actor.HitPoints > 0);
+        Assert.True(host.Actors.Single(actor => actor.Actor.Slot == 1).Actor.HitPoints > initial);
         Assert.Equal(gauge, host.Actors.Single(actor => actor.Actor.Slot == 0).Gauge);
     }
 
@@ -368,6 +457,23 @@ public sealed class CrossoverGuestGuardianTests
         Assert.Equal(93, host.Capture().OriginStatusClockRemainder);
         host.Advance();
         Assert.Equal(cooldown - 1, host.Capture().GuestAutomaticSupport!.Cooldown);
+        Assert.Equal(4, host.Capture().OriginStatusClockRemainder);
+    }
+
+    [Fact]
+    public void Explicit_turn_advance_stops_at_the_source_support_callback()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true, acquiredGuardianForSupport: true);
+        fixture.BindAutomaticSupport(0, 8);
+        fixture.SetSupportClock(entry: true, remainder: 0);
+        fixture.SelectBattleRandom(random => random.NextByte() <= 8);
+        Ff7BattleSession host = fixture.ProcessHost;
+        long tick = host.Tick;
+        Ff7BattleTurnAdvanceResult advance = host.AdvanceTurn();
+        Assert.Equal(Ff7BattleTurnAdvanceBoundary.QueuedExecution, advance.Boundary);
+        Assert.Equal(4, advance.AdvancedSteps);
+        Assert.Equal(tick, host.Tick);
+        Assert.Contains(host.Capture().Queue.Slots, slot => slot?.Command.GuestAbility == 0xF00E);
         Assert.Equal(4, host.Capture().OriginStatusClockRemainder);
     }
 

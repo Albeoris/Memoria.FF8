@@ -14,7 +14,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverCardFieldMenuTests
 {
     [Fact]
-    public void Converted_card_reaches_the_live_guest_collection_and_refines_once_into_ff7_stock()
+    public void Converted_card_reaches_the_live_guest_collection_and_refines_into_its_shipped_item()
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -33,18 +33,30 @@ public sealed class CrossoverCardFieldMenuTests
         Assert.InRange(selection, 20, 255);
         vitals.Records[row] = vitals.Records[row] with { Junction = vitals.Records[row].Junction with { Commands = (uint)selection } };
         vitals.GuardianForces[0] = vitals.GuardianForces[0] with { Flags = 1, LearnedBank = new(0, 1UL << 51) };
+        const short guardHound = 17;
+        const ushort venomFang = 148;
+        CrossoverCardKey key = new(guardHound);
+        Ff7EnemyCollectibleCard card = new("Guard Hound", 2, 2, 5, 2, 2, "none", new("ff8", venomFang, 2, 1));
         GameplaySaveProgression progress = document.Progression!;
+        Assert.True(progress.Rules.Preferences.CardModOnce);
+        NativeCardInventory cards = progress.Collections.Cards!;
+        Assert.Equal(-1, cards.CrossoverCardCount(key));
+        cards = cards.AcquireCrossoverCard(key, new(card.Name, card.Level, card.Top, card.Right, card.Bottom, card.Left, TripleTriadElement.None, new(false, venomFang, 2, 1)), out int baselineGrant);
+        Assert.Equal(0, baselineGrant);
+        NativeEconomy economy = document.Economy.Restore(game.ReadNewGameEconomy());
+        int currentFangs = economy.Items.FirstOrDefault(item => item.ItemId == venomFang)?.Count ?? 0;
+        if (currentFangs != 99)
+        {
+            economy = economy.AddItem(venomFang, 99 - currentFangs, out int added);
+            Assert.Equal(0, added);
+        }
         document = document with
         {
             Characters = GameplaySaveCharacters.Capture(vitals),
-            Progression = progress with { Rules = progress.Rules with { Preferences = progress.Rules.Preferences with { CardModOnce = true } } }
+            Economy = GameplaySaveEconomy.Capture(economy),
+            Progression = progress with { Collections = progress.Collections with { Cards = cards } }
         };
-        source = CrossoverSaveAdapter.WithFf8(source, document);
-        const short guardHound = 17;
-        CrossoverCardKey key = new(guardHound);
-        Assert.Equal(-1, document.Progression!.Collections.Cards!.CrossoverCardCount(key));
-        Ff7EnemyCollectibleCard card = new("Guard Hound", 2, 2, 5, 2, 2, "none", new("ff7", 0, 1, 1));
-        Ff7EnemyExtensionCatalog catalog = new([new(1, "test.card-field-menu", [new() { EnemyId = guardHound, Card = card, Removal = new("ordinary") }])]);
+        source = CrossoverSaveAdapter.WithFf8(source, document) with { EnemyIntegration = new(Ff7EnemyIntegrationPreference.Automatic, EnteredFromFf8: true) };
 
         using GpuTestDevice device = new();
         using SpriteBatch batch = new(device.Device);
@@ -54,9 +66,10 @@ public sealed class CrossoverCardFieldMenuTests
         scene.ConfigureCharacterIdentity(ff8Root!);
         scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, TestResources.ArtifactDirectory);
         scene.Continue(source);
+        int settlements = 0;
+        scene.MixedCombatSettled += _ => settlements++;
         Ff7Session session = scene.Session!;
         session.SetFullCombatEnabled(true);
-        session.ConfigureEnemyExtensions(catalog, enabled: true);
         session.Host.StartEncounter(new(session.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(303)), 0);
         CombinedSessionSave opening = scene.Capture();
         Ff7BattleSnapshot openingBattle = opening.Ff7!.Battle!;
@@ -84,21 +97,19 @@ public sealed class CrossoverCardFieldMenuTests
             session.AdvanceTick(advanceClock: false, turnBasedBattle: true);
         }
         Assert.Equal(card, Assert.Single(battle.GuestMonsterDefeats).Card);
-        Assert.Null(scene.ReadGuestCardArtwork(key.MatchId));
+        Assert.Equal(0, settlements);
         for (int tick = 0; tick < 6000 && !battle.ResultReady; tick++)
         {
             session.AdvanceTick(advanceClock: false, escapeBattleHeld: true);
         }
         Assert.Equal(Ff7BattleOutcome.Escaped, battle.Outcome);
         Assert.True(battle.ResultReady);
-        int settlements = 0;
-        scene.MixedCombatSettled += _ => settlements++;
         Press(Keys.Enter);
         Assert.Null(session.Battle);
         Assert.Equal(1, settlements);
         Press(Keys.Enter);
         Assert.Equal(1, settlements);
-        Assert.Equal(1, CrossoverSaveAdapter.ReadFf8(scene.Capture()).Progression!.Collections.Cards!.CrossoverCardCount(key));
+        Assert.Equal(2, CrossoverSaveAdapter.ReadFf8(scene.Capture()).Progression!.Collections.Cards!.CrossoverCardCount(key));
 
         for (int tick = 0; tick < 300 && !session.CanUsePlayerMenu; tick++)
         {
@@ -120,8 +131,8 @@ public sealed class CrossoverCardFieldMenuTests
         guests.SelectEntry("card", menuCard);
         MenuCard displayed = Assert.Single(guests.Data.Cards, entry => entry.Id == menuCard);
         Assert.Equal(card.Name, displayed.Name);
-        Assert.Equal(1, displayed.Quantity);
-        Assert.Equal("Potion (FFVII)", displayed.RefinementItemName);
+        Assert.Equal(2, displayed.Quantity);
+        Assert.Equal("Venom Fang (FFVIII)", displayed.RefinementItemName);
         Assert.Equal("2 / 5 / 2 / 2", displayed.Ranks);
         Assert.True(scene.ReadGuestCardArtwork(key.MatchId) is { Front: { } front } && front.Pixels.Any(pixel => pixel.A > 0));
         Draw();
@@ -133,14 +144,23 @@ public sealed class CrossoverCardFieldMenuTests
         guests.Navigate(MenuInput.Confirm);
         string recipe = $"native-refine-115-{key.MatchId}";
         guests.SelectEntry("ability-recipes", recipe);
-        int potionBefore = Ff7NativeInventory.Quantity(session.Progress.Inventory, 0);
+        Ff7InventorySlot[] ff7Before = session.Progress.Inventory.ToArray();
         guests.Navigate(MenuInput.Confirm);
         Assert.DoesNotContain(guests.Entries, entry => entry.Id == recipe);
-        Assert.Equal(potionBefore + 1, Ff7NativeInventory.Quantity(session.Progress.Inventory, 0));
-        Assert.Equal(1, CrossoverSaveAdapter.ReadFf8(scene.Capture()).Progression!.Collections.Cards!.CrossoverCardCount(key));
+        AssertOutputAndHistory();
         guests.Execute(new("native-refine", $"115:{key.MatchId}", "0", "1"));
-        Assert.Equal(potionBefore + 1, Ff7NativeInventory.Quantity(session.Progress.Inventory, 0));
+        AssertOutputAndHistory();
         Assert.Equal(sourceBytes, File.ReadAllBytes(fixture));
+
+        void AssertOutputAndHistory()
+        {
+            GameplaySaveComponentDocument refined = CrossoverSaveAdapter.ReadFf8(scene.Capture());
+            CrossoverCardStock stock = refined.Progression!.Collections.Cards!.CrossoverCards![guardHound];
+            Assert.Equal(2, stock.Count);
+            Assert.True(stock.Refined);
+            Assert.Equal(100, refined.Economy.Restore(game.ReadNewGameEconomy()).Items.Single(item => item.ItemId == venomFang).Count);
+            Assert.Equal(ff7Before, session.Progress.Inventory);
+        }
 
         void Draw()
         {

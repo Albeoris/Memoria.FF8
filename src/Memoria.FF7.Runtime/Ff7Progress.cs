@@ -90,7 +90,10 @@ public sealed record Ff7Progress
             throw new InvalidDataException("FFVII party or inventory is invalid.");
         }
         _ = Ff7NativeInventory.Normalize(Inventory);
-        if (CompletedBattles.Any(receipt => receipt.FieldGeneration < 0 || receipt.RequestId < 1 || receipt.Reward is null) || CompletedBattles.Select(receipt => (receipt.FieldGeneration, receipt.RequestId)).Distinct().Count() != CompletedBattles.Length)
+        if (CompletedBattles.Any(receipt => receipt.FieldGeneration < 0 || receipt.RequestId < 1 || receipt.Reward is null ||
+            receipt.Reward.CapturedCardEnemyIds?.Any(id => id < 0) == true ||
+            receipt.Reward.DroppedMonsterCards?.Any(offer => offer is null || offer.EnemyId < 0 || offer.Card is not { DefeatRate: not null }) == true) ||
+            CompletedBattles.Select(receipt => (receipt.FieldGeneration, receipt.RequestId)).Distinct().Count() != CompletedBattles.Length)
         {
             throw new InvalidDataException("FFVII battle receipts are invalid.");
         }

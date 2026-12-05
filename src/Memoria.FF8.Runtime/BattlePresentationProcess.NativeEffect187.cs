@@ -62,6 +62,11 @@ public sealed partial class BattlePresentationProcess
         NativeBattleEffect187PointStep Point(NativeBattleEffect187Frame current, BattleModelOwner actor, int selector, int fraction, NativeBattleEffectArena retained)
         {
             NativeFileStaging = current.Staging;
+            if (NativeGraphicsUsesForeignPose(graphics, actor))
+            {
+                (NativeBattleEffectMemory memory, NativeBattleVector anchor) = ObserveNativeGraphicsBoneAnchor(current.Memory, graphics, actor, checked((byte)selector), checked((short)fraction));
+                return new(current with { Memory = memory }, retained.Write(0, BitConverter.GetBytes(anchor.X)).Write(2, BitConverter.GetBytes(anchor.Y)).Write(4, BitConverter.GetBytes(anchor.Z)));
+            }
             NativeBattleGraphicsModel model = graphics.ActorModels.Get(actor);
             NativeBattlePoseSource? source = (model.Flags0 & 2) == 0 ? null : NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Effect187 requires its actual actor skeleton.");
             NativeBattleBoneAnchorProducer producer = NativeBattlePoseMatrices.ResolveBoneAnchor502170(model, source!, checked((byte)selector), checked((short)fraction));

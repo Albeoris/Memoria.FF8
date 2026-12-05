@@ -9,6 +9,8 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverGuestHostActions
 {
+    internal const ushort PhoenixPinion = 31;
+
     public bool HasOriginItems => encounter.Items is not null;
     public IReadOnlyList<ushort> ItemIds => kit.Commands.Contains((byte)4) && encounter.Items is { } inventory ? ReadOriginItemIds(inventory.Slots, assets.NativeActions, encounter.ItemOrder) : [];
 
@@ -27,13 +29,13 @@ internal sealed partial class CrossoverGuestHostActions
     public bool SupportsItem(ushort item, Ff7BattleGuestAttackTarget target)
     {
         BattleNativeAction? original = FindItemAction(item);
-        return (kit.Commands.Contains((byte)4) || encounter.Items?.PendingFor(ActorSlot, autoPotion: true)?.Selection.ItemId == item) && HasOriginItems && original?.TargetFlags is byte flags && CanSelectTarget(flags, target.Slot, ItemCuresPetrify(original)) && OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, target.Slot) is null && PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot) is null;
+        return (kit.Commands.Contains((byte)4) || encounter.Items?.PendingFor(ActorSlot, autoPotion: true)?.Selection.ItemId == item) && HasOriginItems && original?.TargetFlags is byte flags && CanSelectTarget(flags, target.Slot, ItemCuresPetrify(original)) && ItemInvocationUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, target.Slot) is null && PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot) is null;
     }
 
     internal string? ItemTargetUnsupportedReason(ushort item, int target)
     {
         BattleNativeAction original = OriginalItem(item);
-        return OriginItemUnsupportedReason(original) ?? ItemOriginStatusUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target);
+        return ItemInvocationUnsupportedReason(original) ?? ItemOriginStatusUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target);
     }
 
     public string? ItemTargetUnsupportedReason(ushort item, Ff7BattleGuestAttackTarget target) => ItemTargetUnsupportedReason(item, target, prioritize: false);
@@ -48,14 +50,14 @@ internal sealed partial class CrossoverGuestHostActions
     private string? ItemTargetUnsupportedReason(ushort item, Ff7BattleGuestAttackTarget target, bool prioritize)
     {
         BattleNativeAction original = OriginalItem(item);
-        return OriginItemUnsupportedReason(original) ?? TargetSelectionUnsupportedReason(original.TargetFlags!.Value, target.Slot, ItemCuresPetrify(original)) ?? ItemOriginStatusUnsupportedReason(original, target.Slot) ??
+        return ItemInvocationUnsupportedReason(original) ?? TargetSelectionUnsupportedReason(original.TargetFlags!.Value, target.Slot, ItemCuresPetrify(original)) ?? ItemOriginStatusUnsupportedReason(original, target.Slot) ??
             PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot, prioritize);
     }
 
     public string? ItemUnsupportedReason(ushort item)
     {
         BattleNativeAction original = OriginalItem(item);
-        if (OriginItemUnsupportedReason(original) is { } unsupported)
+        if (ItemInvocationUnsupportedReason(original) is { } unsupported)
         {
             return unsupported;
         }
@@ -75,6 +77,10 @@ internal sealed partial class CrossoverGuestHostActions
     public Ff7BattleGuestItemEffect DescribeItem(ushort item)
     {
         BattleNativeAction action = OriginalItem(item);
+        if (IsPhoenixPinion(action))
+        {
+            return new(0) { OffensiveContact = DescribeOriginAction(action, ReadAngeloSupportAbility(0xF501)!.AbilityLevel) };
+        }
         if (action.AttackType == 28 && OriginItemUnsupportedReason(action) is null)
         {
             return new(0) { OffensiveContact = DescribeOriginAction(action) };
@@ -84,6 +90,10 @@ internal sealed partial class CrossoverGuestHostActions
 
     internal static string? OriginItemUnsupportedReason(BattleNativeAction original)
     {
+        if (IsPhoenixPinion(original))
+        {
+            return original.TargetFlags is byte target && (target & 0x30) == 0 ? CrossoverBattleAbilityRules.UnsupportedReason(original) : "Phoenix requires its original enemy group selection.";
+        }
         if (original.Command != 4 || original.PresentationOnly || original.DispatchCommand is not (null or 4) || original.AttackType is not (4 or 5 or 28 or 32))
         {
             return "The native item requires a combat or progression operation that the recovery bridge cannot represent.";
@@ -121,6 +131,31 @@ internal sealed partial class CrossoverGuestHostActions
             return "The native item has no recovery operation in the host status profile.";
         }
         return null;
+    }
+
+    private string? ItemInvocationUnsupportedReason(BattleNativeAction original)
+    {
+        if (original.ActionId == PhoenixPinion)
+        {
+            if (!HasAcquiredSupportGuardian)
+            {
+                return "Phoenix Pinion requires at least one acquired Guardian Force.";
+            }
+            if (!encounter.HasCompleteSavedBattleFlags)
+            {
+                return "Phoenix Pinion requires the complete saved FFVIII battle flags.";
+            }
+            if (HasOccupiedGuestSummon || host.IsGuestAutomaticSummonOccupied || host.Action?.Command.CommandId == (byte)Ff7BattleCommand.Summon)
+            {
+                return "A summon is already active.";
+            }
+        }
+        return OriginItemUnsupportedReason(original);
+    }
+
+    private static bool IsPhoenixPinion(BattleNativeAction action)
+    {
+        return action is { Command: 4, ActionId: PhoenixPinion, KernelSection: 9, AttackType: 11, HitCount: 1, Statuses0: 0, Statuses1: 0, PresentationInvocation: { Command: 244, Argument: 1 } };
     }
 
     private string? ItemOriginStatusUnsupportedReason(BattleNativeAction original, int target)
@@ -249,12 +284,17 @@ internal sealed partial class CrossoverGuestHostActions
     private BattleNativeAction? FindItemAction(ushort item)
     {
         BattleNativeAction? original = assets.NativeActions.SingleOrDefault(action => action.Command == 4 && action.ActionId == item);
-        if (original is not { KernelSection: 7, AttackType: 14, HitCount: 1 } || !encounter.Working.GuardianForces.Any(gf => (gf.Flags & 1) != 0))
+        bool guardianAcquired = item == PhoenixPinion ? HasAcquiredSupportGuardian : encounter.Working.GuardianForces.Any(gf => (gf.Flags & 1) != 0);
+        if (original is not { KernelSection: 7, AttackType: 14, HitCount: 1 } || !guardianAcquired)
         {
             return original;
         }
         // The item selects an independent action. The item owns targeting and stock; the child owns the contact and presentation.
         BattleNativeAction? child = assets.NativeActions.SingleOrDefault(action => action.Command == 244 && action.ActionId == original.MagicId);
+        if (item == PhoenixPinion && child is { ActionId: 1, KernelSection: 9, AttackType: 11, HitCount: 1, Statuses0: 0, Statuses1: 0 })
+        {
+            return child with { Command = original.Command, ActionId = original.ActionId, TargetFlags = original.TargetFlags, Name = original.Name, PresentationInvocation = child.ReadPresentationInvocation() };
+        }
         return child is { KernelSection: 9, AttackType: 28, HitCount: 1, Element: 0, Statuses0: 0, Statuses1: 0 }
             ? child with { Command = original.Command, ActionId = original.ActionId, TargetFlags = original.TargetFlags, Name = original.Name, PresentationInvocation = child.ReadPresentationInvocation() }
             : original;

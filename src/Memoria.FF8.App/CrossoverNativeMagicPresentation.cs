@@ -324,6 +324,12 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             ? (capturedRoster, capturedAliases)
             : CreateBindings(sourceOwner, source.BoundParticipants);
         CrossoverNativeCastState cast = source.Cast;
+        if (cast.ServiceCallback == 0x50BD80)
+        {
+            // This original control service publishes its retained contacts without allocating an effect.
+            CrossoverNativeMagicPresentationState completed = source with { Cast = cast with { Phase = 8, ReturnedToStanding = true }, PublishedContacts = source.BoundContacts.Length, PublishedContactOrdinals = [.. Enumerable.Range(0, source.BoundContacts.Length)] };
+            return new(completed, true, []) { ContactTargets = [.. source.BoundContacts.Select(target => target.HostSlot)], ContactOrdinals = completed.PublishedContactOrdinals };
+        }
         NativeBattleAuxiliaryState auxiliary = source.Auxiliary;
         NativeBattleModuleState modules = source.Modules;
         NativeBattleEffectTextureState textures = source.Textures;

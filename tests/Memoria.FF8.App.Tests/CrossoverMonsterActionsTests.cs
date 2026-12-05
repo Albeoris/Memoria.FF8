@@ -71,6 +71,13 @@ public sealed class CrossoverMonsterActionsTests
         Assert.NotNull(mixed.Actions.Invocation);
         Assert.Empty(host.GuestMonsterDefeats);
         Assert.Equal(1u, host.GuestAbilityTarget(donor).Actor.HitPoints);
+        for (int tick = 0; tick < 2000 && !mixed.Actions.ContactPublished; tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.NotNull(mixed.Actions.Invocation);
+        Assert.True(mixed.Actions.TryForkActiveMonsterPresentation(out string? forkFailure), forkFailure);
+        Assert.Single(host.GuestMonsterDefeats);
         for (int tick = 0; tick < 2000 && mixed.Actions.Invocation is not null; tick++)
         {
             host.Advance(waitForCommand: true);
@@ -83,6 +90,13 @@ public sealed class CrossoverMonsterActionsTests
         Assert.Equal(0u, host.GuestAbilityTarget(donor).Actor.HitPoints);
 
         CombinedSessionSave checkpoint = source with { Ff7 = session.Capture(), MixedBattlePayload = mixed.Capture() };
+        using (Ff7Session victory = Ff7Session.Restore(installation, checkpoint.Ff7! with { Battle = checkpoint.Ff7!.Battle! with { Outcome = Ff7BattleOutcome.Victory } }))
+        {
+            Ff7BattleReward preview = victory.Battle!.PreviewVictory();
+            Assert.Equal(0u, preview.Experience);
+            Assert.True(preview.AbilityPoints > 0);
+            Assert.Equal(command == 29 ? new[] { guardHound } : [], preview.CapturedCardEnemyIds ?? []);
+        }
         using Ff7Session copy = Ff7Session.Restore(installation, checkpoint.Ff7!);
         Ff7BattleSession fork = copy.Battle!;
         using CrossoverMixedBattle resumed = new(ff8!, checkpoint, fork);
@@ -141,5 +155,50 @@ public sealed class CrossoverMonsterActionsTests
         Assert.Equal(additional, Assert.Single(received));
         Assert.Same(next, CrossoverGuestMonsterSettlement.ReceiveCards(next, [], [additional], out received));
         Assert.Empty(received);
+    }
+
+    [Theory]
+    [InlineData(255, false, false, true)]
+    [InlineData(0, false, false, false)]
+    [InlineData(255, true, false, false)]
+    [InlineData(255, false, true, false)]
+    public void Protected_collectible_rolls_once_for_a_rewarding_native_defeat(byte rate, bool withdrew, bool suppressRewards, bool awarded)
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7), "Select the original FFVII installation.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        const short vlakorados = 197;
+        var formations = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
+        SceneFormation formation = formations.Single(scene => scene.FormationId == 192);
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
+        Ff7EnemyCollectibleCard card = new("Vlakorados", 4, 7, 4, 6, 2, "thunder", new("ff7", 78, 5, 1)) { DefeatRate = rate };
+        Ff7EnemyExtensionCatalog catalog = new([new(1, "test.death-immune-card", [new() { EnemyId = vlakorados, Card = card, Removal = new("protected") }])]);
+        Ff7BattleGuestVitalsBinding guest = new(Guid.NewGuid(), new string('A', 64), 0, original.Progress.Party[0], 0, 0, 500, 500, 7, 10, 10, 10);
+        Ff7BattleSession host = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: suppressRewards ? (ushort)0x80 : (ushort)0, enemyExtensions: catalog, openingGuests: [new(guest)]);
+        Ff7BattleActorState enemy = Assert.Single(host.Actors, actor => actor.Actor.Slot >= 4);
+        Assert.False(host.CanForceRemoveGuestMonster(enemy.Actor.Slot));
+        Ff7BattleSnapshot live = host.Capture();
+        Ff7BattleRng rolls = new(kernel[2].Data.Span, live.Random);
+        Ff7BattleRngState chance = rolls.Capture();
+        while (rolls.NextByte() == 0)
+        {
+            chance = rolls.Capture();
+        }
+        Ff7BattleSnapshot terminal = live with
+        {
+            Actors = live.Actors.Select(actor => actor.Actor.Slot < 4 ? actor : actor with { Actor = actor.Actor with { HitPoints = 0, Statuses = actor.Actor.Statuses | 1 } }).ToArray(),
+            Outcome = Ff7BattleOutcome.Victory,
+            Random = chance,
+            WithdrawnMask = withdrew ? (ushort)(1 << enemy.Actor.Slot) : null
+        };
+        Ff7BattleSession result = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: terminal.RequestFlags, snapshot: terminal);
+        Ff7BattleReward first = result.PreviewVictory();
+        Assert.Equal(awarded ? new[] { new Ff7MonsterCardReward(vlakorados, card) } : [], first.DroppedMonsterCards ?? []);
+        Assert.Equal(first.DroppedMonsterCards ?? [], result.PreviewVictory().DroppedMonsterCards ?? []);
+        Ff7BattleRngState afterPreview = result.Capture().Random;
+        Assert.Equal(chance.Indices, afterPreview.Indices);
+        Assert.Equal(chance with { Indices = afterPreview.Indices }, afterPreview);
     }
 }

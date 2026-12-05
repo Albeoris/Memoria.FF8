@@ -141,6 +141,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         if (fire is not null)
         {
+            if ((fire.PreparedMonsterCard.HasValue != ((fire.Invocation.GuestAbility >> 8) == 29)) || IsMonsterOperation(fire.Invocation.GuestAbility) && fire.Presentation.Action is not { PresentationOnly: true })
+            {
+                throw new InvalidDataException("A mixed monster action has an invalid retained invocation result.");
+            }
             fire = fire with { Presentation = CrossoverNativeMagicPresentation.Restore(fire.Presentation) };
             if (IsDrawStock(fire.Invocation.GuestAbility))
             {
@@ -786,6 +790,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         else if (current.Presentation.Complete)
         {
+            if (IsMonsterOperation(current.Invocation.GuestAbility) && !current.ContactPublished)
+            {
+                throw new InvalidDataException("The native monster action completed without its contact.");
+            }
             CompleteGuardianAffinity(current.Presentation.Action, IsDrawCast(current.Invocation.GuestAbility));
             attack.ResumeStandingFromCast(current.Presentation.Cast.Model, hostTick, clock.Subticks, clock.HalfSubtick);
             current.Presentation.Effect?.Dispose();

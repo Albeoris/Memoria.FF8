@@ -7,7 +7,7 @@ internal sealed record CrossoverNativeCastState(NativeBattleGraphicsModel Model,
 {
     public bool GuardianInvocation { get; init; }
     public uint ServiceCallback { get; init; } = 0x50A9A0;
-    public bool ImmediateInvocation => ServiceCallback is 0x50BDC0 or 0x50BEE0 or 0x50B190 or 0x50BC20;
+    public bool ImmediateInvocation => CrossoverNativeCastPresentation.IsDirectService(ServiceCallback);
     public bool RetainsProcess { get; init; }
     public byte? PendingSequence { get; init; }
     public bool Complete => Phase == 8 && (ReturnedToStanding || ImmediateInvocation || RetainsProcess);
@@ -21,10 +21,12 @@ internal sealed record CrossoverNativeCastPoll(CrossoverNativeCastState State, b
 /// <summary>Original source sequence and resource handshake, with the host retaining camera and action ownership.</summary>
 internal static class CrossoverNativeCastPresentation
 {
+    internal static bool IsDirectService(uint callback) => callback is 0x50BDC0 or 0x50BEE0 or 0x50B190 or 0x50BC20 or 0x50B830 or 0x50BD80;
+
     public static CrossoverNativeCastState Begin(NativeBattleGraphicsModel model, NativeBattleGraphicsResource resource, ImmutableArray<byte> commandSequences, byte command, ushort action = 0, uint serviceCallback = 0x50A9A0, byte? sourceSequence = null)
     {
         byte sequence = sourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action, commandSequences);
-        bool immediate = serviceCallback is 0x50BDC0 or 0x50BEE0 or 0x50B190 or 0x50BC20;
+        bool immediate = IsDirectService(serviceCallback);
         if (model is not { ModelId4: >= 0 and <= 10 } || !immediate && (model.Flags0 & 2) == 0 || commandSequences.Length != 39)
         {
             throw new InvalidDataException($"Mixed casting requires its loaded source character and command sequence (command {command}, action {action}, service {serviceCallback:X}, model {model.ModelId4}, flags {model.Flags0:X}, sequence {sequence}, available {resource.Contains(sequence)}).");

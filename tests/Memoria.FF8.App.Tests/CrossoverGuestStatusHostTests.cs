@@ -757,6 +757,53 @@ public sealed class CrossoverGuestStatusHostTests
     }
 
     [Fact]
+    public void Two_guests_share_one_automatic_guardian_without_consuming_the_other_guests_readiness()
+    {
+        using Fixture fixture = new(guardianName: "Ifrit");
+        Ff7BattleSession host = fixture.Host;
+        for (int tick = 0; tick < 1000 && host.IntroActive; tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.False(host.IntroActive);
+        foreach (CrossoverGuestHostActions provider in fixture.Providers)
+        {
+            provider.BindLimitProcessOwners(null, 8);
+        }
+        host.BindGuestAutomaticSupport(fixture.Providers[0]);
+        Ff7BattleSnapshot opening = host.Capture();
+        opening = opening with
+        {
+            GuestAutomaticSupport = new(false, 0, false),
+            Actors = opening.Actors.Select(actor => actor.Actor.Slot < 3 ? actor with { Gauge = ushort.MaxValue, AwaitingTurn = true } : actor).ToArray()
+        };
+        typeof(Ff7BattleSession).GetField("state", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, opening);
+        Ff7BattleRng random = (Ff7BattleRng)typeof(Ff7BattleSession).GetField("random", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+        Ff7BattleRngState original = random.Capture();
+        Ff7BattleRngState selected = Enumerable.Range(0, 256).Select(seed => original with { Indices = Enumerable.Repeat(checked((byte)seed), 8).ToArray() }).First(candidate =>
+        {
+            random.Restore(candidate);
+            return random.NextByte() <= 8 && random.NextByte() / 64 == 1;
+        });
+        random.Restore(selected);
+        bool dispatched = false;
+        for (int tick = 0; tick < 6000 && (!dispatched || host.IsGuestAutomaticSummonOccupied); tick++)
+        {
+            host.Advance(waitForCommand: true);
+            Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
+            dispatched |= host.Action?.Command is { ActorSlot: 0, GuestAbility: 0xF508 };
+            Assert.Null(fixture.Providers[1].Invocation);
+        }
+        Assert.True(dispatched);
+        Assert.True(host.Capture().GuestAutomaticSupport!.GilgameshUsed);
+        Assert.All(host.Actors.Where(actor => actor.Actor.Slot < 3), actor =>
+        {
+            Assert.Equal(ushort.MaxValue, actor.Gauge);
+            Assert.True(actor.AwaitingTurn);
+        });
+    }
+
+    [Fact]
     public void Equipped_MiniMog_debits_the_source_wallet_on_admission_and_heals_the_junctioned_GF_at_contact()
     {
         using Fixture fixture = new(additionalCommands: [38], guardianName: "Ifrit", miniMog: true);

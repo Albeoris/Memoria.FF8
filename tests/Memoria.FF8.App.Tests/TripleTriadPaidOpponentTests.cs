@@ -28,7 +28,8 @@ public sealed class TripleTriadPaidOpponentTests
         {
             AdvanceField(world);
         }
-        NativeTripleTriadRequest request = Assert.IsType<NativeTripleTriadRequest>(world.Events.PendingTripleTriad);
+        Assert.True(world.Events.PendingTripleTriad is not null, $"The original paid challenge did not reach CARDGAME at {world.Events.NextTrigger}.");
+        NativeTripleTriadRequest request = world.Events.PendingTripleTriad!;
         Assert.Equal((965, 15, 72, 1261, 41), (request.FieldId, request.ObjectId, request.ScriptId, request.Operation, (int)request.OpponentOwner));
         TripleTriadController controller = world.EnsureTripleTriad()!;
         for (int callback = 0; callback < 60 && controller.AwaitingRules; callback++)
@@ -115,7 +116,8 @@ public sealed class TripleTriadPaidOpponentTests
         {
             world.Events.ConfirmDialogue(dialogue.FirstChoice);
         }
-        else
+        // Native dialog samples advance reveal and closing independently of confirmation input.
+        if (world.Events.PendingTripleTriad is null)
         {
             world.Events.Step();
         }

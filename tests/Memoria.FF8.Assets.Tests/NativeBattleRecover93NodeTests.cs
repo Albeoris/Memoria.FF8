@@ -51,7 +51,7 @@ public sealed class NativeBattleRecover93NodeTests
         {
             frame = frame with { Memory = frame.Memory with { PrimitiveProcess = frame.Memory.PrimitiveProcess!.Initialize500400() } };
             frame = NativeBattleRecover93Nodes.BeginPass(frame, view, 0x30000);
-            NativeBattleRecover93NodeFrame restored = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleRecover93NodeFrame>(SnapshotJson(frame))!);
+            NativeBattleRecover93NodeFrame restored = NativeBattleStorageSnapshots.Fork(frame);
             NativeBattleRecover93NodeStep step = NativeBattleRecover93Nodes.Advance74F6E0(frame, fixture.TaskAddress, fixture.ReadModel, projection, 0, NativeBattleLogicalOrdering.Clear(), rules.SummonColors!);
             NativeBattleRecover93NodeStep coldStep = NativeBattleRecover93Nodes.Advance74F6E0(restored, fixture.TaskAddress, fixture.ReadModel, projection, 0, NativeBattleLogicalOrdering.Clear(), rules.SummonColors!);
             Assert.Equal(SnapshotJson(step), SnapshotJson(coldStep));
@@ -81,15 +81,16 @@ public sealed class NativeBattleRecover93NodeTests
         NativeBattleDecodedPose pose = NativeBattlePoseDecoder.DecodeFirst509440(poseSource.Animations.AsSpan(), poseSource.BoneCount, 0).Pose;
         NativeBattleGraphicsModel Model(BattleModelOwner owner) => NativeBattleBodyBoneMatrices.Publish508C90(new(3) { ModelId4 = 0, Transform = new(new(0, 0, 0), new(0, 0, 0), 0, 0, 4096), GeometryWorldMatrix = Identity, GeometryBounds52 = new(new(-100, -100, -100), new(100, 100, 100)), SequenceState = new() { Pose = 0, PoseFrame114 = 1, DecodedPose = pose } }, poseSource);
         NativeBattleActionPacketsState packets = NativeBattleActionPacketsState.Create(OriginalRoster, NativeBattleRetainedMemory.FromColdProcess().ActionPackets, OriginalAliases);
-        (packets, _) = packets.Prepare(new(packets.ModelAliases.DecodeLiteral(0), 240, 0, 0, 12, 93, null));
+        (packets, _) = packets.Prepare(new(packets.ModelAliases.DecodeLiteral(0), 240, 0, 0, 12, profile.Effect, null));
         (packets, _) = packets.AppendContact(new(new(packets.ModelAliases.DecodeLiteral(3), 0, 0, 0, 0, 0, 0), null));
-        (packets, _) = packets.Publish(1);
+        (packets, BattleActionHeaderReference header) = packets.Publish(1);
+        NativeBattleEffectParameters parameters = new(OriginalOwner(0), 1, BattleModelTargets.From([OriginalOwner(3)]), header, 0, 0);
         NativeBattleEffectHierarchy hierarchy = new([NativeBattleEffectTaskPool.Initialize(0x1000, 0x2000, 100, 1), NativeBattleEffectTaskPool.Initialize(0x3000, 0x4000, 0x2A4, 1)]);
         NativeBattleEffectHierarchyAppend root = hierarchy.Append8DC540(0, 1, 100);
-        hierarchy = root.Hierarchy.Write(root.Address, root.Hierarchy.Read(root.Address).WriteDword(0xC, 0x1D99A78).WriteWord(0x5A, 1).WriteByte(0x2C, 0).WriteByte(0x2D, 3));
-        NativeBattleEffectHierarchyAppend child = hierarchy.Append8DC540(1, profile.Code(NativeBattleRecover93Nodes.ContextCallback), 0x2A4, root.Address, (_, _, _) => OriginalTaskActors(0, 3));
+        hierarchy = root.Hierarchy.Write(root.Address, NativeBattleEffectRootTask.Initialize(root.Hierarchy.Read(root.Address), parameters, packets));
+        NativeBattleEffectHierarchyAppend child = hierarchy.Append8DC540(1, profile.Code(NativeBattleRecover93Nodes.ContextCallback), 0x2A4, root.Address, (pointer, group, target) => NativeBattleCureController.SelectActors(parameters, packets, pointer, group, target));
         hierarchy = child.Hierarchy.Write(child.Address, child.Hierarchy.Read(child.Address).WriteDword(0x30, profile.SourceAddress).WriteWord(0x29E, 30));
-        NativeBattleOriginalEffectState effect = new(profile.Effect, profile.Effect - 1, new(profile.Effect, profile.Entry, profile.Initializer), new(OriginalOwner(0), 1, BattleModelTargets.From([OriginalOwner(3)]), new BattleActionHeaderReference(0), 0, 0), null) { Pools = hierarchy.Pools };
+        NativeBattleOriginalEffectState effect = new(profile.Effect, profile.Effect - 1, new(profile.Effect, profile.Entry, profile.Initializer), parameters, null) { Pools = hierarchy.Pools };
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear(), PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400() };
         NativeBattleRecover93NodeFrame frame = new(memory, effect, NativeBattleRecover93NodeState.FromColdProcess(), new(1));
         frame = NativeBattleRecover93Nodes.ClearStorage(frame, 0);

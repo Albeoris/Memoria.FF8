@@ -51,6 +51,8 @@ internal sealed class CrossoverGuestEncounter
     public NativeBattleGil? OriginalGil { get; }
     public NativeCardInventory? OriginCards { get; init; }
     public uint? WeaponRecipeBits { get; init; }
+    public bool HasCompleteSavedBattleFlags { get; init; }
+    public bool PhoenixUnlockedByPinion => Items?.PhoenixUnlockedByPinion == true;
     public uint? CardImmunityMask { get; init; }
     public uint? DevourImmunityMask { get; init; }
     public NativeBattleGil? CurrentGil { get; set; }

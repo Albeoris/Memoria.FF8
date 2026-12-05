@@ -206,13 +206,20 @@ public static class NativeBattleRecover93Controller
         void Target(uint address)
         {
             NativeBattleModulePoolTask task = state.Read(address);
-            task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
             BattleModelOwner actor = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
-            NativeBattleGraphicsModel model = inputs.ReadModel(actor);
-            NativeBattlePoseSource source = inputs.ReadPoseSource(actor);
-            NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native Recover93 target bounds require the actual pose owner.");
-            NativeBattleDecodedPose pose = sequence.DecodedPose ?? source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Recover93 target bounds require its pose selector."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Recover93 target bounds require its frame."), sequence.PoseFlags109);
-            task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, pose);
+            if (inputs.ReadForeignTarget?.Invoke(actor) is { } foreign)
+            {
+                task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, foreign);
+            }
+            else
+            {
+                task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
+                NativeBattleGraphicsModel model = inputs.ReadModel(actor);
+                NativeBattlePoseSource source = inputs.ReadPoseSource(actor);
+                NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native Recover93 target bounds require the actual pose owner.");
+                NativeBattleDecodedPose pose = sequence.DecodedPose ?? source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Recover93 target bounds require its pose selector."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Recover93 target bounds require its frame."), sequence.PoseFlags109);
+                task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, pose);
+            }
             Store(address, task);
             switch (Stage(task))
             {
@@ -388,7 +395,7 @@ public static class NativeBattleRecover93Controller
             if (phase == 0 && Word(task, 0x24) >= Word(task, 0x298))
             {
                 Sync();
-                NativeBattleRecover93NodeFrame initialized = NativeBattleRecover93Nodes.Initialize74EC00(new(frame.Memory, frame.Effect, Shared().Nodes, frame.Random), address, resources.Nodes, inputs.Packets, inputs.ReadModel, inputs.ReadPoseSource);
+                NativeBattleRecover93NodeFrame initialized = NativeBattleRecover93Nodes.Initialize74EC00(new(frame.Memory, frame.Effect, Shared().Nodes, frame.Random), address, resources.Nodes, inputs.Packets, inputs.ReadModel, inputs.ReadPoseSource, ForeignBone);
                 frame = frame with { Memory = profile.Write(initialized.Memory, Shared() with { Nodes = initialized.State }), Effect = initialized.Effect, Random = initialized.Random };
                 state = new(frame.Effect.Pools);
                 task = Next(state.Read(address));
@@ -497,7 +504,9 @@ public static class NativeBattleRecover93Controller
             Store(address, task);
         }
 
-        NativeBattleVector Bone(BattleModelOwner actor, byte selector) => NativeBattlePoseMatrices.ReadBone(inputs.ReadModel(actor), inputs.ReadPoseSource(actor), selector, 0);
+        NativeBattleVector? ForeignBone(BattleModelOwner actor, byte selector) => NativeBattleEffectModelHelpers.ReadSemanticAnchor(inputs.ReadForeignTarget?.Invoke(actor), selector);
+
+        NativeBattleVector Bone(BattleModelOwner actor, byte selector) => ForeignBone(actor, selector) ?? NativeBattlePoseMatrices.ReadBone(inputs.ReadModel(actor), inputs.ReadPoseSource(actor), selector, 0);
 
         NativeBattleModulePoolTask Pose(NativeBattleModulePoolTask task, uint address, short animation, int mode, Action<bool>? completed = null)
         {

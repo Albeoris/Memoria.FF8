@@ -231,6 +231,13 @@ internal static class CrossoverBattleVitalsSettlement
                 throw new InvalidDataException("Guest item settlement requires every reservation to be spent or refunded.");
             }
             updated = updated with { Economy = document.Economy with { Items = inventory.Slots }, Progression = updated.Progression! with { Clocks = updated.Progression!.Clocks with { CrtRandom = items.CrtRandom } } };
+            if (inventory.PhoenixUnlockedByPinion)
+            {
+                GameplaySaveProgression itemProgress = updated.Progression!;
+                GameplaySaveBattleFlags flags = itemProgress.Story.BattleFlags is { KnownMask: null } saved ? saved : throw new InvalidDataException("A spent Phoenix Pinion requires the complete saved FFVIII battle flags.");
+                byte unlocked = NativeSavedBattleFlags.ApplyBattleEffects(flags.Value, 4, 0);
+                updated = updated with { Progression = itemProgress with { Story = itemProgress.Story with { BattleFlags = flags with { Value = unlocked } } } };
+            }
             if (inventory.SearchLedger is { } rewards)
             {
                 updated = updated with { Progression = updated.Progression! with { Collections = updated.Progression!.Collections with { ChocoboRewards = rewards } } };

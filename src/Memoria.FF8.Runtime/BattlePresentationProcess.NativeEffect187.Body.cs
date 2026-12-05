@@ -6,12 +6,21 @@ public sealed partial class BattlePresentationProcess
 {
     private (NativeBattleGraphicsState Graphics, NativeBattleEffect187Frame Frame) DrawNativeEffect187Body(NativeBattleGraphicsState graphics, NativeBattleEffect187Frame frame, uint temporaryAddress, BattleModelOwner actor, NativeBattlePackedMatrix32 offsetWorld, NativeBattleEffect187Resources resources, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
-        NativeBattleGraphicsResource resource = NativeGraphicsPoseResource(graphics, actor);
-        NativeBattlePoseSource source = resource.PoseSource ?? throw new NotSupportedException("Effect187 body requires its current primary skeleton.");
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Effect187 body requires its current camera.");
         NativeBattleCameraProjection projection = camera.Projection ?? throw new NotSupportedException("Effect187 body requires its current projection.");
         NativeBattleFileStaging staging = frame.Staging ?? throw new NotSupportedException("Effect187 body requires its current addressed memory.");
         NativeDeformedBodyBridge current = new(frame.Memory, frame.Effect, frame.Random, graphics, graphics.ActorModels.Get(actor), staging, NativeDeformedBodyView(staging, temporaryAddress, 464), temporaryAddress);
+        NativeBattleActionMatrix world = current.Model.GeometryWorldMatrix ?? throw new NotSupportedException("Effect187 body requires its current world matrix.");
+        if (ReadNativeGraphicsForeignModel(graphics, actor) is { } foreign)
+        {
+            NativeBattleGfGeometryBatch slices = NativeBattleForeignModelDrawing.DrawSlicedBody(foreign, world, offsetWorld.ReadMatrix(), current.Temporary, 0xA0, projection,
+                frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Effect187 requires its current depth controls."), current.Model.Color40 ?? throw new NotSupportedException("Effect187 requires its current actor color."),
+                pilotIdentity ?? NativeBattlePilotVisualIdentity.ForModel(187, 0x648AF0, actor));
+            current = Deliver(current, slices);
+            return (current.Graphics, frame with { Memory = current.Memory, Staging = current.Staging });
+        }
+        NativeBattleGraphicsResource resource = NativeGraphicsPoseResource(graphics, actor);
+        NativeBattlePoseSource source = resource.PoseSource ?? throw new NotSupportedException("Effect187 body requires its current primary skeleton.");
         int scratchLength = checked((NativeModelCpuResources?.ScratchMaximum ?? throw new NotSupportedException("Effect187 body requires its retained projected capacity.")) * 8);
         uint scratchAddress = checked(0x196B018u - (uint)scratchLength);
         if ((current.Model.Flags0 & 0x20) == 0)
@@ -22,7 +31,6 @@ public sealed partial class BattlePresentationProcess
             current = current with { Staging = NativeBattleTemporaryMemory.Release5082D0(current.Staging, 120) };
         }
         NativeBattleActionMatrix view = camera.CapturePackedView1D97778().ReadMatrix();
-        NativeBattleActionMatrix world = current.Model.GeometryWorldMatrix ?? throw new NotSupportedException("Effect187 body requires its current world matrix.");
         NativeBattleEffectArena context = PutMatrix(current.Temporary, 0x190, NativeBattleGfMatrices.Compose56C2F0(view, world));
         context = PutMatrix(context, 0x1B0, NativeBattleGfMatrices.Compose56C2F0(view, offsetWorld.ReadMatrix()));
         context = context.Write(4, BitConverter.GetBytes(scratchAddress)).Write(0x10, BitConverter.GetBytes((current.Model.SequenceState ?? throw new NotSupportedException("Effect187 body requires its current object mask.")).MeshMask124)).Write(0x18, BitConverter.GetBytes(current.Model.Color40 ?? throw new NotSupportedException("Effect187 body requires its current packed color.")));

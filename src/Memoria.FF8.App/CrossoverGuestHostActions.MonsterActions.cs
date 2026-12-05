@@ -1,4 +1,5 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -6,6 +7,17 @@ namespace Memoria.FF8;
 internal sealed partial class CrossoverGuestHostActions
 {
     private static bool IsMonsterOperation(ushort ability) => (ability >> 8) is 7 or 29;
+
+    internal bool TryForkActiveMonsterPresentation(out string? reason)
+    {
+        if (fire is not { } current || !IsMonsterOperation(current.Invocation.GuestAbility))
+        {
+            reason = null;
+            return false;
+        }
+        int target = current.Invocation.TargetSlot;
+        return fireProgram.TryPreflight(current.Presentation, () => ReadAbilityAnchor(current.Placement, target), () => ReadAbilityTransform(current.Placement, target), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, current.Placement.Matrix), readForeignGeometry is null ? null : () => ReadAbilityForeign(current.Placement, target), out reason, readGroupForeign: readForeignGeometry is null ? null : slot => ReadAbilityForeign(current.Placement, slot));
+    }
 
     private bool MonsterOperationAvailable(ushort ability, int targetSlot)
     {

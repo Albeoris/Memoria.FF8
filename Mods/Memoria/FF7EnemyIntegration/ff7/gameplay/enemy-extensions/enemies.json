@@ -20842,9 +20842,9 @@
         "left": 3,
         "element": "none",
         "recipe": {
-          "world": "ff7",
-          "itemId": 1,
-          "cards": 1,
+          "world": "ff8",
+          "itemId": 120,
+          "cards": 3,
           "quantity": 1
         }
       },

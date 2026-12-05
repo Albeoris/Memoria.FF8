@@ -163,6 +163,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 OriginBattleSpeed = document.Progression?.Rules.Input?.BattleSpeed,
                 OriginCards = document.Progression?.Collections.Cards,
                 WeaponRecipeBits = document.Progression?.Collections.Recipes?.Discovered,
+                HasCompleteSavedBattleFlags = document.Progression?.Story.BattleFlags is { KnownMask: null },
                 CardImmunityMask = profile.CardImmunityMask,
                 DevourImmunityMask = profile.DevourImmunityMask,
                 Tuning = rewardTuning,

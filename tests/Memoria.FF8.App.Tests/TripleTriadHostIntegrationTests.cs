@@ -272,6 +272,31 @@ public sealed class TripleTriadHostIntegrationTests
         }
     }
 
+    internal static GameState LoadLegacyPresentationFixture(string source)
+    {
+        JsonObject state = JsonNode.Parse(File.ReadAllText(source))!.AsObject();
+        JsonNode scene = state["EventState"]!["Scene"]!;
+        if (state["CrtRandom"] is not null && scene["NativeDialogueFocus"] is not null)
+        {
+            return GameSession.Load(source);
+        }
+        Assert.NotNull(state["TripleTriadPlay"]);
+        Assert.NotNull(scene["TripleTriadRequest"]);
+        if (scene["NativeDialogueFocus"] is null)
+        {
+            Assert.Empty(state["EventState"]!["Dialogues"]!.AsArray());
+            Assert.Null(state["EventState"]!["CurrentDialogueChannel"]);
+            scene["NativeDialogueFocus"] = byte.MaxValue;
+        }
+        // These diagnostics omitted the CRT stream required to rehydrate sampled field blinking.
+        // Start that owner at its documented cold-process value and preserve the saved card-module RNG.
+        state["CrtRandom"] ??= JsonSerializer.SerializeToNode(NativeCrtRandomState.FromColdProcess());
+        string name = Path.GetFileNameWithoutExtension(source) + "-presentation-migrated.json";
+        string migrated = TestResources.ArtifactFile(name);
+        File.WriteAllText(migrated, state.ToJsonString());
+        return GameSession.Load(migrated);
+    }
+
     private static string OutputDirectory(bool replay, bool guest)
     {
         string root = Environment.GetEnvironmentVariable("MEMORIA_FF8_TRIAD_OUTPUT_DIRECTORY") ?? TestResources.ArtifactDirectory;

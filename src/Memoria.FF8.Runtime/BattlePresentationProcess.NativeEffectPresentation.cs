@@ -264,6 +264,11 @@ public sealed partial class BattlePresentationProcess
         }
         if (presentationSelectedModulePhase is null)
         {
+            if (NativeGraphics!.ActionGraphics is { Callback: 0x50B830 })
+            {
+                NativeEffectMemory = NativeEffectMemory!.CopyEntry50B830() with { GuardianCasterBank = 1 };
+                NativeCamera = NativeCamera! with { ForceCamera = true };
+            }
             NativeGraphics = InvokeNativeOriginalEffect(NativeGraphics!);
         }
         EffectPresentationInvoked = true;

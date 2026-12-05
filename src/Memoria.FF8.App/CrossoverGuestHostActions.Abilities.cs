@@ -516,7 +516,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private bool UsesOrdinaryPresentationBridge(BattleNativeAction action)
     {
-        return !mixedProcessActive && selectedContinuation is null && (action.Command is 2 or 4 or 254 && action.DispatchCommand is null || action.Command is >= 23 and <= 34 or 38) && !action.PresentationOnly;
+        return !mixedProcessActive && selectedContinuation is null && (action.Command is 2 or 4 or 254 && action.DispatchCommand is null || action.Command is >= 23 and <= 34 or 38) && !action.PresentationOnly && !IsPhoenixPinion(action);
     }
 
     private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target, bool prioritize = false, bool processUi = false)

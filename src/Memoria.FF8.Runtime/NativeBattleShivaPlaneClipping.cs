@@ -29,7 +29,7 @@ public static class NativeBattleShivaPlaneClipping
         return Intersect5C35F0(first, second, plane, out _);
     }
 
-    private static NativeBattleShivaClipVertex Intersect5C35F0(NativeBattleShivaClipVertex first, NativeBattleShivaClipVertex second, NativeBattleShivaPlane plane, out int ratio)
+    internal static NativeBattleShivaClipVertex Intersect5C35F0(NativeBattleShivaClipVertex first, NativeBattleShivaClipVertex second, NativeBattleShivaPlane plane, out int ratio)
     {
         int dx = second.Position.X - first.Position.X;
         int dy = second.Position.Y - first.Position.Y;

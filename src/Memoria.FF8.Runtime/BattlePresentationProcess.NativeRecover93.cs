@@ -26,7 +26,10 @@ public sealed partial class BattlePresentationProcess
         NativeBattleGraphicsDefinition definition = this.resources.NativeGraphics ?? throw new NotSupportedException("Native Angelo restoration requires original graphics rules.");
         NativeBattleSummonColors colors = definition.Rules.SummonColors ?? throw new NotSupportedException("Native Angelo restoration requires its depth-cue constants.");
         NativeBattleRecover93Frame frame = new(NativeEffectMemory ?? throw new NotSupportedException("Native Angelo restoration requires retained effect memory."), effect, nativeCrtRandom ?? throw new NotSupportedException("Native Angelo restoration requires retained CRT random state."));
-        frame = NativeBattleRecover93Controller.Advance74E520(frame, new(nativeActionPackets, view, actor => graphics.ActorModels.Get(actor), actor => NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Native Angelo restoration requires the selected actor pose source."), ReadWorld, ReadBone, DrawModel, AdvanceProgram, AdvanceNodes, Execute), resources);
+        frame = NativeBattleRecover93Controller.Advance74E520(frame, new(nativeActionPackets, view, actor => graphics.ActorModels.Get(actor), actor => NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Native Angelo restoration requires the selected actor pose source."), ReadWorld, ReadBone, DrawModel, AdvanceProgram, AdvanceNodes, Execute)
+        {
+            ReadForeignTarget = actor => ReadNativeGraphicsForeignTarget(graphics, actor)
+        }, resources);
         NativeEffectMemory = frame.Memory;
         nativeCrtRandom = frame.Random;
         return graphics with { OriginalEffect = frame.Effect };

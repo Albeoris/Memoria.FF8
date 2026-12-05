@@ -6,7 +6,8 @@ public sealed partial class BattlePresentationProcess
     {
         NativeBattleGraphicsModel model = graphics.ActorModels.Get(actor);
         NativeBattleModelTransform transform = model.Transform ?? throw new NotSupportedException("Zantetsuken requires the retained model angle WORD.");
-        NativeBattlePoseSource? source = (model.Flags0 & 2) != 0 ? NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Zantetsuken requires the current body's actual skeleton.") : null;
+        NativeBattleEffectActorGeometry? foreign = ReadNativeGraphicsForeignTarget(graphics, actor);
+        NativeBattlePoseSource? source = (model.Flags0 & 2) != 0 && foreign is null ? NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Zantetsuken requires the current body's actual skeleton.") : null;
         NativeBattleVector first = ReadBone(0xF0);
         NativeBattleVector second = ReadBone(0xF1);
         NativeBattleModuleAnchor anchor = NativeBattleGilgameshZantetsukenAnchors.Average58E260(first, second, transform.Angle36);
@@ -15,6 +16,11 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleVector ReadBone(byte selector)
         {
+            if (NativeBattleEffectModelHelpers.ReadSemanticAnchor(foreign, selector) is { } point)
+            {
+                NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new NotSupportedException("Zantetsuken requires the current host body transform.");
+                return NativeBattleGfMatrices.Transform460840(NativeBattleForeignPlacement.Inverse(world), point);
+            }
             NativeBattleBoneAnchorProducer producer = NativeBattleGilgameshZantetsukenAnchors.Resolve58E2E0(model, source, selector, 0);
             NativeBattleGilgameshZantetsukenAnchorStep step = NativeBattleGilgameshZantetsukenAnchors.Project58E2E0(frame.Memory, NativeFileStaging ?? throw new NotSupportedException("Zantetsuken anchor requires its retained physical temporary memory."), producer, null);
             frame = frame with { Memory = step.Memory, Staging = step.Staging };

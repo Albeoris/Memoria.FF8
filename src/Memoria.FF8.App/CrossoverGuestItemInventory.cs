@@ -24,6 +24,8 @@ internal sealed record CrossoverGuestItemInventory(NativeItemStock[] Slots, Immu
     public ChocoboRewardLedger? SearchLedger { get; init; }
     [JsonIgnore]
     public bool HasSettledChanges => !Ledger.IsEmpty || !SearchAwards.IsDefaultOrEmpty;
+    [JsonIgnore]
+    public bool PhoenixUnlockedByPinion => Ledger.Any(debit => debit.Selection is { ItemId: CrossoverGuestHostActions.PhoenixPinion, AutoPotion: false } && !debit.Refunded);
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<CrossoverGuestItemDebit> OtherPending { get; init; }
 

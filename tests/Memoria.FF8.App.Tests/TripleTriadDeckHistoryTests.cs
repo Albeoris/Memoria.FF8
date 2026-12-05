@@ -12,7 +12,7 @@ public sealed class TripleTriadDeckHistoryTests
         string directory = TestResources.GameDirectory;
         string source = TestResources.FixturePath("App.Tests.TripleTriadDeckHistoryTests.Selection");
         Assert.SkipUnless(Directory.Exists(directory) && File.Exists(source), "Original selection standalone and installed resources are required.");
-        GameSession session = new(GameSession.Load(source));
+        GameSession session = new(TripleTriadHostIntegrationTests.LoadLegacyPresentationFixture(source));
         using GameWorld world = new(session, directory);
         world.EnsureField();
         TripleTriadController controller = world.EnsureTripleTriad()!;

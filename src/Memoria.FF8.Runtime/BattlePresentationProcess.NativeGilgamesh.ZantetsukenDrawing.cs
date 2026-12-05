@@ -22,13 +22,29 @@ public sealed partial class BattlePresentationProcess
         NativeBattleModulePoolTask task = NativeBattleZantetsukenTasks.Read(frame, taskAddress);
         BattleModelOwner index = NativeBattleZantetsukenTasks.ReadActor(task);
         NativeBattleGraphicsModel actor = graphics.ActorModels.Get(index);
-        NativeBattleGraphicsResource resource = NativeGraphicsPoseResource(graphics, index);
-        NativeBattleModelTextureOwner? material = SelectNativeModelMaterial(graphics, index, frame.Memory.Textures);
-        NativeBattlePoseSource source = resource.PoseSource ?? throw new NotSupportedException("Zantetsuken body requires its actual current skeleton.");
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Zantetsuken body requires its retained camera.");
         NativeBattleCameraProjection projection = camera.Projection ?? throw new NotSupportedException("Zantetsuken body requires its current projection.");
         NativeBattlePilotVisualIdentity? worldIdentity = NativeBattleGilgameshVisuals.WorldIdentity(frame.PresentationIdentity, projection);
         NativeBattlePackedMatrix32 packedView = camera.CapturePackedView1D97778();
+        NativeBattleEffectArena row = nativeActionPackets.ModelAliases.TryEncodeExact(index, out byte slot)
+            ? (frame.Memory.Gilgamesh?.ZantetsukenActors ?? throw new NotSupportedException("Zantetsuken body requires its current actor transform record.")).ReadRow(slot)
+            : frame.Effect.ZantetsukenTransforms.GetValueOrDefault(index) ?? throw new NotSupportedException("Zantetsuken body requires its current actor transform record.");
+        NativeBattleActionMatrix world = actor.GeometryWorldMatrix ?? throw new NotSupportedException("Zantetsuken body requires its retained actor world matrix.");
+        NativeBattleActionMatrix alternateWorld = NativeBattleGilgameshZantetsukenActors.ReadMatrix(row).ReadMatrix();
+        if (ReadNativeGraphicsForeignModel(graphics, index) is { } foreign)
+        {
+            NativeBattleFileStaging hostStaging = RequireNativeZantetsukenStaging(frame);
+            uint address = NativeZantetsukenReservedTemporary(hostStaging);
+            NativeBattleEffectArena plane = NativeBattleTemporaryMemory.ReadView(hostStaging, address, 472);
+            NativeBattleGfGeometryBatch slices = NativeBattleForeignModelDrawing.DrawSlicedBody(foreign, world, alternateWorld, plane, 0xA8, projection,
+                frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Zantetsuken requires its current depth controls."), actor.Color40 ?? throw new NotSupportedException("Zantetsuken requires its current actor color."),
+                worldIdentity is { } identity ? identity with { ModelOwner = index } : NativeBattlePilotVisualIdentity.ForModel(327, 0x58E570, index));
+            frame = AppendNativeZantetsukenPackets(ref graphics, frame, slices);
+            return PublishNativeZantetsukenTemporary(frame, RequireNativeZantetsukenStaging(frame), address, plane, 472, true);
+        }
+        NativeBattleGraphicsResource resource = NativeGraphicsPoseResource(graphics, index);
+        NativeBattleModelTextureOwner? material = SelectNativeModelMaterial(graphics, index, frame.Memory.Textures);
+        NativeBattlePoseSource source = resource.PoseSource ?? throw new NotSupportedException("Zantetsuken body requires its actual current skeleton.");
         if ((actor.Flags0 & 0x20) == 0)
         {
             NativeBattleShadowSource shadowSource = this.resources.NativeGraphics?.Rules.ShadowSource ?? throw new NotSupportedException("Zantetsuken shadow requires its original template.");
@@ -40,11 +56,8 @@ public sealed partial class BattlePresentationProcess
         NativeBattleFileStaging staging = RequireNativeZantetsukenStaging(frame);
         uint temporaryAddress = NativeZantetsukenReservedTemporary(staging);
         NativeBattleEffectArena temporary = NativeBattleTemporaryMemory.ReadView(staging, temporaryAddress, 472);
-        NativeBattleActionMatrix main = NativeBattleGfMatrices.Compose56C2F0(packedView.ReadMatrix(), actor.GeometryWorldMatrix ?? throw new NotSupportedException("Zantetsuken body requires its retained actor world matrix."));
-        NativeBattleEffectArena row = nativeActionPackets.ModelAliases.TryEncodeExact(index, out byte slot)
-            ? (frame.Memory.Gilgamesh?.ZantetsukenActors ?? throw new NotSupportedException("Zantetsuken body requires its current actor transform record.")).ReadRow(slot)
-            : frame.Effect.ZantetsukenTransforms.GetValueOrDefault(index) ?? throw new NotSupportedException("Zantetsuken body requires its current actor transform record.");
-        NativeBattleActionMatrix alternate = NativeBattleGfMatrices.Compose56C2F0(packedView.ReadMatrix(), NativeBattleGilgameshZantetsukenActors.ReadMatrix(row).ReadMatrix());
+        NativeBattleActionMatrix main = NativeBattleGfMatrices.Compose56C2F0(packedView.ReadMatrix(), world);
+        NativeBattleActionMatrix alternate = NativeBattleGfMatrices.Compose56C2F0(packedView.ReadMatrix(), alternateWorld);
         ImmutableArray<NativeBattleActionMatrix> bones = NativeBattleBodyBoneMatrices.Require(actor, source);
         ImmutableArray<NativeBattleZantetsukenRenderObject> objects = NativeBattleActorMaterialGeometry.PrepareBody(resource, actor).Select(mesh => new NativeBattleZantetsukenRenderObject(mesh, null)).ToImmutableArray();
         NativeBattlePilotVisualIdentity? actorIdentity = NativeBattleGilgameshVisuals.ActorResource(worldIdentity, resource, index);
@@ -81,6 +94,16 @@ public sealed partial class BattlePresentationProcess
         NativeBattlePilotVisualIdentity? worldIdentity = NativeBattleGilgameshVisuals.WorldIdentity(frame.PresentationIdentity, projection);
         NativeBattlePackedMatrix32 main = camera.CapturePackedView1D97778();
         NativeBattleActionMatrix local = NativeBattleCuragaMatrices.Identity8DD770() with { Z = unchecked((short)task.ReadWord(0x20)) };
+        if (presentationArena is { } hostArena)
+        {
+            NativeBattleForeignModelGeometry arena = new(NativeBattleForeignModelGeometry.Identity, new(default, default, 0, new(default, default)),
+                [.. hostArena.Geometry.Faces.Select(face => new NativeBattleForeignModelFace(Point(face.A), Point(face.B), Point(face.C), face.Surface))]);
+            NativeBattleGfGeometryBatch slices = NativeBattleForeignModelDrawing.DrawSlicedBody(arena, NativeBattleForeignModelGeometry.Identity, local, temporary, 0xA8, projection,
+                frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Zantetsuken requires its current stage depth controls."), stage.Groups[0].ColorFlags,
+                worldIdentity ?? NativeBattlePilotVisualLifetimes.Identity(327, task));
+            frame = AppendNativeZantetsukenPackets(ref graphics, frame, slices);
+            return PublishNativeZantetsukenTemporary(frame, RequireNativeZantetsukenStaging(frame), allocation.Address, temporary, 472, true);
+        }
         NativeBattlePackedMatrix32 alternate = NativeBattlePackedMatrix32.FromMatrix(NativeBattleGfMatrices.Compose56C2F0(main.ReadMatrix(), local), null);
         ImmutableArray<NativeBattleRawMesh> geometry = RequireNativeStageGeometry();
         NativeBattleZantetsukenResources resources = RequireNativeZantetsukenResources(frame);
@@ -119,6 +142,11 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleFileStaging finalStaging = RequireNativeZantetsukenStaging(frame);
         return PublishNativeZantetsukenTemporary(frame, finalStaging, allocation.Address, NativeBattleTemporaryMemory.ReadView(finalStaging, allocation.Address, 472), 472, true);
+
+        static NativeBattleVector Point(System.Numerics.Vector3 point)
+        {
+            return new(checked((short)NativePrecision53.RoundInteger(point.X)), checked((short)NativePrecision53.RoundInteger(point.Y)), checked((short)NativePrecision53.RoundInteger(point.Z)));
+        }
     }
 
     private static NativeBattleEffectArena WriteNativeZantetsukenMatrix(NativeBattleEffectArena arena, int offset, NativeBattlePackedMatrix32 matrix)

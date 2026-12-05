@@ -56,7 +56,7 @@ public sealed partial class Ff7BattleSession
             state = state with { GuestAutomaticSupport = clock with { Cooldown = (ushort)(clock.Cooldown - 1) } };
             return;
         }
-        bool occupied = producer.HasOccupiedGuestSummon || state.Action?.Command.CommandId == (byte)Ff7BattleCommand.Summon || IsGuestAutomaticSummonOccupied;
+        bool occupied = producer.HasOccupiedGuestSummon || state.Action?.Command.CommandId == (byte)Ff7BattleCommand.Summon || IsGuestAutomaticSummonOccupied || IsGuestPhoenixPinion(state.Action?.Command) || IsGuestPhoenixPinion(state.PendingGuestDispatch?.Command) || state.Queue.Slots.Any(entry => IsGuestPhoenixPinion(entry?.Command));
         Ff7BattleGuestSupportSelection? action = producer.SelectAutomaticSupport(this, stage, clock.GilgameshUsed, occupied, (supportRandom ?? random).NextByte);
         clock = stage == Ff7BattleGuestSupportStage.Defeat ? clock with { WipeConsidered = true } : clock with { EntryInitialized = true, Cooldown = producer.AutomaticSupportCooldown };
         if (action is { } selected)
@@ -85,6 +85,11 @@ public sealed partial class Ff7BattleSession
         return command.GuestReaction is Ff7BattleGuestReaction.AngeloPeriodic or Ff7BattleGuestReaction.AutomaticGuardian;
     }
 
+    private static bool IsGuestPhoenixPinion(Ff7BattleQueuedCommand? command)
+    {
+        return command is { GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Item, GuestAbility: 31, GuestReaction: null };
+    }
+
     private static bool IsQueuedGuestWipeRecovery(Ff7BattleQueueEntry? entry)
     {
         return entry?.Command is { GuestReaction: Ff7BattleGuestReaction.AngeloReverse } or
@@ -93,14 +98,15 @@ public sealed partial class Ff7BattleSession
 
     private void QueueGuestPhoenixRevival(Ff7BattleQueuedCommand command)
     {
-        if (command is not { GuestReaction: Ff7BattleGuestReaction.AutomaticGuardian, GuestAbility: 0xF501 })
+        if (command is not { GuestReaction: Ff7BattleGuestReaction.AutomaticGuardian, GuestAbility: 0xF501 } && !IsGuestPhoenixPinion(command))
         {
             return;
         }
         ushort targets = Mask(state.Actors.Where(actor => actor.Actor.Slot < 3 && actor.Actor.HitPoints == 0 && (GetOriginSavedStatuses(actor.Actor.Slot) & 5) == 1));
         if (targets != 0)
         {
-            state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, command with { GuestAbility = 0xF5FF, Argument = 0xF5FF, TargetMask = targets }) };
+            Ff7BattleQueuedCommand revival = new(1, command.ActorSlot, (byte)Ff7BattleCommand.Magic, 0xF5FF, targets, GroupTarget: true) { GuestAttack = true, GuestAbility = 0xF5FF, GuestReaction = Ff7BattleGuestReaction.AutomaticGuardian };
+            state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, revival) };
         }
     }
 
