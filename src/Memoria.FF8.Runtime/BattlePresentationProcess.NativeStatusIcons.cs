@@ -2,6 +2,25 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    public IReadOnlyList<(ushort Page, ushort Clut, byte U, byte V)> ReadInitialStatusIconTextures()
+    {
+        if (!HasBattleEntry || resources.NativeGraphics?.Rules is not { StatusIcons: { } icons } rules)
+        {
+            return [];
+        }
+        ushort saved = 0;
+        uint battle = 0;
+        foreach (NativeBattleModelEntryFacts actor in hostedEntryFacts.Values)
+        {
+            if (actor.Active && !actor.Hidden)
+            {
+                saved |= actor.SavedStatus;
+                battle |= actor.BattleStatus;
+            }
+        }
+        return NativeBattleStatusIcons.ReadInitialTextures(icons, rules.Project(saved, battle));
+    }
+
     private (NativeBattleGraphicsState Graphics, NativeBattleGraphicsModel Model) AdvanceNativeStatusIcons(NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleGraphicsModel model)
     {
         NativeBattleStatusIconStep step = NativeBattleStatusIcons.Advance50A165(model, graphics.Flags, this.resources.NativeGraphics!.Rules.StatusIcons, ReadAnchor);

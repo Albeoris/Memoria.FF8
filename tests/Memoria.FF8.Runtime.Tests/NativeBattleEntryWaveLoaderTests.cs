@@ -136,6 +136,39 @@ public sealed class NativeBattleEntryWaveLoaderTests
         Assert.Throws<InvalidDataException>(() => ambiguous.Validate());
     }
 
+    [Fact]
+    public void InitialIndexedPageMatchesWaveUploadAndRejectsIncompleteOwners()
+    {
+        const int offset = 20;
+        const ushort page = 18;
+        const ushort clut = 247 * 64 + 39;
+        byte[] waveTim = CommonTim(0xFEDC, 0x3456);
+        byte[] archive = new byte[offset + waveTim.Length + 4];
+        BinaryPrimitives.WriteUInt32LittleEndian(archive.AsSpan(4), offset);
+        waveTim.CopyTo(archive, offset);
+        var wave = new NativeBattleArchiveFile(NativeBattleEntryWaveLoader.FileId, "b0wave.dat", archive.ToImmutableArray());
+        var common = new NativeBattleEffectInitializerAsset("a8def.tim", CommonTim(0x1111, 0x2222).ToImmutableArray());
+        Assert.True(NativeBattleEntryWaveLoader.TryReadInitialTexturePage(wave, common, page, clut, out var paletteState, out var pixels));
+
+        NativeBattleTextureFileIdentity owner = NativeBattleSharedEffectTexture.File;
+        uint address = NativeBattleEntryWaveLoader.Destination + offset;
+        NativeBattleFileStaging staging = NativeBattleFileStaging.Unknown().Write(NativeBattleEntryWaveLoader.Destination, archive);
+        var native = NativeBattleEffectTextureState.FromColdProcess().OpenTextureFile(owner).EnqueueTim505E30(new(common.Name, common.Data), identity: owner).State;
+        native = native.EnqueueStagingTim505E30(staging, address, owner with { SourceOwner = wave.Name, SourceOffset = offset }).State.Drain505D20(stagingSource: staging).State;
+        var actual = NativeBattlePcTextureWindowPixels.Capture(page, new(0, 0, 256, 256), native);
+        Assert.Equal(actual.Data.ToArray(), pixels.Data.ToArray());
+        Assert.Equal(0xFEDC, pixels.ReadWord(128, 256));
+        Assert.Equal(0x3456, paletteState.ReadVramWord(624, 247));
+        Assert.Equal(native.ReadVramWord(624, 247), paletteState.ReadVramWord(624, 247));
+        Assert.Equal(JsonSerializer.Serialize(actual.LiveTextureSources), JsonSerializer.Serialize(pixels.LiveTextureSources));
+        Assert.Equal(JsonSerializer.Serialize(actual.TextureRegistrations), JsonSerializer.Serialize(pixels.TextureRegistrations));
+
+        Assert.False(NativeBattleEntryWaveLoader.TryReadInitialTexturePage(wave with { Bytes = wave.Bytes[..^5] }, common, page, clut, out _, out _));
+        Assert.False(NativeBattleEntryWaveLoader.TryReadInitialTexturePage(wave, common, 20, clut, out _, out _));
+        Assert.False(NativeBattleEntryWaveLoader.TryReadInitialTexturePage(wave, common, page, clut + 64, out _, out _));
+        Assert.False(NativeBattleEntryWaveLoader.TryReadInitialTexturePage(wave, common with { Data = Tim(0).ToImmutableArray() }, page, clut, out _, out _));
+    }
+
     private static byte[] Dword(uint value)
     {
         byte[] result = new byte[4];
@@ -157,6 +190,27 @@ public sealed class NativeBattleEntryWaveLoaderTests
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(30), 1);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(32), 1);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(34), image);
+        return bytes;
+    }
+
+    private static byte[] CommonTim(ushort imageWord, ushort paletteWord)
+    {
+        const int imageBlock = 8 + 12 + 64;
+        byte[] bytes = new byte[imageBlock + 12 + 2 * 192 * 256];
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes, 16);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), 12 + 64);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(12), 624);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(14), 246);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(16), 16);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(18), 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(20 + 32), paletteWord);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(imageBlock), bytes.Length - imageBlock);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(imageBlock + 4), 64);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(imageBlock + 6), 256);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(imageBlock + 8), 192);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(imageBlock + 10), 256);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(imageBlock + 12 + 128), imageWord);
         return bytes;
     }
 }

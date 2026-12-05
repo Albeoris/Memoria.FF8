@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
@@ -32,6 +33,29 @@ public sealed record NativeBattleStatusIconStep(NativeBattleGraphicsModel Model,
 
 public static class NativeBattleStatusIcons
 {
+    private const ushort StatusSpriteFlags = 8;
+
+    internal static IReadOnlyList<(ushort Page, ushort Clut, byte U, byte V)> ReadInitialTextures(NativeBattleStatusIconResources resources, uint statuses)
+    {
+        List<(ushort Page, ushort Clut, byte U, byte V)> result = [];
+        foreach (NativeBattleStatusIconResource icon in resources.Entries)
+        {
+            if ((statuses & (1u << icon.StatusBit)) == 0)
+            {
+                continue;
+            }
+            NativeBattleModuleSpriteFrame frame = icon.Sprite.SpriteFrame(0);
+            for (int offset = 0; offset < frame.Quads.Length; offset += 20)
+            {
+                ReadOnlySpan<byte> quad = frame.Quads.AsSpan(offset, 20);
+                ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(quad[14..]);
+                ushort clut = NativeBattleModulePackets.ReadSpriteClut(quad, flags, icon.Sprite, StatusSpriteFlags, []);
+                result.Add(((ushort)(flags & 0x1FF), clut, quad[4], quad[5]));
+            }
+        }
+        return result;
+    }
+
     public static NativeBattleStatusIconStep Advance50A165(NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleStatusIconResources? resources, Func<NativeBattleGraphicsModel, NativeBattleVector> readAnchor)
     {
         if ((model.Flags0 & 2) == 0)
@@ -101,7 +125,7 @@ public static class NativeBattleStatusIcons
             Anchor = new(point.X, point.Y, point.Z, 0),
             Scale = entry.Scale,
             DepthOffset = -distance,
-            SpriteFlags = 8,
+            SpriteFlags = StatusSpriteFlags,
             SpriteCameraXOffset = entry.CameraX,
             SpriteCameraYOffset = entry.CameraY
         };

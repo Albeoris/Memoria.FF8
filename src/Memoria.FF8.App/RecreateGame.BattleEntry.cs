@@ -11,7 +11,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, int StageImageCount, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
+    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, int StageImageCount, IReadOnlyList<PixelImage> StatusImages, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
     private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long CatalogGeneration, bool PreparePointer);
     private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
     private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, double PreparationMilliseconds);
@@ -112,6 +112,7 @@ internal sealed partial class RecreateGame
                 scene.RetainBattleContent(effectSource);
             }
             IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu, out int stageImageCount);
+            IReadOnlyList<PixelImage> statusImages = useGpu ? scene.PrepareEntryStatusTextures(entry.Battle, definition) : [];
             PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets, entry.Battle.HasNativeGilgameshSupport);
             Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null;
 #if MEMORIA_DX12
@@ -120,7 +121,7 @@ internal sealed partial class RecreateGame
                 decodedUploads = PreparedBc7Upload.Prepare(effectImages.PreloadOrder.Where(image => !GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)), PreparedBc7Upload.MaximumDecodedBytes + effectImages.GilgameshOpeningBytes);
             }
 #endif
-            BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, stageImageCount, effectImages, decodedUploads);
+            BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, stageImageCount, statusImages, effectImages, decodedUploads);
             publishTextures?.Invoke(textures);
             EnsureLiveMenuCatalog();
             BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
@@ -308,8 +309,8 @@ internal sealed partial class RecreateGame
             return;
         }
         PreparedBattleEffectImages? effectImages = prepared.EffectImages?.Source.IsCurrent == true ? prepared.EffectImages : null;
-        IReadOnlyList<PixelImage> images = effectImages is null ? prepared.Images :
-            [.. prepared.Images.Take(prepared.StageImageCount), .. effectImages.PreloadOrder, .. prepared.Images.Skip(prepared.StageImageCount)];
+        IReadOnlyList<PixelImage> images = effectImages is null && prepared.StatusImages.Count == 0 ? prepared.Images :
+            [.. prepared.Images.Take(prepared.StageImageCount), .. prepared.StatusImages, .. effectImages?.PreloadOrder ?? [], .. prepared.Images.Skip(prepared.StageImageCount)];
         if (images.Count == 0)
         {
             return;

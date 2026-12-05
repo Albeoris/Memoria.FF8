@@ -432,6 +432,30 @@ public sealed class NativeBattlePrimitiveFrameRenderingTests
     }
 
     [Fact]
+    public void PreparedIndexedPagesUseTheCurrentWordsAndPalette()
+    {
+        const ushort clut = 0x4000;
+        NativeBattleEffectTextureState original = Texture(31);
+        NativeBattlePcTextureWindowPixels predicted = NativeBattlePcTextureWindowPixels.Capture(0, new(0, 0, 256, 256), original);
+        BattleRenderer.PreparedBattleRawTexture prepared = BattleRenderer.PreparedBattleRawTexture.FromIndexedPage(original, 0, clut, predicted);
+        Verify(original, true);
+        Verify(CloneForTextureBranch(original).Upload45BD30(1, 256, 1, 1, [0xE0, 3]), false);
+        Verify(CloneForTextureBranch(original).Upload45BD30(0, 0, 1, 1, [0x22, 0x22]), false);
+
+        void Verify(NativeBattleEffectTextureState actual, bool expectedReuse)
+        {
+            NativeBattlePcTextureWindowPixels held = NativeBattlePcTextureWindowPixels.Capture(0, new(0, 0, 256, 256), actual);
+            TextureCapture capture = new();
+            BattleRenderer renderer = new(320, 216) { TriangleRenderer = capture, PilotDiagnosticsEnabled = true };
+            renderer.SetPreparedBattleRawTextures([prepared]);
+            renderer.RenderNativePrimitiveFrame(Frame([RawCacheQuad(size: 256)]) with { LastTextureSnapshots = [held] }, actual);
+            Assert.Equal(expectedReuse, ReferenceEquals(prepared.Image, capture.Texture));
+            Assert.Equal(expectedReuse ? 0 : 1, renderer.TextureDecoding!.Value.DecodeCount);
+            Assert.Equal(NativeBattleEffectTextureReader.DecodePcRegion(actual, 0, clut, 0, 0, 256, 256).Pixels, capture.Texture!.Pixels);
+        }
+    }
+
+    [Fact]
     public void Direct_format_changes_clear_both_cache_generations_and_required_owners_still_fail()
     {
         NativeBattleEffectTextureState state = Texture(31);

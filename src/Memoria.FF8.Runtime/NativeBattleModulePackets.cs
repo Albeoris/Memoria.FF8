@@ -41,24 +41,7 @@ public static partial class NativeBattleModulePackets
                 continue;
             }
             ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(quad[14..]);
-            int selector = flags >> 12;
-            if (selector > 3 || resource.Bytes.Length < 8)
-            {
-                throw new NotSupportedException("Native571DC0 requires its actual four palette BYTE registers.");
-            }
-            int palette;
-            if ((draw.SpriteFlags & (0x10 << selector)) != 0)
-            {
-                if (draw.SpritePaletteOffsets.Length != 4)
-                {
-                    throw new NotSupportedException("Native571C80 preserved an unobserved explicit palette BYTE.");
-                }
-                palette = unchecked((sbyte)draw.SpritePaletteOffsets[selector]);
-            }
-            else
-            {
-                palette = unchecked((sbyte)resource.Bytes[4 + selector]);
-            }
+            ushort clut = ReadSpriteClut(quad, flags, resource, draw.SpriteFlags, draw.SpritePaletteOffsets);
             uint color = (draw.SpriteFlags & 4) != 0 ? draw.SpriteColor : 0x808080;
             uint command = (uint)quad[3] << 24;
             for (int channel = 0; channel < 3; channel++)
@@ -68,7 +51,7 @@ public static partial class NativeBattleModulePackets
             int inset = (draw.SpriteFlags & 8) != 0 ? 1 : 0;
             byte u1 = unchecked((byte)Math.Min(quad[0] + quad[4] - inset, 255));
             byte v1 = unchecked((byte)Math.Min(quad[2] + quad[5] - inset, 255));
-            uint[] words = [0x9000000, command, vertices[0].Screen, (uint)(quad[4] | quad[5] << 8) | (uint)unchecked((ushort)(BinaryPrimitives.ReadUInt16LittleEndian(quad[6..]) + (palette << 6))) << 16, vertices[1].Screen, (uint)(u1 | quad[5] << 8) | (uint)(flags & 0x1FF) << 16, vertices[2].Screen, (uint)(quad[4] | v1 << 8), vertices[3].Screen, (uint)(u1 | v1 << 8)];
+            uint[] words = [0x9000000, command, vertices[0].Screen, (uint)(quad[4] | quad[5] << 8) | (uint)clut << 16, vertices[1].Screen, (uint)(u1 | quad[5] << 8) | (uint)(flags & 0x1FF) << 16, vertices[2].Screen, (uint)(quad[4] | v1 << 8), vertices[3].Screen, (uint)(u1 | v1 << 8)];
             int bucket = retainedBucket ?? Bucket(vertices, tableBaseBucket, depthShift);
             bool extended = retainedBucket is null && (frame.ExtendedPacket || (draw.SpriteFlags & 0x100) != 0);
             if (extended)
@@ -96,6 +79,29 @@ public static partial class NativeBattleModulePackets
             NativeBattleProjectedVertex Project(int x, int y) => NativeBattleModuleProjection.Project45FE10(matrix, new(unchecked((short)x), unchecked((short)y), 0), projection);
         }
         return new(result.ToImmutable(), allocated);
+    }
+
+    internal static ushort ReadSpriteClut(ReadOnlySpan<byte> quad, ushort flags, NativeBattleModuleResource resource, ushort spriteFlags, ImmutableArray<byte> spritePaletteOffsets)
+    {
+        int selector = flags >> 12;
+        if (selector > 3 || resource.Bytes.Length < 8)
+        {
+            throw new NotSupportedException("Native571DC0 requires its actual four palette BYTE registers.");
+        }
+        int palette;
+        if ((spriteFlags & (0x10 << selector)) != 0)
+        {
+            if (spritePaletteOffsets.Length != 4)
+            {
+                throw new NotSupportedException("Native571C80 preserved an unobserved explicit palette BYTE.");
+            }
+            palette = unchecked((sbyte)spritePaletteOffsets[selector]);
+        }
+        else
+        {
+            palette = unchecked((sbyte)resource.Bytes[4 + selector]);
+        }
+        return unchecked((ushort)(BinaryPrimitives.ReadUInt16LittleEndian(quad[6..]) + (palette << 6)));
     }
 
     private static NativeBattlePilotSpriteGeometry? CaptureActualSprite(NativeBattleActionMatrix main, NativeBattleCameraProjection projection, System.Numerics.Vector3 a, System.Numerics.Vector3 b, System.Numerics.Vector3 c, System.Numerics.Vector3 d)

@@ -102,6 +102,36 @@ public sealed partial class BattleRenderer
 
     private sealed record NativeRawTextureWordHash(int Value);
     private readonly Dictionary<NativeRawTextureKey, NativeRawTextureVariants> nativeRawTexturePages = [];
+    private Dictionary<NativeRawTextureKey, PreparedBattleRawTexture>? preparedBattleRawTextures;
+
+    public sealed class PreparedBattleRawTexture
+    {
+        internal PreparedBattleRawTexture(ushort page, ushort clut, NativeBattlePcTextureWindowPixels pixels, NativeBattlePcPaletteReceipt palette, PixelImage image)
+        {
+            Page = page;
+            Clut = clut;
+            Pixels = pixels;
+            Palette = palette;
+            Image = image;
+        }
+
+        internal ushort Page { get; }
+        internal ushort Clut { get; }
+        internal NativeBattlePcTextureWindowPixels Pixels { get; }
+        internal NativeBattlePcPaletteReceipt Palette { get; }
+        public PixelImage Image { get; }
+
+        public static PreparedBattleRawTexture FromIndexedPage(NativeBattleEffectTextureState textures, ushort page, ushort clut, NativeBattlePcTextureWindowPixels pixels)
+        {
+            PixelImage image = NativeBattleEffectTextureReader.DecodePcRegion(textures, page, clut, 0, 0, 256, 256, out NativeBattlePcPaletteReceipt? palette, pixelWords: pixels);
+            return new(page, clut, pixels, palette ?? throw new InvalidDataException("A prepared indexed battle page requires its original exact palette."), image);
+        }
+    }
+
+    public void SetPreparedBattleRawTextures(IReadOnlyList<PreparedBattleRawTexture> textures)
+    {
+        preparedBattleRawTextures = textures.Count == 0 ? null : textures.ToDictionary(texture => new NativeRawTextureKey((ushort)(texture.Page & 0x19F), (ushort)(texture.Clut & 0x7FFF), null, 0, 0, texture.Image.Width, texture.Image.Height, null));
+    }
     private readonly LinkedList<NativeRawTextureCandidate> nativeRawTextureRecent = [];
     private readonly ConditionalWeakTable<byte[], NativeRawTextureWordHash> nativeRawTextureWordHashes = new();
     private object nativeTextureUploadOwner = new();
@@ -1015,6 +1045,14 @@ public sealed partial class BattleRenderer
     private bool TryReuseNativeRawTexture(NativeRawTextureKey key, NativeBattlePcTextureWindowPixels? pixels, NativeBattleEffectTextureState textures, [NotNullWhen(true)] out PixelImage? image, bool promotion = false)
     {
         image = null;
+        if (pixels is not null && preparedBattleRawTextures is { } prepared && prepared.Remove(key, out PreparedBattleRawTexture? texture))
+        {
+            RetainNativeRawTexture(key, texture.Image, texture.Pixels, texture.Palette);
+            if (prepared.Count == 0)
+            {
+                preparedBattleRawTextures = null;
+            }
+        }
         if (pixels is null || !nativeRawTexturePages.TryGetValue(key, out NativeRawTextureVariants? variants))
         {
             if (PilotDiagnosticsEnabled && !promotion)
