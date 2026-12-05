@@ -779,6 +779,19 @@ public sealed partial class BattleRenderer
             if (!reusable)
             {
                 NativeBattleEffectTextureState textureState = textures ?? throw new NotSupportedException("Native polygon texture sampling requires its retained VRAM owner.");
+                // A whole authored effect can replace a complete point-sampled page without creating its native RGBA image.
+                if (!TextureFiltering && !prefix && !primaryOnly && depth < 2 && alternateShift is null && window is { X: 0, Y: 0, Width: 256, Height: 256 } &&
+                    modelTextureActorId is null && command.TextureSourceOwner is null && drawMode.SceneCopyPalette is null && command.SceneCapture is null && retainedPixels is not null &&
+                    window.Row == (page & 31) + depth * 32 &&
+                    (replacements is null || !NativeBattleEffectTextureReader.HasModelReplacementCandidate(page, clut, 0, 0, 256, 256, replacements)) &&
+                    nativeEffectTextureSource is NativeBattleEffectTextureSource source &&
+                    source.TryApplyFullPageReplacement(textureState, page, clut, retainedPixels, primitiveSample) is { } direct)
+                {
+                    effectTextureGeneration = source.Generation;
+                    source.ObservePresented(direct, textureState, page, clut, window.X, window.Y, window.Width, window.Height, retainedPixels);
+                    nativeTexturePages.Add(key, new(direct, true));
+                    return direct;
+                }
                 NativeBattlePcTextureWindowPixels? cachePixels = retainedPixels;
                 if (cachePixels is null && modelTextureActorId is not null && depth < 2 && window.Row == (page & 31) + depth * 32 &&
                     window.X + decodeWidth <= 256 && window.Y + decodeHeight <= 256)

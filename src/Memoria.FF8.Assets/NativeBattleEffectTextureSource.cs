@@ -175,7 +175,25 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
         return sampling is null ? null : NativeBattleSamplerTexture.Select(sampling, width, height, 0, 0, width, height);
     }
 
-    private PixelImage? ApplyCore(PixelImage? original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample? sample, out bool noReplacement, out TextureNativeBattleSampling? sampling)
+    /// <summary>Resolves a replacement for the complete original page before decoding its base pixels.</summary>
+    public PixelImage? TryApplyFullPageReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePcTextureWindowPixels pixels, TexturePrimitiveSample sample)
+    {
+        int depth = (page >> 7) & 3;
+        int paletteStart = ((clut & 0x7FFF) >> 6) * 1024 + (clut & 63) * 16;
+        if (depth >= 2 || pixels.SceneCopies is not null || paletteStart > 1024 * 512 - (depth == 0 ? 16 : 256))
+        {
+            return null;
+        }
+        PixelImage? replacement = ApplyCore(null, null, state, page, clut, 0, 0, 256, 256, pixels, null, null, sample, out _, out _, fullWindowOnly: true);
+        if (replacement is not null)
+        {
+            state.Validate();
+            pixels.ValidateMapping((page & 31) + depth * 32, new(0, 0, 256, 256));
+        }
+        return replacement;
+    }
+
+    private PixelImage? ApplyCore(PixelImage? original, PixelImage? decodedNative, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample? sample, out bool noReplacement, out TextureNativeBattleSampling? sampling, bool fullWindowOnly = false)
     {
         sampling = null;
         noReplacement = false;
@@ -249,6 +267,10 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
                     return replacementShift is byte uploadShift ? Alternate(uploadValue.Image, uploadShift) : uploadValue.Image;
                 }
             }
+        }
+        if (fullWindowOnly)
+        {
+            return null;
         }
         ImmutableArray<NativeBattleTextureSourceRegion>? sources = retainedPixels is null ? state.LiveTextureSources : retainedPixels.LiveTextureSources;
         if (sources is null)

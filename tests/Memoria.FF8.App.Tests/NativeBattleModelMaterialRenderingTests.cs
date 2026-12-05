@@ -13,6 +13,56 @@ public sealed class NativeBattleModelMaterialRenderingTests
     private const ushort Clut = 0x4000;
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void WholeEffectPageAvoidsAnUnusedNativeImageAndRestoresItWhenUnpublished(bool publish, bool hasModelCandidate)
+    {
+        using InMemoryResourceSource original = new(new("fixture", GameDataEdition.Remastered, ["demaster-content-upload"]));
+        ResourceService resources = new(original);
+        PixelImage authored = new(512, 512);
+        Array.Fill(authored.Pixels, new Rgba32(12, 72, 196, 255));
+        if (publish)
+        {
+            resources.Prepare(new EffectPage(authored)).Commit();
+        }
+        using NativeBattleEffectTextureSource effect = new(resources);
+        NativeBattleEffectTextureState textures = Texture(0x001F);
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode() with { TexturePixelSnapshot = 0 };
+        NativeBattlePrimitiveFrame frame = Frame([Quad(10, null, mode)]) with
+        {
+            LastTextureSnapshots = [NativeBattlePcTextureWindowPixels.Capture(mode.TextureSelection!.Row, new(0, 0, 256, 256), textures)]
+        };
+        byte[] palette = new byte[32];
+        BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2), 0x001F);
+        var words = Enumerable.Repeat((byte)0x11, 32).ToImmutableArray();
+        NativeBattleTextureReplacement[]? replacements = hasModelCandidate ? [new(0, Clut, 0, 0, 8, 8, new(8, 8), 2, words, palette.ToImmutableArray())] : null;
+        BattleRenderer renderer = new(320, 216) { TextureTrace = new() };
+
+        byte[] current = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: replacements, effectTextureSource: effect);
+        if (publish)
+        {
+            AssertPixel(current, 20, 12, 72, 196);
+        }
+        else
+        {
+            AssertPixel(current, 20, 255, 0, 0);
+        }
+        Assert.Equal(publish && !hasModelCandidate ? 0 : 1, renderer.TextureTrace.Decodes);
+
+        resources.Prepare(null).Commit();
+        AssertPixel(renderer.RenderNativePrimitiveFrame(frame, textures, effectTextureSource: effect), 20, 255, 0, 0);
+    }
+
+    private sealed class EffectPage(PixelImage image) : ITextureReplacementResolver
+    {
+        public TextureReplacement? Resolve(TextureBuildContext context)
+        {
+            return context.NativeUpload is not null ? new(image, "fixture:effect-page", context.LogicalWidth, context.LogicalHeight) : null;
+        }
+    }
+
+    [Theory]
     [InlineData(18, true, true)]
     [InlineData(18, false, true)]
     [InlineData(26, true, false)]
