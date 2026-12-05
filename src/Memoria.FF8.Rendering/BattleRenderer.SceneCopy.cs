@@ -262,6 +262,16 @@ public sealed partial class BattleRenderer
         {
             throw new InvalidDataException("Scene texture sampling refers to a missing retained source.");
         }
+        if (source.CapturedWords is { } captured)
+        {
+            if (captured.IsDefault || captured.Length != NativeBattleSceneReplaySource.WordWidth * NativeBattleSceneReplaySource.WordHeight)
+            {
+                throw new InvalidDataException("A captured host draw has an invalid native scene extent.");
+            }
+            ushort[] words = captured.ToArray();
+            sceneReplayContext.Words.Add(id, words);
+            return words;
+        }
         bool root = sceneReplayContext.Active.Count == 0;
         if (root && sceneReplayContext.Memo is { } memo && memo.Roots.TryGetValue(id, out var retained))
         {

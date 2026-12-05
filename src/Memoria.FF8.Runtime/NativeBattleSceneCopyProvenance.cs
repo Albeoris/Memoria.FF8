@@ -252,7 +252,7 @@ public static class NativeBattleSceneCopyProvenance
             {
                 throw new InvalidDataException("Scene replay provenance refers to a missing retained source.");
             }
-            retainedBytes = checked(retainedBytes + 1024L * 512 * 2 + (source.Frame.LastTextureSnapshots?.Sum(snapshot => (long)snapshot.Data.Length) ?? 0));
+            retainedBytes = checked(retainedBytes + (source.CapturedWords is { } words ? words.Length * 2L : 1024L * 512 * 2) + (source.Frame.LastTextureSnapshots?.Sum(snapshot => (long)snapshot.Data.Length) ?? 0));
             if (active.Count + completed.Count > 64 || retainedBytes > 1024L * 1024 * 1024)
             {
                 throw new NotSupportedException("Scene replay provenance exceeds its bounded retained source budget.");

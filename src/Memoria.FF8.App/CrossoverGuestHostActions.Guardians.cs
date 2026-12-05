@@ -125,9 +125,13 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
             return;
         }
         NativeBattleGuardianBoost? widget = state.Widget;
-        if (pressed && widget is { Enabled: true, Phase: 4 })
+        if (pressed && widget is { Enabled: true, Phase: 4, PendingPress: false })
         {
             widget = widget with { PendingPress = true };
+        }
+        if (buttons == state.HeldButtons && ReferenceEquals(widget, state.Widget))
+        {
+            return;
         }
         fire = current with { Presentation = current.Presentation with { GuardianBoost = state with { HeldButtons = buttons, Widget = widget } } };
     }

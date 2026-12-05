@@ -14,9 +14,14 @@ internal sealed record CrossoverGunbladeHostPlacement(Ff7BattlePosition Anchor, 
 {
     // Standing body bounds in the first original Cloud and Squall clips.
     public const float OriginToHostScale = Ff7BattleSession.OriginActorToHostScale;
+    private const float ActorFootAlignment = OriginToHostScale + 2.0688171f;
     [JsonIgnore]
-    public Matrix4x4 Matrix => Matrix4x4.CreateTranslation(0, 1, -2200) * Matrix4x4.CreateScale(OriginToHostScale)
-        * Matrix4x4.CreateRotationY(Yaw * MathF.Tau / 4096) * Matrix4x4.CreateTranslation(Anchor.ToVector() + new Vector3(0, 2.0688171f, 0));
+    public Matrix4x4 Matrix => Matrix4x4.CreateTranslation(0, 0, -2200) * Matrix4x4.CreateScale(OriginToHostScale)
+        * Matrix4x4.CreateRotationY(Yaw * MathF.Tau / 4096) * Matrix4x4.CreateTranslation(Anchor.ToVector());
+
+    // Standing animation bounds calibrate the imported actor mesh, not the common scene's ground plane.
+    [JsonIgnore]
+    public Matrix4x4 ActorMatrix => Matrix * Matrix4x4.CreateTranslation(0, ActorFootAlignment, 0);
 
     public (NativeBattleVector Target, short Yaw, short TargetScale, int Distance) ResolveContact(Ff7BattlePlacement target, int collisionRadius)
     {
@@ -173,7 +178,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     public bool ContactPublished => Invocation is not null && state.Presentation?.ContactPublished == true;
     public bool TriggerWindowOpen => Invocation is not null && state.Presentation?.TriggerWindowOpen == true;
     public BattleGunbladeMode GunbladeMode { get; init; }
-    public CrossoverFf8BattleActorVisual? Visual => state.Placement is { } placement && state.Presentation is { } presentation ? new(body, weapon, PresentModel(presentation.Model), placement.Matrix) { BodyTextures = state.IdleTextures is null ? null : presentation.Model.BodyTextureSlots, Textures = state.IdleTextures, DetachedWeapon = state.PhysicalEffects?.WeaponMatrix, ShadowSource = graphicsRules.ShadowSource } : null;
+    public CrossoverFf8BattleActorVisual? Visual => state.Placement is { } placement && state.Presentation is { } presentation ? new(body, weapon, PresentModel(presentation.Model), placement.ActorMatrix) { BodyTextures = state.IdleTextures is null ? null : presentation.Model.BodyTextureSlots, Textures = state.IdleTextures, DetachedWeapon = state.PhysicalEffects?.WeaponMatrix, ShadowSource = graphicsRules.ShadowSource } : null;
 
     private NativeBattleGraphicsModel PresentModel(NativeBattleGraphicsModel model)
     {
@@ -242,7 +247,8 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         }
         NativeGlobalRandomState random = state.GlobalRandom;
         NativeBattleGraphicsModel model = LoadStanding(ref random);
-        model = model with { Rotation14 = checked((short)source.Yaw), Flags2 = (ushort)(model.Flags2!.Value & ~4) };
+        // The host placement already turns the source rig into the formation's orientation.
+        model = model with { Rotation14 = 0, Flags2 = (ushort)(model.Flags2!.Value & ~4) };
         model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, resource.PoseSource!) };
         state = state with { Placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw), Presentation = new(model, NativeBattleUiServices.Initialize(), null) { ReturnedToStanding = true }, GlobalRandom = random };
     }

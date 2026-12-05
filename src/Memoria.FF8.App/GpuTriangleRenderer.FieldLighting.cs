@@ -228,6 +228,7 @@ public sealed partial class GpuTriangleRenderer
     private void ResetFieldShadowTarget(object? sender, EventArgs args)
     {
         ReleaseFieldShadowTarget();
+        InvalidatePresentation();
     }
 
     private void ReleaseFieldShadowTarget()

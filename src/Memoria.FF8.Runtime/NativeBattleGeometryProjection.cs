@@ -11,6 +11,8 @@ public readonly record struct BattleSceneScreenPoint(int X, int Y);
 
 public static class NativeBattleGeometryProjection
 {
+    public static bool IsNearClipped(int cameraDepth, ushort focalLength) => cameraDepth <= focalLength >> 1;
+
     public static NativeBattleProjectedVertex Project50F900(NativeBattleActionMatrix matrix, NativeBattleVector vertex, NativeBattleCameraProjection projection, NativeBattleGeometryViewport viewport)
     {
         var projected = ProjectUnpacked50F900(matrix, vertex, projection, viewport);
@@ -34,7 +36,7 @@ public static class NativeBattleGeometryProjection
         float cameraY = (float)(Row(1) + (float)(matrix.Y * 8d));
         double cameraZ = (float)(Coefficient(8) * 0.125d) * (double)(8 * vertex.Z) + (float)(Coefficient(7) * 0.125d) * (double)(8 * vertex.Y) + (float)(Coefficient(6) * 0.125d) * (double)(8 * vertex.X) + (float)matrix.Z;
         int roundedDepth = NativeBattlePoseMatrices.RoundNative(cameraZ);
-        bool near = roundedDepth <= h >> 1;
+        bool near = IsNearClipped(roundedDepth, h);
         uint clip = near ? 0x20000u : 0;
         int x = unchecked(8 * ox + (near ? 2 * NativeBattlePoseMatrices.RoundNative(cameraX) : NativeBattlePoseMatrices.RoundNative(h / cameraZ * cameraX)));
         int y = unchecked(8 * oy + (near ? 2 * NativeBattlePoseMatrices.RoundNative(cameraY) : NativeBattlePoseMatrices.RoundNative(h / cameraZ * cameraY)));

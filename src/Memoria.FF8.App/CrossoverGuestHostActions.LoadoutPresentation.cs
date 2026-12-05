@@ -89,6 +89,6 @@ internal sealed partial class CrossoverGuestHostActions
     {
         CrossoverNativeMagicPresentationState presentation = current.Presentation;
         NativeBattleGraphicsResource resource = presentation.Action is { } action ? ReadActionSource(action, presentation.SourceLimitFamily) : attack.StandingResource;
-        return basis with { Model = presentation.Cast.Model, OriginToHost = current.Placement.Matrix, BodyTextures = presentation.BodyTextures, Textures = presentation.Textures, SuppressEquipment = resource.EquipmentPresentationRole == NativeBattleEquipmentPresentationRole.FreeHands };
+        return basis with { Model = presentation.Cast.Model, OriginToHost = current.Placement.ActorMatrix, BodyTextures = presentation.BodyTextures, Textures = presentation.Textures, SuppressEquipment = resource.EquipmentPresentationRole == NativeBattleEquipmentPresentationRole.FreeHands };
     }
 }

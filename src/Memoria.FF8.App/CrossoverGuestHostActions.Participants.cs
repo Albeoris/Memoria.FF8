@@ -78,13 +78,15 @@ internal sealed partial class CrossoverGuestHostActions
         Matrix4x4 matrix = ToMatrix(world) * basis;
         NativeBattleVector position = Transform(transform.Position28);
         short yaw = unchecked((short)NativePrecision53.RoundInteger(Math.Atan2(basis.M31, basis.M33) * 4096 / Math.Tau));
+        short facing = unchecked((short)((model.Rotation14 ?? 0) + yaw));
         return foreign with
         {
+            Facing = facing,
             NativeResource = guest!.attack.StandingResource,
             NativeModel = model with
             {
                 Transform = transform with { Initial20 = Transform(transform.Initial20), Position28 = position, Vertical34 = checked((short)(transform.Vertical34 + position.Y - transform.Position28.Y)) },
-                Rotation14 = unchecked((short)((model.Rotation14 ?? 0) + yaw)),
+                Rotation14 = facing,
                 GeometryWorldMatrix = new(new[] { Word(matrix.M11), Word(matrix.M21), Word(matrix.M31), Word(matrix.M12), Word(matrix.M22), Word(matrix.M32), Word(matrix.M13), Word(matrix.M23), Word(matrix.M33) }.ToImmutableArray(), checked((int)NativePrecision53.RoundInteger(matrix.M41)), checked((int)NativePrecision53.RoundInteger(matrix.M42)), checked((int)NativePrecision53.RoundInteger(matrix.M43)), world.Scale)
             }
         };

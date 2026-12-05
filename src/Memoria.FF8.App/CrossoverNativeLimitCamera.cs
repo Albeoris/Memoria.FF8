@@ -63,7 +63,7 @@ internal sealed record CrossoverNativeLimitCamera(NativeBattleActionMatrix RootM
 
     public SceneCameraPlacement? ForHost(CrossoverGunbladeHostPlacement placement)
     {
-        return CrossoverBattleCamera.ForHost(RenderPose, RenderProjection, placement);
+        return CrossoverBattleCamera.ForHost(RenderPose, RenderProjection, placement, nativeDrawArea: false);
     }
 
     public void Validate()

@@ -14,6 +14,36 @@ public sealed class NativeBattleSceneReplayMemoTests
     private static readonly NativeBattleEffectTextureState OuterTextures = NativeBattleEffectTextureState.FromColdProcess();
 
     [Fact]
+    public void HostedCopyRequiresItsProcessCallbackDrawBankAndEnvironment()
+    {
+        object owner = new();
+        ImmutableArray<byte> environment = NativeSoftwareDrawingEnvironmentBuffers.Initialize500400(null).Buffer0;
+        ImmutableArray<byte> otherEnvironment = environment.SetItem(0, 1);
+        int completed = 0;
+        using (NativeBattleHostSceneDraw.Begin(owner, 42, 0, environment, () =>
+        {
+            completed++;
+            return [123];
+        }))
+        {
+            Assert.Null(NativeBattleHostSceneDraw.Capture(new object(), 42, 0, environment));
+            Assert.Null(NativeBattleHostSceneDraw.Capture(owner, 41, 0, environment));
+            Assert.Null(NativeBattleHostSceneDraw.Capture(owner, 42, 1, environment));
+            Assert.Null(NativeBattleHostSceneDraw.Capture(owner, 42, 0, otherEnvironment));
+            ImmutableArray<ushort>? background = null;
+            Thread worker = new(() => background = NativeBattleHostSceneDraw.Capture(owner, 42, 0, environment));
+            worker.Start();
+            worker.Join();
+            Assert.Null(background);
+            Assert.Equal(0, completed);
+            Assert.Equal((ushort)123, Assert.Single(NativeBattleHostSceneDraw.Capture(owner, 42, 0, environment)!.Value));
+            Assert.Equal((ushort)123, Assert.Single(NativeBattleHostSceneDraw.Capture(owner, 42, 0, environment)!.Value));
+            Assert.Equal(1, completed);
+        }
+        Assert.Null(NativeBattleHostSceneDraw.Capture(owner, 42, 0, environment));
+    }
+
+    [Fact]
     public void Interpolated_renders_replay_the_same_completed_source_once_and_match_cold_pixels()
     {
         Fixture fixture = Create();

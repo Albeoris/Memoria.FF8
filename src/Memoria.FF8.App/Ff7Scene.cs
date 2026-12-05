@@ -286,6 +286,8 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             if (Session.Battle is { } battle)
             {
+                PixelBounds target = ViewportLayout.FieldRenderTarget(device.Viewport.Width, device.Viewport.Height, RenderLimit);
+                using IDisposable visibleArea = BattleSceneVisibleArea.Begin(CrossoverNativeSpriteRenderer.VisibleArea(target.Width, target.Height), CrossoverNativeSpriteRenderer.VisibleArea(target.Width, target.Height, nativeDrawArea: true));
                 UpdateBattle(gameTime, battle);
                 return;
             }

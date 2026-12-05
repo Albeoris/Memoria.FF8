@@ -409,6 +409,11 @@ public sealed partial class BattlePresentationProcess
             // The overlay reads completed host draws and can still sample a copy made on an earlier callback.
             primitiveFrame = primitiveFrame with { SceneSources = hostPrimitives.SceneSources, SceneReplaySources = previousFrame.SceneReplaySources?.SetItems(hostSources) ?? hostSources };
         }
+        else if (previousFrame.NextSceneReplaySourceId is not null)
+        {
+            // Hosted copies retain their source pool, but must request the current host draw for each new transfer.
+            primitiveFrame = primitiveFrame with { SceneSources = null, SceneReplaySources = previousFrame.SceneReplaySources, NextSceneReplaySourceId = previousFrame.NextSceneReplaySourceId };
+        }
         NativeBattleGraphicsState graphics = previousGraphics with { ActorModels = BindPresentationForeignModels(previousGraphics.ActorModels.Set(RequirePresentationSourceOwner(), source), previousForeignActors), ModuleDraws = presentationFirstAdvance ? previousGraphics.ModuleDraws : [], PrimitiveFrame = primitiveFrame };
         NativeEffectMemory = NativeEffectMemory! with { PrimitiveProcess = presentationFirstAdvance ? NativeEffectMemory.PrimitiveProcess : NativeEffectMemory.PrimitiveProcess!.Reset500900(graphics.Flags), Textures = AcceptHostedPresentationTextures(textures) };
         presentationFirstAdvance = false;
@@ -556,7 +561,10 @@ public sealed partial class BattlePresentationProcess
             // 5027D0 initializes the shadow color when a model occupies a previously unloaded cell.
             uint shadowColor = previous is null && actor.NativeModel is null ? normal : model.Color44 ?? normal;
             NativeBattleGraphicsModel bound = model with { Flags0 = (ushort)(model.Flags0 | 2), Flags2 = model.Flags2 ?? 0, Flags8 = actor.NativeModel?.Flags8 ?? actor.StatusFlags, Transform = transform, Rotation12 = rotationX, Rotation14 = rotationY, Rotation16 = rotationZ, GeometryBounds52 = actor.Geometry?.Anchors.LocalBounds, Color40 = model.Color40 ?? 0x808080, Color44 = shadowColor, HasLinkedModelRing140 = false, LinkedModel = null };
-            models = models.Set(actor.Owner, bound with { GeometryWorldMatrix = actor.Geometry is { } geometry ? NativeBattleGfMatrices.Compose56C2F0(NativeBattleForeignPlacement.Delta(actor, bound), geometry.World) : null });
+            // Posed mesh vertices can be baked into a translated, world-aligned basis. Native actor
+            // offsets and camera anchors still read the model's actual facing matrix at 40h.
+            NativeBattleActionMatrix? baseWorld = actor.NativeModel?.GeometryWorldMatrix ?? actor.Pose?.World ?? actor.Geometry?.World;
+            models = models.Set(actor.Owner, bound with { GeometryWorldMatrix = baseWorld is null ? null : NativeBattleGfMatrices.Compose56C2F0(NativeBattleForeignPlacement.Delta(actor, bound), baseWorld) });
         }
         return models;
     }

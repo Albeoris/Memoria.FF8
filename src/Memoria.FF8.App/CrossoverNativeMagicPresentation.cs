@@ -311,6 +311,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
 
     private CrossoverNativeMagicPresentationStep Advance(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection? projection, Func<CrossoverNativeForeignTarget>? readForeign, Func<int, CrossoverNativeForeignTarget>? readGroupForeign, CrossoverNativePreflightParticipants? participants)
     {
+        using IDisposable? nativeDrawArea = source.InitialHostCamera is not null ? BattleSceneVisibleArea.BeginNativeDrawArea() : null;
         if (source.Complete)
         {
             return new(source, false, []);

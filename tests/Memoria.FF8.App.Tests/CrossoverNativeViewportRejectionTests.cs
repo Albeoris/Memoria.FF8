@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 using Memoria.FF8.Rendering;
 
 namespace Memoria.FF8.App.Tests;
@@ -104,8 +103,7 @@ public sealed class CrossoverNativeViewportRejectionTests
 
     private static ITriangleRenderer Host(Capture capture, int width, int height, float scale = 1)
     {
-        Type type = typeof(CrossoverNativeSpriteRenderer).GetNestedType("HostPass", BindingFlags.NonPublic)!;
-        return (ITriangleRenderer)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [capture, width, height, scale], null)!;
+        return new CrossoverNativeSpriteRenderer.HostPass(capture, width, height, scale, null);
     }
 
     private sealed class Capture : ITriangleRenderer, ILineRenderer

@@ -1,9 +1,13 @@
 using System.Diagnostics;
+using System.Reflection;
 using Memoria.FF7.Events;
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using ButtonState = Microsoft.Xna.Framework.Input.ButtonState;
 
@@ -12,6 +16,8 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class CrossoverGuestMenuPerformanceTests
 {
+    private const int Quezacotl = 65088;
+    private const int Shiva = 65089;
     private const int Ifrit = 65090;
 
     private enum Stage
@@ -49,6 +55,79 @@ public sealed class CrossoverGuestMenuPerformanceTests
         Run(120, "GF", Ifrit, TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.2"), formation: 308, expectedGuest: 1);
     }
 
+    [Fact]
+    public void Equipped_guest_from_a_live_save_presents_Shiva_at_120_fps_through_release()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_PERFORMANCE") == "1", "Requires the optional mixed-battle GPU performance fixture.");
+        Run(120, "GF", Shiva, TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.2"), formation: 308, expectedGuest: 0);
+    }
+
+    [Fact]
+    public void Equipped_guest_from_a_live_save_presents_Quezacotl_at_120_fps_through_release()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_PERFORMANCE") == "1", "Requires the optional mixed-battle GPU performance fixture.");
+        Run(120, "GF", Quezacotl, TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.2"), formation: 308, expectedGuest: 0);
+    }
+
+    [Fact]
+    public void Same_tick_guest_summon_presents_the_retained_exact_scene()
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7), "Requires the original FFVII installation.");
+        CombinedSessionSave saved = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.2")));
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        using RenderTarget2D target = device.CreateTarget(640, 360);
+        using Ff7Scene scene = new(device.Device, Ff7Installation.Discover(ff7!), "", new(50, 32000), null, saved, audioEnabled: false, isolatedSettingsDirectory: TestResources.ArtifactDirectory);
+        string ff8 = TestResources.GameDirectory;
+        Ff7ProfileTestResources.Configure(scene, ff8);
+        scene.ConfigureCharacterIdentity(ff8);
+        scene.ConfigureSharedDialogueDefaults(batch, ff8, TestResources.ArtifactDirectory);
+        scene.Continue(saved);
+        Ff7Session session = scene.Session!;
+        session.Host.StartEncounter(new(session.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(308)), 0);
+        Ff7BattleSession battle = CrossoverGuestLifecycleMotionTests.EnterBattleScene(scene, Draw);
+        CrossoverMixedBattle mixed = Assert.IsType<CrossoverMixedBattle>(typeof(Ff7Scene).GetField("mixedCombat", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
+        GpuTriangleRenderer triangles = Assert.IsType<GpuTriangleRenderer>(typeof(Ff7Scene).GetField("triangles", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
+        bool submitted = false;
+        for (int tick = 0; tick < 2400; tick++)
+        {
+            if (!submitted && battle.ReadyPlayer == 0 && battle.Commands(0).FirstOrDefault(option => option.Argument == Shiva) is { ValidTargets: > 0 } shiva)
+            {
+                submitted = battle.Submit(0, shiva.Command, shiva.Argument, shiva.ValidTargets);
+            }
+            session.AdvanceTick(advanceClock: false);
+            if (mixed.ActiveGuest?.ActiveAbility?.Presentation is { InitialHostCamera: not null, Effect.Invoked: true })
+            {
+                long exactTick = battle.Tick;
+                Draw();
+                Color[] exactImage = GpuTestDevice.Read(triangles.Target);
+                TimeSpan displayStep = TimeSpan.FromSeconds(1d / 120);
+                scene.Update(new GameTime(displayStep, displayStep), default);
+                Draw();
+                Assert.Equal(exactTick, battle.Tick);
+                Assert.True(scene.ReusedExactGuardianScene);
+                Assert.Equal(exactImage, GpuTestDevice.Read(triangles.Target));
+                Assert.Contains(GpuTestDevice.Read(target), pixel => pixel.R != 0 || pixel.G != 0 || pixel.B != 0);
+                scene.InvalidateGraphicsPresentation();
+                Draw();
+                Assert.False(scene.ReusedExactGuardianScene);
+                Draw();
+                Assert.True(scene.ReusedExactGuardianScene);
+                return;
+            }
+        }
+        Assert.Fail("Shiva did not reach its live scene at a deterministic native tick.");
+
+        void Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            device.Device.Clear(Color.Black);
+            scene.Draw(batch, target.Bounds);
+            Assert.Null(scene.Error);
+        }
+    }
+
     private static void Run(int fps, string category, int ability, string source, ushort formation, int? expectedGuest = null)
     {
         string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -58,7 +137,9 @@ public sealed class CrossoverGuestMenuPerformanceTests
         Directory.CreateDirectory(directory);
         string? modsDirectory = expectedGuest is not null ? Directory.CreateDirectory(Path.Combine(directory, "mods")).FullName : null;
         const int width = 3440, height = 1440;
-        new UiPreferences { WindowWidth = width, WindowHeight = height, FieldFps = fps, BattleFps = fps, VSync = false }.Save(new GlobalSettingsPaths(isolatedDirectory: directory).UiPreferencesPath);
+        bool synchronize = Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_PRESENT_SYNC") == "1";
+        bool borderless = Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_BORDERLESS") == "1";
+        new UiPreferences { WindowWidth = width, WindowHeight = height, FieldFps = fps, BattleFps = fps, VSync = synchronize, BorderlessWindow = borderless }.Save(new GlobalSettingsPaths(isolatedDirectory: directory).UiPreferencesPath);
         LaunchOptions options = new() { GameDirectory = TestResources.GameDirectory, Ff7GameDirectory = ff7, MediaToolsDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"), ModsDirectory = modsDirectory, SettingsDirectory = directory, SavePath = Path.Combine(directory, "unused"), ControlDirectory = Path.Combine(directory, "control"), ControlExclusive = true, Width = width, Height = height, ResolutionSpecified = true, MuteAudio = true, ExitAfterSeconds = 90 };
         MouseState mouse = default;
         HostPhysicalInput input = new(true, () => true, () => default, () => default, () => mouse);
@@ -87,7 +168,13 @@ public sealed class CrossoverGuestMenuPerformanceTests
         long introAllocations = 0;
         long dispatchAllocations = 0;
         int interpolatedGuardianFrames = 0;
+        int reusedGuardianFrames = 0;
+        bool distinctGuardianSamples = false;
+        (long Callback, float Alpha)? previousGuardianSample = null;
+        bool previousReusedScene = false;
+        List<(long FullDraw, long ReusedDraw)> guardianDrawPairs = [];
         int? previousReadyPlayer = null;
+        int softwareCap = 0;
 
         game.PresentedFrameObserver = (begin, end, pacer, phases) =>
         {
@@ -108,7 +195,13 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 }
                 Assert.Equal(width, game.GraphicsDevice.PresentationParameters.BackBufferWidth);
                 Assert.Equal(height, game.GraphicsDevice.PresentationParameters.BackBufferHeight);
-                Assert.Equal(fps, pacer.FrameLimit);
+                Assert.Equal(synchronize ? PresentInterval.One : PresentInterval.Immediate, game.GraphicsDevice.PresentationParameters.PresentationInterval);
+                if (!synchronize)
+                {
+                    Assert.Equal(fps, pacer.FrameLimit);
+                }
+                softwareCap = pacer.FrameLimit;
+                TestContext.Current.TestOutputHelper!.WriteLine($"Presentation mode {game.GraphicsDevice.PresentationParameters.PresentationInterval}, configured cap {fps}, software cap {softwareCap}, borderless {borderless}, server GC {System.Runtime.GCSettings.IsServerGC}.");
                 previousGen2 = GC.CollectionCount(2);
                 previous = stageStart = end;
                 allocated = GC.GetTotalAllocatedBytes();
@@ -117,7 +210,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 session.Host.StartEncounter(new(0x70001, 0, 7, 0, new FieldBattleCommand(formation)), 0);
                 return;
             }
-            Assert.Equal(fps, pacer.FrameLimit);
+            Assert.Equal(softwareCap, pacer.FrameLimit);
             int gen2 = GC.CollectionCount(2);
             Ff7BattleSession? displayedBattle = session.Battle;
             long? actionAge = displayedBattle?.Action is { } activeAction ? displayedBattle.Tick - activeAction.StartedAt : null;
@@ -132,10 +225,21 @@ public sealed class CrossoverGuestMenuPerformanceTests
             {
                 return;
             }
-            if (scene.PresentedInterpolatedGuardian)
+            if (scene.PresentedInterpolatedGuardian is { } sample)
             {
                 interpolatedGuardianFrames++;
+                distinctGuardianSamples |= previousGuardianSample is { } previousSample && previousSample.Callback == sample.Callback && previousSample.Alpha < sample.Alpha;
             }
+            previousGuardianSample = scene.PresentedInterpolatedGuardian;
+            if (scene.ReusedExactGuardianScene)
+            {
+                reusedGuardianFrames++;
+                if (!previousReusedScene && stage == Stage.Contact && presents.Count > 1 && presents[^2] is { Stage: Stage.Contact, Draw: > 0 } earlier && earlier.Tick == battle.Tick && phases is { Draw: > 0 } current)
+                {
+                    guardianDrawPairs.Add((earlier.Draw, current.Draw));
+                }
+            }
+            previousReusedScene = scene.ReusedExactGuardianScene;
             if (stage is not (Stage.Entry or Stage.Swirl))
             {
                 Assert.Null(scene.BattleCommandRejectionReason);
@@ -261,6 +365,15 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     TestContext.Current.TestOutputHelper!.WriteLine($"Target click to first hit: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms.");
                     if (expectedGuest is not null)
                     {
+                        var contacts = Assert.IsType<Ff7BattleGuestCompositeState>(battle.Action?.GuestComposite).Contacts;
+                        Assert.True(contacts.Length > 1, "The installed summon must hit several enemies.");
+                        foreach (Ff7BattleGuestCompositeContact contact in contacts)
+                        {
+                            Ff7BattleGuestPreparedContact receipt = contact.HitDescription.PreparedContact!;
+                            Ff7BattleDamagePopup popup = Assert.Single(battle.DamagePopups(), candidate => candidate.Hit.Source == owner && candidate.Hit.AttackId == ability && candidate.Hit.Target == receipt.Invocation.TargetSlot);
+                            Assert.Equal(hit.Tick, popup.Hit.Tick);
+                            Assert.Equal(receipt.Receipt.Damage, popup.Hit.Damage);
+                        }
                         next = Stage.Release;
                         break;
                     }
@@ -268,7 +381,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     game.ExitGame();
                     break;
                 case Stage.Release when battle.Action is not { } active || active.Command.ActorSlot != owner || active.Command.Argument != ability:
-                    TestContext.Current.TestOutputHelper!.WriteLine($"Target click to action release: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms; {interpolatedGuardianFrames} presents used an admitted intermediate GF frame.");
+                    TestContext.Current.TestOutputHelper!.WriteLine($"Target click to action release: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms; {interpolatedGuardianFrames} intermediate GF presents, {reusedGuardianFrames} presentations of an unchanged native frame.");
                     next = Stage.Done;
                     game.ExitGame();
                     break;
@@ -287,6 +400,10 @@ public sealed class CrossoverGuestMenuPerformanceTests
             }
         };
         game.Run();
+        if (guardianDrawPairs.Count > 0)
+        {
+            TestContext.Current.TestOutputHelper!.WriteLine($"Same-tick summon draw pairs: {guardianDrawPairs.Count}, mean host Draw {Milliseconds(guardianDrawPairs.Average(pair => pair.FullDraw)):F2} ms for a full scene and {Milliseconds(guardianDrawPairs.Average(pair => pair.ReusedDraw)):F2} ms when reusing it.");
+        }
         TestContext.Current.TestOutputHelper!.WriteLine($"Longest stationary active battle tick: {longestNativeHold:F2} ms during {longestNativeHoldAt.Stage} at tick {longestNativeHoldAt.Tick}.");
         List<(Stage Stage, int Count, double MedianFps, double MaxMilliseconds)> timing = new();
         foreach (var group in presents.GroupBy(sample => sample.Stage))
@@ -296,6 +413,8 @@ public sealed class CrossoverGuestMenuPerformanceTests
             double medianFps = 1000 / Percentile(0.5);
             timing.Add((group.Key, times.Length, medianFps, times[^1]));
             TestContext.Current.TestOutputHelper!.WriteLine($"{group.Key}: {times.Length} presents, median {medianFps:F2} FPS, p95/p99/max {Percentile(0.95):F2}/{Percentile(0.99):F2}/{times[^1]:F2} ms, {group.Sum(sample => sample.Gen2Collections)} process generation-2 collections.");
+            long[] presentTimes = group.Select(sample => sample.Present).Order().ToArray();
+            TestContext.Current.TestOutputHelper!.WriteLine($"{group.Key}: mean interval {times.Average():F2} ms, mean/p95 Present {Milliseconds(presentTimes.Average()):F2}/{Milliseconds(presentTimes[(int)Math.Ceiling(presentTimes.Length * 0.95) - 1]):F2} ms.");
             var worst = group.MaxBy(sample => sample.Interval);
             if (worst.Update != 0 || worst.Draw != 0)
             {
@@ -310,18 +429,23 @@ public sealed class CrossoverGuestMenuPerformanceTests
         Assert.True(introAllocations < 256L * 1024 * 1024, $"The cold battle intro allocated {introAllocations / 1048576d:F2} MiB before the first ready turn.");
         Assert.True(dispatchAllocations < 1400L * 1024 * 1024, $"Cold Ifrit confirmation allocated {dispatchAllocations / 1048576d:F2} MiB before the action started.");
         Assert.True(longestNativeHold < 1000, $"Battle stopped advancing for {longestNativeHold:F2} ms during {longestNativeHoldAt.Stage} at tick {longestNativeHoldAt.Tick}.");
+        if (expectedGuest is not null && !synchronize)
+        {
+            Assert.True(distinctGuardianSamples, "The 120 FPS host must present two different fractions from the same native summon interval.");
+            Assert.True(reusedGuardianFrames > 0, "The host must reuse an unchanged summon scene between native updates.");
+        }
         foreach (var phase in timing)
         {
-            if (phase.Stage is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact or Stage.Release && phase.Count >= fps / 2)
+            if (!synchronize && phase.Stage is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact or Stage.Release && phase.Count >= fps / 2)
             {
                 Assert.True(phase.MedianFps >= fps * 11d / 12d, $"{phase.Stage} median fell to {phase.MedianFps:F2} FPS at a {fps} FPS cap.");
             }
             Assert.True(phase.MaxMilliseconds < (phase.Stage == Stage.Entry ? 1250 : 500), $"Cold {phase.Stage} blocked presentation for {phase.MaxMilliseconds:F2} ms.");
         }
 
-        static double Milliseconds(long ticks)
+        static double Milliseconds(double ticks)
         {
-            return Stopwatch.GetElapsedTime(0, ticks).TotalMilliseconds;
+            return ticks * 1000 / Stopwatch.Frequency;
         }
 
         void Click(UiRect bounds)

@@ -87,6 +87,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         private readonly LgpArchive archive;
         private readonly LgpArchive magic;
         private readonly SceneFormation formation;
+        private readonly ushort requestFlags;
         private readonly IReadOnlyList<KernelSection> kernel;
         private readonly Ff7PcExecutableData executable;
         private readonly Ff7BattleAnimationResources animations;
@@ -116,7 +117,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
         private readonly CrossoverAngelWingRules? angelWingRules;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false)
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false, int formationId = 300, ushort requestFlags = 4)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -194,7 +195,8 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             original = Ff7Session.NewGame(installation);
             archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
             magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
-            formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == 300);
+            formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == formationId);
+            this.requestFlags = requestFlags;
             executable = Ff7PcExecutableData.Load(installation);
             kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
             animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
@@ -964,7 +966,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             return false;
         }
 
-        private Ff7BattleSession Create(Ff7BattleSnapshot? saved = null) => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: saved, animations: animations);
+        private Ff7BattleSession Create(Ff7BattleSnapshot? saved = null) => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: requestFlags, snapshot: saved, animations: animations);
 
         private void Bind(CrossoverGunbladeHostSnapshot? caster = null, CrossoverGuestHostActionsSnapshot? saved = null)
         {

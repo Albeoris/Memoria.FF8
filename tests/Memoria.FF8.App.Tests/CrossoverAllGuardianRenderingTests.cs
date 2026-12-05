@@ -84,6 +84,11 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
         bool guardianArenaHidden = false;
         bool guardianArenaRevealed = false;
         IfritMeteorObservation? ifritMeteor = guardianEffect == 201 ? new() : null;
+        CrossoverGuardianMotionTimeline? motion = guardianEffect is 116 or 185 or 201 or 95 or 204 ? new() : null;
+        int motionCallbacks = 0;
+        int admittedMotionCallbacks = 0;
+        bool distinctMotionImages = false;
+        long lastMotionCallback = -1;
         CrossoverCompositeActionTests.Result result = fixture.Execute(queuedRoundTrip: true, observe: Observe, targetSlot: targetSlot);
         int[] targets = result.Contacts.Select(contact => contact.HitDescription.PreparedContact!.Invocation.TargetSlot).Distinct().Order().ToArray();
         if (targetSlot is int selected && (fixture.NativeTargetFlags & 0x30) == 0x10)
@@ -117,6 +122,14 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
             Assert.True(guardianArenaHidden && guardianArenaRevealed, "Quezacotl must hide the FF7 arena in its first stage window and reveal it in its second.");
         }
         ifritMeteor?.Verify(output);
+        if (motion is not null)
+        {
+            output.WriteLine($"{name}: {admittedMotionCallbacks}/{motionCallbacks} native callback intervals admitted two fractions 1/120 s apart; different rendered RGB samples: {distinctMotionImages}.");
+            if (admittedMotionCallbacks != 0)
+            {
+                Assert.True(distinctMotionImages, $"{name} admitted sampled motion without changing any rendered pixels.");
+            }
+        }
         fixture.FollowWithFire();
         capture.Reset();
         Assert.Equal(0, capture.RetainedImages);
@@ -136,6 +149,31 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
         void Observe(Ff7BattleRenderer renderer, Ff7BattleSession host, CrossoverGuestHostActions provider)
         {
             ifritMeteor?.Observe(host, provider);
+            if (motion is not null && provider.ActiveAbility is { Presentation.Effect: { Invoked: true } owner } summon && provider.EffectVisual is { } motionVisual && owner.Graphics.Callback != lastMotionCallback)
+            {
+                lastMotionCallback = owner.Graphics.Callback;
+                motionCallbacks++;
+                Ff7BattleRenderFrame current = Frame(host, provider);
+                if (motion.Sample(summon, motionVisual, current.SuppressArenaPrimitives, 0) is { } first && motion.Sample(summon, motionVisual, current.SuppressArenaPrimitives, 1d / 120) is { } second)
+                {
+                    Assert.Equal(first.Callback, second.Callback);
+                    Assert.True(first.Alpha < second.Alpha);
+                    admittedMotionCallbacks++;
+                    if (!distinctMotionImages)
+                    {
+                        long tick = host.Tick;
+                        NativeCrtRandomState originalRandom = provider.CurrentCrtRandom;
+                        renderer.Render(gpu, 640, 360, current with { Camera = first.Camera, GuestEffectLayers = [first.Visual] });
+                        Microsoft.Xna.Framework.Color[] earlierImage = GpuTestDevice.Read(gpu.Target);
+                        renderer.Render(gpu, 640, 360, current with { Camera = second.Camera, GuestEffectLayers = [second.Visual] });
+                        Microsoft.Xna.Framework.Color[] laterImage = GpuTestDevice.Read(gpu.Target);
+                        distinctMotionImages = earlierImage.Where((pixel, index) => pixel.R != laterImage[index].R || pixel.G != laterImage[index].G || pixel.B != laterImage[index].B).Any();
+                        Assert.Equal(tick, host.Tick);
+                        Assert.Equal(originalRandom, provider.CurrentCrtRandom);
+                        Assert.Same(summon, provider.ActiveAbility);
+                    }
+                }
+            }
             if (guardianEffect is ushort expectedEffect)
             {
                 Assert.True(provider.LastPresentationOmission is null, $"{name} omitted effect {provider.LastPresentationOmission?.Effect} during native presentation: {provider.LastPresentationOmission?.Reason}");

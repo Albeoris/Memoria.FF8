@@ -109,6 +109,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     public RenderTarget2D Target => target ?? throw new InvalidOperationException("No scene has been rendered.");
     internal Guid TelemetryOwnerId { get; } = Guid.NewGuid();
     internal long PresentationVersion { get; private set; }
+    internal bool IsCurrentPresentation(long version) => PresentationVersion == version && target is { IsDisposed: false };
     internal int FrameDrawCalls { get; private set; }
     internal int FrameTextureUploads { get; private set; }
     internal long FrameTextureUploadBytes { get; private set; }

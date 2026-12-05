@@ -168,10 +168,25 @@ public sealed class NativeBattleEffectPresentation : IDisposable
     public ushort NextGlobalRandom() => owner.NextEffectPresentationGlobalRandom();
     public NativeBattlePreparedPrimitiveFrame? Overlay { get; private set; }
 
+    /// <summary>Supplies a completed host frame for this process's next admitted DRAWENV copy.</summary>
+    public IDisposable BindCompletedHostDraw(Func<ImmutableArray<ushort>> complete)
+    {
+        NativeBattlePrimitiveProcess process = Memory.PrimitiveProcess ?? throw new InvalidDataException("A hosted scene draw requires its initialized primitive process.");
+        NativeSoftwareDrawingEnvironmentBuffers environments = process.Software?.EnvironmentBuffers ?? throw new InvalidDataException("A hosted scene draw requires its initialized drawing environments.");
+        byte buffer = process.Buffer80 ?? throw new InvalidDataException("A hosted scene draw requires the selected draw bank.");
+        ImmutableArray<byte> environment = buffer switch
+        {
+            0 => environments.Buffer0,
+            1 => environments.Buffer1,
+            _ => throw new InvalidDataException("A hosted scene draw requires one of the two native draw banks.")
+        };
+        return NativeBattleHostSceneDraw.Begin(owner, Graphics.Callback, buffer, environment, complete);
+    }
+
     public NativeBattleEffectPresentationStep AdvanceCurrent()
     {
         NativeBattleEffectPresentationStep step = Advance(Source, Random, projection, actors, Memory.Textures!);
-        Overlay = owner.PrepareEffectOverlay();
+        Overlay ??= owner.PrepareEffectOverlay();
         return step;
     }
 
@@ -179,7 +194,9 @@ public sealed class NativeBattleEffectPresentation : IDisposable
     {
         try
         {
-            return owner.AdvanceEffectPresentation(source, random, projection, foreignActors, textures);
+            NativeBattleEffectPresentationStep step = owner.AdvanceEffectPresentation(source, random, projection, foreignActors, textures);
+            Overlay = Graphics.PrimitiveFrame?.NextSceneReplaySourceId is not null ? owner.PrepareEffectOverlay(materialAware: true) : null;
+            return step;
         }
         catch
         {

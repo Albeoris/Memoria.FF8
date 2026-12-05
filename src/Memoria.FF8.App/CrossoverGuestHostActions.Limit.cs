@@ -107,7 +107,7 @@ internal sealed partial class CrossoverGuestHostActions
             }
             NativeBattleGraphicsModel model = current.Program.Model;
             NativeBattleEffectMemory memory = current.Program.Effect.Frame.Memory;
-            return basis with { Model = model, OriginToHost = current.Placement.Matrix, BodyTextures = model.BodyTextureSlots, Textures = memory.Textures };
+            return basis with { Model = model, OriginToHost = current.Placement.ActorMatrix, BodyTextures = model.BodyTextureSlots, Textures = memory.Textures };
         }
     }
 

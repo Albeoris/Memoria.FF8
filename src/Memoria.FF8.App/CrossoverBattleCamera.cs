@@ -1,12 +1,13 @@
 using System.Numerics;
 using Memoria.FF7.Formats;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
 internal static class CrossoverBattleCamera
 {
-    internal static SceneCameraPlacement? ForHost(NativeBattleCameraPose? pose, NativeBattleCameraProjection? projection, CrossoverGunbladeHostPlacement placement)
+    internal static SceneCameraPlacement? ForHost(NativeBattleCameraPose? pose, NativeBattleCameraProjection? projection, CrossoverGunbladeHostPlacement placement, bool nativeDrawArea = true)
     {
         if (pose is null || projection is not { View: { } view, FocalLength: ushort focal })
         {
@@ -29,9 +30,12 @@ internal static class CrossoverBattleCamera
         Vector3 right = Direction(0);
         Vector3 up = -Direction(3);
         Vector3 forward = Direction(6);
-        return new(eye, focus) { Basis = new(eye, right, up, forward), FocalLength = focal, ScreenOffset = new(projection.OffsetX.GetValueOrDefault(160) - 160, projection.OffsetY.GetValueOrDefault(120) - 120) };
+        short centerY = nativeDrawArea ? (short)(CrossoverNativeSpriteRenderer.NativeDrawHeight / 2) : (short)120;
+        return new(eye, focus) { Basis = new(eye, right, up, forward), FocalLength = focal, ScreenOffset = new(projection.OffsetX.GetValueOrDefault(160) - 160, projection.OffsetY.GetValueOrDefault(centerY) - centerY), NativeDrawArea = nativeDrawArea };
 
-        Vector3 Direction(int row) => Vector3.Normalize(Vector3.TransformNormal(new(view.Rotation[row], view.Rotation[row + 1], view.Rotation[row + 2]), matrix));
+        // Keep the published fixed-point row lengths. Host camera-space units are uniformly scaled
+        // from the native units, including depth, so the arena and native packets share this view.
+        Vector3 Direction(int row) => Vector3.TransformNormal(new(rotation[row], rotation[row + 1], rotation[row + 2]), matrix) / (4096 * CrossoverGunbladeHostPlacement.OriginToHostScale);
     }
 
     internal static NativeBattleCameraPose? CaptureSummonPose(BattleNativeAction action, SceneCameraPlacement host, CrossoverGunbladeHostPlacement placement)

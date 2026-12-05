@@ -180,7 +180,7 @@ internal sealed partial class BattleScenePresentation
                 RecordPath(BattleRenderTracePath.Reused);
                 return renderedPixels;
             }
-            if (triangleRenderer is GpuTriangleRenderer heldGpu && ReferenceEquals(renderedGpu, heldGpu) && renderedGpuVersion == heldGpu.PresentationVersion && !heldGpu.Target.IsDisposed)
+            if (triangleRenderer is GpuTriangleRenderer heldGpu && ReferenceEquals(renderedGpu, heldGpu) && heldGpu.IsCurrentPresentation(renderedGpuVersion))
             {
                 RecordPath(BattleRenderTracePath.Reused);
                 return [];
@@ -223,7 +223,7 @@ internal sealed partial class BattleScenePresentation
             RecordPath(BattleRenderTracePath.Reused);
             return renderedPixels;
         }
-        if (triangleRenderer is GpuTriangleRenderer gpu && ReferenceEquals(renderedGpu, gpu) && renderedGpuVersion == gpu.PresentationVersion && !gpu.Target.IsDisposed && unchanged)
+        if (triangleRenderer is GpuTriangleRenderer gpu && ReferenceEquals(renderedGpu, gpu) && gpu.IsCurrentPresentation(renderedGpuVersion) && unchanged)
         {
             RecordPath(BattleRenderTracePath.Reused);
             return [];

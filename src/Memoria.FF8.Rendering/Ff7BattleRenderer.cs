@@ -208,7 +208,7 @@ public sealed partial class Ff7BattleRenderer
         return point.Z >= 1 ? CameraSpaceTriangleSubmission.Project(new(point, Vector2.Zero), width, height, view.Focal).Position : null;
     }
 
-    public void Render(ITriangleRenderer renderer, int width, int height, Ff7BattleRenderFrame frame)
+    public void Render(ITriangleRenderer renderer, int width, int height, Ff7BattleRenderFrame frame, Action? afterDraw = null)
     {
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(frame);
@@ -222,6 +222,11 @@ public sealed partial class Ff7BattleRenderer
         CrossoverNativeStageColor? guestStageColor = guestEffects.Select(effect => effect.StageColor).FirstOrDefault(color => color is not null);
         actorBounds.Clear();
         CameraView view = CameraView.Create(frame.Camera, width, height);
+        ITriangleRenderer world = renderer;
+        if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
+        {
+            world = new NativeSceneDepthPass(renderer, sourceDepth, nativeScene.Scale, frame.Camera.FocalLength ?? 512);
+        }
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
@@ -233,27 +238,27 @@ public sealed partial class Ff7BattleRenderer
                 {
                     PcPolygonModel model = arena.Geometry[partIndex].Polygon;
                     ReadOnlyMemory<Vector3> positions = arenaCameraPositions.AsMemory(offsets[partIndex], model.Vertices.Count);
-                    DrawModel(renderer, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives, cameraPositions: positions);
+                    DrawModel(world, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives, cameraPositions: positions);
                 }
             }
             foreach (Ff7BattleActorVisual actor in frame.Actors)
             {
-                DrawActorShadow(renderer, actor, view);
+                DrawActorShadow(world, actor, view);
             }
             foreach (CrossoverFf8BattleActorVisual shadowActor in guests)
             {
-                CrossoverFf8BattleActorRenderer.DrawShadow(renderer, shadowActor, view.Transform, width, height, view.Focal);
+                CrossoverFf8BattleActorRenderer.DrawShadow(world, shadowActor, view.Transform, width, height, view.Focal);
             }
             foreach (Ff7BattleActorVisual actor in frame.Actors)
             {
                 if (actor.ModelModifiers is not { Deferred: true })
                 {
-                    DrawActor(renderer, actor, view, frame.CaptureActorBounds);
+                    DrawActor(world, actor, view, frame.CaptureActorBounds);
                 }
             }
             foreach (CrossoverFf8BattleActorVisual actor in guests)
             {
-                Vector4? bounds = CrossoverFf8BattleActorRenderer.DrawWithBounds(renderer, actor, view.Transform, width, height, view.Focal, frame.CaptureActorBounds && actor.HostSlot.HasValue);
+                Vector4? bounds = CrossoverFf8BattleActorRenderer.DrawWithBounds(world, actor, view.Transform, width, height, view.Focal, frame.CaptureActorBounds && actor.HostSlot.HasValue);
                 if (actor.HostSlot is int slot && bounds is { } modelBounds)
                 {
                     actorBounds[slot] = modelBounds;
@@ -336,7 +341,7 @@ public sealed partial class Ff7BattleRenderer
             {
                 if (actor.ModelModifiers is { Deferred: true })
                 {
-                    DrawActor(renderer, actor, view, frame.CaptureActorBounds);
+                    DrawActor(world, actor, view, frame.CaptureActorBounds);
                 }
             }
             if (frame.SummonModel is { } summon)
@@ -347,6 +352,7 @@ public sealed partial class Ff7BattleRenderer
             {
                 guestEffect.Draw(renderer, frame.Camera, width, height);
             }
+            afterDraw?.Invoke();
         }
         finally
         {
@@ -804,7 +810,16 @@ public sealed partial class Ff7BattleRenderer
         public static CameraView Create(SceneCameraPlacement camera, int width, int height)
         {
             BattleCameraBasis basis = BattleCameraBasis.Create(camera);
-            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, (camera.FocalLength ?? 512) * height / 240f, camera.ScreenOffset / (camera.FocalLength ?? 512));
+            int nativeFocal = camera.FocalLength ?? 512;
+            if (camera.NativeDrawArea)
+            {
+                PixelBounds projection = CrossoverNativeSpriteRenderer.NativeProjectionBounds(width, height);
+                Vector2 scale = new(projection.Width / 320f, projection.Height / (float)CrossoverNativeSpriteRenderer.NativeDrawHeight);
+                Vector2 centerOffset = new(projection.X + projection.Width / 2f - width / 2f, projection.Y + projection.Height / 2f - height / 2f);
+                float focal = nativeFocal * scale.X;
+                return new(basis.Position, basis.Right, basis.Up * (scale.Y / scale.X), basis.Forward, width, height, focal, (camera.ScreenOffset * scale + centerOffset) / focal);
+            }
+            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, nativeFocal * height / 240f, camera.ScreenOffset / nativeFocal);
         }
 
         public Vector3 Transform(Vector3 world)

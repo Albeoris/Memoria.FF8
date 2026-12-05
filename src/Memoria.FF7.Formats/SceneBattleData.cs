@@ -28,6 +28,8 @@ public sealed record SceneCameraPlacement(Vector3 Position, Vector3 Focus)
     public ushort? FocalLength { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Vector2 ScreenOffset { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NativeDrawArea { get; init; }
 }
 public sealed record SceneBattleEnemy(int FormationSlot, SceneEnemyInstance Placement, uint InitialConditionFlags, SceneEnemyReward Rewards, ushort Level, byte Speed, byte Luck, byte Evasion, byte Strength, byte Defense, byte Magic, byte MagicDefense, uint MaxHitPoints, ushort MaxMagicPoints, uint NativeStatusMask, IReadOnlyList<SceneEnemyAffinity> Affinities, IReadOnlyList<SceneEnemyAttack> Attacks, IReadOnlyList<ReadOnlyMemory<byte>>? Scripts);
 

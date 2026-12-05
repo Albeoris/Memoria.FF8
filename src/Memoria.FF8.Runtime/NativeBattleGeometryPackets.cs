@@ -28,6 +28,9 @@ public sealed record NativeBattleGeometryPrimitive(int Bucket, ImmutableArray<ui
 /// <summary>50FDF0's original FT3/FT4 packet emission; inputs are original records, never float-renderer depth estimates.</summary>
 public static class NativeBattleGeometryPackets
 {
+    public const int MainSceneTableBase = 17;
+    public const byte MainSceneDepthShift = 4;
+
     private static readonly ImmutableArray<NativeBattleGfPacketByteState> TriangleMask = PhysicalMask(false);
     private static readonly ImmutableArray<NativeBattleGfPacketByteState> QuadMask = PhysicalMask(true);
     public static NativeBattleGeometryPacket? Emit50FDF0(ReadOnlySpan<byte> polygon, IReadOnlyList<NativeBattleProjectedVertex> vertices, bool quad, uint colorFlags28, int tableBaseBucket, byte depthShift, uint packetAddress, short? colorDepth36 = null, NativeBattleSummonColors? colorRules = null)

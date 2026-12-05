@@ -5,9 +5,9 @@ namespace Memoria.FF8.Runtime;
 /// <summary>The visible scene rectangle in native eighth-pixel projection coordinates.</summary>
 public readonly record struct BattleSceneVisibleArea(double Left, double Top, double Right, double Bottom)
 {
-    private static readonly AsyncLocal<BattleSceneVisibleArea?> Active = new();
+    private static readonly AsyncLocal<Context?> Active = new();
     public static BattleSceneVisibleArea Native => new(0, 0, 2560, 1728);
-    public static BattleSceneVisibleArea Current => Active.Value ?? Native;
+    public static BattleSceneVisibleArea Current => Active.Value?.Visible ?? Native;
     public static bool IsScoped => Active.Value.HasValue;
 
     public static BattleSceneVisibleArea FromViewport(double width, double height, double projectionX, double projectionY, double projectionWidth, double projectionHeight)
@@ -19,16 +19,22 @@ public readonly record struct BattleSceneVisibleArea(double Left, double Top, do
         return new(-projectionX * 2560 / projectionWidth, -projectionY * 1728 / projectionHeight, (width - projectionX) * 2560 / projectionWidth, (height - projectionY) * 1728 / projectionHeight);
     }
 
-    public static IDisposable Begin(BattleSceneVisibleArea area)
+    public static IDisposable Begin(BattleSceneVisibleArea area) => Begin(area, null);
+
+    public static IDisposable Begin(BattleSceneVisibleArea area, BattleSceneVisibleArea? nativeDrawArea)
     {
-        if (!double.IsFinite(area.Left) || !double.IsFinite(area.Top) || !double.IsFinite(area.Right) || !double.IsFinite(area.Bottom) || area.Right < area.Left || area.Bottom < area.Top)
+        if (!IsValid(area) || nativeDrawArea is { } native && !IsValid(native))
         {
             throw new ArgumentOutOfRangeException(nameof(area));
         }
-        BattleSceneVisibleArea? previous = Active.Value;
-        Active.Value = area;
+        Context? previous = Active.Value;
+        Active.Value = new(area, nativeDrawArea);
         return new Scope(previous);
+
+        static bool IsValid(BattleSceneVisibleArea value) => double.IsFinite(value.Left) && double.IsFinite(value.Top) && double.IsFinite(value.Right) && double.IsFinite(value.Bottom) && value.Right >= value.Left && value.Bottom >= value.Top;
     }
+
+    public static IDisposable? BeginNativeDrawArea() => Active.Value?.NativeDrawArea is { } area ? Begin(area) : null;
 
     public static bool RejectPacked(IEnumerable<uint> screens)
     {
@@ -88,7 +94,9 @@ public readonly record struct BattleSceneVisibleArea(double Left, double Top, do
         return !points.IsEmpty;
     }
 
-    private sealed class Scope(BattleSceneVisibleArea? previous) : IDisposable
+    private readonly record struct Context(BattleSceneVisibleArea Visible, BattleSceneVisibleArea? NativeDrawArea);
+
+    private sealed class Scope(Context? previous) : IDisposable
     {
         private bool disposed;
         public void Dispose()

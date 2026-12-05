@@ -89,8 +89,8 @@ public sealed partial class BattlePresentationProcess
     {
         ImmutableArray<NativeBattleRawMesh> geometry = RequireNativeStageGeometry();
         NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native500FD0 packet submission requires its prior camera/register owner.");
-        int[] bases = [4126, 4122, 17, 4382];
-        byte[] shifts = [8, 14, 4, 16];
+        int[] bases = [4126, 4122, NativeBattleGeometryPackets.MainSceneTableBase, 4382];
+        byte[] shifts = [8, 14, NativeBattleGeometryPackets.MainSceneDepthShift, 16];
         for (int index = 0; index < 4; index++)
         {
             NativeBattleStageGroup group = stage.Groups[index];

@@ -342,7 +342,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 Ordering = frame?.Pending,
                 Memory = current.Presentation.Memory,
                 PublishedFrame = frame,
+                CompletedOverlay = frame?.NextSceneReplaySourceId is not null ? current.Presentation.Effect?.Overlay : null,
                 HideArena = current.Presentation.Effect?.HidesHostStage == true,
+                NativeSceneProjection = current.Presentation.RenderProjection is not null,
                 SkipUnsupportedVisualOperations = current.Presentation.Action is { } action && UsesOrdinaryPresentationBridge(action),
                 StageColor = stageColor.Depth is not 0 ? new(graphicsRules.SummonColors!, stageColor.Depth, stageColor.TargetRgb) : null
             };

@@ -11,7 +11,7 @@ public sealed partial class BattlePresentationProcess
         {
             NativeSoftwareDrawingEnvironmentBuffers environments = Process().Software?.EnvironmentBuffers ?? throw new NotSupportedException("Native cinematic capture requires its actual current draw environment.");
             return buffer == 0 ? environments.Buffer0 : environments.Buffer1;
-        }, Append) { ReadSceneCapture = (_, buffer, environment, x, y) => ReadNativeCinematicSceneCopy(graphics, buffer, environment, x, y) };
+        }, Append) { ReadSceneCapture = (_, buffer, environment, x, y) => ReadNativeCinematicSceneCopy(ref graphics, buffer, environment, x, y) };
         frame = NativeBattleCinematicCapture96.Execute(frame, program, services);
         return (frame, graphics);
 
@@ -36,7 +36,7 @@ public sealed partial class BattlePresentationProcess
         }
     }
 
-    private static NativeBattleSceneCapture? ReadNativeCinematicSceneCopy(NativeBattleGraphicsState graphics, byte buffer, ImmutableArray<byte> environment, int destinationX, int destinationY)
+    private NativeBattleSceneCapture? ReadNativeCinematicSceneCopy(ref NativeBattleGraphicsState graphics, byte buffer, ImmutableArray<byte> environment, int destinationX, int destinationY)
     {
         if (!BattleSceneVisibleArea.IsScoped)
         {
@@ -48,13 +48,41 @@ public sealed partial class BattlePresentationProcess
         {
             pool.TryGetValue(id, out source);
         }
-        if (source is null || !source.DrawingEnvironment.AsSpan().SequenceEqual(environment.AsSpan()))
+        if (source is null || !source.DrawingEnvironment.AsSpan().SequenceEqual(environment.AsSpan()) ||
+            source.CapturedWords is not null && (source.Callback != graphics.Callback || source.Buffer != buffer))
         {
-            if (BattleSceneVisibleArea.Current != BattleSceneVisibleArea.Native)
+            if (graphics.PrimitiveFrame is { } frame && NativeBattleHostSceneDraw.Capture(this, graphics.Callback, buffer, environment) is { } pixels)
+            {
+                if (pixels.IsDefault || pixels.Length != NativeBattleSceneReplaySource.WordWidth * NativeBattleSceneReplaySource.WordHeight)
+                {
+                    throw new InvalidDataException("A completed host draw must include every word in the native scene.");
+                }
+                sourceId = frame.NextSceneReplaySourceId ?? checked((frame.SceneReplaySources?.Keys.DefaultIfEmpty(0).Max() ?? 0) + 1);
+                source = new(new([], []), NativeBattleEffectTextureState.FromColdProcess(), BattleSceneVisibleArea.Current)
+                {
+                    Callback = graphics.Callback,
+                    Buffer = buffer,
+                    DrawingEnvironment = environment,
+                    CapturedWords = pixels
+                };
+                graphics = graphics with
+                {
+                    PrimitiveFrame = frame with
+                    {
+                        SceneSources = (frame.SceneSources ?? [null, null]).SetItem(buffer, sourceId),
+                        SceneReplaySources = (frame.SceneReplaySources ?? ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty).Add(sourceId.Value, source),
+                        NextSceneReplaySourceId = checked(sourceId.Value + 1)
+                    }
+                };
+            }
+            else if (NativeBattleHostSceneDraw.IsBoundTo(this) || BattleSceneVisibleArea.Current != BattleSceneVisibleArea.Native)
             {
                 throw new NotSupportedException("A widened display copy requires the completed source draw for its exact drawing environment.");
             }
-            return null;
+            else
+            {
+                return null;
+            }
         }
         return new(source.VisibleArea, NativeBattleSceneCaptureKind.Copy)
         {

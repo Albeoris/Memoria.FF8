@@ -30,7 +30,9 @@ public sealed record CrossoverNativeEffectVisual(CrossoverNativeSpriteRenderer R
     public NativeBattleLogicalOrdering? Ordering { get; init; }
     public NativeBattleEffectMemory? Memory { get; init; }
     public NativeBattlePrimitiveFrame? PublishedFrame { get; init; }
+    public NativeBattlePreparedPrimitiveFrame? CompletedOverlay { get; init; }
     public bool HideArena { get; init; }
+    public bool NativeSceneProjection { get; init; }
     public bool SkipUnsupportedVisualOperations { get; init; }
     internal HashSet<INativeBattleForeignMaterial>? UnavailableMaterials { get; set; }
     internal NativeBattlePreparedPresentation? EarlierMotion { get; init; }
@@ -62,7 +64,7 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
 {
     private const int CameraWidth = 320;
     private const int CameraHeight = 240;
-    private const int NativeDrawHeight = 216;
+    public const int NativeDrawHeight = 216;
     private readonly WeakReference<NativeBattlePrimitiveFrame> orderingPublication = new(null!);
     private readonly WeakReference<NativeBattleEffectMemory> orderingMemory = new(null!);
     private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows, NativeBattleEffectTextureState Textures) preparedOrdering;
@@ -70,10 +72,25 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
     private (SceneCameraPlacement? Host, Matrix4x4 Origin, NativeBattleCameraProjection? Projection) moduleCamera;
     private ImmutableArray<NativeBattleModuleDraw> moduleDraws;
     private NativeBattleCameraProjection? moduleProjection;
+    private BattleSceneVisibleArea moduleVisibleArea;
     private bool moduleSkipsUnsupportedOperations;
     private (NativeBattlePreparedPrimitiveFrame Frame, NativeBattlePcTextureWindowCache? Windows)? preparedModule;
     private BattleRenderer? native;
     public Func<INativeBattleForeignMaterial, NativeBattleForeignRenderMaterial>? ForeignMaterialResolver { get; set; }
+
+    internal static PixelBounds NativeProjectionBounds(int width, int height) => ViewportLayout.Fit(CameraWidth, CameraHeight, width, height);
+
+    public static BattleSceneVisibleArea VisibleArea(int width, int height, bool nativeDrawArea = false)
+    {
+        if (nativeDrawArea)
+        {
+            PixelBounds bounds = NativeProjectionBounds(width, height);
+            return BattleSceneVisibleArea.FromViewport(width, height, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        }
+        double scale = height / (double)CameraHeight;
+        double projectionWidth = CameraWidth * scale;
+        return BattleSceneVisibleArea.FromViewport(width, height, (width - projectionWidth) / 2, 0, projectionWidth, NativeDrawHeight * scale);
+    }
 
     public static NativeBattleCameraProjection Camera(SceneCameraPlacement host, Matrix4x4 originToHost)
     {
@@ -88,7 +105,8 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         Vector3 down = -Vector3.Normalize(Vector3.TransformNormal(basis.Up, inverse));
         ImmutableArray<short> words = [Q(right.X), Q(right.Y), Q(right.Z), Q(down.X), Q(down.Y), Q(down.Z), Q(forward.X), Q(forward.Y), Q(forward.Z)];
         NativeBattleActionMatrix view = new(words, NativePrecision53.RoundInteger(-Vector3.Dot(right, eye)), NativePrecision53.RoundInteger(-Vector3.Dot(down, eye)), NativePrecision53.RoundInteger(-Vector3.Dot(forward, eye)), 4096);
-        return new(view, host.FocalLength ?? 512, checked((short)(CameraWidth / 2 + host.ScreenOffset.X)), checked((short)(CameraHeight / 2 + host.ScreenOffset.Y)));
+        int centerY = (host.NativeDrawArea ? NativeDrawHeight : CameraHeight) / 2;
+        return new(view, host.FocalLength ?? 512, checked((short)(CameraWidth / 2 + host.ScreenOffset.X)), checked((short)(centerY + host.ScreenOffset.Y)));
 
         static short Q(float value) => checked((short)NativePrecision53.RoundInteger(value * 4096d));
     }
@@ -115,12 +133,15 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
             return 0;
         }
         bool skipUnsupported = effect?.SkipUnsupportedVisualOperations == true;
-        if (moduleDraws != draws || !ReferenceEquals(moduleProjection, camera) || moduleSkipsUnsupportedOperations != skipUnsupported)
+        BattleSceneVisibleArea visibleArea = VisibleArea(width, height, effect?.NativeSceneProjection == true);
+        if (moduleDraws != draws || !ReferenceEquals(moduleProjection, camera) || moduleSkipsUnsupportedOperations != skipUnsupported || moduleVisibleArea != visibleArea)
         {
+            using IDisposable scope = BattleSceneVisibleArea.Begin(visibleArea);
             preparedModule = PrepareModule(draws, camera, skipUnsupported);
             moduleDraws = draws;
             moduleProjection = camera;
             moduleSkipsUnsupportedOperations = skipUnsupported;
+            moduleVisibleArea = visibleArea;
         }
         return preparedModule is { } prepared ? RenderOrdering(renderer, prepared, source, width, height, originToHostScale, effect) : 0;
     }
@@ -174,7 +195,7 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
 
     public NativeBattlePreparedPresentation? PrepareGuardianMotion(CrossoverNativeEffectVisual visual, long callback, ushort effect, NativeBattleCameraPose camera, NativeBattleCameraProjection projection)
     {
-        if (!visual.Draws.IsDefaultOrEmpty || visual.Ordering is not { } ordering || visual.Memory is not { Textures: not null } memory || visual.PublishedFrame is not { } publication || !NativeBattleSmoothPresentation.Supports(effect))
+        if (visual.CompletedOverlay is not null || !visual.Draws.IsDefaultOrEmpty || visual.Ordering is not { } ordering || visual.Memory is not { Textures: not null } memory || visual.PublishedFrame is not { } publication || !NativeBattleSmoothPresentation.Supports(effect))
         {
             return null;
         }
@@ -215,6 +236,10 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
     internal int DrawEffectOrdering(ITriangleRenderer renderer, NativeBattleLogicalOrdering ordering, NativeBattleEffectMemory memory, NativeBattlePrimitiveFrame? publication, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect = null)
     {
         ValidateDimensions(width, height, originToHostScale);
+        if (effect?.CompletedOverlay is { } completed)
+        {
+            return RenderOrdering(renderer, (completed, memory.PrimitiveProcess?.TextureWindowCache), memory.Textures!, width, height, originToHostScale, effect);
+        }
         var (frame, windows, textures) = PrepareEffectOrdering(ordering, memory, publication, effect?.SkipUnsupportedVisualOperations == true);
         return RenderOrdering(renderer, (frame, windows), textures, width, height, originToHostScale, effect);
     }
@@ -310,8 +335,9 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
         return target;
     }
 
-    private sealed class HostPass(ITriangleRenderer host, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect) : ITriangleRenderer, ILineRenderer, INativeBattleViewportRenderer
+    internal sealed class HostPass(ITriangleRenderer host, int width, int height, float originToHostScale, CrossoverNativeEffectVisual? effect) : ITriangleRenderer, ILineRenderer, INativeBattleViewportRenderer
     {
+        private readonly PixelBounds nativeProjection = effect?.NativeSceneProjection == true ? NativeProjectionBounds(width, height) : default;
         public bool UseFullViewport { get; set; }
         public bool SkipUnsupportedVisualOperations => effect?.SkipUnsupportedVisualOperations == true;
 
@@ -363,11 +389,21 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
             // A later zero proxy depth can produce an infinite reciprocal after XY has already been projected.
             // Keep those projected coordinates and use the FFVII near plane for that vertex's depth and UV weight.
             float reciprocal = float.IsPositiveInfinity(source.ReciprocalW) ? originToHostScale : source.ReciprocalW;
-            // Match the host's centered camera and its height-based focal length on both axes.
-            Vector2 position = UseFullViewport
-                ? source.Position * new Vector2(width / (float)CameraWidth, height / (float)CameraHeight)
-                : (source.Position - new Vector2(CameraWidth / 2f, CameraHeight / 2f)) * (height / (float)CameraHeight) + new Vector2(width / 2f, height / 2f);
-            return source with { Position = position, Depth = reciprocal / originToHostScale, ReciprocalW = reciprocal };
+            Vector2 position;
+            if (UseFullViewport)
+            {
+                position = source.Position * new Vector2(width / (float)CameraWidth, height / (float)CameraHeight);
+            }
+            else if (nativeProjection.Width > 0)
+            {
+                position = new(nativeProjection.X + source.Position.X * nativeProjection.Width / CameraWidth, nativeProjection.Y + source.Position.Y * nativeProjection.Height / NativeDrawHeight);
+            }
+            else
+            {
+                position = (source.Position - new Vector2(CameraWidth / 2f, CameraHeight / 2f)) * (height / (float)CameraHeight) + new Vector2(width / 2f, height / 2f);
+            }
+            float depth = nativeProjection.Width > 0 ? 1 - source.Depth : reciprocal / originToHostScale;
+            return source with { Position = position, Depth = depth, ReciprocalW = reciprocal };
         }
     }
 }

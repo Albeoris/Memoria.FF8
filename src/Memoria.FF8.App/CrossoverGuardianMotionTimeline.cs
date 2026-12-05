@@ -11,6 +11,8 @@ internal sealed class CrossoverGuardianMotionTimeline
     private Endpoint? earlier;
     private Endpoint? latest;
 
+    internal bool HasInterval => earlier is not null;
+
     internal void Reset()
     {
         latest?.Renderer.ClearGuardianMotion();
@@ -18,7 +20,7 @@ internal sealed class CrossoverGuardianMotionTimeline
         latest = null;
     }
 
-    internal (CrossoverNativeEffectVisual Visual, SceneCameraPlacement Camera, float Alpha)? Sample(CrossoverGuestFireHostState summon, CrossoverNativeEffectVisual visual, IReadOnlySet<NativeBattleArenaPrimitiveId> suppressedArena, double hostRemainder)
+    internal (CrossoverNativeEffectVisual Visual, SceneCameraPlacement Camera, long Callback, float Alpha)? Sample(CrossoverGuestFireHostState summon, CrossoverNativeEffectVisual visual, IReadOnlySet<NativeBattleArenaPrimitiveId> suppressedArena, double hostRemainder)
     {
         if (summon.Presentation is not { InitialHostCamera: not null, Effect: { Invoked: true } owner, RenderCamera: { } camera, RenderProjection: { View: not null, FocalLength: > 0, OffsetX: not null, OffsetY: not null } projection, Action: { } action })
         {
@@ -54,7 +56,7 @@ internal sealed class CrossoverGuardianMotionTimeline
             return null;
         }
         CrossoverNativeEffectVisual? sampled = visual.Renderer.BindGuardianMotion(visual, before, after, sampledProjection, alpha);
-        return sampled is null ? null : (sampled, hostCamera, alpha);
+        return sampled is null ? null : (sampled, hostCamera, callback, alpha);
     }
 
     internal static float Fraction(long subticks, bool halfSubtick, double hostRemainder)
