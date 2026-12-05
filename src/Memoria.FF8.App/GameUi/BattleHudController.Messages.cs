@@ -140,8 +140,13 @@ public sealed partial class BattleHudController
 
     private string FormatBattleText(string encoded)
     {
-        IReadOnlyDictionary<int, string> names = TextNames();
-        return DialogueTextFormatter.FormatWithPrompts(encoded, battleLocalization?.CharacterNames(encoded, names) ?? names, buttonBindingHint: NativeButtonBindingHint);
+        IReadOnlyDictionary<int, string>? names = null;
+        if (encoded.Contains("{Char", StringComparison.Ordinal) || encoded.Contains("{Name", StringComparison.Ordinal) || LocalizationTextTrace.Find(encoded) is not null)
+        {
+            names = TextNames();
+            names = battleLocalization?.CharacterNames(encoded, names) ?? names;
+        }
+        return DialogueTextFormatter.FormatWithPrompts(encoded, names, buttonBindingHint: NativeButtonBindingHint);
     }
 
     private void ShowCommandError(string message)

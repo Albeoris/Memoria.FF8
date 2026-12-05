@@ -116,7 +116,7 @@ public sealed partial class BattleHudController
         return new(BattleAbility.LimitBreak, actor.NativeLimit!.Command, actor.NativeLimit.InvocationChoices.FirstOrDefault()?.Name ?? string.Empty);
     }
 
-    private IReadOnlyList<BattleCommandPresentation> PlayerCommandChoices => GetPlayerCommandPresentations();
+    private IReadOnlyList<BattleCommandPresentation> PlayerCommandChoices => drawingPresentation ? presentationCommandChoices ??= GetPlayerCommandPresentations() : GetPlayerCommandPresentations();
 
     internal bool IsCommandChoiceSealed(int index)
     {

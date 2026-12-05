@@ -6,6 +6,7 @@ using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -13,6 +14,41 @@ public sealed class BattleCommandPresentationTests
 {
     private const int EnemyModel = 0;
     private const int EnemyLevel = 4;
+
+    [Fact]
+    public void PlainCommandLabelsSkipTheNameMapAndLocalizedTagsUseLiveNames()
+    {
+        BattleSession battle = CreateBattle([new(1, "Attack", 0x40, 0)]);
+        string guardianName = "Wind";
+        int reads = 0;
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, guardianForceName: _ =>
+        {
+            reads++;
+            return guardianName;
+        }, readPresentationUi: BattleHudTestPresentation.Visible);
+        Assert.Equal("Attack", Assert.Single(hud.ChoiceLabels));
+        Assert.Equal(0, reads);
+
+        using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, [], "en"));
+        ResourceService resources = new(source);
+        hud.ConfigureLocalization(new(resources));
+        string key = LocalizationSourceExporter.IndexedKey("en", "kernel_battlecommands_name", 1);
+        resources.Prepare(null, localization: new(new Dictionary<string, LocalizationValue>
+        {
+            [key] = new("Call {Name Quetzacotl}", "test", "test")
+        })).Commit();
+        Assert.Equal("Call Wind", Assert.Single(hud.ChoiceLabels));
+        guardianName = "Storm";
+        BattleUiTests.TestCanvas canvas = new();
+        hud.BuildView().Draw(canvas, new UiTheme());
+        Assert.Contains("Call Storm", canvas.Texts);
+
+        resources.Prepare(null, localization: new(new Dictionary<string, LocalizationValue>
+        {
+            [key] = new("{Char Squall} attacks", "test", "test")
+        })).Commit();
+        Assert.Equal("Party attacks", Assert.Single(hud.ChoiceLabels));
+    }
 
     [Fact]
     public void Native_player_sequence_uses_the_original_command_table_and_special_command_rules()

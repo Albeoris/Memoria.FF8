@@ -89,7 +89,7 @@ public sealed partial class BattleHudController
     public string GunbladeBindingHint { get; set; } = new KeyboardInput().BindingPrompt(ControlAction.RotateRight);
     internal string GuardianForceDisplayName(int id) => guardianForceName(id);
     public IReadOnlyList<BattleCombatant> Party => session.Combatants.Where(actor => actor.IsPlayer).ToArray();
-    public IReadOnlyList<BattleAbility> Commands => PlayerCommandChoices.Select(command => command.Ability).ToArray();
+    public IReadOnlyList<BattleAbility> Commands => drawingPresentation ? presentationCommands ??= ReadCommands() : ReadCommands();
     public bool MagicAvailable => SelectedActor is { } actor && (actor.PersistentStatus & 0x10) == 0;
     public BattleAbility SelectedCommand
     {
@@ -104,6 +104,10 @@ public sealed partial class BattleHudController
         }
     }
     private bool drawingPresentation;
+    private bool presentationActorRead;
+    private BattleCombatant? presentationActor;
+    private IReadOnlyList<BattleCommandPresentation>? presentationCommandChoices;
+    private IReadOnlyList<BattleAbility>? presentationCommands;
     private IReadOnlyList<BattleActionDefinition>? presentationActionChoices;
 
     internal void BeginPresentationDraw()
@@ -114,6 +118,10 @@ public sealed partial class BattleHudController
     internal void EndPresentationDraw()
     {
         drawingPresentation = false;
+        presentationActorRead = false;
+        presentationActor = null;
+        presentationCommandChoices = null;
+        presentationCommands = null;
         drawHintSelection = null;
         drawSmartPreview = null;
         presentationActionChoices = null;
@@ -122,8 +130,10 @@ public sealed partial class BattleHudController
         presentationGuardianFormTargets = null;
     }
 
-    // Share live choices only within one draw. Input and subsequent frames must see current stocks and reservations.
+    // Share live command state only within one draw. Input and subsequent frames still read the session.
     public IReadOnlyList<BattleActionDefinition> ActionChoices => drawingPresentation ? presentationActionChoices ??= ReadActionChoices() : ReadActionChoices();
+
+    private IReadOnlyList<BattleAbility> ReadCommands() => PlayerCommandChoices.Select(command => command.Ability).ToArray();
 
     private IReadOnlyList<BattleActionDefinition> ReadActionChoices()
     {
@@ -318,9 +328,18 @@ public sealed partial class BattleHudController
     {
         get
         {
+            if (drawingPresentation && presentationActorRead)
+            {
+                return presentationActor;
+            }
             BattleCombatant? selected = session.Combatants.FirstOrDefault(actor => actor.IsPlayer && actor.Id == selectedActorId && CanChooseCommand(actor));
             selected ??= session.ReadyPlayerCommandOrder.FirstOrDefault();
             selectedActorId = selected?.Id;
+            if (drawingPresentation)
+            {
+                presentationActor = selected;
+                presentationActorRead = true;
+            }
             SynchronizeCursorActor(selected);
             return selected;
         }
