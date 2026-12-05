@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using static Memoria.FF8.Runtime.NativeBattleWaterExecutionFields;
 
 namespace Memoria.FF8.Runtime;
@@ -19,6 +20,8 @@ public sealed record NativeBattleCinematicGrid28Services(Func<NativeBattleWaterE
 /// <summary>A textured grid with projected normals, interpolated colors and per-cell ordering.</summary>
 public static class NativeBattleCinematicGrid28
 {
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> PacketWriteMask = Enumerable.Range(0, 52).Select(index => index >= 3 && index is not (0x26 or 0x27 or 0x32 or 0x33) ? NativeBattleGfPacketByteState.Known : NativeBattleGfPacketByteState.Untouched).ToImmutableArray();
+
     public static NativeBattleWaterExecutionFrame Draw(NativeBattleWaterExecutionFrame frame, NativeBattleCinematicGrid28Services services)
         => DrawCore(frame, services, 256, 16, 255, []);
 
@@ -139,14 +142,18 @@ public static class NativeBattleCinematicGrid28
                     depth = (SignedWord(unchecked(bottom + 16)) + SignedWord(unchecked(bottom + 4)) + SignedWord(unchecked(top + 16)) + SignedWord(unchecked(top + 4))) / 4;
                 }
                 uint ordering = unchecked(frame.ReadTemporaryDword(0x14C) + ((uint)depth & 0xFFFFFFFC));
-                ImmutableArray<NativeBattleGfPacketByteState> mask = Enumerable.Range(0, 52).Select(index => index >= 3 && index is not (0x26 or 0x27 or 0x32 or 0x33) ? NativeBattleGfPacketByteState.Known : NativeBattleGfPacketByteState.Untouched).ToImmutableArray();
-                ImmutableArray<uint> words = Enumerable.Range(0, 13).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(index * 4))).ToImmutableArray();
-                NativeBattleGeometryPrimitive primitive = new(0, words, []) { PhysicalWriteMask = mask };
+                uint[] words = new uint[13];
+                for (int index = 0; index < words.Length; index++)
+                {
+                    words[index] = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(index * 4));
+                }
+                NativeBattlePilotVisualGeometry? visual = null;
                 if (services.PilotIdentity is { } identity && pilotVertices is not null && pilotVertices.TryGetValue(top, out System.Numerics.Vector3 a) && pilotVertices.TryGetValue(top + 12, out System.Numerics.Vector3 b) && pilotVertices.TryGetValue(bottom, out System.Numerics.Vector3 c) && pilotVertices.TryGetValue(bottom + 12, out System.Numerics.Vector3 d))
                 {
-                    primitive = primitive with { PilotGeometry = new(identity with { Primitive = unchecked(row * 65537 + column) }, a, b, c, d, 4) };
+                    visual = new(identity with { Primitive = unchecked(row * 65537 + column) }, a, b, c, d, 4);
                 }
-                frame = services.Append(frame, output, ordering, new([new(0, data.ToImmutableArray(), mask, primitive)], 52));
+                NativeBattleGeometryPrimitive primitive = new(0, ImmutableCollectionsMarshal.AsImmutableArray(words), []) { PhysicalWriteMask = PacketWriteMask, PilotGeometry = visual };
+                frame = services.Append(frame, output, ordering, new([new(0, ImmutableCollectionsMarshal.AsImmutableArray(data), PacketWriteMask, primitive)], 52));
                 top = unchecked(top + 12);
                 bottom = unchecked(bottom + 12);
                 output = unchecked(output + 52);
@@ -175,22 +182,41 @@ public static class NativeBattleCinematicGrid28
 
         uint SlotDword(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(ReadSlot(frame, offset, 4));
         uint ManagerDword(uint offset) => CoreDword(frame, unchecked(CoreDword(frame, 0x27973EC) + offset));
-        byte[] Read(uint address, int length) => frame.Arena.Read(ArenaOffset(address, length), length);
-        short SignedWord(uint address) => BinaryPrimitives.ReadInt16LittleEndian(Read(address, 2));
-        uint Dword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(Read(address, 4));
+        short SignedWord(uint address)
+        {
+            Span<byte> data = stackalloc byte[2];
+            frame.Arena.ReadInto(ArenaOffset(address, data.Length), data);
+            return BinaryPrimitives.ReadInt16LittleEndian(data);
+        }
+
+        uint Dword(uint address)
+        {
+            Span<byte> data = stackalloc byte[4];
+            frame.Arena.ReadInto(ArenaOffset(address, data.Length), data);
+            return BinaryPrimitives.ReadUInt32LittleEndian(data);
+        }
 
         void StoreWord(uint address, ushort value)
         {
-            byte[] data = new byte[2];
+            Span<byte> data = stackalloc byte[2];
             BinaryPrimitives.WriteUInt16LittleEndian(data, value);
-            frame = frame with { Arena = frame.Arena.Write(ArenaOffset(address, 2), data) };
+            Store(address, data);
         }
 
         void StoreDword(uint address, uint value)
         {
-            byte[] data = new byte[4];
+            Span<byte> data = stackalloc byte[4];
             BinaryPrimitives.WriteUInt32LittleEndian(data, value);
-            frame = frame with { Arena = frame.Arena.Write(ArenaOffset(address, 4), data) };
+            Store(address, data);
+        }
+
+        void Store(uint address, ReadOnlySpan<byte> data)
+        {
+            NativeBattleEffectArena arena = frame.Arena.Write(ArenaOffset(address, data.Length), data);
+            if (!ReferenceEquals(arena, frame.Arena))
+            {
+                frame = frame with { Arena = arena };
+            }
         }
     }
 }

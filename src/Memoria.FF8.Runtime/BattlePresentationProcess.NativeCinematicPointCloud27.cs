@@ -160,7 +160,9 @@ public sealed partial class BattlePresentationProcess
         {
             batch = NativeBattleCinematic33Presentation.Depths(batch);
         }
-        NativeBattleEffectMemory memory = inputMemory with { Arena = current.Arena, ScriptedEffects = current.Core };
+        NativeBattleEffectMemory memory = ReferenceEquals(inputMemory.Arena, current.Arena) && ReferenceEquals(inputMemory.ScriptedEffects, current.Core)
+            ? inputMemory
+            : inputMemory with { Arena = current.Arena, ScriptedEffects = current.Core };
         NativeBattlePrimitiveFrame primitiveFrame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic packets require their current ordering table.");
         if (output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= current.Arena.LogicalLength)
         {
@@ -170,7 +172,10 @@ public sealed partial class BattlePresentationProcess
             }
             NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(memory, checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress)), primitiveFrame.Pending, batch, flags20, null, current.Arena.LogicalLength);
             memory = written.Memory;
-            graphics = graphics with { PrimitiveFrame = primitiveFrame with { Pending = written.Ordering } };
+            if (!ReferenceEquals(primitiveFrame.Pending, written.Ordering))
+            {
+                graphics = graphics with { PrimitiveFrame = primitiveFrame with { Pending = written.Ordering } };
+            }
         }
         else
         {
@@ -185,8 +190,15 @@ public sealed partial class BattlePresentationProcess
             }
             NativeBattleCommonPacketWrite written = NativeBattleCommonPacketArena.Append(process, primitiveFrame.Pending, batch, flags20);
             memory = memory with { PrimitiveProcess = written.Process };
-            graphics = graphics with { PrimitiveFrame = primitiveFrame with { Pending = written.Ordering } };
+            if (!ReferenceEquals(primitiveFrame.Pending, written.Ordering))
+            {
+                graphics = graphics with { PrimitiveFrame = primitiveFrame with { Pending = written.Ordering } };
+            }
         }
-        return (current with { Arena = memory.Arena!, Core = memory.ScriptedEffects! }, graphics, memory);
+        if (!ReferenceEquals(current.Arena, memory.Arena) || !ReferenceEquals(current.Core, memory.ScriptedEffects))
+        {
+            current = current with { Arena = memory.Arena!, Core = memory.ScriptedEffects! };
+        }
+        return (current, graphics, memory);
     }
 }

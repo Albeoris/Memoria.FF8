@@ -19,6 +19,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleActionMatrix? matrix = null;
         long referencedSlotBirth = 0;
         NativeBattleCommonPacketTransaction? commonTransaction = null;
+        NativeBattleEffectMemory? pendingCommonMemory = null;
         NativeBattleCinematicGrid28Services services = new((current, texture) => NativeBattleWaterTextureMetadata.SelectTPageB665C0(current, resources, texture), (current, texture) => new(current, NativeBattleWaterTextureMetadata.ReadClutB66640(current, resources, texture)), (current, selector) =>
         {
             NativeBattleWaterSlotBank bank = NativeBattleWaterInstructionDispatcher.CurrentBank(current, resourceLength);
@@ -91,20 +92,25 @@ public sealed partial class BattlePresentationProcess
             return new(current, projected.Projected.Depth >> 2) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix!, NativeBattleScriptedMeshPreparation.Vector(position)), projection) };
         }, (current, output, ordering, batch) =>
         {
-            NativeBattleEffectMemory previousMemory = RequireWaterMemory();
+            NativeBattleEffectMemory previousMemory = pendingCommonMemory ?? RequireWaterMemory();
             bool common = !(output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= NativeBattleEffectArena.Length);
+            // After projection the cell loop only reads the work arena. COMMON stores cannot change that input.
+            bool deferCommon = common && arenaTransaction is not null && orderingTransaction is not null && (pendingCommonMemory is not null || previousMemory.PrimitiveProcess is { CommonTransaction: null });
             NativeBattleEffectMemory appendMemory = previousMemory;
             if (common && previousMemory.PrimitiveProcess is { CommonTransaction: null } process)
             {
                 commonTransaction ??= new(process);
                 appendMemory = previousMemory with { PrimitiveProcess = process with { CommonTransaction = commonTransaction } };
             }
-            arenaTransaction?.BeginCheckpoint();
+            if (!deferCommon)
+            {
+                arenaTransaction?.BeginCheckpoint();
+            }
             if (common)
             {
                 commonTransaction?.BeginCheckpoint();
             }
-            if (orderingTransaction is not null)
+            if (orderingTransaction is not null && !ReferenceEquals(graphics.PrimitiveFrame!.Pending, orderingTransaction.View))
             {
                 graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = orderingTransaction.View } };
             }
@@ -116,17 +122,29 @@ public sealed partial class BattlePresentationProcess
             }
             catch
             {
-                arenaTransaction?.RollbackCheckpoint();
+                if (!deferCommon)
+                {
+                    arenaTransaction?.RollbackCheckpoint();
+                }
                 if (common)
                 {
                     commonTransaction?.RollbackCheckpoint();
                 }
                 throw;
             }
-            arenaTransaction?.CommitCheckpoint();
+            if (!deferCommon)
+            {
+                arenaTransaction?.CommitCheckpoint();
+            }
             if (common)
             {
                 commonTransaction?.CommitCheckpoint();
+            }
+            if (deferCommon)
+            {
+                pendingCommonMemory = written.Memory;
+                graphics = written.Graphics;
+                return written.Frame;
             }
             NativeBattleEffectMemory acceptedMemory = written.Memory;
             if (arenaTransaction is not null)
@@ -177,7 +195,18 @@ public sealed partial class BattlePresentationProcess
         {
             try
             {
-                if (arenaTransaction is not null && NativeEffectMemory is { } memory && ReferenceEquals(memory.Arena?.Transaction, arenaTransaction))
+                if (pendingCommonMemory is { } pending)
+                {
+                    // A later bad cell rolls back its own writes. Publish the cells already accepted by the grid.
+                    NativeBattleEffectArena arena = publishedArena ?? arenaTransaction!.Freeze();
+                    NativeBattlePrimitiveProcess acceptedProcess = commonTransaction!.Freeze(pending.PrimitiveProcess!);
+                    if (publishedArena is null)
+                    {
+                        orderingTransaction!.Freeze();
+                    }
+                    NativeEffectMemory = pending with { Arena = arena, PrimitiveProcess = acceptedProcess };
+                }
+                else if (arenaTransaction is not null && NativeEffectMemory is { } memory && ReferenceEquals(memory.Arena?.Transaction, arenaTransaction))
                 {
                     NativeEffectMemory = memory with { Arena = publishedArena ?? arenaTransaction.Freeze() };
                 }
@@ -202,12 +231,13 @@ public sealed partial class BattlePresentationProcess
         {
             return frame.WriteTemporaryDword(checked((int)(address - frame.TemporaryFrame.Address)), value);
         }
-        byte[] bytes = new byte[4];
+        Span<byte> bytes = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
         if (address >= NativeBattleScriptedEffectMemory.Address && (long)address - NativeBattleScriptedEffectMemory.Address <= NativeBattleScriptedEffectMemory.Length - 4)
         {
             return frame with { Core = frame.Core.Write(address, bytes) };
         }
-        return frame with { Arena = frame.Arena.Write(ArenaOffset(address, 4), bytes) };
+        NativeBattleEffectArena arena = frame.Arena.Write(ArenaOffset(address, 4), bytes);
+        return ReferenceEquals(arena, frame.Arena) ? frame : frame with { Arena = arena };
     }
 }
