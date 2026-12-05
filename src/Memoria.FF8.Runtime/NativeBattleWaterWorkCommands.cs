@@ -10,7 +10,7 @@ public static class NativeBattleWaterWorkCommands
         return Execute(frame, program, magicTextureBufferAddress, false);
     }
 
-    internal static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress, bool doubleWorkOffsets, bool addWorkspaceBanks = false, bool remasteredEffect204Workspace = false)
+    internal static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress, bool doubleWorkOffsets, bool addWorkspaceBanks = false, bool remasteredEffect204Workspace = false, uint? defaultWorkspace = null)
     {
         ushort instruction = frame.ReadTemporaryWord(0x14A);
         uint pc = NativeBattleWaterExecutionFields.CoreDword(frame, 0x2797450);
@@ -46,6 +46,7 @@ public static class NativeBattleWaterWorkCommands
                 switch (mode)
                 {
                     default:
+                        target = defaultWorkspace ?? target;
                         frame = NativeBattleWaterExecutionFields.WriteCoreDword(frame, checked(manager + 0x74), target);
                         frame = NativeBattleWaterExecutionFields.WriteCoreDword(frame, checked(manager + 0x70), target);
                         break;

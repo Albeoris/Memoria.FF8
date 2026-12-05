@@ -1708,7 +1708,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 rootBuffer = (byte)(relative / 17544);
                 cursor = new(false, (int)(relative % 17544 / 4));
             }
-            else if (readAddressedRoot is not null && nextAddress >= NativeBattleEffectNodeMemory.ArenaAddress && nextAddress - NativeBattleEffectNodeMemory.ArenaAddress <= NativeBattleEffectArena.Length - 4 && (nextAddress & 3) == 0)
+            else if (readAddressedRoot is not null && nextAddress >= NativeBattleEffectNodeMemory.ArenaAddress && nextAddress - NativeBattleEffectNodeMemory.ArenaAddress <= NativeBattleEffectArena.RemasteredLength - 4)
             {
                 addressedRoot = nextAddress;
                 cursor = new(false, -1);

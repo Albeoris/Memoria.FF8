@@ -82,6 +82,22 @@ public sealed class NativeBattleWaterWorkCommandTests
     }
 
     [Theory]
+    [InlineData(0x8021, 0x74, 0xD0000)]
+    [InlineData(0x9021, 0xB8, 0x30158)]
+    [InlineData(0xA021, 0xD4, 0x30158)]
+    public void Alternate_default_work_bank_leaves_private_and_stream_offsets_computed(ushort instruction, uint destination, uint offset)
+    {
+        uint arena = NativeBattleEffectNodeMemory.ArenaAddress;
+        NativeBattleWaterExecutionFrame frame = Fixture(instruction, 0x100, 1).WriteTemporaryByte(0x141, 0);
+        NativeBattleWaterExecutionFrame result = NativeBattleWaterWorkCommands.Execute(frame, new(0x1000, 8, Pc), null, true, defaultWorkspace: arena + 0xD0000);
+        Assert.Equal(arena + offset, WaterSchedulerFixture.ReadCoreDword(result, Manager + destination));
+        if (destination == 0x74)
+        {
+            Assert.Equal(arena + offset, WaterSchedulerFixture.ReadCoreDword(result, Manager + 0x70));
+        }
+    }
+
+    [Theory]
     [InlineData(0xFFFFFFFFu, 0x57u)]
     [InlineData(0x7FFFFFFFu, 0x80000057u)]
     public void RawPointerArithmeticWrapsWithoutDereferencingItsNewDestination(uint immediate, uint delta)

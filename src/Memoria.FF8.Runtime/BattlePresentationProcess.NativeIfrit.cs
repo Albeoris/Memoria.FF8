@@ -560,7 +560,8 @@ public sealed partial class BattlePresentationProcess
                 case 0x21:
                 case 0x7D:
                     bool remastered = this.resources.NativeGraphics!.Rules.ExecutableSha256 == NativeFieldRuntimeProfile.RemasteredEnImageHash;
-                    return NativeBattleWaterWorkCommands.Execute(current, program, RequireWaterMemory().MagicTextureBufferAddress1D99A88, resources.RemasteredDoubledWorkOffsets, addWorkspaceBanks: profile.Effect is 6 or 206 && remastered, remasteredEffect204Workspace: profile.Effect == 204 && remastered);
+                    uint? defaultWorkspace = remastered && profile.Effect == 202 ? NativeBattleEffectNodeMemory.ArenaAddress + 0xD0000u : null;
+                    return NativeBattleWaterWorkCommands.Execute(current, program, RequireWaterMemory().MagicTextureBufferAddress1D99A88, resources.RemasteredDoubledWorkOffsets, addWorkspaceBanks: profile.Effect is 6 or 206 && remastered, remasteredEffect204Workspace: profile.Effect == 204 && remastered, defaultWorkspace: defaultWorkspace);
                 case 0x20:
                     return NativeBattleWaterContextCommands.Execute(current, program, context);
                 case 0x22:

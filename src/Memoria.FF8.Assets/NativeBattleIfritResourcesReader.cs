@@ -92,16 +92,40 @@ public sealed partial class GameAssets
             IGameNativeMemorySource image = ReadNativeCinematicImage();
             NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect);
             cinematic = NativeBattleCinematicResourcesReader.Read(image, Read(magic, profile.InitialFile).ToImmutableArray(), profile) with { Files = NativeBattleCinematicFilesReader.Read(image, profile, name => Read(battle, name).ToImmutableArray()) };
-            if (effect == 205 && image.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash)
+            if (image.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash)
             {
-                NativeBattleArchiveFile modelFile = cinematic.Files.Single(file => file.FileId == 640);
-                byte[] data = cinematic.StaticData.Data.ToArray();
-                int offset = checked((int)(0x1871A5C - cinematic.StaticAddress));
-                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(offset), checked((uint)modelFile.Bytes.Length));
-                cinematic = cinematic with { StaticData = cinematic.StaticData with { Data = data.ToImmutableArray() } };
+                cinematic = ApplyRemasteredDirectoryWrites(effect, cinematic);
             }
             nativeCinematicResources.Add(effect, cinematic);
         }
         return cinematic;
+    }
+
+    private static NativeBattleCinematicResources ApplyRemasteredDirectoryWrites(int effect, NativeBattleCinematicResources cinematic)
+    {
+        if (effect is not (202 or 205))
+        {
+            return cinematic;
+        }
+
+        byte[] directory = cinematic.StaticData.Data.ToArray();
+        if (effect == 202)
+        {
+            WriteDirectoryDword(0x1873E4C, 0x78000);
+            WriteDirectoryDword(0x1873E64, 0x5B000);
+            WriteDirectoryDword(0x1873E68, 0x62000);
+        }
+        else
+        {
+            NativeBattleArchiveFile modelFile = cinematic.Files.Single(file => file.FileId == 640);
+            WriteDirectoryDword(0x1871A5C, checked((uint)modelFile.Bytes.Length));
+        }
+        return cinematic with { StaticData = cinematic.StaticData with { Data = directory.ToImmutableArray() } };
+
+        void WriteDirectoryDword(uint address, uint value)
+        {
+            int offset = checked((int)(address - cinematic.StaticAddress));
+            BinaryPrimitives.WriteUInt32LittleEndian(directory.AsSpan(offset), value);
+        }
     }
 }
