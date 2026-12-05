@@ -98,6 +98,46 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void CompressedPreparationAdmitsOnlyTheSelectedVersionWithinBothBudgets()
+    {
+        TextureBuildContext context = Context();
+        string physical = Path.GetTempFileName();
+        try
+        {
+            byte[] bytes = Bc7Dds(98);
+            File.WriteAllBytes(physical, bytes);
+            const int rgbaBytes = 32 * 16 * 4 + 16 * 8 * 4 + 8 * 4 * 4;
+            int opens = 0;
+            ModFile file = new("Demaster/Test", ModFormat.Demaster, Target(context) + ".dds", 1, () => throw new InvalidOperationException("Compressed preparation must not materialize CPU pixels."))
+            {
+                OpenTextureVersion = () =>
+                {
+                    opens++;
+                    return File.OpenRead(physical);
+                }
+            };
+            DemasterTextureResolver resolver = Resolver(file);
+            TextureBuildContext unknown = Context(pixels: Enumerable.Repeat((byte)127, 512).ToArray());
+            Assert.Null(resolver.PrepareCompressedContentUpload(unknown.Source, unknown.NativeUpload!, bytes.Length, rgbaBytes));
+            Assert.Equal(0, opens);
+            Assert.Null(resolver.PrepareCompressedContentUpload(context.Source, context.NativeUpload!, bytes.Length - 1, rgbaBytes));
+            Assert.Null(resolver.PrepareCompressedContentUpload(context.Source, context.NativeUpload!, bytes.Length, rgbaBytes - 1));
+            var prepared = resolver.PrepareCompressedContentUpload(context.Source, context.NativeUpload!, bytes.Length, rgbaBytes);
+            Assert.NotNull(prepared);
+            Assert.Equal((bytes.Length, rgbaBytes), (prepared.Value.EncodedBytes, prepared.Value.MaterializationBytes));
+            Assert.False(prepared.Value.Image.Image.HasExposedPixels);
+            Assert.Equal(3, opens);
+            TextureReplacement live = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
+            Assert.Same(prepared.Value.Image.Image, live.Image);
+            Assert.Equal(3, opens);
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+    }
+
+    [Fact]
     public void CompleteUploadSharesDecodedPixelsAndMipsAcrossResolverGenerations()
     {
         TextureBuildContext context = Context();

@@ -10,13 +10,15 @@ public sealed class Bc7TextureLevel
     private static readonly ConditionalWeakTable<PixelImage, Bc7TextureLevel> Levels = new();
     private readonly ReadOnlyMemory<byte> blocks;
 
-    internal Bc7TextureLevel(ReadOnlyMemory<byte> blocks, int rowPitch)
+    internal Bc7TextureLevel(ReadOnlyMemory<byte> blocks, int rowPitch, int encodedFileBytes)
     {
         this.blocks = blocks;
         RowPitch = rowPitch;
+        EncodedFileBytes = encodedFileBytes;
     }
 
     public int RowPitch { get; }
+    public int EncodedFileBytes { get; }
     public ReadOnlySpan<byte> Blocks => blocks.Span;
 
     /// <summary>Exposes the original block address only for the duration of a synchronous native upload.</summary>

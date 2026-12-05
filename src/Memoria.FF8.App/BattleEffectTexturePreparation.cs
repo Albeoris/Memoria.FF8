@@ -11,6 +11,8 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
 {
     private const long MaximumDecodedBytes = 32L * 1024 * 1024;
     private const int MaximumImages = 16;
+    private const long MaximumOpeningEncodedBytes = 8L * 1024 * 1024;
+    private const long MaximumOpeningMaterializationBytes = 24L * 1024 * 1024;
 
     internal bool IsCurrent => Resources.CatalogGeneration == CatalogGeneration && ReferenceEquals(Resources.GetSource<INativeBattleGfAtlasSource>(), AtlasSource);
 
@@ -27,10 +29,6 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
         if (commonTexture is not null && Resolver.CanPrepareContentUploads(Resources.Source))
         {
             PrepareCommon(commonTexture);
-        }
-        if (game is not null && effectIdentities.Contains(NativeBattleEffectIdentity.IndexFromBindingEffect(NativeBattlePcTextureUploadSource.BahamutEffect)) && Resolver.CanPrepareContentUploads(Resources.Source))
-        {
-            PrepareBahamutOpening(game);
         }
         IReadOnlyList<TextureSourceAtlasAddress> addresses = effectIdentities.Count > 0 && AtlasSource is not null ? AtlasSource.GetGfAtlasPreparationAddresses(effectIdentities) : [];
         foreach (TextureSourceAtlasAddress address in addresses)
@@ -53,6 +51,10 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             {
                 // Live texture resolution retains its ordinary validation and fallback.
             }
+        }
+        if (game is not null && effectIdentities.Contains(NativeBattleEffectIdentity.IndexFromBindingEffect(NativeBattlePcTextureUploadSource.BahamutEffect)) && Resolver.CanPrepareContentUploads(Resources.Source))
+        {
+            PrepareCompressedOpening(game);
         }
         return images.Count == 0 || !IsCurrent ? null : new(this, images.ToImmutable());
 
@@ -84,22 +86,30 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             }
         }
 
-        void PrepareBahamutOpening(GameAssets selectedGame)
+        void PrepareCompressedOpening(GameAssets selectedGame)
         {
-            if (!IsCurrent || images.Count >= MaximumImages || remaining == 0)
+            if (!IsCurrent)
             {
                 return;
             }
+            long encodedRemaining = MaximumOpeningEncodedBytes;
+            long materializationRemaining = MaximumOpeningMaterializationBytes;
             try
             {
                 NativeBattleEffectBinding binding = selectedGame.ReadBattleEffectBinding(NativeBattlePcTextureUploadSource.BahamutEffect);
                 foreach (TextureSourceUpload upload in NativeBattlePcTextureUploadSource.BahamutOpeningPages(binding))
                 {
-                    if (!IsCurrent || images.Count >= MaximumImages || remaining == 0)
+                    if (!IsCurrent)
                     {
                         break;
                     }
-                    Add(Resolver.PrepareContentUpload(Resources.Source, upload, remaining));
+                    var prepared = Resolver.PrepareCompressedContentUpload(Resources.Source, upload, encodedRemaining, materializationRemaining);
+                    if (prepared is { } ready && seen.Add(ready.Image.Image))
+                    {
+                        images.Add(ready.Image);
+                        encodedRemaining -= ready.EncodedBytes;
+                        materializationRemaining -= ready.MaterializationBytes;
+                    }
                 }
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)

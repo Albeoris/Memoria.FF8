@@ -45,10 +45,15 @@ public static class TextureImageDecoder
         }
     }
 
+    internal static bool HasBc7LevelHeader(ReadOnlySpan<byte> bytes, string path)
+    {
+        return Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase) && IsDdsDx10Texture(bytes) && (Read(bytes, 80) & 4) != 0 && Read(bytes, 84) == 0x30315844 && Read(bytes, 128) is 98 or 99;
+    }
+
     // The caller supplies its private, version-checked file buffer and transfers ownership on success.
     internal static DecodedTextureImage? RetainBc7Levels(byte[] bytes, string path)
     {
-        if (!Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase) || !IsDdsDx10Texture(bytes) || (Read(bytes, 80) & 4) == 0 || Read(bytes, 84) != 0x30315844 || Read(bytes, 128) is not (98 or 99))
+        if (!HasBc7LevelHeader(bytes, path))
         {
             return null;
         }
@@ -78,7 +83,7 @@ public static class TextureImageDecoder
                 Bc7TextureLevel.Release(image!);
                 return DecodeBlocks(new BcDecoder(), blocks.Span, mipWidth, mipHeight, CompressionFormat.Bc7);
             });
-            new Bc7TextureLevel(blocks, pitch).Register(image);
+            new Bc7TextureLevel(blocks, pitch, bytes.Length).Register(image);
             levels.Add(image);
             offset += length;
             width = Math.Max(1, width / 2);

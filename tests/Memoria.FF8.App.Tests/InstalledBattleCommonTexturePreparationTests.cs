@@ -25,11 +25,21 @@ public sealed class InstalledBattleCommonTexturePreparationTests
         NativeBattleEffectBinding binding = game.ReadBattleEffectBinding(NativeBattlePcTextureUploadSource.BahamutEffect);
         IReadOnlyList<TextureSourceUpload> uploads = NativeBattlePcTextureUploadSource.BahamutOpeningPages(binding);
         Assert.Equal(2, uploads.Count);
+        GameState field = ExpandedBattleEffectMatrixTests.PrepareField(TestResources.GameDirectory, game.ReadColdProcessNativeBattleMemory());
+        using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(TestResources.GameDirectory, field, ExpandedBattleInstalledEntry.Formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: ConfigureGuardians, allies: 3, additionalEnemies: 0, selectedResources: host.Resources);
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        IReadOnlySet<int> selected = InstalledBattlePresentation.PrepareActionResources(battle, battle.ReadDefinition(), world.ValidationAssets);
+        int bahamut = NativeBattleEffectIdentity.IndexFromBindingEffect(binding.Effect);
+        Assert.All(new[] { 89, 115, bahamut }, effect => Assert.Contains(effect, selected));
         int contextCount = host.Resources.CaptureTextureContextsForPreparation().Count;
         Assert.Null(source.Prepare(new HashSet<int>(), game: game));
-        int identity = NativeBattleEffectIdentity.IndexFromBindingEffect(binding.Effect);
-        PreparedBattleEffectImages? result = await Task.Run(() => source.Prepare(new HashSet<int> { identity }, game: game));
+        NativeBattleEffectInitializerAsset common = GameAssets.ReadNativeCommonEffectTexture(host.Resources);
+        HashSet<int> named = [.. selected.Where(effect => effect != bahamut)];
+        PreparedBattleEffectImages prior = Assert.IsType<PreparedBattleEffectImages>(await Task.Run(() => source.Prepare(named, common, game)));
+        PreparedBattleEffectImages prepared = Assert.IsType<PreparedBattleEffectImages>(await Task.Run(() => source.Prepare(selected, common, game)));
         Assert.Equal(contextCount, host.Resources.CaptureTextureContextsForPreparation().Count);
+        Assert.Equal(3, prior.Images.Count(candidate => candidate.Image is { Width: 1536, Height: 1536 }));
+        Assert.All(prior.Images, priorImage => Assert.Contains(prepared.Images, candidate => ReferenceEquals(candidate.Image, priorImage.Image)));
 
         for (int index = 0; index < uploads.Count; index++)
         {
@@ -38,10 +48,27 @@ public sealed class InstalledBattleCommonTexturePreparationTests
             TextureBuildContext context = new(key, host.Resources.Source, host.Resources.CatalogGeneration, "native-pc-texture-upload", upload.Width, upload.Height, static () => throw new InvalidOperationException("The selected fixture supplies replacement pixels.")) { NativeUpload = upload };
             AssetHandle<TextureValue>? live = host.Resources.GetTextureReplacement(context);
             Assert.SkipUnless(live is not null, "The selected package fixture does not replace both original opening pages.");
-            PreparedBattleEffectImages prepared = Assert.IsType<PreparedBattleEffectImages>(result);
-            Assert.Contains(prepared.Images, candidate => ReferenceEquals(candidate.Image, live!.Value.Image));
+            Assert.DoesNotContain(prior.Images, candidate => ReferenceEquals(candidate.Image, live!.Value.Image));
+            Assert.Contains(prepared.Images, candidate => ReferenceEquals(candidate.Image, live!.Value.Image) && Bc7TextureLevel.Find(candidate.Image) is not null);
             host.Resources.Release([key]);
         }
+        host.Resources.Prepare(null).Commit();
+        Assert.Null(source.Prepare(selected, common, game));
+    }
+
+    private static NativeCharacterVitals ConfigureGuardians(NativeCharacterVitals vitals)
+    {
+        foreach (int guardian in new[] { 0, 12, 14 })
+        {
+            vitals = vitals.AcquireGuardianForce(guardian);
+            if (!vitals.Records[0].Junction.GuardianForceAssignments.Contains(guardian))
+            {
+                vitals = vitals.ToggleGuardianForceJunction(0, guardian);
+            }
+        }
+        int ability = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3);
+        Assert.True(ability >= 0);
+        return vitals.SetJunctionAbility(0, 0, 20 + ability, true);
     }
 
     [Fact]
