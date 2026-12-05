@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Numerics;
 using System.Reflection;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
@@ -70,6 +71,37 @@ public sealed class AppSparseReplayPixelTests
         NativeBattleSceneReplaySource expectedParent = new(reference, Textures, BattleSceneVisibleArea.Native);
         var pool = childPool.Add(2, new(parent, Textures, BattleSceneVisibleArea.Native));
         Assert.Equal(FullWords(width, height, expectedParent, pool), ReplayWords(width, height, pool, 2));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clipped_source_replay_preserves_both_copy_regions_and_full_raster_tails(bool tail)
+    {
+        const int width = 853;
+        const int height = 479;
+        NativeBattlePreparedPrimitiveFrame pattern = PatternFrame();
+        if (tail)
+        {
+            pattern = pattern with { LastPcRenderTail = new(1, new(0, 0, 320, 216)) };
+        }
+        NativeBattleSceneReplaySource source = new(pattern, Textures, new(-173, -91, 2731, 1847));
+        var pool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, source);
+        NativeBattlePreparedPrimitiveFrame consumer = CopyFrame(1) with { SceneReplaySources = pool };
+        NativeBattlePcTextureWindowPixels ordered = consumer.LastTextureSnapshots!.Value[0];
+        NativeBattleSceneCopyRegion region = ordered.SceneCopies!.Value[0];
+        consumer = consumer with { LastTextureSnapshots = [ordered with { SceneCopies = [region with { Width = 32, Height = 96, SourceX = 162, SourceY = 37 }, region with { X = 448, Width = 32, Height = 96, SourceX = 208, SourceY = 57 }] }] };
+        BattleRenderer full = new(width, height);
+        byte[] expected = full.RenderNativePrimitiveFrame(consumer, Textures, capabilities: Capabilities);
+        NativeBattleTextureReplacement unrelated = new(0, 0, 0, 0, 1, 1, new PixelImage(1, 1), 1, [0, 0], []);
+        BattleRenderer clipped = new(width, height);
+        byte[] actual = clipped.RenderNativePrimitiveFrame(consumer, Textures, capabilities: Capabilities, replacements: [unrelated]);
+
+        Assert.Equal(expected, actual);
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        object context = typeof(BattleRenderer).GetField("sceneReplayContext", fields)!.GetValue(clipped)!;
+        var bounds = (Dictionary<long, PixelBounds>)context.GetType().GetField("ClippedWords", fields)!.GetValue(context)!;
+        Assert.Equal(new PixelBounds(162, 37, 78, 116), bounds[1]);
     }
 
     [Fact]
@@ -145,8 +177,8 @@ public sealed class AppSparseReplayPixelTests
     {
         typeof(BattleRenderer).GetField("sceneCopyUiTexture", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(renderer, (Func<int, int, bool, PixelImage>)ResolveUi);
         NativeBattlePreparedPrimitiveFrame frame = Frame([]) with { SceneReplaySources = pool };
-        typeof(BattleRenderer).GetMethod("BeginSceneReplay", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [frame, Capabilities, null, null]);
-        return (ReadOnlyMemory<ushort>)typeof(BattleRenderer).GetMethod("ReplaySceneWords", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [frame, id, Capabilities])!;
+        typeof(BattleRenderer).GetMethod("BeginSceneReplay", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [frame, Capabilities, null, null, null]);
+        return (ReadOnlyMemory<ushort>)typeof(BattleRenderer).GetMethod("ReplaySceneWords", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [frame, id, Capabilities, null])!;
     }
 
     [Fact]

@@ -184,7 +184,7 @@ public sealed partial class BattleRenderer
         sceneCopyUiTexture = uiTexture;
         if (!isSceneReplay)
         {
-            BeginSceneReplay(frame, capabilities, replacements, effectTextureSource);
+            BeginSceneReplay(frame, capabilities, replacements, effectTextureSource, textures);
         }
         for (int index = 3; TriangleRenderer is null && index < pixels.Length; index += 4)
         {
@@ -277,7 +277,7 @@ public sealed partial class BattleRenderer
                 sceneCopyImageBytes = 0;
                 if (!isSceneReplay)
                 {
-                    BeginSceneReplay(layer.Primitives, capabilities, replacements, textureSource);
+                    BeginSceneReplay(layer.Primitives, capabilities, replacements, textureSource, layer.Textures);
                 }
                 SubmitNativePrimitives(layer.Primitives, layer.Textures, camera, capabilities, layer.TextureWindows, replacements, null, default);
             }
@@ -1292,6 +1292,17 @@ public sealed partial class BattleRenderer
         int right = triangle.Right;
         int top = Math.Max(triangle.Top, stripeTop);
         int bottom = Math.Min(triangle.Bottom, stripeBottom);
+        if (sceneReplaySampleColumns is not null && sceneReplayPixelBounds is { } clipped)
+        {
+            left = Math.Max(left, clipped.X);
+            right = Math.Min(right, clipped.X + clipped.Width - 1);
+            top = Math.Max(top, clipped.Y);
+            bottom = Math.Min(bottom, clipped.Y + clipped.Height - 1);
+            if (left > right || top > bottom)
+            {
+                return;
+            }
+        }
         for (int y = top; y <= bottom; y++)
         {
             if (sceneReplaySampleRows is { } sampleRows && !sampleRows[y])

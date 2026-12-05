@@ -17,10 +17,14 @@ public sealed partial class BattleRenderer
     private sealed class SceneReplayContext
     {
         internal readonly Dictionary<long, ReadOnlyMemory<ushort>> Words = [];
+        internal readonly Dictionary<long, PixelBounds> ClippedWords = [];
         internal readonly HashSet<long> Active = [];
         internal readonly HashSet<long> Requested = [];
         internal SceneReplayMemo? Memo;
         internal List<SceneReplayBuffer> Buffers = [];
+        internal NativeBattlePreparedPrimitiveFrame? DemandFrame;
+        internal NativeBattleEffectTextureState? DemandTextures;
+        internal Dictionary<long, PixelBounds>? Demand;
     }
 
     private sealed class SceneReplayMemo
@@ -75,6 +79,7 @@ public sealed partial class BattleRenderer
     private BattleRenderer? sceneReplayRootRenderer;
     private bool[]? sceneReplaySampleColumns;
     private bool[]? sceneReplaySampleRows;
+    private PixelBounds? sceneReplayPixelBounds;
     private bool isSceneReplay;
     private Func<int, int, bool, PixelImage>? sceneCopyUiTexture;
     private readonly record struct SceneCopyTextureKey(PixelImage Image, ImmutableArray<NativeBattleSceneCopyRegion> Regions, NativeBattlePcTextureWindowSelection Window, ushort Page, ImmutableArray<ushort> Palette, int? Blend, NativeBattlePcDirectTextureFormat? Format, byte? PaletteShift, bool SubtractUsesNormalizedColor);
@@ -128,7 +133,7 @@ public sealed partial class BattleRenderer
         return resolved.DrawMode.BlendMode is not (>= 0 and <= 3);
     }
 
-    private void BeginSceneReplay(NativeBattlePreparedPrimitiveFrame frame, NativeBattlePrimitiveCapabilities? capabilities, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? textureSource)
+    private void BeginSceneReplay(NativeBattlePreparedPrimitiveFrame frame, NativeBattlePrimitiveCapabilities? capabilities, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? textureSource, NativeBattleEffectTextureState? textures)
     {
         sceneReplayContext = new() { Buffers = sceneReplayContext.Buffers };
         ImmutableDictionary<long, NativeBattleSceneReplaySource>? sources = frame.SceneReplaySources;
@@ -136,6 +141,11 @@ public sealed partial class BattleRenderer
         if (sources is null || sources.Count > 64 || replacements is { Count: > 0 } || populatedUi)
         {
             sceneReplayMemo = null;
+            if (sources is { Count: > 0 and <= 64 })
+            {
+                sceneReplayContext.DemandFrame = frame;
+                sceneReplayContext.DemandTextures = textures;
+            }
             return;
         }
         long generation = textureSource?.Generation ?? 0;
@@ -153,6 +163,81 @@ public sealed partial class BattleRenderer
             };
         }
         sceneReplayContext.Memo = sceneReplayMemo;
+    }
+
+    private static Dictionary<long, PixelBounds> CollectSceneReplayDemand(NativeBattlePreparedPrimitiveFrame frame, NativeBattleEffectTextureState? textures)
+    {
+        Dictionary<long, PixelBounds> demand = [];
+        Visit(frame, textures);
+        foreach (NativeBattleSceneReplaySource source in frame.SceneReplaySources!.Values)
+        {
+            Visit(source.Frame, source.Textures);
+        }
+        return demand;
+
+        void Visit(NativeBattlePreparedPrimitiveFrame prepared, NativeBattleEffectTextureState? state)
+        {
+            Add(state?.SceneCopies);
+            if (state?.PresentationTextures is { } actorBanks)
+            {
+                foreach (NativeBattlePresentationTextureBank actor in actorBanks.Values)
+                {
+                    Add(actor.Textures.SceneCopies);
+                }
+            }
+            foreach (NativeBattlePcTextureWindowPixels ordered in prepared.LastTextureSnapshots ?? [])
+            {
+                Add(ordered.SceneCopies);
+            }
+            foreach (ref readonly NativeBattleLogicalResolvedCommand command in prepared.LastCommands)
+            {
+                Add(command.DrawMode.SampledStagePixels?.SceneCopies);
+            }
+        }
+
+        void Add(ImmutableArray<NativeBattleSceneCopyRegion>? regions)
+        {
+            if (regions is not { IsDefaultOrEmpty: false } retained)
+            {
+                return;
+            }
+            foreach (NativeBattleSceneCopyRegion region in retained)
+            {
+                if (region.Capture.ReplaySourceId is not long id || SceneReplayWordBounds(region) is not { } words)
+                {
+                    continue;
+                }
+                if (demand.TryGetValue(id, out PixelBounds previous))
+                {
+                    int left = Math.Min(previous.X, words.X);
+                    int top = Math.Min(previous.Y, words.Y);
+                    int right = Math.Max(previous.X + previous.Width, words.X + words.Width);
+                    int bottom = Math.Max(previous.Y + previous.Height, words.Y + words.Height);
+                    words = new(left, top, right - left, bottom - top);
+                }
+                demand[id] = words;
+            }
+        }
+    }
+
+    private static PixelBounds? SceneReplayWordBounds(NativeBattleSceneCopyRegion region)
+    {
+        long firstY = Math.Max(region.SourceY, region.Capture.PaddingTop);
+        long lastY = Math.Min((long)region.SourceY + region.Height - 1, (long)region.Capture.Height - region.Capture.PaddingBottom - 1);
+        if (region.Width <= 0 || lastY < firstY)
+        {
+            return null;
+        }
+        int left = Math.Clamp(region.SourceX, 0, NativeBattleSceneReplaySource.WordWidth - 1);
+        int right = (int)Math.Clamp((long)region.SourceX + region.Width - 1, 0, NativeBattleSceneReplaySource.WordWidth - 1);
+        int top = (int)Math.Clamp(firstY - region.Capture.PaddingTop, 0, NativeBattleSceneReplaySource.WordHeight - 1);
+        int bottom = (int)Math.Clamp(lastY - region.Capture.PaddingTop, 0, NativeBattleSceneReplaySource.WordHeight - 1);
+        return new(left, top, right - left + 1, bottom - top + 1);
+    }
+
+    private static bool ContainsSceneReplayWords(PixelBounds outer, PixelBounds inner)
+    {
+        return inner.X >= outer.X && inner.Y >= outer.Y && inner.X + inner.Width <= outer.X + outer.Width && inner.Y + inner.Height <= outer.Y + outer.Height;
     }
 
     private PixelImage ApplySceneCopyTexture(NativeBattlePreparedPrimitiveFrame frame, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePrimitiveColorState colors, PixelImage image)
@@ -236,7 +321,7 @@ public sealed partial class BattleRenderer
                 }
                 if (source.IsEmpty)
                 {
-                    source = ReplaySceneWords(frame, selected.Capture.ReplaySourceId!.Value, capabilities).Span;
+                    source = ReplaySceneWords(frame, selected.Capture.ReplaySourceId!.Value, capabilities, selected).Span;
                 }
                 int sampleX = Math.Clamp(sourceX, 0, 319);
                 int sampleY = Math.Clamp(sourceY - selected.Capture.PaddingTop, 0, 215);
@@ -269,11 +354,26 @@ public sealed partial class BattleRenderer
         return result;
     }
 
-    private ReadOnlyMemory<ushort> ReplaySceneWords(NativeBattlePreparedPrimitiveFrame frame, long id, NativeBattlePrimitiveCapabilities? capabilities)
+    private ReadOnlyMemory<ushort> ReplaySceneWords(NativeBattlePreparedPrimitiveFrame frame, long id, NativeBattlePrimitiveCapabilities? capabilities, NativeBattleSceneCopyRegion? region)
     {
+        PixelBounds? requested = region is null ? null : SceneReplayWordBounds(region);
+        PixelBounds? clipped = null;
         if (sceneReplayContext.Words.TryGetValue(id, out ReadOnlyMemory<ushort> cached))
         {
-            return cached;
+            if (!sceneReplayContext.ClippedWords.TryGetValue(id, out PixelBounds previous) || requested is { } required && ContainsSceneReplayWords(previous, required))
+            {
+                return cached;
+            }
+            sceneReplayContext.Words.Remove(id);
+            sceneReplayContext.ClippedWords.Remove(id);
+        }
+        else if (requested is { } required && sceneReplayContext.DemandFrame is { } demandFrame)
+        {
+            sceneReplayContext.Demand ??= CollectSceneReplayDemand(demandFrame, sceneReplayContext.DemandTextures);
+            if (sceneReplayContext.Demand.TryGetValue(id, out PixelBounds demand) && ContainsSceneReplayWords(demand, required))
+            {
+                clipped = demand;
+            }
         }
         ImmutableDictionary<long, NativeBattleSceneReplaySource> sources = frame.SceneReplaySources ?? throw new InvalidDataException("Scene texture sampling requires its retained source pool.");
         if (!sources.TryGetValue(id, out NativeBattleSceneReplaySource? source))
@@ -341,19 +441,29 @@ public sealed partial class BattleRenderer
             renderer.TextureFiltering = TextureFiltering;
             NativeBattlePreparedPrimitiveFrame sourceFrame = source.Frame with { SceneReplaySources = sources };
             renderer.ConfigureSceneReplaySampling(sourceFrame);
+            PixelBounds export = clipped ?? new(0, 0, NativeBattleSceneReplaySource.WordWidth, NativeBattleSceneReplaySource.WordHeight);
+            int left = SceneReplaySamplePixel(export.X, Width, NativeBattleSceneReplaySource.WordWidth);
+            int right = SceneReplaySamplePixel(export.X + export.Width - 1, Width, NativeBattleSceneReplaySource.WordWidth);
+            int top = SceneReplaySamplePixel(export.Y, Height, NativeBattleSceneReplaySource.WordHeight);
+            int bottom = SceneReplaySamplePixel(export.Y + export.Height - 1, Height, NativeBattleSceneReplaySource.WordHeight);
+            renderer.sceneReplayPixelBounds = clipped is not null ? new(left, top, right - left + 1, bottom - top + 1) : null;
             byte[] rgba = renderer.RenderNativePrimitiveFrame(sourceFrame, source.Textures, capabilities: capabilities, replacements: nativeModelReplacements, uiFrame: source.UiFrame, uiTexture: sceneCopyUiTexture, effectTextureSource: nativeEffectTextureSource);
-            ushort[] words = new ushort[320 * 216];
-            for (int y = 0; y < 216; y++)
+            ushort[] words = new ushort[NativeBattleSceneReplaySource.WordWidth * NativeBattleSceneReplaySource.WordHeight];
+            for (int y = export.Y; y < export.Y + export.Height; y++)
             {
-                int py = Math.Min(Height - 1, (int)(((long)y * 2 + 1) * Height / (216 * 2L)));
-                for (int x = 0; x < 320; x++)
+                int py = SceneReplaySamplePixel(y, Height, NativeBattleSceneReplaySource.WordHeight);
+                for (int x = export.X; x < export.X + export.Width; x++)
                 {
-                    int px = Math.Min(Width - 1, (int)(((long)x * 2 + 1) * Width / (320 * 2L)));
+                    int px = SceneReplaySamplePixel(x, Width, NativeBattleSceneReplaySource.WordWidth);
                     int offset = (py * Width + px) * 4;
-                    words[y * 320 + x] = (ushort)((rgba[offset] >> 3) | (rgba[offset + 1] >> 3) << 5 | (rgba[offset + 2] >> 3) << 10);
+                    words[y * NativeBattleSceneReplaySource.WordWidth + x] = (ushort)((rgba[offset] >> 3) | (rgba[offset + 1] >> 3) << 5 | (rgba[offset + 2] >> 3) << 10);
                 }
             }
             sceneReplayContext.Words.Add(id, words);
+            if (clipped is { } bound)
+            {
+                sceneReplayContext.ClippedWords.Add(id, bound);
+            }
             if (root)
             {
                 sceneReplayContext.Memo?.Add(id, words);
@@ -387,5 +497,10 @@ public sealed partial class BattleRenderer
             }
             sceneReplayContext.Active.Remove(id);
         }
+    }
+
+    private static int SceneReplaySamplePixel(int coordinate, int extent, int nativeExtent)
+    {
+        return Math.Min(extent - 1, (int)(((long)coordinate * 2 + 1) * extent / (nativeExtent * 2L)));
     }
 }
