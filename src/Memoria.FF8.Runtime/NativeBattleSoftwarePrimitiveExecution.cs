@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -542,16 +543,18 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         switch (command.Opcode)
         {
             case 0xE1:
-                State = State with { Texture = NativeSoftwareTexturePreparation.PrepareTPageState45B960(State.Texture, unchecked((ushort)value), out _) };
+                NativeSoftwareTextureState texture = NativeSoftwareTexturePreparation.PrepareTPageState45B960(State.Texture, unchecked((ushort)value), out _);
+                if (!ReferenceEquals(texture, State.Texture))
+                {
+                    State = State with { Texture = texture };
+                }
                 break;
             case 0xE3:
-                State = State with { Environment = NativeSoftwareDrawingEnvironment.WriteE345BA30(State.Environment, value), SceneCapture = command.SceneCapture is { Kind: NativeBattleSceneCaptureKind.SourceEnvironment } capture ? capture : null };
-                PublishCurrentEnvironmentFields();
+                PublishCurrentEnvironment(NativeSoftwareDrawingEnvironment.WriteE345BA30(State.Environment, value), command.SceneCapture is { Kind: NativeBattleSceneCaptureKind.SourceEnvironment } capture ? capture : null);
                 break;
             case 0xE4:
                 NativeSoftwareEnvironmentUpdate update = NativeSoftwareDrawingEnvironment.WriteE445BA60(State.Environment, value);
-                State = State with { Environment = update.State };
-                PublishCurrentEnvironmentFields();
+                PublishCurrentEnvironment(update.State, State.SceneCapture);
                 if (update.Invalidation is { } rectangle)
                 {
                     NativeBattleEffectTextureState priorTextures = Textures;
@@ -560,29 +563,31 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
                 }
                 break;
             case 0xE5:
-                State = State with { Environment = NativeSoftwareDrawingEnvironment.WriteE545BAD0(State.Environment, value) };
-                PublishCurrentEnvironmentFields();
+                PublishCurrentEnvironment(NativeSoftwareDrawingEnvironment.WriteE545BAD0(State.Environment, value), State.SceneCapture);
                 break;
         }
     }
 
-    private void PublishCurrentEnvironmentFields()
+    private void PublishCurrentEnvironment(NativeSoftwareDrawingEnvironmentState environment, NativeBattleSceneCapture? capture)
     {
         NativeSoftwareDrawingEnvironmentBuffers buffers = State.EnvironmentBuffers ?? throw new NotSupportedException("Native state commands require their retained DRAWENV global owner.");
         ImmutableArray<byte> current = buffers.CurrentGlobal ?? throw new NotSupportedException("Native state commands require the actual complete current DRAWENV record.");
         buffers.Validate();
-        NativeSoftwareDrawingEnvironmentState environment = State.Environment;
         NativeSoftwareEnvironmentDerived derived = environment.Derived ?? throw new NotSupportedException("Native state commands require their recalculated environment outputs.");
-        byte[] bytes = current.ToArray();
-        Word(0, unchecked((ushort)environment.TopLeftX!.Value));
-        Word(2, unchecked((ushort)environment.TopLeftY!.Value));
-        Word(4, derived.Width);
-        Word(6, derived.Height);
-        Word(8, unchecked((ushort)environment.OffsetX!.Value));
-        Word(10, unchecked((ushort)environment.OffsetY!.Value));
-        State = State with { EnvironmentBuffers = buffers with { CurrentGlobal = bytes.ToImmutableArray() } };
-
-        void Word(int offset, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(offset), value);
+        Span<byte> fields = stackalloc byte[12];
+        BinaryPrimitives.WriteUInt16LittleEndian(fields, unchecked((ushort)environment.TopLeftX!.Value));
+        BinaryPrimitives.WriteUInt16LittleEndian(fields[2..], unchecked((ushort)environment.TopLeftY!.Value));
+        BinaryPrimitives.WriteUInt16LittleEndian(fields[4..], derived.Width);
+        BinaryPrimitives.WriteUInt16LittleEndian(fields[6..], derived.Height);
+        BinaryPrimitives.WriteUInt16LittleEndian(fields[8..], unchecked((ushort)environment.OffsetX!.Value));
+        BinaryPrimitives.WriteUInt16LittleEndian(fields[10..], unchecked((ushort)environment.OffsetY!.Value));
+        if (!fields.SequenceEqual(current.AsSpan(0, fields.Length)))
+        {
+            byte[] updated = current.ToArray();
+            fields.CopyTo(updated);
+            buffers = buffers with { CurrentGlobal = ImmutableCollectionsMarshal.AsImmutableArray(updated) };
+        }
+        State = State with { Environment = environment, EnvironmentBuffers = buffers, SceneCapture = capture };
     }
 
     private void ExecuteImageTransfer(NativeBattleLogicalCommandReference command)

@@ -99,11 +99,41 @@ public sealed class NativeBattleSoftwarePrimitiveExecutionTests
         NativeBattleSoftwarePrimitiveExecution execution = Capture();
         NativeBattleLogicalCommand e1 = new(new("test", 0, 0), 1, 0xE1, [0xE10000B4], 1, [], null);
         execution.ExecuteNormal(e1, new(0xB4), 0);
-        NativeSoftwareTextureState retained = execution.State.Texture;
+        NativeBattleSoftwarePrimitiveState retained = execution.State;
         execution.ExecuteSoftware(e1);
-        Assert.Same(retained, execution.State.Texture);
+        Assert.Same(retained, execution.State);
         Assert.Equal((ushort)0xB4, execution.SynchronizeDrawMode(new(0)).TexturePage);
         Assert.False(execution.State.Texture.TexturePointerIsNull);
+    }
+
+    [Fact]
+    public void RepeatedRectangleWritesRetainTheirDrawEnvironmentBytesAndStillPublishSceneCapture()
+    {
+        NativeBattleSoftwarePrimitiveExecution execution = Capture();
+        NativeSoftwareDrawingEnvironmentBuffers retained = execution.State.EnvironmentBuffers!;
+        NativeBattleSceneCapture capture = new(BattleSceneVisibleArea.Native, NativeBattleSceneCaptureKind.SourceEnvironment);
+        NativeBattleLogicalCommand e3 = Command(0xE3, 704u | 256u << 10);
+        execution.ExecuteNormal(e3 with { SceneCapture = capture }, new(0), 0);
+        Assert.Same(retained, execution.State.EnvironmentBuffers);
+        Assert.Same(capture, execution.State.SceneCapture);
+
+        execution.ExecuteNormal(e3, new(0), 0);
+        Assert.Same(retained, execution.State.EnvironmentBuffers);
+        Assert.Null(execution.State.SceneCapture);
+        execution.ExecuteNormal(Command(0xE5, 700u | 255u << 11), new(0), 0);
+        NativeSoftwareDrawingEnvironmentBuffers changed = execution.State.EnvironmentBuffers!;
+        Assert.NotSame(retained, changed);
+        Assert.Equal((short)700, BinaryPrimitives.ReadInt16LittleEndian(changed.CurrentGlobal!.Value.AsSpan(8, 2)));
+        Assert.Equal((short)704, BinaryPrimitives.ReadInt16LittleEndian(retained.CurrentGlobal!.Value.AsSpan(8, 2)));
+    }
+
+    [Fact]
+    public void UnchangedRectangleStillRequiresACompleteCurrentDrawEnvironment()
+    {
+        NativeBattleSoftwarePrimitiveExecution original = Capture();
+        NativeSoftwareDrawingEnvironmentBuffers invalid = original.State.EnvironmentBuffers! with { CurrentGlobal = [0] };
+        NativeBattleSoftwarePrimitiveExecution execution = new(original.State with { EnvironmentBuffers = invalid }, original.Textures, Table(), true, original.Cache!);
+        Assert.Throws<InvalidDataException>(() => execution.ExecuteNormal(Command(0xE3, 704u | 256u << 10), new(0), 0));
     }
 
     [Fact]
