@@ -118,6 +118,28 @@ public sealed class NativeBattleEffectPresentationPacketCollectorTests
         }
     }
 
+    [Fact]
+    public void Dense_batch_allocates_linear_storage_and_keeps_each_reference()
+    {
+        const int count = 2048;
+        ImmutableArray<NativeBattleGfGeometryAttempt> attempts = Enumerable.Range(0, count).Select(index => Attempt(index * 8, true)).ToImmutableArray();
+        NativeBattleGfGeometryBatch batch = new(attempts, count * 8);
+        ImmutableArray<NativeBattlePrimitiveReference> previous = [new("off_B6D094", 1, 12)];
+
+        _ = NativeBattleEffectPresentationPackets.Record(previous, "off_B6D070", 0, 20, batch);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ImmutableArray<NativeBattlePrimitiveReference> next = NativeBattleEffectPresentationPackets.Record(previous, "off_B6D070", 0, 20, batch);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(allocated, 0, 128L * count);
+        Assert.Equal(count + 1, next.Length);
+        Assert.Same(previous[0], next[0]);
+        for (int index = 0; index < count; index++)
+        {
+            Assert.Equal(new("off_B6D070", 0, 20 + index * 8), next[index + 1]);
+        }
+    }
+
     private static NativeBattleGfGeometryAttempt Attempt(int offset, bool accepted)
     {
         return new(offset, [0, 1, 2, 3, 4, 5, 6, 7], [NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known], accepted ? new(1, [0x01000000, 0xE1000000], []) : null);
