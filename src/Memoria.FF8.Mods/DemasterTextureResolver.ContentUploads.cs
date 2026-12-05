@@ -40,7 +40,8 @@ public sealed partial class DemasterTextureResolver
                 contentUploadHashes[fingerprint.High64] = fingerprint.Low64;
             }
             bool whole = upload.X == 0 && upload.Y == 0 && upload.RegionWidth == upload.Width && upload.RegionHeight == upload.Height;
-            DecodedModImage decoded = ReadContentImage(file, retainBc7: whole);
+            BattleContentRetention? retention = upload.ContentRetentionScope is BattleContentRetention scope && ReferenceEquals(scope.Resolver, this) ? scope : null;
+            DecodedModImage decoded = ReadContentImage(file, retainBc7: whole, retention);
             ValidateContentImageDimensions(file, upload, decoded);
             if (whole)
             {
@@ -86,7 +87,7 @@ public sealed partial class DemasterTextureResolver
         }
     }
 
-    private DecodedModImage ReadContentImage(ModFile file, bool retainBc7)
+    private DecodedModImage ReadContentImage(ModFile file, bool retainBc7, BattleContentRetention? retention)
     {
         lock (contentImages)
         {
@@ -98,7 +99,7 @@ public sealed partial class DemasterTextureResolver
             }
         }
 
-        DecodedModImage decoded = retainBc7 ? ModImageDecoder.DecodeWholeContent(file) : ModImageDecoder.Decode(file);
+        DecodedModImage decoded = ModImageDecoder.DecodeContent(file, retainBc7, retention);
         long bytes = decoded.MipLevels.Sum(image => (long)image.Width * image.Height * 4);
         if (bytes > MaximumContentImageBytes)
         {

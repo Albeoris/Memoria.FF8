@@ -50,7 +50,7 @@ public static class TextureImageDecoder
         return Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase) && IsDdsDx10Texture(bytes) && (Read(bytes, 80) & 4) != 0 && Read(bytes, 84) == 0x30315844 && Read(bytes, 128) is 98 or 99;
     }
 
-    // The caller supplies its private, version-checked file buffer and transfers ownership on success.
+    // The version-checked file buffer stays immutable for the lifetime of the retained blocks.
     internal static DecodedTextureImage? RetainBc7Levels(byte[] bytes, string path, object? fileVersion = null)
     {
         if (!HasBc7LevelHeader(bytes, path))

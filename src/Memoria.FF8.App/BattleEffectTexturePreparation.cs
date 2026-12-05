@@ -20,7 +20,10 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
     private const long MaximumAtlasMaterializationBytes = 48L * 1024 * 1024;
 #endif
 
-    internal bool IsCurrent => Resources.CatalogGeneration == CatalogGeneration && ReferenceEquals(Resources.GetSource<INativeBattleGfAtlasSource>(), AtlasSource);
+    internal bool IsCurrent => HasCurrentCatalog && ReferenceEquals(Resources.GetSource<INativeBattleGfAtlasSource>(), AtlasSource);
+    internal bool HasCurrentCatalog => Resources.CatalogGeneration == CatalogGeneration;
+
+    internal DemasterTextureResolver.BattleContentRetention? CreateBattleContentRetention() => HasCurrentCatalog ? Resolver.BeginBattleContentRetention(Resources.Source) : null;
 
     internal PreparedBattleEffectImages? Prepare(IReadOnlySet<int> effectIdentities, NativeBattleEffectInitializerAsset? commonTexture = null, GameAssets? game = null, bool hasNativeGilgameshSupport = false)
     {

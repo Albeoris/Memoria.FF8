@@ -41,14 +41,14 @@ internal static partial class NativeBattlePcTextureUploadSource
         }
     }
 
-    public static TextureSourceUpload? Create(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels)
+    public static TextureSourceUpload? Create(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, object? contentRetentionScope = null)
     {
         int depth = (page >> 7) & 3;
         if (depth >= 2 || u is < 0 or > 255 || v is < 0 or > 255 || width is < 1 or > 256 || height is < 1 or > 256 || u + width > 256 || v + height > 256)
         {
             return null;
         }
-        return new(width, height, 4, 7, pixels => Read(state, page, clut, u, v, width, height, retainedPixels, pixels));
+        return new(width, height, 4, 7, pixels => Read(state, page, clut, u, v, width, height, retainedPixels, pixels)) { ContentRetentionScope = contentRetentionScope };
     }
 
     private static void Read(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, Span<byte> pixels)

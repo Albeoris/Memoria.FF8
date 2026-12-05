@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -15,6 +16,38 @@ internal sealed partial class BattleScenePresentation
     private NativeBattleTextureReplacement[] boundReplacements = [];
     private int[] animatedStageSlots = [];
     private PreparedBattleEffectImages? preparedEffectImages;
+    private BattleEffectTexturePreparationSource? battleContentSource;
+    private DemasterTextureResolver.BattleContentRetention? battleContentRetention;
+    private NativeBattleEffectTextureSource? encounterEffectTextures;
+
+    internal void RetainBattleContent(BattleEffectTexturePreparationSource? source)
+    {
+        if (battleContentRetention is not null || source?.CreateBattleContentRetention() is not { } retained)
+        {
+            return;
+        }
+        battleContentRetention = retained;
+        battleContentSource = source;
+        encounterEffectTextures = assets.CreateEncounterEffectTextureSource(retained);
+    }
+
+    internal void ReleaseBattleContent()
+    {
+        battleContentRetention?.Dispose();
+        encounterEffectTextures?.Dispose();
+        battleContentRetention = null;
+        encounterEffectTextures = null;
+        battleContentSource = null;
+    }
+
+    private INativeBattleEffectTextureSource CurrentEffectTextureSource()
+    {
+        if (battleContentSource?.HasCurrentCatalog == false)
+        {
+            ReleaseBattleContent();
+        }
+        return encounterEffectTextures ?? assets.EffectTextureSource;
+    }
 
     internal void RetainPreparedEffectImages(PreparedBattleEffectImages? prepared)
     {

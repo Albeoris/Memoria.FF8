@@ -19,9 +19,11 @@ public static class ModImageDecoder
         return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null)!;
     }
 
-    internal static DecodedModImage DecodeWholeContent(ModFile file)
+    internal static DecodedModImage DecodeWholeContent(ModFile file) => DecodeContent(file, true, null);
+
+    internal static DecodedModImage DecodeContent(ModFile file, bool retainBc7, DemasterTextureResolver.BattleContentRetention? retention)
     {
-        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null, retainBc7: true)!;
+        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null, retainBc7, retention: retention)!;
     }
 
     internal static DecodedModImage? TryDecodeForPreload(ModFile file, long byteBudget, bool retainBc7 = false)
@@ -42,7 +44,7 @@ public static class ModImageDecoder
         private object? fileVersion;
         private WeakReference<PixelImage>[]? levels;
 
-        public DecodedModImage? Get(ModFile file, long? byteBudget, bool retainBc7 = false, CompressedPreloadBudget? compressedBudget = null)
+        public DecodedModImage? Get(ModFile file, long? byteBudget, bool retainBc7 = false, CompressedPreloadBudget? compressedBudget = null, DemasterTextureResolver.BattleContentRetention? retention = null)
         {
             lock (sync)
             {
@@ -65,7 +67,7 @@ public static class ModImageDecoder
                     }
                 }
                 object? sourceVersion = (retainBc7 || compressedBudget.HasValue) && file.OpenTextureVersion is not null ? fileVersion ??= new object() : null;
-                DecodedModImage? decoded = DecodeFile(file, byteBudget, retainBc7, compressedBudget, sourceVersion);
+                DecodedModImage? decoded = DecodeFile(file, byteBudget, retainBc7, compressedBudget, sourceVersion, retention);
                 if (decoded is null)
                 {
                     return null;
@@ -76,7 +78,7 @@ public static class ModImageDecoder
         }
     }
 
-    private static DecodedModImage? DecodeFile(ModFile file, long? byteBudget, bool retainBc7, CompressedPreloadBudget? compressedBudget, object? fileVersion)
+    private static DecodedModImage? DecodeFile(ModFile file, long? byteBudget, bool retainBc7, CompressedPreloadBudget? compressedBudget, object? fileVersion, DemasterTextureResolver.BattleContentRetention? retention)
     {
         try
         {
@@ -89,7 +91,11 @@ public static class ModImageDecoder
                 return null;
             }
             byte[] bytes;
-            if (retainBc7 && file.RelativePath.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) && file.OpenTextureVersion is { } open)
+            if (retention?.Read(file) is { } retained)
+            {
+                bytes = retained;
+            }
+            else if (retainBc7 && file.RelativePath.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) && file.OpenTextureVersion is { } open)
             {
                 using FileStream input = open();
                 bytes = GC.AllocateUninitializedArray<byte>(checked((int)input.Length));

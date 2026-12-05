@@ -46,7 +46,7 @@ public interface INativeBattleEffectTextureSource
     }
 }
 
-public sealed class NativeBattleEffectTextureSource(ResourceService resources) : INativeBattleEffectTextureSource, IDisposable
+public sealed class NativeBattleEffectTextureSource(ResourceService resources, object? contentRetentionScope) : INativeBattleEffectTextureSource, IDisposable
 {
     private sealed record PresentedSource(TextureSourceAddress Alias, TextureSourceRegion Region, int X, int Y, int Width, int Height);
     private const int MaximumResidentContexts = 256;
@@ -62,6 +62,10 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
     private ImmutableArray<NativeBattleTextureRegistration>? lastRegistrations;
     private ImmutableArray<byte>? lastVramReadTail;
     private SourceRevision? lastRevision;
+
+    public NativeBattleEffectTextureSource(ResourceService resources) : this(resources, null)
+    {
+    }
 
     private sealed class SourceRevision
     {
@@ -249,7 +253,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
                 }
             }
         }
-        TextureSourceUpload? upload = resources.Source.Layouts.Contains("demaster-content-upload") ? NativeBattlePcTextureUploadSource.Create(state, page, clut, u, v, width, height, retainedPixels) : null;
+        TextureSourceUpload? upload = resources.Source.Layouts.Contains("demaster-content-upload") ? NativeBattlePcTextureUploadSource.Create(state, page, clut, u, v, width, height, retainedPixels, contentRetentionScope) : null;
         if (upload is not null)
         {
             TextureKey uploadKey = new(new("battle/native-pc-texture"), $"upload/{scope}/{page}/{clut}/{u}/{v}/{width}/{height}/retained/{retainedRevision}");

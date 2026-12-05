@@ -107,6 +107,94 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void TheCurrentBattleReusesTheEncodedSourceAfterItsDecodedMipChainIsCollected()
+    {
+        string physical = Path.GetTempFileName();
+        try
+        {
+            byte[] expected = Bc7Dds(99);
+            File.WriteAllBytes(physical, expected);
+            int opens = 0;
+            ModFile file = new("Demaster/Test", ModFormat.Demaster, Target(Context()) + ".dds", 1, () => throw new InvalidOperationException())
+            {
+                ContentStamp = (expected.Length, 0),
+                OpenTextureVersion = () =>
+                {
+                    opens++;
+                    return File.OpenRead(physical);
+                }
+            };
+            DemasterTextureResolver resolver = Resolver(file);
+            using DemasterTextureResolver.BattleContentRetention retention = new(resolver, expected.Length);
+            WeakReference<PixelImage>[] references = Observe(file, retention);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.All(references, reference => Assert.False(reference.TryGetTarget(out _)));
+
+            TextureSourceUpload upload = new(16, 8, 4, 0, () => new byte[512]) { ContentRetentionScope = retention };
+            TextureReplacement resolved = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(upload: upload)));
+            Assert.False(resolved.Image.HasExposedPixels);
+            Assert.Equal(1, opens);
+            Bc7TextureLevel mip = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(resolved.Image));
+            Assert.Equal(expected.AsSpan(148, 512).ToArray(), mip.Blocks.ToArray());
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference<PixelImage>[] Observe(ModFile file, DemasterTextureResolver.BattleContentRetention retention)
+        {
+            return ModImageDecoder.DecodeContent(file, true, retention).MipLevels.Select(level => new WeakReference<PixelImage>(level)).ToArray();
+        }
+    }
+
+    [Fact]
+    public void EncodedBattleRetentionEvictsByByteBudgetAndDistinguishesFileVersions()
+    {
+        string firstPath = Path.GetTempFileName();
+        string secondPath = Path.GetTempFileName();
+        try
+        {
+            byte[] first = [1, 2, 3];
+            byte[] second = [3, 2, 1];
+            File.WriteAllBytes(firstPath, first);
+            File.WriteAllBytes(secondPath, second);
+            int opens = 0;
+            ModFile original = Version(1, firstPath);
+            ModFile changed = Version(2, secondPath);
+            using DemasterTextureResolver.BattleContentRetention retention = new(Resolver(original), 3);
+
+            Assert.Equal(first, retention.Read(original));
+            Assert.Equal(first, retention.Read(original));
+            Assert.Equal(1, opens);
+            Assert.Equal(second, retention.Read(changed));
+            Assert.Equal(first, retention.Read(original));
+            Assert.Equal(3, opens);
+            retention.Dispose();
+            Assert.Null(retention.Read(original));
+            Assert.Equal(3, opens);
+
+            ModFile Version(long revision, string path) => new("Demaster/Test", ModFormat.Demaster, "hashOutput/source.dds", revision, () => throw new InvalidOperationException())
+            {
+                ContentStamp = (3, revision),
+                OpenTextureVersion = () =>
+                {
+                    opens++;
+                    return File.OpenRead(path);
+                }
+            };
+        }
+        finally
+        {
+            File.Delete(firstPath);
+            File.Delete(secondPath);
+        }
+    }
+
+    [Fact]
     public void WholeBc7VersionSurvivesACollectedDecodeAndDistinguishesAReplacement()
     {
         string physical = Path.GetTempFileName();

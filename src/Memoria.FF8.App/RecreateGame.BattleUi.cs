@@ -315,6 +315,10 @@ internal sealed partial class RecreateGame
             presentedBattle = active;
             battleHudBindingSource = null;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
+            if (preparedScene is null && battleGpu is not null && InstalledBattlePresentation.HasEligibleGuardianTextureActions(active))
+            {
+                battleScene.RetainBattleContent(resourceHost?.CaptureBattleEffectTexturePreparation());
+            }
             battleGuardianForceLearning.Clear();
             if (debugBattle is null)
             {
@@ -934,6 +938,7 @@ internal sealed partial class RecreateGame
         battleTexture?.Dispose();
         battleTexture = null;
         battleScene?.ClearNativeRawTextureCache();
+        battleScene?.ReleaseBattleContent();
         battleGpu?.ClearNativePageUploads();
         battleScene = null;
     }

@@ -82,6 +82,10 @@ internal sealed partial class RecreateGame
         BattleAssets assets = entryWorld.BattleResources;
         IReadOnlySet<int> guardianEffects = InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
         BattleScenePresentation scene = new(assets, definition);
+        if (guardianEffects.Count != 0)
+        {
+            scene.RetainBattleContent(effectSource);
+        }
         IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu, out int stageImageCount);
         PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets, entry.Battle.HasNativeGilgameshSupport);
         Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null;

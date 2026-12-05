@@ -26,6 +26,7 @@ public sealed partial class BattleAssets : IDisposable
     private NativeBattleEffectTextureSource? effectTextureSource;
 
     public INativeBattleEffectTextureSource EffectTextureSource => effectTextureSource ??= new(resources);
+    internal NativeBattleEffectTextureSource CreateEncounterEffectTextureSource(object contentRetentionScope) => new(resources, contentRetentionScope);
     public long TextureGeneration => resources.Generation;
 
     public BattleAssets(string gameDirectory, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null)

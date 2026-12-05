@@ -89,6 +89,8 @@ public sealed class TextureSourceUpload
     public int Height { get; }
     public int BytesPerPixel { get; }
     public int NativeMode { get; }
+    /// <summary>The optional encounter owner of encoded replacements selected for this upload.</summary>
+    public object? ContentRetentionScope { get; init; }
     public ReadOnlyMemory<byte> Pixels => pixels.Value;
     public int X { get; }
     public int Y { get; }

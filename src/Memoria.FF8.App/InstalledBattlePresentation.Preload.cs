@@ -13,6 +13,8 @@ internal sealed partial class InstalledBattlePresentation
         return effects.Where(entry => entry.PrepareGuardianAtlas).Select(entry => NativeBattleEffectIdentity.IndexFromBindingEffect(entry.Binding)).ToHashSet();
     }
 
+    internal static bool HasEligibleGuardianTextureActions(BattleSession battle) => SelectEntryEffects(battle, battle.ReadDefinition()).Any(entry => entry.Effect != 0 && entry.PrepareGuardianAtlas);
+
     private static IEnumerable<(ushort Effect, bool PrepareGuardianAtlas)> SelectEntryEffects(BattleSession battle, BattleDefinition definition)
     {
         BattleCombatant[] party = battle.Combatants.Where(actor => actor.IsPlayer && actor.IsActive).ToArray();
