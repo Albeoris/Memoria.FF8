@@ -31,10 +31,10 @@ public sealed partial class GpuTriangleRenderer
         return GetVersionedBlockKey(source) is { } key && versionedBlockTextures.TryGetValue(key, out LinkedListNode<CachedTexture>? node) ? node : null;
     }
 
-    private void RememberTexture(PixelImage image, Texture2D texture, long bytes, Bc7TextureLevel? blocks = null, TextureRegionUpdates? changes = null)
+    private void RememberTexture(PixelImage image, Texture2D texture, long bytes, Bc7TextureLevel? blocks = null, TextureRegionUpdates? changes = null, bool blockCompressed = true)
     {
         VersionedBlockKey? blockKey = GetVersionedBlockKey(blocks);
-        LinkedListNode<CachedTexture> node = recentTextures.AddLast(new CachedTexture(new(image), texture, bytes, Updates: changes, Revision: changes?.Revision ?? 0, BlockCompressed: blocks is not null, BlockKey: blockKey));
+        LinkedListNode<CachedTexture> node = recentTextures.AddLast(new CachedTexture(new(image), texture, bytes, Updates: changes, Revision: changes?.Revision ?? 0, BlockCompressed: blocks is not null && blockCompressed, BlockKey: blockKey));
         if (blockKey is { } key)
         {
             versionedBlockTextures.Add(key, node);
@@ -136,19 +136,19 @@ public sealed partial class GpuTriangleRenderer
 #endif
     }
 
-    private void ResetBlockTextureImports()
+    private void ResetEncodedTextureUploads()
     {
 #if !MEMORIA_NATIVE
         canImportBlockTextures = null;
+#endif
         for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null;)
         {
             LinkedListNode<CachedTexture>? next = node.Next;
-            if (node.Value.BlockCompressed)
+            if (node.Value.BlockCompressed || node.Value.BlockKey.HasValue)
             {
                 RemoveCachedTexture(node);
             }
             node = next;
         }
-#endif
     }
 }

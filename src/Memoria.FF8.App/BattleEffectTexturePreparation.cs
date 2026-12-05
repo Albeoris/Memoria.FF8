@@ -121,3 +121,26 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
 }
 
 internal sealed record PreparedBattleEffectImages(BattleEffectTexturePreparationSource Source, ImmutableArray<DecodedModImage> Images);
+
+internal sealed record PreparedBc7Upload(Bc7TextureLevel Source, Rgba32[] Pixels)
+{
+#if MEMORIA_DX12
+    private const long MaximumDecodedBytes = 32L * 1024 * 1024;
+
+    internal static Dictionary<PixelImage, PreparedBc7Upload>? Prepare(IEnumerable<PixelImage> images, long byteBudget = MaximumDecodedBytes)
+    {
+        Dictionary<PixelImage, PreparedBc7Upload> uploads = new(ReferenceEqualityComparer.Instance);
+        foreach (PixelImage image in images)
+        {
+            long bytes = (long)image.Width * image.Height * 4;
+            if (bytes > byteBudget || uploads.ContainsKey(image) || Bc7TextureLevel.Find(image) is not { FileVersion: not null } source)
+            {
+                continue;
+            }
+            uploads.Add(image, new(source, source.DecodePixels()));
+            byteBudget -= bytes;
+        }
+        return uploads.Count == 0 ? null : uploads;
+    }
+#endif
+}

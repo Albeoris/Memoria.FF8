@@ -11,7 +11,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, PreparedBattleEffectImages? EffectImages);
+    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
     private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long Generation, bool PreparePointer);
     private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
     private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, double PreparationMilliseconds);
@@ -84,7 +84,14 @@ internal sealed partial class RecreateGame
         BattleScenePresentation scene = new(assets, definition);
         IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu);
         PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets);
-        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, effectImages);
+        Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null;
+#if MEMORIA_DX12
+        if (effectImages is not null)
+        {
+            decodedUploads = PreparedBc7Upload.Prepare(effectImages.Images.Select(decoded => decoded.Image));
+        }
+#endif
+        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, effectImages, decodedUploads);
         publishTextures?.Invoke(textures);
         EnsureLiveMenuCatalog();
         BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
@@ -260,8 +267,8 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        battlePreload = prepared with { EffectImages = effectImages };
-        battleGpu.BeginBattleTexturePreload(images);
+        battlePreload = prepared with { EffectImages = effectImages, DecodedUploads = null };
+        battleGpu.BeginBattleTexturePreload(images, effectImages is null ? null : prepared.DecodedUploads);
     }
 
     private void AdvanceBattleEntryTexturePreload(BattleSession? active)

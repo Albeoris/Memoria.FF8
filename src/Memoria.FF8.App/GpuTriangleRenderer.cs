@@ -1052,7 +1052,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     {
         for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null; node = node.Next)
         {
-            if (!node.Value.BlockCompressed && !node.Value.Image.TryGetTarget(out _) && !node.Value.Texture.IsDisposed && node.Value.Texture.Width == width && node.Value.Texture.Height == height && node.Value.Texture.Format == SurfaceFormat.Color)
+            if (!node.Value.BlockCompressed && !node.Value.BlockKey.HasValue && !node.Value.Image.TryGetTarget(out _) && !node.Value.Texture.IsDisposed && node.Value.Texture.Width == width && node.Value.Texture.Height == height && node.Value.Texture.Format == SurfaceFormat.Color)
             {
                 return node;
             }

@@ -15,6 +15,8 @@ public sealed class Bc7TextureLevel
     [ThreadStatic]
     private static SampleCache? sampledBlocks;
     private readonly ReadOnlyMemory<byte> blocks;
+    private readonly int width;
+    private readonly int height;
     private readonly long sampleIdentity = Interlocked.Increment(ref nextSampleIdentity);
 
     // The portable raster stripes have independent caches that hold decoded blocks, never image owners.
@@ -41,9 +43,11 @@ public sealed class Bc7TextureLevel
         }
     }
 
-    internal Bc7TextureLevel(ReadOnlyMemory<byte> blocks, int rowPitch, int encodedFileBytes, object? fileVersion, int mipIndex)
+    internal Bc7TextureLevel(ReadOnlyMemory<byte> blocks, int width, int height, int rowPitch, int encodedFileBytes, object? fileVersion, int mipIndex)
     {
         this.blocks = blocks;
+        this.width = width;
+        this.height = height;
         RowPitch = rowPitch;
         EncodedFileBytes = encodedFileBytes;
         FileVersion = fileVersion;
@@ -56,6 +60,12 @@ public sealed class Bc7TextureLevel
     public object? FileVersion { get; }
     public int MipIndex { get; }
     public ReadOnlySpan<byte> Blocks => blocks.Span;
+
+    /// <summary>Decodes a private pixel copy without opening the writable image.</summary>
+    public Rgba32[] DecodePixels()
+    {
+        return TextureImageDecoder.DecodeBlocks(new BcDecoder(), blocks.Span, width, height, CompressionFormat.Bc7);
+    }
 
     /// <summary>Reads one raster texel from the original blocks without opening the writable image.</summary>
     public Rgba32 ReadTexel(int x, int y)

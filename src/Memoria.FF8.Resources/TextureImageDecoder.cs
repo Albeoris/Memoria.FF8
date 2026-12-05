@@ -75,15 +75,14 @@ public static class TextureImageDecoder
                     return null;
                 }
             }
-            int mipWidth = width;
-            int mipHeight = height;
+            Bc7TextureLevel level = new(blocks, width, height, pitch, bytes.Length, fileVersion, mip);
             PixelImage? image = null;
             image = PixelImage.FromDeferredPixels(width, height, () =>
             {
                 Bc7TextureLevel.Release(image!);
-                return DecodeBlocks(new BcDecoder(), blocks.Span, mipWidth, mipHeight, CompressionFormat.Bc7);
+                return level.DecodePixels();
             });
-            new Bc7TextureLevel(blocks, pitch, bytes.Length, fileVersion, mip).Register(image);
+            level.Register(image);
             levels.Add(image);
             offset += length;
             width = Math.Max(1, width / 2);
@@ -298,7 +297,7 @@ public static class TextureImageDecoder
 
     private static int BlockRowPitch(int width, CompressionFormat format) => ((width + 3) / 4) * (format == CompressionFormat.Bc1 ? 8 : 16);
 
-    private static Rgba32[] DecodeBlocks(BcDecoder decoder, ReadOnlySpan<byte> blocks, int width, int height, CompressionFormat format)
+    internal static Rgba32[] DecodeBlocks(BcDecoder decoder, ReadOnlySpan<byte> blocks, int width, int height, CompressionFormat format)
     {
         ColorRgba32[] decoded = decoder.DecodeRaw(blocks.ToArray(), width, height, format);
         Rgba32[] pixels = new Rgba32[decoded.Length];
