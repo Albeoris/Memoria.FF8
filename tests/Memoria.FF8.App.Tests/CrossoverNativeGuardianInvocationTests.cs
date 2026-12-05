@@ -79,6 +79,7 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
         Assert.True(visualCallbacks > 0);
         Assert.True(matchedCameraCallbacks > 0);
         Assert.Equal(2, state.Cast.Model.Flags0 & 0xE);
+        Assert.Equal(0, state.Cast.Model.Flags2!.Value & 0x84);
         Assert.Equal(source.Transform!.Initial20, state.Cast.Model.Transform!.Initial20);
         Assert.Equal(source.Transform.Position28, state.Cast.Model.Transform.Position28);
         Assert.Null(state.Cast.Model.ResourceMagicId);

@@ -161,9 +161,16 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
                     Assert.NotNull(camera.Basis);
                     Assert.True(camera.FocalLength is > 0);
                 }
-                else if (firstGuardianCamera is not null && provider.Invocation is null)
+                else if (firstGuardianCamera is not null && provider.Invocation is null && !hostCameraRestored)
                 {
                     Assert.Equal(host.RenderCameraOutput, host.GuestRenderCameraOutput);
+                    Ff7BattleRenderFrame returned = Frame(host, provider);
+                    CrossoverFf8BattleActorVisual caster = Assert.Single(returned.Guests);
+                    renderer.Render(gpu, 320, 240, returned with { Guests = [caster with { ShadowSuppressed = true }] });
+                    Microsoft.Xna.Framework.Color[] withCaster = GpuTestDevice.Read(gpu.Target);
+                    renderer.Render(gpu, 320, 240, returned with { Guests = [] });
+                    Microsoft.Xna.Framework.Color[] withoutCaster = GpuTestDevice.Read(gpu.Target);
+                    Assert.NotEmpty(withCaster.Where((pixel, index) => pixel.R != withoutCaster[index].R || pixel.G != withoutCaster[index].G || pixel.B != withoutCaster[index].B));
                     hostCameraRestored = true;
                 }
             }
