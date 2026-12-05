@@ -27,15 +27,18 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private readonly string? modelSourceDirectory;
     private readonly string? compatibilityCatalogDirectory;
     private NativeTextureMods nativeTextureMods = NativeTextureMods.Empty;
-    private DemasterTextureResolver? battleAtlasResolver;
+    private DemasterTextureResolver? battleTextureResolver;
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
 
-    internal BattleGfAtlasPreparationSource? CaptureBattleGfAtlasPreparation()
+    internal BattleEffectTexturePreparationSource? CaptureBattleEffectTexturePreparation()
     {
-        return battleAtlasResolver is { } resolver && Resources.GetSource<INativeBattleGfAtlasSource>() is { } atlas
-            ? new(Resources, Resources.CatalogGeneration, atlas, resolver)
-            : null;
+        if (battleTextureResolver is not { } resolver)
+        {
+            return null;
+        }
+        INativeBattleGfAtlasSource? atlas = Resources.GetSource<INativeBattleGfAtlasSource>();
+        return atlas is not null || resolver.CanPrepareContentUploads(Resources.Source) ? new(Resources, Resources.CatalogGeneration, atlas, resolver) : null;
     }
 
     internal static GameResourceHost OpenForPlayerLoad(LaunchOptions options, BattleDifficulty? startupDifficulty = null)
@@ -715,7 +718,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 SceneColorGrades = sceneGrades;
                 modelPublication = new(modelMods, springMods);
                 nativeTextureMods = nativeTextures;
-                battleAtlasResolver = selectedDemaster;
+                battleTextureResolver = selectedDemaster;
                 movieSubtitles = subtitles;
                 ItemOverrides = itemOverrides;
                 StartupPolicy = startupPolicy;

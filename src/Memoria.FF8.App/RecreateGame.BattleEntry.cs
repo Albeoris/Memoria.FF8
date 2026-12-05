@@ -11,7 +11,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, PreparedBattleGfAtlases? GuardianAtlases);
+    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, PreparedBattleEffectImages? EffectImages);
     private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long Generation, bool PreparePointer);
     private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
     private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, double PreparationMilliseconds);
@@ -67,14 +67,14 @@ internal sealed partial class RecreateGame
         bool filtering = uiPreferences.Graphics.TextureFiltering;
         bool useGpu = battleGpu is not null;
         BattleEntryArtworkRequest? artwork = CaptureBattleEntryArtworkRequest();
-        BattleGfAtlasPreparationSource? atlasSource = useGpu ? resourceHost?.CaptureBattleGfAtlasPreparation() : null;
+        BattleEffectTexturePreparationSource? effectSource = useGpu ? resourceHost?.CaptureBattleEffectTexturePreparation() : null;
         TaskCompletionSource<BattleEntryTextures> textures = new(TaskCreationOptions.RunContinuationsAsynchronously);
         battleEntryTexturePreparation = textures.Task;
-        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music), filtering, useGpu, artwork, atlasSource, textures.SetResult));
+        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music), filtering, useGpu, artwork, effectSource, textures.SetResult));
         battleEntryTransition = transition;
     }
 
-    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleGfAtlasPreparationSource? atlasSource, Action<BattleEntryTextures>? publishTextures = null)
+    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleEffectTexturePreparationSource? effectSource, Action<BattleEntryTextures>? publishTextures = null)
     {
         long start = Stopwatch.GetTimestamp();
         GameWorld.PreparedBattleEntry entry = prepare();
@@ -83,8 +83,8 @@ internal sealed partial class RecreateGame
         IReadOnlySet<int> guardianEffects = InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
         BattleScenePresentation scene = new(assets, definition);
         IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu);
-        PreparedBattleGfAtlases? guardianAtlases = atlasSource?.Prepare(guardianEffects);
-        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, guardianAtlases);
+        PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture);
+        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, effectImages);
         publishTextures?.Invoke(textures);
         EnsureLiveMenuCatalog();
         BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
@@ -151,8 +151,8 @@ internal sealed partial class RecreateGame
         bool filtering = uiPreferences.Graphics.TextureFiltering;
         bool useGpu = battleGpu is not null;
         BattleEntryArtworkRequest? artwork = CaptureBattleEntryArtworkRequest();
-        BattleGfAtlasPreparationSource? atlasSource = useGpu ? resourceHost?.CaptureBattleGfAtlasPreparation() : null;
-        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), filtering, useGpu, artwork, atlasSource));
+        BattleEffectTexturePreparationSource? effectSource = useGpu ? resourceHost?.CaptureBattleEffectTexturePreparation() : null;
+        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), filtering, useGpu, artwork, effectSource));
         try
         {
             PreparedBattlePresentation prepared = await autoPlayBattleEntryPreparation;
@@ -164,7 +164,7 @@ internal sealed partial class RecreateGame
             entryWorld.PublishAutoPlayBattleAdmission(admission, prepared.Entry);
             PublishBattleEntryArtwork(prepared);
             lastAutoPlayBattleAdmissionMilliseconds = prepared.PreparationMilliseconds;
-            prepared.Scene.RetainPreparedGfAtlases(prepared.Textures.GuardianAtlases);
+            prepared.Scene.RetainPreparedEffectImages(prepared.Textures.EffectImages);
             EnsureBattleHud(prepared.Entry.Battle, prepared.Scene);
             BeginBattleEntryTexturePreload(prepared.Textures);
         }
@@ -219,7 +219,7 @@ internal sealed partial class RecreateGame
             PreparedBattlePresentation prepared = battleEntryPreparation!.GetAwaiter().GetResult();
             world!.PublishPreparedBattleEntry(prepared.Entry);
             PublishBattleEntryArtwork(prepared);
-            prepared.Scene.RetainPreparedGfAtlases(prepared.Textures.GuardianAtlases);
+            prepared.Scene.RetainPreparedEffectImages(prepared.Textures.EffectImages);
             EnsureBattleHud(world.Battle!, prepared.Scene);
             if (battleEntryTexturePreparation is not null)
             {
@@ -254,13 +254,13 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        PreparedBattleGfAtlases? guardianAtlases = prepared.GuardianAtlases?.Source.IsCurrent == true ? prepared.GuardianAtlases : null;
-        IReadOnlyList<PixelImage> images = guardianAtlases is null ? prepared.Images : [.. guardianAtlases.Atlases.Select(atlas => atlas.Image), .. prepared.Images];
+        PreparedBattleEffectImages? effectImages = prepared.EffectImages?.Source.IsCurrent == true ? prepared.EffectImages : null;
+        IReadOnlyList<PixelImage> images = effectImages is null ? prepared.Images : [.. effectImages.Images.Select(decoded => decoded.Image), .. prepared.Images];
         if (images.Count == 0)
         {
             return;
         }
-        battlePreload = prepared with { GuardianAtlases = guardianAtlases };
+        battlePreload = prepared with { EffectImages = effectImages };
         battleGpu.BeginBattleTexturePreload(images);
     }
 
@@ -271,7 +271,7 @@ internal sealed partial class RecreateGame
             return;
         }
         if (!ReferenceEquals(prepared.Battle, active) || prepared.Assets.TextureGeneration != prepared.Generation ||
-            prepared.GuardianAtlases?.Source.IsCurrent == false || uiPreferences.Graphics.TextureFiltering != prepared.Filtering || prepared.Battle.NativeEntryReady || battleGpu?.HasBattleTexturePreload != true)
+            prepared.EffectImages?.Source.IsCurrent == false || uiPreferences.Graphics.TextureFiltering != prepared.Filtering || prepared.Battle.NativeEntryReady || battleGpu?.HasBattleTexturePreload != true)
         {
             CancelBattleEntryTexturePreload();
             return;

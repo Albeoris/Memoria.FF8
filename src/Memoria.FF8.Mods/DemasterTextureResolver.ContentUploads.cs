@@ -10,7 +10,7 @@ public sealed partial class DemasterTextureResolver
     private const string ContentUploadPrefix = "hashOutput/";
     private const int MaximumContentImages = 32;
     private const long MaximumContentImageBytes = 64L * 1024 * 1024;
-    private readonly ConditionalWeakTable<TextureBuildContext, ContentUploadRecognition> contentUploads = new();
+    private readonly ConditionalWeakTable<object, ContentUploadRecognition> contentUploads = new();
     private readonly Dictionary<ulong, ulong> contentUploadHashes = [];
     private readonly Dictionary<ModFile, LinkedListNode<ContentImage>> contentImages = [];
     private readonly LinkedList<ContentImage> recentContentImages = [];
@@ -28,13 +28,8 @@ public sealed partial class DemasterTextureResolver
         {
             return null;
         }
-        foreach (string path in WithExtensions($"{ContentUploadPrefix}{fingerprint.High64:X16}_HD"))
+        foreach (ModFile file in FindContentUploadFiles(fingerprint))
         {
-            ModFile? file = catalog.FindAll(ModFormat.Demaster, path).FirstOrDefault();
-            if (file is null)
-            {
-                continue;
-            }
             ValidateExplicitTextureLayout(file);
             lock (contentUploadHashes)
             {
@@ -45,10 +40,7 @@ public sealed partial class DemasterTextureResolver
                 contentUploadHashes[fingerprint.High64] = fingerprint.Low64;
             }
             DecodedModImage decoded = ReadContentImage(file);
-            if (decoded.Image.Width <= 0 || decoded.Image.Height <= 0 || decoded.Image.Width % upload.Width != 0 || decoded.Image.Height % upload.Height != 0 || decoded.Image.Width / upload.Width != decoded.Image.Height / upload.Height)
-            {
-                throw ContentUploadFailure(file, "Demaster content texture requires equal positive integral scaling of the native upload canvas.");
-            }
+            ValidateContentImageDimensions(file, upload, decoded);
             if (upload.X == 0 && upload.Y == 0 && upload.RegionWidth == upload.Width && upload.RegionHeight == upload.Height)
             {
                 return new(decoded.Image, $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, decoded.MipLevels);
@@ -82,6 +74,15 @@ public sealed partial class DemasterTextureResolver
             return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly());
         }
         return null;
+    }
+
+    private static void ValidateContentImageDimensions(ModFile file, TextureSourceUpload upload, DecodedModImage decoded)
+    {
+        PixelImage image = decoded.Image;
+        if (image.Width <= 0 || image.Height <= 0 || image.Width % upload.Width != 0 || image.Height % upload.Height != 0 || image.Width / upload.Width != image.Height / upload.Height)
+        {
+            throw ContentUploadFailure(file, "Demaster content texture requires equal positive integral scaling of the native upload canvas.");
+        }
     }
 
     private DecodedModImage ReadContentImage(ModFile file)
@@ -143,8 +144,14 @@ public sealed partial class DemasterTextureResolver
     {
         lock (contentUploadHashes)
         {
-            return hasContentUploadTargets ??= catalog.Files.Any(file => file.Format == ModFormat.Demaster && IsContentUploadFamily(file.RelativePath) && Path.GetExtension(file.RelativePath) is string extension && (extension.Equals(".dds", StringComparison.OrdinalIgnoreCase) || extension.Equals(".png", StringComparison.OrdinalIgnoreCase)) && IsContentUploadTarget(file.RelativePath[..^extension.Length]));
+            return hasContentUploadTargets ??= catalog.Files.Any(file => file.Format == ModFormat.Demaster && IsContentUploadImageFile(file.RelativePath));
         }
+    }
+
+    internal static bool IsContentUploadImageFile(string path)
+    {
+        string extension = Path.GetExtension(path);
+        return (extension.Equals(".dds", StringComparison.OrdinalIgnoreCase) || extension.Equals(".png", StringComparison.OrdinalIgnoreCase)) && IsContentUploadTarget(path[..^extension.Length]);
     }
 
     private static bool IsContentUploadTarget(string stem)

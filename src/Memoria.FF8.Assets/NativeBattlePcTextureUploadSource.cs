@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -7,6 +8,39 @@ namespace Memoria.FF8.Assets;
 /// <summary>The original primary indexed PC texture upload, before renderer channel conversion or replacement.</summary>
 internal static class NativeBattlePcTextureUploadSource
 {
+    private static readonly ConditionalWeakTable<NativeBattleEffectInitializerAsset, IReadOnlyList<TextureSourceUpload>> commonBattlePages = new();
+
+    public static IReadOnlyList<TextureSourceUpload> CommonBattlePages(NativeBattleEffectInitializerAsset source)
+    {
+        return commonBattlePages.GetValue(source, static source => ReadCommonBattlePages(source).ToArray());
+    }
+
+    private static IEnumerable<TextureSourceUpload> ReadCommonBattlePages(NativeBattleEffectInitializerAsset source)
+    {
+        NativeBattleTextureFileIdentity owner = NativeBattleSharedEffectTexture.File;
+        if (source.Name != owner.Name || source.Data.IsDefaultOrEmpty)
+        {
+            yield break;
+        }
+        NativeBattleEffectTextureState seeded = NativeBattleEffectTextureState.FromColdProcess().EnqueueTim505E30(new(source.Name, source.Data), identity: owner).State;
+        NativeBattleEffectTextureDrain receipt = seeded.Drain505D20();
+        NativeBattleEffectVramUpload? image = receipt.Uploads.SingleOrDefault(upload => upload.Origin is { Role: NativeBattleTextureRole.Pixels, BitsPerPixel: 4 });
+        NativeBattleEffectVramUpload? palette = receipt.Uploads.SingleOrDefault(upload => upload.Origin is { Role: NativeBattleTextureRole.Clut });
+        if (image is not { Width: 192, Height: 256 } || palette is not { Width: 16, Height: > 0 and <= 32 } || (image.X & 63) != 0 || (image.Y & 255) != 0 || (palette.X & 15) != 0)
+        {
+            yield break;
+        }
+        for (int x = image.X; x < image.X + image.Width; x += 64)
+        {
+            ushort page = (ushort)(x / 64 + image.Y / 256 * 16);
+            for (int y = palette.Y; y < palette.Y + palette.Height; y++)
+            {
+                ushort clut = (ushort)(palette.X / 16 + y * 64);
+                yield return Create(receipt.State, page, clut, 0, 0, 256, 256, null)!;
+            }
+        }
+    }
+
     public static TextureSourceUpload? Create(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels)
     {
         int depth = (page >> 7) & 3;
