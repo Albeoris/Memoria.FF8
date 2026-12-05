@@ -85,6 +85,22 @@ public sealed class NativeBattleModelPrimitiveBatchTests
     }
 
     [Fact]
+    public void Hosted_raw_placement_reuses_addresses_without_reusing_packet_contents()
+    {
+        NativeBattleModelPrimitiveBatch triangle = EmitBatch(Mesh(false, 1));
+        NativeBattleModelPrimitiveBatch quad = EmitBatch(Mesh(true, 1));
+        NativeBattlePrimitiveProcess process = NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400();
+        NativeBattleHostedModelPackets storage = new();
+        NativeBattleLogicalCommand before = Assert.Single(storage.Append(process, NativeBattleLogicalOrdering.Clear(), triangle).Traverse(Lengths()));
+        storage.ResetFrame();
+        NativeBattleLogicalCommand after = Assert.Single(storage.Append(process, NativeBattleLogicalOrdering.Clear(), quad).Traverse(Lengths()));
+        Assert.Same(before.Packet, after.Packet);
+        Assert.Equal(0x24, before.Opcode);
+        Assert.Equal(0x2C, after.Opcode);
+        Assert.Equal(0x24, (byte)(before.WordSpan[0] >> 24));
+    }
+
+    [Fact]
     public void Published_model_pages_cannot_be_changed_by_their_builder()
     {
         NativeBattleModelPrimitiveBatch.Builder builder = new();
@@ -103,14 +119,18 @@ public sealed class NativeBattleModelPrimitiveBatchTests
         NativeBattleRawMesh mesh = Mesh(false, 2048);
         Func<object> objects = () => EmitObjects(mesh);
         Func<object> pages = () => EmitBatch(mesh);
+        Func<object> inlineCorners = () => EmitBatch(mesh, screenSpace: true);
         for (int iteration = 0; iteration < 3; iteration++)
         {
             GC.KeepAlive(objects());
             GC.KeepAlive(pages());
+            GC.KeepAlive(inlineCorners());
         }
         long objectBytes = Measure(objects);
         long pageBytes = Measure(pages);
         Assert.True(pageBytes < objectBytes - 80 * mesh.Polygons.Length, $"Model pages allocated {pageBytes} bytes; object packets allocated {objectBytes} bytes.");
+        long inlineBytes = Measure(inlineCorners);
+        Assert.True(pageBytes < inlineBytes - 48 * mesh.Polygons.Length, $"Indexed world corners allocated {pageBytes} bytes; inline corners allocated {inlineBytes} bytes.");
         Assert.True(EmitBatch(mesh)[2047].Pilot.IsModel);
     }
 
@@ -123,9 +143,9 @@ public sealed class NativeBattleModelPrimitiveBatchTests
         return bytes;
     }
 
-    private static NativeBattleModelPrimitiveBatch EmitBatch(NativeBattleRawMesh mesh)
+    private static NativeBattleModelPrimitiveBatch EmitBatch(NativeBattleRawMesh mesh, bool screenSpace = false)
     {
-        return NativeBattleRawGeometryPackets.EmitModel5099D0([mesh], [Identity], Projection, 0x808080, 1, null, 17, 4, null, viewport: Viewport, pilotIdentity: Pilot, actorId: "party-10", material: Material);
+        return NativeBattleRawGeometryPackets.EmitModel5099D0([mesh], [Identity], Projection, 0x808080, 1, null, 17, 4, null, viewport: Viewport, pilotIdentity: Pilot, pilotScreenSpace: screenSpace, actorId: "party-10", material: Material);
     }
 
     private static ImmutableArray<NativeBattleGeometryPrimitive> EmitObjects(NativeBattleRawMesh mesh)

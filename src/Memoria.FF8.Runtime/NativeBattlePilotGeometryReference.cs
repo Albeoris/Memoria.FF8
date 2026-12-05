@@ -8,6 +8,7 @@ public readonly struct NativeBattlePilotGeometryReference
 {
     private readonly object? owner;
     private readonly int index;
+    private readonly bool retainModelPose;
 
     public NativeBattlePilotGeometryReference(NativeBattlePilotVisualGeometry? geometry)
     {
@@ -21,15 +22,19 @@ public readonly struct NativeBattlePilotGeometryReference
         this.index = index;
     }
 
-    internal NativeBattlePilotGeometryReference(NativeBattlePilotModelPose.Surface surface, int index)
+    internal NativeBattlePilotGeometryReference(NativeBattlePilotModelPose.Surface surface, int index, bool retainModelPose = false)
     {
         owner = surface;
         this.index = index;
+        this.retainModelPose = retainModelPose;
     }
 
     public bool IsEmpty => owner is null;
-    internal bool IsModel => owner is NativeBattleModelPilotPage;
-    internal bool HasModelEmissions(NativeBattleModelEmissionStorage emissions) => owner is NativeBattleModelPilotPage page && ReferenceEquals(page.Emissions, emissions);
+    internal bool IsModel => owner is NativeBattleModelPilotPage || retainModelPose;
+    internal bool HasModelEmission(NativeBattleModelEmissionStorage emissions, int emission)
+    {
+        return owner is NativeBattleModelPilotPage page ? ReferenceEquals(page.Emissions, emissions) : retainModelPose && Surface is { } surface && emissions.OwnsPose(emission, surface.ModelPose);
+    }
     internal NativeBattlePilotVisualGeometry? AuthoredGeometry => Rich;
     private NativeBattlePilotVisualGeometry? Rich => owner as NativeBattlePilotVisualGeometry;
     private NativeBattlePilotModelPose.Surface? Surface => owner as NativeBattlePilotModelPose.Surface;
@@ -39,7 +44,7 @@ public readonly struct NativeBattlePilotGeometryReference
     public byte CornerCount => owner is NativeBattleModelPilotPage ? Model.CornerCount : Surface is { } surface ? (byte)(surface.Polygons[index].Quad ? 4 : 3) : Rich?.CornerCount ?? 0;
     public bool Continuous => owner is NativeBattleModelPilotPage ? Emission.PilotContinuous : Surface?.Continuous ?? Rich?.Continuous ?? false;
     [System.Text.Json.Serialization.JsonIgnore]
-    public NativeBattlePilotModelPose? ModelPose => owner is NativeBattleModelPilotPage ? Emission.ModelPose : Rich?.ModelPose;
+    public NativeBattlePilotModelPose? ModelPose => owner is NativeBattleModelPilotPage ? Emission.ModelPose : retainModelPose ? Surface?.ModelPose : Rich?.ModelPose;
     public bool ScreenSpace => owner is NativeBattleModelPilotPage ? Emission.PilotScreenSpace : Rich?.ScreenSpace ?? false;
     public NativeBattleForeignSurface? ForeignSurface => Rich?.ForeignSurface;
     public NativeBattlePilotSpriteGeometry? Sprite => Rich?.Sprite;
@@ -73,7 +78,7 @@ public readonly struct NativeBattlePilotGeometryReference
     {
         if (Surface is not null)
         {
-            return new(Identity, Corner(0), Corner(1), Corner(2), CornerCount == 4 ? Corner(3) : default, CornerCount, Continuous);
+            return new(Identity, Corner(0), Corner(1), Corner(2), CornerCount == 4 ? Corner(3) : default, CornerCount, Continuous) { ModelPose = ModelPose };
         }
         if (owner is not NativeBattleModelPilotPage)
         {

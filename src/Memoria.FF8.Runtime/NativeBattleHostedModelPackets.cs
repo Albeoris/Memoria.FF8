@@ -10,6 +10,7 @@ internal sealed class NativeBattleHostedModelPackets
     private const int LogicalLength = int.MaxValue & ~3;
     private readonly NativeBattleWorkingMemory?[] banks = new NativeBattleWorkingMemory?[4];
     private readonly int[] cursors = new int[4];
+    private readonly Dictionary<int, NativeBattlePrimitiveReference>?[] rawReferences = new Dictionary<int, NativeBattlePrimitiveReference>?[4];
 
     internal sealed record Snapshot(ImmutableArray<NativeBattleWorkingMemorySnapshot?> Banks, ImmutableArray<int> Cursors);
 
@@ -82,7 +83,7 @@ internal sealed class NativeBattleHostedModelPackets
             ImmutableArray<NativeBattleGfPacketByteState>? mask = primitives.ReadPhysicalWriteMask(index);
             int length = ValidatePrimitive(primitives.ReadWords(index), mask);
             ValidateRange(end, length);
-            placements?.Add(Reference(bank, end));
+            placements?.Add(RawReference(bank, end));
             end = checked(end + length);
             largestPacket = Math.Max(largestPacket, length);
             if (prepareKnownWrites)
@@ -382,6 +383,23 @@ internal sealed class NativeBattleHostedModelPackets
             throw new InvalidDataException("Hosted model packet requires its actual bank and draw buffer.");
         }
         return (bank == Model070 ? 0 : 2) + buffer;
+    }
+
+    private NativeBattlePrimitiveReference RawReference(int bank, int offset)
+    {
+        Dictionary<int, NativeBattlePrimitiveReference> references = rawReferences[bank] ??= [];
+        if (references.TryGetValue(offset, out NativeBattlePrimitiveReference? reference))
+        {
+            return reference;
+        }
+        // References contain only the immutable bank/address pair. Packet bytes and links retain their callback owners.
+        if (references.Count == NativeBattlePrimitiveOrdering.ProxyCapacity)
+        {
+            references.Clear();
+        }
+        reference = Reference(bank, offset);
+        references.Add(offset, reference);
+        return reference;
     }
 
     private static NativeBattlePrimitiveReference Reference(int bank, int offset)

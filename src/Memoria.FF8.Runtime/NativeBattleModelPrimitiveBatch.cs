@@ -30,7 +30,7 @@ internal readonly record struct NativeBattleModelPrimitive(int Bucket, NativeBat
     }
 }
 
-internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Emission, NativeBattleImmutableSlice<uint> Words, NativeBattleImmutableSlice<int> VertexPayload4, NativeBattleImmutableSlice<BattleSceneScreenPoint>? ProjectedCoordinates, ImmutableArray<NativeBattleGfPacketByteState> PhysicalWriteMask, NativeBattlePilotGeometryReference Pilot);
+internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Emission, NativeBattleImmutableSlice<uint> Words, NativeBattleImmutableSlice<int> VertexPayload4, NativeBattleImmutableSlice<BattleSceneScreenPoint> ProjectedCoordinates, ImmutableArray<NativeBattleGfPacketByteState> PhysicalWriteMask, NativeBattlePilotGeometryReference Pilot);
 
 internal readonly record struct NativeBattleModelEmission(string? PresentationActorId, NativeBattleModelTextureOwner? ModelTextureOwner, NativeBattleSceneCapture? SceneCapture, NativeBattlePilotVisualIdentity PilotIdentity, bool PilotContinuous, bool PilotScreenSpace)
 {
@@ -56,6 +56,11 @@ internal sealed class NativeBattleModelEmissionStorage
     }
 
     internal ref readonly NativeBattleModelEmission Read(int index) => ref published.ItemRef(index);
+
+    internal bool OwnsPose(int emission, NativeBattlePilotModelPose pose)
+    {
+        return pending is not null && (uint)emission < pending.Count && ReferenceEquals(pending[emission].ModelPose, pose);
+    }
 
     internal void Freeze()
     {
@@ -107,7 +112,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
             return new(row.Bucket, row.Words, row.VertexPayload4)
             {
                 PhysicalWriteMask = row.PhysicalWriteMask,
-                ProjectedCoordinates = row.ProjectedCoordinates,
+                ProjectedCoordinates = ReadProjectedCoordinates(index),
                 Pilot = row.Pilot,
                 PresentationActorId = emission.PresentationActorId,
                 ModelTextureOwner = emission.ModelTextureOwner,
@@ -123,7 +128,15 @@ internal sealed class NativeBattleModelPrimitiveBatch
     internal int ReadBucket(int index) => UsesRawRows ? ReadRow(index).Bucket : objects[index].Bucket;
     internal NativeBattleImmutableSlice<uint> ReadWords(int index) => UsesRawRows ? ReadRow(index).Words : (NativeBattleImmutableSlice<uint>)objects[index].Words;
     internal NativeBattleImmutableSlice<int> ReadVertexPayload4(int index) => UsesRawRows ? ReadRow(index).VertexPayload4 : (NativeBattleImmutableSlice<int>)objects[index].VertexPayload4;
-    internal NativeBattleImmutableSlice<BattleSceneScreenPoint>? ReadProjectedCoordinates(int index) => UsesRawRows ? ReadRow(index).ProjectedCoordinates : objects[index].ProjectedCoordinates;
+    internal NativeBattleImmutableSlice<BattleSceneScreenPoint>? ReadProjectedCoordinates(int index)
+    {
+        if (!UsesRawRows)
+        {
+            return objects[index].ProjectedCoordinates;
+        }
+        NativeBattleImmutableSlice<BattleSceneScreenPoint> coordinates = ReadRow(index).ProjectedCoordinates;
+        return coordinates.IsDefault ? null : coordinates;
+    }
     internal NativeBattlePilotGeometryReference ReadPilot(int index) => UsesRawRows ? ReadRow(index).Pilot : (NativeBattlePilotGeometryReference)objects[index].PilotGeometry;
     internal string? ReadPresentationActorId(int index) => UsesRawRows ? ReadEmission(index).PresentationActorId : objects[index].PresentationActorId;
     internal NativeBattleModelTextureOwner? ReadModelTextureOwner(int index) => UsesRawRows ? ReadEmission(index).ModelTextureOwner : objects[index].ModelTextureOwner;
@@ -153,7 +166,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
             ImmutableArray<NativeBattleGfPacketByteState> mask, NativeBattlePilotGeometryReference geometry, int emission)
         {
             RequireOpen();
-            if (!geometry.IsEmpty && !geometry.HasModelEmissions(emissions))
+            if (!geometry.IsEmpty && !geometry.HasModelEmission(emissions, emission))
             {
                 throw new ArgumentException("Raw model rows require pilot geometry from the same emission storage.", nameof(geometry));
             }
@@ -161,7 +174,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
             {
                 pages.Add(new NativeBattleModelPrimitiveRow[PageSize]);
             }
-            pages[count / PageSize][count % PageSize] = new(bucket, emission, words.Append(packet), depths.Append(vertexDepths), coordinates.IsEmpty ? null : positions.Append(coordinates), mask, geometry);
+            pages[count / PageSize][count % PageSize] = new(bucket, emission, words.Append(packet), depths.Append(vertexDepths), coordinates.IsEmpty ? default : positions.Append(coordinates), mask, geometry);
             count++;
         }
 

@@ -49,8 +49,8 @@ public readonly ref struct NativeBattleLogicalCommandView
 
         hasVertexPayload = true;
         vertexPayload = row.VertexPayload4.AsSpan();
-        HasProjectedCoordinates = row.ProjectedCoordinates.HasValue;
-        ProjectedCoordinateSpan = row.ProjectedCoordinates is { } coordinates ? coordinates.AsSpan() : default;
+        HasProjectedCoordinates = !row.ProjectedCoordinates.IsDefault;
+        ProjectedCoordinateSpan = row.ProjectedCoordinates.AsSpan();
     }
 
     public NativeBattlePrimitiveReference Packet { get; }

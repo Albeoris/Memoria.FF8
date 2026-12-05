@@ -9,19 +9,26 @@ public sealed class NativeBattlePilotModelPose
 {
     private readonly ImmutableArray<Surface> surfaces;
 
-    private NativeBattlePilotModelPose(ImmutableArray<Surface> surfaces)
+    private NativeBattlePilotModelPose(ImmutableArray<NativeBattleRawMesh> meshes, IReadOnlyList<NativeBattleActionMatrix> matrices, NativeBattleCameraProjection projection, NativeBattlePilotVisualIdentity identity, int meshFactor, bool resourceEpoch, bool continuous)
     {
-        this.surfaces = surfaces;
+        ImmutableArray<Surface>.Builder posed = ImmutableArray.CreateBuilder<Surface>(meshes.Length);
+        for (int index = 0; index < meshes.Length; index++)
+        {
+            NativeBattleRawMesh mesh = meshes[index];
+            NativeBattlePilotVisualIdentity selected = identity with { Primitive = unchecked(identity.Primitive * meshFactor + index), ResourceGeneration = resourceEpoch ? NativeBattlePilotVisualLifetimes.EpochFor(mesh) : identity.ResourceGeneration };
+            ImmutableArray<Vector3>.Builder positions = ImmutableArray.CreateBuilder<Vector3>(mesh.Vertices.Length);
+            foreach (NativeBattleRawVertex vertex in mesh.Vertices)
+            {
+                positions.Add(NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrices[vertex.Bone], vertex.Position), projection));
+            }
+            posed.Add(new(this, selected, mesh.Polygons, positions.MoveToImmutable(), continuous));
+        }
+        surfaces = posed.MoveToImmutable();
     }
 
     internal static NativeBattlePilotModelPose Capture(ImmutableArray<NativeBattleRawMesh> meshes, IReadOnlyList<NativeBattleActionMatrix> matrices, NativeBattleCameraProjection projection, NativeBattlePilotVisualIdentity identity, int meshFactor, bool resourceEpoch, bool continuous)
     {
-        return new(meshes.Select((mesh, index) =>
-        {
-            NativeBattlePilotVisualIdentity selected = identity with { Primitive = unchecked(identity.Primitive * meshFactor + index), ResourceGeneration = resourceEpoch ? NativeBattlePilotVisualLifetimes.EpochFor(mesh) : identity.ResourceGeneration };
-            ImmutableArray<Vector3> positions = mesh.Vertices.Select(vertex => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrices[vertex.Bone], vertex.Position), projection)).ToImmutableArray();
-            return new Surface(selected, mesh.Polygons, positions, continuous);
-        }).ToImmutableArray());
+        return new(meshes, matrices, projection, identity, meshFactor, resourceEpoch, continuous);
     }
 
     internal ImmutableArray<Surface> Surfaces => surfaces;
@@ -38,8 +45,9 @@ public sealed class NativeBattlePilotModelPose
     }
 
     internal ImmutableArray<Vector3> Positions(int mesh) => surfaces[mesh].Positions;
+    internal NativeBattlePilotGeometryReference RetainPolygon(int mesh, int polygon) => new(surfaces[mesh], polygon, retainModelPose: true);
 
-    internal sealed record Surface(NativeBattlePilotVisualIdentity Identity, ImmutableArray<NativeBattleRawPolygon> Polygons, ImmutableArray<Vector3> Positions, bool Continuous)
+    internal sealed record Surface(NativeBattlePilotModelPose ModelPose, NativeBattlePilotVisualIdentity Identity, ImmutableArray<NativeBattleRawPolygon> Polygons, ImmutableArray<Vector3> Positions, bool Continuous)
     {
         internal Vector3 Corner(int polygon, int corner)
         {
