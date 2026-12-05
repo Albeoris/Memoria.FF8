@@ -53,10 +53,15 @@ public sealed class NativeBattleDrawStock15ParticleTests
         Assert.True(head < ribbon);
         NativeCrtRandomState expected = NativeCrtRandomState.FromColdProcess().Draw(out _).Draw(out _);
         Assert.Equal(expected, step.Random);
-        NativeBattleEffectHierarchy restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleEffectHierarchy>(NativeBattleTestSnapshots.Json(step.Hierarchy))!;
+        NativeBattleEffectHierarchy restored = NativeBattleTestSnapshots.Independent(step.Hierarchy);
+        Assert.NotSame(task, restored.Read(fixture.Address));
         NativeBattleDrawStock15ParticleStep actual = NativeBattleDrawStock15Particles.Advance(step.Hierarchy, fixture.Address, step.Random, Inputs());
         NativeBattleDrawStock15ParticleStep cold = NativeBattleDrawStock15Particles.Advance(restored, fixture.Address, step.Random, Inputs());
         Assert.Equal(NativeBattleTestSnapshots.Json(actual), NativeBattleTestSnapshots.Json(cold));
+        NativeBattleModulePoolTask actualSparkle = Assert.Single(actual.Hierarchy.Pools[3].Slots.Where(slot => slot.Callback == 0x8B6440));
+        NativeBattleModulePoolTask restoredSparkle = Assert.Single(cold.Hierarchy.Pools[3].Slots.Where(slot => slot.Callback == 0x8B6440));
+        Assert.Equal(5, actualSparkle.EnumerateExecutionReferences().Count());
+        Assert.Equal(actualSparkle.EnumerateExecutionReferences().OrderBy(reference => reference.Key), restoredSparkle.EnumerateExecutionReferences().OrderBy(reference => reference.Key));
     }
 
     [Fact]
