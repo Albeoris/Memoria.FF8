@@ -7,10 +7,11 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleGilgameshModelResourcesReader
 {
-    public static NativeBattleGilgameshModelResources Read(byte[] executable, NativeBattleGilgameshResources files, NativeBattleEffectHeapAllocation initializerTim)
+    public static NativeBattleGilgameshModelResources Read(byte[] executable, NativeBattleGilgameshResources files, NativeBattleEffectHeapAllocation initializerTim) => Read(new NativeExecutableMemory(executable), files, initializerTim);
+
+    public static NativeBattleGilgameshModelResources Read(IGameNativeMemorySource memory, NativeBattleGilgameshResources files, NativeBattleEffectHeapAllocation initializerTim)
     {
         files.Validate();
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<NativeBattleEffectOwnedModelResource>.Builder staticModels = ImmutableArray.CreateBuilder<NativeBattleEffectOwnedModelResource>(4);
         uint[] addresses = [0xE808D0, 0xE81934, 0xE82808, 0xE839F4];
         int[] lengths = [0x1064, 0xED4, 0x11EC, 0x11EC];
@@ -24,9 +25,26 @@ public static class NativeBattleGilgameshModelResourcesReader
             staticModels.Add(ReadModel(selected, memory.Read(selected, lengths[index]).ToImmutableArray()));
         }
         ImmutableArray<byte> stream749 = files.Files.Single(file => file.FileId == 749).Bytes;
+        bool remastered = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
         int[] offsets = [0, 6044, 12284, 18524, 24764];
-        ImmutableArray<NativeBattleEffectOwnedModelResource> submodels = offsets.Select((offset, index) => ReadModel(checked(0x2101AB8u + (uint)offset), stream749.Slice(offset, index == 0 ? 6044 : 6240))).ToImmutableArray();
-        NativeBattleGilgameshModelResources result = new(initializerTim, ReadModel(0x20DFAB8, files.Files.Single(file => file.FileId == 746).Bytes), ReadModel(0x20DFAB8, files.Files.Single(file => file.FileId == 751).Bytes), submodels, staticModels.MoveToImmutable());
+        ImmutableArray<NativeBattleEffectOwnedModelResource>.Builder submodels = ImmutableArray.CreateBuilder<NativeBattleEffectOwnedModelResource>(offsets.Length);
+        for (int index = 0; index < offsets.Length; index++)
+        {
+            uint address = checked(0x2101AB8u + (uint)offsets[index]);
+            if (index == 0 && remastered)
+            {
+                // This body's updated geometry follows the four other models in the enclosing file.
+                int geometryOffset = BinaryPrimitives.ReadInt32LittleEndian(stream749.AsSpan()[8..]);
+                int animationOffset = BinaryPrimitives.ReadInt32LittleEndian(stream749.AsSpan()[12..]);
+                int animationEnd = BinaryPrimitives.ReadInt32LittleEndian(stream749.AsSpan()[16..]);
+                submodels.Add(ReadModel(address, stream749, 0x18, 0xB8, geometryOffset, stream749.Length, animationOffset, animationEnd));
+            }
+            else
+            {
+                submodels.Add(ReadModel(address, stream749.Slice(offsets[index], index == 0 ? 6044 : 6240)));
+            }
+        }
+        NativeBattleGilgameshModelResources result = new(initializerTim, ReadModel(0x20DFAB8, files.Files.Single(file => file.FileId == 746).Bytes), ReadModel(0x20DFAB8, files.Files.Single(file => file.FileId == 751).Bytes), submodels.MoveToImmutable(), staticModels.MoveToImmutable());
         result.Validate();
         return result;
     }
@@ -37,9 +55,14 @@ public static class NativeBattleGilgameshModelResourcesReader
         int geometryOffset = NativeBattleDatDirectory.Section(bytes.AsSpan(), 1);
         int animations = NativeBattleDatDirectory.Section(bytes.AsSpan(), 2);
         int end = NativeBattleDatDirectory.Section(bytes.AsSpan(), 3);
-        NativeBattlePoseSource pose = new(bytes.Slice(skeleton, geometryOffset - skeleton), bytes.Slice(animations, end - animations));
+        return ReadModel(address, bytes, skeleton, geometryOffset, geometryOffset, animations, animations, end);
+    }
+
+    private static NativeBattleEffectOwnedModelResource ReadModel(uint address, ImmutableArray<byte> bytes, int skeletonOffset, int skeletonEnd, int geometryOffset, int geometryEnd, int animationOffset, int animationEnd)
+    {
+        NativeBattlePoseSource pose = new(bytes.Slice(skeletonOffset, skeletonEnd - skeletonOffset), bytes.Slice(animationOffset, animationEnd - animationOffset));
         pose.Validate();
-        ImmutableArray<NativeBattleRawMesh> geometry = NativeBattleRawGeometryReader.Read(bytes.Slice(geometryOffset, animations - geometryOffset).ToArray(), pose.BoneCount);
+        ImmutableArray<NativeBattleRawMesh> geometry = NativeBattleRawGeometryReader.Read(bytes.Slice(geometryOffset, geometryEnd - geometryOffset).ToArray(), pose.BoneCount);
         foreach (NativeBattleRawMesh mesh in geometry)
         {
             mesh.Validate();
@@ -58,7 +81,7 @@ public sealed partial class GameAssets
         {
             using IFlArchive magic = OpenArchive("magic");
             NativeBattleEffectHeapAllocation initializer = new("mag326-329.tim", Read(magic, "mag326-329.tim").ToImmutableArray());
-            nativeGilgameshModelResources = NativeBattleGilgameshModelResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), ReadNativeGilgameshResources(), initializer);
+            nativeGilgameshModelResources = NativeBattleGilgameshModelResourcesReader.Read(ReadNativeMemory(), ReadNativeGilgameshResources(), initializer);
         }
         return nativeGilgameshModelResources;
     }

@@ -8,9 +8,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleGilgameshResourcesReader
 {
-    public static NativeBattleGilgameshDirectorResources ReadDirector(byte[] executable, ushort effect = 330)
+    public static NativeBattleGilgameshDirectorResources ReadDirector(byte[] executable, ushort effect = 330) => ReadDirector(new NativeExecutableMemory(executable), effect);
+
+    public static NativeBattleGilgameshDirectorResources ReadDirector(IGameNativeMemorySource memory, ushort effect = 330)
     {
-        NativeExecutableMemory memory = new(executable);
         NativeBattleGilgameshProfile profile = NativeBattleGilgameshProfile.ForEffect(effect);
         NativeBattleGilgameshDirectorResources result = new(new($"FF8_EN:{profile.CameraAddress:X}", memory.Read(profile.CameraAddress, profile.CameraLength).ToImmutableArray()), new(memory.SourceHash, [0, 0x100], memory.Read(profile.VibrationAddress, profile.VibrationLength).ToImmutableArray()), U32(0xCD0378), U32(0xCD037C), U32(0xCD0380), U32(profile.ClosingSoundAddress)) { Effect = effect };
         result.Validate();
@@ -19,9 +20,10 @@ public static class NativeBattleGilgameshResourcesReader
         uint U32(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(address, 4));
     }
 
-    public static ImmutableArray<NativeBattleArchiveFile> ReadFileNames(byte[] executable, ushort effect = 330)
+    public static ImmutableArray<NativeBattleArchiveFile> ReadFileNames(byte[] executable, ushort effect = 330) => ReadFileNames(new NativeExecutableMemory(executable), effect);
+
+    public static ImmutableArray<NativeBattleArchiveFile> ReadFileNames(IGameNativeMemorySource memory, ushort effect = 330)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<ushort> ids = NativeBattleGilgameshResources.FileIdsForEffect(effect);
         ImmutableArray<NativeBattleArchiveFile>.Builder files = ImmutableArray.CreateBuilder<NativeBattleArchiveFile>(ids.Length);
         foreach (ushort id in ids)
@@ -38,10 +40,12 @@ public static class NativeBattleGilgameshResourcesReader
         return files.MoveToImmutable();
     }
 
-    public static NativeBattleGilgameshResources Read(byte[] executable, ImmutableArray<NativeBattleArchiveFile> files, ushort effect = 330)
+    public static NativeBattleGilgameshResources Read(byte[] executable, ImmutableArray<NativeBattleArchiveFile> files, ushort effect = 330) => Read(new NativeExecutableMemory(executable), files, effect);
+
+    public static NativeBattleGilgameshResources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleArchiveFile> files, ushort effect = 330)
     {
-        ImmutableArray<NativeBattleArchiveFile> names = ReadFileNames(executable, effect);
-        NativeBattleGilgameshResources result = new(files) { Effect = effect };
+        ImmutableArray<NativeBattleArchiveFile> names = ReadFileNames(memory, effect);
+        NativeBattleGilgameshResources result = new(files) { Effect = effect, SourceHash = memory.SourceHash };
         result.Validate();
         for (int index = 0; index < names.Length; index++)
         {
@@ -63,7 +67,7 @@ public sealed partial class GameAssets
     {
         if (!nativeGilgameshDirectorResourcesByEffect.TryGetValue(effect, out NativeBattleGilgameshDirectorResources? selected))
         {
-            selected = NativeBattleGilgameshResourcesReader.ReadDirector(GameDataResources.ReadNativeExecutable(resources), effect);
+            selected = NativeBattleGilgameshResourcesReader.ReadDirector(ReadNativeMemory(), effect);
             nativeGilgameshDirectorResourcesByEffect.Add(effect, selected);
         }
         return selected;
@@ -73,10 +77,10 @@ public sealed partial class GameAssets
     {
         if (!nativeGilgameshResourcesByEffect.TryGetValue(effect, out NativeBattleGilgameshResources? selected))
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleArchiveFile> files = NativeBattleGilgameshResourcesReader.ReadFileNames(executable, effect).Select(file => file with { Bytes = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            selected = NativeBattleGilgameshResourcesReader.Read(executable, files, effect);
+            ImmutableArray<NativeBattleArchiveFile> files = NativeBattleGilgameshResourcesReader.ReadFileNames(memory, effect).Select(file => file with { Bytes = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            selected = NativeBattleGilgameshResourcesReader.Read(memory, files, effect);
             nativeGilgameshResourcesByEffect.Add(effect, selected);
         }
         return selected;

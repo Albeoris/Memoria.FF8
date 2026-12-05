@@ -6,9 +6,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleZantetsukenResourcesReader
 {
-    public static NativeBattleZantetsukenResources Read(byte[] executable)
+    public static NativeBattleZantetsukenResources Read(byte[] executable) => Read(new NativeExecutableMemory(executable));
+
+    public static NativeBattleZantetsukenResources Read(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<uint>.Builder indices = ImmutableArray.CreateBuilder<uint>(56);
         for (uint index = 0; index < 56; index++)
         {
@@ -33,6 +34,6 @@ public sealed partial class GameAssets
 
     public NativeBattleZantetsukenResources ReadNativeZantetsukenResources()
     {
-        return nativeZantetsukenResources ??= NativeBattleZantetsukenResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeZantetsukenResources ??= NativeBattleZantetsukenResourcesReader.Read(ReadNativeMemory());
     }
 }

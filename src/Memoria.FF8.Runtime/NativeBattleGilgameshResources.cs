@@ -8,6 +8,7 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleGilgameshResources([property: JsonRequired] ImmutableArray<NativeBattleArchiveFile> Files)
 {
     public ushort Effect { get; init; } = 330;
+    public string? SourceHash { get; init; }
 
     public static ImmutableArray<ushort> FileIds { get; } = [745, 746, 747, 748, 749, 750, 751, 752, 753, 755, 757];
 
@@ -22,7 +23,12 @@ public sealed record NativeBattleGilgameshResources([property: JsonRequired] Imm
         ImmutableArray<ushort> ids = FileIdsForEffect(Effect);
         NativeBattleGilgameshProfile profile = NativeBattleGilgameshProfile.ForEffect(Effect);
         string[] names = ["mag326_a.dat", "mag326_b.dat", "mag326_c.dat", "mag326_d.dat", "mag326_e.dat", "mag326_f.dat", "mag326_g.dat", "mag326_h.dat", "mag326_k.dat", "mag328_i.dat"];
-        int[] lengths = [103968, 30688, 132640, 33824, 31004, 4, 50592, 4, 4, 34336];
+        bool remastered = SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+        if (SourceHash is not null && !NativeFieldRuntimeProfile.IsSupportedImage(SourceHash))
+        {
+            throw new InvalidDataException("Native Gilgamesh archive files require an authenticated source image.");
+        }
+        int[] lengths = [103968, 30688, 132640, 33824, remastered ? 44388 : 31004, 4, remastered ? 90636 : 50592, 4, 4, 34336];
         if (profile.HasAttackFile)
         {
             names = [.. names, profile.AttackFileName];
@@ -37,7 +43,7 @@ public sealed record NativeBattleGilgameshResources([property: JsonRequired] Imm
             NativeBattleArchiveFile file = Files[index];
             if (file is null || file.FileId != ids[index] || !string.Equals(file.Name, names[index], StringComparison.OrdinalIgnoreCase) || file.Bytes.IsDefault || file.Bytes.Length != lengths[index])
             {
-                throw new InvalidDataException("Native Excalipoor external file identity or complete extent contradicts its selected profile.");
+                throw new InvalidDataException($"Native Gilgamesh file {ids[index]} ({names[index]}) requires {lengths[index]} bytes; found file {file?.FileId} ({file?.Name}) with {(file is null || file.Bytes.IsDefault ? 0 : file.Bytes.Length)} bytes.");
             }
         }
     }
@@ -54,7 +60,7 @@ public sealed record NativeBattleGilgameshDirectorResources([property: JsonRequi
         {
             throw new InvalidDataException("Native Excalipoor camera requires its complete selected program and terminal WORD.");
         }
-        if (Vibration is null || Vibration.SourceHash != NativeFieldRuntimeProfile.FF8EnExecutableHash || Vibration.Offsets.IsDefault || !Vibration.Offsets.SequenceEqual(new[] { 0, 0x100 }) || Vibration.Bytes.IsDefault || Vibration.Bytes.Length != profile.VibrationLength)
+        if (Vibration is null || !NativeFieldRuntimeProfile.IsSupportedImage(Vibration.SourceHash) || Vibration.Offsets.IsDefault || !Vibration.Offsets.SequenceEqual(new[] { 0, 0x100 }) || Vibration.Bytes.IsDefault || Vibration.Bytes.Length != profile.VibrationLength)
         {
             throw new InvalidDataException("Native Excalipoor vibration requires its authenticated selected bank and original lookahead bytes.");
         }

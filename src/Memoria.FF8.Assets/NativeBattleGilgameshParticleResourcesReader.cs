@@ -4,9 +4,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleGilgameshParticleResourcesReader
 {
-    public static NativeBattleGilgameshParticleResources Read(byte[] executable)
+    public static NativeBattleGilgameshParticleResources Read(byte[] executable) => Read(new NativeExecutableMemory(executable));
+
+    public static NativeBattleGilgameshParticleResources Read(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         NativeBattleGilgameshParticleResources resources = new(Sprite(0xCC6730), Sprite(0xCC6954), Sprite(0xCC6F74), Sprite(0xCC6C0C));
         resources.Validate();
         return resources;
@@ -19,5 +20,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleGilgameshParticleResources? nativeGilgameshParticleResources;
 
-    public NativeBattleGilgameshParticleResources ReadNativeGilgameshParticleResources() => nativeGilgameshParticleResources ??= NativeBattleGilgameshParticleResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleGilgameshParticleResources ReadNativeGilgameshParticleResources() => nativeGilgameshParticleResources ??= NativeBattleGilgameshParticleResourcesReader.Read(ReadNativeMemory());
 }

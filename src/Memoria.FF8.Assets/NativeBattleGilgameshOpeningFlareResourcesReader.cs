@@ -6,9 +6,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleGilgameshOpeningFlareResourcesReader
 {
-    public static NativeBattleGilgameshOpeningFlareResources Read(byte[] executable)
+    public static NativeBattleGilgameshOpeningFlareResources Read(byte[] executable) => Read(new NativeExecutableMemory(executable));
+
+    public static NativeBattleGilgameshOpeningFlareResources Read(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         byte[] bytes = memory.Read(0xCD03A8, 64);
         ImmutableArray<NativeBattleGilgameshOpeningFlareRow>.Builder rows = ImmutableArray.CreateBuilder<NativeBattleGilgameshOpeningFlareRow>(8);
         for (int index = 0; index < 8; index++)
@@ -28,5 +29,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleGilgameshOpeningFlareResources? nativeGilgameshOpeningFlareResources;
 
-    public NativeBattleGilgameshOpeningFlareResources ReadNativeGilgameshOpeningFlareResources() => nativeGilgameshOpeningFlareResources ??= NativeBattleGilgameshOpeningFlareResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleGilgameshOpeningFlareResources ReadNativeGilgameshOpeningFlareResources() => nativeGilgameshOpeningFlareResources ??= NativeBattleGilgameshOpeningFlareResourcesReader.Read(ReadNativeMemory());
 }
