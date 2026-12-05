@@ -13,6 +13,12 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
     private const uint StatusBank = 0x417248;
     private readonly uint[] rows = new uint[32];
     private readonly uint[] routeMapRows = new uint[32];
+    private readonly ChocoboPixelRole[] pixelRoles = new ChocoboPixelRole[32 * 32];
+    private readonly ChocoboPixelRole[] backdrop = new ChocoboPixelRole[32 * 32];
+    private readonly uint[] sunRows = new uint[32];
+
+    internal ReadOnlySpan<ChocoboPixelRole> PixelRoles => pixelRoles;
+    internal ReadOnlySpan<uint> SunRows => sunRows;
     private readonly byte[] channels = new byte[128];
     private uint? displayedRevision;
     private ImmutableArray<uint> ground;
@@ -27,6 +33,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
             ground = play.ScrollingGround ?? data.Ground;
             damageAge = play.DamageDisplayAge;
             Draw(play, play.IdleTicks == 900);
+            CaptureSun();
             displayedRevision = Revision(play);
         }
         return rows;
@@ -124,7 +131,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
         if (fastEncounter || fastBattle)
         {
             Set(channels.AsSpan(32, 16), 0x417324, 16);
-            Array.Clear(rows);
+            ClearDisplay();
             Channel(2);
         }
         else
@@ -166,6 +173,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
                 }
             }
         }
+        CaptureSun();
         displayedRevision = Revision(after);
         return new(channels.ToImmutableArray(), ground, vertical, damageAge);
     }
@@ -207,28 +215,132 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
         ground = ImmutableArray.CreateRange(next);
     }
 
-    private void Sprite(int frame, int x = 0, int y = 0) => assets.DrawSprite(rows, frame, x, y);
-    private void Glyph(Span<uint> target, int digit, int x, int y) => assets.DrawSprite(target, ChocoboWorldPresentationResource.FirstHexGlyphId + (digit & 15), x, y);
-
-    private void Channel(int slot, int x = 0, int y = 0)
+    private void ClearDisplay()
     {
-        DrawChannel(rows, channels.AsSpan(slot * 16, 16), x, y);
+        Array.Clear(rows);
+        Array.Clear(pixelRoles);
+        Array.Clear(backdrop);
+    }
+
+    private void SetBackdrop(ChocoboPixelRole role, int firstRow, int rowCount)
+    {
+        pixelRoles.AsSpan(firstRow * 32, rowCount * 32).Fill(role);
+        backdrop.AsSpan(firstRow * 32, rowCount * 32).Fill(role);
+    }
+
+    private void MarkRole(uint bits, int y, ChocoboPixelRole role)
+    {
+        while (bits != 0)
+        {
+            int x = BitOperations.TrailingZeroCount(bits);
+            pixelRoles[y * 32 + x] = role;
+            bits &= bits - 1;
+        }
+    }
+
+    private void CaptureSun()
+    {
+        for (int y = 0; y < 32; y++)
+        {
+            uint visible = 0;
+            uint ink = rows[y];
+            while (ink != 0)
+            {
+                int x = BitOperations.TrailingZeroCount(ink);
+                if (pixelRoles[y * 32 + x] == ChocoboPixelRole.Sun)
+                {
+                    visible |= 1u << x;
+                }
+                ink &= ink - 1;
+            }
+            sunRows[y] = visible;
+        }
+    }
+
+    private void MarkSilhouette(int frame, int x, int y, ChocoboPixelRole role, int firstTile = 0, int tileCount = int.MaxValue)
+    {
+        Span<uint> coverage = stackalloc uint[32];
+        coverage.Clear();
+        assets.SpriteSilhouette(coverage, frame, x, y, firstTile, tileCount);
+        for (int row = 0; row < coverage.Length; row++)
+        {
+            MarkRole(coverage[row], row, role);
+        }
+    }
+
+    private void Sprite(int frame, int x = 0, int y = 0, ChocoboPixelRole role = ChocoboPixelRole.Interface)
+    {
+        Span<uint> written = stackalloc uint[32];
+        written.Clear();
+        assets.DrawSprite(rows, frame, x, y, written);
+        for (int row = 0; row < written.Length; row++)
+        {
+            uint cleared = written[row] & ~rows[row];
+            while (cleared != 0)
+            {
+                int index = row * 32 + BitOperations.TrailingZeroCount(cleared);
+                pixelRoles[index] = backdrop[index];
+                cleared &= cleared - 1;
+            }
+            MarkRole(written[row] & rows[row], row, role);
+        }
+        if (role is ChocoboPixelRole.Chocobo or ChocoboPixelRole.Enemy or ChocoboPixelRole.Moomba or ChocoboPixelRole.Cactuar)
+        {
+            MarkSilhouette(frame, x, y, role);
+        }
+    }
+
+    private void Glyph(Span<uint> target, int digit, int x, int y)
+    {
+        int frame = ChocoboWorldPresentationResource.FirstHexGlyphId + (digit & 15);
+        if (target.Overlaps(rows))
+        {
+            Sprite(frame, x, y);
+        }
+        else
+        {
+            assets.DrawSprite(target, frame, x, y);
+        }
+    }
+
+    private int ChannelFrame(int slot) => BinaryPrimitives.ReadUInt16LittleEndian(channels.AsSpan(slot * 16 + 4));
+
+    private void Channel(int slot, int x = 0, int y = 0, ChocoboPixelRole role = ChocoboPixelRole.Interface)
+    {
+        var channel = channels.AsSpan(slot * 16, 16);
+        Sprite(ChannelFrame(slot), x + (sbyte)channel[12], y + (sbyte)channel[13], role);
     }
 
     private void DrawChannel(Span<uint> target, ReadOnlySpan<byte> channel, int x, int y)
     {
-        assets.DrawSprite(target, BinaryPrimitives.ReadUInt16LittleEndian(channel[4..]), x + (sbyte)channel[12], y + (sbyte)channel[13]);
+        int frame = BinaryPrimitives.ReadUInt16LittleEndian(channel[4..]);
+        if (target.Overlaps(rows))
+        {
+            Sprite(frame, x + (sbyte)channel[12], y + (sbyte)channel[13]);
+        }
+        else
+        {
+            assets.DrawSprite(target, frame, x + (sbyte)channel[12], y + (sbyte)channel[13]);
+        }
+    }
+
+    private void ChannelSilhouette(int slot, ChocoboPixelRole role, int firstTile, int tileCount = int.MaxValue)
+    {
+        int offset = slot * 16;
+        MarkSilhouette(ChannelFrame(slot), (sbyte)channels[offset + 12], (sbyte)channels[offset + 13], role, firstTile, tileCount);
     }
 
     private void Ground()
     {
         rows[27] = uint.MaxValue;
         ground.AsSpan(0, 4).CopyTo(rows.AsSpan(28));
+        SetBackdrop(ChocoboPixelRole.Sky, 0, 27);
+        SetBackdrop(ChocoboPixelRole.Ground, 27, 5);
     }
 
     private void Draw(ChocoboWorldPlayState play, bool idle)
     {
-        Array.Clear(rows);
+        ClearDisplay();
         if (idle && (play.World[47] == 1 || play.Phase == ChocoboWorldPhase.Rest))
         {
             Channel(2);
@@ -238,13 +350,12 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
         {
             case ChocoboWorldPhase.Travel:
                 Ground();
-                Channel(1);
-                Channel(0, play.World[47] == 7 ? play.World[52] : 0);
+                Channel(1, role: ChannelFrame(1) is 69 or 70 ? ChocoboPixelRole.Sun : ChocoboPixelRole.Interface);
+                Channel(0, play.World[47] == 7 ? play.World[52] : 0, role: ChocoboPixelRole.Chocobo);
                 break;
             case ChocoboWorldPhase.Victory:
                 Ground();
-                Channel(0);
-                Channel(1);
+                DrawVictory();
                 break;
             case ChocoboWorldPhase.Rest:
                 DrawRest(play);

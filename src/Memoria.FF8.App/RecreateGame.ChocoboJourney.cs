@@ -16,7 +16,11 @@ internal sealed partial class RecreateGame
     {
         None,
         Actions,
-        Debug
+        Debug,
+        PaletteMode,
+        PaletteEditor,
+        PalettePresets,
+        PaletteColor
     }
 
     private readonly ChocoboJourneyClock chocoboJourneyClock = new();
@@ -154,6 +158,7 @@ internal sealed partial class RecreateGame
         chocoboNativeDisplay = null;
         chocoboJourneyAudio?.Dispose();
         chocoboJourneyAudio = null;
+        chocoboPaletteColorDraft = null;
         chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
         drainUiButtons = true;
         gameMenus?.InvalidateLiveData();
@@ -264,7 +269,14 @@ internal sealed partial class RecreateGame
 
             if (keyboard.DebugRoomRequested)
             {
-                SetChocoboJourneyOverlay(chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug ? ChocoboJourneyOverlay.None : ChocoboJourneyOverlay.Debug);
+                bool closing = chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug || IsChocoboJourneyPaletteOverlay;
+                chocoboPaletteColorDraft = null;
+                SetChocoboJourneyOverlay(closing ? ChocoboJourneyOverlay.None : ChocoboJourneyOverlay.Debug);
+                return true;
+            }
+            if (IsChocoboJourneyPaletteOverlay)
+            {
+                UpdateChocoboJourneyPalette(input, pointer, click);
                 return true;
             }
             if (input.Cancel || keyboard.GameMenuRequested || keyboard.PauseRequested)
@@ -365,8 +377,9 @@ internal sealed partial class RecreateGame
 
     private void UpdateChocoboJourneyOverlay(InputFrame input, Point mouse, bool click)
     {
+        bool debug = chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug;
         ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GraphicsDevice.Viewport.Bounds);
-        const int count = 3;
+        int count = debug ? 4 : 3;
         int direction = input.MenuVertical;
         if (direction == 0 && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested))
         {
@@ -380,7 +393,7 @@ internal sealed partial class RecreateGame
         {
             for (int item = 0; item < count; item++)
             {
-                if (layout.OverlayRow(item).Contains(mouse))
+                if (layout.OverlayRow(item, count).Contains(mouse))
                 {
                     chocoboJourneySelection = item;
                     input = input with { Confirm = true };
@@ -388,11 +401,11 @@ internal sealed partial class RecreateGame
                 }
             }
         }
-        if (!input.Confirm && !(input.MenuHorizontal != 0 && chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug && chocoboJourneySelection == 0))
+        if (!input.Confirm && !(input.MenuHorizontal != 0 && debug && chocoboJourneySelection == 0))
         {
             return;
         }
-        if (chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug)
+        if (debug)
         {
             if (chocoboJourneySelection == 0)
             {
@@ -403,6 +416,10 @@ internal sealed partial class RecreateGame
             {
                 SetChocoboJourneyOverlay(ChocoboJourneyOverlay.None);
                 gameMenus!.ShowChocoboClaim();
+            }
+            else if (chocoboJourneySelection == ChocoboJourneyPaletteDebugRow)
+            {
+                OpenChocoboJourneyPaletteMode();
             }
             else
             {

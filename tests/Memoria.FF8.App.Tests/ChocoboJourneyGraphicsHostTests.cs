@@ -42,7 +42,8 @@ public sealed class ChocoboJourneyGraphicsHostTests
             });
             string settings = Path.Combine(root, "settings");
             string mods = Directory.CreateDirectory(Path.Combine(root, "mods")).FullName;
-            new UiPreferences { VSync = false }.Save(new GlobalSettingsPaths(isolatedDirectory: settings).UiPreferencesPath);
+            string preferencesPath = new GlobalSettingsPaths(isolatedDirectory: settings).UiPreferencesPath;
+            new UiPreferences { VSync = false }.Save(preferencesPath);
             LaunchOptions options = new()
             {
                 GameDirectory = gameDirectory,
@@ -198,6 +199,105 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Assert.Equal(modal, session.ChocoboWorldPlay);
             Tap(Keys.F2);
             Assert.Equal("None", OwnerField("chocoboJourneyOverlay").GetValue(game)?.ToString());
+
+            if (world == (edition == GameDataEdition.Classic))
+            {
+                Rectangle bounds = game.GraphicsDevice.Viewport.Bounds;
+                ChocoboJourneyPaletteLayout editor = ChocoboJourneyPaletteLayout.Measure(bounds, 12);
+                ChocoboJourneyPaletteLayout rgbLayout = ChocoboJourneyPaletteLayout.Measure(bounds, 5, footer: true);
+
+                ChocoboPaletteSettings ReadPalette() => UiPreferences.Load(preferencesPath).ChocoboPalette;
+
+                void ExpectOverlay(string expected)
+                {
+                    Assert.Equal(expected, OwnerField("chocoboJourneyOverlay").GetValue(game)?.ToString());
+                }
+
+                void ExpectTextureColor(string field, uint rgb)
+                {
+                    Color[] content = new Color[ChocoboJourneyLcd.Side * ChocoboJourneyLcd.Side];
+                    Read<Texture2D>(game, field).GetData(content);
+                    Assert.Contains(new Color((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), content);
+                }
+
+                Tap(Keys.F2);
+                ChocoboWorldPlayState palettePause = session.ChocoboWorldPlay!;
+                Tap(Keys.Down);
+                Tap(Keys.Down);
+                Tap(Keys.X);
+                ExpectOverlay("PaletteMode");
+                Tap(Keys.Down);
+                Tap(Keys.X);
+                ExpectOverlay("PaletteEditor");
+                Assert.True(ReadPalette().Custom);
+                Tap(Keys.X);
+                Assert.False(ReadPalette().DayNight);
+
+                Click(editor.Row(1).Center);
+                ExpectOverlay("PalettePresets");
+                Click(ChocoboJourneyPaletteLayout.Measure(bounds, 4).Row(2).Center);
+                ExpectOverlay("PaletteEditor");
+                ChocoboPaletteSettings seaside = ReadPalette();
+                Assert.Equal(ChocoboPalettePreset.Seaside, seaside.Preset);
+
+                uint background = seaside.GetColor(ChocoboPixelRole.Background);
+                uint editedBackground = background - (15u << 16);
+                Click(editor.Row(2).Center);
+                ExpectOverlay("PaletteColor");
+                Tap(Keys.PageUp);
+                Tap(Keys.Right);
+                ExpectTextureColor("chocoboJourneyMapTexture", editedBackground);
+                Assert.Equal(background, ReadPalette().GetColor(ChocoboPixelRole.Background));
+                Tap(Keys.C);
+                ExpectOverlay("PaletteEditor");
+                ExpectTextureColor("chocoboJourneyMapTexture", background);
+
+                Click(editor.Row(2).Center);
+                Tap(Keys.PageUp);
+                Click(rgbLayout.RgbControls(0).Increase.Center);
+                Click(rgbLayout.Row(3).Center);
+                Assert.Equal(editedBackground, ReadPalette().GetColor(ChocoboPixelRole.Background));
+
+                uint editedSky = seaside.GetColor(ChocoboPixelRole.Sky) - (16u << 16);
+                Click(editor.Row(3).Center);
+                Tap(Keys.PageUp);
+                ExpectTextureColor("chocoboJourneyTexture", editedSky);
+                Click(rgbLayout.Row(3).Center);
+                Assert.Equal(editedSky, ReadPalette().GetColor(ChocoboPixelRole.Sky));
+                Assert.Equal(palettePause, session.ChocoboWorldPlay);
+
+                void CheckPaletteBackground(string capture)
+                {
+                    OwnerField("pendingCapture").SetValue(game, capture);
+                    Frame();
+                    using SKBitmap frame = SKBitmap.Decode(capture);
+                    var expected = new SKColor((byte)(editedBackground >> 16), (byte)(editedBackground >> 8), (byte)editedBackground);
+                    Assert.Equal(expected, frame.GetPixel(frame.Width - 1, 0));
+                }
+
+                string editorCapture = Path.Combine(root, "palette-editor.png");
+                CheckPaletteBackground(editorCapture);
+                string? captureDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_CAPTURE_DIR");
+                if (captureDirectory is not null && Directory.Exists(captureDirectory))
+                {
+                    File.Copy(editorCapture, Path.Combine(captureDirectory, $"chocobo-palette-editor-{edition}.png"), overwrite: true);
+                }
+                ExpectTextureColor("chocoboJourneyTexture", editedSky);
+                ExpectTextureColor("chocoboJourneyMapTexture", editedBackground);
+                Tap(Keys.C);
+                ExpectOverlay("PaletteMode");
+                Tap(Keys.C);
+                ExpectOverlay("Debug");
+                Tap(Keys.X);
+                ExpectOverlay("PaletteMode");
+                Tap(Keys.X);
+                ExpectOverlay("PaletteEditor");
+                Tap(Keys.F2);
+                ExpectOverlay("None");
+                CheckPaletteBackground(Path.Combine(root, "palette-play.png"));
+                ExpectTextureColor("chocoboJourneyTexture", editedSky);
+                ExpectTextureColor("chocoboJourneyMapTexture", editedBackground);
+            }
 
             void ShowCheat()
             {

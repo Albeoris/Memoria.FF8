@@ -10,7 +10,15 @@ Boko walks automatically. Release a direction to turn, then hold the direction h
 
 Press Cancel or click the display to open the actions menu. Returning to FFVIII suspends the journey. Choose **Home** to review and grant Boko's finds. The preview shows the resolved items and checks inventory capacity. Confirmation publishes Boko's home state, inventory, transfer receipt and menu RNG together. An accepted Home or native import records **Choco loot** for newly returned A–D finds and **Top Level Boko** when the incoming Boko is level 100. Previewing a return or discovering MiniMog alone does not award Choco loot. The original FFVIII simulation stays paused while the journey is open.
 
-Each companion step represents 40 ms. The host drains held input after focus or modal changes. The renderer centers the 32 × 32 black-on-white LCDs side by side at a shared whole-pixel scale. Travel shows Boko and the scrolling scenery. The normal display contains no Memoria controls.
+Each companion step represents 40 ms. The host drains held input after focus or modal changes. The renderer centers the two 32 × 32 LCDs side by side at a shared whole-pixel scale. Travel shows Boko and the scrolling scenery.
+
+### Pixel colors
+
+Open **F2 > Palette** during a journey. **Black & White** is the original display and the initial setting. **Custom** opens the color editor with the scene and route map visible beside it. Its first row switches the day/night cycle on or off. Realistic is the first custom preset, with the cycle enabled. Meadow uses sage and grassy tones. Seaside pairs a cool sky with sandy ground.
+
+Choose a swatch to adjust the background, sky, ground, Chocobo, interface, battle enemies, Moomba, Cactuar or sun. Left and Right change the selected RGB channel by one. The page controls change it by sixteen. You can also click the slider or its minus and plus buttons. **Apply** keeps the previewed color. **Cancel** discards that edit. An asterisk marks a preset with edited colors. Choosing a preset restores all nine of its colors. Press F2 again to return directly to the journey. Switching to Black & White keeps your custom palette for the next time you select Custom. Memoria stores these preferences locally, independently of the FFVIII save and companion file.
+
+An outdoor cycle takes about 82 seconds of active companion time. The sun rises from the left, reaches maximum daylight above Boko and sets on the right. The original corner sprite supplies the pixels for the moving disk and rays. Five sky bands shade the horizon at dusk, and individual stars appear in the dark blue sky. Turning the cycle off fixes the lighting at daytime. Route and status information keep their chosen interface colors throughout.
 
 ## Graphics and audio resources
 

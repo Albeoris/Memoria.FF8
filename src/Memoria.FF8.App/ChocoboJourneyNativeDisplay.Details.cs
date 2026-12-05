@@ -38,6 +38,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         for (int row = start; row < start + count; row++)
         {
             rows[row] = ~rows[row];
+            pixelRoles.AsSpan(row * 32, 32).Fill(ChocoboPixelRole.Interface);
         }
     }
 
@@ -91,8 +92,12 @@ internal sealed partial class ChocoboJourneyNativeDisplay
             Level(rows, play.Level, x, 9);
             Span<uint> digits = stackalloc uint[8];
             rows.AsSpan(scroll, 8).CopyTo(digits);
-            Array.Clear(rows);
+            ClearDisplay();
             digits.CopyTo(rows.AsSpan(18));
+            for (int row = 18; row < 26; row++)
+            {
+                MarkRole(rows[row], row, ChocoboPixelRole.Interface);
+            }
         }
         Channel(0);
         int grid = play.MedalGrid;
@@ -140,6 +145,13 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         {
             target[play.Y + 1] |= 1u << (play.X + 2);
         }
+        if (target.Overlaps(rows))
+        {
+            for (int row = 0; row < rows.Length; row++)
+            {
+                MarkRole(rows[row], row, ChocoboPixelRole.Interface);
+            }
+        }
         DrawChannel(target, compass, 0, y);
         Level(target, play.Level, 23, y + 21);
         DateTime now = (clock ?? TimeProvider.System).GetLocalNow().DateTime;
@@ -167,6 +179,8 @@ internal sealed partial class ChocoboJourneyNativeDisplay
                 {
                     rows[2 + 3 * tier] |= 0x30000000u;
                     rows[3 + 3 * tier] |= 0x30000000u;
+                    MarkRole(0x30000000u, 2 + 3 * tier, ChocoboPixelRole.Interface);
+                    MarkRole(0x30000000u, 3 + 3 * tier, ChocoboPixelRole.Interface);
                 }
                 break;
             case 2:
@@ -190,6 +204,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         if ((flags & 4) != 0)
         {
             Array.Fill(rows, uint.MaxValue);
+            SetBackdrop(ChocoboPixelRole.Interface, 0, 32);
         }
         if (channels[11] == 14 && world[52] == 1)
         {
@@ -203,8 +218,97 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         {
             Sprite(228 + world[62]);
         }
-        Channel(1);
-        Channel(0);
+        DrawEventChannel(1);
+        DrawEventChannel(0);
+    }
+
+    private void DrawEventChannel(int slot)
+    {
+        int frame = ChannelFrame(slot);
+        // Speech, props and actors can share one native sprite. The tile groups keep their pixels separate.
+        switch (frame)
+        {
+            case 86 or 87 or 351:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Cactuar, frame == 351 ? 0 : 5, 6);
+                break;
+            case 88 or 350:
+                Channel(slot, role: ChocoboPixelRole.Cactuar);
+                break;
+            case 90 or 91 or 353:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Moomba, frame == 353 ? 0 : 5, 8);
+                break;
+            case 92 or 352:
+                Channel(slot, role: ChocoboPixelRole.Moomba);
+                break;
+            case 95 or 96 or 109 or 119:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, 5);
+                break;
+            case 105 or 106:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, frame == 105 ? 1 : 3, 4);
+                break;
+            case 97 or 104 or 107 or 108 or 111 or 114 or 115 or 117 or 118 or 120 or 121 or 122 or 126 or 127 or 128 or >= 130 and <= 134 or 206 or 208 or 209:
+                Channel(slot, role: ChocoboPixelRole.Chocobo);
+                break;
+            case 116 or 123 or 124 or 125:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, 0, 4);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, 6, 2);
+                break;
+            case 129:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, 1, 6);
+                break;
+            case 207:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, 0, 6);
+                break;
+            case 210 or 211 or 355 or 356:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, 0, 6);
+                break;
+            case >= 274 and <= 281 or >= 332 and <= 339 or 345 or 346:
+                Channel(slot);
+                ChannelSilhouette(slot, ChocoboPixelRole.Chocobo, 0, 6);
+                break;
+            default:
+                Channel(slot);
+                break;
+        }
+    }
+
+    private void DrawVictory()
+    {
+        switch (ChannelFrame(0))
+        {
+            case 156 or 161 or 162 or 163 or 168:
+                Channel(0, role: ChocoboPixelRole.Enemy);
+                break;
+            case 165 or 166 or 167:
+                Channel(0, role: ChocoboPixelRole.Chocobo);
+                break;
+            case 173 or 174:
+                // Koko's part precedes the dialogue tiles.
+                Channel(0);
+                ChannelSilhouette(0, ChocoboPixelRole.Chocobo, 0, 5);
+                break;
+            default:
+                Channel(0);
+                break;
+        }
+        switch (ChannelFrame(1))
+        {
+            case 177 or 178:
+                Channel(1);
+                ChannelSilhouette(1, ChocoboPixelRole.Chocobo, 0, 6);
+                break;
+            default:
+                Channel(1, role: ChocoboPixelRole.Chocobo);
+                break;
+        }
     }
 
     private void DrawRest(ChocoboWorldPlayState play)
@@ -214,8 +318,22 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         {
             Ground();
         }
-        Channel(0);
-        Channel(1);
+        int frame = ChannelFrame(0);
+        if (frame is >= 148 and <= 151)
+        {
+            Channel(0);
+            ChannelSilhouette(0, ChocoboPixelRole.Chocobo, 9, 6);
+        }
+        else if (frame is >= 182 and <= 185)
+        {
+            Channel(0);
+            ChannelSilhouette(0, ChocoboPixelRole.Chocobo, frame <= 183 ? 5 : 0, 6);
+        }
+        else
+        {
+            Channel(0, role: frame is 71 or 72 ? ChocoboPixelRole.Chocobo : ChocoboPixelRole.Interface);
+        }
+        Channel(1, role: ChannelFrame(1) is 69 or 70 ? ChocoboPixelRole.Sun : ChocoboPixelRole.Interface);
         Channel(3, -3);
         if (world[52] != 0)
         {
@@ -236,14 +354,15 @@ internal sealed partial class ChocoboJourneyNativeDisplay
     private void DrawBattle(ChocoboWorldPlayState play)
     {
         var world = play.World;
+        SetBackdrop(ChocoboPixelRole.Interface, 23, 9);
         Channel(3);
         rows[23] = uint.MaxValue;
         Number(rows, world[508], 1, 25);
         Number(rows, world[500], 24, 25);
         Glyph(rows, play.EnemyReadiness >> 10, 11, 25);
         Glyph(rows, play.BokoReadiness >> 10, 18, 25);
-        Channel(1);
-        Channel(0);
+        Channel(1, role: ChocoboPixelRole.Enemy);
+        Channel(0, role: ChannelFrame(0) is 153 or 158 or 192 ? ChocoboPixelRole.Chocobo : ChocoboPixelRole.Interface);
         if (world[56] != 255 && damageAge < 6)
         {
             int y = 13 - BinaryPrimitives.ReadUInt16LittleEndian(data.DamageOffsets.AsSpan(damageAge * 2, 2));
@@ -259,19 +378,28 @@ internal sealed partial class ChocoboJourneyNativeDisplay
         {
             Span<uint> scene = stackalloc uint[32];
             rows.CopyTo(scene);
-            Array.Clear(rows);
+            Span<ChocoboPixelRole> sceneRoles = stackalloc ChocoboPixelRole[32 * 32];
+            pixelRoles.CopyTo(sceneRoles);
+            ClearDisplay();
             Channel(2);
             Span<uint> banner = stackalloc uint[32];
             rows.CopyTo(banner);
+            Span<ChocoboPixelRole> bannerRoles = stackalloc ChocoboPixelRole[32 * 32];
+            pixelRoles.CopyTo(bannerRoles);
             scene.CopyTo(rows);
+            sceneRoles.CopyTo(pixelRoles);
             int shrink = Math.Min(64, world[55] * 8);
             for (int row = 0; row < 32; row++)
             {
-                rows[(row * (64 - shrink)) >> 6] = scene[row];
+                int destination = (row * (64 - shrink)) >> 6;
+                rows[destination] = scene[row];
+                sceneRoles.Slice(row * 32, 32).CopyTo(pixelRoles.AsSpan(destination * 32));
             }
             for (int row = 0; row < 32; row++)
             {
-                rows[31 - ((row * shrink) >> 6)] = banner[31 - row];
+                int destination = 31 - ((row * shrink) >> 6);
+                rows[destination] = banner[31 - row];
+                bannerRoles.Slice((31 - row) * 32, 32).CopyTo(pixelRoles.AsSpan(destination * 32));
             }
         }
     }

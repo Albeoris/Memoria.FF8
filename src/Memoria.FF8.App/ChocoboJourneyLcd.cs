@@ -11,12 +11,19 @@ internal sealed class ChocoboJourneyLcd
     private static readonly int[] EnemyFrames = [191, 179, 197, 198, 188];
     private static readonly ushort[] Boko = [0x020, 0x070, 0x278, 0x1de, 0x1fc, 0x1f0, 0x3f8, 0x3fc, 0x1fc, 0x150, 0x198];
     private static readonly ushort[] Opponent = [0x010, 0x030, 0x0fa, 0x1fc, 0x2f2, 0x3fe, 0x39e, 0x3fe, 0x0fc, 0x186];
+    private static readonly ushort[] Moomba = [0x104, 0x18C, 0x1FE, 0x0B5, 0x141, 0x0FE, 0x255, 0x1AE, 0x0D8, 0x144];
+    private static readonly ushort[] Cactuar = [0x028, 0x01C, 0x014, 0x036, 0x035, 0x0D4, 0x03C, 0x01C, 0x094, 0x06A];
     private readonly uint[] rows = new uint[Side];
     private readonly uint[] routeMapRows = new uint[Side];
+    private readonly ChocoboPixelRole[] pixelRoles = new ChocoboPixelRole[Side * Side];
 
-    internal ReadOnlySpan<uint> Compose(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
+    internal ReadOnlySpan<ChocoboPixelRole> PixelRoles => pixelRoles;
+    internal ReadOnlySpan<uint> SunRows => [];
+
+    internal ReadOnlySpan<uint> Compose(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources, bool showColorActors = false)
     {
         Array.Clear(rows);
+        Array.Clear(pixelRoles);
         switch (play.Phase)
         {
             case ChocoboWorldPhase.Travel:
@@ -37,7 +44,7 @@ internal sealed class ChocoboJourneyLcd
                 SetPixel(6, selected + 1);
                 break;
             case ChocoboWorldPhase.Event:
-                DrawEncounter(play, resources);
+                DrawEncounter(play, resources, showColorActors);
                 break;
             case ChocoboWorldPhase.OpponentChoice:
                 DrawOpponentChoice(play.OpponentChoice, resources);
@@ -48,9 +55,14 @@ internal sealed class ChocoboJourneyLcd
                 if (play.Phase == ChocoboWorldPhase.Status && play.StatusPage == 0)
                 {
                     DrawMap(play, rows, showPosition: true);
+                    MarkInk(ChocoboPixelRole.Interface);
                 }
                 else
                 {
+                    if (play.Phase == ChocoboWorldPhase.Victory || play.Phase == ChocoboWorldPhase.Rest && (play.World[52] != 0 || play.World[57] != 10))
+                    {
+                        DrawOutdoorBackdrop();
+                    }
                     DrawBoko(resources, play.Facing, 16, 23);
                     if (play.Phase == ChocoboWorldPhase.Victory)
                     {
@@ -66,6 +78,7 @@ internal sealed class ChocoboJourneyLcd
 
     private void DrawTravel(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
     {
+        DrawOutdoorBackdrop();
         int positionOffset = play.Facing is 0 or 2 ? 16 : 18;
         int stride = (play.World[positionOffset] >> 4) & 1;
         DrawBoko(resources, play.Facing, 16, 23 - stride);
@@ -75,7 +88,7 @@ internal sealed class ChocoboJourneyLcd
     {
         for (int x = 2; x < 30; x += 2)
         {
-            SetPixel(x, 24);
+            SetPixel(x, 24, ChocoboPixelRole.Ground);
         }
         ChocoboJourneyBattleCue cue = ChocoboJourneyCues.Battle(play);
         int motion = 2 + play.AnimationTicks % 3;
@@ -89,19 +102,19 @@ internal sealed class ChocoboJourneyLcd
         }
         if (play.EnemyKind == 5)
         {
-            DrawBoko(resources, 0, enemyX, 24);
+            DrawBoko(resources, 0, enemyX, 24, ChocoboPixelRole.Enemy);
         }
         else if (resources is not null && play.EnemyKind < EnemyFrames.Length && resources.TryGetFrame(EnemyFrames[play.EnemyKind], out ChocoboWorldBitmap enemy))
         {
-            Plot(enemy, enemyX, 24);
+            Plot(enemy, enemyX, 24, ChocoboPixelRole.Enemy);
         }
         else
         {
-            Plot(Opponent, enemyX - 5, 14);
+            Plot(Opponent, enemyX - 5, 14, ChocoboPixelRole.Enemy);
         }
         if (cue == ChocoboJourneyBattleCue.Loss)
         {
-            Plot(Boko.AsSpan()[^3..], 19, 21);
+            Plot(Boko.AsSpan()[^3..], 19, 21, ChocoboPixelRole.Chocobo);
         }
         else
         {
@@ -119,7 +132,7 @@ internal sealed class ChocoboJourneyLcd
 
     private void DrawOpponentChoice(ChocoboWorldOpponentChoice choice, ChocoboWorldPresentationAssets? resources)
     {
-        DrawBoko(resources, 0, 8, 24);
+        DrawBoko(resources, 0, 8, 24, ChocoboPixelRole.Enemy);
         DrawBoko(resources, 2, 24, 24);
         if (choice is ChocoboWorldOpponentChoice.Waiting or ChocoboWorldOpponentChoice.Accept)
         {
@@ -135,19 +148,19 @@ internal sealed class ChocoboJourneyLcd
         }
     }
 
-    private void DrawBoko(ChocoboWorldPresentationAssets? resources, int facing, int x, int bottom)
+    private void DrawBoko(ChocoboWorldPresentationAssets? resources, int facing, int x, int bottom, ChocoboPixelRole role = ChocoboPixelRole.Chocobo)
     {
         if (resources?.TryGetFrame(BokoFrames[facing], out ChocoboWorldBitmap boko) == true)
         {
-            Plot(boko, x, bottom);
+            Plot(boko, x, bottom, role);
         }
         else
         {
-            Plot(Boko, x - 5, bottom - Boko.Length, facing == 0);
+            Plot(Boko, x - 5, bottom - Boko.Length, role, facing == 0);
         }
     }
 
-    private void DrawEncounter(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
+    private void DrawEncounter(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources, bool showColorActors)
     {
         if (ChocoboJourneyCues.WaitingForEncounter(play))
         {
@@ -157,6 +170,10 @@ internal sealed class ChocoboJourneyLcd
             SetPixel(25, 10);
             return;
         }
+        if (play.World[52] == 1 && play.EventKind is not 13)
+        {
+            DrawOutdoorBackdrop();
+        }
         DrawBoko(resources, 2, 24, 24);
         int offset = play.AnimationTicks % 3;
         switch (play.EventKind)
@@ -165,9 +182,17 @@ internal sealed class ChocoboJourneyLcd
                 DrawMog(8, 16 + offset);
                 break;
             case 5 or 8:
+                if (showColorActors)
+                {
+                    Plot(Moomba, 3, 5 + offset, ChocoboPixelRole.Moomba);
+                }
                 DrawWeapon(5, 15 + offset);
                 break;
             case 6:
+                if (showColorActors)
+                {
+                    Plot(Cactuar, 4, 7 + offset % 2, ChocoboPixelRole.Cactuar);
+                }
                 DrawTreasure(8, 20);
                 break;
             default:
@@ -305,21 +330,26 @@ internal sealed class ChocoboJourneyLcd
         SetPixel(x, y);
     }
 
-    private void Plot(ReadOnlySpan<ushort> image, int x, int y, bool mirror = false)
+    private void Plot(ReadOnlySpan<ushort> image, int x, int y, ChocoboPixelRole role, bool mirror = false)
     {
+        Span<uint> ink = stackalloc uint[image.Length];
         for (int row = 0; row < image.Length; row++)
         {
+            uint value = image[row];
+            uint placed = 0;
             for (int column = 0; column < 10; column++)
             {
-                if ((image[row] & (1 << column)) != 0)
+                if ((value & (1 << column)) != 0)
                 {
-                    SetPixel(x + (mirror ? 9 - column : column), y + row);
+                    placed |= 1u << (x + (mirror ? 9 - column : column));
                 }
             }
+            ink[row] = placed;
         }
+        PlotRows(ink, y, role);
     }
 
-    private void Plot(ChocoboWorldBitmap image, int centerX, int bottom)
+    private void Plot(ChocoboWorldBitmap image, int centerX, int bottom, ChocoboPixelRole role)
     {
         uint occupied = 0;
         int first = image.Height;
@@ -344,6 +374,8 @@ internal sealed class ChocoboJourneyLcd
         float scale = Math.Min(1, 14f / Math.Max(width, height));
         int outputWidth = Math.Max(1, (int)MathF.Round(width * scale));
         int outputHeight = Math.Max(1, (int)MathF.Round(height * scale));
+        Span<uint> ink = stackalloc uint[outputHeight];
+        ink.Clear();
         for (int y = 0; y < outputHeight; y++)
         {
             uint row = image.Rows[first + y * height / outputHeight];
@@ -351,14 +383,53 @@ internal sealed class ChocoboJourneyLcd
             {
                 if ((row & (1u << (left + x * width / outputWidth))) != 0)
                 {
-                    SetPixel(centerX - outputWidth / 2 + x, bottom - outputHeight + y);
+                    ink[y] |= 1u << (centerX - outputWidth / 2 + x);
                 }
             }
         }
+        PlotRows(ink, bottom - outputHeight, role);
     }
 
-    private void SetPixel(int x, int y)
+    private void DrawOutdoorBackdrop()
+    {
+        pixelRoles.AsSpan(0, 27 * Side).Fill(ChocoboPixelRole.Sky);
+        pixelRoles.AsSpan(27 * Side).Fill(ChocoboPixelRole.Ground);
+    }
+
+    private void PlotRows(Span<uint> ink, int y, ChocoboPixelRole role)
+    {
+        for (int row = 0; row < ink.Length; row++)
+        {
+            rows[y + row] |= ink[row];
+        }
+        ChocoboWorldPresentationAssets.FillSpriteSilhouette(ink);
+        for (int row = 0; row < ink.Length; row++)
+        {
+            MarkRole(ink[row], y + row, role);
+        }
+    }
+
+    private void MarkInk(ChocoboPixelRole role)
+    {
+        for (int y = 0; y < rows.Length; y++)
+        {
+            MarkRole(rows[y], y, role);
+        }
+    }
+
+    private void MarkRole(uint bits, int y, ChocoboPixelRole role)
+    {
+        while (bits != 0)
+        {
+            int x = BitOperations.TrailingZeroCount(bits);
+            pixelRoles[y * Side + x] = role;
+            bits &= bits - 1;
+        }
+    }
+
+    private void SetPixel(int x, int y, ChocoboPixelRole role = ChocoboPixelRole.Interface)
     {
         rows[y] |= 1u << x;
+        pixelRoles[y * Side + x] = role;
     }
 }

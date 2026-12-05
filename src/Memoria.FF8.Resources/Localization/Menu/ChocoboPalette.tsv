@@ -1,0 +1,23 @@
+id	en	fr	de	it	es	ja	ru
+chocobo.journey.palette.title	Palette	Palette	Farbpalette	Tavolozza	Paleta	パレット	Палитра
+chocobo.journey.palette.monochrome	Black & White	Noir et blanc	Schwarzweiß	Bianco e nero	Blanco y negro	白黒	Чёрно-белый
+chocobo.journey.palette.custom	Custom	Personnalisée	Benutzerdefiniert	Personalizzata	Personalizada	カスタム	Настраиваемая
+chocobo.journey.palette.cycle.value	Day/night cycle · {0}	Cycle jour/nuit · {0}	Tag-Nacht-Wechsel · {0}	Ciclo giorno/notte · {0}	Ciclo día/noche · {0}	昼夜の切り替え · {0}	Смена дня и ночи · {0}
+chocobo.journey.palette.preset.value	Preset · {0}	Préréglage · {0}	Vorlage · {0}	Preset · {0}	Ajuste predefinido · {0}	プリセット · {0}	Готовая палитра · {0}
+chocobo.journey.palette.presets	Presets	Préréglages	Vorlagen	Preset	Ajustes predefinidos	プリセット	Готовые палитры
+chocobo.journey.palette.realistic	Realistic	Réaliste	Realistisch	Realistica	Realista	リアル	Реалистичная
+chocobo.journey.palette.meadow	Meadow	Prairie	Wiese	Prato	Pradera	草原	Луг
+chocobo.journey.palette.seaside	Seaside	Bord de mer	Küste	Costa	Costa	海辺	Побережье
+chocobo.journey.palette.background	Background	Arrière-plan	Hintergrund	Sfondo	Fondo	背景	Фон
+chocobo.journey.palette.sky	Sky	Ciel	Himmel	Cielo	Cielo	空	Небо
+chocobo.journey.palette.ground	Ground	Sol	Boden	Terreno	Suelo	地面	Земля
+chocobo.journey.palette.chocobo	Chocobo	Chocobo	Chocobo	Chocobo	Chocobo	チョコボ	Чокобо
+chocobo.journey.palette.interface	Interface	Interface	Oberfläche	Interfaccia	Interfaz	画面表示	Интерфейс
+chocobo.journey.palette.enemy	Enemy	Ennemi	Gegner	Nemico	Enemigo	敵	Противник
+chocobo.journey.palette.moomba	Moomba	Moomba	Moomba	Moomba	Moomba	ムンバ	Мумба
+chocobo.journey.palette.cactuar	Cactuar	Cactuar	Cactuar	Cactuar	Cactuar	サボテンダー	Кактуар
+chocobo.journey.palette.sun	Sun	Soleil	Sonne	Sole	Sol	太陽	Солнце
+chocobo.journey.palette.red	Red	Rouge	Rot	Rosso	Rojo	赤	Красный
+chocobo.journey.palette.green	Green	Vert	Grün	Verde	Verde	緑	Зелёный
+chocobo.journey.palette.blue	Blue	Bleu	Blau	Blu	Azul	青	Синий
+chocobo.journey.palette.rgb.hint	{0} / {1} ±1   ·   {2} / {3} ±16	{0} / {1} ±1   ·   {2} / {3} ±16	{0} / {1} ±1   ·   {2} / {3} ±16	{0} / {1} ±1   ·   {2} / {3} ±16	{0} / {1} ±1   ·   {2} / {3} ±16	{0} / {1} ±1   ·   {2} / {3} ±16	{0} / {1} ±1   ·   {2} / {3} ±16

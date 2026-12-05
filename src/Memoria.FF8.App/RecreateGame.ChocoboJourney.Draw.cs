@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
@@ -8,8 +9,6 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private static readonly Color ChocoboJourneyLcdPaper = Color.White;
-    private static readonly Color ChocoboJourneyLcdInk = Color.Black;
     private readonly ChocoboJourneyLcd chocoboJourneyLcd = new();
     private readonly Color[] chocoboJourneyPixels = new Color[32 * 32];
     private Texture2D? chocoboJourneyTexture;
@@ -40,19 +39,25 @@ internal sealed partial class RecreateGame
         InvalidateTexturePresentation();
         Rectangle bounds = GraphicsDevice.Viewport.Bounds;
         BeginMeasuredFrame();
-        GraphicsDevice.Clear(ChocoboJourneyLcdPaper);
+        ChocoboPaletteSettings palette = ChocoboJourneyPalette;
+        GraphicsDevice.Clear(ChocoboJourneyColorizer.Background(palette));
         uiCanvas?.BeginFrame(gameTime.TotalGameTime);
         text.BeginFrame();
         bool menuOpen = IsChocoboJourneyMenu;
-        ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(bounds, showRouteMap: play.Phase != ChocoboWorldPhase.Status);
+        ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GetChocoboJourneyDisplayBounds(bounds), showRouteMap: play.Phase != ChocoboWorldPhase.Status);
         if (!menuOpen && layout.Display.Width > 0)
         {
-            ReadOnlySpan<uint> scene = chocoboNativeDisplay is { } native ? native.Compose(play) : chocoboJourneyLcd.Compose(play, chocoboJourneyResources);
-            UploadChocoboJourneyLcd(ref chocoboJourneyTexture, scene);
+            ReadOnlySpan<uint> scene = chocoboNativeDisplay is { } native ? native.Compose(play) : chocoboJourneyLcd.Compose(play, chocoboJourneyResources, showColorActors: palette.Custom);
+            ReadOnlySpan<ChocoboPixelRole> roles = chocoboNativeDisplay is null ? chocoboJourneyLcd.PixelRoles : chocoboNativeDisplay.PixelRoles;
+            ReadOnlySpan<uint> sun = chocoboNativeDisplay is null ? chocoboJourneyLcd.SunRows : chocoboNativeDisplay.SunRows;
+            uint tick = BinaryPrimitives.ReadUInt32LittleEndian(play.World.AsSpan(8, 4));
+            ChocoboJourneyColorizer.RenderScene(scene, roles, sun, palette, tick, chocoboJourneyPixels);
+            UploadChocoboJourneyLcd(ref chocoboJourneyTexture);
             if (!layout.RouteMap.IsEmpty)
             {
                 ReadOnlySpan<uint> map = chocoboNativeDisplay is { } mapDisplay ? mapDisplay.ComposeRouteMap(play) : chocoboJourneyLcd.ComposeRouteMap(play);
-                UploadChocoboJourneyLcd(ref chocoboJourneyMapTexture, map);
+                ChocoboJourneyColorizer.RenderPanel(map, palette, chocoboJourneyPixels);
+                UploadChocoboJourneyLcd(ref chocoboJourneyMapTexture);
             }
 
             batch.Begin(samplerState: SamplerState.PointClamp);
@@ -69,6 +74,10 @@ internal sealed partial class RecreateGame
         {
             DrawGameUi(bounds);
         }
+        else if (IsChocoboJourneyPaletteOverlay)
+        {
+            DrawChocoboJourneyPalette(bounds);
+        }
         else if (chocoboJourneyOverlay != ChocoboJourneyOverlay.None)
         {
             DrawChocoboJourneyOverlay(bounds, layout);
@@ -82,15 +91,8 @@ internal sealed partial class RecreateGame
         return true;
     }
 
-    private void UploadChocoboJourneyLcd(ref Texture2D? texture, ReadOnlySpan<uint> rows)
+    private void UploadChocoboJourneyLcd(ref Texture2D? texture)
     {
-        for (int y = 0; y < 32; y++)
-        {
-            for (int x = 0; x < 32; x++)
-            {
-                chocoboJourneyPixels[y * 32 + x] = (rows[y] & (1u << x)) == 0 ? ChocoboJourneyLcdPaper : ChocoboJourneyLcdInk;
-            }
-        }
         texture ??= new Texture2D(GraphicsDevice, 32, 32);
         texture.SetData(chocoboJourneyPixels);
     }
@@ -117,18 +119,18 @@ internal sealed partial class RecreateGame
         theme.Panel(canvas, new(panel.X, panel.Y, panel.Width, panel.Height), title, fontSize);
         string resume = LocalizeAuthored("chocobo.journey.continue", "Continue");
         string[] labels = debug
-            ? [FormatAuthored("chocobo.journey.auto", "Auto-battle · {0}", ChocoboJourneyOnOff(session.State.ChocoboWorldAutoBattle)), LocalizeAuthored("chocobo.journey.cheat.label", "Cheat · Claim exclusive items…"), resume]
+            ? [FormatAuthored("chocobo.journey.auto", "Auto-battle · {0}", ChocoboJourneyOnOff(session.State.ChocoboWorldAutoBattle)), LocalizeAuthored("chocobo.journey.cheat.label", "Cheat · Claim exclusive items…"), ChocoboPaletteText("title", "Palette"), resume]
             : [resume, LocalizeAuthored("chocobo.journey.home", "Bring Boko home"), LocalizeAuthored("chocobo.journey.exit", "Return to FFVIII")];
         for (int index = 0; index < labels.Length; index++)
         {
-            Rectangle row = layout.OverlayRow(index);
+            Rectangle row = layout.OverlayRow(index, labels.Length);
             if (chocoboJourneySelection == index)
             {
                 theme.Selection(canvas, new(row.X, row.Y, row.Width, row.Height));
-                theme.Pointer(canvas, row.X + unit * 0.25f, row.Y + unit * 0.25f, unit * 0.5f);
+                theme.Pointer(canvas, row.X + row.Height * 0.25f, row.Y + row.Height * 0.25f, row.Height * 0.5f);
             }
             UiRect label = new(row.X + unit + 4, row.Y, Math.Max(0, row.Width - unit - 8), row.Height);
-            canvas.Text(labels[index], fontSize, label, theme.Foreground, theme.FontFamily, UiAlignment.Center, UiTextFlow.SingleLine);
+            canvas.Text(labels[index], Math.Min(fontSize, row.Height * 0.8f), label, theme.Foreground, theme.FontFamily, UiAlignment.Center, UiTextFlow.SingleLine);
         }
     }
 }
