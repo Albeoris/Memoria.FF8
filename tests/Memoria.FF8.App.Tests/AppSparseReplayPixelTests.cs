@@ -159,10 +159,13 @@ public sealed class AppSparseReplayPixelTests
         NativeBattleSceneReplaySource empty = new(Frame([]), Textures, BattleSceneVisibleArea.Native);
         var firstPool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, patterned);
         var secondPool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, empty);
+        NativeBattleSceneReplaySource tail = patterned with { Frame = patterned.Frame with { LastPcRenderTail = new(1, new(0, 0, 320, 216)) } };
+        var tailPool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, tail);
         ReadOnlyMemory<ushort> first = ReplayWordsMemory(renderer, firstPool, 1);
         ushort[] original = first.ToArray();
         Assert.Equal(FullWords(width, height, patterned, firstPool), original);
         Assert.Equal(FullWords(width, height, empty, secondPool), ReplayWords(renderer, secondPool, 1));
+        Assert.Equal(FullWords(width, height, tail, tailPool), ReplayWords(renderer, tailPool, 1));
         Assert.True(first.Span.SequenceEqual(original));
         Assert.Equal(original, ReplayWords(renderer, firstPool, 1));
     }

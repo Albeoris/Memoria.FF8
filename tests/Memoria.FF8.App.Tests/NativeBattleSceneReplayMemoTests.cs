@@ -144,6 +144,38 @@ public sealed class NativeBattleSceneReplayMemoTests
     }
 
     [Fact]
+    public void Rebuilt_source_pool_reuses_matching_raw_decode_and_redraws_when_words_change()
+    {
+        Fixture fixture = Create();
+        NativeBattleSceneReplaySource original = fixture.Frame.SceneReplaySources![1];
+        CountingSource source = new(fixture.SourceTextures);
+        Capture capture = new();
+        BattleRenderer renderer = Renderer(capture);
+
+        Render(renderer, fixture.Frame, source);
+        PixelImage? first = source.LastNativeImage;
+        Assert.NotNull(first);
+        var equivalentPool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, original);
+        Render(renderer, fixture.Frame with { SceneReplaySources = equivalentPool }, source);
+        Assert.Same(first, source.LastNativeImage);
+        Assert.Equal(2, source.Replays);
+        Assert.Equal(new Rgba32(255, 0, 0, 255), capture.Image![100, 100]);
+
+        NativeBattlePcTextureWindowPixels ordered = original.Frame.LastTextureSnapshots!.Value[0];
+        byte[] green = new byte[ordered.Data.Length];
+        for (int offset = 0; offset < green.Length; offset += 2)
+        {
+            green[offset] = 0xE0;
+            green[offset + 1] = 3;
+        }
+        NativeBattleSceneReplaySource changed = original with { Frame = original.Frame with { LastTextureSnapshots = [ordered with { Data = green.ToImmutableArray() }] } };
+        Render(renderer, fixture.Frame with { SceneReplaySources = equivalentPool.SetItem(1, changed) }, source);
+        Assert.NotSame(first, source.LastNativeImage);
+        Assert.Equal(3, source.Replays);
+        Assert.Equal(new Rgba32(0, 255, 0, 255), capture.Image![100, 100]);
+    }
+
+    [Fact]
     public void Populated_UI_and_nonempty_replacements_bypass_persistent_words()
     {
         Fixture fixture = Create();
@@ -375,6 +407,7 @@ public sealed class NativeBattleSceneReplayMemoTests
     {
         public long Generation { get; set; }
         internal int Replays { get; private set; }
+        internal PixelImage? LastNativeImage { get; private set; }
         internal Rgba32? Tint { get; set; }
 
         public PixelImage Apply(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels = null, byte? alternatePaletteShift = null, NativeBattlePcDirectTextureFormat? directTextureFormat = null)
@@ -382,6 +415,7 @@ public sealed class NativeBattleSceneReplayMemoTests
             if (ReferenceEquals(watched, state))
             {
                 Replays++;
+                LastNativeImage = original;
                 if (Tint is { } tint)
                 {
                     return new(original.Width, original.Height, Enumerable.Repeat(tint, original.Pixels.Length).ToArray());

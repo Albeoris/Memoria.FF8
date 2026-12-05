@@ -1049,6 +1049,7 @@ public sealed partial class BattleRenderer
         nativeRawTexturePages.Clear();
         nativeRawTextureRecent.Clear();
         nativeRawTextureBytes = 0;
+        sceneReplayRootRenderer = null;
         ClearNativeModelTextureVariants();
         stageCompositionMemo.Clear();
     }

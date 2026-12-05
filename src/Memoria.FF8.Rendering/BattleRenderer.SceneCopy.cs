@@ -72,6 +72,7 @@ public sealed partial class BattleRenderer
 
     private SceneReplayContext sceneReplayContext = new();
     private SceneReplayMemo? sceneReplayMemo;
+    private BattleRenderer? sceneReplayRootRenderer;
     private bool[]? sceneReplaySampleColumns;
     private bool[]? sceneReplaySampleRows;
     private bool isSceneReplay;
@@ -84,14 +85,22 @@ public sealed partial class BattleRenderer
     {
         if (!isSceneReplay || frame.LastPcRenderTail is not null)
         {
+            sceneReplaySampleColumns = null;
+            sceneReplaySampleRows = null;
             return;
         }
         foreach (ref readonly NativeBattleLogicalResolvedCommand command in frame.LastCommands)
         {
             if (HasUnprovedReplayMaterial(command))
             {
+                sceneReplaySampleColumns = null;
+                sceneReplaySampleRows = null;
                 return;
             }
+        }
+        if (sceneReplaySampleColumns is not null)
+        {
+            return;
         }
         sceneReplaySampleColumns = new bool[Width];
         sceneReplaySampleRows = new bool[Height];
@@ -298,6 +307,8 @@ public sealed partial class BattleRenderer
             throw new InvalidDataException("Scene replay requires an acyclic bounded source graph.");
         }
         SceneReplayBuffer? buffer = null;
+        BattleRenderer? renderer = null;
+        SceneReplayContext? idleContext = null;
         try
         {
             BattleSceneVisibleArea area = source.VisibleArea;
@@ -315,12 +326,19 @@ public sealed partial class BattleRenderer
                 sceneReplayContext.Buffers.Add(new(new byte[checked(Width * Height * 4)], new float[checked(Width * Height)]));
             }
             buffer = sceneReplayContext.Buffers[bufferIndex];
-            BattleRenderer renderer = new(Width, Height, new PixelBounds(projectionX, projectionY, projectionWidth, projectionHeight), buffer.Pixels, buffer.Depth, replayTriangles: buffer.Triangles)
+            PixelBounds projection = new(projectionX, projectionY, projectionWidth, projectionHeight);
+            renderer = root ? sceneReplayRootRenderer : null;
+            if (renderer is null || renderer.ProjectionBounds != projection)
             {
-                isSceneReplay = true,
-                sceneReplayContext = sceneReplayContext,
-                TextureFiltering = TextureFiltering
-            };
+                renderer = new(Width, Height, projection, buffer.Pixels, buffer.Depth, replayTriangles: buffer.Triangles) { isSceneReplay = true };
+                if (root)
+                {
+                    sceneReplayRootRenderer = renderer;
+                }
+            }
+            idleContext = renderer.sceneReplayContext;
+            renderer.sceneReplayContext = sceneReplayContext;
+            renderer.TextureFiltering = TextureFiltering;
             NativeBattlePreparedPrimitiveFrame sourceFrame = source.Frame with { SceneReplaySources = sources };
             renderer.ConfigureSceneReplaySampling(sourceFrame);
             byte[] rgba = renderer.RenderNativePrimitiveFrame(sourceFrame, source.Textures, capabilities: capabilities, replacements: nativeModelReplacements, uiFrame: source.UiFrame, uiTexture: sceneCopyUiTexture, effectTextureSource: nativeEffectTextureSource);
@@ -344,6 +362,21 @@ public sealed partial class BattleRenderer
         }
         finally
         {
+            if (renderer is not null && root && idleContext is not null)
+            {
+                renderer.sceneReplayContext = idleContext;
+                renderer.sceneCopyUiTexture = null;
+                renderer.sceneCopyImages.Clear();
+                // Final materials can depend on mutable replacement input. Keep only the raw word- and palette-checked images.
+                renderer.nativeTextureOwner = null;
+                renderer.nativeEffectTextureSource = null;
+                renderer.nativeTexturePages.Clear();
+                renderer.previousNativeTexturePages.Clear();
+                renderer.nativeModelReplacements = null;
+                renderer.BeginNativeSamplerSubmission(null);
+                renderer.ClearNativeModelTextureVariants();
+                renderer.stageCompositionMemo.Clear();
+            }
             if (buffer is not null)
             {
                 buffer.Triangles.Clear();
