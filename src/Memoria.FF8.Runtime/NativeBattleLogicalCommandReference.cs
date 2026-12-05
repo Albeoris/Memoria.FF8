@@ -8,6 +8,7 @@ namespace Memoria.FF8.Runtime;
 [JsonConverter(typeof(NativeBattleLogicalCommandReferenceJsonConverter))]
 public readonly record struct NativeBattleLogicalCommandReference
 {
+    private const int RowMask = 0x00FFFFFF;
     private readonly object? owner;
     private readonly int row;
     private readonly int bucket;
@@ -21,10 +22,22 @@ public readonly record struct NativeBattleLogicalCommandReference
 
     internal NativeBattleLogicalCommandReference(NativeBattlePlacedModelPrimitives placement, int row, int bucket)
     {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)row, (uint)RowMask);
         owner = placement;
         this.row = row;
         this.bucket = bucket;
     }
+
+    private NativeBattleLogicalCommandReference(object? owner, int row, int bucket)
+    {
+        this.owner = owner;
+        this.row = row;
+        this.bucket = bucket;
+    }
+
+    // Only the delivery wrapper uses the spare high byte. Exposed command references always contain an ordinary row.
+    internal byte DeliveryPass => (byte)(row >> 24);
+    internal NativeBattleLogicalCommandReference WithDeliveryPass(byte pass) => new(owner, (row & RowMask) | (pass << 24), bucket);
 
     private NativeBattleLogicalCommand Authored => owner as NativeBattleLogicalCommand ?? throw new InvalidOperationException("Native command reference has no authored backing.");
     public bool IsDefault => owner is null;

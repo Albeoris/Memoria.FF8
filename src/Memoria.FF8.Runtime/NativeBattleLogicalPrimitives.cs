@@ -101,7 +101,37 @@ public sealed record NativeBattleLogicalCommand(NativeBattlePrimitiveReference P
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleSceneCapture? SceneCapture { get; init; }
 }
-public readonly record struct NativeBattleLogicalResolvedCommand(NativeBattleLogicalCommandReference Command, NativeBattlePrimitiveDrawMode DrawMode, byte Pass);
+public readonly record struct NativeBattleLogicalResolvedCommand
+{
+    private readonly NativeBattleLogicalCommandReference command;
+
+    public NativeBattleLogicalResolvedCommand(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode drawMode, byte pass)
+    {
+        this.command = command.WithDeliveryPass(pass);
+        DrawMode = drawMode;
+    }
+
+    public NativeBattleLogicalCommandReference Command
+    {
+        get => command.WithDeliveryPass(0);
+        init => command = value.WithDeliveryPass(Pass);
+    }
+
+    public NativeBattlePrimitiveDrawMode DrawMode { get; init; }
+
+    public byte Pass
+    {
+        get => command.DeliveryPass;
+        init => command = command.WithDeliveryPass(value);
+    }
+
+    public void Deconstruct(out NativeBattleLogicalCommandReference command, out NativeBattlePrimitiveDrawMode drawMode, out byte pass)
+    {
+        command = Command;
+        drawMode = DrawMode;
+        pass = Pass;
+    }
+}
 
 /// <summary>One persistent pending ordering owner, with detached legacy-shaped persistence nodes.</summary>
 [JsonConverter(typeof(NativeBattleLogicalOrderingJsonConverter))]

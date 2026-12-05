@@ -12,6 +12,25 @@ public sealed class NativeBattlePlacedModelCommandsTests
     private static readonly NativeBattlePrimitiveTables Tables = BuildTables();
 
     [Fact]
+    public void Resolved_command_packs_delivery_pass_without_changing_the_packet_reference()
+    {
+        NativeBattleLogicalCommand original = new(new("native", 0, 0), 1, 0xE2, [0xE2000000], 1, [], null);
+        NativeBattleLogicalCommand replacement = original with { Packet = new("native", 0, 4) };
+        NativeBattleLogicalResolvedCommand first = new(original, new(0), 1);
+        NativeBattleLogicalResolvedCommand changed = first with { Pass = 2, Command = replacement };
+        Assert.Equal(0, first.Command.Packet.ByteOffset);
+        Assert.Equal(1, first.Pass);
+        Assert.Equal(4, changed.Command.Packet.ByteOffset);
+        Assert.Equal(2, changed.Pass);
+        NativeBattleLogicalResolvedCommand roundTrip = JsonSerializer.Deserialize<NativeBattleLogicalResolvedCommand>(JsonSerializer.Serialize(changed));
+        Assert.Equal(changed.Pass, roundTrip.Pass);
+        Assert.Equal(changed.DrawMode, roundTrip.DrawMode);
+        Assert.Equal(changed.Command.Packet, roundTrip.Command.Packet);
+        Assert.Equal(changed.Command.Words.AsSpan().ToArray(), roundTrip.Command.Words.AsSpan().ToArray());
+        Assert.Equal(System.Runtime.CompilerServices.Unsafe.SizeOf<NativeBattleLogicalCommandReference>() + IntPtr.Size, System.Runtime.CompilerServices.Unsafe.SizeOf<NativeBattleLogicalResolvedCommand>());
+    }
+
+    [Fact]
     public void Model_references_keep_multipass_order_packet_JSON_and_fork_lifetime_across_pages()
     {
         const int count = 260;
