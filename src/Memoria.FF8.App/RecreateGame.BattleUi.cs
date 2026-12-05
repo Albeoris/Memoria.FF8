@@ -33,6 +33,7 @@ internal sealed partial class RecreateGame
     private bool KnownScanReviewOwnsInput => ActiveBattle is { Outcome: BattleOutcome.Active } active && ReferenceEquals(active, presentedBattle) && battleHud?.KnownScanTarget is not null;
     private bool BattleModalBlocksGameplay => SlotsModalBlocksGameplay || DuelOwnsInput || KnownScanReviewOwnsInput || Ff8TargetScan.VisibleActor(ActiveBattle?.PreparedPresentation?.Scan) is not null;
     private BattleSession? presentedBattle;
+    private (ControlsProfile Profile, ControlDevice Device, ControllerPresentation Presentation)? battleHudBindingSource;
     private BattleDebugPresets? battleDebugPresets;
     private BattleSession? ActiveBattle => debugBattle ?? world?.Battle;
     private BattleAssets PresentationBattleResources => presentationBattleAssets ??= new BattleAssets(options.GameDirectory, resourceHost?.Resources, modelOverrides: resourceHost);
@@ -99,6 +100,7 @@ internal sealed partial class RecreateGame
             return true;
         }
         BattleSession? active = ActiveBattle;
+        AdvanceBattleEntryTexturePreload(active);
         if (active is null)
         {
             return false;
@@ -311,6 +313,7 @@ internal sealed partial class RecreateGame
             battleHud?.StopExperienceCountSound();
             DisposeBattleTextures();
             presentedBattle = active;
+            battleHudBindingSource = null;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
             battleGuardianForceLearning.Clear();
             MenuData? rewardNames = debugBattle is null ? ReadLiveMenuData() : null;
@@ -337,11 +340,16 @@ internal sealed partial class RecreateGame
         battleHud.ScanHintMode = uiPreferences.BattleScanHints;
         battleHud.ShowEnemySpellNames = uiPreferences.ShowEnemySpellNames;
         battleHud.ConfigureHpGauges(uiPreferences.MenuPresentation == MenuPresentation.Vector && uiPreferences.ShowBattleHpGauges, uiPreferences.HighlightBattleHpChanges);
-        battleHud.SlotsNavigationHint = string.Join(" / ", new[] { ControlAction.MoveUp, ControlAction.MoveDown, ControlAction.MoveLeft, ControlAction.MoveRight }.Select(keyboard.BindingPrompt));
-        battleHud.SlotsConfirmHint = keyboard.BindingPrompt(ControlAction.Confirm);
-        battleHud.GunbladeBindingHint = keyboard.BindingPrompt(ControlAction.RotateRight);
-        battleHud.PhysicalOverrideBindingHint = keyboard.BindingPrompt(ControlAction.CameraLeft);
-        battleHud.MagicConfirmBindingHint = keyboard.BindingPrompt(ControlAction.Card);
+        var bindings = (keyboard.Profile, keyboard.LastInputDevice, keyboard.ControllerPresentation);
+        if (battleHudBindingSource != bindings)
+        {
+            battleHudBindingSource = bindings;
+            battleHud.SlotsNavigationHint = string.Join(" / ", keyboard.BindingPrompt(ControlAction.MoveUp), keyboard.BindingPrompt(ControlAction.MoveDown), keyboard.BindingPrompt(ControlAction.MoveLeft), keyboard.BindingPrompt(ControlAction.MoveRight));
+            battleHud.SlotsConfirmHint = keyboard.BindingPrompt(ControlAction.Confirm);
+            battleHud.GunbladeBindingHint = keyboard.BindingPrompt(ControlAction.RotateRight);
+            battleHud.PhysicalOverrideBindingHint = keyboard.BindingPrompt(ControlAction.CameraLeft);
+            battleHud.MagicConfirmBindingHint = keyboard.BindingPrompt(ControlAction.Card);
+        }
     }
 
     private void ObserveScanAuthoringDialogues(BattleSession active)
@@ -917,6 +925,7 @@ internal sealed partial class RecreateGame
 
     private void ClearBattlePresentation(bool synchronizeAudio = true)
     {
+        CancelBattleEntryTexturePreload();
         battleHud?.StopExperienceCountSound();
         debugBattle = null;
         if (synchronizeAudio)

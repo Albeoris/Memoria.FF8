@@ -1,4 +1,5 @@
 using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
@@ -12,7 +13,9 @@ public sealed partial class BattleRenderer
     private readonly Dictionary<NativeTextureKey, bool> nativeSamplerModelAvailability = [];
     private readonly Dictionary<(NativeTextureKey Texture, NativeBattlePrimitiveTextureWindow? Coverage), NativeSamplerMaterial> nativeSamplerMaterials = [];
     private readonly Dictionary<(int Page, int Clut, string? Owner), NativeBattleTextureReplacement[]> nativeSamplerModelCandidates = [];
+    private readonly Dictionary<(int Page, int Clut, string Owner), NativeBattleTextureReplacement?> nativeStagePageCandidates = [];
     private IReadOnlyList<NativeBattleTextureReplacement>? samplerModelSource;
+    private IReadOnlyList<NativeBattleTextureReplacement>? stagePageSource;
 
     private readonly record struct NativeSamplerMaterial(NativeBattleSamplerTexture? Texture, NativeBattleSamplerBinding Binding);
 
@@ -21,12 +24,64 @@ public sealed partial class BattleRenderer
         nativeSamplerEffects.Clear();
         nativeSamplerModelAvailability.Clear();
         nativeSamplerMaterials.Clear();
+        if (!ReferenceEquals(stagePageSource, replacements))
+        {
+            stagePageSource = replacements;
+            nativeStagePageCandidates.Clear();
+        }
         IReadOnlyList<NativeBattleTextureReplacement>? source = TextureFiltering ? replacements : null;
         if (!ReferenceEquals(samplerModelSource, source))
         {
             samplerModelSource = source;
             nativeSamplerModelCandidates.Clear();
         }
+    }
+
+    private PixelImage? SelectCoveredStagePage(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners, TriangleSampler sampler)
+    {
+        int depth = (key.Page >> 7) & 3;
+        if (corners == 0 || key.Pixels is null || key.TextureSourceOwner is not { } owner || stagePageSource is not { Count: > 0 } ||
+            depth == 3 || depth == 2 && capabilities?.DirectTextureFormat is not (NativeBattlePcDirectTextureFormat.Rgb555 or NativeBattlePcDirectTextureFormat.Rgb565) ||
+            depth < 2 && ((key.Clut & 0x7FFF) >> 6) * 1024 + (key.Clut & 63) * 16 > 1024 * 512 - (depth == 0 ? 16 : 256) ||
+            window is not { X: 0, Y: 0, Width: 256, Height: 256, ScaleU: 1f / 256, ScaleV: 1f / 256 })
+        {
+            return null;
+        }
+        var index = (Page: key.Page & 0x19F, Clut: key.Clut & 0x7FFF, Owner: owner);
+        if (!nativeStagePageCandidates.TryGetValue(index, out NativeBattleTextureReplacement? selected))
+        {
+            foreach (NativeBattleTextureReplacement replacement in stagePageSource)
+            {
+                if ((replacement.Page & 0x19F) != index.Page || (replacement.SourceOwner is { } source ? source != owner : (replacement.Clut & 0x7FFF) != index.Clut) ||
+                    replacement.U >= 256 || replacement.V >= 256 || replacement.U + replacement.Width <= 0 || replacement.V + replacement.Height <= 0)
+                {
+                    continue;
+                }
+                if (selected is not null || replacement.SourceOwner is null || replacement.LogicalImageWidth != 256 || replacement.LogicalImageHeight != 256 ||
+                    replacement.ImageSourceX != replacement.U || replacement.ImageSourceY != replacement.V || replacement.Image.Width < 256 || replacement.Image.Height < 256)
+                {
+                    selected = null;
+                    break;
+                }
+                selected = replacement;
+            }
+            if (nativeStagePageCandidates.Count < MaximumSamplerRegions)
+            {
+                nativeStagePageCandidates.Add(index, selected);
+            }
+        }
+        if (selected is null || selected is { U: 0, V: 0, Width: 256, Height: 256 } || ModelTextureCoverage(command, window, corners) is not { } covered)
+        {
+            return null;
+        }
+        // The composed page and the authored image have identical texel coordinates.
+        // Preserve the live native region whenever even a filter neighbour can reach it.
+        int margin = sampler is TriangleSampler.PointWrap or TriangleSampler.PointClamp ? 0 : 1;
+        bool widthCovered = selected.U == 0 && selected.Width == 256 ||
+            covered.X - margin >= selected.U && covered.X + covered.Width + margin <= selected.U + selected.Width;
+        bool heightCovered = selected.V == 0 && selected.Height == 256 ||
+            covered.Y - margin >= selected.V && covered.Y + covered.Height + margin <= selected.V + selected.Height;
+        return widthCovered && heightCovered && CanSelectModelSampler(key, textures, capabilities, sample) ? selected.Image : null;
     }
 
     private NativeSamplerMaterial SelectNativeSamplerMaterial(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners)

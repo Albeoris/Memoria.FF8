@@ -44,6 +44,41 @@ internal sealed class NativeBattleStagingPage : INativeBattleReadWindowSource
         this.regions = regions;
     }
 
+    internal static void ImportKnownPages(uint baseAddress, ImmutableArray<NativeBattleEffectMemoryRegion> source, Dictionary<uint, NativeBattleStagingPage> pages)
+    {
+        if (source.IsEmpty)
+        {
+            return;
+        }
+        // Snapshot validation guarantees ordered disjoint ranges. Keep their immutable bytes
+        // and publish each page once, even when it contains many short fragments.
+        ImmutableArray<Region>.Builder regions = ImmutableArray.CreateBuilder<Region>();
+        uint pageAddress = 0;
+        const int pageLength = NativeBattleFileStagingWorkingOwner.PageLength;
+        foreach (NativeBattleEffectMemoryRegion range in source)
+        {
+            for (int offset = 0; offset < range.Data.Length;)
+            {
+                uint address = checked(baseAddress + (uint)range.Offset + (uint)offset);
+                uint currentPage = address / pageLength * pageLength;
+                if (currentPage != pageAddress)
+                {
+                    if (regions.Count > 0)
+                    {
+                        pages.Add(pageAddress, new(regions.ToImmutable()));
+                        regions.Clear();
+                    }
+                    pageAddress = currentPage;
+                }
+                int first = (int)(address - pageAddress);
+                int count = Math.Min(range.Data.Length - offset, pageLength - first);
+                regions.Add(new(first, range.Data, offset, count, default));
+                offset += count;
+            }
+        }
+        pages.Add(pageAddress, new(regions.ToImmutable()));
+    }
+
     internal static NativeBattleStagingPage Bind(NativeBattleStagingPage? previous, int first, ImmutableArray<byte> source, int sourceOffset, int length) => Bind(previous, first, source, sourceOffset, length, default);
 
     private static NativeBattleStagingPage Bind(NativeBattleStagingPage? previous, int first, ImmutableArray<byte> source, int sourceOffset, int length, ImmutableArray<bool> known)

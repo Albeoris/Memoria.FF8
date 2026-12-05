@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -7,10 +9,12 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, double PreparationMilliseconds);
+    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images);
+    private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, double PreparationMilliseconds);
 
     private NativeBattleEntryTransition? battleEntryTransition;
     private Task<PreparedBattlePresentation>? battleEntryPreparation;
+    private Task<BattleEntryTextures>? battleEntryTexturePreparation;
     private Task<PreparedBattlePresentation>? autoPlayBattleEntryPreparation;
     private Texture2D? autoPlayBattleEntrySurface;
     private double? lastAutoPlayBattleAdmissionMilliseconds;
@@ -23,6 +27,7 @@ internal sealed partial class RecreateGame
     private readonly RasterizerState battleEntryScissor = new() { CullMode = CullMode.None, ScissorTestEnable = true };
     private long battleEntryCallbackStarted;
     private long battleEntryStarted;
+    private BattleEntryTextures? battlePreload;
 
     private void BeginBattleEntry()
     {
@@ -55,17 +60,27 @@ internal sealed partial class RecreateGame
         // Until completion, only the captured texture is presented. The worker exclusively owns
         // resource preparation; publication, audio callbacks and GPU work remain on the game thread.
         GameWorld entryWorld = world;
-        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music)));
+        bool filtering = uiPreferences.Graphics.TextureFiltering;
+        bool useGpu = battleGpu is not null;
+        TaskCompletionSource<BattleEntryTextures> textures = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        battleEntryTexturePreparation = textures.Task;
+        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music), filtering, useGpu, textures.SetResult));
         battleEntryTransition = transition;
     }
 
-    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare)
+    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, Action<BattleEntryTextures>? publishTextures = null)
     {
         long start = Stopwatch.GetTimestamp();
         GameWorld.PreparedBattleEntry entry = prepare();
-        BattleScenePresentation scene = new(entryWorld.BattleResources, entry.Battle.ReadDefinition());
+        BattleDefinition definition = entry.Battle.ReadDefinition();
+        BattleAssets assets = entryWorld.BattleResources;
+        BattleScenePresentation scene = new(assets, definition);
+        IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu);
+        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images);
+        publishTextures?.Invoke(textures);
         EnsureLiveMenuCatalog();
-        return new(entry, scene, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
+        return new(entry, scene, textures, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
     }
 
     private async ValueTask PrepareRenderedAutoPlayBattleEntry(GameWorld entryWorld, BattleAtbMode mode, byte seed)
@@ -77,7 +92,9 @@ internal sealed partial class RecreateGame
             admission = entryWorld.CaptureAutoPlayBattleAdmission();
         }
         autoPlayBattleEntrySurface = PresentedFieldTexture;
-        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode)));
+        bool filtering = uiPreferences.Graphics.TextureFiltering;
+        bool useGpu = battleGpu is not null;
+        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), filtering, useGpu));
         try
         {
             PreparedBattlePresentation prepared = await autoPlayBattleEntryPreparation;
@@ -89,6 +106,7 @@ internal sealed partial class RecreateGame
             entryWorld.PublishAutoPlayBattleAdmission(admission, prepared.Entry);
             lastAutoPlayBattleAdmissionMilliseconds = prepared.PreparationMilliseconds;
             EnsureBattleHud(prepared.Entry.Battle, prepared.Scene);
+            BeginBattleEntryTexturePreload(prepared.Textures);
         }
         finally
         {
@@ -107,6 +125,12 @@ internal sealed partial class RecreateGame
             ExitGame();
         }
         NativeBattleEntryTransition transition = battleEntryTransition!;
+        if (battleEntryTexturePreparation is { IsCompletedSuccessfully: true } prepared)
+        {
+            battleEntryTexturePreparation = null;
+            BeginBattleEntryTexturePreload(prepared.Result);
+        }
+        AdvanceBattleEntryTexturePreload(battlePreload?.Battle);
         if (Stopwatch.GetElapsedTime(battleEntryCallbackStarted).TotalMilliseconds >= NativeBattleEntryTransition.CallbackMilliseconds)
         {
             if (!transition.Current.Complete)
@@ -135,11 +159,16 @@ internal sealed partial class RecreateGame
             PreparedBattlePresentation prepared = battleEntryPreparation!.GetAwaiter().GetResult();
             world!.PublishPreparedBattleEntry(prepared.Entry);
             EnsureBattleHud(world.Battle!, prepared.Scene);
+            if (battleEntryTexturePreparation is not null)
+            {
+                BeginBattleEntryTexturePreload(prepared.Textures);
+            }
             SynchronizeBattleAudio();
             Console.WriteLine(FormattableString.Invariant($"battle-entry preparation-ms={prepared.PreparationMilliseconds:F3} transition-ms={Stopwatch.GetElapsedTime(battleEntryStarted).TotalMilliseconds:F3}"));
         }
         catch (Exception exception) when (exception is Memoria.FF8.Events.EventScriptException or NotSupportedException or IOException or InvalidDataException or InvalidOperationException or ArgumentException)
         {
+            CancelBattleEntryTexturePreload();
             fieldFaulted = true;
             CaptureErrorIncident(exception, "battle entry");
             error = exception.Message;
@@ -149,10 +178,43 @@ internal sealed partial class RecreateGame
         {
             battleEntryTransition = null;
             battleEntryPreparation = null;
+            battleEntryTexturePreparation = null;
             battleEntryCapture = null;
             appliedFrameLimit = null;
             ResetElapsedTime();
         }
+    }
+
+    private void BeginBattleEntryTexturePreload(BattleEntryTextures prepared)
+    {
+        CancelBattleEntryTexturePreload();
+        if (battleGpu is null || prepared.Images.Count == 0)
+        {
+            return;
+        }
+        battlePreload = prepared;
+        battleGpu.BeginBattleTexturePreload(prepared.Images);
+    }
+
+    private void AdvanceBattleEntryTexturePreload(BattleSession? active)
+    {
+        if (battlePreload is not { } prepared)
+        {
+            return;
+        }
+        if (!ReferenceEquals(prepared.Battle, active) || prepared.Assets.TextureGeneration != prepared.Generation ||
+            uiPreferences.Graphics.TextureFiltering != prepared.Filtering || prepared.Battle.NativeEntryReady || battleGpu?.HasBattleTexturePreload != true)
+        {
+            CancelBattleEntryTexturePreload();
+            return;
+        }
+        battleGpu.AdvanceBattleTexturePreload();
+    }
+
+    private void CancelBattleEntryTexturePreload()
+    {
+        battleGpu?.CancelBattleTexturePreload();
+        battlePreload = null;
     }
 
     private void DrawBattleEntry(GameTime gameTime)
@@ -233,6 +295,7 @@ internal sealed partial class RecreateGame
 
     private void DisposeBattleEntry()
     {
+        CancelBattleEntryTexturePreload();
         Task<PreparedBattlePresentation>? pending = battleEntryPreparation ?? autoPlayBattleEntryPreparation;
         if (pending is not null)
         {

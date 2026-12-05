@@ -8,6 +8,25 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleEffectTextureSourceTests
 {
     [Fact]
+    public void FullEffectReplacementRetainsItsImageAcrossNativePublications()
+    {
+        NativeBattleEffectTextureState first = PixelState(new("mag012_b.00", 2, NativeBattleTextureRole.Pixels, 4, 1, 1));
+        NativeBattleEffectTextureState next = first.Upload45BD30(8, 0, 1, 1, [1, 2]);
+        using InMemoryResourceSource source = Source();
+        ResourceService resources = new(source);
+        PixelImage authored = new(8, 2);
+        Array.Fill(authored.Pixels, new Rgba32(100, 50, 20, 127));
+        resources.Prepare(new RecordingResolver(context => new TextureReplacement(authored, "test-replacement", context.LogicalWidth, context.LogicalHeight))).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+        PixelImage original = new(4, 1);
+
+        Assert.Same(authored, textures.Apply(original, first, 0, 0, 0, 0, 4, 1));
+        Assert.Same(authored, textures.Apply(original, next, 0, 0, 0, 0, 4, 1));
+        resources.Prepare(null).Commit();
+        Assert.Same(original, textures.Apply(original, next, 0, 0, 0, 0, 4, 1));
+    }
+
+    [Fact]
     public void Native_only_proof_uses_the_full_query_and_rechecks_catalog_replacements()
     {
         NativeBattleEffectTextureState state = PixelState(new("mag012_b.00", 2, NativeBattleTextureRole.Pixels, 4, 1, 1));

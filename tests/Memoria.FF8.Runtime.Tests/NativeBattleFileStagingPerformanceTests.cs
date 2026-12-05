@@ -101,5 +101,29 @@ public sealed class NativeBattleFileStagingPerformanceTests
         restored = restored.Write(address + 4094, [1, 2, 3, 4]);
         Assert.Equal(0x04030201u, restored.ReadResourcePointer(address + 4094)!.StagingAddress);
     }
+    [Fact]
+    public void Restore_fragmented_snapshot_builds_source_backed_pages_without_rebuilding_their_region_lists()
+    {
+        uint address = NativeBattleFileStaging.Address;
+        const int fragmentCount = 1536;
+        NativeBattleEffectMemoryRegion[] fragments = Enumerable.Range(0, fragmentCount)
+            .Select(index => new NativeBattleEffectMemoryRegion(index * 3, [(byte)index, (byte)(index + 1)])).ToArray();
+        NativeBattleFileStaging snapshot = JsonSerializer.Deserialize<NativeBattleFileStaging>(JsonSerializer.Serialize(new { KnownRanges = fragments }))!;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattleFileStaging restored = NativeBattleStorageSnapshots.Restore(snapshot);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 1024 * 1024, $"Fragmented staging restore allocated {allocated} bytes.");
+        Assert.Equal(0, restored.MaterializedPageCount);
+        Assert.Equal(snapshot.ReadSnapshot(address, fragmentCount * 3).Data, restored.ReadSnapshot(address, fragmentCount * 3).Data);
+        Assert.Equal(snapshot.ReadSnapshot(address, fragmentCount * 3).Known, restored.ReadSnapshot(address, fragmentCount * 3).Known);
+
+        uint changed = address + 18;
+        restored.Write(changed, [0xA5, 0x5A, 0xF5]);
+        Assert.Equal(new byte[] { 0xA5, 0x5A, 0xF5 }, restored.Read(changed, 3));
+        Assert.Equal(new byte[] { 6, 7 }, snapshot.Read(changed, 2));
+        Assert.False(snapshot.ReadSnapshot(changed + 2, 1).Known[0]);
+    }
+
     private static string SnapshotJson<T>(T value) => JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(value));
 }

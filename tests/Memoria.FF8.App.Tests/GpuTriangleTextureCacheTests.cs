@@ -11,6 +11,38 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class GpuTriangleTextureCacheTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BattlePreloadPublishesOnlyCompleteImages(bool finishPreload)
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = GpuTriangleRenderer.CreateBattleRenderer(device.Device);
+        PixelImage image = new(1024, 1025);
+        Array.Fill(image.Pixels, new Rgba32(12, 34, 56, 255));
+        renderer.BeginBattleTexturePreload([image]);
+        renderer.AdvanceBattleTexturePreload();
+        Assert.True(renderer.HasBattleTexturePreload);
+        Assert.False(renderer.ContainsTexture(image));
+        Assert.Equal(4 * 1024 * 1024, renderer.FrameTextureUploadBytes);
+
+        if (finishPreload)
+        {
+            renderer.AdvanceBattleTexturePreload();
+            Assert.True(renderer.ContainsTexture(image));
+        }
+        else
+        {
+            renderer.CancelBattleTexturePreload();
+            Assert.False(renderer.ContainsTexture(image));
+        }
+
+        Assert.False(renderer.HasBattleTexturePreload);
+        Frame(renderer, new TriangleMaterial(image));
+        Assert.Equal(finishPreload ? 0 : 1, renderer.FrameTextureUploads);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color => Assert.Equal(new Color(12, 34, 56), color));
+    }
+
     [Fact]
     public void DeadCpuImagesLeaveUnboundGpuStorageWithinTheCacheBudget()
     {

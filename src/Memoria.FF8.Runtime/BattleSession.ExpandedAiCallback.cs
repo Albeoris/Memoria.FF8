@@ -100,9 +100,11 @@ public sealed partial class BattleSession
         }
         BattlePresentationProcess process = Presentation ?? throw new InvalidOperationException("AI callback requires its presentation process.");
 
-        BattleSnapshot before = Capture();
+        RequireEncounterAllocationCaptureBoundary();
+        OwnedBattleDefinition definition = new(this.definition);
+        PreparedActionSeed before = CapturePreparedActionSeed(CaptureState(definition), definition);
         BattleModelOwner completionOwner = RequirePresentationModelOwner(process.Graphics.ActorModels.Roster, actor);
-        BattleSession candidate = CreatePreparedHostedActionCandidate(before);
+        BattleSession candidate = CreatePreparedHostedActionCandidate(before.Snapshot, ownedDefinition: before.Definition);
         PrepareDiagnosticCounterCandidate(candidate, request);
         BattleActionPresentation mirror = ExpandedAiCallbackPresentation(request);
         candidate.ActiveAction = mirror;
@@ -118,7 +120,7 @@ public sealed partial class BattleSession
         {
             candidate.producingExpandedAiCallback = false;
         }
-        PublishPreparedExpandedActionCandidate(before, candidate, mirror, process, completionOwner);
+        PublishPreparedExpandedActionCandidate(before.Snapshot, candidate, mirror, process, completionOwner, before.Definition);
         if (ObservingDiagnosticParticipantCallbacks)
         {
             ImmutableArray<BattleActionHeaderReference> headers = expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>()

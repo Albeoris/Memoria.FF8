@@ -87,6 +87,11 @@ public static partial class NativeBattleEffectTextureReader
 
     public static PixelImage ApplyModelReplacements(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> replacements, string? textureSourceOwner = null)
     {
+        return ApplyModelReplacements(original, state, page, clut, u, v, retainedPixels, replacements, textureSourceOwner, null);
+    }
+
+    public static PixelImage ApplyModelReplacements(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> replacements, string? textureSourceOwner, NativeBattleStageCompositionMemo? stageMemo)
+    {
         List<(NativeBattleTextureReplacement Replacement, int Left, int Top, int Right, int Bottom)> selected = [];
         int densityWidth = 1;
         int densityLogicalWidth = 1;
@@ -127,30 +132,50 @@ public static partial class NativeBattleEffectTextureReader
         {
             return original;
         }
-        PixelImage result = new(DivideCeiling((long)original.Width * densityWidth, densityLogicalWidth), DivideCeiling((long)original.Height * densityHeight, densityLogicalHeight));
-        Span<int> columns = result.Width <= 1024 ? stackalloc int[result.Width] : new int[result.Width];
         var first = selected[0];
+        NativeBattleTextureReplacement source = first.Replacement;
+        if (selected.Count == 1 && source.SourceOwner is not null && source.U == u && source.V == v && source.ImageSourceX == 0 && source.ImageSourceY == 0 &&
+            source.Width == original.Width && source.Height == original.Height && source.LogicalImageWidth == original.Width && source.LogicalImageHeight == original.Height &&
+            source.Image.Width >= original.Width && source.Image.Height >= original.Height)
+        {
+            // This complete material samples the immutable source image one for one, including across native palette aliases.
+            return source.Image;
+        }
+        int width = DivideCeiling((long)original.Width * densityWidth, densityLogicalWidth);
+        int height = DivideCeiling((long)original.Height * densityHeight, densityLogicalHeight);
+        NativeBattlePrimitiveTextureWindow bounds = new(u, v, original.Width, original.Height);
+        NativeBattlePrimitiveTextureWindow covered = new(first.Left - u, first.Top - v, first.Right - first.Left, first.Bottom - first.Top);
+        bool memoize = stageMemo is not null && selected.Count == 1 && source.SourceOwner is not null && NativeBattleStageCompositionMemo.Accepts(original, width, height);
+        if (memoize && stageMemo!.Find(original, source, bounds, covered) is { } composed)
+        {
+            return composed;
+        }
+        PixelImage result = new(width, height);
+        Span<int> columns = result.Width <= 1024 ? stackalloc int[result.Width] : new int[result.Width];
         if (first.Left != u || first.Top != v || first.Right != u + original.Width || first.Bottom != v + original.Height)
         {
-            if (result.Width == original.Width && result.Height == original.Height)
+            int replacedLeft = DivideCeiling((long)covered.X * result.Width, original.Width);
+            int replacedRight = DivideCeiling((long)(covered.X + covered.Width) * result.Width, original.Width);
+            int replacedTop = DivideCeiling((long)covered.Y * result.Height, original.Height);
+            int replacedBottom = DivideCeiling((long)(covered.Y + covered.Height) * result.Height, original.Height);
+            Span<int> nativeColumns = result.Width == original.Width ? [] : columns;
+            for (int column = 0; column < nativeColumns.Length; column++)
             {
-                original.Pixels.AsSpan().CopyTo(result.Pixels);
+                nativeColumns[column] = column * original.Width / result.Width;
             }
-            else
+            for (int row = 0; row < result.Height; row++)
             {
-                for (int column = 0; column < result.Width; column++)
+                int sourceY = row * original.Height / result.Height;
+                ReadOnlySpan<Rgba32> sourceRow = original.Pixels.AsSpan(sourceY * original.Width, original.Width);
+                Span<Rgba32> resultRow = result.Pixels.AsSpan(row * result.Width, result.Width);
+                if (row < replacedTop || row >= replacedBottom)
                 {
-                    columns[column] = column * original.Width / result.Width;
+                    FillNativeRange(sourceRow, resultRow, nativeColumns, 0, resultRow.Length);
                 }
-                for (int row = 0; row < result.Height; row++)
+                else
                 {
-                    int sourceY = row * original.Height / result.Height;
-                    ReadOnlySpan<Rgba32> sourceRow = original.Pixels.AsSpan(sourceY * original.Width, original.Width);
-                    Span<Rgba32> resultRow = result.Pixels.AsSpan(row * result.Width, result.Width);
-                    for (int column = 0; column < resultRow.Length; column++)
-                    {
-                        resultRow[column] = sourceRow[columns[column]];
-                    }
+                    FillNativeRange(sourceRow, resultRow, nativeColumns, 0, replacedLeft);
+                    FillNativeRange(sourceRow, resultRow, nativeColumns, replacedRight, resultRow.Length);
                 }
             }
         }
@@ -201,7 +226,24 @@ public static partial class NativeBattleEffectTextureReader
                 }
             }
         }
+        if (memoize)
+        {
+            stageMemo!.Remember(original, source, bounds, result);
+        }
         return result;
+
+        static void FillNativeRange(ReadOnlySpan<Rgba32> sourceRow, Span<Rgba32> resultRow, ReadOnlySpan<int> nativeColumns, int start, int end)
+        {
+            if (nativeColumns.IsEmpty)
+            {
+                sourceRow[start..end].CopyTo(resultRow[start..end]);
+                return;
+            }
+            for (int column = start; column < end; column++)
+            {
+                resultRow[column] = sourceRow[nativeColumns[column]];
+            }
+        }
 
     }
 

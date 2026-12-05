@@ -28,10 +28,7 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
     {
         BaseAddress = source.BaseAddress;
         zeros.AddRange(source.LoaderZeroRanges);
-        foreach (NativeBattleEffectMemoryRegion region in source.KnownRanges)
-        {
-            BindResource(checked(BaseAddress + (uint)region.Offset), region.Data);
-        }
+        NativeBattleStagingPage.ImportKnownPages(BaseAddress, source.KnownRanges, pages);
         Span<bool> unknown = stackalloc bool[PageLength];
         unknown.Clear();
         foreach (NativeBattleEffectMemoryRegion region in source.RetainedUnknownRanges)

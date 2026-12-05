@@ -115,6 +115,7 @@ public sealed partial class BattleRenderer
     private NativeBattleEffectTextureState? nativeTextureOwner;
     private NativeBattlePcDirectTextureFormat? nativeDirectTextureFormat;
     private IReadOnlyList<NativeBattleTextureReplacement>? nativeModelReplacements;
+    private readonly NativeBattleStageCompositionMemo stageCompositionMemo = new();
     private INativeBattleEffectTextureSource? nativeEffectTextureSource;
     private long effectTextureGeneration;
     private bool sameNativeTextureOrigins;
@@ -199,6 +200,7 @@ public sealed partial class BattleRenderer
         nativeEffectTextureSource = effectTextureSource;
         if (!sameModels)
         {
+            RemoveChangedNativeModelTextureVariants(nativeModelReplacements, replacements);
             nativeModelReplacements = replacements?.ToArray();
         }
         if (nativeDirectTextureFormat != capabilities?.DirectTextureFormat)
@@ -672,6 +674,13 @@ public sealed partial class BattleRenderer
             sampling = sampling with { Sampler = sampler };
             composedSampler = BattleTextureSampling.Select(samplerState.PassLinear == true);
         }
+        if (!primaryOnly && alternateShift is null && drawMode.SceneCopyPalette is null && command.SceneCapture is null && textures is not null &&
+            SelectCoveredStagePage(fullKey, command, window, textures, capabilities, primitiveSample, prefixCorners, composedSampler) is { } stageImage)
+        {
+            effectTextureGeneration = nativeEffectTextureSource?.Generation ?? 0;
+            sampling = sampling with { Sampler = composedSampler };
+            return stageImage;
+        }
         if (primaryOnly)
         {
             fullKey = fullKey with { PrimaryOnly = true };
@@ -735,7 +744,27 @@ public sealed partial class BattleRenderer
             if (!reusable)
             {
                 NativeBattleEffectTextureState textureState = textures ?? throw new NotSupportedException("Native polygon texture sampling requires its retained VRAM owner.");
-                if (!TryReuseNativeRawTexture(rawKey, retainedPixels, textureState, out PixelImage? texture))
+                NativeTextureKey modelKey = key with { Page = rawKey.Page, Clut = rawKey.Clut, Pixels = null, SampleKey = 0 };
+                Span<byte> modelPalette = stackalloc byte[512];
+                int paletteByteOffset = 2 * ((((clut & 0x7FFF) >> 6) * 1024) + (clut & 63) * 16);
+                int paletteBytes = depth == 0 ? 32 : 512;
+                bool cacheModel = !primaryOnly && modelTextureActorId is not null && retainedPixels is not null && alternateShift is null && !prefix && depth < 2 &&
+                    paletteByteOffset + paletteBytes <= 2 * 1024 * 512 && replacements is not null &&
+                    NativeBattleEffectTextureReader.HasModelReplacementCandidate(page, clut, window.X, window.Y, decodeWidth, decodeHeight, replacements, command.TextureSourceOwner);
+                NativeModelTextureVariant? modelVariant = null;
+                PixelImage? texture;
+                if (cacheModel)
+                {
+                    // Replacement matching can inspect palette words absent from the decoded image.
+                    modelPalette = modelPalette[..paletteBytes];
+                    textureState.ReadVramInto(paletteByteOffset, modelPalette);
+                    TryReuseNativeModelTexture(modelKey, retainedPixels!, modelPalette, out modelVariant);
+                }
+                if (modelVariant is not null)
+                {
+                    texture = modelVariant.Native;
+                }
+                else if (!TryReuseNativeRawTexture(rawKey, retainedPixels, textureState, out texture))
                 {
                     NativeBattlePcPaletteReceipt? palette = null;
                     BattleTextureTrace? trace = TextureTrace;
@@ -764,12 +793,16 @@ public sealed partial class BattleRenderer
                 }
                 PixelImage raw = texture;
                 PixelImage? decodedNative = alternateShift is null ? raw : null;
-                if (!primaryOnly && replacements is not null && alternateShift is null)
+                if (modelVariant is not null)
+                {
+                    texture = modelVariant.Model;
+                }
+                else if (!primaryOnly && replacements is not null && alternateShift is null)
                 {
                     BattleTextureTrace? trace = TextureTrace;
                     PixelImage original = texture;
                     long started = trace is null ? 0 : Stopwatch.GetTimestamp();
-                    texture = NativeBattleEffectTextureReader.ApplyModelReplacements(texture, textures!, page, clut, window.X, window.Y, retainedPixels, replacements, command.TextureSourceOwner);
+                    texture = NativeBattleEffectTextureReader.ApplyModelReplacements(texture, textureState, page, clut, window.X, window.Y, retainedPixels, replacements, command.TextureSourceOwner, stageCompositionMemo);
                     if (trace is not null)
                     {
                         trace.ModelReplacementTicks += Stopwatch.GetTimestamp() - started;
@@ -780,6 +813,10 @@ public sealed partial class BattleRenderer
                             trace.ModelReplacementPixels += texture.Pixels.Length;
                         }
                     }
+                }
+                if (cacheModel && modelVariant is null)
+                {
+                    RetainNativeModelTexture(modelKey, retainedPixels!, modelPalette, raw, texture);
                 }
                 if (!primaryOnly && nativeEffectTextureSource is not null && !prefix)
                 {
@@ -992,6 +1029,8 @@ public sealed partial class BattleRenderer
         nativeRawTexturePages.Clear();
         nativeRawTextureRecent.Clear();
         nativeRawTextureBytes = 0;
+        ClearNativeModelTextureVariants();
+        stageCompositionMemo.Clear();
     }
 
     public NativeBattleRawTextureContentSummary InspectNativeRawTextureContent()

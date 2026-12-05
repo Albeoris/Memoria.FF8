@@ -2,6 +2,8 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
+    public const ushort NativeDrawStockEffect = 15;
+
     private static byte NativeHeaderCommand(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native)
     {
         return NativeMagicInvocationSilenced(actor, command, native) || command.NativeDraw is { Failed: true } || NativeSpecialInvocationFailed(command, native) ? (byte)0 : command.IndependentGuardian?.Action?.Command == 244 && command.NativeQueuedCommand is 4 or 13 ? (byte)244 : command.NativeQueuedCommand ?? native.Command;
@@ -60,7 +62,7 @@ public sealed partial class BattleSession
             byte drawCommand = draw.Failed ? (byte)0 : (byte)6;
             byte drawSequence = draw.Failed ? (byte)10 : ResolveNativeDispatchSequence(actor, command.DrawCast ? (byte)9 : (byte)10, command.NativeSequence ?? 0, native.ActionId);
             ushort drawAction = draw.Failed ? (ushort)9 : draw.Selection;
-            ushort drawEffect = draw.Failed ? (ushort)0 : command.DrawCast ? native.MagicId : (ushort)15;
+            ushort drawEffect = draw.Failed ? (ushort)0 : command.DrawCast ? native.MagicId : NativeDrawStockEffect;
             NativeBattleActionDataReference drawTitle = command.DrawCast && !draw.Failed ? new(0x495280, 0) { FormattedText = NativeDrawResultText(actor, draw, true) } : new(0x47EBD0, 6) { FormattedText = definition.NativeCommandNames.ElementAtOrDefault(6) };
             return new(owner, drawCommand, drawSequence, -1, drawAction, drawEffect, drawTitle)
             {

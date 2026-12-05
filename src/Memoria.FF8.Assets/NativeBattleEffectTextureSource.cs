@@ -404,6 +404,12 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
             scaleX = Math.Max(scaleX, replacement.Image.Width / replacement.Width);
             scaleY = Math.Max(scaleY, replacement.Image.Height / replacement.Height);
         }
+        var first = replacements[0];
+        if (replacements.Count == 1 && first.X == 0 && first.Y == 0 && first.Width == width && first.Height == height &&
+            first.Image.Width == width * scaleX && first.Image.Height == height * scaleY)
+        {
+            return first.Image;
+        }
         PixelImage result = new(width * scaleX, height * scaleY);
         for (int row = 0; row < result.Height; row++)
         {

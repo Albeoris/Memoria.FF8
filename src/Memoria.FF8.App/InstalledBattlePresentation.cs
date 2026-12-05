@@ -4,7 +4,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed class InstalledBattlePresentation
+internal sealed partial class InstalledBattlePresentation
 {
     private readonly GameAssets game;
     private readonly BattleAssets assets;
@@ -66,7 +66,7 @@ internal sealed class InstalledBattlePresentation
 
     private static BattleSession Bind(BattleSession owner, GameAssets game, BattleAssets assets, BattleEncounter? encounter, BattleSnapshot? continuation)
     {
-        owner.AttachNativeEffectResourceResolver(effect => game.ReadNativeEffectCatalogForEffects([effect])[effect - 1]);
+        owner.AttachNativeEffectResourceResolver(game.ReadBattleEffectBinding);
         BattleDefinition definition = owner.ReadDefinition();
         if (encounter is null && definition.EncounterId is int encounterId && definition.UsesOriginalEnemySlots)
         {

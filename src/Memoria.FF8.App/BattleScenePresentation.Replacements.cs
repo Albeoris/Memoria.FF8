@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -13,6 +14,56 @@ internal sealed partial class BattleScenePresentation
     private long boundTextureGeneration;
     private NativeBattleTextureReplacement[] boundReplacements = [];
     private int[] animatedStageSlots = [];
+
+    internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu)
+    {
+        IReadOnlyList<NativeBattleTextureReplacement> stage = PrepareStageReplacements(assets.LoadStage(stageId));
+        if (!useGpu)
+        {
+            return [];
+        }
+        const long maximumBytes = 256L * 1024 * 1024;
+        const int maximumImages = 64;
+        long bytes = 0;
+        List<PixelImage> result = [];
+        HashSet<PixelImage> seen = new(ReferenceEqualityComparer.Instance);
+        if (filtering)
+        {
+            foreach (BattleModel? model in models.Values.Concat(weapons.Values))
+            {
+                if (model?.Textures is not ResourceTextureList textures)
+                {
+                    continue;
+                }
+                for (int index = 0; index < textures.Count && bytes < maximumBytes && result.Count < maximumImages; index++)
+                {
+                    if (textures.GetTexture(index).NativeBattleSampling is { } sampling)
+                    {
+                        Add(sampling.Image.Value);
+                    }
+                }
+            }
+        }
+        foreach (NativeBattleTextureReplacement replacement in stage)
+        {
+            if (replacement.SourceOwner is not null && replacement.LogicalImageWidth == 256 && replacement.LogicalImageHeight == 256 &&
+                replacement.ImageSourceX == replacement.U && replacement.ImageSourceY == replacement.V && replacement.Image.Width >= 256 && replacement.Image.Height >= 256)
+            {
+                Add(replacement.Image);
+            }
+        }
+        return result;
+
+        void Add(PixelImage image)
+        {
+            long size = (long)image.Pixels.Length * 4;
+            if (result.Count < maximumImages && size <= maximumBytes - bytes && seen.Add(image))
+            {
+                result.Add(image);
+                bytes += size;
+            }
+        }
+    }
 
     internal IReadOnlyList<NativeBattleTextureReplacement> NativeModelReplacements(NativeBattlePreparedPresentation prepared)
     {
@@ -56,13 +107,7 @@ internal sealed partial class BattleScenePresentation
         // Entry callbacks can publish a frame before the native stage load.
         if (stage is not null)
         {
-            object[] stageMaterials = [.. Materials(stage.Textures), .. stage.NativePages.Values.Select(handle => (object)handle.Value)];
-            if (stageReplacementBinding is not { } binding || !ReferenceEquals(binding.Stage, stage) || !binding.Materials.SequenceEqual(stageMaterials))
-            {
-                binding = (stage, stageMaterials, NativeBattleTextureReplacements.Bind(stage));
-                stageReplacementBinding = binding;
-            }
-            result.AddRange(binding.Replacements);
+            result.AddRange(PrepareStageReplacements(stage));
         }
         int stageSlots = result.Count;
         foreach (NativeBattlePreparedActor actor in actors)
@@ -93,6 +138,17 @@ internal sealed partial class BattleScenePresentation
             }
             result.AddRange(cached.Replacements);
         }
+    }
+
+    private IReadOnlyList<NativeBattleTextureReplacement> PrepareStageReplacements(BattleStage stage)
+    {
+        object[] materials = [.. Materials(stage.Textures), .. stage.NativePages.Values.Select(handle => (object)handle.Value)];
+        if (stageReplacementBinding is not { } binding || !ReferenceEquals(binding.Stage, stage) || !binding.Materials.SequenceEqual(materials))
+        {
+            binding = (stage, materials, NativeBattleTextureReplacements.Bind(stage));
+            stageReplacementBinding = binding;
+        }
+        return binding.Replacements;
     }
 
     private static object[] Materials(IReadOnlyList<PixelImage> textures) => textures is ResourceTextureList resources ? Enumerable.Range(0, resources.Count).Select(index => (object)resources.GetTexture(index)).ToArray() : textures.Cast<object>().ToArray();

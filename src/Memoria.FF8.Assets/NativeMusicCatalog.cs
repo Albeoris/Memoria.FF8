@@ -72,9 +72,17 @@ public sealed class NativeMusicCatalog
 
     public NativeBattleMusicEntryResources ReadBattleEntryResources()
     {
-        ImmutableArray<byte> template = data.BattleTemplate.ToImmutableArray();
-        int musicOffset = data.BattleMusicOffset;
-        ReadOnlySpan<byte> table = data.BattleEncounters;
+        return ReadBattleEntryResources(data.SourceHash, data.BattleTemplate, data.BattleMusicOffset, data.BattleEncounters);
+    }
+
+    public static NativeBattleMusicEntryResources ReadBattleEntryResources(ResourceService resources)
+    {
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(resources);
+        return ReadBattleEntryResources(memory.SourceHash, memory.Read(0xB8EE6C, 36), BinaryPrimitives.ReadInt32LittleEndian(memory.Read(0xB8EE68, 4)), memory.Read(0xB80F9C, 0x58));
+    }
+
+    private static NativeBattleMusicEntryResources ReadBattleEntryResources(string sourceHash, byte[] template, int musicOffset, ReadOnlySpan<byte> table)
+    {
         if (BinaryPrimitives.ReadUInt16LittleEndian(table[^2..]) != ushort.MaxValue)
         {
             throw new InvalidDataException("Native47CC70 encounter table lost its original FFFF terminator.");
@@ -84,7 +92,7 @@ public sealed class NativeMusicCatalog
         {
             encounters.Add(BinaryPrimitives.ReadUInt16LittleEndian(table.Slice(offset, 2)));
         }
-        NativeBattleMusicEntryResources resources = new(data.SourceHash, template, musicOffset, encounters.MoveToImmutable());
+        NativeBattleMusicEntryResources resources = new(sourceHash, template.ToImmutableArray(), musicOffset, encounters.MoveToImmutable());
         resources.Validate();
         _ = resources.SelectPayload(255);
         return resources;

@@ -11,7 +11,7 @@ internal sealed partial class GameWorld
     private NativeBattleMusicEntryResources? battleMusicEntryResources;
     private long synchronizedNativeBattleCallbacks;
 
-    private NativeBattleMusicEntryResources BattleMusicEntryResources => battleMusicEntryResources ??= new NativeMusicCatalog(assets.GameDirectory).ReadBattleEntryResources();
+    private NativeBattleMusicEntryResources BattleMusicEntryResources => battleMusicEntryResources ??= NativeMusicCatalog.ReadBattleEntryResources(assets.Resources);
 
     private BattleSession StartNativeBattleSession(int encounter, ushort flags, byte seed, BattleAtbMode mode)
     {

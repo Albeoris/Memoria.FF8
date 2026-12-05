@@ -28,6 +28,8 @@ internal sealed class KeyboardInput
     private bool previousActive = true;
 
     private ControlsProfile profile = ControlsProfile.CreateDefault();
+    private (ControlsProfile Profile, ControlDevice Device, ControllerPresentation Presentation)? bindingHintSource;
+    private readonly Dictionary<(ControlAction Action, bool Prompt), string> bindingHints = [];
     private bool bindingsChanged;
     private bool leftStickDeadZoneChanged;
     private bool rightStickDeadZoneChanged;
@@ -132,12 +134,23 @@ internal sealed class KeyboardInput
 
     private string BindingHint(ControlAction action, bool prompt)
     {
-        IReadOnlyList<InputChord> bindings = Profile.GetBindings(action, LastInputDevice);
+        var source = (Profile, Device: LastInputDevice, Presentation: ControllerPresentation);
+        if (bindingHintSource != source)
+        {
+            bindingHints.Clear();
+            bindingHintSource = source;
+        }
+        var key = (action, prompt);
+        if (bindingHints.TryGetValue(key, out string? cached))
+        {
+            return cached;
+        }
+        IReadOnlyList<InputChord> bindings = source.Profile.GetBindings(action, source.Device);
         if (bindings.Count == 0)
         {
-            bindings = ControlsProfile.GetPermanentBindings(action, LastInputDevice);
+            bindings = ControlsProfile.GetPermanentBindings(action, source.Device);
         }
-        if (bindings.Count == 0 && LastInputDevice == ControlDevice.Controller)
+        if (bindings.Count == 0 && source.Device == ControlDevice.Controller)
         {
             bindings = Profile.GetBindings(action, ControlDevice.Keyboard);
             if (bindings.Count == 0)
@@ -145,7 +158,9 @@ internal sealed class KeyboardInput
                 bindings = ControlsProfile.GetPermanentBindings(action, ControlDevice.Keyboard);
             }
         }
-        return bindings.Count == 0 ? "Unbound" : string.Join(" / ", bindings.Select(chord => prompt ? chord.FormatPrompt(ControllerPresentation) : chord.FormatDisplayName(ControllerPresentation)));
+        string hint = bindings.Count == 0 ? "Unbound" : string.Join(" / ", bindings.Select(chord => prompt ? chord.FormatPrompt(source.Presentation) : chord.FormatDisplayName(source.Presentation)));
+        bindingHints.Add(key, hint);
+        return hint;
     }
 
     internal InputFrame Read(KeyboardState current, bool active) => Read(current, default, active);

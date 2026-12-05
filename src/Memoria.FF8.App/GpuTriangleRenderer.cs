@@ -726,6 +726,11 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private Texture2D Texture(PixelImage image, bool refresh)
     {
         presentedTextureImages.Add(image);
+        if (battlePreloadTexture is not null && ReferenceEquals(battlePreloadImages[battlePreloadIndex], image))
+        {
+            // A draw arriving before preparation completes follows the normal upload path.
+            SkipBattlePreloadImage();
+        }
         if (textures.TryGetValue(image, out LinkedListNode<CachedTexture>? node))
         {
             recentTextures.Remove(node);
@@ -770,10 +775,13 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 throw;
             }
         }
-        while (cacheable && (recentTextures.Count >= maximumCachedTextures || cachedTextureBytes > maximumCachedTextureBytes - bytes))
+        if (cacheable)
         {
-            LinkedListNode<CachedTexture> oldest = FindOrphanedTexture() ?? recentTextures.First!;
-            RemoveCachedTexture(oldest);
+            if (BattlePreloadPendingBytes > maximumCachedTextureBytes - bytes)
+            {
+                SkipBattlePreloadImage();
+            }
+            MakeTextureCacheRoom(bytes + BattlePreloadPendingBytes);
         }
         Texture2D texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
         try
@@ -796,6 +804,14 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             transientTexture = texture;
         }
         return texture;
+    }
+
+    private void MakeTextureCacheRoom(long bytes)
+    {
+        while (recentTextures.Count >= maximumCachedTextures || cachedTextureBytes > maximumCachedTextureBytes - bytes)
+        {
+            RemoveCachedTexture(FindOrphanedTexture() ?? recentTextures.First!);
+        }
     }
 
     private void UploadTexture(Texture2D texture, PixelImage image)
@@ -970,6 +986,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     public void Dispose()
     {
+        CancelBattleTexturePreload();
         DrainDiscardedPublicationTextures();
         Abort();
         target?.Dispose();

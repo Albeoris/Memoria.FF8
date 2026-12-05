@@ -17,6 +17,7 @@ public sealed partial class GpuTriangleRenderer
         {
             throw new InvalidOperationException("Publish textures between rendered frames.");
         }
+        CancelBattleTexturePreload();
         DrainDiscardedPublicationTextures();
         PixelImage[] required = images.Distinct<PixelImage>(ReferenceEqualityComparer.Instance).ToArray();
         PixelImage[] candidates = required.Where(image => !textures.TryGetValue(image, out _)).ToArray();
