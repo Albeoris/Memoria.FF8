@@ -1,10 +1,107 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloSupport
+internal sealed record CrossoverGuestSearchPreparation(byte Item, NativeCrtRandomState Crt);
+
+internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloSupport, IFf7BattleGuestAutomaticSupport
 {
+    private byte sourceBattleFlagsKnownMask = byte.MaxValue;
+    private readonly Lazy<LiveMenuCatalog> supportNames;
+    private CrossoverGuestSearchPreparation? preparedSearch;
+
+    public byte AutomaticSupportCooldown => assets.ReadNativeSupportRules().Cooldown;
+    public bool HasOccupiedGuestSummon => encounter.GuardianCharge is not null;
+
+    internal void BindAutomaticSupportFlags(byte knownMask)
+    {
+        sourceBattleFlagsKnownMask = knownMask;
+    }
+
+    public Ff7BattleGuestSupportSelection? SelectAutomaticSupport(Ff7BattleSession battle, Ff7BattleGuestSupportStage stage, bool gilgameshUsed, bool summonOccupied, Func<byte> nextRandomByte)
+    {
+        byte flags = (byte)(sourceBattleFlags & sourceBattleFlagsKnownMask);
+        bool hasGuardian = HasAcquiredSupportGuardian;
+        Ff7BattleActorState[] enemies = battle.Actors.Where(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints != 0 && (actor.Actor.Conditions & 0x18) != 0).ToArray();
+        ushort legalEnemies = checked((ushort)enemies.Where(actor => Ff7GuestBattleStatuses.IsLivingTarget(actor.Actor, allowsPetrify: false)).Sum(actor => 1 << actor.Actor.Slot));
+        NativePeriodicAngeloActor[] party = battle.Actors.Where(actor => actor.Actor.Slot < 3).Select(actor => ReadPeriodicAngeloActor(battle, actor, flags, hasGuardian)).ToArray();
+        switch (stage)
+        {
+            case Ff7BattleGuestSupportStage.Entry:
+                if (NativeBattleSupportPolicy.RollOdin(flags, hasGuardian, summonOccupied, () => enemies.All(actor => battle.CanForceRemoveGuestMonster(actor.Actor.Slot)), () => nextRandomByte()) && legalEnemies != 0)
+                {
+                    return Guardian(0);
+                }
+                if (NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardian, summonOccupied, gilgameshUsed, true, () => nextRandomByte()) is byte entry)
+                {
+                    return Guardian(entry);
+                }
+                break;
+            case Ff7BattleGuestSupportStage.Periodic:
+                if (NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardian, summonOccupied, gilgameshUsed, false, () => nextRandomByte()) is byte periodic)
+                {
+                    return Guardian(periodic);
+                }
+                if (NativeBattleSupportPolicy.RollAngelo(party, () => nextRandomByte()) is { } angelo)
+                {
+                    return new(checked((ushort)(0xF000 | angelo.ActionId)), checked((ushort)(1 << angelo.Target)), Ff7BattleGuestReaction.AngeloPeriodic);
+                }
+                break;
+            case Ff7BattleGuestSupportStage.Defeat:
+                if (NativeBattleSupportPolicy.RollPhoenix((flags & 4) != 0, excludedEncounter: false, summonOccupied, party.Any(actor => actor.Targetable && (actor.SavedStatuses & 5) == 1), legalEnemies != 0, () => nextRandomByte()))
+                {
+                    return Guardian(1);
+                }
+                break;
+        }
+        return null;
+
+        Ff7BattleGuestSupportSelection Guardian(byte id)
+        {
+            return new(checked((ushort)(0xF500 | id)), legalEnemies, Ff7BattleGuestReaction.AutomaticGuardian);
+        }
+    }
+
+    private bool HasAcquiredSupportGuardian => Enumerable.Range(0, encounter.Working.GuardianForces.Length).Any(id => encounter.GuardianProgress.GuardianAcquired(encounter.Working, id));
+
+    private NativePeriodicAngeloActor ReadPeriodicAngeloActor(Ff7BattleSession battleHost, Ff7BattleActorState actor, byte flags, bool hasGuardian)
+    {
+        int slot = actor.Actor.Slot;
+        ushort saved = battleHost.GetOriginSavedStatuses(slot);
+        uint battle = battleHost.GetOriginBattleStatuses(slot);
+        if (BattleCombatant.IsBelowQuarterHitPointThreshold(checked((int)actor.Actor.HitPoints), checked((int)actor.Actor.MaxHitPoints), encounter.InclusiveLowHitPointThreshold))
+        {
+            saved |= 0x100;
+        }
+        CrossoverGuestHostActions? guest = encounter.GuestAt(slot);
+        byte learned = hasGuardian && (sourceBattleFlagsKnownMask & 0x10) != 0 && (flags & 0x10) == 0 && guest?.CanUseLimitFamily(BattleLimitFamily.Combine) == true
+            ? checked((byte)((guest.originLimitProgress?.AngeloFlags ?? 0) & 15)) : (byte)0;
+        if (encounter.Items is null)
+        {
+            learned &= 0xF7;
+        }
+        return new(slot, slot, (actor.Actor.Conditions & 8) != 0 || actor.Actor.HitPoints == 0 && (actor.Actor.Conditions & 0x10) != 0, learned, saved, battle);
+    }
+
+    private CrossoverGuestSearchPreparation PrepareAngeloSearch(Func<byte> nextRandomByte)
+    {
+        bool rareItem = (encounter.Working.GetEncounterAbilityFlags() & 2) != 0;
+        int item = NativeBattleSupportPolicy.SelectSearchItem(encounter.CrtRandom, encounter.Preferences.ChocoboWorldMode, rareItem, () => nextRandomByte(), out NativeCrtRandomState remaining);
+        return new(checked((byte)item), remaining);
+    }
+
+    private string CommitAngeloSearch(CrossoverGuestSearchPreparation search, long tick)
+    {
+        CrossoverGuestItemInventory inventory = encounter.Items ?? throw new InvalidDataException("Angelo Search lost its original item inventory.");
+        bool acquired = ChocoboRewardCatalog.FindItem(search.Item) is { } reward && encounter.ChocoboRewards.AcquiredUniqueRewardIds.Contains(reward.Id);
+        encounter.Items = inventory.GrantSearch(host.RequestId, tick, ActorSlot, search.Item, encounter.OriginalChocoboRewards, out int granted);
+        string name = supportNames.Value.ItemName(search.Item) ?? throw new InvalidDataException("The original Angelo Search item has no localized name.");
+        string?[] messages = assets.ReadNativeGlobalBattleMessages();
+        return granted > 0 ? messages[71] + name + messages[encounter.Tuning.AngeloSearchSuccessText] : acquired ? $"{name}: already obtained." : $"{name}: inventory full.";
+    }
+
     public Ff7BattleGuestReaction? SelectAngeloSupport(uint hitPoints, uint maximumHp, ushort savedStatuses, uint battleStatuses)
     {
         if (!CanUseLimitFamily(BattleLimitFamily.Combine) || (sourceBattleFlags & 0x10) != 0 || originLimitProgress is not { } learned ||
@@ -29,16 +126,27 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
 
     private CrossoverGuestAbility? ReadAngeloSupportAbility(ushort ability)
     {
-        if (ability is not (0xF00B or 0xF00C or 0xF00D))
+        if (ability == 0xF5FF)
+        {
+            BattleNativeAction phoenix = assets.NativeActions.Single(action => action.Command == 245 && action.ActionId == 1);
+            return new(ability, 0, "Support", phoenix.Name ?? throw new InvalidDataException("Phoenix lacks its localized action name."), BattleSession.NativePhoenixRevivalAction() with { Name = phoenix.Name }, 1, null);
+        }
+        if (ability is not (>= 0xF00B and <= 0xF00E or 0xF500 or 0xF501 or >= 0xF507 and <= 0xF50A))
         {
             return null;
         }
-        BattleNativeAction action = assets.NativeActions.Single(action => action.Command == 240 && action.ActionId == (ability & 255));
+        byte command = (ability & 0x100) == 0 ? (byte)240 : (byte)245;
+        BattleNativeAction action = assets.NativeActions.Single(action => action.Command == command && action.ActionId == (ability & 255));
         if (action is not { KernelSection: 9, HitCount: 1 } ||
-            !(action is { ActionId: 11, AttackType: 1, TargetFlags: 0x59 } or { ActionId: 12, AttackType: 32, TargetFlags: 0x19 } or { ActionId: 13, AttackType: 5, TargetFlags: 0x19 }))
+            !(action is { Command: 245, AttackType: 11 or 35 } or { ActionId: 11, AttackType: 1, TargetFlags: 0x59 } or { ActionId: 12, AttackType: 32, TargetFlags: 0x19 } or
+                { ActionId: 13, AttackType: 5, TargetFlags: 0x19 } or { ActionId: 14, AttackType: 23, TargetFlags: 0x19 }))
         {
             throw new InvalidDataException("The selected Angelo reaction has no original support action.");
         }
-        return new(ability, 240, "Limit", action.Name ?? throw new InvalidDataException("The source action has no battle name."), action, 1, null);
+        int level = Enumerable.Range(0, encounter.Working.GuardianForces.Length).Where(id => encounter.GuardianProgress.GuardianAcquired(encounter.Working, id))
+            .Select(id => (int)BattlePartyProjection.ProjectGuardianForceAction(encounter.Working, assets.ActionDefinitions.Single(candidate => candidate.Ability == BattleAbility.GuardianForce && candidate.Id == id)).Level)
+            .DefaultIfEmpty(1).Sum();
+        int guardianCount = Enumerable.Range(0, encounter.Working.GuardianForces.Length).Count(id => encounter.GuardianProgress.GuardianAcquired(encounter.Working, id));
+        return new(ability, command, "Support", action.Name ?? throw new InvalidDataException("The source action has no battle name."), action, 1, null) { AbilityLevel = level / Math.Max(1, guardianCount) };
     }
 }

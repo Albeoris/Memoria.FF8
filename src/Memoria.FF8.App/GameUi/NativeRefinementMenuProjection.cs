@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
@@ -55,6 +56,73 @@ public static class NativeRefinementMenuProjection
         {
             data.SupportedActions.Add("native-refine");
         }
+    }
+
+    internal static void AugmentCrossoverCards(MenuData data, GameState state, LiveMenuCatalog catalog, IReadOnlyList<Ff7InventorySlot>? ff7, Func<int, string?> ff7ItemName)
+    {
+        if (state.CardInventory?.CrossoverCards is not { Count: > 0 } cards)
+        {
+            return;
+        }
+        bool learned = data.RefinementAbilities.TryGetValue(115, out string? ability) && !data.CommandSeals.HasFlag(NativeCommandSeal.GuardianForce) && state.TripleTriadPlay is null;
+        bool once = state.GameplayPreferences.CardModOnce;
+        foreach (var (enemyId, stock) in cards)
+        {
+            CrossoverCardDefinition card = stock.Definition;
+            CrossoverCardRecipe recipe = card.Recipe;
+            int id = new CrossoverCardKey(enemyId).MatchId;
+            string item = (recipe.Ff7 ? ff7ItemName(recipe.ItemId) : catalog.ItemName(recipe.ItemId)) ?? catalog.FormatSystemText("fallback.item.name", "Item {0}", recipe.ItemId);
+            string result = catalog.FormatSystemText("refinement.card.world-item", "{0} ({1})", item, recipe.Ff7 ? "FFVII" : "FFVIII");
+            string ingredient = $"card-{id}";
+            string output = recipe.Ff7 ? $"ff7-item-{recipe.ItemId}" : $"item-{recipe.ItemId}";
+            data.Cards.Add(new MenuCard
+            {
+                Id = ingredient,
+                NativeId = id,
+                Name = card.Name,
+                Quantity = stock.Count,
+                Level = card.Level,
+                Ranks = $"{CardFaceComposer.RankText(card.Top)} / {CardFaceComposer.RankText(card.Right)} / {CardFaceComposer.RankText(card.Bottom)} / {CardFaceComposer.RankText(card.Left)}",
+                Element = card.Element.ToString(),
+                Description = stock.Count == 0 ? catalog.SystemText("projection.card.ff7.previous", "Previously obtained FFVII monster card.") : catalog.SystemText("projection.card.ff7.owned", "FFVII monster card."),
+                RefinementItemId = output,
+                RefinementQuantity = recipe.Quantity,
+                RefinementRequiredCards = recipe.Cards,
+                RefinementItemName = result
+            });
+            if (!learned || stock.Count == 0 || state.Economy is not { } economy)
+            {
+                continue;
+            }
+            data.Recipes.Add(new MenuRecipe($"native-refine-115-{id}", ability!, ingredient, recipe.Cards, output, result, recipe.Quantity)
+            {
+                CardModOnce = once,
+                CardAlreadyRefined = stock.Refined,
+                NativeAbility = 115,
+                NativeRecipeIndex = id,
+                NativeKind = 4,
+                IngredientName = card.Name,
+                IngredientStock = stock.Count,
+                ResultStock = CrossoverCards.OutputStock(recipe, economy, ff7),
+                ResultIcon = recipe.Ff7 ? null : catalog.ItemIcon(recipe.ItemId),
+                MaximumBatches = new Dictionary<int, int> { [0] = CrossoverCards.MaximumBatches(stock, once, economy, ff7) }
+            });
+        }
+    }
+
+    internal static bool TryCrossoverCardAction(MenuAction action, out CrossoverCardKey key, out int batches)
+    {
+        key = default;
+        batches = 1;
+        if (action.Kind == "card-mod" && action.SubjectId.StartsWith("card-", StringComparison.Ordinal))
+        {
+            return int.TryParse(action.SubjectId.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out int id) && CrossoverCardKey.TryFromMatchId(id, out key);
+        }
+        if (action.Kind != "native-refine" || !action.SubjectId.StartsWith("115:", StringComparison.Ordinal) || !int.TryParse(action.SubjectId.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out int recipe) || !CrossoverCardKey.TryFromMatchId(recipe, out key))
+        {
+            return false;
+        }
+        return action.TargetId == "0" && int.TryParse(action.Value, NumberStyles.None, CultureInfo.InvariantCulture, out batches) && batches is >= 1 and <= 100;
     }
 
     public static IReadOnlyList<MenuEntry> Quantities(MenuController controller)

@@ -41,6 +41,10 @@ internal record CrossoverMixedBattleProfile
     public bool InclusiveLowHitPointThreshold { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuardianOncePerBattle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public uint? CardImmunityMask { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public uint? DevourImmunityMask { get; init; }
 
     // The base record's copy constructor retains the rules without retaining snapshot payloads.
     public CrossoverMixedBattleProfile Copy()

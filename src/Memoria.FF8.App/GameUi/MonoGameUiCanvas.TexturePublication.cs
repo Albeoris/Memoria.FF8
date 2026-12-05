@@ -34,7 +34,7 @@ internal sealed partial class MonoGameUiCanvas
             return new TexturePublication(() => artworkGeneration = nextGeneration, () => { });
         }
         ResourceService inspection = prepared.CreateInspectionService();
-        MenuArtworkProvider provider = new(gameDirectory, inspection, findItemUseImage);
+        MenuArtworkProvider provider = new(gameDirectory, inspection, findItemUseImage, readCrossoverCardArt);
         List<(UiImageSource Source, PixelImage Image, Texture2D Previous, Texture2D Texture)> candidates = [];
         Texture2D? stagedPointer = null;
         PixelImage? stagedPointerImage = null;

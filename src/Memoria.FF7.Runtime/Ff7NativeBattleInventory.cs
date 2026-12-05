@@ -42,6 +42,16 @@ public static class Ff7NativeBattleInventory
         return RemoveAt(inventory, index, out _);
     }
 
+    internal static Ff7BattleInventorySlot[] SpendAt(IReadOnlyList<Ff7BattleInventorySlot> inventory, int index, ushort itemId)
+    {
+        Validate(inventory);
+        if (index < 0 || index >= inventory.Count || inventory[index].ItemId != itemId || inventory[index].Quantity == 0)
+        {
+            throw new InvalidDataException("The selected FFVII inventory slot no longer contains its reserved item.");
+        }
+        return RemoveAt(inventory, index, out _);
+    }
+
     public static Ff7BattleInventorySlot[] SelectStealable(IReadOnlyList<Ff7BattleInventorySlot> inventory, ushort cachedRoll, out ushort stolenItem)
     {
         Validate(inventory);

@@ -7,8 +7,6 @@ public interface IFf7BattleGuestAngeloSupport
 
 public sealed partial class Ff7BattleSession
 {
-    private bool HasQueuedAngeloReverse => state.Queue.Slots.Any(entry => entry?.Command.GuestReaction == Ff7BattleGuestReaction.AngeloReverse);
-
     private void QueueGuestAngeloSupport(Ff7BattleQueuedCommand command, Ff7BattleActorState previous, Ff7BattleDamageAction action, Ff7BattleActionReceipt result, bool firstHit)
     {
         int slot = previous.Actor.Slot;

@@ -655,6 +655,79 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Equal(stock - 1, fixture.Providers[0].ItemStock(potion));
     }
 
+    [Theory]
+    [InlineData(0, false, 100, false, false)]
+    [InlineData(0, true, 200, false, false)]
+    [InlineData(1, true, 500, true, false)]
+    [InlineData(2, false, 9999, true, false)]
+    [InlineData(5, false, 9999, true, false)]
+    [InlineData(3, false, 0, false, false)]
+    [InlineData(6, false, 0, false, false)]
+    [InlineData(0, false, 100, false, true)]
+    public void Guest_Auto_Potion_selects_its_origin_item_or_a_single_target_host_counterpart(int hostItem, bool originPotion, uint healing, bool highDeficit, bool knockedOutBeforeDispatch)
+    {
+        using Fixture fixture = new(guestCount: 1, additionalItems: originPotion ? ["Potion"] : [], reactionPassives: [0x40000], hostInventory: [new(hostItem, 2, 17)], reactionLevel: highDeficit ? 60 : null);
+        Ff7BattleSnapshot opening = fixture.Host.Capture();
+        int guest = Array.FindIndex(opening.Actors, actor => actor.Actor.Slot == 0);
+        Ff7BattleActorState previous = opening.Actors[guest];
+        opening.Actors[guest] = previous with { Actor = previous.Actor with { HitPoints = 600 }, Gauge = 1234 };
+        int enemy = Array.FindIndex(opening.Actors, actor => actor.Actor.Slot == 4);
+        Ff7BattleActorState attacker = opening.Actors[enemy];
+        opening.Actors[enemy] = attacker with { Actor = attacker.Actor with { Statuses = 0, Strength = 30 }, Timers = Ff7NativeBattleStatusClock.Apply(attacker.Timers, attacker.Actor.Statuses, 0) };
+        SceneBattleAttack machineGun = fixture.Host.Data.Attacks.Single(attack => attack.Id == 0x110);
+        opening = opening with { Queue = Ff7BattleCommandQueue.Enqueue(opening.Queue, new(2, 4, 0x20, checked((ushort)machineGun.Slot), 1, machineGun.Id)) };
+        bool damaged = false;
+        for (byte seed = 0; seed < 16 && !damaged; seed++)
+        {
+            opening.Random.Indices[opening.Random.Stream] = seed;
+            fixture.RestoreQueuedBoundary(opening);
+            for (int tick = 0; tick < 600 && fixture.Host.LastHit?.Source != 4; tick++)
+            {
+                fixture.Host.Advance(waitForCommand: true);
+            }
+            damaged = fixture.Host.LastHit is { Source: 4, Damage.Damage: > 0 };
+        }
+        Assert.True(damaged);
+        uint injured = fixture.Hp(0);
+        ushort gauge = fixture.Host.Capture().Actors[guest].Gauge;
+        Ff7BattleQueuedCommand[] reactions = fixture.Host.Capture().Queue.Slots.OfType<Ff7BattleQueueEntry>().Select(entry => entry.Command).Where(command => command.GuestReaction == Ff7BattleGuestReaction.AutoPotion).ToArray();
+        if (healing == 0)
+        {
+            Assert.Empty(reactions);
+            Assert.Equal(2, Assert.Single(fixture.Host.Capture().Inventory).Quantity);
+            return;
+        }
+        Ff7BattleQueuedCommand potion = Assert.Single(reactions);
+        bool usesOrigin = originPotion && hostItem == 0;
+        Assert.Equal(usesOrigin ? null : 17, potion.HostAutoPotionInventorySlot);
+        Assert.Equal(usesOrigin ? fixture.Item("Potion") : (ushort)hostItem, potion.Argument);
+        fixture.RestoreQueuedBoundary();
+        if (knockedOutBeforeDispatch)
+        {
+            Ff7BattleSnapshot cancelled = fixture.Host.Capture();
+            Ff7BattleActorState current = cancelled.Actors[guest];
+            cancelled.Actors[guest] = current with { Actor = current.Actor with { HitPoints = 0, Statuses = Ff7NativeBattleActionResolver.Death }, Timers = Ff7NativeBattleStatusClock.Apply(current.Timers, current.Actor.Statuses, Ff7NativeBattleActionResolver.Death) };
+            fixture.RestoreQueuedBoundary(cancelled);
+            for (int tick = 0; tick < 800 && fixture.Host.Capture().Queue.Slots.Any(entry => entry?.Command.HostAutoPotionInventorySlot == 17); tick++)
+            {
+                fixture.Host.Advance(waitForCommand: true);
+            }
+            Assert.DoesNotContain(fixture.Host.Capture().Queue.Slots, entry => entry?.Command.HostAutoPotionInventorySlot == 17);
+            Assert.Equal(2, Assert.Single(fixture.Host.Capture().Inventory).Quantity);
+            return;
+        }
+        for (int tick = 0; tick < 1200 && (fixture.Hp(0) == injured || fixture.Host.Action is not null); tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+            Assert.Null(fixture.Host.GuestAbilityFailure);
+        }
+        Assert.Equal(Math.Min(previous.Actor.MaxHitPoints, injured + healing), fixture.Hp(0));
+        Assert.Equal(gauge, fixture.Host.Capture().Actors[guest].Gauge);
+        Assert.Equal(new Ff7InventorySlot(hostItem, usesOrigin ? 2 : 1, 17), Assert.Single(fixture.Host.Capture().Inventory));
+        Ff7BattleAiActor actor = fixture.Host.Actors[guest].Actor;
+        Assert.Equal(0, actor.MagicPoints);
+    }
+
     [Fact]
     public void Original_Ifrit_dispatch_publishes_the_host_summon_command_and_configured_origin_cap()
     {
@@ -745,7 +818,7 @@ public sealed class CrossoverGuestStatusHostTests
         public CrossoverGuestHostActions[] Providers { get; private set; }
         public List<int> ScannedTargets { get; } = [];
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null, bool miniMog = false, int scanStock = 8)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null, bool miniMog = false, int scanStock = 8, Ff7InventorySlot[]? hostInventory = null, int? reactionLevel = null)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -791,6 +864,10 @@ public sealed class CrossoverGuestStatusHostTests
                     equippable |= checked((uint)(58 + passive)) << (index * 8);
                 }
                 origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Abilities = equippable } };
+                if (reactionLevel is int level)
+                {
+                    origin.Records[row] = origin.Records[row] with { Experience = NativeStatDefinitions.ExperienceForLevel(level, origin.Definitions.Characters[0]) };
+                }
             }
             if (economical != 0)
             {
@@ -855,7 +932,7 @@ public sealed class CrossoverGuestStatusHostTests
             original = Ff7Session.NewGame(installation);
             archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
             magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
-            Ff7Progress progress = original.Progress with { Party = [0, 1, 255] };
+            Ff7Progress progress = original.Progress with { Party = [0, 1, 255], Inventory = hostInventory ?? original.Progress.Inventory };
             SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == formationId);
             if (equivalentFormationId is int alternate)
             {

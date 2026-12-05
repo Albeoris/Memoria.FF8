@@ -20,6 +20,23 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.Null(catalog.Find(332)!.DrawTiers);
         Assert.NotEmpty(catalog.Find(49)!.DrawTiers!);
         Assert.NotEmpty(catalog.Find(105)!.DrawTiers!);
+        Assert.Equal(219, catalog.Cards.Count);
+        Assert.Equal("uncatalogued", catalog.Find(49)!.Removal!.Disposition);
+        Assert.Equal("protected", catalog.Find(332)!.Removal!.Disposition);
+        Assert.Null(catalog.Find(332)!.Card);
+        Assert.Equal("protected", catalog.Find(81)!.Removal!.Disposition);
+        Assert.Null(catalog.Find(81)!.Card);
+        Assert.Equal(8, catalog.Find(105)!.Devour!.EffectFor(1));
+        Assert.NotNull(catalog.Find(79)!.Devour);
+        Assert.Equal(9, catalog.Find(16)!.Devour!.EffectFor(1));
+        Assert.Equal(6, catalog.Find(21)!.Devour!.EffectFor(50));
+        Assert.Equal(new("ff7", 78, 5, 1), catalog.Find(197)!.Card!.Recipe);
+        Assert.NotNull(catalog.Find(197)!.Card!.DefeatRate);
+        Assert.Null(catalog.Find(197)!.Devour);
+        Ff7EnemyExtensionCatalog monsterOnly = catalog.MonsterActionsOnly();
+        Assert.Null(monsterOnly.Find(105)!.Growth);
+        Assert.Null(monsterOnly.Find(105)!.DrawTiers);
+        Assert.Equal(catalog.Find(105)!.Devour, monsterOnly.Find(105)!.Devour);
     }
 
     [Fact]

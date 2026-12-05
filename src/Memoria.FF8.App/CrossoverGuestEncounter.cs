@@ -45,12 +45,18 @@ internal sealed class CrossoverGuestEncounter
 {
     private readonly CrossoverBattleRoster roster;
     private readonly List<CrossoverGuestHostActions> guests = [];
+    private readonly NativeCharacterVital[] originalRecords;
 
     public NativeCharacterVitals Working { get; set; }
     public NativeBattleGil? OriginalGil { get; }
+    public NativeCardInventory? OriginCards { get; init; }
+    public uint? WeaponRecipeBits { get; init; }
+    public uint? CardImmunityMask { get; init; }
+    public uint? DevourImmunityMask { get; init; }
     public NativeBattleGil? CurrentGil { get; set; }
     public NativePocketStationState? PocketStation { get; init; }
-    public ChocoboRewardLedger ChocoboRewards { get; init; } = new();
+    public ChocoboRewardLedger OriginalChocoboRewards { get; }
+    public ChocoboRewardLedger ChocoboRewards => Items?.SearchLedger ?? OriginalChocoboRewards;
     public NativeGlobalRandomState GlobalRandom { get; set; }
     public NativeCrtRandomState? OriginCrtRandom { get; }
     public NativeCrtRandomState CrtRandom { get; set; }
@@ -78,9 +84,10 @@ internal sealed class CrossoverGuestEncounter
     public bool InclusiveLowHitPointThreshold { get; init; }
     public bool GuardianOncePerBattle { get; init; }
 
-    public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved, GameplayPreferences? preferences = null, CrossoverGuestDrawPolicy? openingDrawPolicy = null)
+    public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved, GameplayPreferences? preferences = null, CrossoverGuestDrawPolicy? openingDrawPolicy = null, ChocoboRewardLedger? chocoboRewards = null)
     {
         this.roster = roster;
+        originalRecords = origin.Records.ToArray();
         OriginalGil = economy is null ? null : new(economy.Gil, economy.PastGil);
         CurrentGil = saved?.MiniMogGil ?? OriginalGil;
         if (CurrentGil is { } current && (OriginalGil is not { } entry || current.Gil > entry.Gil || current.PastGil > entry.PastGil ||
@@ -113,7 +120,8 @@ internal sealed class CrossoverGuestEncounter
         Audio = saved?.Audio ?? CrossoverGuestAudioState.Create();
         Audio.Validate(roster.EncounterId, host.Tick);
         ItemOrder = economy?.ItemOrder?.ToArray();
-        Items = economy is null ? null : saved?.Items?.Restore(economy, host.RequestId, slots, host.Tick) ?? CrossoverGuestItemInventory.Begin(economy);
+        OriginalChocoboRewards = chocoboRewards ?? new();
+        Items = economy is null ? null : saved?.Items?.Restore(economy, host.RequestId, slots, host.Tick, OriginalChocoboRewards) ?? CrossoverGuestItemInventory.Begin(economy);
         if (saved?.Items is not null && Items is null)
         {
             throw new InvalidDataException("The saved guest item stock has no suspended origin economy.");
@@ -212,7 +220,7 @@ internal sealed class CrossoverGuestEncounter
         }
     }
 
-    public CrossoverGuestEncounterSnapshot Capture() => new(CrossoverBattleStockSnapshot.Capture(roster, Working), OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items is null ? null : Items with { Slots = Items.Slots.ToArray() })
+    public CrossoverGuestEncounterSnapshot Capture() => new(CrossoverBattleStockSnapshot.Capture(roster, StockWithoutMealGrowth()), OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items is null ? null : Items with { Slots = Items.Slots.ToArray() })
     {
         ConsumedDrawSources = ConsumedDrawSources.IsEmpty ? null : ConsumedDrawSources,
         LimitLearning = LimitLearning.HasChanges ? LimitLearning : null,
@@ -222,4 +230,15 @@ internal sealed class CrossoverGuestEncounter
         GuardianCharge = GuardianCharge,
         MiniMogGil = CurrentGil != OriginalGil ? CurrentGil : null
     };
+
+    private NativeCharacterVitals StockWithoutMealGrowth()
+    {
+        // The FFVII defeat receipts own Devour growth. Keep the magic stock snapshot independent.
+        NativeCharacterVital[] records = Working.Records.Select((record, row) =>
+        {
+            NativeCharacterVital original = originalRecords[row];
+            return record with { HitPointBonus = original.HitPointBonus, StatBonuses = original.StatBonuses, BonusSources = original.BonusSources };
+        }).ToArray();
+        return Working with { Records = records };
+    }
 }

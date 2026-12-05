@@ -88,7 +88,10 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 1,
@@ -176,7 +179,10 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 2,
@@ -274,6 +280,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "uncatalogued"
       }
     },
     {
@@ -356,7 +365,10 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 5,
@@ -438,7 +450,10 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 6,
@@ -526,7 +541,10 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 7,
@@ -614,7 +632,10 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 8,
@@ -702,7 +723,10 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 9,
@@ -790,7 +814,10 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 10,
@@ -890,6 +917,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -990,6 +1020,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -1064,7 +1097,10 @@
             }
           ]
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 13,
@@ -1147,12 +1183,18 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
       "enemyId": 14,
       "scanDescription": "A pillar of living armour carries the weight of an ancient purpose. What appears to be a limb has the terrible scale of a moving landscape.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 15,
@@ -1226,7 +1268,10 @@
             }
           ]
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 16,
@@ -1336,7 +1381,33 @@
           "fromItemId": 20,
           "toItemId": 54
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "MP",
+        "level": 1,
+        "top": 4,
+        "right": 2,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 20,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 17,
@@ -1452,7 +1523,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Guard Hound",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 2,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 148,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 18,
@@ -1562,7 +1659,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Mono Drive",
+        "level": 2,
+        "top": 2,
+        "right": 2,
+        "bottom": 3,
+        "left": 6,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 19,
@@ -1672,7 +1795,33 @@
           "fromItemId": 20,
           "toItemId": 54
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Grunt",
+        "level": 1,
+        "top": 1,
+        "right": 4,
+        "bottom": 2,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 20,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 20,
@@ -1762,6 +1911,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "1st Ray",
+        "level": 2,
+        "top": 1,
+        "right": 2,
+        "bottom": 2,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
       }
     },
     {
@@ -1852,6 +2027,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Sweeper",
+        "level": 3,
+        "top": 6,
+        "right": 2,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
       }
     },
     {
@@ -1948,6 +2149,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -2042,6 +2246,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Grashtrike",
+        "level": 1,
+        "top": 3,
+        "right": 4,
+        "bottom": 2,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 25,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 6,
+        "outcome": 1
       }
     },
     {
@@ -2132,6 +2362,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Rocket Launcher",
+        "level": 2,
+        "top": 6,
+        "right": 2,
+        "bottom": 4,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
       }
     },
     {
@@ -2236,7 +2492,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Whole Eater",
+        "level": 1,
+        "top": 1,
+        "right": 5,
+        "bottom": 1,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 6,
+        "high": 6,
+        "outcome": 6
+      }
     },
     {
       "enemyId": 26,
@@ -2352,7 +2634,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Chuse Tank",
+        "level": 3,
+        "top": 6,
+        "right": 6,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 27,
@@ -2466,7 +2774,33 @@
           "fromItemId": 52,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Blugu",
+        "level": 2,
+        "top": 2,
+        "right": 1,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 52,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 5,
+        "medium": 6,
+        "high": 6,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 28,
@@ -2576,7 +2910,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Hedgehog Pie",
+        "level": 1,
+        "top": 1,
+        "right": 5,
+        "bottom": 1,
+        "left": 4,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 6,
+        "high": 6,
+        "outcome": 6
+      }
     },
     {
       "enemyId": 29,
@@ -2670,6 +3030,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Smogger",
+        "level": 3,
+        "top": 5,
+        "right": 3,
+        "bottom": 5,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 38,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 2
       }
     },
     {
@@ -2780,7 +3166,33 @@
           "fromItemId": 52,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Special Combatant",
+        "level": 1,
+        "top": 3,
+        "right": 1,
+        "bottom": 4,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 52,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 31,
@@ -2888,7 +3300,33 @@
           "fromItemId": 52,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Blood Taste",
+        "level": 2,
+        "top": 4,
+        "right": 3,
+        "bottom": 6,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 52,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 32,
@@ -2978,6 +3416,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Proto Machinegun",
+        "level": 2,
+        "top": 1,
+        "right": 2,
+        "bottom": 2,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
       }
     },
     {
@@ -3074,6 +3538,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -3178,7 +3645,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Vice",
+        "level": 1,
+        "top": 3,
+        "right": 1,
+        "bottom": 4,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 17,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 35,
@@ -3268,6 +3761,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Corneo's Lackey",
+        "level": 1,
+        "top": 1,
+        "right": 4,
+        "bottom": 2,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -3358,6 +3877,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Scotch",
+        "level": 1,
+        "top": 4,
+        "right": 2,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -3458,6 +4003,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -3566,7 +4114,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Sahagin",
+        "level": 3,
+        "top": 6,
+        "right": 1,
+        "bottom": 2,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 13,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 39,
@@ -3674,7 +4248,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Ceasar",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 3,
+        "left": 5,
+        "element": "water",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 14,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 40,
@@ -3776,7 +4376,33 @@
           "fromItemId": 12,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Eligor",
+        "level": 3,
+        "top": 3,
+        "right": 2,
+        "bottom": 6,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 27,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 3,
+        "outcome": 5
+      }
     },
     {
       "enemyId": 41,
@@ -3870,6 +4496,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Ghost",
+        "level": 1,
+        "top": 1,
+        "right": 2,
+        "bottom": 1,
+        "left": 6,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 42,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 3,
+        "outcome": 4
       }
     },
     {
@@ -3986,7 +4638,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Cripshay",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 3,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 117,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 3,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 43,
@@ -4084,7 +4762,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Deenglow",
+        "level": 2,
+        "top": 4,
+        "right": 3,
+        "bottom": 6,
+        "left": 1,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 56,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 44,
@@ -4188,7 +4892,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Hell House",
+        "level": 3,
+        "top": 5,
+        "right": 4,
+        "bottom": 1,
+        "left": 4,
+        "element": "earth",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
+      }
     },
     {
       "enemyId": 45,
@@ -4292,7 +5022,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Hell House",
+        "level": 3,
+        "top": 1,
+        "right": 4,
+        "bottom": 5,
+        "left": 4,
+        "element": "earth",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
+      }
     },
     {
       "enemyId": 46,
@@ -4408,7 +5164,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Aero Combatant",
+        "level": 1,
+        "top": 3,
+        "right": 1,
+        "bottom": 4,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 47,
@@ -4524,7 +5306,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Aero Combatant",
+        "level": 1,
+        "top": 1,
+        "right": 4,
+        "bottom": 2,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 48,
@@ -4628,7 +5436,10 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 49,
@@ -4718,6 +5529,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "uncatalogued"
       }
     },
     {
@@ -4804,6 +5618,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "uncatalogued"
       }
     },
     {
@@ -4894,6 +5711,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -4984,6 +5804,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -5086,12 +5909,34 @@
           "fromItemId": 12,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Hammer Blaster",
+        "level": 2,
+        "top": 3,
+        "right": 3,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 29,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 54,
       "scanDescription": "A quiet part of a greater design waits beyond the obvious outline. Small things can lend a terrible completeness to what surrounds them.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 55,
@@ -5181,6 +6026,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Sword Dance",
+        "level": 3,
+        "top": 4,
+        "right": 5,
+        "bottom": 4,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 29,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 7
       }
     },
     {
@@ -5279,6 +6150,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "SOLDIER:3rd",
+        "level": 2,
+        "top": 6,
+        "right": 2,
+        "bottom": 4,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 29,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -5377,7 +6274,26 @@
           "fromItemId": 20,
           "toItemId": 54
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Mighty Grunt",
+        "level": 3,
+        "top": 6,
+        "right": 2,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 20,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 58,
@@ -5475,7 +6391,26 @@
           "fromItemId": 20,
           "toItemId": 54
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Mighty Grunt",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 20,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 59,
@@ -5565,6 +6500,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Moth Slasher",
+        "level": 2,
+        "top": 3,
+        "right": 3,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
       }
     },
     {
@@ -5663,7 +6624,33 @@
           "fromItemId": 20,
           "toItemId": 54
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Grenade Combatant",
+        "level": 1,
+        "top": 4,
+        "right": 2,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 20,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 61,
@@ -5771,7 +6758,26 @@
           "fromItemId": 8,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Brain Pod",
+        "level": 1,
+        "top": 6,
+        "right": 1,
+        "bottom": 2,
+        "left": 1,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 38,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 62,
@@ -5861,6 +6867,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Vargid Police",
+        "level": 1,
+        "top": 5,
+        "right": 1,
+        "bottom": 3,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 7,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 6
       }
     },
     {
@@ -5969,7 +7001,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Zenene",
+        "level": 3,
+        "top": 5,
+        "right": 5,
+        "bottom": 5,
+        "left": 3,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 38,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 7,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 64,
@@ -6069,6 +7127,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -6163,6 +7224,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -6259,6 +7323,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -6355,6 +7422,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -6451,6 +7521,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -6551,12 +7624,18 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
       "enemyId": 70,
       "scanDescription": "An unobtrusive presence keeps its place in the larger arrangement. Its silence is easily mistaken for absence.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 71,
@@ -6652,6 +7731,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -6762,7 +7844,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Devil Ride",
+        "level": 3,
+        "top": 6,
+        "right": 2,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 73,
@@ -6866,7 +7974,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Custom Sweeper",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 74,
@@ -6976,7 +8110,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Kalm Fang",
+        "level": 3,
+        "top": 3,
+        "right": 6,
+        "bottom": 3,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 148,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 75,
@@ -7086,7 +8246,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Prowler",
+        "level": 1,
+        "top": 1,
+        "right": 4,
+        "bottom": 2,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 76,
@@ -7200,7 +8386,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Elfadunk",
+        "level": 4,
+        "top": 1,
+        "right": 6,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 77,
@@ -7304,12 +8516,41 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Mu",
+        "level": 3,
+        "top": 3,
+        "right": 7,
+        "bottom": 5,
+        "left": 1,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 78,
       "scanDescription": "Something scarcely noticed belongs to the scene before the traveller. The smallest detail may still have a purpose of its own.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 79,
@@ -7403,6 +8644,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Mandragora",
+        "level": 2,
+        "top": 3,
+        "right": 1,
+        "bottom": 7,
+        "left": 1,
+        "element": "earth",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 124,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 5,
+        "medium": 6,
+        "high": 7,
+        "outcome": 3
       }
     },
     {
@@ -7507,7 +8774,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Levrikon",
+        "level": 1,
+        "top": 6,
+        "right": 2,
+        "bottom": 1,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 4,
+        "medium": 4,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 81,
@@ -7603,6 +8896,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -7701,7 +8997,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Madouge",
+        "level": 4,
+        "top": 1,
+        "right": 6,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 83,
@@ -7805,7 +9127,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Crawler",
+        "level": 1,
+        "top": 3,
+        "right": 4,
+        "bottom": 2,
+        "left": 4,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 84,
@@ -7915,7 +9263,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Ark Dragon",
+        "level": 2,
+        "top": 4,
+        "right": 5,
+        "bottom": 2,
+        "left": 4,
+        "element": "fire",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 126,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 85,
@@ -8013,7 +9387,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Castanets",
+        "level": 2,
+        "top": 5,
+        "right": 3,
+        "bottom": 5,
+        "left": 2,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 86,
@@ -8115,7 +9515,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Zemzelett",
+        "level": 4,
+        "top": 6,
+        "right": 4,
+        "bottom": 5,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 1,
+        "high": 1,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 87,
@@ -8213,7 +9639,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Nerosuferoth",
+        "level": 2,
+        "top": 3,
+        "right": 2,
+        "bottom": 5,
+        "left": 5,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 88,
@@ -8323,7 +9775,26 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Hell Rider VR2",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 89,
@@ -8427,7 +9898,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Formula",
+        "level": 2,
+        "top": 5,
+        "right": 5,
+        "bottom": 3,
+        "left": 2,
+        "element": "wind",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 90,
@@ -8543,7 +10040,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Capparwire",
+        "level": 4,
+        "top": 6,
+        "right": 4,
+        "bottom": 7,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 91,
@@ -8643,6 +10166,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -8737,6 +10263,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "uncatalogued"
       }
     },
     {
@@ -8855,7 +10384,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Scrutin Eye",
+        "level": 2,
+        "top": 2,
+        "right": 1,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 94,
@@ -8953,7 +10508,33 @@
           "fromItemId": 52,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Marine",
+        "level": 2,
+        "top": 4,
+        "right": 3,
+        "bottom": 6,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 52,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 95,
@@ -9053,6 +10634,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -9155,7 +10739,10 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 97,
@@ -9257,7 +10844,10 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 98,
@@ -9365,7 +10955,10 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 99,
@@ -9473,7 +11066,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Beachplug",
+        "level": 4,
+        "top": 5,
+        "right": 5,
+        "bottom": 6,
+        "left": 4,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 100,
@@ -9571,7 +11190,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Search Crown",
+        "level": 5,
+        "top": 6,
+        "right": 7,
+        "bottom": 6,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
+      }
     },
     {
       "enemyId": 101,
@@ -9675,7 +11320,33 @@
           "fromItemId": 9,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Needle Kiss",
+        "level": 1,
+        "top": 6,
+        "right": 2,
+        "bottom": 1,
+        "left": 2,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 34,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 4,
+        "medium": 4,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 102,
@@ -9779,7 +11450,33 @@
           "fromItemId": 9,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bloatfloat",
+        "level": 2,
+        "top": 2,
+        "right": 1,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 103,
@@ -9881,7 +11578,26 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Bagnadrana",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 2,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 104,
@@ -9985,7 +11701,33 @@
           "fromItemId": 9,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Cokatolis",
+        "level": 1,
+        "top": 6,
+        "right": 2,
+        "bottom": 1,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 9,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 105,
@@ -10083,7 +11825,33 @@
           "fromItemId": 21,
           "toItemId": 55
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bomb",
+        "level": 4,
+        "top": 7,
+        "right": 6,
+        "bottom": 3,
+        "left": 2,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 21,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 8,
+        "medium": 8,
+        "high": 8,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 106,
@@ -10185,7 +11953,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Death Claw",
+        "level": 3,
+        "top": 7,
+        "right": 2,
+        "bottom": 4,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 107,
@@ -10293,7 +12087,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "2-Faced",
+        "level": 4,
+        "top": 3,
+        "right": 2,
+        "bottom": 7,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 7,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 108,
@@ -10383,6 +12203,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bandit",
+        "level": 2,
+        "top": 6,
+        "right": 2,
+        "bottom": 4,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -10481,7 +12327,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bullmotor",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 110,
@@ -10579,7 +12451,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Land Worm",
+        "level": 3,
+        "top": 5,
+        "right": 7,
+        "bottom": 2,
+        "left": 3,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 30,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 111,
@@ -10675,6 +12573,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -10765,6 +12666,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Spencer",
+        "level": 2,
+        "top": 4,
+        "right": 5,
+        "bottom": 3,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 148,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 0
       }
     },
     {
@@ -10873,7 +12800,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Joker",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 3,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 115,
@@ -10963,6 +12916,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Flapbeat",
+        "level": 1,
+        "top": 1,
+        "right": 2,
+        "bottom": 6,
+        "left": 1,
+        "element": "wind",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 57,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "outcome": 2
       }
     },
     {
@@ -11065,7 +13044,26 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Harpy",
+        "level": 5,
+        "top": 3,
+        "right": 7,
+        "bottom": 6,
+        "left": 5,
+        "element": "water",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 117,
@@ -11163,7 +13161,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Grand Horn",
+        "level": 4,
+        "top": 3,
+        "right": 1,
+        "bottom": 6,
+        "left": 7,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 28,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 118,
@@ -11267,7 +13291,33 @@
           "fromItemId": 9,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gagighandi",
+        "level": 1,
+        "top": 2,
+        "right": 6,
+        "bottom": 2,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 9,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 119,
@@ -11369,7 +13419,33 @@
           "fromItemId": 10,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Touch Me",
+        "level": 1,
+        "top": 5,
+        "right": 2,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 50,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 4,
+        "medium": 4,
+        "high": 1,
+        "outcome": 4
+      }
     },
     {
       "enemyId": 120,
@@ -11477,7 +13553,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Crown Lance",
+        "level": 2,
+        "top": 2,
+        "right": 1,
+        "bottom": 7,
+        "left": 3,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 26,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 121,
@@ -11579,7 +13681,33 @@
           "fromItemId": 36,
           "toItemId": 37
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Flower Prong",
+        "level": 2,
+        "top": 3,
+        "right": 1,
+        "bottom": 7,
+        "left": 1,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 36,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 7,
+        "outcome": 3
+      }
     },
     {
       "enemyId": 122,
@@ -11681,7 +13809,33 @@
           "fromItemId": 36,
           "toItemId": 37
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Flower Prong",
+        "level": 2,
+        "top": 1,
+        "right": 7,
+        "bottom": 1,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 36,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 7,
+        "outcome": 3
+      }
     },
     {
       "enemyId": 123,
@@ -11783,7 +13937,33 @@
           "fromItemId": 36,
           "toItemId": 37
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Flower Prong",
+        "level": 2,
+        "top": 1,
+        "right": 3,
+        "bottom": 1,
+        "left": 7,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 36,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 7,
+        "outcome": 3
+      }
     },
     {
       "enemyId": 124,
@@ -11891,7 +14071,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Slaps",
+        "level": 1,
+        "top": 3,
+        "right": 5,
+        "bottom": 1,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 128,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "outcome": 6
+      }
     },
     {
       "enemyId": 125,
@@ -11993,7 +14199,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Kimara Bug",
+        "level": 1,
+        "top": 3,
+        "right": 4,
+        "bottom": 2,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 25,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 126,
@@ -12091,7 +14323,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Heavy Tank",
+        "level": 3,
+        "top": 6,
+        "right": 2,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 127,
@@ -12187,6 +14445,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -12291,6 +14552,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -12381,6 +14645,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Skeeskee",
+        "level": 1,
+        "top": 1,
+        "right": 2,
+        "bottom": 6,
+        "left": 2,
+        "element": "wind",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 14,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 5,
+        "medium": 6,
+        "high": 6,
+        "outcome": 2
       }
     },
     {
@@ -12487,6 +14777,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Griffin",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 5,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 0
       }
     },
     {
@@ -12564,7 +14880,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Golem",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 132,
@@ -12682,7 +15024,33 @@
           "fromItemId": 9,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bagrisk",
+        "level": 3,
+        "top": 3,
+        "right": 1,
+        "bottom": 6,
+        "left": 6,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 43,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 133,
@@ -12806,7 +15174,33 @@
           "fromItemId": 0,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Desert Sahagin",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 2,
+        "left": 3,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 31,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 134,
@@ -12900,6 +15294,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gi Spector",
+        "level": 3,
+        "top": 2,
+        "right": 6,
+        "bottom": 6,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 42,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 3,
+        "outcome": 5
       }
     },
     {
@@ -12990,6 +15410,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Sneaky Step",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 2,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 39,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 3,
+        "outcome": 8
       }
     },
     {
@@ -13088,7 +15534,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Heg",
+        "level": 2,
+        "top": 3,
+        "right": 5,
+        "bottom": 5,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 8,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 137,
@@ -13192,7 +15664,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Stinger",
+        "level": 2,
+        "top": 3,
+        "right": 5,
+        "bottom": 2,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 138,
@@ -13278,6 +15776,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -13382,6 +15883,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -13480,6 +15984,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Nibel Wolf",
+        "level": 2,
+        "top": 4,
+        "right": 5,
+        "bottom": 3,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 148,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 0
       }
     },
     {
@@ -13578,7 +16108,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Velcher Task",
+        "level": 2,
+        "top": 1,
+        "right": 3,
+        "bottom": 5,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 1,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 142,
@@ -13682,6 +16238,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bahba Velamyu",
+        "level": 4,
+        "top": 3,
+        "right": 6,
+        "bottom": 3,
+        "left": 7,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 27,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
       }
     },
     {
@@ -13788,7 +16370,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Valron",
+        "level": 4,
+        "top": 7,
+        "right": 1,
+        "bottom": 6,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 1,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 144,
@@ -13894,7 +16502,33 @@
           "fromItemId": 52,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Battery Cap",
+        "level": 2,
+        "top": 1,
+        "right": 3,
+        "bottom": 1,
+        "left": 7,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 59,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 5,
+        "medium": 6,
+        "high": 7,
+        "outcome": 3
+      }
     },
     {
       "enemyId": 145,
@@ -13988,6 +16622,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Mirage",
+        "level": 1,
+        "top": 1,
+        "right": 5,
+        "bottom": 2,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 46,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 4
       }
     },
     {
@@ -14100,7 +16760,33 @@
           "fromItemId": 12,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Dorky Face",
+        "level": 1,
+        "top": 1,
+        "right": 2,
+        "bottom": 1,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 27,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 4
+      }
     },
     {
       "enemyId": 147,
@@ -14194,6 +16880,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Jersey",
+        "level": 2,
+        "top": 4,
+        "right": 5,
+        "bottom": 3,
+        "left": 3,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 4,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 7
       }
     },
     {
@@ -14271,6 +16983,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Black Bat",
+        "level": 1,
+        "top": 1,
+        "right": 2,
+        "bottom": 6,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 41,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "outcome": 2
       }
     },
     {
@@ -14340,12 +17078,34 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Ghirofelgo",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 7,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
       "enemyId": 150,
       "scanDescription": "An old fastening has become part of something that refuses to stay still. Rust and neglect have not persuaded it to loosen its hold.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 151,
@@ -14414,6 +17174,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Ying",
+        "level": 4,
+        "top": 1,
+        "right": 6,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -14512,6 +17291,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Yang",
+        "level": 2,
+        "top": 7,
+        "right": 3,
+        "bottom": 2,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -14537,6 +17335,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -14649,6 +17450,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -14753,6 +17557,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -14828,6 +17635,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -14944,7 +17754,26 @@
           "fromItemId": 30,
           "toItemId": 31
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Dragon",
+        "level": 4,
+        "top": 4,
+        "right": 3,
+        "bottom": 7,
+        "left": 5,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 30,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
+      }
     },
     {
       "enemyId": 158,
@@ -15064,7 +17893,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Sonic Speed",
+        "level": 2,
+        "top": 5,
+        "right": 5,
+        "bottom": 3,
+        "left": 2,
+        "element": "wind",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 159,
@@ -15176,7 +18031,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Twin Brain",
+        "level": 1,
+        "top": 1,
+        "right": 6,
+        "bottom": 1,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 4
+      }
     },
     {
       "enemyId": 160,
@@ -15274,6 +18155,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Zuu",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 5,
+        "left": 3,
+        "element": "wind",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 48,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -15368,7 +18268,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Kyuvilduns",
+        "level": 3,
+        "top": 6,
+        "right": 6,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 162,
@@ -15453,7 +18379,33 @@
           "fromItemId": 36,
           "toItemId": 37
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Screamer",
+        "level": 4,
+        "top": 3,
+        "right": 1,
+        "bottom": 6,
+        "left": 7,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 36,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 163,
@@ -15557,6 +18509,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -15661,17 +18616,26 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
       "enemyId": 165,
       "scanDescription": "A hidden part of the encounter waits outside the familiar shapes of its inhabitants. Not every presence announces itself.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 166,
       "scanDescription": "An overlooked detail completes an unfamiliar whole. The eye finds little to hold, but the silence is not quite empty.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 167,
@@ -15783,7 +18747,33 @@
           "fromItemId": 34,
           "toItemId": 35
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Thunderbird",
+        "level": 1,
+        "top": 6,
+        "right": 2,
+        "bottom": 1,
+        "left": 2,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 34,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 4,
+        "medium": 4,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 168,
@@ -15889,7 +18879,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Razor Weed",
+        "level": 2,
+        "top": 1,
+        "right": 3,
+        "bottom": 1,
+        "left": 7,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 29,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 8,
+        "outcome": 3
+      }
     },
     {
       "enemyId": 169,
@@ -15975,6 +18991,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Edgehead",
+        "level": 4,
+        "top": 4,
+        "right": 7,
+        "bottom": 1,
+        "left": 6,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 23,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
       }
     },
     {
@@ -16073,6 +19115,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bizarre Bug",
+        "level": 1,
+        "top": 3,
+        "right": 4,
+        "bottom": 2,
+        "left": 4,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -16171,6 +19239,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Tail Vault",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 3,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 7,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -16269,6 +19363,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Adamantaimai",
+        "level": 4,
+        "top": 5,
+        "right": 6,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 49,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 2,
+        "medium": 2,
+        "high": 11,
+        "outcome": 0
       }
     },
     {
@@ -16367,6 +19487,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Attack Squad",
+        "level": 3,
+        "top": 3,
+        "right": 5,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 54,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -16453,6 +19599,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Foulander",
+        "level": 2,
+        "top": 1,
+        "right": 3,
+        "bottom": 5,
+        "left": 5,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 31,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 8,
+        "outcome": 2
       }
     },
     {
@@ -16551,7 +19723,33 @@
           "fromItemId": 34,
           "toItemId": 35
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Garuda",
+        "level": 4,
+        "top": 4,
+        "right": 7,
+        "bottom": 1,
+        "left": 6,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 27,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 1,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 176,
@@ -16655,6 +19853,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Jayjujayme",
+        "level": 1,
+        "top": 3,
+        "right": 4,
+        "bottom": 2,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 38,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -16759,6 +19983,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -16863,6 +20090,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -16959,6 +20189,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -17063,6 +20296,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -17146,6 +20382,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -17258,6 +20497,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -17356,6 +20598,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Under Lizard",
+        "level": 3,
+        "top": 6,
+        "right": 6,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 15,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -17466,7 +20734,33 @@
           "fromItemId": 8,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Kelzmelzer",
+        "level": 2,
+        "top": 1,
+        "right": 3,
+        "bottom": 5,
+        "left": 5,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 8,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 7,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 187,
@@ -17535,6 +20829,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Dual Horn",
+        "level": 4,
+        "top": 1,
+        "right": 6,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -17641,6 +20961,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Tonadu",
+        "level": 2,
+        "top": 5,
+        "right": 5,
+        "bottom": 3,
+        "left": 2,
+        "element": "wind",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 48,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 0
       }
     },
     {
@@ -17745,6 +21091,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Toxic Frog",
+        "level": 1,
+        "top": 1,
+        "right": 1,
+        "bottom": 3,
+        "left": 5,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 50,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 7,
+        "outcome": 3
       }
     },
     {
@@ -17849,6 +21221,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Jemnezmy",
+        "level": 4,
+        "top": 3,
+        "right": 6,
+        "bottom": 3,
+        "left": 7,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 2
       }
     },
     {
@@ -17961,7 +21359,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Doorbull",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 3,
+        "left": 1,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 192,
@@ -18057,6 +21481,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Ancient Dragon",
+        "level": 2,
+        "top": 4,
+        "right": 5,
+        "bottom": 2,
+        "left": 4,
+        "element": "ice",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 153,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 1
       }
     },
     {
@@ -18165,6 +21615,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -18269,6 +21722,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "8 eye",
+        "level": 2,
+        "top": 7,
+        "right": 3,
+        "bottom": 2,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 0,
+        "outcome": 2
       }
     },
     {
@@ -18373,6 +21852,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -18477,6 +21959,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -18581,6 +22066,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Vlakorados",
+        "level": 4,
+        "top": 7,
+        "right": 4,
+        "bottom": 6,
+        "left": 2,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 78,
+          "cards": 5,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -18695,12 +22199,41 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Trickplay",
+        "level": 3,
+        "top": 2,
+        "right": 3,
+        "bottom": 5,
+        "left": 7,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 199,
       "scanDescription": "A quiet shape occupies the edge of a larger mystery. The traveller has arrived too briefly to learn its story.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 200,
@@ -18798,6 +22331,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Boundfat",
+        "level": 1,
+        "top": 1,
+        "right": 2,
+        "bottom": 1,
+        "left": 6,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 59,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 7,
+        "outcome": 4
       }
     },
     {
@@ -18904,7 +22463,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Malldancer",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 202,
@@ -19010,6 +22595,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Grimguard",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 2,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 51,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
       }
     },
     {
@@ -19116,7 +22727,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Hungry",
+        "level": 2,
+        "top": 1,
+        "right": 7,
+        "bottom": 1,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 3
+      }
     },
     {
       "enemyId": 204,
@@ -19214,6 +22851,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Acrophies",
+        "level": 2,
+        "top": 2,
+        "right": 5,
+        "bottom": 3,
+        "left": 5,
+        "element": "water",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 0,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -19330,7 +22993,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Ice Golem",
+        "level": 4,
+        "top": 1,
+        "right": 6,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 206,
@@ -19436,7 +23125,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Shred",
+        "level": 4,
+        "top": 7,
+        "right": 2,
+        "bottom": 3,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 207,
@@ -19540,6 +23255,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Lessaloploth",
+        "level": 3,
+        "top": 1,
+        "right": 5,
+        "bottom": 3,
+        "left": 7,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 7,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -19626,6 +23367,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Frozen Nail",
+        "level": 3,
+        "top": 7,
+        "right": 2,
+        "bottom": 4,
+        "left": 4,
+        "element": "wind",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -19703,7 +23470,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Jumping",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 32,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 210,
@@ -19807,6 +23600,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Snow",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 3,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 33,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -19913,7 +23725,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bandersnatch",
+        "level": 2,
+        "top": 3,
+        "right": 4,
+        "bottom": 5,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 33,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 212,
@@ -19994,17 +23832,42 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Magnade",
+        "level": 4,
+        "top": 7,
+        "right": 2,
+        "bottom": 3,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 7,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
       "enemyId": 213,
       "scanDescription": "An unassuming presence keeps company with something much easier to notice. Obscurity has a patience all its own.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 214,
       "scanDescription": "A small, uncertain outline belongs to the encounter without explaining how. The world does not always offer a name before demanding attention.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 215,
@@ -20110,7 +23973,33 @@
           "fromItemId": 12,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Malboro",
+        "level": 5,
+        "top": 2,
+        "right": 7,
+        "bottom": 7,
+        "left": 4,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 39,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 8,
+        "medium": 8,
+        "high": 13,
+        "outcome": 3
+      }
     },
     {
       "enemyId": 216,
@@ -20214,6 +24103,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Blue Dragon",
+        "level": 4,
+        "top": 2,
+        "right": 7,
+        "bottom": 3,
+        "left": 6,
+        "element": "water",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 155,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -20296,6 +24204,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "uncatalogued"
       }
     },
     {
@@ -20365,6 +24276,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Headbomber",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 14,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
       }
     },
     {
@@ -20467,6 +24404,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Stilva",
+        "level": 5,
+        "top": 6,
+        "right": 5,
+        "bottom": 3,
+        "left": 7,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 47,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 2,
+        "medium": 2,
+        "high": 2,
+        "outcome": 0
       }
     },
     {
@@ -20565,6 +24528,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Zolokalter",
+        "level": 2,
+        "top": 3,
+        "right": 5,
+        "bottom": 5,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 6,
+        "medium": 6,
+        "high": 8,
+        "outcome": 2
       }
     },
     {
@@ -20663,6 +24652,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Evilhead",
+        "level": 1,
+        "top": 2,
+        "right": 6,
+        "bottom": 1,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 41,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
       }
     },
     {
@@ -20769,7 +24784,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Cuahl",
+        "level": 4,
+        "top": 4,
+        "right": 4,
+        "bottom": 4,
+        "left": 7,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 14,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 1,
+        "medium": 2,
+        "high": 2,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 223,
@@ -20846,6 +24887,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gigas",
+        "level": 4,
+        "top": 1,
+        "right": 6,
+        "bottom": 7,
+        "left": 3,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 37,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
       }
     },
     {
@@ -20932,6 +24999,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Grenade",
+        "level": 4,
+        "top": 3,
+        "right": 2,
+        "bottom": 7,
+        "left": 6,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 22,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 8,
+        "medium": 8,
+        "high": 8,
+        "outcome": 2
       }
     },
     {
@@ -21030,6 +25123,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gremlin",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 51,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 3,
+        "medium": 3,
+        "high": 7,
+        "outcome": 2
       }
     },
     {
@@ -21115,7 +25234,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Ironite",
+        "level": 4,
+        "top": 1,
+        "right": 6,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 227,
@@ -21209,6 +25354,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Sculpture",
+        "level": 3,
+        "top": 6,
+        "right": 6,
+        "bottom": 3,
+        "left": 1,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 14,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
       }
     },
     {
@@ -21299,6 +25470,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -21389,6 +25563,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -21495,7 +25672,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Wind Wing",
+        "level": 2,
+        "top": 5,
+        "right": 5,
+        "bottom": 3,
+        "left": 2,
+        "element": "wind",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 0
+      }
     },
     {
       "enemyId": 231,
@@ -21613,7 +25816,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Dragon Rider",
+        "level": 2,
+        "top": 4,
+        "right": 5,
+        "bottom": 2,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 232,
@@ -21733,7 +25962,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Killbin",
+        "level": 2,
+        "top": 1,
+        "right": 7,
+        "bottom": 3,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 4,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 233,
@@ -21789,6 +26044,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Tonberry",
+        "level": 3,
+        "top": 4,
+        "right": 3,
+        "bottom": 6,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 159,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -21893,6 +26167,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -21991,12 +26268,34 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Roulette Cannon",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
       "enemyId": 236,
       "scanDescription": "An unassuming support carries a more terrible design above it. Even the smallest part of a machine can have an uncompromising purpose.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 237,
@@ -22094,6 +26393,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "SOLDIER:2nd",
+        "level": 3,
+        "top": 3,
+        "right": 5,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -22192,6 +26517,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Death Machine",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
       }
     },
     {
@@ -22290,6 +26641,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Slalom",
+        "level": 1,
+        "top": 1,
+        "right": 1,
+        "bottom": 5,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 38,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 4
       }
     },
     {
@@ -22396,7 +26773,10 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 241,
@@ -22498,7 +26878,10 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 242,
@@ -22600,7 +26983,10 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 243,
@@ -22677,6 +27063,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -22754,6 +27143,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -22852,6 +27244,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -22946,6 +27341,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Ghost Ship",
+        "level": 3,
+        "top": 6,
+        "right": 3,
+        "bottom": 2,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 7,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 3,
+        "outcome": 5
       }
     },
     {
@@ -23044,6 +27465,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Corvette",
+        "level": 2,
+        "top": 5,
+        "right": 3,
+        "bottom": 5,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 29,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
       }
     },
     {
@@ -23142,6 +27589,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Diver Nest",
+        "level": 3,
+        "top": 3,
+        "right": 7,
+        "bottom": 5,
+        "left": 1,
+        "element": "wind",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -23240,6 +27713,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Submarine Crew",
+        "level": 3,
+        "top": 3,
+        "right": 5,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 54,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -23338,6 +27837,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Captain",
+        "level": 3,
+        "top": 5,
+        "right": 5,
+        "bottom": 6,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 54,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -23444,7 +27969,33 @@
           "fromItemId": 20,
           "toItemId": 54
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Underwater MP",
+        "level": 3,
+        "top": 5,
+        "right": 6,
+        "bottom": 3,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 20,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 252,
@@ -23542,6 +28093,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Senior Grunt",
+        "level": 5,
+        "top": 5,
+        "right": 7,
+        "bottom": 4,
+        "left": 5,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 7
       }
     },
     {
@@ -23640,6 +28217,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Hard Attacker",
+        "level": 5,
+        "top": 7,
+        "right": 4,
+        "bottom": 5,
+        "left": 5,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 53,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
       }
     },
     {
@@ -23738,6 +28341,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Guardian",
+        "level": 5,
+        "top": 4,
+        "right": 5,
+        "bottom": 5,
+        "left": 7,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -23763,6 +28385,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -23788,6 +28413,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -23886,6 +28514,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gun Carrier",
+        "level": 3,
+        "top": 4,
+        "right": 5,
+        "bottom": 6,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 54,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
       }
     },
     {
@@ -24002,6 +28656,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -24079,6 +28736,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -24156,6 +28816,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -24254,6 +28917,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Rilfsak",
+        "level": 1,
+        "top": 1,
+        "right": 6,
+        "bottom": 1,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 4
       }
     },
     {
@@ -24364,6 +29053,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Diablo",
+        "level": 5,
+        "top": 5,
+        "right": 3,
+        "bottom": 7,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 2,
+        "medium": 2,
+        "high": 2,
+        "outcome": 0
       }
     },
     {
@@ -24458,6 +29173,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Epiolnis",
+        "level": 1,
+        "top": 6,
+        "right": 2,
+        "bottom": 1,
+        "left": 2,
+        "element": "poison",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 4,
+        "medium": 4,
+        "high": 1,
+        "outcome": 2
       }
     },
     {
@@ -24556,6 +29297,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Ho-chu",
+        "level": 3,
+        "top": 6,
+        "right": 3,
+        "bottom": 3,
+        "left": 5,
+        "element": "earth",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 112,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -24642,6 +29402,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gas Ducter",
+        "level": 3,
+        "top": 7,
+        "right": 2,
+        "bottom": 4,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
       }
     },
     {
@@ -24727,6 +29513,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Wolfmeister",
+        "level": 5,
+        "top": 5,
+        "right": 6,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -24791,6 +29596,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Eagle Gun",
+        "level": 4,
+        "top": 4,
+        "right": 7,
+        "bottom": 4,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -24903,6 +29727,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Serpent",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 2,
+        "element": "water",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 49,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -24997,6 +29840,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Poodler",
+        "level": 4,
+        "top": 6,
+        "right": 7,
+        "bottom": 3,
+        "left": 1,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 4,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -25095,6 +29957,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Bad Rap",
+        "level": 3,
+        "top": 4,
+        "right": 7,
+        "bottom": 2,
+        "left": 4,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 58,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -25159,6 +30040,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Unknown",
+        "level": 4,
+        "top": 4,
+        "right": 4,
+        "bottom": 7,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 44,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -25269,6 +30169,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Unknown 3",
+        "level": 3,
+        "top": 5,
+        "right": 3,
+        "bottom": 5,
+        "left": 5,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 47,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -25371,6 +30290,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Unknown 2",
+        "level": 3,
+        "top": 5,
+        "right": 5,
+        "bottom": 5,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 45,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -25487,6 +30425,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -25603,6 +30544,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -25693,7 +30637,33 @@
           "fromItemId": 12,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Hippogriff",
+        "level": 1,
+        "top": 1,
+        "right": 2,
+        "bottom": 6,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 147,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 4,
+        "medium": 4,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 277,
@@ -25811,7 +30781,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Head Hunter",
+        "level": 3,
+        "top": 3,
+        "right": 5,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 14,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 278,
@@ -25905,7 +30901,33 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Spiral",
+        "level": 3,
+        "top": 6,
+        "right": 6,
+        "bottom": 3,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 279,
@@ -26011,7 +31033,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Crysales",
+        "level": 1,
+        "top": 2,
+        "right": 4,
+        "bottom": 3,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 26,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 280,
@@ -26088,6 +31136,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Sea Worm",
+        "level": 3,
+        "top": 3,
+        "right": 5,
+        "bottom": 7,
+        "left": 2,
+        "element": "earth",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 49,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -26212,7 +31279,10 @@
           "fromItemId": 1,
           "toItemId": 2
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 282,
@@ -26286,6 +31356,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -26360,6 +31433,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -26434,6 +31510,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -26511,6 +31590,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Behemoth",
+        "level": 5,
+        "top": 6,
+        "right": 5,
+        "bottom": 7,
+        "left": 3,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 28,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -26609,6 +31707,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Cromwell",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 55,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 1
       }
     },
     {
@@ -26725,12 +31849,34 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Manhole",
+        "level": 4,
+        "top": 6,
+        "right": 3,
+        "bottom": 7,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
       "enemyId": 288,
       "scanDescription": "A humble cover separates the ordinary street from the life beneath it. For a moment, the most familiar object in the road seems unexpectedly watchful.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "uncatalogued"
+      }
     },
     {
       "enemyId": 289,
@@ -26824,7 +31970,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Crazy Saw",
+        "level": 5,
+        "top": 6,
+        "right": 7,
+        "bottom": 6,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 27,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 7
+      }
     },
     {
       "enemyId": 290,
@@ -26884,6 +32056,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -26982,6 +32157,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27042,6 +32220,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27152,6 +32333,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27208,6 +32392,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gargoyle",
+        "level": 4,
+        "top": 6,
+        "right": 4,
+        "bottom": 7,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 15,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -27264,6 +32474,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gargoyle",
+        "level": 4,
+        "top": 4,
+        "right": 7,
+        "bottom": 4,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 2,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -27380,6 +32616,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27496,6 +32735,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27612,6 +32854,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27728,6 +32973,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27799,6 +33047,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -27909,6 +33160,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "SOLDIER:1st",
+        "level": 4,
+        "top": 4,
+        "right": 6,
+        "bottom": 4,
+        "left": 7,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
       }
     },
     {
@@ -27965,6 +33242,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "XCannon",
+        "level": 4,
+        "top": 6,
+        "right": 4,
+        "bottom": 7,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -28051,6 +33347,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Maximum Kimaira",
+        "level": 5,
+        "top": 5,
+        "right": 3,
+        "bottom": 7,
+        "left": 6,
+        "element": "ice",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -28121,6 +33436,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -28204,6 +33522,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -28261,7 +33582,10 @@
             }
           ]
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 308,
@@ -28318,7 +33642,10 @@
             }
           ]
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 309,
@@ -28388,6 +33715,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -28492,6 +33822,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -28608,7 +33941,33 @@
           "fromItemId": 36,
           "toItemId": 37
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Christopher",
+        "level": 4,
+        "top": 5,
+        "right": 6,
+        "bottom": 5,
+        "left": 4,
+        "element": "thunder",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 36,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 1
+      }
     },
     {
       "enemyId": 312,
@@ -28684,7 +34043,33 @@
           "fromItemId": 3,
           "toItemId": 4
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Gighee",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 3,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 2
+      }
     },
     {
       "enemyId": 313,
@@ -28761,6 +34146,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "King Behemoth",
+        "level": 5,
+        "top": 5,
+        "right": 7,
+        "bottom": 3,
+        "left": 6,
+        "element": "fire",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 122,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 1,
+        "medium": 1,
+        "high": 12,
+        "outcome": 0
       }
     },
     {
@@ -28883,7 +34294,33 @@
           "fromItemId": 52,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Allemagne",
+        "level": 5,
+        "top": 6,
+        "right": 5,
+        "bottom": 3,
+        "left": 7,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 52,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 315,
@@ -28973,6 +34410,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Dragon Zombie",
+        "level": 5,
+        "top": 5,
+        "right": 7,
+        "bottom": 6,
+        "left": 6,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 61,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 7,
+        "medium": 7,
+        "high": 8,
+        "outcome": 8
       }
     },
     {
@@ -29031,7 +34494,33 @@
           "fromItemId": 12,
           "toItemId": 15
         }
-      ]
+      ],
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Armored Golem",
+        "level": 4,
+        "top": 7,
+        "right": 4,
+        "bottom": 6,
+        "left": 4,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 118,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 6,
+        "outcome": 8
+      }
     },
     {
       "enemyId": 317,
@@ -29104,6 +34593,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Master Tonberry",
+        "level": 5,
+        "top": 6,
+        "right": 6,
+        "bottom": 5,
+        "left": 7,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 159,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -29200,6 +34708,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Pollensalta",
+        "level": 4,
+        "top": 7,
+        "right": 3,
+        "bottom": 6,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 13,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 2
       }
     },
     {
@@ -29310,6 +34844,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -29395,6 +34932,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Iron Man",
+        "level": 5,
+        "top": 5,
+        "right": 6,
+        "bottom": 5,
+        "left": 6,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 5,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -29505,6 +35061,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Parasite",
+        "level": 3,
+        "top": 5,
+        "right": 5,
+        "bottom": 5,
+        "left": 3,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 15,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 3,
+        "medium": 3,
+        "high": 7,
+        "outcome": 2
       }
     },
     {
@@ -29597,6 +35179,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Dark Dragon",
+        "level": 5,
+        "top": 7,
+        "right": 4,
+        "bottom": 7,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 126,
+          "cards": 3,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     },
     {
@@ -29713,6 +35314,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Death Dealer",
+        "level": 4,
+        "top": 6,
+        "right": 3,
+        "bottom": 7,
+        "left": 3,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 24,
+          "cards": 3,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 30,
+        "highLevel": 40,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 2
       }
     },
     {
@@ -29813,6 +35440,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -29921,6 +35551,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30025,6 +35658,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30129,6 +35765,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30237,6 +35876,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30341,6 +35983,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30445,6 +36090,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30545,12 +36193,18 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
       "enemyId": 332,
       "scanDescription": "At the end of every vast design, a single figure remains. The silence between two people has become the last distance left to cross.",
-      "scaleLevel": false
+      "scaleLevel": false,
+      "removal": {
+        "disposition": "protected"
+      }
     },
     {
       "enemyId": 333,
@@ -30629,6 +36283,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30708,6 +36365,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30800,6 +36460,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30892,6 +36555,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -30948,6 +36614,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Cactuer",
+        "level": 3,
+        "top": 6,
+        "right": 3,
+        "bottom": 6,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 160,
+          "cards": 2,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 1,
+        "high": 2,
+        "outcome": 0
       }
     },
     {
@@ -31029,6 +36721,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Goblin",
+        "level": 1,
+        "top": 5,
+        "right": 1,
+        "bottom": 4,
+        "left": 1,
+        "element": "none",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 77,
+          "cards": 5,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 9,
+        "medium": 9,
+        "high": 9,
+        "outcome": 6
       }
     },
     {
@@ -31133,6 +36851,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31237,6 +36958,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31341,6 +37065,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31445,6 +37172,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31549,6 +37279,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31653,6 +37386,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31757,6 +37493,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31861,6 +37600,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -31965,6 +37707,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -32029,6 +37774,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -32093,6 +37841,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -32157,6 +37908,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -32221,6 +37975,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -32285,6 +38042,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -32349,6 +38109,9 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
       }
     },
     {
@@ -32447,6 +38210,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Bad Rap Sample",
+        "level": 3,
+        "top": 2,
+        "right": 4,
+        "bottom": 4,
+        "left": 7,
+        "element": "poison",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 1,
+        "medium": 1,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -32541,6 +38330,32 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "ordinary"
+      },
+      "card": {
+        "name": "Poodler Sample",
+        "level": 4,
+        "top": 3,
+        "right": 1,
+        "bottom": 6,
+        "left": 7,
+        "element": "fire",
+        "recipe": {
+          "world": "ff7",
+          "itemId": 1,
+          "cards": 1,
+          "quantity": 1
+        }
+      },
+      "devour": {
+        "mediumLevel": 20,
+        "highLevel": 30,
+        "low": 0,
+        "medium": 0,
+        "high": 1,
+        "outcome": 1
       }
     },
     {
@@ -32597,6 +38412,25 @@
           0,
           0
         ]
+      },
+      "removal": {
+        "disposition": "protected"
+      },
+      "card": {
+        "name": "Cactuar",
+        "level": 3,
+        "top": 6,
+        "right": 3,
+        "bottom": 6,
+        "left": 2,
+        "element": "none",
+        "recipe": {
+          "world": "ff8",
+          "itemId": 160,
+          "cards": 2,
+          "quantity": 1
+        },
+        "defeatRate": 8
       }
     }
   ]

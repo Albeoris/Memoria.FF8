@@ -40,13 +40,14 @@ public sealed partial class Ff7BattleSession
 
         ushort readyPlayers = ReadyPlayerMask();
         List<Action> guestReadinessPublications = [];
+        Ff7BattleRng? supportRandom = automaticSupport is null ? null : new(kernel[2].Data.Span, random.Capture());
         Ff7BattleSession candidate = (Ff7BattleSession)MemberwiseClone();
         // The clock replaces queue and guest state and writes only the physical actor array in place.
         candidate.state = state with { Actors = (Ff7BattleActorState[])state.Actors.Clone() };
         return BoundedBattleAdvance.Run<Ff7BattleSession, Ff7BattleTurnAdvanceResult>(candidate, maxSteps,
             (next, step) =>
             {
-                bool changed = next.AdvanceGauges(guestReadinessPublications);
+                bool changed = next.AdvanceGauges(guestReadinessPublications, supportRandom);
                 if (!next.BattleQueueEmpty)
                 {
                     return new(Ff7BattleTurnAdvanceBoundary.QueuedExecution, step);
@@ -66,6 +67,10 @@ public sealed partial class Ff7BattleSession
                 if (result.AdvancedSteps > 0)
                 {
                     state = next.state;
+                    if (supportRandom is not null)
+                    {
+                        random.Adopt(supportRandom);
+                    }
                     foreach (Action publish in guestReadinessPublications)
                     {
                         publish();

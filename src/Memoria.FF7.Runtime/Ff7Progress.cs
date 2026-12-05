@@ -4,8 +4,14 @@ public sealed record Ff7CharacterState(int Id, string Name, int Level, uint Expe
 public sealed record Ff7InventorySlot(int ItemId, int Quantity, int? NativeSlot = null);
 public sealed record Ff7MateriaState(int MateriaId, uint AbilityPoints, int? NativeSlot = null);
 public sealed record Ff7RewardItem(int ItemId, int Quantity);
+public sealed record Ff7MonsterCardReward(short EnemyId, Ff7EnemyCollectibleCard Card);
 public sealed record Ff7BattleReward(uint Gil, uint Experience, uint AbilityPoints, Ff7RewardItem[] Items)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public short[]? CapturedCardEnemyIds { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7MonsterCardReward[]? DroppedMonsterCards { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public uint Ff8AbilityPoints => Math.Max(1u, AbilityPoints / 2);
 }

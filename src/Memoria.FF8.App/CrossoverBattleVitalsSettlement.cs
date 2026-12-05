@@ -181,6 +181,13 @@ internal static class CrossoverBattleVitalsSettlement
             GameplaySaveCharacters projected = GameplaySaveCharacters.Capture(finalStock);
             characters = characters with { Records = projected.Records, GuardianForces = projected.GuardianForces };
         }
+        GameplayTuning monsterTuning = profile?.RewardTuning ?? document.Progression?.Rules.Preferences.Tuning ?? new();
+        NativeCharacterVitals grown = CrossoverGuestMonsterSettlement.ApplyMealGrowth(finalStock, battle.GuestMonsterDefeats ?? [], bindings, () => BattleAssets.ReadNativeDevourEffects(game.Resources), monsterTuning);
+        if (!ReferenceEquals(grown, finalStock))
+        {
+            finalStock = grown;
+            characters = characters with { Records = finalStock.Records };
+        }
         NativeCharacterVital[] rows = (NativeCharacterVital[])characters.Records.Clone();
         List<Ff7GuestBattleSettlementCharacter> guests = [];
         foreach (Ff7BattleGuestSlotState slot in slots)
@@ -218,12 +225,16 @@ internal static class CrossoverBattleVitalsSettlement
             {
                 throw new InvalidDataException("Guest item settlement has a different encounter or original visual RNG owner.");
             }
-            CrossoverGuestItemInventory inventory = items.Inventory.Restore(document.Economy, battle.RequestId, bindings.Select(binding => binding.HostSlot).ToArray(), battle.Tick);
+            CrossoverGuestItemInventory inventory = items.Inventory.Restore(document.Economy, battle.RequestId, bindings.Select(binding => binding.HostSlot).ToArray(), battle.Tick, document.Progression?.Collections.ChocoboRewards);
             if (inventory.AllPending.Any())
             {
                 throw new InvalidDataException("Guest item settlement requires every reservation to be spent or refunded.");
             }
             updated = updated with { Economy = document.Economy with { Items = inventory.Slots }, Progression = updated.Progression! with { Clocks = updated.Progression!.Clocks with { CrtRandom = items.CrtRandom } } };
+            if (inventory.SearchLedger is { } rewards)
+            {
+                updated = updated with { Progression = updated.Progression! with { Collections = updated.Progression!.Collections with { ChocoboRewards = rewards } } };
+            }
         }
         if (miniMogGil is { } gil)
         {
@@ -260,9 +271,16 @@ internal static class CrossoverBattleVitalsSettlement
         Ff7Session.PreparedBattleResult nativeResult = owner.PrepareBattleResult(native);
         bool returnsAfterDefeat = native.ReturnsAfterDefeat;
         bool rewardsSuppressed = native.RewardsSuppressed;
-        if (battle.Outcome == Ff7BattleOutcome.Victory && !rewardsSuppressed)
+        Ff7BattleReward? victoryReward = battle.Outcome == Ff7BattleOutcome.Victory && !rewardsSuppressed
+            ? nativeResult.Progress.CompletedBattles.Single(receipt => receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId).Reward
+            : null;
+        if (updated.Progression is { Collections.Cards: { } cards } progress && (victoryReward?.DroppedMonsterCards is { Length: > 0 } || native.GuestMonsterDefeats.Any(defeat => defeat.Card is not null)))
         {
-            Ff7BattleReward reward = nativeResult.Progress.CompletedBattles.Single(receipt => receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId).Reward;
+            cards = CrossoverGuestMonsterSettlement.ReceiveCards(cards, native.GuestMonsterDefeats, victoryReward?.DroppedMonsterCards, out _);
+            updated = updated with { Progression = progress with { Collections = progress.Collections with { Cards = cards } } };
+        }
+        if (victoryReward is { } reward)
+        {
             NativeCharacterVitals rewarded = updated.RestoreCharacterVitals(installed);
             if (bindings.Any(binding => binding.MaximumHpWeapon.HasValue))
             {

@@ -14,7 +14,7 @@ public static class TripleTriadNativeAi
         return parameters is not null && parameters.Depths.Length == 73 && parameters.Profiles.Length == 8 && emptyCells is >= 1 and <= 25 && parameters.Depths[(intelligence & 7) * 9 + Math.Min(emptyCells, 9)] is >= 1 and <= 4 && parameters.Depths[(intelligence & 7) * 9 + Math.Min(emptyCells, 9)] <= emptyCells;
     }
 
-    public static TripleTriadNativeAiResult ChooseMove(IReadOnlyList<TripleTriadCard> catalog, IReadOnlyList<byte> tradePriorities, TripleTriadMatch match, TripleTriadNativeAiParameters parameters, byte intelligence, byte personality, uint randomState, IReadOnlyList<int>? originalAiHand = null)
+    public static TripleTriadNativeAiResult ChooseMove(IReadOnlyList<TripleTriadCard> catalog, IReadOnlyList<byte> tradePriorities, TripleTriadMatch match, TripleTriadNativeAiParameters parameters, byte intelligence, byte personality, uint randomState, IReadOnlyList<int>? originalAiHand = null, Func<CrossoverCardKey, int>? guestTradePriority = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(tradePriorities);
@@ -22,7 +22,7 @@ public static class TripleTriadNativeAi
         ArgumentNullException.ThrowIfNull(parameters);
         int emptyCells = match.Board.Where((card, cell) => !match.IsBlocked(cell)).Count(card => card is null);
         int remainingMoves = match.RemainingMoveCount;
-        if (remainingMoves == 0 || !SupportsParameters(parameters, intelligence, personality, emptyCells) || catalog.Count != 110 || tradePriorities.Count != 110)
+        if (remainingMoves == 0 || !SupportsParameters(parameters, intelligence, personality, emptyCells) || catalog.Count(card => (uint)card.Id < NativeCardInventory.CardCount) != NativeCardInventory.CardCount || tradePriorities.Count != 110)
         {
             throw new NotSupportedException("Native Triple Triad AI requires all original cards and a supported original search profile.");
         }
@@ -49,7 +49,14 @@ public static class TripleTriadNativeAi
             depth = boundedDepth;
         }
         TripleTriadNativeAiWeights weights = parameters.Profiles[personality & 7];
-        int[] values = tradePriorities.Select(priority => unchecked(priority * weights.CardPriorityScale) / 200 >> 12).ToArray();
+        int ScalePriority(int priority) => unchecked(priority * weights.CardPriorityScale) / 200 >> 12;
+        int[] values = tradePriorities.Select(priority => ScalePriority(priority)).ToArray();
+        Dictionary<int, int> guestValues = catalog.Where(card => CrossoverCardKey.TryFromMatchId(card.Id, out _)).ToDictionary(card => card.Id, card =>
+        {
+            CrossoverCardKey.TryFromMatchId(card.Id, out CrossoverCardKey key);
+            return ScalePriority(guestTradePriority?.Invoke(key) ?? card.Top + card.Right + card.Bottom + card.Left);
+        });
+        int Value(int id) => (uint)id < values.Length ? values[id] : guestValues[id];
         TripleTriadRandom random = new(randomState);
         int draws = 0;
         int evaluated = 0;
@@ -92,7 +99,7 @@ public static class TripleTriadNativeAi
             {
                 if (placed is not null)
                 {
-                    int value = unchecked(weights.BoardBase + values[placed.CardId]);
+                    int value = unchecked(weights.BoardBase + Value(placed.CardId));
                     score = unchecked(score + (placed.Owner == aiPlayer ? value : -value));
                 }
             }
@@ -100,7 +107,7 @@ public static class TripleTriadNativeAi
             {
                 if (card is int id)
                 {
-                    score = unchecked(score + (unchecked(values[id] * weights.HeldCardMultiplier) >> 12));
+                    score = unchecked(score + (unchecked(Value(id) * weights.HeldCardMultiplier) >> 12));
                 }
             }
             if (weights.RandomAmplitude != 0)

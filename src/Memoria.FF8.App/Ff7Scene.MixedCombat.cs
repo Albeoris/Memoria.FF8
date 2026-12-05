@@ -181,6 +181,7 @@ internal sealed partial class Ff7Scene
             MixedCombat = bindings.Length == 1 ? bindings[0] : null,
             MixedCombatBindings = bindings.Length > 1 ? bindings : null
         };
+        ApplyEnemyIntegration();
     }
 
     private void RefreshMappedFieldCombat(Ff7Session session)

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -24,6 +25,50 @@ public sealed record NativeCardInventory
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? CollectionFlags { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableSortedDictionary<int, CrossoverCardStock>? CrossoverCards { get; init; }
+
+    public int CrossoverCardCount(CrossoverCardKey key) => CrossoverCards?.GetValueOrDefault(key.EnemyId)?.Count ?? -1;
+
+    public int PlayableCount(int cardId) => CrossoverCardKey.TryFromMatchId(cardId, out CrossoverCardKey key) ? CrossoverCardCount(key) : AvailableCount(cardId);
+
+    public NativeCardInventory AcquireCrossoverCard(CrossoverCardKey key, CrossoverCardDefinition definition, out int result)
+    {
+        if (definition is not { IsValid: true })
+        {
+            throw new ArgumentException("Guest cards require a valid definition and Card Mod recipe.", nameof(definition));
+        }
+        CrossoverCardStock stock = CrossoverCards?.GetValueOrDefault(key.EnemyId) ?? new(definition, 0);
+        if (stock.Count >= CrossoverCardKey.MaximumCopies)
+        {
+            result = -1;
+            return this;
+        }
+        result = 0;
+        return UpdateCrossoverCard(key, stock with { Count = stock.Count + 1 });
+    }
+
+    public bool TrySpendCrossoverCard(CrossoverCardKey key, int quantity, bool refine, bool keepCards, out NativeCardInventory inventory)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+        inventory = this;
+        if (CrossoverCards?.GetValueOrDefault(key.EnemyId) is not { } stock || stock.Count < quantity || keepCards && stock.Refined)
+        {
+            return false;
+        }
+        inventory = UpdateCrossoverCard(key, stock with { Count = keepCards ? stock.Count : stock.Count - quantity, Refined = stock.Refined || refine });
+        return true;
+    }
+
+    private NativeCardInventory UpdateCrossoverCard(CrossoverCardKey key, CrossoverCardStock stock)
+    {
+        if (!CrossoverCardKey.IsValidEnemyId(key.EnemyId))
+        {
+            throw new ArgumentOutOfRangeException(nameof(key));
+        }
+        return this with { CrossoverCards = (CrossoverCards ?? ImmutableSortedDictionary<int, CrossoverCardStock>.Empty).SetItem(key.EnemyId, stock) };
+    }
+
     public static NativeCardInventory CreateNewGame()
     {
         //56DA10 calls8DFF20 AFTER init.out: clear cards/history, initialize rare owners200..232 and RNG1.
@@ -37,7 +82,7 @@ public sealed record NativeCardInventory
 
     public void Validate()
     {
-        if (Version != 1 || Rule != InitializationRule || Cards is not { Length: CardCount } || ObtainedRareCards is not { Length: 5 })
+        if (Version != 1 || Rule != InitializationRule || Cards is not { Length: CardCount } || ObtainedRareCards is not { Length: 5 } || CrossoverCards?.Any(pair => !CrossoverCardKey.IsValidEnemyId(pair.Key) || pair.Value is not { Count: >= 0 and <= CrossoverCardKey.MaximumCopies, Definition.IsValid: true }) == true)
         {
             throw new InvalidDataException("Native cards require their authentic initialization and complete saved byte arrays.");
         }
@@ -129,7 +174,7 @@ public sealed record NativeCardInventory
 
     /// <summary>Total playable instances; the native never-acquired sentinel is not a negative quantity.</summary>
     [JsonIgnore]
-    public int TotalAvailableCount => Enumerable.Range(0, CardCount).Sum(card => Math.Max(0, AvailableCount(card)));
+    public int TotalAvailableCount => Enumerable.Range(0, CardCount).Sum(card => Math.Max(0, AvailableCount(card))) + (CrossoverCards?.Values.Sum(stock => stock.Count) ?? 0);
 
     /// <summary>Native534950 distinguishes never acquired, common quantity and current rare-card location.</summary>
     public int AvailableCount(int cardId)

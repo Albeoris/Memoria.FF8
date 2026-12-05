@@ -18,6 +18,7 @@
     <Content Include="../../Mods/Memoria/Depixelation/fields/*.json" Link="BundledMods/Memoria/Depixelation/fields/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Extended FFVIII Roster/*" Link="BundledMods/Memoria/Extended FFVIII Roster/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Guardian Forms/gameplay/gf-forms.json" Link="BundledMods/Memoria/Guardian Forms/gameplay/gf-forms.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Mods/Memoria/FF7EnemyIntegration/ff7/gameplay/enemy-extensions/enemies.json" Link="BundledMods/Memoria/FF7EnemyIntegration/ff7/gameplay/enemy-extensions/enemies.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Guardian Forms/mod.json" Link="BundledMods/Memoria/Guardian Forms/mod.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Reorientation/fields/*.json" Link="BundledMods/Memoria/Reorientation/fields/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Training Center Rescue/**/*" Link="BundledMods/Memoria/Training Center Rescue/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

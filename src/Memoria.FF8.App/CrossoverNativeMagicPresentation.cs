@@ -78,6 +78,7 @@ internal sealed record CrossoverNativeMagicPresentationState(CrossoverNativeCast
 
 internal sealed record CrossoverNativeMagicPresentationStep(CrossoverNativeMagicPresentationState State, bool Contact, ImmutableArray<NativeBattleModuleDraw> Sounds)
 {
+    public bool OperationContact { get; init; }
     public ImmutableArray<int> ContactTargets { get; init; } = [];
     public ImmutableArray<int> ContactOrdinals { get; init; } = [];
     public ImmutableArray<NativeBattleModuleSound> EffectSounds { get; init; } = [];
@@ -390,6 +391,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         ImmutableArray<NativeBattleModuleSound> effectSounds = [];
         ImmutableArray<NativeBattleForeignSequenceRequest> sequences = [];
         bool contact = false;
+        bool operationContact = false;
         ImmutableArray<int>.Builder contactTargets = ImmutableArray.CreateBuilder<int>();
         ImmutableArray<int>.Builder contactOrdinals = ImmutableArray.CreateBuilder<int>();
         ImmutableArray<int> previousOrdinals = source.PublishedContactOrdinals.IsEmpty && source.PublishedContacts != 0 ? Enumerable.Range(0, source.PublishedContacts).ToImmutableArray() : source.PublishedContactOrdinals;
@@ -454,7 +456,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             CollectNativeStep(effect.CompleteInvocation(), false);
         }
         textures = textures.Drain505D20().State;
-        return new(source with { RenderCamera = renderCamera, RenderProjection = renderProjection, Cast = cast, Auxiliary = auxiliary, Modules = modules, Textures = textures, TextureAnimations = motion, Random = random, GlobalRandom = effect?.GlobalRandom ?? source.GlobalRandom, Effect = effect, BodyTextures = cast.Model.BodyTextureSlots ?? source.BodyTextures, Draws = draws, PublishedContacts = source.PublishedContacts + contactOrdinals.Count, PublishedContactOrdinals = previousOrdinals.AddRange(contactOrdinals), ReinvokePending = false, GuardianBoost = boost }, contact, shared.Draws.Where(draw => draw.Kind == NativeBattleModuleDrawKind.Sound).ToImmutableArray()) { EffectSounds = effectSounds, ContactTargets = contactTargets.ToImmutable(), ContactOrdinals = contactOrdinals.ToImmutable(), Sequences = sequences };
+        return new(source with { RenderCamera = renderCamera, RenderProjection = renderProjection, Cast = cast, Auxiliary = auxiliary, Modules = modules, Textures = textures, TextureAnimations = motion, Random = random, GlobalRandom = effect?.GlobalRandom ?? source.GlobalRandom, Effect = effect, BodyTextures = cast.Model.BodyTextureSlots ?? source.BodyTextures, Draws = draws, PublishedContacts = source.PublishedContacts + contactOrdinals.Count, PublishedContactOrdinals = previousOrdinals.AddRange(contactOrdinals), ReinvokePending = false, GuardianBoost = boost }, contact, shared.Draws.Where(draw => draw.Kind == NativeBattleModuleDrawKind.Sound).ToImmutableArray()) { EffectSounds = effectSounds, ContactTargets = contactTargets.ToImmutable(), ContactOrdinals = contactOrdinals.ToImmutable(), Sequences = sequences, OperationContact = operationContact };
 
         void CollectNativeStep(NativeBattleEffectPresentationStep next, bool advanceSource = true)
         {
@@ -470,6 +472,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
                 }
             }
             contact |= !action.PresentationOnly && !next.Contacts.IsEmpty;
+            operationContact |= action.PresentationOnly && action.Command is 7 or 29 && !next.Contacts.IsEmpty;
             foreach (int ordinal in action.PresentationOnly ? [] : ReadContactOrdinals(source.BoundContacts, previousOrdinals.AddRange(contactOrdinals), next.Contacts))
             {
                 CrossoverNativeMagicTarget target = source.BoundContacts[ordinal];

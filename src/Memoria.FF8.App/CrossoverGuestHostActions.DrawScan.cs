@@ -126,7 +126,7 @@ internal sealed partial class CrossoverGuestHostActions
         return choices;
     }
 
-    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || IsDrawStock(ability);
+    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || IsDrawStock(ability) || IsMonsterOperation(ability);
 
     private bool IsTargetOperation(ushort ability) => ability == ScanMagicId || HandlesOperation(ability);
 
@@ -145,10 +145,14 @@ internal sealed partial class CrossoverGuestHostActions
     internal static int DrawSource(ushort ability) => 4 + ((ability & 0x3FF) >> 6);
     internal static byte DrawMagic(ushort ability) => IsDrawStock(ability) ? (byte)ability : (byte)(ability & 63);
 
-    public bool RetainsSelectedDrawSource(ushort ability) => IsDrawStock(ability);
+    public bool RetainsSelectedDrawSource(ushort ability) => IsDrawStock(ability) || IsMonsterOperation(ability);
 
     public string? QueuedMagicSourceUnavailableReason(ushort ability, int targetSlot)
     {
+        if (IsMonsterOperation(ability))
+        {
+            return MonsterOperationAvailable(ability, targetSlot) ? null : "The selected monster is no longer available.";
+        }
         if (IsGuardianForceAbility(ability))
         {
             return GuardianCharge is { Queued: true } charge && charge.Ability == ability ? GuardianUnavailableReason(ability) : "This Guardian Force has no completed charge.";
@@ -175,6 +179,7 @@ internal sealed partial class CrossoverGuestHostActions
     public bool PrepareSource(ushort ability, Func<byte> nextRandomByte, out string? failure)
     {
         preparedDrawCast = null;
+        preparedSearch = ability == 0xF00E ? PrepareAngeloSearch(nextRandomByte) : null;
         failure = null;
         if (!IsDrawCast(ability))
         {
@@ -258,6 +263,10 @@ internal sealed partial class CrossoverGuestHostActions
 
     private bool OperationAvailable(ushort ability, int target)
     {
+        if (IsMonsterOperation(ability))
+        {
+            return MonsterOperationAvailable(ability, target);
+        }
         if (IsProcessInvocation(ability))
         {
             return ProcessInvocationUnsupportedReason(ReadOriginAbilities().Single(choice => choice.Key == ability)) is null;

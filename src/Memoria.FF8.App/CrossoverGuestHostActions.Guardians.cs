@@ -163,7 +163,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
 
     public bool StartGuardianForceCharge(ushort ability, ushort targets, bool group)
     {
-        if (!IsGuardianForceAbility(ability) || encounter.GuardianCharge is not null || ProcessActive ||
+        if (!IsGuardianForceAbility(ability) || encounter.GuardianCharge is not null || host.IsGuestAutomaticSummonOccupied || ProcessActive ||
             ReadNativeAbilities().SingleOrDefault(choice => choice.Key == ability) is not { RuleUnsupportedReason: null, Command: 254 } ||
             GuardianUnavailableReason(ability) is not null)
         {

@@ -16,7 +16,7 @@ public static class Ff7DebugVictory
         return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters).Progress;
     }
 
-    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null)
+    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null)
     {
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(formation);
@@ -41,7 +41,7 @@ public static class Ff7DebugVictory
         {
             throw new InvalidDataException("FFVII victory requires its original growth and equipment kernel sections.");
         }
-        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward);
+        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward) with { CapturedCardEnemyIds = capturedCardEnemyIds, DroppedMonsterCards = droppedMonsterCards };
         Dictionary<int, Ff7EquipmentPassives> activePassives = [];
         foreach (int id in progress.Party)
         {

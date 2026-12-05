@@ -68,13 +68,12 @@ internal static class CrossoverGuestAbilityCatalog
                 _ => nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null)
             };
             string category = command == 6 ? "Draw" : binding.Name;
-            string? requiredData = command switch
+            if (command is 7 or 29)
             {
-                7 => "This encounter has no FFVIII enemy Devour data.",
-                29 => "This encounter has no FFVIII enemy Card conversion data.",
-                _ => null
-            };
-            choices.Add(action is null ? Invocation(binding, category, "This command requires its native selection process.") : Choice(action, category, 1) with { Name = binding.Name, RuleUnsupportedReason = requiredData });
+                choices.Add(new(Key(command, binding.ActionId), command, category, binding.Name, action, 1, null));
+                continue;
+            }
+            choices.Add(action is null ? Invocation(binding, category, "This command requires its native selection process.") : Choice(action, category, 1) with { Name = binding.Name });
         }
         if (crisisLevel != 0)
         {

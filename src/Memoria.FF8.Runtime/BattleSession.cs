@@ -167,7 +167,10 @@ public sealed partial class BattleSession
             RefreshNativeKnownMagicStocks();
             InitializeNativeEntry();
             InitializeNativeParticipants();
+            if (nativeBattleClock is null)
+            {
                 InitializeNativeSupportCallbacks();
+            }
         }
         if (nativeScriptState.ScriptedExitRequested)
         {

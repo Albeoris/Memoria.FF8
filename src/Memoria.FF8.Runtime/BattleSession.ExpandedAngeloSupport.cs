@@ -80,53 +80,12 @@ public sealed partial class BattleSession
 
     private void RunExpandedPeriodicAngelo()
     {
-        BattleCombatant? holder = FirstPeriodicAngeloHolder(2, owner => allies.Any(actor => actor != owner && actor.IsActive && !actor.Untargetable && (NativeSavedStatusBits(actor) & 0x101) == 0x100));
-        if (holder is not null && NextRandomByte() <= 8)
+        NativePeriodicAngeloActor[] actors = allies.Select((actor, index) => new NativePeriodicAngeloActor(index, actor.Slot?.Position ?? int.MaxValue,
+            actor.IsActive && !actor.Untargetable, ExpandedAngeloLearned(actor), NativeSavedStatusBits(actor), NativeBattleStatusBits(actor))).ToArray();
+        if (NativeBattleSupportPolicy.RollAngelo(actors, NextRandomByte) is { } selected)
         {
-            Queue(12, PickTarget(8));
-            return;
+            nativeSupport = nativeSupport! with { SelectedAction = selected.ActionId };
+            QueueExpandedAngelo(NativeSupportActor(), allies[selected.Target], BattleNativePlayerReaction.AngeloPeriodic, selected.ActionId);
         }
-        holder = FirstPeriodicAngeloHolder(4, owner => !owner.Untargetable && (NativeSavedStatusBits(owner) & 1) != 0);
-        if (holder is not null && NextRandomByte() <= 8)
-        {
-            Queue(13, holder);
-            return;
-        }
-        holder = FirstPeriodicAngeloHolder(4, owner => allies.Any(actor => actor != owner && actor.IsActive && !actor.Untargetable && (NativeSavedStatusBits(actor) & 1) != 0));
-        if (holder is not null && NextRandomByte() <= 2)
-        {
-            Queue(13, PickTarget(0));
-            return;
-        }
-        holder = FirstPeriodicAngeloHolder(8, owner => !owner.Untargetable && (NativeSavedStatusBits(owner) & 5) == 0 && (NativeBattleStatusBits(owner) & 0x4009) == 0);
-        if (holder is not null && NextRandomByte() <= 8)
-        {
-            Queue(14, holder);
-        }
-
-        BattleCombatant PickTarget(byte criterion)
-        {
-            var filter = NativeAiTargetFilter(allies.ToArray(), 200, 0, criterion);
-            while (true)
-            {
-                // 486E70 rejection-samples the side's slots, including ineligible entries.
-                BattleCombatant candidate = allies[NextRandomByte() % allies.Count];
-                if (!candidate.Untargetable && filter.Eligible(candidate))
-                {
-                    return candidate;
-                }
-            }
-        }
-
-        void Queue(byte id, BattleCombatant target)
-        {
-            nativeSupport = nativeSupport! with { SelectedAction = id };
-            QueueExpandedAngelo(NativeSupportActor(), target, BattleNativePlayerReaction.AngeloPeriodic, id);
-        }
-    }
-
-    private BattleCombatant? FirstPeriodicAngeloHolder(byte learnedFlag, Func<BattleCombatant, bool> eligible)
-    {
-        return allies.Where(actor => (ExpandedAngeloLearned(actor) & learnedFlag) != 0 && eligible(actor)).OrderBy(actor => actor.Slot?.Position ?? int.MaxValue).FirstOrDefault();
     }
 }

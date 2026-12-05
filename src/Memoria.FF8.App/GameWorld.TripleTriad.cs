@@ -14,6 +14,7 @@ internal sealed partial class GameWorld
     private TripleTriadCatalog? tripleTriadCatalog;
     private TripleTriadController? tripleTriad;
     private MenuArtworkProvider? tripleTriadArtwork;
+    internal Func<int, (CrossoverCardDefinition Definition, Albeoris.Games.FF8.Imaging.PixelImage? Front)?>? ReadCrossoverCardArt { get; set; }
     public TripleTriadController? ActiveTripleTriad => tripleTriad;
 
     private void ConfigureTripleTriadHost()
@@ -83,9 +84,18 @@ internal sealed partial class GameWorld
         {
             throw new InvalidDataException("Saved Triple Triad module disagrees with its original request or saved RNG.");
         }
-        ValidateTripleTriadDeal(request, cards, play);
-        Dictionary<int, int> collection = Enumerable.Range(0, 110).ToDictionary(id => id, id => cards.AvailableCount(id));
-        TripleTriadController controller = new(tripleTriadCatalog.Cards, collection, play.OpponentHand, tripleTriadCatalog.Name, request.Rules, options: options);
+        IReadOnlyList<TripleTriadCard> definitions = CrossoverCards.MatchDefinitions(tripleTriadCatalog.Cards, cards);
+        ValidateTripleTriadDeal(request, cards, play, definitions);
+        Dictionary<int, int> collection = Enumerable.Range(0, NativeCardInventory.CardCount).ToDictionary(id => id, id => cards.AvailableCount(id));
+        if (cards.CrossoverCards is { } guestCards)
+        {
+            foreach (var (enemyId, stock) in guestCards)
+            {
+                collection.Add(new CrossoverCardKey(enemyId).MatchId, stock.Count);
+            }
+        }
+        string CardName(int id) => CrossoverCardKey.TryFromMatchId(id, out CrossoverCardKey key) ? cards.CrossoverCards![key.EnemyId].Definition.Name : tripleTriadCatalog.Name(id);
+        TripleTriadController controller = new(definitions, collection, play.OpponentHand, CardName, request.Rules, options: options);
         controller.RestoreRedrawsUsed(play.RedrawsUsed);
         controller.RedrawHand = () =>
         {
@@ -94,7 +104,7 @@ internal sealed partial class GameWorld
             session.SetTripleTriadPlay(current with { RandomState = hand.RandomState, RedrawsUsed = current.RedrawsUsed + 1 });
             return hand.Cards;
         };
-        controller.ConfigureCardModHints(tripleTriadCatalog.Refinements, GameSession.CanUseCardMod(session.State.CharacterVitals), session.State.GameplayPreferences.CardModOnce, session.State.RefinedCardIds);
+        controller.ConfigureCardModHints(tripleTriadCatalog.Refinements, GameSession.CanUseCardMod(session.State.CharacterVitals), session.State.GameplayPreferences.CardModOnce, session.State.RefinedCardIds, cards.CrossoverCards);
         controller.CreateMatch = selected =>
         {
             NativeTripleTriadPlayState current = session.State.TripleTriadPlay!;
@@ -102,12 +112,12 @@ internal sealed partial class GameWorld
             TripleTriadPreparedBlocks blocks = TripleTriadPreparation.GenerateBlockedCells(options.BlockedCellCount, board.RandomState, options.Width, options.Height);
             TripleTriadStartingSide starter = TripleTriadPreparation.TossStartingSide(blocks.RandomState);
             session.SetTripleTriadPlay(current with { RandomState = starter.RandomState });
-            return TripleTriadMatch.Create(tripleTriadCatalog.Cards, selected, current.OpponentHand, request.Rules, 1 - starter.NativeSide, board.Elements, options.Width, options.Height, options.UseModifiedSamePlus, blocks.Cells);
+            return TripleTriadMatch.Create(definitions, selected, current.OpponentHand, request.Rules, 1 - starter.NativeSide, board.Elements, options.Width, options.Height, options.UseModifiedSamePlus, blocks.Cells);
         };
         controller.ChooseOpponentMove = match =>
         {
             NativeTripleTriadPlayState current = session.State.TripleTriadPlay!;
-            TripleTriadNativeAiResult choice = TripleTriadNativeAi.ChooseMove(tripleTriadCatalog.Cards, tripleTriadCatalog.TradePriorities, match, tripleTriadCatalog.AiParameters, request.Argument4, request.Argument5, current.RandomState, current.OpponentHand);
+            TripleTriadNativeAiResult choice = TripleTriadNativeAi.ChooseMove(definitions, tripleTriadCatalog.TradePriorities, match, tripleTriadCatalog.AiParameters, request.Argument4, request.Argument5, current.RandomState, current.OpponentHand, key => CrossoverCards.TradePriority(cards.CrossoverCards![key.EnemyId].Definition));
             session.SetTripleTriadPlay(current with { RandomState = choice.RandomState });
             return choice.Move;
         };
@@ -121,7 +131,7 @@ internal sealed partial class GameWorld
         controller.RestoreDeck(play.SelectedCards);
         if (play.Match is not null)
         {
-            controller.RestoreMatch(TripleTriadMatch.Restore(tripleTriadCatalog.Cards, play.Match));
+            controller.RestoreMatch(TripleTriadMatch.Restore(definitions, play.Match));
         }
         tripleTriad = controller;
         if (entering)
@@ -196,7 +206,7 @@ internal sealed partial class GameWorld
     private byte[] RenderTripleTriad(UiTheme? menuTheme)
     {
         UiView view = EnsureTripleTriad()!.BuildView();
-        tripleTriadArtwork ??= new MenuArtworkProvider(assets.GameDirectory, resources);
+        tripleTriadArtwork ??= new MenuArtworkProvider(assets.GameDirectory, resources, readCrossoverCardArt: ReadCrossoverCardArt ?? ReadCrossoverCardWithoutArtwork);
         using SKBitmap bitmap = new(renderWidth, renderHeight, SKColorType.Rgba8888, SKAlphaType.Unpremul);
         using (BattlePreviewCanvas canvas = new(bitmap, assets.GameDirectory, resources, tripleTriadArtwork))
         {
@@ -206,7 +216,12 @@ internal sealed partial class GameWorld
         return PortableRaster.Rgba(bitmap);
     }
 
-    private void ValidateTripleTriadDeal(NativeTripleTriadRequest request, NativeCardInventory cards, NativeTripleTriadPlayState play)
+    private (CrossoverCardDefinition Definition, Albeoris.Games.FF8.Imaging.PixelImage? Front)? ReadCrossoverCardWithoutArtwork(int id)
+    {
+        return CrossoverCardKey.TryFromMatchId(id, out CrossoverCardKey key) && session.CardInventory?.CrossoverCards?.GetValueOrDefault(key.EnemyId) is { } stock ? (stock.Definition, null) : null;
+    }
+
+    private void ValidateTripleTriadDeal(NativeTripleTriadRequest request, NativeCardInventory cards, NativeTripleTriadPlayState play, IReadOnlyList<TripleTriadCard> definitions)
     {
         if (!play.RulesAccepted)
         {
@@ -246,7 +261,7 @@ internal sealed partial class GameWorld
         }
         if (play.Match is { } savedMatch)
         {
-            _ = TripleTriadMatch.Restore(tripleTriadCatalog!.Cards, savedMatch);
+            _ = TripleTriadMatch.Restore(definitions, savedMatch);
             int[] originalCards = play.SelectedCards.Concat(play.OpponentHand).ToArray();
             if (!savedMatch.BlockedCells.SequenceEqual(expectedBlocks.Cells) || savedMatch.UseModifiedSamePlus != request.UseModifiedSamePlus || savedMatch.Rules != request.Rules || Enumerable.Range(0, 2 * play.HandSize).Any(index => savedMatch.InitialHands[savedMatch.InstanceOrder[index] / play.HandSize][savedMatch.InstanceOrder[index] % play.HandSize] != originalCards[index]))
             {
@@ -312,7 +327,7 @@ internal sealed partial class GameWorld
         int[] slots = [];
         if (!chooseCards)
         {
-            slots = eligibleSlots.OrderByDescending(slot => tripleTriadCatalog!.TradePriority(losingHand[slot])).ThenBy(slot => slot).Take(count).ToArray();
+            slots = eligibleSlots.OrderByDescending(slot => CrossoverCardKey.TryFromMatchId(losingHand[slot], out CrossoverCardKey key) ? CrossoverCards.TradePriority(session.CardInventory!.CrossoverCards![key.EnemyId].Definition) : tripleTriadCatalog!.TradePriority(losingHand[slot])).ThenBy(slot => slot).Take(count).ToArray();
         }
         tripleTriad!.BeginTradeSettlement(play.SelectedCards, play.OpponentHand, match.OriginalInstanceFinalOwners, rule, count, chooseCards, slots, CompleteTripleTriad, participants);
     }
@@ -325,7 +340,7 @@ internal sealed partial class GameWorld
         TripleTriadTradeResult settlement = TripleTriadTrade.Settle(session.CardInventory!, play.SelectedCards, play.OpponentHand, match.OriginalInstanceFinalOwners, (TripleTriadTradeRule)request.TradeRule, request.OpponentOwner, play.RewardParticipants!, selectedSlots);
         int result = match.Outcome == TripleTriadOutcome.PlayerWin ? 0 : match.Outcome == TripleTriadOutcome.OpponentWin ? 1 : 2;
         NativeCardInventory next = settlement.Inventory.CompleteMatch(result, play.RandomState);
-        bool rareCardLost = settlement.LostCardIds.Any(id => id >= NativeCardInventory.CommonCardCount);
+        bool rareCardLost = settlement.LostCardIds.Any(id => id is >= NativeCardInventory.CommonCardCount and < NativeCardInventory.CardCount);
         bool cardsClubMaster = request.OpponentOwner == 0xCA && settlement.TookOpponentInstance;
         void ReturnToField()
         {

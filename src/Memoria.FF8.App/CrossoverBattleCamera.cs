@@ -46,7 +46,7 @@ internal static class CrossoverBattleCamera
     internal static bool IsSummon(BattleNativeAction action)
     {
         // An Item keeps the host camera while its independent summon supplies contact and effect execution.
-        return action.Command != 4 && action.ReadPresentationInvocation().Command is 38 or 244 or 254;
+        return action.Command != 4 && action.ReadPresentationInvocation().Command is 38 or 244 or 245 or 254;
     }
 
     internal static NativeBattleCameraPose CaptureHostPose(SceneCameraPlacement host, CrossoverGunbladeHostPlacement placement)

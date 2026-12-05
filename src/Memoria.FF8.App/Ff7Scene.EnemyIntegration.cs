@@ -50,8 +50,11 @@ internal sealed partial class Ff7Scene
 
     private void ApplyEnemyIntegration()
     {
-        bool enabled = (envelope.EnemyIntegration ?? new()).Effective && enemyExtensionCatalog.Count > 0;
-        Session?.ConfigureEnemyExtensions(enemyExtensionCatalog, enabled, ReadEnemyIntegrationPartyLevels, () => ReadEnemyIntegrationLevelRules(enabled));
+        Ff7EnemyIntegrationContext integration = envelope.EnemyIntegration ?? new();
+        bool enabled = integration.Effective && enemyExtensionCatalog.Count > 0;
+        Ff7EnemyExtensionCatalog active = enabled ? enemyExtensionCatalog :
+            integration.Preference == Ff7EnemyIntegrationPreference.Automatic && MixedCombatEnabled ? enemyExtensionCatalog.MonsterActionsOnly() : Ff7EnemyExtensionCatalog.Empty;
+        Session?.ConfigureEnemyExtensions(active, active.Count > 0, ReadEnemyIntegrationPartyLevels, () => ReadEnemyIntegrationLevelRules(enabled));
     }
 
     private Ff7EnemyLevelRules? ReadEnemyIntegrationLevelRules(bool extensionsEnabled)

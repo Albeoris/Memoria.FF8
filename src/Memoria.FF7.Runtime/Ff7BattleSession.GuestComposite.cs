@@ -37,7 +37,7 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("The composite action lost its origin source owner.");
         }
-        if (continuation is null && (!CanAct(Actor(command.ActorSlot)) && !CanDispatchAngeloWhileKnockedOut(command) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses)))
+        if (continuation is null && (!CanAct(Actor(command.ActorSlot)) && !CanDispatchAngeloWhileKnockedOut(command) && !IsIndependentGuestSupport(command) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses)))
         {
             if (command.GuestReaction is null)
             {
@@ -45,10 +45,20 @@ public sealed partial class Ff7BattleSession
             }
             return;
         }
-        if (command.GuestReaction is Ff7BattleGuestReaction.AngeloRecover or Ff7BattleGuestReaction.AngeloReverse or Ff7BattleGuestReaction.AngeloRush &&
+        if (command.GuestReaction is Ff7BattleGuestReaction.AngeloRecover or Ff7BattleGuestReaction.AngeloReverse or Ff7BattleGuestReaction.AngeloRush or Ff7BattleGuestReaction.AngeloPeriodic &&
             (!GuestMagicTargetIsLegal(guest, command.GuestAbility, Actor(invocation.TargetSlot)) || command.GuestReaction == Ff7BattleGuestReaction.AngeloReverse && !CanDispatchAngeloWhileKnockedOut(command)))
         {
             return;
+        }
+        if (command.GuestReaction == Ff7BattleGuestReaction.AutomaticGuardian)
+        {
+            ushort legal = Mask(state.Actors.Where(actor => (command.TargetMask & 1 << actor.Actor.Slot) != 0 && GuestMagicTargetIsLegal(guest, command.GuestAbility, actor)));
+            if (legal == 0)
+            {
+                return;
+            }
+            command = command with { TargetMask = legal };
+            invocation = GuestInvocation(command, Tick);
         }
         if (program.Phases.Count == 0 || program.Phases.Any(phase => phase is null || phase.Repetitions is < 1 or > 255 || !Enum.IsDefined(phase.TargetPolicy)))
         {
@@ -357,7 +367,8 @@ public sealed partial class Ff7BattleSession
                     Ff7BattleGuestGuardianContact? guardian = reflected is null && attack.BaseDamage is not null && GetGuestAttack(command.ActorSlot) is IFf7BattleGuestGuardian provider && provider.IsGuardianForceAbility(command.GuestAbility)
                         ? new(projectedSource, targetStats, candidateRandom.Capture())
                         : null;
-                    Ff7BattleActionReceipt receipt = reflected?.Receipt ?? Ff7NativeBattleActionResolver.ResolveGuestContact(projectedSource, sourceVitals, targetStats, targetVitals, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot));
+                    Ff7BattleActionReceipt receipt = reflected?.Receipt ?? ResolveIndependentSupportContact(slot, sourceVitals, targetVitals, attack, candidateRandom) ??
+                        Ff7NativeBattleActionResolver.ResolveGuestContact(projectedSource, sourceVitals, targetStats, targetVitals, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot));
                     receipt = LimitGuestInvincibility(target, attack, receipt);
                     receipt = Ff7NativeBattleActionResolver.ApplyPreparedGuestContact(sourceVitals, targetVitals, receipt, attack, slot == command.ActorSlot);
                     Ff7BattleGuestPhysicalHit prepared = description with { Attack = attack, PreparedContact = new(invocation with { TargetSlot = slot }, sourceVitals, targetVitals, receipt) { Guardian = guardian } };
@@ -441,6 +452,12 @@ public sealed partial class Ff7BattleSession
             ApplyGuestCompositeReflections(contact.Reflections);
             int target = contact.HitDescription.PreparedContact!.Invocation.TargetSlot;
             Ff7BattleGuestPhysicalHit applied = ApplyGuestGuardianBoost(contact.HitDescription, update.GuardianBoostPercent);
+            if (applied.Attack.GuestSupportEject && applied.PreparedContact is { Receipt.Damage.Missed: false } prepared && !CanForceRemoveGuestMonster(target))
+            {
+                Ff7BattleActionVitals currentTarget = BattleContactVitals(Actor(target));
+                Ff7BattleActionReceipt miss = new(prepared.SourceBefore, currentTarget, new(true, false, 0), 0, 0) { SuppressNumericPopup = true };
+                applied = applied with { PreparedContact = prepared with { Receipt = miss } };
+            }
             ApplyGuestHit(active.Command, target, applied);
             if (applied != contact.HitDescription)
             {
@@ -462,6 +479,10 @@ public sealed partial class Ff7BattleSession
             {
                 throw new InvalidDataException("The composite presentation completed before settling its contact schedule.");
             }
+            if (update.CompletionMessage is { } message)
+            {
+                state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
+            }
             PublishGuestSourceInteraction(active.Command, invocation.TargetSlot);
             if (active.GuestContinuation is { } continuation)
             {
@@ -470,6 +491,7 @@ public sealed partial class Ff7BattleSession
                 return;
             }
             CompleteGuestMagic(active.Command);
+            QueueGuestPhoenixRevival(active.Command);
             state = state with { Action = null };
             CompleteEconomyStatusPhase();
             FlushFormationAi();

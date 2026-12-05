@@ -9,7 +9,7 @@ using System.Collections.Immutable;
 namespace Memoria.FF8.GameUi;
 
 /// <summary>Loads original artwork on demand; menu panels remain procedural.</summary>
-internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null)
+internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null)
 {
     private NativeMenuArtwork? portraits;
     private CardArtwork? cards;
@@ -98,6 +98,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.AngeloPortrait => Portraits.AngeloPortrait,
             UiImageKind.ChocoboPortrait => Portraits.ChocoboPortrait,
             UiImageKind.GrieverPortrait => Portraits.GrieverPortrait,
+            UiImageKind.Card when CrossoverCardKey.TryFromMatchId(source.Id, out _) => ReadCardFace(source.Id, 0, fontFamily),
             UiImageKind.Card => (cards ??= CardArtwork.Load(gameDirectory, resources)).GetFront(source.Id),
             UiImageKind.CardElement => (tripleTriad ??= NativeTripleTriadArtwork.Load(gameDirectory, resources)).GetElement((TripleTriadElement)source.Id),
             UiImageKind.CardFace => ReadCardFace(source.Id, source.Palette, fontFamily, modifier: source.RankModifier),
@@ -151,10 +152,22 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
         return image;
     }
 
+    internal void InvalidateCrossoverCards()
+    {
+        foreach (var key in cardFaces.Keys.Where(key => CrossoverCardKey.TryFromMatchId(key.Id, out _)).ToArray())
+        {
+            cardFaces.Remove(key);
+        }
+    }
+
     private PixelImage ReadCardFace(int cardId, int owner, string fontFamily, bool grayscale = false, int modifier = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(cardId);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(cardId, CardArtwork.CardCount);
+        bool crossover = CrossoverCardKey.TryFromMatchId(cardId, out _);
+        if (!crossover)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(cardId, CardArtwork.CardCount);
+        }
         if (cardFontFamily != fontFamily)
         {
             cardComposer = new CardFaceComposer(fontFamily);
@@ -170,6 +183,23 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
                 return image;
             }
             tripleTriad ??= NativeTripleTriadArtwork.Load(gameDirectory, resources);
+            if (crossover)
+            {
+                if (readCrossoverCardArt?.Invoke(cardId) is not { } guest)
+                {
+                    return cardBack ??= tripleTriad.Back;
+                }
+                CrossoverCardKey.TryFromMatchId(cardId, out CrossoverCardKey key);
+                TripleTriadCard guestCard = guest.Definition.MatchCard(key);
+                PixelImage? guestElement = guestCard.Element == TripleTriadElement.None ? null : tripleTriad.GetElement(guestCard.Element);
+                image = cardComposer!.Compose(guest.Front ?? new PixelImage(CardFaceComposer.Size, CardFaceComposer.Size), guestCard, owner, guestElement, modifier);
+                if (guestElement is not null)
+                {
+                    resources?.RegisterTextureImageDependencies(image, [guestElement]);
+                }
+                cardFaces.Add((cardId, owner, modifier, false), image);
+                return image;
+            }
             if (cardDefinitions.IsDefault)
             {
                 using IResourceSource? source = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;

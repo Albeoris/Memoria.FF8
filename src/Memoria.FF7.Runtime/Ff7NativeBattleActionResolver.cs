@@ -479,7 +479,7 @@ public static class Ff7NativeBattleActionResolver
     {
         if (prepared.Damage.Missed)
         {
-            return new(source, target, prepared.Damage, 0, 0);
+            return new(source, target, prepared.Damage, 0, 0) { SuppressNumericPopup = prepared.SuppressNumericPopup };
         }
         uint statuses = (target.Statuses & ~prepared.RemovedStatuses) | prepared.AddedStatuses;
         bool offensiveRevival = prepared.OffensiveRevival;
@@ -499,6 +499,7 @@ public static class Ff7NativeBattleActionResolver
             RemovedOriginSavedStatuses = prepared.RemovedOriginSavedStatuses,
             OffensiveRevival = prepared.OffensiveRevival,
             SourceHitPointDamage = prepared.SourceHitPointDamage,
+            SuppressNumericPopup = prepared.SuppressNumericPopup,
             AddedParameterStatus = prepared.AddedParameterStatus,
             RemovedParameterStatus = prepared.RemovedParameterStatus
         };

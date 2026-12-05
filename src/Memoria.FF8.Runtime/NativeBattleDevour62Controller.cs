@@ -122,11 +122,19 @@ public static class NativeBattleDevour62Controller
             NativeBattleModulePoolTask task = hierarchy.Read(address);
             if (task.Callback == NativeBattleDevour62Profile.TargetCallback)
             {
-                task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
-                NativeBattleGraphicsModel model = inputs.ReadModel(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner);
-                NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Devour target requires its pose.");
-                NativeBattlePoseSource pose = inputs.ReadPoseSource(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner);
-                task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, pose, pose.Sample(sequence.Pose ?? throw new NotSupportedException("Devour target requires its selected pose."), sequence.PoseFrame114 ?? throw new NotSupportedException("Devour target requires its pose frame."), sequence.PoseFlags109));
+                BattleModelOwner owner = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
+                if (inputs.ReadForeignTarget?.Invoke(owner) is { } foreign)
+                {
+                    task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, foreign);
+                }
+                else
+                {
+                    task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
+                    NativeBattleGraphicsModel model = inputs.ReadModel(owner);
+                    NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Devour target requires its pose.");
+                    NativeBattlePoseSource pose = inputs.ReadPoseSource(owner);
+                    task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, pose, pose.Sample(sequence.Pose ?? throw new NotSupportedException("Devour target requires its selected pose."), sequence.PoseFrame114 ?? throw new NotSupportedException("Devour target requires its pose frame."), sequence.PoseFlags109));
+                }
                 hierarchy = hierarchy.Write(address, task);
                 Target();
             }

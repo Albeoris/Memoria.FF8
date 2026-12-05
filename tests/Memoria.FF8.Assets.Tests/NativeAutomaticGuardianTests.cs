@@ -30,8 +30,9 @@ public sealed class NativeAutomaticGuardianTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
-        BattleDefinition definition = ExpandedDefinition(game, assets, flags, phase);
-        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateInstalledSupportBattle(game, assets, flags, phase, BattleAtbMode.TurnBased, effects: [effect]);
+        FinishEntry(battle);
+        BattleDefinition definition = battle.ReadDefinition();
         BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
         Assert.Equal("party-0", queued.ActorId);
         Assert.Equal("enemy-0", queued.TargetId);
@@ -51,7 +52,7 @@ public sealed class NativeAutomaticGuardianTests
             battle.Tick();
             restored.Tick();
         }
-        Assert.Equal(Enumerable.Range(0, 6).Select(index => $"enemy-{index}"), battle.Events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
+        Assert.Equal(definition.Combatants.Where(actor => !actor.IsPlayer).Select(actor => actor.Id), battle.Events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
@@ -60,14 +61,15 @@ public sealed class NativeAutomaticGuardianTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
-        BattleDefinition definition = ExpandedDefinition(game, assets, 8, 0);
-        BattleSession battle = new(definition, BattleAtbMode.Normal);
-        BattleSnapshot initial = battle.Capture();
+        BattleSession battle = CreateInstalledSupportBattle(game, assets, 8, 0, BattleAtbMode.Normal);
+        FinishEntry(battle);
+        BattleDefinition definition = battle.ReadDefinition();
+        BattleSnapshot initial = battle.CaptureForContinuation();
         Assert.Empty(battle.QueuedActions);
         Assert.Equal(0, initial.NativeSupport!.GilgameshUsed);
         NativeBattleRandomState expected = definition.InitialRandom!.Draw(out _);
         Assert.Equal(expected.Indexes, initial.Random!.Indexes);
-        battle = BattleSession.Restore(initial with { NativeSupport = initial.NativeSupport with { Cooldown = 0 } });
+        battle = NativeBattleTypedFixture.RestoreBattle(initial with { NativeSupport = initial.NativeSupport with { Cooldown = 0 } });
         BattleSession restored = RestoreGuardianBattle(battle);
         battle.Tick();
         restored.Tick();
@@ -77,7 +79,7 @@ public sealed class NativeAutomaticGuardianTests
         expected = expected.Draw(out _).Draw(out _);
         Assert.Equal(expected.Indexes, battle.Capture().Random!.Indexes);
 
-        BattleSession alreadyUsed = BattleSession.Restore(initial with { NativeSupport = initial.NativeSupport with { Cooldown = 0, GilgameshUsed = 1 } });
+        BattleSession alreadyUsed = NativeBattleTypedFixture.RestoreBattle(initial with { NativeSupport = initial.NativeSupport with { Cooldown = 0, GilgameshUsed = 1 } });
         alreadyUsed.Tick();
         Assert.Empty(alreadyUsed.QueuedActions);
         Assert.Equal(initial.Random.Indexes, alreadyUsed.Capture().Random!.Indexes);
@@ -102,8 +104,8 @@ public sealed class NativeAutomaticGuardianTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
-        BattleDefinition definition = ExpandedDefinition(game, assets, 2, 1) with { NativeSupportRules = null };
-        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateInstalledSupportBattle(game, assets, 2, 1, BattleAtbMode.TurnBased, retainSupport: false);
+        FinishEntry(battle);
         battle.Tick();
         BattleSession restored = RestoreGuardianBattle(battle);
         Assert.Null(restored.Capture().NativeSupport);
@@ -117,13 +119,14 @@ public sealed class NativeAutomaticGuardianTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
-        BattleDefinition definition = ExpandedDefinition(game, assets, 0x0A, 1) with { GuardianForces = [new(0, 0, 100, false)] };
-        BattleSession battle = new(definition, BattleAtbMode.Normal);
-        BattleSnapshot initial = battle.Capture();
+        BattleSession battle = CreateInstalledSupportBattle(game, assets, 0x0A, 1, BattleAtbMode.Normal, acquiredGuardian: false);
+        FinishEntry(battle);
+        BattleDefinition definition = battle.ReadDefinition();
+        BattleSnapshot initial = battle.CaptureForContinuation();
         Assert.True(initial.NativeSupport!.EntryInitialized);
         Assert.Empty(battle.QueuedActions);
         Assert.Equal(definition.InitialRandom!.Indexes, initial.Random!.Indexes);
-        battle = BattleSession.Restore(initial with { NativeSupport = initial.NativeSupport with { Cooldown = 0 } });
+        battle = NativeBattleTypedFixture.RestoreBattle(initial with { NativeSupport = initial.NativeSupport with { Cooldown = 0 } });
         battle.Tick();
         Assert.DoesNotContain(battle.QueuedActions, command => command.NativePlayerReaction is not null);
         Assert.Equal(0, battle.Capture().NativeSupport!.GilgameshUsed);
@@ -154,11 +157,7 @@ public sealed class NativeAutomaticGuardianTests
         BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphicsResources);
         Assert.False(battle.Capture().NativeSupport!.EntryInitialized);
         Assert.Empty(battle.QueuedActions);
-        for (int callback = 0; callback < 200 && !battle.NativeEntryReady; callback++)
-        {
-            battle.AdvanceNativeGraphicsPresentation(TimeSpan.FromTicks(333_334));
-        }
-        Assert.True(battle.NativeEntryReady);
+        FinishEntry(battle);
         NativeBattleSupportState state = battle.Capture().NativeSupport!;
         Assert.True(state.EntryInitialized);
         Assert.Equal((ushort)assets.ReadNativeSupportRules().Cooldown, state.Cooldown);
@@ -172,12 +171,12 @@ public sealed class NativeAutomaticGuardianTests
         {
             BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
             Assert.Equal((byte)245, queued.NativeQueuedCommand);
-            Assert.Null(queued.NativeAction);
+            Assert.Equal((ushort)expectedId, queued.NativeAction?.ActionId);
             Assert.Equal((byte)expectedId, state.SelectedAction);
         }
         Assert.Equal(0, battle.Frame);
-        string snapshot = JsonSerializer.Serialize(battle.Capture());
-        Assert.Equal(snapshot, JsonSerializer.Serialize(BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(snapshot)!).Capture()));
+        string snapshot = JsonSerializer.Serialize(battle.CaptureForContinuation());
+        Assert.Equal(snapshot, JsonSerializer.Serialize(RestoreGuardianBattle(battle).CaptureForContinuation()));
     }
 
     [Theory]
@@ -499,7 +498,44 @@ public sealed class NativeAutomaticGuardianTests
 
     private static BattleSession RestoreGuardianBattle(BattleSession battle)
     {
-        return BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        return NativeBattleTypedFixture.RestoreBattle(battle.CaptureForContinuation());
+    }
+
+    private static void FinishEntry(BattleSession battle)
+    {
+        for (int callback = 0; callback < 200 && !battle.NativeEntryReady; callback++)
+        {
+            battle.AdvanceNativeGraphicsPresentation(TimeSpan.FromTicks(333_334));
+        }
+        Assert.True(battle.NativeEntryReady);
+    }
+
+    private static BattleSession CreateInstalledSupportBattle(GameAssets game, BattleAssets assets, byte flags, byte phase, BattleAtbMode mode, bool retainSupport = true, bool acquiredGuardian = true, ushort[]? effects = null)
+    {
+        BattleEncounter formation = assets.LoadEncounter(548);
+        BattleStage stage = assets.LoadStage(formation.StageId);
+        BattleCombatantDefinition player = new() { Id = "party-0", Name = "Squall", IsPlayer = true, ModelId = 0, WeaponId = 0, InitialAtb = BattleSession.AtbMaximum };
+        BattleCombatantDefinition[] enemies = formation.Enemies.Select(enemy => new BattleCombatantDefinition
+        {
+            Id = $"enemy-{enemy.Slot}", Name = assets.ReadEnemyName(enemy.ModelId), ModelId = enemy.ModelId, SceneSlot = enemy.Slot,
+            Information246 = assets.ReadEnemyNativeInformation246(enemy.ModelId), MaximumHp = 10000, CurrentHp = 10000, Speed = 1, NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray()
+        }).ToArray();
+        BattleCombatantDefinition[] actors = [player, .. enemies];
+        NativeBattleMusicEntryPreparation music = NativeBattleMusicFixture.Prepare(game, formation.Id);
+        BattleDefinition initial = Definition(game, assets, flags, actors);
+        BattleDefinition definition = initial with
+        {
+            EncounterId = formation.Id, StageId = formation.StageId, NativeEntry = new(0, 0), NativeFlags = 0x80,
+            NativeClockRules = assets.ReadNativeClockRules(), NativeBattleSpeed = 0, NativeStatusRules = assets.ReadNativeStatusRules(0),
+            NativeSupportRules = retainSupport ? initial.NativeSupportRules : null, GuardianForces = acquiredGuardian ? initial.GuardianForces : [new(0, 0, 100, false)],
+            InitialRandom = NativeBattleRandomState.ForecastPhase(phase), NativeGlobalRandom = new(0), NativeCrtRandom = new(1),
+            NativeMusicProcess = music.MusicProcess, NativeGlobalSoundProcess = music.SoundProcess, NativeEntryWaveFile = assets.ReadNativeBattleFile(0xA5),
+            NativeStageSource = stage.NativeSource, NativeStageCameraBank = stage.NativeCameraBank, NativeStageCameraSelectors = [formation.PrimaryCamera, formation.AlternativeCamera], NativeStageCameraControl = stage.NativeCameraControl,
+            NativeEffectCatalog = game.ReadNativeEffectCatalogForEffects(effects ?? []), NativeCommonEffectTexture = game.ReadNativeCommonEffectTexture(), NativeModuleResources = game.ReadNativeBattleModuleResources(),
+            NativeGlobalMessages = assets.ReadNativeGlobalBattleMessages(), NativeMessageSpeed = game.ReadNewGameInputConfiguration().BattleMessageSpeed,
+            NativeVibrationProcess = NativeVibrationProcessState.FromColdProcess(), NativeVictoryFile = assets.ReadNativeBattleFile(766)
+        };
+        return NativeBattleTypedFixture.CreateBattle(definition, mode, assets.ReadNativeGraphicsDefinition(actors, game.ReadNativeBattleGraphicsRules(), formation));
     }
 
     private static BattleDefinition Definition(GameAssets game, BattleAssets assets, byte flags, BattleCombatantDefinition[] actors)

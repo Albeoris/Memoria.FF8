@@ -43,7 +43,7 @@ public sealed record NativeTripleTriadPlayState
         {
             throw new InvalidDataException("An active card module cannot contain a returned quit prompt or random draws during its initial fade.");
         }
-        if (RedrawsUsed is < 0 or > 3 || !TripleTriadSettings.IsValidDeal(Width, Height, HandSize, BlockedCellCount) || Version != 1 || string.IsNullOrWhiteSpace(RequestIdentity) || OpponentHand is null || OpponentHand.Length != (RulesAccepted ? HandSize : 0) || OpponentHand.Any(id => id is < 0 or >= 110) || DealRandomState.HasValue != RulesAccepted || SelectedCards is null || SelectedCards.Length > HandSize || SelectedCards.Any(id => id is < 0 or >= 110) || (Match is not null) != (SelectedCards.Length == HandSize))
+        if (RedrawsUsed is < 0 or > 3 || !TripleTriadSettings.IsValidDeal(Width, Height, HandSize, BlockedCellCount) || Version != 1 || string.IsNullOrWhiteSpace(RequestIdentity) || OpponentHand is null || OpponentHand.Length != (RulesAccepted ? HandSize : 0) || OpponentHand.Any(id => id is < 0 or >= 110) || DealRandomState.HasValue != RulesAccepted || SelectedCards is null || SelectedCards.Length > HandSize || SelectedCards.Any(id => !CrossoverCardKey.IsPlayableId(id)) || (Match is not null) != (SelectedCards.Length == HandSize))
         {
             throw new InvalidDataException("Native Triple Triad requires its exact suspended request, deal and selected cards.");
         }

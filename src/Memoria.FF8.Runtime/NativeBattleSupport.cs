@@ -64,14 +64,14 @@ public sealed partial class BattleSession
         byte flags = NativeSupportFlags(0x0A);
         bool hasGuardianLevel = HasAcquiredGuardianForce;
         //47CCB0 case3 calls482E00,4831F0,482F70 in this order.
-        if (hasGuardianLevel && (flags & 2) != 0 && !IsGuardianSummonOccupied && NativeOdinTargetsEligible() && NextRandomByte() <= 32)
+        if (NativeBattleSupportPolicy.RollOdin(flags, hasGuardianLevel, IsGuardianSummonOccupied, NativeOdinTargetsEligible, NextRandomByte))
         {
             QueueNativeAutomaticGuardian(0);
         }
         byte gilgameshUsed = 0;
-        if (hasGuardianLevel && (flags & 8) != 0 && !IsGuardianSummonOccupied && NextRandomByte() <= 8)
+        if (NativeBattleSupportPolicy.RollGilgamesh(flags, hasGuardianLevel, IsGuardianSummonOccupied, false, true, NextRandomByte) is byte gilgamesh)
         {
-            QueueNativeAutomaticGuardian(checked((byte)(NextRandomByte() / 64 + 7)));
+            QueueNativeAutomaticGuardian(gilgamesh);
             gilgameshUsed = 1;
         }
         nativeSupport = nativeSupport! with { EntryInitialized = true, Cooldown = definition.NativeSupportRules!.Cooldown, GilgameshUsed = gilgameshUsed };
@@ -107,7 +107,7 @@ public sealed partial class BattleSession
         QueueExpandedAutomaticGuardian(id);
     }
 
-    private static BattleNativeAction NativePhoenixRevivalAction()
+    public static BattleNativeAction NativePhoenixRevivalAction()
     {
         //48FE20 command0/8 sets element0, status attack255, saved status1 and battle status0 before491940.
         //This executable command has no kernel record; empty immutable records express that source explicitly.

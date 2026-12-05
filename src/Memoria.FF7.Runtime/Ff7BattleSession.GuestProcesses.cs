@@ -210,6 +210,15 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("A presentation-only process cannot publish numerical contacts.");
         }
+        if (step.OperationContact is { } contact)
+        {
+            if (active.Applied)
+            {
+                throw new InvalidDataException("A presentation operation cannot publish a second contact.");
+            }
+            string message = contact(random.NextByte);
+            state = state with { Action = active with { Applied = true }, Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
+        }
         if (step.Completed)
         {
             if (step.CompletionMessage is { } message)

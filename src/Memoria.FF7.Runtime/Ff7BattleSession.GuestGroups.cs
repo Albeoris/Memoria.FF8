@@ -84,7 +84,7 @@ public sealed partial class Ff7BattleSession
 
     private bool SubmitGuestMagicTargets(int slot, ushort targets, ushort ability, bool group)
     {
-        if (ability is 0 or 0xF00B or 0xF00C or 0xF00D || Outcome != Ff7BattleOutcome.Fighting || GetGuestAttack(slot) is not IFf7BattleGuestAttack guest || ReadyPlayer != slot || !CanAct(Actor(slot)))
+        if (ability is 0 or >= 0xF00B and <= 0xF00E or 0xF500 or 0xF501 or 0xF5FF or >= 0xF507 and <= 0xF50A || Outcome != Ff7BattleOutcome.Fighting || GetGuestAttack(slot) is not IFf7BattleGuestAttack guest || ReadyPlayer != slot || !CanAct(Actor(slot)))
         {
             return false;
         }

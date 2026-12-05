@@ -29,6 +29,15 @@ This Scan-only contribution does not promote the target's level or alter its sta
 | `rewardGrowth` | Separate native-unit FFVII multiplier rows for `exp`, `ap`, and `gil`. These are not FFVIII EXP or GF AP amounts. |
 | `drawTiers` | Increasing `minimumDelta` boundaries, each with at most four distinct `{magicId,resistance}` slots. IDs 1–56 are stocked FFVIII spells. IDs 64–79 select FFVIII Guardian Force IDs 0–15. |
 | `itemReplacements` | Explicit `{minimumDelta,channel,fromItemId,toItemId}` replacements; the bundled content uses only native `drop` and `steal` channels. |
+| `removal` | `{disposition,excludedFormations?}` with `ordinary`, `protected`, or `uncatalogued` and optional distinct formation IDs from 0 to 1023. Only `ordinary` can offer Card or Devour. Native instant-death immunity, active protection, the target's boss death kind and actor availability still apply. |
+| `card` | Collectible `{name,level,top,right,bottom,left,element,recipe,defeatRate?}`. The FFVII enemy ID supplies the persistent card identity. Levels are 1–5, each side is 1–10, and the element is `none`, `fire`, `ice`, `thunder`, `earth`, `poison`, `wind`, `water`, or `holy`. |
+| `devour` | `{mediumLevel,highLevel,low,medium,high,outcome?}`. The thresholds select a meal using the current resolved enemy level. Each band is a native FFVIII kernel Devour effect index from 0 to 15. The optional outcome is the native success contact byte and defaults to zero. |
+
+A card's recipe specifies `{world,itemId,cards,quantity}`. Use `ff7` with FFVII inventory IDs 0–319 and output quantities 1–99, or `ff8` with FFVIII item IDs 1–198 and quantities 1–100. Each recipe consumes 1–100 copies per batch. Earned cards retain their definition in the FFVIII collection and may be refined when the corresponding world inventory is available. The card art comes from the user's installed resources.
+
+An ordinary enemy requires both the `ordinary` removal declaration and a defined card or meal to support the corresponding command. A protected collectible can specify `defeatRate` (0–255). A roll at or below that byte adds a card offer to a normal victory over the enemy. The built-in uses FFVIII's common threshold of eight for native Death-immune ordinary species and preserves the installed donor's guaranteed rate where applicable. Bosses, companion actors in scripted multipart encounters and unrepresentable actors have no such offer. The same defeat cannot grant a Card conversion and a dropped card.
+
+Card uses FFVIII's weakened-target chance and the collection limit. A successful conversion survives a return from battle. Devour uses the source character's current HP, the target's current HP and the authored level band. Unsuccessful Devour contacts deal eight damage. Successful Card and Devour receive ordinary defeat credit and AP without adding enemy EXP. The origin owns permanent meal gains and the FFVII battle owns contact, target removal and its normal Gil and items.
 
 Growth coefficients are four signed integers with a fixed scale of 1,000,000, in `[A,B,C,D]` order. The initial coefficient is 1,000,000 and the remaining coefficients are nonnegative. For `t=(L-L0)/max(1,100-L0)`, the multiplier is `A+B*t+C*t*t+D*t*t*t`, divided by the coefficient scale. The implementation uses checked wide arithmetic and rounds down. At `L<=L0`, it returns the unchanged native anchor. Constant rows need not be declared.
 
@@ -42,7 +51,7 @@ An item replacement starts only at a positive level delta. It selects an existin
 
 ## Composition
 
-The catalog composes disjoint changes to the same enemy ID. A Scan contribution can coexist with a separate HP contribution; different growth or reward row keys can coexist. Two writers of the same description, level policy, Draw table, growth row, reward row, or item selector/threshold fail with a diagnostic identifying the documents. Package order does not silently choose a winner.
+The catalog composes disjoint changes to the same enemy ID. A Scan contribution can coexist with a separate HP contribution. Different growth or reward row keys can coexist. Two writers of the same description, level policy, Draw table, removal policy, card, meal, growth row, reward row, or item selector/threshold fail with a diagnostic identifying the documents. Package order does not silently choose a winner.
 
 Level, statistic growth, Draw, rewards and item replacements are separate channels. Omitting Draw never disables another channel. A preserved level leaves level-delta tiers at their baseline. For compatibility with earlier documents, an omitted `scaleLevel` promotes level when statistic growth is declared; otherwise it preserves level. New documents should declare their intended level policy explicitly.
 
@@ -51,3 +60,5 @@ When a level-scaling extension is active, the campaign character cap limits nati
 Unknown executable properties, duplicate JSON properties, duplicate document or enemy IDs, unsupported coefficient rows, invalid magic identities and unordered Draw boundaries fail preparation. A failed candidate is not partially applied. Resolved encounter state is captured once, separately from the immutable source records and the authored declarations.
 
 The built-in [FFVII Enemy Integration package](../../Mods/Memoria/FF7EnemyIntegration/README.md) is a complete example of the declaration structure. Its activation preference and the existing source-data compatibility checks remain host responsibilities.
+
+Automatic mode loads the active package's monster actions in mapped FFVII combat with a suspended FFVIII party. Entering FFVII from FFVIII also activates the package's wider integration rules. The explicit campaign disable and package setup govern eligibility at entry. The current encounter retains its allocated profiles when the package changes.

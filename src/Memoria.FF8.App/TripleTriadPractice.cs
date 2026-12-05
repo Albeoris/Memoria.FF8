@@ -147,7 +147,7 @@ internal static class TripleTriadPractice
             randomState = board.RandomState;
             match.RestartSuddenDeath(match.CurrentPlayer, board.Elements);
         };
-        NativeCardInventory practiceCards = inventory ?? NativeCardInventory.CreateNewGame();
+        NativeCardInventory practiceCards = inventory is null ? NativeCardInventory.CreateNewGame() : inventory with { CrossoverCards = null };
         if (inventory is null)
         {
             foreach ((int id, int count) in collection)

@@ -24,6 +24,7 @@ public sealed partial class BattleSession
     {
         if (nativeBattleClock is not null && Outcome == BattleOutcome.Active)
         {
+            InitializeNativeSupportCallbacks();
             SetNativeBattleClockActive(true);
         }
     }

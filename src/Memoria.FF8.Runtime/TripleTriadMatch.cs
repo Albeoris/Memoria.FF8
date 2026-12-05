@@ -97,7 +97,7 @@ public sealed record TripleTriadSnapshot
 public sealed class TripleTriadMatch
 {
     private const TripleTriadRules SupportedRules = TripleTriadRules.Open | TripleTriadRules.Same | TripleTriadRules.Plus | TripleTriadRules.SameWall | TripleTriadRules.Elemental | TripleTriadRules.SuddenDeath | TripleTriadRules.Random;
-    private readonly TripleTriadCard[] cards;
+    private readonly IReadOnlyDictionary<int, TripleTriadCard> cards;
     private readonly string catalogHash;
     private int[][] initialHands;
     private int[] instanceOrder;
@@ -106,7 +106,7 @@ public sealed class TripleTriadMatch
     private TripleTriadElement[] boardElements;
     private readonly bool[] blocked;
 
-    private TripleTriadMatch(TripleTriadCard[] cards, string catalogHash, TripleTriadSnapshot snapshot)
+    private TripleTriadMatch(IReadOnlyDictionary<int, TripleTriadCard> cards, string catalogHash, TripleTriadSnapshot snapshot)
     {
         this.cards = cards;
         this.catalogHash = catalogHash;
@@ -189,7 +189,7 @@ public sealed class TripleTriadMatch
             Height = height,
             UseModifiedSamePlus = useModifiedSamePlus,
             BlockedCells = blockedCells?.ToArray() ?? [],
-            CatalogHash = HashCatalog(catalog),
+            CatalogHash = HashCatalog(catalog, playerHand.Concat(opponentHand)),
             Rules = rules,
             StartingPlayer = startingPlayer,
             CurrentPlayer = startingPlayer,
@@ -207,9 +207,10 @@ public sealed class TripleTriadMatch
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         TripleTriadCard[] catalog = ValidateCatalog(definitions);
-        string hash = HashCatalog(catalog);
-        ValidateSnapshot(snapshot, hash);
-        return new TripleTriadMatch(catalog, hash, snapshot);
+        IReadOnlyDictionary<int, TripleTriadCard> cards = catalog.ToDictionary(card => card.Id);
+        string hash = HashCatalog(catalog, snapshot.InitialHands?.Where(hand => hand is not null).SelectMany(hand => hand) ?? []);
+        ValidateSnapshot(snapshot, hash, cards);
+        return new TripleTriadMatch(cards, hash, snapshot);
     }
 
     public TripleTriadSnapshot CaptureSnapshot() => new()
@@ -234,7 +235,7 @@ public sealed class TripleTriadMatch
     /// <summary>Transient AI search state; guessed hands have no save provenance and must never be restored as gameplay snapshots.</summary>
     internal TripleTriadMatch CreateSimulation(int?[][]? replacementHands = null)
     {
-        if (replacementHands is not null && (replacementHands.Length != 2 || replacementHands.Any(hand => hand is null || hand.Length != HandSize || hand.Any(id => id.HasValue && (uint)id.Value >= 110))))
+        if (replacementHands is not null && (replacementHands.Length != 2 || replacementHands.Any(hand => hand is null || hand.Length != HandSize || hand.Any(id => id.HasValue && !cards.ContainsKey(id.Value)))))
         {
             throw new ArgumentException("Simulation hands require two arrays matching the hand size of valid card IDs.", nameof(replacementHands));
         }
@@ -306,7 +307,7 @@ public sealed class TripleTriadMatch
 
     public int GetElementModifier(int cardId, int cellIndex)
     {
-        if ((uint)cardId >= cards.Length || (uint)cellIndex >= board.Length)
+        if (!cards.ContainsKey(cardId) || (uint)cellIndex >= board.Length)
         {
             throw new ArgumentOutOfRangeException();
         }
@@ -542,14 +543,19 @@ public sealed class TripleTriadMatch
     private static TripleTriadCard[] ValidateCatalog(IReadOnlyList<TripleTriadCard> definitions)
     {
         ArgumentNullException.ThrowIfNull(definitions);
-        if (definitions.Count != 110 || definitions.Any(card => card is null) || definitions.Select(card => card.Id).Distinct().Count() != 110 || definitions.Any(card => (uint)card.Id >= 110 || card.Top is < 1 or > 10 || card.Right is < 1 or > 10 || card.Bottom is < 1 or > 10 || card.Left is < 1 or > 10 || !Enum.IsDefined(card.Element)))
+        if (definitions.Any(card => card is null) || definitions.Count(card => (uint)card.Id < NativeCardInventory.CardCount) != NativeCardInventory.CardCount || definitions.Select(card => card.Id).Distinct().Count() != definitions.Count || definitions.Any(card => !CrossoverCardKey.IsPlayableId(card.Id) || card.Top is < 1 or > 10 || card.Right is < 1 or > 10 || card.Bottom is < 1 or > 10 || card.Left is < 1 or > 10 || !Enum.IsDefined(card.Element)))
         {
-            throw new InvalidDataException("A catalog requires exactly the 110 unique card IDs and printed ranks from 1 through A (10).");
+            throw new InvalidDataException("A catalog requires all 110 resident card IDs, unique identities, and printed ranks from 1 through A (10).");
         }
         return definitions.OrderBy(card => card.Id).ToArray();
     }
 
-    private static string HashCatalog(TripleTriadCard[] definitions) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(";", definitions.Select(card => $"{card.Id},{card.Top},{card.Right},{card.Bottom},{card.Left},{(int)card.Element}")))));
+    private static string HashCatalog(TripleTriadCard[] definitions, IEnumerable<int> hands)
+    {
+        HashSet<int> selected = hands.ToHashSet();
+        IEnumerable<TripleTriadCard> used = definitions.Where(card => (uint)card.Id < NativeCardInventory.CardCount || selected.Contains(card.Id));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(";", used.Select(card => $"{card.Id},{card.Top},{card.Right},{card.Bottom},{card.Left},{(int)card.Element}")))));
+    }
 
     private static void ValidatePlayer(int player)
     {
@@ -567,7 +573,7 @@ public sealed class TripleTriadMatch
         }
     }
 
-    private static void ValidateSnapshot(TripleTriadSnapshot snapshot, string hash)
+    private static void ValidateSnapshot(TripleTriadSnapshot snapshot, string hash, IReadOnlyDictionary<int, TripleTriadCard> cards)
     {
         int handSize = snapshot.InitialHands is { Length: 2 } && snapshot.InitialHands[0] is { } firstHand ? firstHand.Length : 0;
         int cells = snapshot.Width * snapshot.Height;
@@ -576,7 +582,7 @@ public sealed class TripleTriadMatch
         {
             throw new InvalidDataException("Blocked cells must be unique board indices and cover at most one third of the board.");
         }
-        if (snapshot.Width is < 2 or > 5 || snapshot.Height is < 2 or > 5 || handSize < TripleTriadSettings.MinimumHandSize || snapshot.Version != 1 || snapshot.CatalogHash != hash || (snapshot.Rules & ~SupportedRules) != 0 || (uint)snapshot.StartingPlayer > 1 || (uint)snapshot.CurrentPlayer > 1 || snapshot.Round < 0 || snapshot.Round > 0 && !snapshot.Rules.HasFlag(TripleTriadRules.SuddenDeath) || snapshot.InitialHands is not { Length: 2 } || snapshot.Hands is not { Length: 2 } || snapshot.InitialHands.Any(hand => hand is null || hand.Length != handSize || hand.Any(id => (uint)id >= 110)) || snapshot.Hands.Any(hand => hand is null || hand.Length != handSize) || snapshot.Board is null || snapshot.Board.Length != cells || snapshot.BlockedCells.Any(cell => snapshot.Board[cell] is not null) || snapshot.InstanceOrder is null || snapshot.InstanceOrder.Length != instanceCount || snapshot.InstanceOrder.Distinct().Count() != instanceCount || snapshot.InstanceOrder.Any(source => (uint)source >= instanceCount))
+        if (snapshot.Width is < 2 or > 5 || snapshot.Height is < 2 or > 5 || handSize < TripleTriadSettings.MinimumHandSize || snapshot.Version != 1 || snapshot.CatalogHash != hash || (snapshot.Rules & ~SupportedRules) != 0 || (uint)snapshot.StartingPlayer > 1 || (uint)snapshot.CurrentPlayer > 1 || snapshot.Round < 0 || snapshot.Round > 0 && !snapshot.Rules.HasFlag(TripleTriadRules.SuddenDeath) || snapshot.InitialHands is not { Length: 2 } || snapshot.Hands is not { Length: 2 } || snapshot.InitialHands.Any(hand => hand is null || hand.Length != handSize || hand.Any(id => !cards.ContainsKey(id))) || snapshot.Hands.Any(hand => hand is null || hand.Length != handSize) || snapshot.Board is null || snapshot.Board.Length != cells || snapshot.BlockedCells.Any(cell => snapshot.Board[cell] is not null) || snapshot.InstanceOrder is null || snapshot.InstanceOrder.Length != instanceCount || snapshot.InstanceOrder.Distinct().Count() != instanceCount || snapshot.InstanceOrder.Any(source => (uint)source >= instanceCount))
         {
             throw new InvalidDataException("Malformed or incompatible Triple Triad snapshot.");
         }
@@ -598,7 +604,7 @@ public sealed class TripleTriadMatch
             {
                 continue;
             }
-            if ((uint)card.Owner > 1 || (uint)card.SourcePlayer > 1 || (uint)card.SourceHandIndex >= handSize || (uint)card.CardId >= 110 || snapshot.InitialHands[card.SourcePlayer][card.SourceHandIndex] != card.CardId || snapshot.Hands[card.SourcePlayer][card.SourceHandIndex] is not null || !sources.Add(card.SourcePlayer * handSize + card.SourceHandIndex))
+            if ((uint)card.Owner > 1 || (uint)card.SourcePlayer > 1 || (uint)card.SourceHandIndex >= handSize || snapshot.InitialHands[card.SourcePlayer][card.SourceHandIndex] != card.CardId || snapshot.Hands[card.SourcePlayer][card.SourceHandIndex] is not null || !sources.Add(card.SourcePlayer * handSize + card.SourceHandIndex))
             {
                 throw new InvalidDataException("A board card has an invalid owner, source slot or duplicate identity.");
             }

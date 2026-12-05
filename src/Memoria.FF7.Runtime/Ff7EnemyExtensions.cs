@@ -37,6 +37,31 @@ public sealed record Ff7EnemyDrawSlot(byte MagicId, byte Resistance)
 }
 public sealed record Ff7EnemyDrawTier(int MinimumDelta, Ff7EnemyDrawSlot[] Slots);
 public sealed record Ff7EnemyItemReplacement(int MinimumDelta, string Channel, [property: JsonRequired] short FromItemId, [property: JsonRequired] short ToItemId);
+public sealed record Ff7EnemyCardRecipe(string World, [property: JsonRequired] ushort ItemId, byte Cards, byte Quantity)
+{
+    internal bool IsSupported => World switch
+    {
+        "ff7" => ItemId < 320 && Quantity <= 99,
+        "ff8" => ItemId is >= 1 and <= 198,
+        _ => false
+    };
+}
+public sealed record Ff7EnemyCollectibleCard(string Name, byte Level, byte Top, byte Right, byte Bottom, byte Left, string Element, Ff7EnemyCardRecipe Recipe)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? DefeatRate { get; init; }
+}
+public sealed record Ff7EnemyDevourProfile(byte MediumLevel, byte HighLevel, [property: JsonRequired] byte Low, [property: JsonRequired] byte Medium, [property: JsonRequired] byte High)
+{
+    public const byte MaximumEffectIndex = 15;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public byte Outcome { get; init; }
+    public byte EffectFor(int level) => level < MediumLevel ? Low : level < HighLevel ? Medium : High;
+}
+public sealed record Ff7EnemyRemovalProfile(string Disposition, ushort[]? ExcludedFormations = null)
+{
+    public bool Permits(ushort formation) => Disposition == "ordinary" && ExcludedFormations?.Contains(formation) != true;
+}
 public sealed record Ff7EnemyExtensionDelta
 {
     [JsonRequired]
@@ -48,6 +73,9 @@ public sealed record Ff7EnemyExtensionDelta
     public Dictionary<string, int[]>? RewardGrowth { get; init; }
     public Ff7EnemyDrawTier[]? DrawTiers { get; init; }
     public Ff7EnemyItemReplacement[]? ItemReplacements { get; init; }
+    public Ff7EnemyCollectibleCard? Card { get; init; }
+    public Ff7EnemyDevourProfile? Devour { get; init; }
+    public Ff7EnemyRemovalProfile? Removal { get; init; }
 }
 public sealed record Ff7EnemyExtensionDocument(int SchemaVersion, string DocumentId, Ff7EnemyExtensionDelta[] Enemies)
 {
@@ -123,6 +151,22 @@ public sealed record Ff7EnemyExtensionDocument(int SchemaVersion, string Documen
             {
                 throw new InvalidDataException("Duplicate item delta channel/source/threshold.");
             }
+            if (enemy.Card is { } card && (string.IsNullOrWhiteSpace(card.Name) || card.Level is < 1 or > 5 || card.Top is < 1 or > 10 || card.Right is < 1 or > 10 || card.Bottom is < 1 or > 10 || card.Left is < 1 or > 10 || card.Element is not ("none" or "fire" or "ice" or "thunder" or "earth" or "poison" or "wind" or "water" or "holy") || card.Recipe is not { IsSupported: true, Cards: > 0 and <= 100, Quantity: > 0 and <= 100 }))
+            {
+                throw new InvalidDataException($"Enemy {enemy.EnemyId} has an invalid collectible card or world-qualified recipe.");
+            }
+            if (enemy.Card?.DefeatRate is not null && enemy.Removal is { Disposition: not "protected" })
+            {
+                throw new InvalidDataException($"Enemy {enemy.EnemyId} must be a protected collectible to specify a normal defeat card rate.");
+            }
+            if (enemy.Devour is { } devour && (devour.MediumLevel == 0 || devour.HighLevel < devour.MediumLevel || devour.Low > Ff7EnemyDevourProfile.MaximumEffectIndex || devour.Medium > Ff7EnemyDevourProfile.MaximumEffectIndex || devour.High > Ff7EnemyDevourProfile.MaximumEffectIndex))
+            {
+                throw new InvalidDataException($"Enemy {enemy.EnemyId} has invalid native Devour effect bands.");
+            }
+            if (enemy.Removal is { } removal && (removal.Disposition is not ("ordinary" or "protected" or "uncatalogued") || removal.ExcludedFormations is { } excluded && (excluded.Any(id => id >= 1024) || excluded.Distinct().Count() != excluded.Length)))
+            {
+                throw new InvalidDataException($"Enemy {enemy.EnemyId} has invalid forced-removal eligibility.");
+            }
         }
         return document;
     }
@@ -133,6 +177,7 @@ public sealed class Ff7EnemyExtensionCatalog
     public static Ff7EnemyExtensionCatalog Empty { get; } = new([]);
     private readonly Dictionary<short, Ff7EnemyExtensionDelta> enemies = [];
     public int Count => enemies.Count;
+    public IReadOnlyDictionary<short, Ff7EnemyCollectibleCard> Cards => enemies.Values.Where(enemy => enemy.Card is not null).ToDictionary(enemy => enemy.EnemyId, enemy => enemy.Card!);
     internal bool ScalesLevels => enemies.Values.Any(enemy => enemy.ScalesLevel);
 
     public Ff7EnemyExtensionCatalog(IEnumerable<Ff7EnemyExtensionDocument> documents)
@@ -154,7 +199,7 @@ public sealed class Ff7EnemyExtensionCatalog
                     continue;
                 }
                 bool itemOverlap = (existing.ItemReplacements ?? []).Any(a => (delta.ItemReplacements ?? []).Any(b => (a.Channel, a.FromItemId, a.MinimumDelta) == (b.Channel, b.FromItemId, b.MinimumDelta)));
-                if (existing.ScanDescription is not null && delta.ScanDescription is not null || existing.ScaleLevel is not null && delta.ScaleLevel is not null || existing.DrawTiers is not null && delta.DrawTiers is not null || itemOverlap || (existing.Growth?.Keys.Intersect(delta.Growth?.Keys.AsEnumerable() ?? []).Any() ?? false) || (existing.RewardGrowth?.Keys.Intersect(delta.RewardGrowth?.Keys.AsEnumerable() ?? []).Any() ?? false))
+                if (existing.ScanDescription is not null && delta.ScanDescription is not null || existing.ScaleLevel is not null && delta.ScaleLevel is not null || existing.DrawTiers is not null && delta.DrawTiers is not null || existing.Card is not null && delta.Card is not null || existing.Devour is not null && delta.Devour is not null || existing.Removal is not null && delta.Removal is not null || itemOverlap || (existing.Growth?.Keys.Intersect(delta.Growth?.Keys.AsEnumerable() ?? []).Any() ?? false) || (existing.RewardGrowth?.Keys.Intersect(delta.RewardGrowth?.Keys.AsEnumerable() ?? []).Any() ?? false))
                 {
                     throw new InvalidDataException($"Conflicting FFVII extension properties for enemy {delta.EnemyId}: {string.Join(", ", owners[delta.EnemyId])} and {document.DocumentId}.");
                 }
@@ -168,15 +213,28 @@ public sealed class Ff7EnemyExtensionCatalog
                 {
                     rewards.Add(row.Key, row.Value);
                 }
-                enemies[delta.EnemyId] = Clone(existing with { ScanDescription = delta.ScanDescription ?? existing.ScanDescription, ScaleLevel = delta.ScaleLevel ?? existing.ScaleLevel, DrawTiers = delta.DrawTiers ?? existing.DrawTiers, ItemReplacements = [.. existing.ItemReplacements ?? [], .. delta.ItemReplacements ?? []], Growth = growth, RewardGrowth = rewards });
+                enemies[delta.EnemyId] = Clone(existing with { ScanDescription = delta.ScanDescription ?? existing.ScanDescription, ScaleLevel = delta.ScaleLevel ?? existing.ScaleLevel, DrawTiers = delta.DrawTiers ?? existing.DrawTiers, ItemReplacements = [.. existing.ItemReplacements ?? [], .. delta.ItemReplacements ?? []], Growth = growth, RewardGrowth = rewards, Card = delta.Card ?? existing.Card, Devour = delta.Devour ?? existing.Devour, Removal = delta.Removal ?? existing.Removal });
                 owners[delta.EnemyId].Add(document.DocumentId);
+            }
+        }
+        foreach (Ff7EnemyExtensionDelta enemy in enemies.Values)
+        {
+            if (enemy.Card?.DefeatRate is not null && enemy.Removal?.Disposition != "protected")
+            {
+                throw new InvalidDataException($"Enemy {enemy.EnemyId} has a defeat card rate without its protected collectible declaration.");
             }
         }
     }
 
-    internal static Ff7EnemyExtensionDelta Clone(Ff7EnemyExtensionDelta source) => source with { Growth = source.Growth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), RewardGrowth = source.RewardGrowth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), DrawTiers = source.DrawTiers?.Select(t => t with { Slots = t.Slots.ToArray() }).ToArray(), ItemReplacements = source.ItemReplacements?.ToArray() };
+    internal static Ff7EnemyExtensionDelta Clone(Ff7EnemyExtensionDelta source) => source with { Growth = source.Growth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), RewardGrowth = source.RewardGrowth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), DrawTiers = source.DrawTiers?.Select(t => t with { Slots = t.Slots.ToArray() }).ToArray(), ItemReplacements = source.ItemReplacements?.ToArray(), Removal = source.Removal is { } removal ? removal with { ExcludedFormations = removal.ExcludedFormations?.ToArray() } : null };
 
     public Ff7EnemyExtensionDelta? Find(short id) => enemies.TryGetValue(id, out Ff7EnemyExtensionDelta? value) ? Clone(value) : null;
+
+    public Ff7EnemyExtensionCatalog MonsterActionsOnly()
+    {
+        Ff7EnemyExtensionDelta[] profiles = enemies.Values.Where(enemy => enemy.Removal is not null).Select(enemy => new Ff7EnemyExtensionDelta { EnemyId = enemy.EnemyId, Removal = enemy.Removal, Card = enemy.Card, Devour = enemy.Devour }).ToArray();
+        return profiles.Length == 0 ? Empty : new([new(1, "retained-monster-actions", profiles)]);
+    }
 
     public static int Scale(int baseline, int level, int baseLevel, int[] coefficients, int maximum)
     {

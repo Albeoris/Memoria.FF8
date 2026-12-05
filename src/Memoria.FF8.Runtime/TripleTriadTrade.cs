@@ -50,17 +50,17 @@ public static class TripleTriadTrade
         {
             throw new ArgumentException("Sudden Death must preserve exactly the original card instances.");
         }
-        if (cards.Any(card => (uint)card >= NativeCardInventory.CardCount))
+        if (cards.Any(card => !CrossoverCardKey.IsPlayableId(card)) || originalOpponentHand.Any(card => (uint)card >= NativeCardInventory.CardCount))
         {
             throw new ArgumentException("A trade contains an invalid native card ID.");
         }
-        if (cards.Where(card => card >= NativeCardInventory.CommonCardCount).GroupBy(card => card).Any(group => group.Count() > 1))
+        if (cards.Where(card => card is >= NativeCardInventory.CommonCardCount and < NativeCardInventory.CardCount).GroupBy(card => card).Any(group => group.Count() > 1))
         {
             throw new ArgumentException("A unique rare card cannot occur twice in a match.");
         }
         foreach (IGrouping<int, int> group in originalPlayerHand.GroupBy(card => card))
         {
-            if (inventory.AvailableCount(group.Key) < group.Count())
+            if (inventory.PlayableCount(group.Key) < group.Count())
             {
                 throw new InvalidOperationException("The original player hand is not available in the saved inventory.");
             }
@@ -107,7 +107,15 @@ public static class TripleTriadTrade
         NativeCardInventory next = inventory.DeepCopy();
         foreach (int card in originalPlayerHand)
         {
-            next = next.Transfer(card, opponentOwner, out int result);
+            int result;
+            if (CrossoverCardKey.TryFromMatchId(card, out CrossoverCardKey key))
+            {
+                result = next.TrySpendCrossoverCard(key, 1, refine: false, keepCards: false, out next) ? 0 : -1;
+            }
+            else
+            {
+                next = next.Transfer(card, opponentOwner, out result);
+            }
             if (result != 0)
             {
                 throw new InvalidOperationException("The validated original player hand could not be withdrawn.");
@@ -119,7 +127,9 @@ public static class TripleTriadTrade
         {
             if (keep[slot])
             {
-                next = next.Acquire(settlementCards[slot], out int result);
+                int id = settlementCards[slot];
+                int result;
+                next = CrossoverCardKey.TryFromMatchId(id, out CrossoverCardKey key) ? next.AcquireCrossoverCard(key, inventory.CrossoverCards![key.EnemyId].Definition, out result) : next.Acquire(id, out result);
                 if (result != 0)
                 {
                     overflow.Add(settlementCards[slot]);

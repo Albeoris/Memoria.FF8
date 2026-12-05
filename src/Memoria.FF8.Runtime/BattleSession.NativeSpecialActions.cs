@@ -48,13 +48,12 @@ public sealed partial class BattleSession
                 return new(null, null, null, true);
             }
             //48FBA0 performs these rolls before48E830 executes the effect, including a guaranteed miss's first roll.
-            uint chance = unchecked(256u - 255u * (uint)target.CurrentHp / (uint)target.MaximumHp);
-            int cardRoll = NextRandomByte();
+            int multiplier = 1;
             if (definition.Tuning.CardRate is { } rule && actor.IsPlayer && NativeModelId(actor) == rule.CharacterId && actor.WeaponId == rule.WeaponId)
             {
-                chance *= (uint)rule.Multiplier;
+                multiplier = rule.Multiplier;
             }
-            if (chance == 0 || chance < cardRoll)
+            if (!NativeBattleMonsterActionRules.RollCard((uint)target.CurrentHp, (uint)target.MaximumHp, multiplier, () => checked((byte)NextRandomByte())))
             {
                 return new(255, null, null, false);
             }
@@ -114,18 +113,8 @@ public sealed partial class BattleSession
                 }
                 int effectIndex = devour.DevourEffect ?? throw new InvalidDataException("Devour lacks its prepared level-band effect BYTE.");
                 int attackerHp = DevourAttackerHp(actor, recipient);
-                if (recipient.CurrentHp > attackerHp)
-                {
-                    RecordWeaponSetupMemory(WeaponSetupMemory with { DevourPublication = 0 });
-                    MarkNativeContactFlags(0, 4);
-                    CommitNativeSpecialContact(actor, recipient, "Devour", 8, false);
-                    Log("Miss", actor.Id, recipient.Id, 0, "Devour failed.");
-                    return true;
-                }
                 //4922B0 ->48F0C0 consumes the roll even when equal HP yields a zero success threshold.
-                int threshold = 255 * (attackerHp - recipient.CurrentHp) / attackerHp;
-                int roll = NextRandomByte();
-                if (threshold == 0 || threshold < roll)
+                if (!NativeBattleMonsterActionRules.RollDevour((uint)recipient.CurrentHp, attackerHp, () => checked((byte)NextRandomByte())))
                 {
                     RecordWeaponSetupMemory(WeaponSetupMemory with { DevourPublication = 0 });
                     MarkNativeContactFlags(0, 4);
@@ -142,19 +131,7 @@ public sealed partial class BattleSession
                 return true;
             case 23:
                 NativeCrtRandomState crt = nativeCrtRandom ?? throw new NotSupportedException("Angelo Search requires its existing CRT thread random DWORD, independent of battle RNG.");
-                NativeCrtRandomState nextCrt = crt.Draw(out ushort crtRoll);
-                int item;
-                if (definition.ChocoboWorldMode == ChocoboWorldMode.AngeloSearch)
-                {
-                    nextCrt = nextCrt.Draw(out ushort remasteredItemRoll);
-                    item = ChocoboAngeloSearch.Select(crtRoll, remasteredItemRoll, 258 + (definition.RareItem ? 1 : 0));
-                }
-                else
-                {
-                    NativeBattleRandomState nextBattleRandom = random.Draw(out byte itemRoll);
-                    item = NativeAngeloSearchItem(unchecked((byte)crtRoll), itemRoll);
-                    random = nextBattleRandom;
-                }
+                int item = NativeBattleSupportPolicy.SelectSearchItem(crt, definition.ChocoboWorldMode, definition.RareItem, NextRandomByte, out NativeCrtRandomState nextCrt);
                 string itemName = NativeSpecialName(definition.NativeItemNames, item, "item");
                 nativeCrtRandom = nextCrt;
                 ChocoboRewardDefinition? reward = ChocoboRewardCatalog.FindItem(item);
@@ -172,20 +149,6 @@ public sealed partial class BattleSession
             default:
                 return false;
         }
-    }
-
-    private static int NativeAngeloSearchItem(byte category, byte random)
-    {
-        //493760 reads the lowBYTE of55CBD2, then one independent48F020 byte in every branch.
-        return category switch
-        {
-            < 0x80 => (random & 7) + 1,
-            < 0xA0 => random % 98 + 101,
-            < 0xB0 => random % 23 + 9,
-            < 0xC0 => random % 34 + 66,
-            < 0xC8 => (random & 0x1F) + 33,
-            _ => random % 7 + 33
-        };
     }
 
     private static string NativeSpecialName(string?[] names, int id, string family)
@@ -220,21 +183,13 @@ public sealed partial class BattleSession
         {
             return actor.CurrentHp;
         }
-        int multiplier = rule.BaseMultiplier;
         if (target.NativeActorIndex is int index && index >= NativeBattleSlots.AllyCount)
         {
             int position = index - NativeBattleSlots.AllyCount;
             byte recipeByte = position == 0 ? byte.MaxValue : unchecked((byte)((definition.NativeWeaponRecipeBits ?? throw new InvalidDataException("Devour requires the saved weapon recipe owner.")) >> (8 * (position - 1))));
-            if (recipeByte == 0 && definition.MagicVitals?.Records[0].Weapon == rule.SavedFirstWeapon)
-            {
-                multiplier = rule.EmptyRecipeByteMultiplier;
-            }
-            else if (recipeByte != 0 && NativeModelId(actor) == rule.NativeCharacter)
-            {
-                multiplier = rule.NonemptyRecipeByteMultiplier;
-            }
+            return NativeBattleMonsterActionRules.DevourHp(actor.CurrentHp, rule, recipeByte, definition.MagicVitals?.Records[0].Weapon, NativeModelId(actor));
         }
-        return unchecked(actor.CurrentHp * multiplier);
+        return unchecked(actor.CurrentHp * rule.BaseMultiplier);
     }
 
     private static void ValidateNativeDevourGrowth(BattleCombatant actor, BattleNativeDevourEffect effect)
@@ -254,15 +209,7 @@ public sealed partial class BattleSession
             RemoveNativeStatuses(actor, effect.SavedStatuses, effect.BattleStatuses);
             if (actor.NativeGrowth is { } growth)
             {
-                int[] gains = new int[6];
-                for (int index = 0; index < gains.Length; index++)
-                {
-                    if ((effect.StatFlags & (1 << index)) != 0)
-                    {
-                        gains[index] = definition.Tuning.PermanentStatIncrement;
-                    }
-                }
-                actor.NativeGrowth = growth.Add(NativeStatBonusSources.Devour, effect.HitPointBonus, gains, definition.Tuning.LevelBasedStatBonuses);
+                actor.NativeGrowth = NativeBattleMonsterActionRules.ApplyDevourGrowth(growth, effect, definition.Tuning.PermanentStatIncrement, definition.Tuning.LevelBasedStatBonuses);
             }
             ApplyHealing(actor, amount, "Devour");
         }

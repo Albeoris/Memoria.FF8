@@ -123,7 +123,7 @@ public sealed partial class Ff7Session
         {
             return;
         }
-        Ff7BattleSnapshot previous = battle.Capture();
+        Ff7BattleSnapshot previous = battle.CaptureFormationForSuccessor();
         SceneFormation successor = GetBattleFormation(battle.Formation.NextBattleId);
         Battle = CreateBattle(successor, battle.RequestId, previous.RequestFlags, previous.RequestMode, previous.EntryMusicTrack ?? 0, BattleVariables(), previous);
     }

@@ -180,7 +180,7 @@ internal static partial class CatalogPreviewPresentation
         return raster.Image;
     }
 
-    private sealed class PreviewRaster : ITriangleRenderer
+    internal sealed class PreviewRaster(bool preserveTransparentBackground = false) : ITriangleRenderer
     {
         private float[] depth = [];
         public PixelImage Image { get; private set; } = null!;
@@ -222,7 +222,7 @@ internal static partial class CatalogPreviewPresentation
                     }
                     int index = y * Image.Width + x;
                     float z = a.Depth * aWeight + b.Depth * bWeight + c.Depth * cWeight;
-                    if (z > depth[index])
+                    if ((!preserveTransparentBackground || material.DepthComparison != TriangleDepthComparison.Always) && z > depth[index])
                     {
                         continue;
                     }
@@ -238,10 +238,22 @@ internal static partial class CatalogPreviewPresentation
                     }
                     if (material.Blend == TriangleBlend.Alpha)
                     {
-                        color = Vector4.Lerp(Vector(Image.Pixels[index]), color, color.W) with { W = 1 };
+                        Vector4 destination = Vector(Image.Pixels[index]);
+                        if (preserveTransparentBackground)
+                        {
+                            float alpha = color.W + destination.W * (1 - color.W);
+                            color = alpha == 0 ? Vector4.Zero : ((color * color.W + destination * destination.W * (1 - color.W)) / alpha) with { W = alpha };
+                        }
+                        else
+                        {
+                            color = Vector4.Lerp(destination, color, color.W) with { W = 1 };
+                        }
                     }
                     Image.Pixels[index] = Pixel(color);
-                    depth[index] = z;
+                    if (!preserveTransparentBackground || material.DepthWrite)
+                    {
+                        depth[index] = z;
+                    }
                 }
             }
         }

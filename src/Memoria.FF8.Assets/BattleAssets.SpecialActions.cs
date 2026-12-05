@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Albeoris.Games.FF8.KernelBin;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -24,6 +26,16 @@ public sealed partial class BattleAssets
 
     public BattleNativeDevourEffect[] ReadNativeDevourEffects()
     {
-        return battleKernel.DevourEffects.Select(effect => new BattleNativeDevourEffect(effect.Effect, effect.Quantity, effect.Statuses0, effect.Statuses1, effect.StatFlags, effect.Hp, effect.Description)).ToArray();
+        return ReadNativeDevourEffects(battleKernel);
+    }
+
+    public static BattleNativeDevourEffect[] ReadNativeDevourEffects(ResourceService resources)
+    {
+        return ReadNativeDevourEffects(KernelData.ReadFromArray(resources.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(resources.Source.Language)));
+    }
+
+    private static BattleNativeDevourEffect[] ReadNativeDevourEffects(KernelData kernel)
+    {
+        return kernel.DevourEffects.Select(effect => new BattleNativeDevourEffect(effect.Effect, effect.Quantity, effect.Statuses0, effect.Statuses1, effect.StatFlags, effect.Hp, effect.Description)).ToArray();
     }
 }

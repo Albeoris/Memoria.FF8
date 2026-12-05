@@ -735,6 +735,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         return new GameWorld(owner, options.GameDirectory, clock, selected?.Resources, options.AudioEnabled, readSceneMods: () => selected?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: selected, readGameplayPolicy: () => selected?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: selected is null ? null : selected.ApplyEncounterMods, audioOutput: audioOutput)
         {
             ReadTutorialPreferences = ReadCurrentUiPreferences,
+            ReadCrossoverCardArt = ReadCrossoverCardArtwork,
             CaptureEditorPicking = fieldEditor is not null,
             EditorInitialScene = fieldEditor?.StartupScene,
             EditorInitialParty = fieldEditor is null ? null : FieldEditorStartup.FieldParty(options, fieldEditor.TestState),
@@ -2194,6 +2195,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             tracePrompt.Dispose();
             traceReport?.Dispose();
             ff7Scene?.Dispose();
+            crossoverCardArtwork?.Dispose();
             crossoverSetup?.Dispose();
             confirmationOverlay.Dispose();
             chocoboJourneyAudio?.Dispose();

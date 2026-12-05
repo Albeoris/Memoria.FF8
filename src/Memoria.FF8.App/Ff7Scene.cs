@@ -594,6 +594,7 @@ internal sealed partial class Ff7Scene : IDisposable
         battleEntryObserved = session?.Battle is not null;
         envelope = saved;
         suspendedGuests = guestState;
+        dialogueCanvas?.InvalidateCrossoverCardImages();
         retainedBattleAtbMode = retainedMode;
         ReplaceOriginGameplayProfile(profile);
         autoSave.Reset(restoring && session is not null ? ReadAutoSaveLocation(session) : null);
@@ -944,6 +945,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         ReplaceOriginGameplayProfile(null);
         guestEffectResources.Dispose();
+        guestCardArtwork?.Dispose();
         mappedAppearanceAssets?.Dispose();
         enemyIntegrationMods?.Dispose();
         DisposeDialoguePresentation();

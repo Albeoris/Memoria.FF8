@@ -198,11 +198,11 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (command == Ff7BattleCommand.Magic && ReadAngeloSupportAbility(ability) is { } support)
         {
-            return new(command, ability, support.Name, CrossoverBattleAbilityRules.HostTargetFlags(support.NativeAction!.TargetFlags!.Value), 1)
+            return new(command, ability, support.Name, CrossoverBattleAbilityRules.HostTargetFlags(support.NativeAction!.TargetFlags ?? 0x19), 1)
             {
                 RequiresMagic = false,
-                CanTargetDead = ability == 0xF00D,
-                SelfTargetOnly = ability != 0xF00B
+                CanTargetDead = ability is 0xF00D or 0xF5FF,
+                AllTargets = support.Command == 245 || ability == 0xF5FF
             };
         }
         Ff7BattleGuestAbility? result = null;
@@ -274,7 +274,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
             string? operationReason = choice.RuleUnsupportedReason ?? (available ? null : "No compatible enemy is available.");
-            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = true, CanInspectPetrifiedTarget = true, MagicStockCapacity = choice.MagicStockCapacity };
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = !IsMonsterOperation(choice.Key), CanInspectPetrifiedTarget = !IsMonsterOperation(choice.Key), MagicStockCapacity = choice.MagicStockCapacity };
         }
         if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
         {
@@ -345,10 +345,10 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (command == Ff7BattleCommand.Magic && ReadAngeloSupportAbility(ability) is { } support)
         {
-            bool valid = ability == 0xF00B
-                ? target.Slot >= 4 && Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, allowsPetrify: false)
-                : target.Slot == ActorSlot && (target.Actor.HitPoints == 0) == (ability == 0xF00D);
-            return valid ? CrossoverBattleAbilityRules.UnsupportedReason(support.NativeAction!) : "The target is no longer available for Angelo support.";
+            bool enemy = support.Command == 245 || ability == 0xF00B;
+            bool valid = enemy ? target.Slot >= 4 && Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, allowsPetrify: false) :
+                target.Slot < 3 && (target.Actor.HitPoints == 0) == (ability is 0xF00D or 0xF5FF);
+            return valid ? null : "The target is no longer available for automatic support.";
         }
         if (command == Ff7BattleCommand.Magic && IsProcessInvocation(ability))
         {

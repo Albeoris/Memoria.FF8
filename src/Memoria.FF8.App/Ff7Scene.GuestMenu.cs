@@ -1,3 +1,4 @@
+using Albeoris.Games.FF8.Imaging;
 using System.Globalization;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -9,6 +10,27 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
+    private CrossoverCardArtwork? guestCardArtwork;
+
+    internal (CrossoverCardDefinition Definition, PixelImage? Front)? ReadGuestCardArtwork(int projectedId)
+    {
+        if (!CrossoverCardKey.TryFromMatchId(projectedId, out CrossoverCardKey key) || suspendedGuests.TryRead()?.Progression?.Collections.Cards?.CrossoverCards?.GetValueOrDefault(key.EnemyId) is not { } stock)
+        {
+            return null;
+        }
+        PixelImage? front = null;
+        try
+        {
+            guestCardArtwork ??= new(installation);
+            front = guestCardArtwork.Read(key);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException)
+        {
+            // A missing archive leaves the collected card playable with its saved definition.
+        }
+        return (stock.Definition, front);
+    }
+
     private static readonly string[] GuestMenuCommands = ["junction", "magic", "gf", "ability", "switch", "card", "tutorial"];
     private const string SwitchPartyMenuAction = "switch-party-menu";
     private MenuController? guestPlayerMenu;
@@ -121,6 +143,8 @@ internal sealed partial class Ff7Scene
         state = state with { CharacterVitals = CrossoverGuestRecord.WithLoadoutMaximumHp(state.CharacterVitals!, state.BattleLoadouts) };
         MenuData data = LiveMenuData.Build(state with { InputConfiguration = null }, names, guestMenuCatalog, placeId: progress.SceneFacts?.PlaceId);
         NativeRefinementMenuProjection.Augment(data, state, guestMenuAssets!.ReadNativeRefinementDefinitions(), guestMenuCatalog!);
+        menuText ??= Memoria.FF7.Resources.Ff7KernelTextResources.Load(installation);
+        NativeRefinementMenuProjection.AugmentCrossoverCards(data, state, guestMenuCatalog!, Session!.Progress.Inventory, id => menuText.ItemNames.GetValueOrDefault(id));
         NativeShopMenuProjection.AugmentAbilities(data, state, guestMenuCatalog!, GuestMenuRules, ability => GuestShopOwnerUnavailableReason(state, ability), includeAllVisitedCatalogs: true);
         ApplyPlayerMenuContext(data, guestPlayerMenu!);
         data.SeeDTestUnavailableReason = guestPlayerMenu!.SystemText("ff7.guest.tutorial.seed.unavailable", "Return to the FFVIII world to take a SeeD test.");
@@ -216,6 +240,14 @@ internal sealed partial class Ff7Scene
             NativeCharacterVitals next = NativeMagicMenuProjection.RearrangeStock(action, state, guestMenuCatalog);
             document = document with { Characters = CaptureGuestMenuCharacters(document, next) };
         }
+        else if (NativeRefinementMenuProjection.TryCrossoverCardAction(action, out CrossoverCardKey key, out int batches))
+        {
+            if (!RefineCrossoverCard(document, state, key, batches))
+            {
+                guestPlayerMenu!.SetActionSound(MenuSound.Error);
+            }
+            return;
+        }
         else if (action.Kind is "native-refine" or "card-mod")
         {
             document = RefineGuestMenuItem(document, state, action);
@@ -225,6 +257,26 @@ internal sealed partial class Ff7Scene
             throw new NotSupportedException($"Unsupported FFVIII guest menu action '{action.Kind}'.");
         }
         PublishGuestMenuDocument(document);
+    }
+
+    private bool RefineCrossoverCard(GameplaySaveComponentDocument document, GameState state, CrossoverCardKey key, int batches)
+    {
+        Ff7Session session = Session!;
+        Ff7InventorySlot[] inventory = session.Progress.Inventory;
+        if (!session.CanUsePlayerMenu || !GameSession.CanUseCardMod(state.CharacterVitals) || state.CardInventory is not { } cards || state.Economy is not { } economy || !CrossoverCards.TryRefine(cards, economy, inventory, key, state.GameplayPreferences.CardModOnce, batches, out NativeCardInventory nextCards, out NativeEconomy nextEconomy, out Ff7InventorySlot[]? nextFf7, NativeItemOrderAliases.From(state)))
+        {
+            return false;
+        }
+        GameplaySaveProgression progress = document.Progression!;
+        GameplaySaveComponentDocument updated = document with { Economy = GameplaySaveEconomy.Capture(nextEconomy), Progression = progress with { Collections = progress.Collections with { Cards = nextCards } } };
+        CrossoverSuspendedGuestState.PreparedEdit edit = suspendedGuests.Prepare(suspendedGuests.Revision, updated);
+        if (nextFf7 is not null && !session.TryPublishMenuInventory(inventory, nextFf7))
+        {
+            return false;
+        }
+        edit.Commit();
+        playerMenu?.InvalidateLiveData();
+        return true;
     }
 
     private GameplaySaveComponentDocument RefineGuestMenuItem(GameplaySaveComponentDocument document, GameState state, MenuAction action)

@@ -25,6 +25,8 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     public bool GuestAttack { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleGuestReaction? GuestReaction { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? HostAutoPotionInventorySlot { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ushort GuestAbility { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -211,8 +213,14 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("A linked follow-up strike requires a resident actor and a native attack.");
         }
-        if (command.GuestReaction is { } guestReaction &&
-            (command is not { GuestAttack: true, ActorSlot: >= 0 and < 3, Priority: 1, GroupTarget: false, EquipmentReaction: null, MagicSequenceId: null, Reflected: false, CompelledAttack: false } ||
+        if (command.HostAutoPotionInventorySlot is int hostInventorySlot && (hostInventorySlot is < 0 or >= Ff7NativeBattleInventory.SlotCount ||
+            command is not { GuestAttack: false, ActorSlot: >= 0 and < 3, Priority: 1, GroupTarget: false, EquipmentReaction: null, MagicSequenceId: null, Reflected: false, CompelledAttack: false, GuestReaction: Ff7BattleGuestReaction.AutoPotion, CommandId: (byte)Ff7BattleCommand.Item, GuestAbility: 0, Argument: 0 or 1 or 2 or 5 } || command.TargetMask != 1 << command.ActorSlot))
+        {
+            throw new InvalidDataException("A host Auto-Potion requires its reserved FFVII inventory slot and single guest recipient.");
+        }
+        if (command.HostAutoPotionInventorySlot is null && command.GuestReaction is { } guestReaction &&
+            (command is not { GuestAttack: true, ActorSlot: >= 0 and < 3, Priority: 1, EquipmentReaction: null, MagicSequenceId: null, Reflected: false, CompelledAttack: false } ||
+                command.GroupTarget != (guestReaction == Ff7BattleGuestReaction.AutomaticGuardian) ||
                 guestReaction switch
                 {
                     Ff7BattleGuestReaction.Counter => command.CommandId != (byte)Ff7BattleCommand.Attack || (command.TargetMask & 0x3F0) == 0,
@@ -220,6 +228,9 @@ public static class Ff7BattleCommandQueue
                     Ff7BattleGuestReaction.AngeloRush => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: 0xF00B } || (command.TargetMask & 0x3F0) == 0,
                     Ff7BattleGuestReaction.AngeloRecover => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: 0xF00C } || command.TargetMask != 1 << command.ActorSlot,
                     Ff7BattleGuestReaction.AngeloReverse => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: 0xF00D } || command.TargetMask != 1 << command.ActorSlot,
+                    Ff7BattleGuestReaction.AngeloPeriodic => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: >= 0xF00C and <= 0xF00E } || command.TargetMask is not (1 or 2 or 4),
+                    Ff7BattleGuestReaction.AutomaticGuardian => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: 0xF500 or 0xF501 or 0xF5FF or >= 0xF507 and <= 0xF50A } || command.TargetMask == 0 ||
+                        (command.TargetMask & (command.GuestAbility == 0xF5FF ? ~7 : ~0x3F0)) != 0,
                     _ => true
                 }))
         {

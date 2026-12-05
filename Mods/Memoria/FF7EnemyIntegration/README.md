@@ -16,4 +16,6 @@ Growth uses the active encounter's captured party reference level. At or below a
 
 Draw belongs to a genuinely Draw-capable FFVIII actor and its authoritative magic inventory. Installing this package does not give native FFVII characters a new stock or Junction system. A target without an authored Draw pool cannot supply spells. Scan descriptions and Draw capability do not assert that every original FFVII AI script or encounter is playable in the host.
 
+FFVIII guests who equip Card or Devour can use either command on the 182 eligible ordinary enemy IDs. The 37 Death-immune ordinary species have a normal victory card drop. Across these groups, each of the 219 collectibles has its own FFVII identity and a Card Mod recipe for a native FFVII or FFVIII item. Bosses, scripted parts, and uncatalogued actors are excluded. Automatic mapped battles can use these actions with the active package even when the campaign's broader enemy scaling has not been activated.
+
 The content is authored in [ff7/gameplay/enemy-extensions/enemies.json](ff7/gameplay/enemy-extensions/enemies.json). See [FFVII enemy extension documents](../../../docs/modding/ff7-enemy-extensions.md) for delta composition and the schema. No original game archives, models, textures, executable data, or native enemy record copies are included.

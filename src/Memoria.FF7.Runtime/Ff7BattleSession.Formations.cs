@@ -14,7 +14,7 @@ public sealed partial class Ff7BattleSession
             Replace(actor with { Actor = actor.Actor with { Conditions = (actor.Actor.Conditions & ~0x82U) | layoutConditions } });
         }
         Ff7BattleCommandQueueState queue = previous.Queue;
-        Ff7BattleQueueEntry?[] slots = queue.Slots.Select(entry => entry?.Command.ActorSlot < 4 ? entry : null).ToArray();
+        Ff7BattleQueueEntry?[] slots = queue.Slots.Select(entry => entry?.Command is { ActorSlot: < 4, HostAutoPotionInventorySlot: null } ? entry : null).ToArray();
         byte[]? globals = previous.AiGlobalMemory?.ToArray();
         if (globals is not null)
         {
@@ -49,6 +49,9 @@ public sealed partial class Ff7BattleSession
             Tick = previous.Tick,
             EquipmentOpeningProcessed = false,
             GuestAttackUsed = previous.GuestAttackUsed,
+            GuestAutomaticSupport = previous.GuestAutomaticSupport,
+            GuestMonsterDefeats = previous.GuestMonsterDefeats?.ToArray(),
+            PendingMonsterCards = previous.PendingMonsterCards?.ToArray(),
             GuestOriginStatuses = previous.GuestOriginStatuses?.Where(row => row.HostSlot < 3).Select(row => row with { Timers = row.Timers?.ToArray() }).ToArray(),
             OriginStatusClockRemainder = previous.OriginStatusClockRemainder
         };

@@ -1007,6 +1007,10 @@ public sealed partial class Ff7BattleSession
     private void ResolveAction(Ff7BattleQueuedCommand command, out Ff7BattleQueuedCommand resolved)
     {
         resolved = command;
+        if (command.HostAutoPotionInventorySlot.HasValue && !OwnsHostAutoPotion(command))
+        {
+            return;
+        }
         int slot = command.ActorSlot;
         Ff7BattleActorState source = Actor(slot);
         bool beatRush = command.CommandId == (byte)Ff7BattleCommand.Limit && command.Argument == 0x95;
@@ -1088,11 +1092,13 @@ public sealed partial class Ff7BattleSession
         resolved = resolved with { Argument = command.Argument };
         if (command.CommandId == (byte)Ff7BattleCommand.Item && command.MimeSource is null)
         {
-            if (!Ff7NativeBattleActionResolver.TrySpendItem(state.Inventory, command.Argument, out _))
+            if (!command.HostAutoPotionInventorySlot.HasValue && !Ff7NativeBattleActionResolver.TrySpendItem(state.Inventory, command.Argument, out _))
             {
                 return;
             }
-            Ff7BattleInventorySlot[] working = Ff7NativeBattleInventory.Spend(state.Economy!.Inventory, command.Argument);
+            Ff7BattleInventorySlot[] working = command.HostAutoPotionInventorySlot is int hostSlot
+                ? Ff7NativeBattleInventory.SpendAt(state.Economy!.Inventory, hostSlot, command.Argument)
+                : Ff7NativeBattleInventory.Spend(state.Economy!.Inventory, command.Argument);
             state = state with { Economy = state.Economy with { Inventory = working }, Inventory = Ff7NativeBattleInventory.Project(working) };
         }
         byte limitGauge = command.CommandId == (byte)Ff7BattleCommand.Limit && command.MimeSource is null ? Ff7NativeBattleLimits.Consume(source.LimitGauge) : source.LimitGauge;
@@ -1100,7 +1106,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        Replace(source with { Defending = command.IsMateriaAction && source.Defending, LimitGauge = limitGauge, AllUses = allUses, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
+        Replace(source with { Defending = (command.IsMateriaAction || command.HostAutoPotionInventorySlot.HasValue) && source.Defending, LimitGauge = limitGauge, AllUses = allUses, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
         if (beatRush)
         {
             state = state with { BeatRush = null };
@@ -1381,7 +1387,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleRng candidate = new(kernel[2].Data.Span, random.Capture());
         bool completed = progress.CompletedBattles.Any(receipt => receipt.FieldGeneration == fieldGeneration && receipt.RequestId == RequestId);
         Ff7Progress resultProgress = completed ? progress : PublishVitals(progress);
-        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasConsumedEnemyDrop, occurrenceReward: ReadRewardForOccurrence, activePetrified: id => state.Actors.Any(actor => actor.Actor.Slot < 3 && actor.Identity == id && (actor.Actor.Statuses & 0x4000) != 0));
+        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasConsumedEnemyDrop, occurrenceReward: ReadRewardForOccurrence, activePetrified: id => state.Actors.Any(actor => actor.Actor.Slot < 3 && actor.Identity == id && (actor.Actor.Statuses & 0x4000) != 0), capturedCardEnemyIds: CapturedCardEnemyIds(), droppedMonsterCards: DropMonsterCards());
     }
 
     public Ff7BattleReward PreviewVictory()
@@ -1397,7 +1403,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleRng preview = new(kernel[2].Data.Span, random.Capture());
         Ff7BattleReward reward = Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward, HasConsumedEnemyDrop, ReadRewardForOccurrence);
         int gilBonus = state.Actors.Where(actor => actor.Actor.Slot < 3).Sum(actor => ResidentEquipment(actor.Actor.Slot).Passives.GilBonusUnits);
-        return Ff7DebugVictory.ApplyGilBonus(reward, gilBonus);
+        return Ff7DebugVictory.ApplyGilBonus(reward with { CapturedCardEnemyIds = CapturedCardEnemyIds(), DroppedMonsterCards = DropMonsterCards() }, gilBonus);
     }
 
     private bool IsBossBattle => animations is not null && state.Actors.Any(actor => actor.Actor.Slot >= 4 && Ff7BattleActorDeath.IsBossKind(animations.DeathType(ActorModel(actor.Actor.Slot))));
@@ -1405,7 +1411,7 @@ public sealed partial class Ff7BattleSession
     private uint ReadActorExperienceReward(SceneEnemyInstance instance)
     {
         SceneBattleEnemy enemy = Data.Enemies.Single(candidate => ReferenceEquals(candidate.Placement, instance));
-        return Ff7BattleAi.ReadExperienceReward(Data, Actor(enemy.FormationSlot + 4).Actor);
+        return IsGuestMonsterDefeat(instance) ? 0u : Ff7BattleAi.ReadExperienceReward(Data, Actor(enemy.FormationSlot + 4).Actor);
     }
 
     private uint ReadActorGilReward(SceneEnemyInstance instance)

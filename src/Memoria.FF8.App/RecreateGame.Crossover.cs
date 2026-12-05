@@ -285,6 +285,7 @@ internal sealed partial class RecreateGame
         }
         ff7Scene?.Dispose();
         ff7Scene = prepared;
+        uiCanvas?.InvalidateCrossoverCardImages();
         crossover = saved is null ? null : CrossoverSaveAdapter.ConsumeActiveFf8AtbOverride(saved);
         fieldAudio?.SetFocusPaused(InFf7);
         Window.Title = InFf7 ? "Memoria - Final Fantasy VII" : "Memoria - Final Fantasy VIII";

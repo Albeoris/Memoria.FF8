@@ -77,6 +77,13 @@ public sealed partial class Ff7BattleRenderer
     {
     }
 
+    public static Ff7BattleRenderer ForActorModel(LgpArchive archive)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        Ff7BattleArenaResources empty = new(-1, string.Empty, default, default, [], []);
+        return new(archive, empty, null, null, null, null);
+    }
+
     public static Ff7BattleRenderer ForArena(ArenaResourceCache stages, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null)
     {
         ArgumentNullException.ThrowIfNull(stages);

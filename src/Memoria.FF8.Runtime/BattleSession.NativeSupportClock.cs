@@ -19,9 +19,9 @@ public sealed partial class BattleSession
             return;
         }
         byte flags = NativeSupportFlags((byte)8);
-        if ((flags & 8) != 0 && nativeSupport.GilgameshUsed == 0 && HasAcquiredGuardianForce && !IsGuardianSummonOccupied && NextRandomByte() <= 12)
+        if (NativeBattleSupportPolicy.RollGilgamesh(flags, HasAcquiredGuardianForce, IsGuardianSummonOccupied, nativeSupport.GilgameshUsed != 0, false, NextRandomByte) is byte gilgamesh)
         {
-            QueueNativeAutomaticGuardian(checked((byte)(NextRandomByte() / 64 + 7)));
+            QueueNativeAutomaticGuardian(gilgamesh);
             nativeSupport = nativeSupport with { GilgameshUsed = 1, Cooldown = definition.NativeSupportRules!.Cooldown };
             return;
         }

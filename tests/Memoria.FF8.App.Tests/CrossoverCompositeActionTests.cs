@@ -450,6 +450,31 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
         public Ff7BattleSession ProcessHost => host;
         public CrossoverGuestHostActions ProcessProvider => provider;
+        private byte? automaticSupportFlags;
+
+        public void BindAutomaticSupport(byte flags, byte angelo)
+        {
+            automaticSupportFlags = flags;
+            learned = learned with { AngeloFlags = angelo };
+            provider.BindLimitProgress(learned);
+            provider.BindLimitProcessOwners(255, flags);
+            host.BindGuestAutomaticSupport(provider);
+        }
+
+        public void SetSupportClock(bool entry, ushort cooldown = 0, byte remainder = 89)
+        {
+            Ff7BattleSnapshot state = host.Capture() with { GuestAutomaticSupport = new(entry, cooldown, false), OriginStatusClockRemainder = remainder };
+            typeof(Ff7BattleSession).GetField("state", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, state);
+        }
+
+        public void SelectBattleRandom(Func<Ff7BattleRng, bool> desired)
+        {
+            Ff7BattleRng random = (Ff7BattleRng)typeof(Ff7BattleSession).GetField("random", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+            Ff7BattleRngState original = random.Capture();
+            Ff7BattleRngState selected = Enumerable.Range(0, 256).Select(seed => original with { Indices = Enumerable.Repeat(checked((byte)seed), 8).ToArray() })
+                .First(candidate => desired(new Ff7BattleRng(kernel[2].Data.Span, candidate)));
+            random.Restore(selected);
+        }
         private CrossoverGuestItemInventory ProcessItems => ((CrossoverGuestEncounter)typeof(CrossoverGuestHostActions).GetField("encounter", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(provider)!).Items!;
         public void OpenNativeSelection(ushort? selection = null)
         {
@@ -996,6 +1021,11 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             provider.BindForeignGeometry(slot => renderer.CaptureActorGeometry((Ff7BattleActorVisual)actorVisual.Invoke(null, [host, host.Actors.Single(actor => actor.Actor.Slot == slot)])!));
             provider.BindArena(renderer.CaptureArenaGeometry, arenaCapture is null ? null : arenaCapture.Resolve);
             host.BindGuestAttack(provider);
+            if (automaticSupportFlags is byte flags)
+            {
+                provider.BindLimitProcessOwners(255, flags);
+                host.BindGuestAutomaticSupport(provider);
+            }
         }
 
         private Ff7BattleCommandOption Option(ushort? selection = null)

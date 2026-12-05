@@ -54,7 +54,7 @@ internal sealed partial class RecreateGame
     {
         newGameMagicPreferences = newGameMagicPreferences with { ChocoboWorldMode = DefaultChocoboWorldMode };
         session.Restore(ChocoboWorldSettings.Migrate(session.State, resourceHost!.Resources.Source.Edition));
-        uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, resourceHost?.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image);
+        uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, resourceHost?.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork);
         if (!File.Exists(UiPreferencesPath))
         {
             uiPreferences.Save(UiPreferencesPath);
@@ -204,6 +204,7 @@ internal sealed partial class RecreateGame
             {
                 nativeRefinementDefinitions ??= ReadLiveRefinementDefinitions();
                 NativeRefinementMenuProjection.Augment(data, session.State, nativeRefinementDefinitions, liveMenuCatalog!);
+                NativeRefinementMenuProjection.AugmentCrossoverCards(data, session.State, liveMenuCatalog!, crossover?.Ff7?.Progress.Inventory, ReadCrossoverFf7ItemName);
             }
         }
         if (events?.HasAbilityShop == true)
@@ -529,6 +530,15 @@ internal sealed partial class RecreateGame
                 NativeCharacterVital targetAfter = session.State.CharacterVitals!.Records[use.Target];
                 bool changed = targetBefore!.HitPoints != targetAfter.HitPoints || targetBefore.Status != targetAfter.Status;
                 gameMenus!.SetActionSound(liveMenuCatalog!.FieldMagicUseSound(use.Spell, changed));
+            }
+            fieldSeconds = 0;
+            return;
+        }
+        if (NativeRefinementMenuProjection.TryCrossoverCardAction(action, out CrossoverCardKey cardKey, out int cardBatches))
+        {
+            if (!RefineCrossoverCard(cardKey, cardBatches))
+            {
+                ShowSaveNotice("Card Mod requires enough cards and room for every resulting item.");
             }
             fieldSeconds = 0;
             return;

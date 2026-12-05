@@ -110,6 +110,8 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? EquipmentOpeningProcessed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleGuestSupportClock? GuestAutomaticSupport { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleMimeAction[]? MimeHistory { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleEconomyState? Economy { get; init; }
@@ -158,6 +160,10 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<Ff7BattleDamagePopup>? ReleasedDamagePopups { get; init; }
     public bool GuestAttackUsed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7GuestMonsterDefeat[]? GuestMonsterDefeats { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7MonsterCardReward[]? PendingMonsterCards { get; init; }
     public bool GuestPresentationAttached { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleGuestProjection? GuestProjection { get; init; }
@@ -632,6 +638,7 @@ public sealed partial class Ff7BattleSession
         AdvanceGuestAttack();
         if (presentationDue)
         {
+            AdvanceGuestAutomaticSupport(Ff7BattleGuestSupportStage.Entry);
             AdvancePresentation(escapeHeld);
             if (HasReservedGuestDispatch)
             {
@@ -691,6 +698,10 @@ public sealed partial class Ff7BattleSession
         }
         bool won = !HasLivingEnemy();
         bool lost = !HasLivingParty();
+        if (!lost && state.GuestAutomaticSupport is { WipeConsidered: true } recovered)
+        {
+            state = state with { GuestAutomaticSupport = recovered with { WipeConsidered = false } };
+        }
         bool pincer = EscapePincerBlocked;
         bool partyCanMove = EscapePartyCanMove;
         Ff7BattleEscapeInput escape = Ff7NativeBattleEscape.UpdatePresentation(state.Escape, escapeHeld, Ff7NativeBattleEscape.IsAllowed(Formation, (state.RequestFlags & 8) != 0), partyCanMove, pincer, won || lost, random);
@@ -715,7 +726,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         PromoteReadyCommands();
-        Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(state.Queue, won || lost ? HasQueuedAngeloReverse ? 2 : 1 : 7);
+        Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(state.Queue, won || lost ? state.Queue.Slots.Any(IsQueuedGuestWipeRecovery) ? 2 : 1 : 7);
         state = state with { Queue = selection.State };
         if (selection.Entry is { } entry)
         {
@@ -727,6 +738,14 @@ public sealed partial class Ff7BattleSession
         }
         else if (won || lost)
         {
+            if (lost && !won)
+            {
+                AdvanceGuestAutomaticSupport(Ff7BattleGuestSupportStage.Defeat);
+                if (state.Queue.Slots.Any(IsQueuedGuestWipeRecovery))
+                {
+                    return;
+                }
+            }
             state = state with { Outcome = lost ? Ff7BattleOutcome.Defeat : Ff7BattleOutcome.Victory };
             AdvanceGuestVictory();
         }
@@ -736,7 +755,7 @@ public sealed partial class Ff7BattleSession
 
     private bool HasLivingParty() => state.Actors.Any(actor => actor.Actor.Slot < 3 && IsAlive(actor) && Ff7NativeBattleStatuses.IsBattleParticipant(actor.Actor.Statuses, NativeImprisonedType));
 
-    private bool AdvanceGauges(List<Action>? guestReadinessPublications = null)
+    private bool AdvanceGauges(List<Action>? guestReadinessPublications = null, Ff7BattleRng? supportRandom = null)
     {
         ReleaseInvalidManipulations();
         Ff7BattleGlobalStatusClock globalClock = state.GlobalStatusClock ?? default;
@@ -806,6 +825,10 @@ public sealed partial class Ff7BattleSession
             {
                 ObserveGuestLimitReady(actor, guestReadinessPublications);
             }
+        }
+        if (originStatusTick && HasLivingParty() && HasLivingEnemy() && state.GuestAutomaticSupport is { EntryInitialized: true })
+        {
+            AdvanceGuestAutomaticSupport(Ff7BattleGuestSupportStage.Periodic, supportRandom);
         }
         return changed;
     }
@@ -883,7 +906,7 @@ public sealed partial class Ff7BattleSession
             state = state with { Action = new(command, Tick, -1) };
             return;
         }
-        if (!CanAct(source) && command.Priority != 0 && command.CommandId != 0x23 && !command.StatusCountdown && !IsGuestProcessCleanup(command) && !CanDispatchAngeloWhileKnockedOut(command))
+        if (!CanAct(source) && command.Priority != 0 && command.CommandId != 0x23 && !command.StatusCountdown && !IsGuestProcessCleanup(command) && !CanDispatchAngeloWhileKnockedOut(command) && !IsIndependentGuestSupport(command))
         {
             CancelGuestItem(command);
             if (!command.IsMateriaAction && command.GuestReaction is null)
@@ -896,12 +919,19 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
+        if (command.HostAutoPotionInventorySlot.HasValue && !OwnsHostAutoPotion(command))
+        {
+            return;
+        }
         command = ResolveEnemyCommand(command);
         if (!command.IsMateriaAction && command.MimeSource is null && !AdmitNativeMagicSequence(ref command))
         {
             return;
         }
-        command = command with { TargetMask = ResolveQueuedTargets(command) };
+        if (!command.HostAutoPotionInventorySlot.HasValue)
+        {
+            command = command with { TargetMask = ResolveQueuedTargets(command) };
+        }
         if (command.GroupTarget && Ff7NativeBattleAll.SupportsMegaAllGrouping((Ff7BattleCommand)command.CommandId) && !AdmitsMegaAllGroup(command))
         {
             command = command with { GroupTarget = false };
@@ -1069,6 +1099,7 @@ public sealed partial class Ff7BattleSession
             throw new InvalidDataException("FFVII battle snapshot has invalid physical actor ownership.");
         }
         ValidateGuestLimitSnapshot(snapshot);
+        ValidateGuestMonsterDefeats(snapshot);
         ValidateGuestCompositeSnapshot(snapshot);
         foreach (Ff7BattleActorState actor in snapshot.Actors)
         {
@@ -1136,6 +1167,8 @@ public sealed partial class Ff7BattleSession
             FormationAiMemory = source.FormationAiMemory?.ToArray(),
             EnemyReferencePartyLevels = source.EnemyReferencePartyLevels?.ToArray(),
             EnemyExtensions = source.EnemyExtensions?.Select(extension => extension.Copy()).ToArray(),
+            GuestMonsterDefeats = source.GuestMonsterDefeats?.ToArray(),
+            PendingMonsterCards = source.PendingMonsterCards?.ToArray(),
             GuestSlots = source.GuestSlots is null ? null : (Ff7BattleGuestSlotState[])source.GuestSlots.Clone(),
             GuestOriginStatuses = source.GuestOriginStatuses is null ? null : source.GuestOriginStatuses.Select(value => value with { Timers = value.Timers is null ? null : (short[])value.Timers.Clone() }).ToArray(),
             Action = CopyActionPrimaryEffects(CopyActionReactions(source.Action is { Motion: { VerticalSteps: { } steps } motion } action ? action with { Motion = motion with { VerticalSteps = (short[])steps.Clone() } } : source.Action)),

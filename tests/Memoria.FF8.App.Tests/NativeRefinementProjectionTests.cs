@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
@@ -176,6 +177,53 @@ public sealed class NativeRefinementProjectionTests
         menu.Navigate(MenuInput.Cancel);
         Assert.Equal("ability", menu.ScreenId);
         Assert.Contains(menu.Entries, entry => entry.Id == $"native-refinement-{abilityId}" && entry.Label == abilityName);
+    }
+
+    [Fact]
+    public void GuestCardOnceUsesTheLearnedCardModMenuAndIssuesFf7Potion()
+    {
+        using GameAssets assets = InstalledAssets();
+        GameState state = EmptyState(assets);
+        NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
+        LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
+        CrossoverCardKey key = new(282);
+        CrossoverCardDefinition card = new("Guest monster", 3, 5, 6, 8, 4, TripleTriadElement.Earth, new(true, 0, 1, 2));
+        state = state with { CardInventory = state.CardInventory!.AcquireCrossoverCard(key, card, out _), GameplayPreferences = state.GameplayPreferences with { CardModOnce = true } };
+        Ff7InventorySlot[] ff7 = [];
+        int accepted = 0;
+        MenuController menu = new(() =>
+        {
+            MenuData data = LiveMenuData.Build(state, catalog: catalog);
+            NativeRefinementMenuProjection.Augment(data, state, definitions, catalog);
+            NativeRefinementMenuProjection.AugmentCrossoverCards(data, state, catalog, ff7, id => id == 0 ? "Potion" : null);
+            Assert.Contains(data.Cards, entry => entry.NativeId == key.MatchId && entry.RefinementItemName == "Potion (FFVII)");
+            return data;
+        }, action =>
+        {
+            Assert.True(NativeRefinementMenuProjection.TryCrossoverCardAction(action, out CrossoverCardKey selected, out int batches));
+            Assert.Equal(key, selected);
+            Assert.Equal(1, batches);
+            Assert.True(CrossoverCards.TryRefine(state.CardInventory!, state.Economy!, ff7, selected, true, batches, out NativeCardInventory cards, out NativeEconomy economy, out Ff7InventorySlot[]? host));
+            state = state with { CardInventory = cards, Economy = economy };
+            ff7 = Assert.IsType<Ff7InventorySlot[]>(host);
+            accepted++;
+        });
+        menu.Open("ability");
+        int index = menu.Entries.ToList().FindIndex(entry => entry.Id == "native-refinement-115");
+        Assert.True(index >= 0);
+        for (int step = 0; step < index; step++)
+        {
+            menu.Navigate(MenuInput.Down);
+        }
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("ability-recipes", menu.ScreenId);
+        Assert.Equal($"native-refine-115-{key.MatchId}", Assert.Single(menu.Entries).Id);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(1, accepted);
+        Assert.Empty(menu.Entries);
+        Assert.Equal(1, state.CardInventory!.CrossoverCardCount(key));
+        Assert.Equal(2, Ff7NativeInventory.Quantity(ff7, 0));
+        Assert.DoesNotContain(state.Economy!.Items, item => item.Count > 0);
     }
 
     [Fact]

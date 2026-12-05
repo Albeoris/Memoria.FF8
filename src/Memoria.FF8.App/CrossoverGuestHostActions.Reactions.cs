@@ -11,15 +11,28 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestContact
             NativeBattlePlayerReactionRules.CanCounter(kit.StatusPassives, enemy: true, physical);
     }
 
-    public ushort SelectAutoPotion(ushort savedStatuses, uint battleStatuses, int hitPoints, int maximumHp)
+    public Ff7BattleAutoPotionItem? SelectAutoPotion(ushort savedStatuses, uint battleStatuses, int hitPoints, int maximumHp, Func<int, Ff7BattleAutoPotionItem?> selectHostItem)
     {
-        if (!HasOriginItems || encounter.Items?.PendingFor(ActorSlot, autoPotion: true) is not null ||
+        if (encounter.Items?.PendingFor(ActorSlot, autoPotion: true) is not null ||
             !NativeBattlePlayerReactionRules.CanReact(savedStatuses, battleStatuses) || !NativeBattlePlayerReactionRules.CanAutoPotion(kit.StatusPassives, damagedByOther: true) || !NativeBattlePlayerReactionRules.HasAutoPotionCriticalHp(hitPoints, maximumHp, encounter.InclusiveLowHitPointThreshold))
         {
-            return 0;
+            return null;
         }
-        int item = NativeBattlePlayerReactionRules.SelectAutoPotionItem(maximumHp - hitPoints, id => OriginItemCount((ushort)id) != 0 &&
-            FindItemAction((ushort)id) is { } original && OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, ActorSlot) is null, encounter.AutoPotionHighMissingHpItems is { } preferred ? preferred : null);
-        return (ushort)item;
+        Ff7BattleAutoPotionItem? selected = null;
+        NativeBattlePlayerReactionRules.SelectAutoPotionItem(maximumHp - hitPoints, id =>
+        {
+            ushort item = checked((ushort)id);
+            if (HasOriginItems && OriginItemCount(item) != 0 && FindItemAction(item) is { } original &&
+                OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, ActorSlot) is null)
+            {
+                selected = new(item);
+            }
+            else
+            {
+                selected = selectHostItem(id);
+            }
+            return selected.HasValue;
+        }, encounter.AutoPotionHighMissingHpItems is { } preferred ? preferred : null);
+        return selected;
     }
 }

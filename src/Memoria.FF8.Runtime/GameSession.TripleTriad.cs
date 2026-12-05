@@ -44,7 +44,7 @@ public sealed partial class GameSession
             throw new InvalidDataException("Saved Triple Triad comparison rules disagree with their frozen request.");
         }
         string identity = string.Create(CultureInfo.InvariantCulture, $"{request.GetProperty("FieldId").GetInt32()}:{request.GetProperty("ProgramHash").GetString()}:{request.GetProperty("Frame").GetInt64()}:{request.GetProperty("ObjectId").GetInt32()}:{request.GetProperty("ScriptId").GetInt32()}:{request.GetProperty("Operation").GetInt32()}:{request.GetProperty("FiberSequence").GetInt64()}");
-        if (identity != play.RequestIdentity || request.GetProperty("FieldId").GetInt32() != state.FieldId || play.SelectedCards.GroupBy(id => id).Any(group => state.CardInventory.AvailableCount(group.Key) < group.Count()))
+        if (identity != play.RequestIdentity || request.GetProperty("FieldId").GetInt32() != state.FieldId || play.SelectedCards.GroupBy(id => id).Any(group => state.CardInventory.PlayableCount(group.Key) < group.Count()))
         {
             throw new InvalidDataException("Saved Triple Triad request identity or selected card ownership disagrees.");
         }
@@ -94,6 +94,17 @@ public sealed partial class GameSession
         ValidateLiveEventMemoryOwners(candidate, State.EventMemory);
         State = candidate;
         return true;
+    }
+
+    public void PublishCrossoverCardRefinement(NativeCardInventory cards, NativeEconomy economy)
+    {
+        if (State.Scene is not (SceneKind.Field or SceneKind.WorldMap) || State.TripleTriadPlay is not null || HasActiveBattle || !CanUseCardMod(State.CharacterVitals))
+        {
+            throw new InvalidOperationException("Card Mod requires the learned ability at a supported field or world menu boundary.");
+        }
+        GameState candidate = State with { CardInventory = cards.DeepCopy(), Economy = economy.DeepCopy() };
+        ValidateLiveEventMemoryOwners(candidate, State.EventMemory);
+        State = candidate;
     }
 
     public void SetTripleTriadPlay(NativeTripleTriadPlayState? play)

@@ -1,3 +1,5 @@
+using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Ui;
 using Memoria.FF8.Assets;
@@ -10,7 +12,7 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Memoria.FF8.GameUi;
 
 /// <summary>Draws retained controls, system text and the original menu pointer.</summary>
-internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatch batch, Texture2D pixel, SystemTextRenderer text, string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null) : IUiCanvas, IControllerButtonCanvas, IBattleMessageCanvas, IDisposable
+internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatch batch, Texture2D pixel, SystemTextRenderer text, string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null) : IUiCanvas, IControllerButtonCanvas, IBattleMessageCanvas, IDisposable
 {
     private readonly HashSet<Albeoris.Games.FF8.Imaging.PixelImage> presentedTextureImages = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UiImageSource, Albeoris.Games.FF8.Imaging.PixelImage> imageSources = [];
@@ -23,7 +25,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private float settingsModelSeconds;
     private Texture2D? menuPointer;
     private Texture2D? weaponIconAtlas;
-    private readonly MenuArtworkProvider artwork = new(gameDirectory, resources, findItemUseImage);
+    private readonly MenuArtworkProvider artwork = new(gameDirectory, resources, findItemUseImage, readCrossoverCardArt);
     private readonly Dictionary<UiImageSource, Texture2D> images = [];
     private readonly Dictionary<UiImageSource, Texture2D> borrowedImages = [];
     private string? cardFontFamily;
@@ -238,6 +240,19 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
     }
 
+    internal void InvalidateCrossoverCardImages()
+    {
+        artwork.InvalidateCrossoverCards();
+        foreach (UiImageSource key in images.Keys.Where(key => (key.Kind is UiImageKind.Card or UiImageKind.CardFace or UiImageKind.CardFaceGrayscale) && CrossoverCardKey.TryFromMatchId(key.Id, out _)).ToArray())
+        {
+            images[key].Dispose();
+            images.Remove(key);
+            imageSources.Remove(key);
+        }
+    }
+
+    private static bool UsesCardFaceFont(UiImageSource source) => source.Kind is UiImageKind.CardFace or UiImageKind.CardFaceGrayscale || source.Kind == UiImageKind.Card && CrossoverCardKey.TryFromMatchId(source.Id, out _);
+
     private Texture2D GetImage(UiImageSource source)
     {
         if (source.Kind is UiImageKind.Weapon or UiImageKind.WeaponVariant)
@@ -260,9 +275,9 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
             }
             artworkGeneration = artwork.Generation;
         }
-        if (source.Kind is UiImageKind.CardFace or UiImageKind.CardFaceGrayscale && cardFontFamily != text.FontFamily)
+        if (UsesCardFaceFont(source) && cardFontFamily != text.FontFamily)
         {
-            foreach (UiImageSource key in images.Keys.Where(key => key.Kind is UiImageKind.CardFace or UiImageKind.CardFaceGrayscale).ToArray())
+            foreach (UiImageSource key in images.Keys.Where(UsesCardFaceFont).ToArray())
             {
                 images[key].Dispose();
                 images.Remove(key);

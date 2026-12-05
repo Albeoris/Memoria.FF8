@@ -36,9 +36,16 @@ public sealed partial class TripleTriadController
     private int flippingTradeSlot = -1;
     private Dictionary<int, int> cardModRequirements = [];
 
-    public void ConfigureCardModHints(IReadOnlyList<TripleTriadRefinement> recipes, bool available, bool once, IReadOnlyCollection<int> refinedCardIds)
+    public void ConfigureCardModHints(IReadOnlyList<TripleTriadRefinement> recipes, bool available, bool once, IReadOnlyCollection<int> refinedCardIds, IReadOnlyDictionary<int, CrossoverCardStock>? guestCards = null)
     {
         cardModRequirements = available ? recipes.Where(recipe => !once || !refinedCardIds.Contains(recipe.CardId)).ToDictionary(recipe => recipe.CardId, recipe => recipe.RequiredCards) : [];
+        if (available && guestCards is not null)
+        {
+            foreach (var (enemyId, stock) in guestCards.Where(pair => !once || !pair.Value.Refined))
+            {
+                cardModRequirements.Add(new CrossoverCardKey(enemyId).MatchId, stock.Definition.Recipe.Cards);
+            }
+        }
     }
 
     public string TradeCardName(int id)

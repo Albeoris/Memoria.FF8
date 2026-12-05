@@ -1126,7 +1126,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         acceptedShotDebits--;
     }
 
-    public bool IsPresentationOnly(ushort ability) => ability == ScanMagicId || IsDrawStock(ability) || processAction is { PresentationOnly: true } action && ProcessKey(action) == ability;
+    public bool IsPresentationOnly(ushort ability) => ability == ScanMagicId || IsDrawStock(ability) || IsMonsterOperation(ability) || processAction is { PresentationOnly: true } action && ProcessKey(action) == ability;
 
     public string? PresentationOnlyUnsupportedReason(ushort ability, int targetSlot)
     {
@@ -1145,6 +1145,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         if (IsDrawStock(ability) && !OperationAvailable(ability, targetSlot))
         {
             return "The Draw source is no longer available.";
+        }
+        if (IsMonsterOperation(ability))
+        {
+            return MonsterOperationAvailable(ability, targetSlot) ? null : "The selected monster is no longer available.";
         }
         try
         {
@@ -1170,6 +1174,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public string? TryBeginPresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, Func<byte> nextRandomByte)
     {
+        if (IsMonsterOperation(invocation.GuestAbility))
+        {
+            BattleNativeAction action = NativeAbility(invocation.GuestAbility) with { PresentationOnly = true };
+            bool? preparedCard = null;
+            if (action.Command == 29)
+            {
+                preparedCard = PrepareMonsterCard(target.Actor, nextRandomByte, out string? refusal);
+                if (refusal is not null)
+                {
+                    return refusal;
+                }
+            }
+            fire = PreparePresentationOnly(invocation, source, target, action) with { PreparedMonsterCard = preparedCard };
+            return null;
+        }
         if (invocation.GuestAbility == ScanMagicId)
         {
             return BeginScan(invocation, source, target);

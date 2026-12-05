@@ -41,7 +41,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     public Task<string?>? PrepareCompositeUnsupportedReasonAsync(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts)
     {
-        if (!CanScheduleCompositeProbe())
+        if (!CanScheduleCompositeProbe() || preparedSearch is not null)
         {
             return null;
         }
@@ -125,7 +125,7 @@ internal sealed partial class CrossoverGuestHostActions
     private CrossoverNativeMagicPresentationState BeginCompositePresentation(NativeBattleGraphicsModel source, Ff7BattleGuestInvocation invocation, BattleNativeAction original, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts, CrossoverGunbladeHostPlacement placement)
     {
         (ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> stream) = ReadCompositePresentationContacts(contacts, original);
-        return fireProgram.Begin(source, stream[0].HostSlot, encounter.CrtRandom, stream[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), sourceTextures: selectedContinuation?.Source.Effect.Frame.Memory.Textures, sourceMemory: selectedContinuation?.Source.Effect.Frame.Memory, targets: targets, contacts: stream, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(original));
+        return fireProgram.Begin(source, stream[0].HostSlot, preparedSearch?.Crt ?? encounter.CrtRandom, stream[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), sourceTextures: selectedContinuation?.Source.Effect.Frame.Memory.Textures, sourceMemory: selectedContinuation?.Source.Effect.Frame.Memory, targets: targets, contacts: stream, hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(original, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(original));
     }
 
     private (ImmutableArray<CrossoverNativeMagicTarget> Targets, ImmutableArray<CrossoverNativeMagicTarget> Stream) ReadCompositePresentationContacts(IReadOnlyList<Ff7BattleGuestCompositeContact> contacts, BattleNativeAction original)
@@ -143,6 +143,10 @@ internal sealed partial class CrossoverGuestHostActions
         NativeBattleContactHalf NativeContact(Ff7BattleGuestCompositeContact contact, BattleModelOwner owner)
         {
             Ff7BattleGuestPreparedContact preparedContact = contact.HitDescription.PreparedContact!;
+            if (contact.HitDescription.Attack.GuestSupportEject && !preparedContact.Receipt.Damage.Missed)
+            {
+                return NativeBattleContactHalf.FromScratch(owner, 3, 9, 0, 1, 0, 0);
+            }
             byte flags = PreparedContactFlags(original, preparedContact);
             NativeBattleContactPresentation presentation = NativeBattleContactPresentations.Complete(original.DamagePresentation, flags, preparedContact.Receipt.Damage.Damage < 0 ? (byte)1 : (byte)0, original.AttackType, false);
             return NativeBattleContactHalf.FromScratch(owner, presentation.Sequence, presentation.Flags2, presentation.HitFlags3, (ushort)(preparedContact.Receipt.Target.Statuses & 1), Math.Abs(preparedContact.Receipt.Damage.Damage), 0);
@@ -178,6 +182,7 @@ internal sealed partial class CrossoverGuestHostActions
             stagedDraw = owner.preparedDrawCast;
             owner.encounter.Working = originalWorking;
             owner.preparedDrawCast = draw;
+            owner.preparedSearch = null;
             suspended = true;
         }
 
@@ -202,6 +207,7 @@ internal sealed partial class CrossoverGuestHostActions
             }
             owner.encounter.Working = working;
             owner.preparedDrawCast = draw;
+            owner.preparedSearch = null;
             owner.prepared = null;
             owner.preparedComposite = [];
             owner.preparedGroup = [];

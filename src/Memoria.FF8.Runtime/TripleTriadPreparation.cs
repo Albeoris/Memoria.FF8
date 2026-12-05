@@ -15,11 +15,13 @@ public static class TripleTriadPreparation
         ArgumentNullException.ThrowIfNull(inventory);
         inventory.Validate();
         ArgumentOutOfRangeException.ThrowIfLessThan(handSize, 1);
-        if (Enumerable.Range(0, 110).Sum(card => Math.Max(0, inventory.AvailableCount(card))) < handSize)
+        if (inventory.TotalAvailableCount < handSize)
         {
             throw new InvalidOperationException("Random requires enough owned card instances for the selected hand size.");
         }
         NativeCardInventory reserved = inventory.DeepCopy();
+        int[] guestIds = inventory.CrossoverCards?.Where(pair => pair.Value.Count > 0).Select(pair => new CrossoverCardKey(pair.Key).MatchId).ToArray() ?? [];
+        int choices = NativeCardInventory.CardCount + guestIds.Length;
         TripleTriadRandom random = new(randomState);
         List<int> hand = [];
         int draws = 0;
@@ -27,14 +29,28 @@ public static class TripleTriadPreparation
         {
             random = random.Draw(out int value);
             draws++;
-            int card = value % 110;
-            if (reserved.AvailableCount(card) <= 0)
+            if (choices > 32768)
+            {
+                random = random.Draw(out int upper);
+                draws++;
+                value |= upper << 15;
+            }
+            int index = value % choices;
+            int card = index < NativeCardInventory.CardCount ? index : guestIds[index - NativeCardInventory.CardCount];
+            if (reserved.PlayableCount(card) <= 0)
             {
                 continue;
             }
             hand.Add(card);
             // Native temporarily transfers each chosen instance away before selecting the next.
-            reserved = reserved.Transfer(card, 0, out _);
+            if (CrossoverCardKey.TryFromMatchId(card, out CrossoverCardKey key))
+            {
+                reserved.TrySpendCrossoverCard(key, 1, refine: false, keepCards: false, out reserved);
+            }
+            else
+            {
+                reserved = reserved.Transfer(card, 0, out _);
+            }
         }
         return new TripleTriadPreparedHand(hand.AsReadOnly(), random.State, draws);
     }

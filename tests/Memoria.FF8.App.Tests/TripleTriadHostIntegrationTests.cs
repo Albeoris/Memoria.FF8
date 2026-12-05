@@ -11,14 +11,15 @@ namespace Memoria.FF8.App.Tests;
 public sealed class TripleTriadHostIntegrationTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OriginalMartineChallengeRestoresAndCompletesTheNativeHost(bool acceptReplay)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void OriginalMartineChallengeRestoresAndCompletesTheNativeHost(bool acceptReplay, bool useGuestCard)
     {
         string directory = TestResources.GameDirectory;
         string source = TestResources.FixturePath("App.Tests.TripleTriadHostIntegrationTests.1");
         Assert.SkipUnless(Directory.Exists(directory) && File.Exists(source), "Original diagnostic standalone and installed resources are required.");
-        string output = OutputDirectory();
+        string output = OutputDirectory(acceptReplay, useGuestCard);
         string migrated = Path.Combine(output, "martine-field621-source-physical-reset-migrated.json");
         Assert.Equal("564A32FC6A26F8EB174E117A17546523914E39560DDA0FA2317D6E5AA7C65B62", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))));
         JsonObject root = JsonNode.Parse(File.ReadAllText(source))!.AsObject();
@@ -27,6 +28,18 @@ public sealed class TripleTriadHostIntegrationTests
         NativeCardInventory legacyCards = root["CardInventory"]!.Deserialize<NativeCardInventory>()!;
         // Preserve every diagnostic ownership byte; no missing historical rare-card state is inferred.
         NativeCardInventory migratedCards = NativeCardInventoryMigration.MigrateLegacyInitialization(legacyCards, [], 0, new TripleTriadStatistics(0, 0, 0), 0);
+        CrossoverCardKey guest = new(282);
+        if (useGuestCard)
+        {
+            migratedCards = migratedCards.AcquireCrossoverCard(guest, new("Guest monster", 3, 5, 6, 8, 4, TripleTriadElement.Earth, new(true, 0, 1, 1)), out int acquired);
+            Assert.Equal(0, acquired);
+        }
+        if (acceptReplay && migratedCards.TotalAvailableCount == 5)
+        {
+            // Supply a spare native common after migration so one lost card still permits the rematch.
+            migratedCards = migratedCards.Acquire(0, out int spare);
+            Assert.Equal(0, spare);
+        }
         root["CardInventory"] = JsonSerializer.SerializeToNode(migratedCards);
         root["EventState"]!["CardInventory"] = JsonSerializer.SerializeToNode(migratedCards);
         root["InputConfiguration"]!["BattleMessageSpeed"] = null;
@@ -37,6 +50,9 @@ public sealed class TripleTriadHostIntegrationTests
         {
             actor!["NativeEyes"] = null;
         }
+        Assert.Empty(root["EventState"]!["Dialogues"]!.AsArray());
+        Assert.Null(root["EventState"]!["CurrentDialogueChannel"]);
+        root["EventState"]!["Scene"]!["NativeDialogueFocus"] = byte.MaxValue;
         MigrateHaltedDefaultOperandDepths(root, directory);
         File.WriteAllText(migrated, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         GameSession session = new(GameSession.Load(migrated));
@@ -55,7 +71,7 @@ public sealed class TripleTriadHostIntegrationTests
                 {
                     world.Events.ConfirmDialogue(dialogue.FirstChoice);
                 }
-                else
+                if (world.Events.PendingTripleTriad is null)
                 {
                     world.Events.Step();
                 }
@@ -71,20 +87,38 @@ public sealed class TripleTriadHostIntegrationTests
         Console.WriteLine($"Original source: {source}\nMinimal diagnostic migration: {migrated}\nReached challenge boundary: {reached}\nBoundary: {boundary ?? world.Events.NextTrigger.ToString()}");
         Assert.Null(boundary);
         NativeTripleTriadRequest request = Assert.IsType<NativeTripleTriadRequest>(world.Events.PendingTripleTriad);
-        Assert.Equal((621, 27, 6, 26, 145), (request.FieldId, request.Frame, request.ObjectId, request.ScriptId, request.Operation));
+        Assert.Equal((621, 6, 26, 145), (request.FieldId, request.ObjectId, request.ScriptId, request.Operation));
         Assert.Equal(new[] { 121, 144, 1, 50, 7, 4, 127 }, request.RawOperands);
         var controller = world.EnsureTripleTriad()!;
         Assert.True(controller.AwaitingRules);
         Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 15)).Accepted);
         Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Confirm)).Accepted);
         int[] hand = Enumerable.Range(0, 110).SelectMany(id => Enumerable.Repeat(id, Math.Max(0, session.CardInventory!.AvailableCount(id)))).Take(5).ToArray();
+        if (useGuestCard)
+        {
+            hand[0] = guest.MatchId;
+        }
         foreach (int card in hand)
         {
             Assert.True(world.Apply(new PlayerAction(PlayerActionKind.TriadSelectCard, card)).Accepted);
         }
         Assert.NotNull(controller.Match);
-        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.TriadAutoMove)).Accepted);
-        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.TriadAutoMove)).Accepted);
+        for (int turn = 0; turn < 2; turn++)
+        {
+            if (useGuestCard && controller.Match!.CurrentPlayer == 0)
+            {
+                int cell = Enumerable.Range(0, controller.Match.Board.Count).First(cell => controller.Match.Board[cell] is null && !controller.Match.IsBlocked(cell));
+                Assert.True(world.Apply(new PlayerAction(PlayerActionKind.TriadPlaceCard, 0, Quantity: cell)).Accepted);
+            }
+            else
+            {
+                Assert.True(world.Apply(new PlayerAction(PlayerActionKind.TriadAutoMove)).Accepted);
+            }
+        }
+        if (useGuestCard)
+        {
+            Assert.Contains(controller.Match!.Board, card => card?.CardId == guest.MatchId);
+        }
         Assert.Equal(2, controller.Match!.Board.Count(card => card is not null));
         string midmatch = Path.Combine(output, "martine-field621-midmatch.json");
         session.Save(midmatch);
@@ -103,7 +137,7 @@ public sealed class TripleTriadHostIntegrationTests
             Assert.True(restored.Apply(next).Accepted);
         }
         TripleTriadOutcome outcome = controller.Match.Outcome;
-        Assert.Equal(27, world.Events.Frame);
+        Assert.Equal(request.Frame, world.Events.Frame);
         Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Confirm)).Accepted);
         Assert.True(restored.Apply(new PlayerAction(PlayerActionKind.Confirm)).Accepted);
         for (int slot = 0; slot < 5 && !controller.AwaitingReplay; slot++)
@@ -115,10 +149,12 @@ public sealed class TripleTriadHostIntegrationTests
         Assert.True(restoredController.AwaitingReplay);
         Assert.NotNull(world.Events.PendingTripleTriad);
         Assert.NotNull(restored.Events.PendingTripleTriad);
-        Assert.Equal(27, world.Events.Frame);
-        Assert.Equal(27, restored.Events.Frame);
+        Assert.Equal(request.Frame, world.Events.Frame);
+        Assert.Equal(request.Frame, restored.Events.Frame);
         if (acceptReplay)
         {
+            Assert.True(controller.CanReplay);
+            Assert.True(restoredController.CanReplay);
             Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Confirm)).Accepted);
             Assert.True(restored.Apply(new PlayerAction(PlayerActionKind.Confirm)).Accepted);
             var replay = world.EnsureTripleTriad()!;
@@ -129,14 +165,14 @@ public sealed class TripleTriadHostIntegrationTests
             Assert.False(replay.AwaitingReplay);
             Assert.Empty(replay.Deck);
             Assert.Null(replay.Match);
-            Assert.Equal(27, world.Events.Frame);
+            Assert.Equal(request.Frame, world.Events.Frame);
             Assert.NotNull(world.Events.PendingTripleTriad);
             Assert.Equal(1, session.CardInventory!.TripleTriadStatistics!.Wins + session.CardInventory.TripleTriadStatistics.Losses + session.CardInventory.TripleTriadStatistics.Draws);
             Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.CardInventory), JsonSerializer.SerializeToElement(restoredSession.CardInventory)));
             Assert.Equal(replay.Available, restoredReplay.Available);
             foreach (int id in replay.Available)
             {
-                Assert.Equal(session.CardInventory.AvailableCount(id), replay.Remaining(id));
+                Assert.Equal(session.CardInventory.PlayableCount(id), replay.Remaining(id));
             }
             int selected = replay.Available.First();
             Assert.True(world.Apply(new PlayerAction(PlayerActionKind.TriadSelectCard, selected)).Accepted);
@@ -150,7 +186,7 @@ public sealed class TripleTriadHostIntegrationTests
             Assert.False(reloadedController.AwaitingReplay);
             Assert.Equal(new[] { selected }, reloadedController.Deck);
             Assert.Null(reloadedController.Match);
-            Assert.Equal(27, reloadedReplay.Events.Frame);
+            Assert.Equal(request.Frame, reloadedReplay.Events.Frame);
             Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.CardInventory), JsonSerializer.SerializeToElement(replaySession.CardInventory)));
             return;
         }
@@ -236,9 +272,10 @@ public sealed class TripleTriadHostIntegrationTests
         }
     }
 
-    private static string OutputDirectory()
+    private static string OutputDirectory(bool replay, bool guest)
     {
-        string output = Environment.GetEnvironmentVariable("MEMORIA_FF8_TRIAD_OUTPUT_DIRECTORY") ?? Path.Combine(Path.GetTempPath(), "ff8-triad-host-" + Guid.NewGuid().ToString("N"));
+        string root = Environment.GetEnvironmentVariable("MEMORIA_FF8_TRIAD_OUTPUT_DIRECTORY") ?? TestResources.ArtifactDirectory;
+        string output = Path.Combine(root, $"native-triad-{replay}-{guest}");
         Directory.CreateDirectory(output);
         return output;
     }

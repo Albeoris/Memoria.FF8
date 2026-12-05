@@ -344,7 +344,7 @@ internal sealed partial class RecreateGame
         options = launch;
         candidate.PrepareTexturePublication = PrepareTexturePublication;
         uiCanvas?.Dispose();
-        uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, candidate.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image);
+        uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, candidate.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork);
         liveMenuCatalog = null;
         nativeRefinementDefinitions = null;
         presentationBattleCatalog = null;

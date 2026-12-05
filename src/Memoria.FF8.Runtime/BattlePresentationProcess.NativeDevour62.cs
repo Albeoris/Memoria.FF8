@@ -22,7 +22,7 @@ public sealed partial class BattlePresentationProcess
             return graphics with { OriginalEffect = frame.Effect };
         }
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Devour requires its current camera.");
-        NativeBattleDevour62Inputs inputs = new(nativeActionPackets, camera.CapturePackedView1D97778(), () => graphics.ActorModels, slot => graphics.NativeBindings.ReadOriginalCell(slot, graphics.ActorModels).Flags0, actor => graphics.ActorModels.Get(actor), PoseSource, Execute);
+        NativeBattleDevour62Inputs inputs = new(nativeActionPackets, camera.CapturePackedView1D97778(), () => graphics.ActorModels, slot => graphics.NativeBindings.ReadOriginalCell(slot, graphics.ActorModels).Flags0, actor => graphics.ActorModels.Get(actor), PoseSource, Execute) { ReadForeignTarget = actor => ReadNativeForeignTarget(graphics, actor) };
         frame = NativeBattleDevour62Controller.Advance(frame, resources, inputs);
         if (frame.Effect.ReturnedDescriptor == 0)
         {
