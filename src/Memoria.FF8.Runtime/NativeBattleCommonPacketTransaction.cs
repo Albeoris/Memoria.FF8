@@ -5,8 +5,8 @@ namespace Memoria.FF8.Runtime;
 /// <summary>A private producer pass publishes bounded changes into its retained physical common banks.</summary>
 internal sealed class NativeBattleCommonPacketTransaction : IDisposable
 {
-    private readonly NativeBattleEffectArenaTransaction?[] banks = new NativeBattleEffectArenaTransaction?[4];
-    private readonly List<NativeBattleEffectArenaTransaction> active = new(4);
+    private readonly NativeBattleEffectArenaTransaction?[] banks = new NativeBattleEffectArenaTransaction?[NativeBattlePrimitiveProcess.CommonSliceCount];
+    private readonly List<NativeBattleEffectArenaTransaction> active = new(NativeBattlePrimitiveProcess.CommonSliceCount);
     private NativeBattlePrimitiveProcess state;
     private NativeBattlePrimitiveProcess? checkpoint;
     private int checkpointBanks;
@@ -141,7 +141,7 @@ internal sealed class NativeBattleCommonPacketTransaction : IDisposable
         {
             return existing;
         }
-        NativeBattleEffectArena arena = state.CommonArena(bank) ?? NativeBattlePrimitiveProcess.UnknownCommonArena(bank < 2 ? 114688 : 147456);
+        NativeBattleEffectArena arena = state.CommonArena(bank) ?? NativeBattlePrimitiveProcess.UnknownCommonArena(NativeBattlePrimitiveProcess.CommonSliceCapacity(bank));
         NativeBattleTaskOperation.AdmitCurrentRetainedArena(arena);
         NativeBattleEffectArenaTransaction transaction = new(arena);
         if (checkpoint is not null)

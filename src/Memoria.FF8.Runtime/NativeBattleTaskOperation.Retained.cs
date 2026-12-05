@@ -33,6 +33,7 @@ internal sealed partial class NativeBattleTaskOperation
             AdmitKnownArena(common?.Bank070Buffer1);
             AdmitKnownArena(common?.Bank094Buffer0);
             AdmitKnownArena(common?.Bank094Buffer1);
+            AdmitKnownArena(common?.RemasteredBank070Extension);
         }
         catch
         {

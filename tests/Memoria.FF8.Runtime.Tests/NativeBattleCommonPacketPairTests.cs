@@ -105,6 +105,44 @@ public sealed class NativeBattleCommonPacketPairTests
         Assert.Equal(new byte[] { 9, 10 }, written.ReadCommonPacket(114688, 2));
     }
 
+    [Fact]
+    public void Remastered_extension_shares_both_buffer_views_and_survives_reset_and_snapshot()
+    {
+        const int stride = 0x1C000;
+        NativeBattlePrimitiveProcess cold = Process("off_B6D070");
+        string oldSave = NativeBattleTestSnapshots.Json(cold);
+        Assert.DoesNotContain(nameof(NativeBattlePrimitiveProcess.UsesRemasteredCommonLayout), oldSave);
+        NativeBattlePrimitiveProcess process = NativeBattleTestSnapshots.RestoreJson<NativeBattlePrimitiveProcess>(oldSave)!;
+        process = process with { UsesRemasteredCommonLayout = true };
+        int end = process.CommonPacketWriteCapacity;
+        Assert.Equal(0x9A000, end);
+        Assert.Equal(stride, process.CommonPacketNominalCapacity);
+        Assert.Null(process.CommonPacketMemory);
+        var untouched = process.ReadCommonPacketSnapshot(2 * stride - 2, 4);
+        Assert.All(untouched.Known, Assert.False);
+
+        using NativeBattleCommonPacketTransaction transaction = new(process);
+        transaction.Append([new(2 * stride - 2, [1, 2, 3, 4], Known(4))]);
+        NativeBattlePrimitiveProcess secondBuffer = transaction.View with { PacketBuffer = 1 };
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, secondBuffer.ReadCommonPacket(stride - 2, 4));
+        transaction.BeginCheckpoint();
+        transaction.MarkUnknown(secondBuffer, stride, 1);
+        Assert.Throws<NotSupportedException>(() => secondBuffer.ReadCommonPacket(stride, 1));
+        transaction.RollbackCheckpoint();
+        Assert.Equal(new byte[] { 3, 4 }, secondBuffer.ReadCommonPacket(stride, 2));
+
+        NativeBattlePrimitiveProcess written = transaction.Freeze(transaction.View with { ByteCursor = 2 * stride + 4 });
+        NativeBattlePrimitiveProcess restored = NativeBattleTestSnapshots.RestoreJson<NativeBattlePrimitiveProcess>(NativeBattleTestSnapshots.Json(written))!;
+        restored.Validate();
+        NativeBattlePrimitiveProcess reset = (restored with { Buffer80 = 1 }).Reset500900(0);
+        Assert.Equal(0, reset.ByteCursor);
+        Assert.Equal(end - stride, reset.CommonPacketWriteCapacity);
+        Assert.Equal(stride, reset.CommonPacketNominalCapacity);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, reset.ReadCommonPacket(stride - 2, 4));
+        Assert.Throws<InvalidDataException>(() => reset.ApplyCommonWrite(end - stride, [7], Known(1)));
+        Assert.Equal(0x24000, reset.Reset500900(0x80).CommonPacketWriteCapacity);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

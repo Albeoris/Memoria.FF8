@@ -61,7 +61,16 @@ public sealed class BattlePresentationResources
 
     internal NativeBattleEffectMemory CreateInitialEffectMemory()
     {
-        return NativeBattleStorageSnapshots.Fork(InitialState?.EffectMemory ?? NativeBattleEffectMemory.FromColdProcess()).ReleaseReturnedTask();
+        NativeBattleEffectMemory memory = NativeBattleStorageSnapshots.Fork(InitialState?.EffectMemory ?? NativeBattleEffectMemory.FromColdProcess()).ReleaseReturnedTask();
+        return BindCommonPacketLayout(memory);
+    }
+
+    internal NativeBattleEffectMemory BindCommonPacketLayout(NativeBattleEffectMemory memory)
+    {
+        bool remastered = NativeGraphics?.Rules.ExecutableSha256 == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+        return memory.PrimitiveProcess is { } process && process.UsesRemasteredCommonLayout != remastered
+            ? memory with { PrimitiveProcess = process with { UsesRemasteredCommonLayout = remastered } }
+            : memory;
     }
 
     internal NativeBattleGraphicsDefinition RequirePrimitiveExecution()

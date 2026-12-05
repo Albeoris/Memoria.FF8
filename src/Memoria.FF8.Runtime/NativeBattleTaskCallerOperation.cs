@@ -69,6 +69,10 @@ internal sealed class NativeBattleTaskCallerOperation : IDisposable
         {
             EnlistArena(fourth);
         }
+        if (memory?.RemasteredBank070Extension is { } extension)
+        {
+            EnlistArena(extension);
+        }
     }
 
     //These callback boundaries retain private overlay stores; PreparePrefix owns physical publication.

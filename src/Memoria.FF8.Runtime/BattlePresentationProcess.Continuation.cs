@@ -260,7 +260,7 @@ public sealed partial class BattlePresentationProcess
         NativeGraphics = native.NativeGraphics;
         NativeCamera = native.NativeCamera;
         NativeStage = native.NativeStage;
-        NativeEffectMemory = native.NativeEffectMemory;
+        NativeEffectMemory = native.NativeEffectMemory is { } memory ? resources.BindCommonPacketLayout(memory) : null;
         NativeFileIo = native.NativeFileIo;
         NativeFileStaging = native.NativeFileStaging;
         NativeModelLoader = native.NativeModelLoader;

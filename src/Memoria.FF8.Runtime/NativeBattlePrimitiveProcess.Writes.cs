@@ -46,6 +46,7 @@ public sealed partial record NativeBattlePrimitiveProcess
         }
         ImmutableArray<NativeBattleCommonPacketStore>.Builder first = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
         ImmutableArray<NativeBattleCommonPacketStore>.Builder second = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
+        ImmutableArray<NativeBattleCommonPacketStore>.Builder? extension = null;
         foreach (NativeBattleCommonPacketStore write in writes)
         {
             foreach (CommonSlice slice in CommonSlices(write.Offset, write.Data.Length))
@@ -59,11 +60,19 @@ public sealed partial record NativeBattlePrimitiveProcess
                 {
                     part = new(slice.Offset, ImmutableCollectionsMarshal.AsImmutableArray(write.Data.AsSpan().Slice(slice.SourceOffset, slice.Count).ToArray()), ImmutableCollectionsMarshal.AsImmutableArray(write.Mask.AsSpan().Slice(slice.SourceOffset, slice.Count).ToArray()));
                 }
-                (slice.Bank == bank ? first : second).Add(part);
+                if (slice.Bank == RemasteredExtensionIndex)
+                {
+                    (extension ??= ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>()).Add(part);
+                }
+                else
+                {
+                    (slice.Bank == bank ? first : second).Add(part);
+                }
             }
         }
         NativeBattlePrimitiveProcess result = ApplyCommonSliceWrites(bank, capacity, first.ToImmutable());
-        return result.ApplyCommonSliceWrites(bank + 1, capacity, second.ToImmutable());
+        result = result.ApplyCommonSliceWrites(bank + 1, capacity, second.ToImmutable());
+        return extension is null ? result : result.ApplyCommonSliceWrites(RemasteredExtensionIndex, CommonSliceCapacity(RemasteredExtensionIndex), extension.ToImmutable());
     }
 
     private NativeBattlePrimitiveProcess ApplyCommonSliceWrites(int bank, int capacity, ImmutableArray<NativeBattleCommonPacketStore> writes)

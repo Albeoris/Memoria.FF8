@@ -4,11 +4,22 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
-public sealed record NativeBattleCommonPacketMemory([property: JsonRequired] NativeBattleEffectArena? Bank070Buffer0, [property: JsonRequired] NativeBattleEffectArena? Bank070Buffer1, [property: JsonRequired] NativeBattleEffectArena? Bank094Buffer0, [property: JsonRequired] NativeBattleEffectArena? Bank094Buffer1);
+public sealed record NativeBattleCommonPacketMemory([property: JsonRequired] NativeBattleEffectArena? Bank070Buffer0, [property: JsonRequired] NativeBattleEffectArena? Bank070Buffer1, [property: JsonRequired] NativeBattleEffectArena? Bank094Buffer0, [property: JsonRequired] NativeBattleEffectArena? Bank094Buffer1)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleEffectArena? RemasteredBank070Extension { get; init; }
+}
 
-/// <summary>Four unique half-slices of the two native common packet owners; observing a write never proves any other byte zero.</summary>
+/// <summary>Shared packet memory for the two native COMMON bank pairs.</summary>
 public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
 {
+    private const int Bank070Stride = 0x1C000;
+    private const int Bank094Stride = 0x24000;
+    internal const int RemasteredExtensionIndex = 4;
+    internal const int CommonSliceCount = 5;
+    // Remastered startup moves the enemy model heap away from the addresses beyond bank 070.
+    private const int RemasteredBank070ExtensionLength = (int)(NativeBattleFileStaging.Address - NativeBattleModelCpuResources.EnemyAddress);
+
     void IJsonOnSerializing.OnSerializing()
     {
         if (CommonTransaction is not null)
@@ -23,6 +34,9 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
 
     public NativeBattleCommonPacketMemory? CommonPacketMemory { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UsesRemasteredCommonLayout { get; init; }
+
     [JsonIgnore]
     public int CommonPacketNominalCapacity
     {
@@ -34,7 +48,9 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
     }
 
     [JsonIgnore]
-    public int CommonPacketWriteCapacity => checked((2 - PacketBuffer) * CommonPacketNominalCapacity);
+    public int CommonPacketWriteCapacity => (2 - PacketBuffer) * CommonPacketNominalCapacity + CommonPacketExtensionLength;
+
+    private int CommonPacketExtensionLength => UsesRemasteredCommonLayout && PacketBank == "off_B6D070" ? RemasteredBank070ExtensionLength : 0;
 
     public uint NativeRemaining500820()
     {
@@ -44,7 +60,7 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
 
     public static NativeBattlePrimitiveReference NormalizeCommonReference(NativeBattlePrimitiveReference reference)
     {
-        int stride = reference.Bank switch { "off_B6D070" => 114688, "off_B6D094" => 147456, _ => 0 };
+        int stride = reference.Bank switch { "off_B6D070" => Bank070Stride, "off_B6D094" => Bank094Stride, _ => 0 };
         if (stride == 0)
         {
             return reference;
@@ -53,7 +69,7 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
         {
             throw new InvalidDataException("Native common packet identity requires its actual selected buffer and offset.");
         }
-        return reference.Buffer == 0 ? reference : NormalizedCommonReferences.GetValue(reference, static original => original with { Buffer = 0, ByteOffset = checked(original.ByteOffset + (original.Bank == "off_B6D070" ? 114688 : 147456)) });
+        return reference.Buffer == 0 ? reference : NormalizedCommonReferences.GetValue(reference, static original => original with { Buffer = 0, ByteOffset = checked(original.ByteOffset + (original.Bank == "off_B6D070" ? Bank070Stride : Bank094Stride)) });
     }
 
     public NativeBattlePrimitiveProcess ApplyCommonWrite(int offset, ImmutableArray<byte> data, ImmutableArray<NativeBattleGfPacketByteState> mask)
@@ -71,10 +87,9 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
         ValidateCommonPacketMemory();
         CommonSliceRange slices = CommonSlices(offset, length);
         NativeBattlePrimitiveProcess result = this;
-        int capacity = CommonPacketNominalCapacity;
         foreach (CommonSlice slice in slices)
         {
-            NativeBattleEffectArena memory = result.CommonArena(slice.Bank) ?? UnknownCommonArena(capacity);
+            NativeBattleEffectArena memory = result.CommonArena(slice.Bank) ?? UnknownCommonArena(CommonSliceCapacity(slice.Bank));
             result = result.StoreCommonArena(slice.Bank, memory.MarkUnknown(slice.Offset, slice.Count));
         }
         return result;
@@ -109,7 +124,7 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
         bool[] known = new bool[count];
         foreach (CommonSlice slice in slices)
         {
-            NativeBattleEffectArena memory = CommonArena(slice.Bank) ?? UnknownCommonArena(CommonPacketNominalCapacity);
+            NativeBattleEffectArena memory = CommonArena(slice.Bank) ?? UnknownCommonArena(CommonSliceCapacity(slice.Bank));
             (byte[] currentBytes, bool[] currentKnown) = memory.ReadSnapshot(slice.Offset, slice.Count);
             currentBytes.CopyTo(bytes, slice.SourceOffset);
             currentKnown.CopyTo(known, slice.SourceOffset);
@@ -119,7 +134,7 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
 
     internal readonly record struct CommonSlice(int Bank, int Offset, int Count, int SourceOffset);
 
-    internal readonly record struct CommonSliceRange(int Bank, int Stride, int Offset, int Count)
+    internal readonly record struct CommonSliceRange(int Bank, int Stride, int PairRemaining, int Offset, int Count)
     {
         public Enumerator GetEnumerator() => new(this);
 
@@ -135,6 +150,13 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
                     return false;
                 }
                 int relative = checked(range.Offset + cursor);
+                if (relative >= range.PairRemaining)
+                {
+                    int remaining = range.Count - cursor;
+                    Current = new(RemasteredExtensionIndex, relative - range.PairRemaining, remaining, cursor);
+                    cursor += remaining;
+                    return true;
+                }
                 int local = relative % range.Stride;
                 int length = Math.Min(range.Count - cursor, range.Stride - local);
                 Current = new(range.Bank + relative / range.Stride, local, length, cursor);
@@ -147,8 +169,9 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
     internal CommonSliceRange CommonSlices(int offset, int count)
     {
         int bank = CommonBank(out int stride);
-        RequireCommonRange(offset, count, CommonPacketWriteCapacity);
-        return new(bank, stride, offset, count);
+        int pairRemaining = (2 - PacketBuffer) * stride;
+        RequireCommonRange(offset, count, pairRemaining + CommonPacketExtensionLength);
+        return new(bank, stride, pairRemaining, offset, count);
     }
 
     public void ValidateCommonPacketMemory()
@@ -157,10 +180,18 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
         {
             return;
         }
-        ValidateCommonArena(memory.Bank070Buffer0, 114688);
-        ValidateCommonArena(memory.Bank070Buffer1, 114688);
-        ValidateCommonArena(memory.Bank094Buffer0, 147456);
-        ValidateCommonArena(memory.Bank094Buffer1, 147456);
+        ValidateCommonArena(memory.Bank070Buffer0, Bank070Stride);
+        ValidateCommonArena(memory.Bank070Buffer1, Bank070Stride);
+        ValidateCommonArena(memory.Bank094Buffer0, Bank094Stride);
+        ValidateCommonArena(memory.Bank094Buffer1, Bank094Stride);
+        if (memory.RemasteredBank070Extension is { } extension)
+        {
+            if (!UsesRemasteredCommonLayout)
+            {
+                throw new InvalidDataException("Native COMMON extension requires its Remastered startup layout.");
+            }
+            ValidateCommonArena(extension, RemasteredBank070ExtensionLength);
+        }
     }
 
     private static void ValidateCommonArena(NativeBattleEffectArena? arena, int capacity)
@@ -177,7 +208,7 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
         {
             throw new NotSupportedException("Native common packet access requires its published physical bank and buffer.");
         }
-        capacity = PacketBank == "off_B6D070" ? 114688 : 147456;
+        capacity = PacketBank == "off_B6D070" ? Bank070Stride : Bank094Stride;
         return (PacketBank == "off_B6D070" ? 0 : 2) + PacketBuffer;
     }
 
@@ -189,7 +220,8 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
             1 => CommonPacketMemory?.Bank070Buffer1,
             2 => CommonPacketMemory?.Bank094Buffer0,
             3 => CommonPacketMemory?.Bank094Buffer1,
-            _ => throw new InvalidDataException("Native common packet heap index exceeds four physical banks.")
+            RemasteredExtensionIndex => CommonPacketMemory?.RemasteredBank070Extension,
+            _ => throw new InvalidDataException("Native common packet heap index leaves its physical layout.")
         };
     }
 
@@ -202,10 +234,19 @@ public sealed partial record NativeBattlePrimitiveProcess : IJsonOnSerializing
             1 => memory with { Bank070Buffer1 = arena },
             2 => memory with { Bank094Buffer0 = arena },
             3 => memory with { Bank094Buffer1 = arena },
-            _ => throw new InvalidDataException("Native common packet heap index exceeds four physical banks.")
+            RemasteredExtensionIndex => memory with { RemasteredBank070Extension = arena },
+            _ => throw new InvalidDataException("Native common packet heap index leaves its physical layout.")
         };
         return this with { CommonPacketMemory = memory };
     }
+
+    internal static int CommonSliceCapacity(int bank) => bank switch
+    {
+        0 or 1 => Bank070Stride,
+        2 or 3 => Bank094Stride,
+        RemasteredExtensionIndex => RemasteredBank070ExtensionLength,
+        _ => throw new InvalidDataException("Native common packet heap index leaves its physical layout.")
+    };
 
     internal static NativeBattleEffectArena UnknownCommonArena(int capacity)
     {
