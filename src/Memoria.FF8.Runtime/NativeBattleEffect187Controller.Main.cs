@@ -6,7 +6,7 @@ public static partial class NativeBattleEffect187Controller
 {
     public static NativeBattleEffect187Step AdvanceMain6474C0(NativeBattleEffect187Frame frame, uint address, NativeBattleEffect187Resources resources, NativeBattleEffect187Inputs inputs)
     {
-        NativeBattleEffect187DirectorInputs services = new(inputs.ReadFlags(frame), PublishWorld, Poll, () => frame.State.Read(0x24FD6D0, 1)[0] != 0, Execute);
+        NativeBattleEffect187DirectorInputs services = new(inputs.ReadFlags(frame), PublishWorld, Poll, () => frame.State.Read(0x24FD6D0, 1)[0] != 0, Execute) { TextureArenaOffset = resources.TextureArenaOffset };
         NativeBattleEffect187DirectorStep step = NativeBattleEffect187Director.Advance6474C0(Read(frame, address), services);
         return new(Write(frame, address, step.Task), step.Result);
 
@@ -84,12 +84,12 @@ public static partial class NativeBattleEffect187Controller
         }
     }
 
-    public static NativeBattleEffect187Step AdvanceTextureRelease649CC0(NativeBattleEffect187Frame frame, uint address, NativeBattleEffect187Inputs inputs)
+    internal static NativeBattleEffect187Step AdvanceTextureRelease649CC0(NativeBattleEffect187Frame frame, uint address, int textureArenaOffset, NativeBattleEffect187Inputs inputs)
     {
         NativeBattleModulePoolTask task = Read(frame, address);
         if (task.ReadWord(12) == 1)
         {
-            frame = inputs.Execute(frame, new NativeBattleEffect187QueueTextureRelease508630(checked(frame.State.ReadDword(ArenaGlobal) + 0x14000), address + 14));
+            frame = inputs.Execute(frame, new NativeBattleEffect187QueueTextureRelease508630(checked(frame.State.ReadDword(ArenaGlobal) + (uint)textureArenaOffset), address + 14));
         }
         task = Read(frame, address);
         int result = task.ReadWord(14) != 0 ? 2 : 0;

@@ -10,6 +10,8 @@ public sealed record NativeBattleEffect187Resources(NativeBattleEffectHeapAlloca
     public required ImmutableArray<byte> ScrollPixels { get; init; }
     public required ImmutableArray<byte> ScrollRectangle { get; init; }
     public required ImmutableDictionary<uint, ImmutableArray<byte>> StaticFronts { get; init; }
+    public bool RemasteredTextureLayout { get; init; }
+    internal int TextureArenaOffset => RemasteredTextureLayout ? RemasteredTextureArenaOffset : ClassicTextureArenaOffset;
 
     public NativeBattleStaticMeshResource Mesh(uint address) => Meshes.TryGetValue(address, out NativeBattleStaticMeshResource? resource) ? resource : throw new NotSupportedException("Effect187 selected an unsupported original mesh.");
 
@@ -60,6 +62,10 @@ public sealed record NativeBattleEffect187Resources(NativeBattleEffectHeapAlloca
             {
                 throw new InvalidDataException("Effect187 async file identifiers changed.");
             }
+        }
+        if (Files[1].Data.Length > TextureArenaOffset || Files[0].Data.Length > NativeBattleEffectArena.Length - TextureArenaOffset || Files[3].Data.Length > NativeBattleEffectArena.Length - TextureArenaOffset)
+        {
+            throw new InvalidDataException("Effect187 model and TIM files exceed their original arena layout.");
         }
         for (int index = 0; index < MeshAddresses.Length; index++)
         {

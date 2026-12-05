@@ -18,7 +18,10 @@ public enum NativeBattleEffect187DirectorService
 }
 
 public sealed record NativeBattleEffect187DirectorOperation(NativeBattleEffect187DirectorService Service, int First = 0, int Second = 0, int Third = 0, int Fourth = 0, bool UseWorkBuffer = false);
-public sealed record NativeBattleEffect187DirectorInputs(uint GraphicsFlags, Action PublishWorldView, Func<int> Pending508500, Func<bool> StreamReady, Action<NativeBattleEffect187DirectorOperation> Execute);
+public sealed record NativeBattleEffect187DirectorInputs(uint GraphicsFlags, Action PublishWorldView, Func<int> Pending508500, Func<bool> StreamReady, Action<NativeBattleEffect187DirectorOperation> Execute)
+{
+    internal int TextureArenaOffset { get; init; } = NativeBattleEffect187Profile.ClassicTextureArenaOffset;
+}
 public sealed record NativeBattleEffect187DirectorStep(NativeBattleModulePoolTask Task, int Result);
 
 public static class NativeBattleEffect187Director
@@ -48,7 +51,7 @@ public static class NativeBattleEffect187Director
                 break;
             case 1:
                 Sound(0xE41E40);
-                File(0x225, 0x14000, false);
+                File(0x225, inputs.TextureArenaOffset, false);
                 break;
             case 6:
                 Emit(NativeBattleEffect187DirectorService.Initialize, 0x647960);
@@ -57,7 +60,7 @@ public static class NativeBattleEffect187Director
                 Emit(NativeBattleEffect187DirectorService.Append, 0x647F80);
                 break;
             case 13:
-                Emit(NativeBattleEffect187DirectorService.Upload, 0x14000);
+                Emit(NativeBattleEffect187DirectorService.Upload, inputs.TextureArenaOffset);
                 File(0x226, 0, false);
                 break;
             case 22:
@@ -81,10 +84,10 @@ public static class NativeBattleEffect187Director
                 Sound(0xE41E44);
                 break;
             case 117:
-                File(0x228, 0x14000, false);
+                File(0x228, inputs.TextureArenaOffset, false);
                 break;
             case 127:
-                Emit(NativeBattleEffect187DirectorService.Upload, 0x14000);
+                Emit(NativeBattleEffect187DirectorService.Upload, inputs.TextureArenaOffset);
                 break;
             case 133:
             case 163:

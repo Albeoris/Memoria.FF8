@@ -12,7 +12,10 @@ public sealed class NativeBattleEffect187ResourcesTests
         NativeBattleEffect187Resources resources = game.ReadNativeEffect187Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeEffect187Resources());
-        Assert.Equal(new[] { 100896, 79664, 4, 65696, 4, 4 }, resources.Files.Select(file => file.Data.Length));
+        Assert.Equal(new[] { 100896, resources.RemasteredTextureLayout ? 155952 : 79664, 4, 65696, 4, 4 }, resources.Files.Select(file => file.Data.Length));
+        Assert.Equal(resources.RemasteredTextureLayout ? 0x60000 : 0x14000, resources.TextureArenaOffset);
+        NativeBattleEffectArena tim = NativeBattleEffectArena.Clear().Write(resources.TextureArenaOffset, resources.Files[0].Data.AsSpan()).Write(0, resources.Files[1].Data.AsSpan());
+        Assert.Equal(resources.Files[0].Data.AsSpan().ToArray(), tim.Read(resources.TextureArenaOffset, resources.Files[0].Data.Length));
         Assert.Equal(Enumerable.Range(0x225, 6), resources.Files.Select(file => (int)file.FileId));
         Assert.Equal(60, resources.OwnedModel.PoseSource.BoneCount);
         Assert.Equal(3, resources.OwnedModel.Geometry.Length);

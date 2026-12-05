@@ -31,6 +31,7 @@ public static class NativeBattleEffect187ResourcesReader
         ImmutableArray<NativeBattleEffectFileAsset> loadedFiles = files.MoveToImmutable();
         NativeBattleEffect187Resources result = new(new("effect187-texture", Bytes(TextureAddress, TextureLength)), new("effect187-camera", Bytes(CameraAddress, CameraLength)), new("effect187-vibration", Bytes(VibrationAddress, VibrationLength)), loadedFiles, meshes, sprites, [Dword(SoundAddress), Dword(SoundAddress + 4), Dword(SoundAddress + 8)], Dword(StreamAddress))
         {
+            RemasteredTextureLayout = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash,
             OwnedModel = ReadModel(loadedFiles[1].Data),
             ScrollPixels = Bytes(0xFA54A8, 0x4000),
             ScrollRectangle = Bytes(0xE41EA0, 8),

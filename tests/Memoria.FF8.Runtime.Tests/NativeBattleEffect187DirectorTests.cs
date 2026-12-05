@@ -2,8 +2,10 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleEffect187DirectorTests
 {
-    [Fact]
-    public void OriginalTimelinePreservesFilesStreamsPlaybackAndLateContacts()
+    [Theory]
+    [InlineData(0x14000)]
+    [InlineData(0x60000)]
+    public void OriginalTimelinePreservesFilesStreamsPlaybackAndLateContacts(int textureArenaOffset)
     {
         List<(int Age, NativeBattleEffect187DirectorOperation Operation)> operations = [];
         NativeBattleModulePoolTask task = Task(0);
@@ -12,14 +14,15 @@ public sealed class NativeBattleEffect187DirectorTests
         for (int age = 0; age < 289; age++)
         {
             int selectedAge = age;
-            last = NativeBattleEffect187Director.Advance6474C0(task, new(0, () => viewPublications++, () => 0, () => true, operation => operations.Add((selectedAge, operation))));
+            last = NativeBattleEffect187Director.Advance6474C0(task, new(0, () => viewPublications++, () => 0, () => true, operation => operations.Add((selectedAge, operation))) { TextureArenaOffset = textureArenaOffset });
             task = last.Task;
         }
         Assert.Equal(289, viewPublications);
         Assert.NotNull(last);
         Assert.Equal(2, last.Result);
         Assert.Equal((ushort)289, last.Task.ReadWord(12));
-        Assert.Equal(new[] { (1, 0x225, 0x14000, false), (13, 0x226, 0, false), (22, 0x227, 0, true), (117, 0x228, 0x14000, false), (141, 0x229, 0, true), (170, 0x22A, 0, true) }, operations.Where(item => item.Operation.Service == NativeBattleEffect187DirectorService.File).Select(item => (item.Age, item.Operation.First, item.Operation.Second, item.Operation.UseWorkBuffer)));
+        Assert.Equal(new[] { (1, 0x225, textureArenaOffset, false), (13, 0x226, 0, false), (22, 0x227, 0, true), (117, 0x228, textureArenaOffset, false), (141, 0x229, 0, true), (170, 0x22A, 0, true) }, operations.Where(item => item.Operation.Service == NativeBattleEffect187DirectorService.File).Select(item => (item.Age, item.Operation.First, item.Operation.Second, item.Operation.UseWorkBuffer)));
+        Assert.Equal(new[] { (13, textureArenaOffset), (127, textureArenaOffset) }, operations.Where(item => item.Operation.Service == NativeBattleEffect187DirectorService.Upload).Select(item => (item.Age, item.Operation.First)));
         Assert.Equal(new[] { 0, 133, 163, 208 }, operations.Where(item => item.Operation.Service == NativeBattleEffect187DirectorService.Stream).Select(item => item.Age));
         Assert.Equal(new[] { 56, 138, 173, 185, 197, 212 }, operations.Where(item => item.Operation.Service == NativeBattleEffect187DirectorService.Play).Select(item => item.Age));
         Assert.Equal(287, Assert.Single(operations, item => item.Operation.Service == NativeBattleEffect187DirectorService.Contacts).Age);

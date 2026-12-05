@@ -47,7 +47,7 @@ public static partial class NativeBattleEffect187Controller
                 0x648490 => AdvanceTexture648490(current, address, resources, inputs),
                 0x6485C0 => AdvanceScrollMesh6485C0(current, address, resources, inputs),
                 0x6486F0 => AdvanceFocalMesh6486F0(current, address, resources, inputs),
-                0x649CC0 => AdvanceTextureRelease649CC0(current, address, inputs),
+                0x649CC0 => AdvanceTextureRelease649CC0(current, address, resources.TextureArenaOffset, inputs),
                 0x649D00 => AdvanceModel649D00(current, address, resources, inputs),
                 0x64A9D0 or 0x64ACB0 => AdvanceLateParticles(current, address, resources, inputs),
                 0x64B130 => AdvanceFlash64B130(current, address, inputs),

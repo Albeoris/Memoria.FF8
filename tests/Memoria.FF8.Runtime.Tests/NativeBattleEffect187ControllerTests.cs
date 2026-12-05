@@ -132,8 +132,10 @@ public sealed class NativeBattleEffect187ControllerTests
         Assert.Equal((ushort)0, task.ReadWord(12));
     }
 
-    [Fact]
-    public void TextureReleaseConsumesTheImmediateCompletionByteBeforeReturning()
+    [Theory]
+    [InlineData(0x14000)]
+    [InlineData(0x60000)]
+    public void TextureReleaseConsumesTheImmediateCompletionByteBeforeReturning(int textureArenaOffset)
     {
         NativeBattleEffect187Frame frame = Frame();
         frame = frame with { State = frame.State.WriteDword(ArenaGlobal, CommonAddress) };
@@ -142,11 +144,11 @@ public sealed class NativeBattleEffect187ControllerTests
         NativeBattleEffect187Inputs inputs = new(Colors: null!, ReadPackets: null!, ReadFlags: null!, ReadStep508500: null!, ReadView: null!, ReadProjection: null!, ReadCameraRoll: null!, ReadCameraPose: null!, ReadEyePadding: null!, ReadTargetPadding: null!, ReadModel: null!, ReadWorld: null!, ReadTargetCenter5020A0: null!, ReadBone502170: null!, ReadVibrationPlaying4A2900: null!, Execute: (current, operation) =>
         {
             NativeBattleEffect187QueueTextureRelease508630 queued = Assert.IsType<NativeBattleEffect187QueueTextureRelease508630>(operation);
-            Assert.Equal(CommonAddress + 0x14000, queued.SourceAddress);
+            Assert.Equal(CommonAddress + (uint)textureArenaOffset, queued.SourceAddress);
             Assert.Equal(address + 14, queued.CompletionAddress);
             return WriteCompletionByte(current, queued.CompletionAddress, 1);
         });
-        NativeBattleEffect187Step step = AdvanceTextureRelease649CC0(frame, address, inputs);
+        NativeBattleEffect187Step step = AdvanceTextureRelease649CC0(frame, address, textureArenaOffset, inputs);
         Assert.Equal(2, step.Result);
         Assert.Equal((ushort)2, Read(step.Frame, address).ReadWord(12));
         Assert.Equal((ushort)1, Read(step.Frame, address).ReadWord(14));
