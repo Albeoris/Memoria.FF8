@@ -115,6 +115,19 @@ try {
         $zip.Dispose()
     }
     Invoke-Checker @('--validate-archive', $retiredArchive, 'win-x64', (Join-Path $temporary 'rejected-retired-host')) -ExpectFailure -ErrorPattern 'unexpected game host entry: dx11'
+    $windowsPackage = Join-Path $temporary 'windows'
+    $windowsData = Join-Path $windowsPackage 'Data'
+    New-Item -ItemType Directory -Force -Path $windowsData | Out-Null
+    Set-Content -LiteralPath (Join-Path $windowsData 'Memoria.FF8.exe') -Value 'Windows game fixture.'
+    $windowsArchive = Join-Path $temporary 'Memoria-FF8-win-x64.zip'
+    Compress-Archive -LiteralPath $windowsData -DestinationPath $windowsArchive
+    $windowsHash = (Get-FileHash -LiteralPath $windowsArchive -Algorithm SHA256).Hash
+    $recompLauncherWindows = Join-Path $temporary 'Memoria-FF8-RecompLauncher-windows-x64.zip'
+    & (Join-Path $product 'tools/packaging/New-RecompLauncherDistribution.ps1') -RuntimeIdentifier win-x64 -PackageRoot $windowsPackage -NativeArchive $windowsArchive -ArchivePath $recompLauncherWindows
+    if ((Get-FileHash -LiteralPath $windowsArchive -Algorithm SHA256).Hash -cne $windowsHash) {
+        throw 'Creating the RecompLauncher Windows ZIP changed the updater archive.'
+    }
+
     $package = Join-Path $temporary 'package'
     foreach ($relative in @('Memoria.Launcher', 'Data/Memoria.FF8', 'Data/audio-host/Memoria.FF8.Music', 'Data/FieldEditor/Memoria.FF8', 'Data/Game/vulkan/Memoria.FF8', 'Data/Game/vulkan/Memoria.PsfDecoder')) {
         $path = Join-Path $package $relative
@@ -127,14 +140,16 @@ try {
     New-Item -ItemType Directory -Force -Path $desktop | Out-Null
     Copy-Item -LiteralPath (Join-Path $product 'tools/packaging/install-desktop.sh') -Destination $desktop
     Copy-Item -LiteralPath (Join-Path $product 'Artwork/Application/application.png') -Destination $desktop
-    $archive = Join-Path $temporary 'package.tar.gz'
+    $profile = Join-Path $product 'recomplauncher.json'
+    Copy-Item -LiteralPath $profile -Destination $package
+    $archive = Join-Path $temporary 'Memoria-FF8-linux-x64.tar.gz'
     & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
     Invoke-Checker @('--create-tar', $package, $archive)
     Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'without-compiler-notice')) -ExpectFailure -ErrorPattern 'missing the field compiler.+EvilForest\.LICENSE notice'
     Copy-Item -LiteralPath (Join-Path $product 'vendor/EvilForest/LICENSE') -Destination (Join-Path $package 'Data/EvilForest.LICENSE')
     & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
     $manifest = Get-Content -LiteralPath (Join-Path $package 'Data/distribution.json') -Raw | ConvertFrom-Json
-    if ($manifest.SchemaVersion -ne 2 -or $manifest.RuntimeIdentifier -cne 'linux-x64' -or $manifest.Files.Count -ne 10 -or @($manifest.Files | Where-Object UnixMode -eq 493).Count -ne 6 -or @($manifest.Files | Where-Object { $_.Path.StartsWith('Data/Desktop/') -and $_.UnixMode -eq 420 }).Count -ne 2) {
+    if ($manifest.SchemaVersion -ne 2 -or $manifest.RuntimeIdentifier -cne 'linux-x64' -or $manifest.Files.Count -ne 11 -or @($manifest.Files | Where-Object UnixMode -eq 493).Count -ne 6 -or @($manifest.Files | Where-Object { $_.Path.StartsWith('Data/Desktop/') -and $_.UnixMode -eq 420 }).Count -ne 2) {
         throw 'Linux descriptor identity, inventory or executable modes are incorrect.'
     }
     $editor = @($manifest.Files | Where-Object Path -ceq 'Data/FieldEditor/Memoria.FF8')
@@ -143,6 +158,10 @@ try {
     }
     Invoke-Checker @('--create-tar', $package, $archive)
     Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'extracted'))
+    $linuxProfile = Get-Content -LiteralPath (Join-Path $temporary 'extracted/recomplauncher.json') -Raw | ConvertFrom-Json
+    if ($linuxProfile.format -ne 1 -or $linuxProfile.start.program -cnotcontains 'Data/Memoria.FF8') {
+        throw 'The inventoried Linux tarball must include a RecompLauncher profile for its game program.'
+    }
     Invoke-Checker @('--set-version', $archive, 'v1.2.3', $manifest.BuildId)
     Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'versioned'))
     $versioned = Get-Content -LiteralPath (Join-Path $temporary 'versioned/Data/distribution.json') -Raw | ConvertFrom-Json

@@ -37,7 +37,7 @@ test('a pinned Windows package cannot satisfy the Direct3D 12 source recipe', as
     const pinned = await identity(rid);
     const sourceBuilt = await identity(rid, true);
     assert.notEqual(pinned, sourceBuilt);
-    const input = fixture({ runs: [trustedRun()], artifacts: { 7: [{ name: pinned, expired: false }] } });
+    const input = fixture({ runs: [trustedRun()], artifacts: { 7: [{ name: pinned, expired: false }] }, jobs: { 7: [{ steps: [{ name: `Validated package receipt ${pinned}`, conclusion: 'success' }] }] } });
     await find({ ...input, rid, buildDirect3D12FromSource: true });
     assert.equal(input.outputs['artifact-name'], sourceBuilt);
     assert.equal(input.outputs.reuse, 'false');
@@ -62,7 +62,8 @@ test('main and tag builds reuse the same immutable payload in both directions fo
 });
 
 test('a successful Windows artifact never satisfies Linux reuse', async () => {
-    const input = fixture({ runs: [trustedRun(7, { conclusion: 'success' })], artifacts: { 7: [{ name: await identity('win-x64'), expired: false }] }, jobs: { 7: [{ steps: [{ name: 'Validated package receipt win-x64', conclusion: 'success' }] }] } });
+    const windows = await identity('win-x64');
+    const input = fixture({ runs: [trustedRun(7, { conclusion: 'success' })], artifacts: { 7: [{ name: windows, expired: false }] }, jobs: { 7: [{ steps: [{ name: `Validated package receipt ${windows}`, conclusion: 'success' }] }] } });
     await find({ ...input, rid: 'linux-x64' });
     assert.equal(input.outputs.reuse, 'false');
     assert.equal(input.outputs['run-id'], '99');
@@ -81,8 +82,16 @@ test('expired tested artifacts require recovery rather than rebuild', async () =
 });
 
 test('successful platform receipt with failed artifact upload requires recovery', async () => {
-    const input = fixture({ runs: [trustedRun()], jobs: { 7: [{ steps: [{ name: 'Validated package receipt linux-x64', conclusion: 'success' }] }] } });
+    const name = await identity('linux-x64');
+    const input = fixture({ runs: [trustedRun()], jobs: { 7: [{ steps: [{ name: `Validated package receipt ${name}`, conclusion: 'success' }] }] } });
     await assert.rejects(find({ ...input, rid: 'linux-x64' }), /refusing to rebuild/);
+});
+
+test('legacy assets and receipt step names do not satisfy the current package recipe', async () => {
+    const name = 'Memoria-FF8-win-x64-' + '0'.repeat(16);
+    const input = fixture({ runs: [trustedRun()], artifacts: { 7: [{ name, expired: false }] }, jobs: { 7: [{ steps: [{ name: 'Validated package receipt win-x64', conclusion: 'success' }] }] } });
+    await find({ ...input, rid: 'win-x64' });
+    assert.equal(input.outputs.reuse, 'false');
 });
 
 
@@ -118,7 +127,7 @@ test('untrusted runs cannot supply artifacts or block trusted builds', async () 
         { head_sha: 'b'.repeat(40) },
         { repository: { full_name: 'other/repo' } }
     ]) {
-        const input = fixture({ runs: [trustedRun(7, overrides)], artifacts: { 7: [{ name, expired: false }] }, jobs: { 7: [{ steps: [{ name: 'Validated package receipt linux-x64', conclusion: 'success' }] }] } });
+        const input = fixture({ runs: [trustedRun(7, overrides)], artifacts: { 7: [{ name, expired: false }] }, jobs: { 7: [{ steps: [{ name: `Validated package receipt ${name}`, conclusion: 'success' }] }] } });
         await find({ ...input, rid: 'linux-x64' });
         assert.equal(input.outputs.reuse, 'false', JSON.stringify(overrides));
     }
@@ -162,6 +171,7 @@ test('source and RID packaging queues feed a publication job without compilation
     assert.doesNotMatch(publishJob, /setup-dotnet|Test-InstalledSdk|\bdotnet\b|Build\.ps1|Set-DistributionVersion|--set-version/);
     assert.match(publishJob, /Publish-Distributions\.ps1/);
     assert.match(packageJob, /\$version = 'source'/);
+    assert.match(packageJob, /name: Validated package receipt \$\{\{ steps\.distribution\.outputs\.artifact-name \}\}/);
 });
 
 test('pre-build validations run in dedicated bounded steps and respect artifact reuse', () => {

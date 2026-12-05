@@ -113,7 +113,7 @@ function Invoke-TestGit([string[]]$Arguments) {
     }
     $output
 }
-function Assert-PublishedInstaller([string]$Tag) {
+function Assert-PublishedInstaller([string]$Tag, [int]$ExpectedAssetCount = 8) {
     $scriptPath = Join-Path $temporary 'install.sh'
     $expected = [IO.File]::ReadAllText((Join-Path $product 'tools/packaging/install.sh')).Replace("`r`n", "`n").Replace('@RELEASE_TAG@', $Tag)
     foreach ($rid in @('linux-x64', 'osx-x64', 'osx-arm64')) {
@@ -126,8 +126,8 @@ function Assert-PublishedInstaller([string]$Tag) {
     }
     $inventory = Get-Content -LiteralPath (Join-Path $temporary 'release-artifacts.json') -Raw | ConvertFrom-Json
     $installers = @($inventory.artifacts | Where-Object name -ceq 'install.sh')
-    if ($inventory.artifacts.Count -ne 5 -or $installers.Count -ne 1 -or $installers[0].sha256 -cne (Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash.ToLowerInvariant()) {
-        throw 'The release digest inventory must contain the four native archives and the published installer.'
+    if ($inventory.artifacts.Count -ne $ExpectedAssetCount -or $installers.Count -ne 1 -or $installers[0].sha256 -cne (Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash.ToLowerInvariant()) {
+        throw 'The release digest inventory must contain every archive and the published installer.'
     }
 }
 $savedRepository = $env:GITHUB_REPOSITORY
@@ -139,7 +139,14 @@ try {
         $extension = if ($rid -eq 'win-x64') { '.zip' } else { '.tar.gz' }
         $archive = Join-Path $temporary ('Memoria-FF8-' + $rid + $extension)
         [IO.File]::WriteAllText($archive, $rid)
-        @{ source = $source; rid = $rid; recipe = 'b' * 64; version = 'source'; engineCompatibilityVersion = '0.8.10'; macSignature = 'adhoc-v1'; sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $temporary ('receipt-' + $rid + '.json')) -Encoding utf8NoBOM
+        $recompLauncherName = & (Join-Path $product 'tools/packaging/Get-RecompLauncherArchiveName.ps1') -RuntimeIdentifier $rid
+        $recompLauncher = $null
+        if ($recompLauncherName) {
+            $recompLauncherPath = Join-Path $temporary $recompLauncherName
+            [IO.File]::WriteAllText($recompLauncherPath, "RecompLauncher $rid")
+            $recompLauncher = @{ archive = $recompLauncherName; sha256 = (Get-FileHash -LiteralPath $recompLauncherPath -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+        @{ source = $source; rid = $rid; recipe = 'b' * 64; version = 'source'; engineCompatibilityVersion = '0.8.10'; macSignature = 'adhoc-v1'; sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant(); recomplauncher = $recompLauncher } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $temporary ('receipt-' + $rid + '.json')) -Encoding utf8NoBOM
     }
     # A versioning test double records any accidental mutation by the publisher;
     # archive metadata tooling is covered separately by Packaging.Tests.ps1.
@@ -149,7 +156,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $product 'tools/Publish-Distributions.ps1') -Destination $publisher
     Copy-Item -LiteralPath (Join-Path $product 'tools/Get-ReleaseNotes.ps1') -Destination $testTools
     New-Item -ItemType Directory -Path (Join-Path $testTools 'packaging') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $product 'tools/packaging/install.sh') -Destination (Join-Path $testTools 'packaging/install.sh')
+    Copy-Item -LiteralPath (Join-Path $product 'tools/packaging/install.sh'), (Join-Path $product 'tools/packaging/Get-RecompLauncherArchiveName.ps1') -Destination (Join-Path $testTools 'packaging')
     Set-Content -LiteralPath (Join-Path $testTools 'Set-DistributionVersion.ps1') -Encoding utf8NoBOM -Value @'
 param([string]$ArchivePath, [string]$Version, [string]$BuildId)
 $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Version = $Version; BuildId = $BuildId })
@@ -160,8 +167,8 @@ $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Versio
         throw 'Nightly creation must target the validated main source without version stamping.'
     }
     $upload = @($global:MemoriaPublicationTestCalls | Where-Object { $_[0] -eq 'release' -and $_[1] -eq 'upload' })
-    if ($upload.Count -ne 1 -or @($upload[0] | Where-Object { $_ -like '*Memoria-FF8-*.zip#*' -or $_ -like '*Memoria-FF8-*.tar.gz#*' }).Count -ne 4 -or @($upload[0] | Where-Object { $_ -like '*Memoria-FF8-osx-arm64.tar.gz#macOS_Apple_Silicon_arm64_*' }).Count -ne 1) {
-        throw 'Publication must upload all four native archives with their platform labels.'
+    if ($upload.Count -ne 1 -or @($upload[0] | Where-Object { $_ -like '*Memoria-FF8-*.zip#*' -or $_ -like '*Memoria-FF8-*.tar.gz#*' }).Count -ne 7 -or @($upload[0] | Where-Object { $_ -like '*Memoria-FF8-osx-arm64.tar.gz#macOS_Apple_Silicon_arm64_*' }).Count -ne 1 -or @($upload[0] | Where-Object { $_ -like '*Memoria-FF8-RecompLauncher-*.zip#RecompLauncher_*' }).Count -ne 3) {
+        throw 'Publication must upload four native archives and three RecompLauncher ZIPs with their source labels.'
     }
     Assert-PublishedInstaller 'nightly'
     $nightlyFeed = $global:MemoriaUpdateFeed | ConvertFrom-Json -AsHashtable
@@ -169,7 +176,7 @@ $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Versio
         throw 'The static feed must describe the verified nightly platform set.'
     }
     $savedFeed = $global:MemoriaUpdateFeed
-    foreach ($name in @('Memoria-FF8-win-x64.zip', 'install.sh')) {
+    foreach ($name in @('Memoria-FF8-win-x64.zip', 'Memoria-FF8-RecompLauncher-windows-x64.zip', 'install.sh')) {
         $global:MemoriaCorruptPublishedAsset = $name
         $rejected = $false
         try {
@@ -272,11 +279,18 @@ $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Versio
         throw 'Publishing a tagged release must update the stable channel and preserve the nightly channel.'
     }
     Assert-PublishedInstaller $version
-    foreach ($artifact in ($publication.artifacts | Where-Object name -cne 'install.sh')) {
-        $rid = $artifact.name -replace '^Memoria-FF8-', '' -replace '\.(zip|tar\.gz)$', ''
+    foreach ($rid in @('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')) {
         $receipt = Get-Content -LiteralPath (Join-Path $temporary "receipt-$rid.json") -Raw | ConvertFrom-Json
+        $extension = if ($rid -eq 'win-x64') { '.zip' } else { '.tar.gz' }
+        $artifact = $publication.artifacts | Where-Object name -ceq "Memoria-FF8-$rid$extension"
         if ($artifact.sha256 -cne $receipt.sha256 -or (Get-FileHash -LiteralPath (Join-Path $temporary $artifact.name) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $receipt.sha256) {
             throw 'Both release channels must retain the tested archive digest.'
+        }
+        if ($receipt.recomplauncher) {
+            $recompLauncher = $publication.artifacts | Where-Object name -ceq $receipt.recomplauncher.archive
+            if ($recompLauncher.sha256 -cne $receipt.recomplauncher.sha256) {
+                throw 'The release digest inventory must retain the tested RecompLauncher archive digest.'
+            }
         }
         $staticArtifact = $feed.channels.release.artifacts[$rid]
         if ($staticArtifact.sha256 -cne $receipt.sha256 -or $staticArtifact.url -cne "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$version/$($artifact.name)" -or $staticArtifact.size -ne (Get-Item -LiteralPath (Join-Path $temporary $artifact.name)).Length) {
@@ -290,6 +304,27 @@ $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Versio
         throw 'Retrying a tagged publication must replace the same installer asset.'
     }
     Assert-PublishedInstaller $version
+    $receiptPaths = @(Get-ChildItem -LiteralPath $temporary -Filter 'receipt-*.json')
+    foreach ($receiptPath in $receiptPaths) {
+        $receipt = Get-Content -LiteralPath $receiptPath.FullName -Raw | ConvertFrom-Json
+        $receipt.PSObject.Properties.Remove('recomplauncher')
+        $receipt | ConvertTo-Json | Set-Content -LiteralPath $receiptPath.FullName -Encoding utf8NoBOM
+        if ($receiptPath -eq $receiptPaths[0]) {
+            $global:MemoriaPublicationTestCalls.Clear()
+            $rejected = $false
+            try {
+                & $publisher -Directory $temporary -Source $source -Reference $version
+            }
+            catch {
+                $rejected = $_.Exception.Message -like '*same release layout*'
+            }
+            if (!$rejected -or $global:MemoriaPublicationTestCalls.Count -ne 0) {
+                throw 'Mixed legacy and RecompLauncher receipts must reject publication before any release operation.'
+            }
+        }
+    }
+    & $publisher -Directory $temporary -Source $source -Reference $version
+    Assert-PublishedInstaller $version -ExpectedAssetCount 5
     Write-Output 'Four-target publication, pinned Unix installer, release retries, release notes, immutable archive reuse, invalid receipt rejection and verified static feed publication passed offline.'
 }
 finally {

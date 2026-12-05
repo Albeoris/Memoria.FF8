@@ -151,6 +151,18 @@ try {
     Invoke-Checker @('--validate-mac-inventory', (Join-Path $extracted 'Memoria.FF8.app'))
     Invoke-Checker @('--validate-mac-signatures', (Join-Path $extracted 'Memoria.FF8.app'))
 
+    $recompLauncherName = & (Join-Path $product 'tools/packaging/Get-RecompLauncherArchiveName.ps1') -RuntimeIdentifier $rid
+    $recompLauncherArchive = Join-Path $temporary $recompLauncherName
+    & (Join-Path $product 'tools/packaging/New-RecompLauncherDistribution.ps1') -RuntimeIdentifier $rid -PackageRoot $parent -NativeArchive $archive -ArchivePath $recompLauncherArchive
+    $extractedZip = Join-Path $temporary 'extracted-zip'
+    New-Item -ItemType Directory -Path $extractedZip | Out-Null
+    & /usr/bin/tar -xf $recompLauncherArchive -C $extractedZip
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not extract the signed RecompLauncher ZIP.'
+    }
+    Invoke-Checker @('--validate-mac-inventory', (Join-Path $extractedZip 'Memoria.FF8.app'))
+    Invoke-Checker @('--validate-mac-signatures', (Join-Path $extractedZip 'Memoria.FF8.app'))
+
     Test-RejectedMutation 'plist' {
         param($root)
         $path = Join-Path $root 'Contents/Info.plist'

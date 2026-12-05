@@ -195,7 +195,7 @@ function Get-DistributionModDirectories {
 }
 
 function Install-Distribution {
-    param([string]$StagedPackage, [string]$StagedArchive, [string]$Package, [string]$Archive)
+    param([string]$StagedPackage, [string]$StagedArchive, [string]$StagedRecompLauncherArchive, [string]$Package, [string]$Archive, [string]$RecompLauncherArchive)
 
     $packageParent = [IO.Path]::GetFullPath((Join-Path $artifacts 'package'))
     $Package = [IO.Path]::GetFullPath($Package)
@@ -208,11 +208,14 @@ function Install-Distribution {
     }
 
     $previous = Join-Path $packageParent ($RuntimeIdentifier + '.previous-' + [Guid]::NewGuid().ToString('N'))
+    $previousRecompLauncherArchive = "$StagedRecompLauncherArchive.previous"
     $lockPath = Join-Path $packageParent ($RuntimeIdentifier + '.lock')
     $installLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     try {
         $previousMoved = $false
         $packageInstalled = $false
+        $previousRecompLauncherMoved = $false
+        $recompLauncherInstalled = $false
         $preserved = [Collections.Generic.List[string]]::new()
         try {
             if (Test-Path -LiteralPath $Package) {
@@ -244,11 +247,25 @@ function Install-Distribution {
             }
             [IO.Directory]::Move($StagedPackage, $Package)
             $packageInstalled = $true
+            if ($StagedRecompLauncherArchive) {
+                if ([IO.File]::Exists($RecompLauncherArchive)) {
+                    [IO.File]::Move($RecompLauncherArchive, $previousRecompLauncherArchive)
+                    $previousRecompLauncherMoved = $true
+                }
+                [IO.File]::Move($StagedRecompLauncherArchive, $RecompLauncherArchive)
+                $recompLauncherInstalled = $true
+            }
             [IO.File]::Move($StagedArchive, $Archive, $true)
         }
         catch {
             $installFailure = $_
             try {
+                if ($recompLauncherInstalled) {
+                    [IO.File]::Move($RecompLauncherArchive, $StagedRecompLauncherArchive)
+                }
+                if ($previousRecompLauncherMoved) {
+                    [IO.File]::Move($previousRecompLauncherArchive, $RecompLauncherArchive)
+                }
                 if ($packageInstalled) {
                     [IO.Directory]::Move($Package, $StagedPackage)
                 }
@@ -260,9 +277,12 @@ function Install-Distribution {
                 }
             }
             catch {
-                throw "Package replacement failed ($installFailure). Rollback failed ($_). Check the package at '$Package', staging at '$StagedPackage' and previous package at '$previous'."
+                throw "Package replacement failed ($installFailure). Rollback failed ($_). Check the package at '$Package', staging at '$StagedPackage', previous package at '$previous' and previous RecompLauncher archive at '$previousRecompLauncherArchive'."
             }
             throw $installFailure
+        }
+        if ($previousRecompLauncherMoved) {
+            [IO.File]::Delete($previousRecompLauncherArchive)
         }
 
         if ($previousMoved) {
@@ -344,6 +364,7 @@ $distributionTimings = [ordered]@{
     'Archive creation' = $null
     'Frozen Windows updater validation' = $null
     'Archive and current updater validation' = $null
+    'RecompLauncher archive creation and validation' = $null
     'Portable tests' = $null
 }
 $package = Join-Path $artifacts ('package/' + $RuntimeIdentifier)
@@ -351,6 +372,12 @@ $staging = Join-Path $artifacts ('staging-' + $buildId)
 $suffix = if ($RuntimeIdentifier -eq 'win-x64') { '.zip' } else { '.tar.gz' }
 $archive = Join-Path $artifacts ('Memoria-FF8-' + $RuntimeIdentifier + $suffix)
 $stagedArchive = Join-Path $artifacts ('staging-' + $buildId + $suffix)
+$recompLauncherArchiveName = & (Join-Path $root 'tools/packaging/Get-RecompLauncherArchiveName.ps1') -RuntimeIdentifier $RuntimeIdentifier
+$recompLauncherArchive = $stagedRecompLauncherArchive = $null
+if ($recompLauncherArchiveName) {
+    $recompLauncherArchive = Join-Path $artifacts $recompLauncherArchiveName
+    $stagedRecompLauncherArchive = Join-Path $artifacts ('staging-' + $buildId + '-' + $recompLauncherArchiveName)
+}
 $payload = $staging
 if ($RuntimeIdentifier -like 'osx-*') {
     $payload = Join-Path $staging 'Memoria.FF8.app/Contents/Resources'
@@ -609,6 +636,7 @@ try {
         New-Item -ItemType Directory -Force -Path $desktop | Out-Null
         Copy-Item -LiteralPath (Join-Path $root 'Artwork/Application/application.png') -Destination (Join-Path $desktop 'application.png')
         Copy-Item -LiteralPath (Join-Path $root 'tools/packaging/install-desktop.sh') -Destination $desktop
+        Copy-Item -LiteralPath (Join-Path $root 'recomplauncher.json') -Destination $staging
     }
     $manifestRoot = if ($RuntimeIdentifier -like 'osx-*') { Join-Path $staging 'Memoria.FF8.app' } else { $payload }
     $transientFiles = @()
@@ -641,18 +669,29 @@ try {
     Invoke-DistributionPhase 'Archive and current updater validation' {
         & (Join-Path $root 'tools/Test-Distribution.ps1') -ArchivePath $stagedArchive -RuntimeIdentifier $RuntimeIdentifier -Configuration $Configuration -BuildArguments $graphArguments
     }
+    if ($stagedRecompLauncherArchive) {
+        Invoke-DistributionPhase 'RecompLauncher archive creation and validation' {
+            & (Join-Path $root 'tools/packaging/New-RecompLauncherDistribution.ps1') -RuntimeIdentifier $RuntimeIdentifier -PackageRoot $staging -NativeArchive $stagedArchive -ArchivePath $stagedRecompLauncherArchive
+        }
+    }
     if ($TestPortable) {
         Invoke-DistributionPhase 'Portable tests' {
             Invoke-PortableTests
         }
     }
-    Install-Distribution -StagedPackage $staging -StagedArchive $stagedArchive -Package $package -Archive $archive
+    Install-Distribution -StagedPackage $staging -StagedArchive $stagedArchive -StagedRecompLauncherArchive $stagedRecompLauncherArchive -Package $package -Archive $archive -RecompLauncherArchive $recompLauncherArchive
     Write-Host "Distribution: $package"
     Write-Host "Archive: $archive"
+    if ($recompLauncherArchive) {
+        Write-Host "RecompLauncher archive: $recompLauncherArchive"
+    }
 }
 finally {
     Pop-Location
     [IO.File]::Delete($stagedArchive)
+    if ($stagedRecompLauncherArchive) {
+        [IO.File]::Delete($stagedRecompLauncherArchive)
+    }
     Remove-NativePackageWork
     Write-Host "Distribution timing ($Configuration, $RuntimeIdentifier):"
     foreach ($phase in $distributionTimings.GetEnumerator()) {

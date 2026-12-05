@@ -8,7 +8,7 @@ module.exports = async function findDistribution({ github, context, core, rid, b
     }
     const recipe = crypto.createHash('sha256');
     recipe.update('source-payload-v1');
-    for (const file of ['Build.ps1', 'global.json', 'Directory.Packages.props', 'Directory.TransitivePackages.props', '.github/nuget/packages.lock.json', 'tools/New-DistributionManifest.ps1', 'tools/packaging/MacBundleLauncher.targets', 'tools/Memoria.FF8.Distribution.Check/MacBundleSigning.cs', 'src/Memoria.FF8.Platform/MacCodeSigning.cs']) {
+    for (const file of ['Build.ps1', 'global.json', 'Directory.Packages.props', 'Directory.TransitivePackages.props', '.github/nuget/packages.lock.json', 'recomplauncher.json', 'tools/New-DistributionManifest.ps1', 'tools/packaging/Get-RecompLauncherArchiveName.ps1', 'tools/packaging/New-RecompLauncherDistribution.ps1', 'tools/packaging/MacBundleLauncher.targets', 'tools/Memoria.FF8.Distribution.Check/MacBundleSigning.cs', 'src/Memoria.FF8.Platform/MacCodeSigning.cs']) {
         recipe.update(file);
         recipe.update(fs.readFileSync(file));
     }
@@ -52,7 +52,7 @@ module.exports = async function findDistribution({ github, context, core, rid, b
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
                 ...context.repo, run_id: run.id, filter: 'all', per_page: 100
             });
-            previouslyBuilt ||= jobs.some(job => job.steps?.some(step => step.name === `Validated package receipt ${rid}` && step.conclusion === 'success'));
+            previouslyBuilt ||= jobs.some(job => job.steps?.some(step => step.name === `Validated package receipt ${name}` && step.conclusion === 'success'));
         }
     }
     if (previouslyBuilt) {

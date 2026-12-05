@@ -25,6 +25,17 @@ Release packages enable `MemoriaPrecompile`: game hosts use ReadyToRun assemblie
 
 Generated directories live under `artifacts/package/<RID>`. Linux produces `Memoria-FF8-linux-x64.tar.gz`; Intel macOS produces `Memoria-FF8-osx-x64.tar.gz`; Apple Silicon produces `Memoria-FF8-osx-arm64.tar.gz`. Both contain `Memoria.FF8.app`. Complete macOS packages require a native macOS build host for ad hoc signing and verification; no signing credentials are required. The pinned MonoGame Mac runtime requires **macOS 26.0**. CI uses macOS 26 runners for both native architectures. Unix archives preserve executable modes.
 
+The Linux tarball inventories `recomplauncher.json` at its root and serves both launchers. Windows and macOS builds also produce a ZIP for RecompLauncher with the profile at its root. The Windows ZIP for Memoria's updater keeps its existing layout for older updaters. The macOS ZIP uses the signed application bundle from the same build and preserves its executable modes.
+
+| Target | RecompLauncher archive |
+| --- | --- |
+| Windows x64 | `Memoria-FF8-RecompLauncher-windows-x64.zip` |
+| Linux x64 | `Memoria-FF8-linux-x64.tar.gz` |
+| Intel macOS | `Memoria-FF8-RecompLauncher-macos-x64.zip` |
+| Apple Silicon macOS | `Memoria-FF8-RecompLauncher-macos-arm64.zip` |
+
+For catalog publication, use the Windows and Linux names above as exact asset patterns. The macOS ZIP names identify their native architectures. To check a local build in RecompLauncher, extract the appropriate archive and pick its root in Settings → Developers → Add a build. See [Checking your file](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md#checking-your-file).
+
 Use `./Build.ps1 -ArtifactsDirectory /path/to/isolated-build` to place the build graph, native graphics outputs, package staging and archives under another artifact root. Relative paths resolve from the caller's working directory; omitting the option retains the default layout.
 
 ### Release size and build times
@@ -136,7 +147,7 @@ Use `./Build.ps1 -TestPortable` to build and validate a distribution and run the
 
 GitHub Actions uses one matrix with four platform jobs on pull requests, `main`, actual version tags and manual runs. Each job validates a complete package and selected portable tests; PRs have read-only permissions and never publish a release. The publication job runs only for `main` or an actual version tag and waits for the complete RID set from one source commit. CI never invokes distribution `-Test`. Receipts/artifact reuse are specific to source, RID and build recipe/toolchain identity. Expired or deleted tested payloads require restoration instead of silently rebuilding. A stale main commit cannot replace current nightly. Main and version tags reuse channel-independent `source` packages byte for byte; the release metadata carries the tag version, and installed/update identity uses the commit SHA. Publication does not compile or restamp packages. See [CI lifecycle and caches](desktop-ci.md).
 
-Publication prepares `install.sh` from `tools/packaging/install.sh` using the release tag and the three verified Unix archive digests. The release manifest includes the resulting script. After GitHub reports the expected sizes, SHA-256 digests and source labels for the installer and all four archives, publication updates `updates-v1.json` on the `updates` branch. Each channel records the build ID, engine compatibility version and direct release URLs for its platform archives. It preserves the other channel and keeps the newest stable tag. Rerun publication to finish an interrupted feed update. Until a channel appears in the feed, the launcher can discover it through the existing GitHub release endpoint. [Public update feed](https://raw.githubusercontent.com/Albeoris/Memoria.FF8/updates/updates-v1.json)
+Publication prepares `install.sh` from `tools/packaging/install.sh` using the release tag and the three verified Unix archive digests. The release manifest lists the script, four native archives and three RecompLauncher ZIPs. After GitHub reports the expected sizes, SHA-256 digests and source labels for these files, publication updates `updates-v1.json` on the `updates` branch. Each channel records the build ID, engine compatibility version and direct release URLs for its four native update archives. It preserves the other channel and keeps the newest stable tag. Rerun publication to finish an interrupted feed update. Until a channel appears in the feed, the launcher can discover it through the existing GitHub release endpoint. [Public update feed](https://raw.githubusercontent.com/Albeoris/Memoria.FF8/updates/updates-v1.json)
 
 ## Focused tests
 

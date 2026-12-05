@@ -63,6 +63,8 @@ function Publish-UpdateFeed([string]$Channel, [System.Collections.IDictionary]$E
 }
 $Directory = (Resolve-Path -LiteralPath $Directory).ProviderPath
 $validated = [ordered]@{}
+$recompLauncherLabels = @{}
+$includesRecompLauncher = $null
 $engineVersion = $null
 foreach ($rid in @('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')) {
     $receipt = Get-Content -LiteralPath (Join-Path $Directory "receipt-$rid.json") -Raw | ConvertFrom-Json
@@ -85,6 +87,29 @@ foreach ($rid in @('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')) {
         throw "The $rid archive needs native signature validation."
     }
     $validated[$rid] = @{ path = $path; name = [IO.Path]::GetFileName($path); sha256 = $receipt.sha256; size = (Get-Item -LiteralPath $path).Length }
+    $hasRecompLauncherReceipt = $null -ne $receipt.PSObject.Properties['recomplauncher']
+    if ($null -ne $includesRecompLauncher -and $includesRecompLauncher -ne $hasRecompLauncherReceipt) {
+        throw 'The tested RID receipts must use the same release layout.'
+    }
+    $includesRecompLauncher = $hasRecompLauncherReceipt
+    if (!$includesRecompLauncher) {
+        continue
+    }
+    $recompLauncherName = & (Join-Path $PSScriptRoot 'packaging/Get-RecompLauncherArchiveName.ps1') -RuntimeIdentifier $rid
+    if (!$recompLauncherName) {
+        if ($null -ne $receipt.recomplauncher) {
+            throw "The $rid receipt must describe a shared archive."
+        }
+        continue
+    }
+    $recompLauncherPath = Join-Path $Directory $recompLauncherName
+    if (!$receipt.recomplauncher -or $receipt.recomplauncher.archive -cne $recompLauncherName -or
+        !(Test-Path -LiteralPath $recompLauncherPath -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $recompLauncherPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $receipt.recomplauncher.sha256) {
+        throw "The tested $rid RecompLauncher archive is missing or its digest changed."
+    }
+    $validated["recomplauncher-$rid"] = @{ path = $recompLauncherPath; name = $recompLauncherName; sha256 = $receipt.recomplauncher.sha256; size = (Get-Item -LiteralPath $recompLauncherPath).Length }
+    $recompLauncherLabels[$recompLauncherName] = 'RecompLauncher_' + $rid.Replace('-', '_') + '_'
 }
 $tag = $Reference
 if ($Reference -eq 'main') {
@@ -150,7 +175,7 @@ $labels = @{
     'Memoria-FF8-osx-x64.tar.gz' = 'macOS_Intel_x64_'
     'Memoria-FF8-osx-arm64.tar.gz' = 'macOS_Apple_Silicon_arm64_'
     'install.sh' = 'Unix_installer_'
-}
+} + $recompLauncherLabels
 $upload = @('release', 'upload', $tag, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($validated.Values | ForEach-Object { $_.path + '#' + $labels[$_.name] + $Source }) + @((Join-Path $Directory 'release-artifacts.json'))
 Invoke-Gh $upload
 
@@ -167,7 +192,7 @@ foreach ($rid in $validated.Keys) {
     if ($assets.Count -ne 1 -or $assets[0].state -cne 'uploaded' -or $assets[0].label -cne ($labels[$expected.name] + $Source) -or $assets[0].digest -cne "sha256:$($expected.sha256)" -or $assets[0].size -ne $expected.size -or $assets[0].browser_download_url -cne $url) {
         throw "The uploaded $($expected.name) does not match the validated file. The update feed was not changed."
     }
-    if ($rid -eq 'installer') {
+    if ($rid -eq 'installer' -or $rid.StartsWith('recomplauncher-', [StringComparison]::Ordinal)) {
         continue
     }
     $updatedAt = [DateTimeOffset]$assets[0].updated_at
