@@ -160,13 +160,13 @@ internal static partial class NativeBattlePcTextureUploadSource
         NativeBattleEffectTextureState state = NativeBattleEffectTextureState.FromColdProcess();
         if (second)
         {
-            // This right half is the raw image delivered by the file read before the direct pixel transfer.
+            // The initial file bank supplies the right half before the later bank reuses its rectangle.
             const int rightSource = 14;
-            const int rightRead = 0x0822;
+            const int rightRead = 0x06EA;
             NativeBattleEffectTextureRectangle right = new(576, 256, 64, 256);
             ReadOnlySpan<byte> original = initial[0].Data.AsSpan();
-            if (original.Length < rightRead + 6 || Word(original, rightRead) != 0x8E06 || Word(original, rightRead + 2) != 0x8029 ||
-                Word(original, rightRead + 4) != 71 || resources.Rectangle(71, clut: false) != right ||
+            if (original.Length < rightRead + 6 || Word(original, rightRead) != 0x9C06 || Word(original, rightRead + 2) != 0x8029 ||
+                Word(original, rightRead + 4) != 55 || resources.Rectangle(55, clut: false) != right ||
                 files[rightSource] is not { } raw || raw.Data.Length != right.Width * right.Height * sizeof(ushort))
             {
                 yield break;
