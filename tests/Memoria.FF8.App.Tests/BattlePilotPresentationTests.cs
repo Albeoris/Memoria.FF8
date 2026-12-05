@@ -53,8 +53,10 @@ public sealed class BattlePilotPresentationTests
         Assert.Null(interval.GetValue(renderer));
     }
 
-    [Fact]
-    public void Alternating_intervals_reuse_index_capacity_without_retaining_old_geometry_keys()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Alternating_intervals_reuse_index_capacity_without_retaining_old_geometry_keys(bool exactBetweenIntervals)
     {
         Capture capture = new();
         BattleRenderer renderer = new(320, 216) { TriangleRenderer = capture };
@@ -80,6 +82,12 @@ public sealed class BattlePilotPresentationTests
         {
             renderer.RenderNativePilotPrimitiveFrame(first, matching, 0.5f);
             bool sampled = capture.Vertices[0].Position.X == 170;
+            if (exactBetweenIntervals)
+            {
+                renderer.ClearNativePilotInterval();
+                renderer.RenderNativePrimitiveFrame(first.Primitives, first.Textures);
+                sampled &= capture.Vertices[0].Position.X == 160;
+            }
             renderer.RenderNativePilotPrimitiveFrame(first, unrelated, 0.5f);
             return sampled && capture.Vertices[0].Position.X == 160;
         }

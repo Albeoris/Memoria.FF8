@@ -97,8 +97,17 @@ public sealed partial class BattleRenderer
 
     private readonly record struct NativeBattlePilotTextureMaterial(PixelImage? Image, NativeTextureSampling Sampling);
 
+    private readonly record struct NativeBattlePilotPrimitiveStorage(Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? Geometry, NativeBattlePilotCornerSampler[]? Samplers, NativeBattlePilotTextureMaterial[]? Materials);
+
+    private static int GrowPilotStorage(int capacity, int required, int maximum)
+    {
+        int next = Math.Max(required, capacity + capacity / 4);
+        return Math.Min(maximum, (next + 255) & ~255);
+    }
+
     private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount)
     {
+        private const int MaximumCachedCommands = 16384;
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
         private NativeBattlePilotCornerSampler[] polygonSamplers = [];
         private NativeBattlePilotTextureMaterial[] polygonMaterials = [];
@@ -172,24 +181,29 @@ public sealed partial class BattleRenderer
 
         internal void ReuseLaterGeometryCapacity(NativeBattlePilotInterval retired)
         {
-            geometry = retired.ReleaseLaterGeometry();
-            polygonSamplers = retired.polygonSamplers;
-            retired.polygonSamplers = [];
-            polygonMaterials = retired.polygonMaterials;
-            retired.polygonMaterials = [];
+            ReusePrimitiveStorage(retired.ReleasePrimitiveStorage());
             stage = retired.stage;
             retired.stage = null;
             retired.SampledStage = null;
         }
 
-        internal Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? ReleaseLaterGeometry()
+        internal void ReusePrimitiveStorage(NativeBattlePilotPrimitiveStorage storage)
         {
-            Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? retired = geometry;
-            geometry = null;
-            geometryPrepared = false;
-            retired?.Clear();
+            geometry = storage.Geometry;
+            polygonSamplers = storage.Samplers ?? [];
+            polygonMaterials = storage.Materials ?? [];
+        }
+
+        internal NativeBattlePilotPrimitiveStorage ReleasePrimitiveStorage()
+        {
+            geometry?.Clear();
             Array.Clear(polygonSamplers);
             ClearMaterials();
+            NativeBattlePilotPrimitiveStorage retired = new(geometry, polygonSamplers, polygonMaterials);
+            geometry = null;
+            geometryPrepared = false;
+            polygonSamplers = [];
+            polygonMaterials = [];
             return retired;
         }
 
@@ -225,11 +239,10 @@ public sealed partial class BattleRenderer
                 materialDevicePalette = devicePalette;
                 materialsPrepared = true;
             }
-            const int maximumCachedCommands = 16384;
-            int capacity = Math.Min(maximumCachedCommands, Earlier.Primitives.LastCommands.Length);
+            int capacity = Math.Min(MaximumCachedCommands, Earlier.Primitives.LastCommands.Length);
             if (capacity > polygonMaterials.Length)
             {
-                Array.Resize(ref polygonMaterials, (capacity + 255) & ~255);
+                Array.Resize(ref polygonMaterials, GrowPilotStorage(polygonMaterials.Length, capacity, MaximumCachedCommands));
             }
             return polygonMaterials;
         }
@@ -238,14 +251,13 @@ public sealed partial class BattleRenderer
 
         internal NativeBattlePilotCornerSampler PrepareCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha, int commandIndex)
         {
-            // Every interior display phase reads the same immutable earlier command list and later geometry.
-            // Bound the index independently of the packet count and reuse its storage across intervals.
-            const int maximumCachedCommands = 8192;
-            if (commandIndex >= 0 && commandIndex < maximumCachedCommands)
+            // Both caches use the original ordered row, including rows skipped before drawing.
+            // Every interior phase reads the same earlier command and the same later geometry.
+            if (commandIndex >= 0 && commandIndex < MaximumCachedCommands)
             {
                 if (commandIndex >= polygonSamplers.Length)
                 {
-                    int capacity = (Math.Min(maximumCachedCommands, Earlier.Primitives.LastCommands.Length) + 255) & ~255;
+                    int capacity = GrowPilotStorage(polygonSamplers.Length, Math.Min(MaximumCachedCommands, Earlier.Primitives.LastCommands.Length), MaximumCachedCommands);
                     Array.Resize(ref polygonSamplers, capacity);
                 }
                 ref NativeBattlePilotCornerSampler cached = ref polygonSamplers[commandIndex];
@@ -268,6 +280,7 @@ public sealed partial class BattleRenderer
 
     private NativeBattlePilotInterval? pilotInterval;
     private NativeBattlePilotInterval? activePilotInterval;
+    private NativeBattlePilotPrimitiveStorage idlePilotStorage;
     private NativeBattlePilotProjector pilotProjector;
     private float pilotAlpha;
     public string? LastPilotFallbackReason { get; private set; }
@@ -277,7 +290,7 @@ public sealed partial class BattleRenderer
     {
         if (pilotInterval is { } retired && !ReferenceEquals(retired, activePilotInterval))
         {
-            retired.ReleaseLaterGeometry();
+            RetirePilotStorage(retired);
         }
         pilotInterval = null;
     }
@@ -292,11 +305,24 @@ public sealed partial class BattleRenderer
             {
                 replacement.ReuseLaterGeometryCapacity(interval);
             }
+            else
+            {
+                replacement.ReusePrimitiveStorage(idlePilotStorage);
+                idlePilotStorage = default;
+            }
             pilotInterval = interval = replacement;
         }
         LastPilotFallbackCount = interval.FallbackCount;
         LastPilotFallbackReason = interval.FallbackReason;
         return interval.FallbackCount == 0;
+    }
+
+    private void RetirePilotStorage(NativeBattlePilotInterval interval)
+    {
+        NativeBattlePilotPrimitiveStorage storage = interval.ReleasePrimitiveStorage();
+        const int maximumIdleGeometryCapacity = 32768;
+        // An exact-presentation gap may precede the next sampled interval. Keep only empty scratch buffers.
+        idlePilotStorage = storage.Geometry?.EnsureCapacity(0) > maximumIdleGeometryCapacity ? storage with { Geometry = null } : storage;
     }
 
     private static NativeBattlePilotInterval PrepareNativePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later)
@@ -400,7 +426,14 @@ public sealed partial class BattleRenderer
             activePilotInterval = null;
             if (retired is not null && !ReferenceEquals(retired, pilotInterval))
             {
-                retired.ReleaseLaterGeometry();
+                if (pilotInterval is null)
+                {
+                    RetirePilotStorage(retired);
+                }
+                else
+                {
+                    retired.ReleasePrimitiveStorage();
+                }
             }
         }
     }

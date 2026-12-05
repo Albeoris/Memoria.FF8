@@ -145,6 +145,14 @@ public sealed class BattleCompactPilotPresentationTests
         renderer.RenderNativePilotPrimitiveFrame(earlier, later, 1, capabilities: rgb555);
         Assert.NotEqual(firstColor, capture.LastMaterial.Texture![0, 0]);
 
+        renderer.ClearNativePilotInterval();
+        NativeBattlePreparedPresentation third = TexturedFrame(3, 30, 0x7C00);
+        renderer.RenderNativePilotPrimitiveFrame(later, third, 0.75f, capabilities: rgb555);
+        new BattleRenderer(320, 216) { TriangleRenderer = cold }.RenderNativePilotPrimitiveFrame(later, third, 0.75f, capabilities: rgb555);
+        Assert.NotEqual(firstColor, capture.LastMaterial.Texture![0, 0]);
+        Assert.Equal(cold.LastMaterial.Texture!.Pixels, capture.LastMaterial.Texture.Pixels);
+        Assert.Equal(cold.Vertices.ToArray(), capture.Vertices.ToArray());
+
         NativeBattlePreparedPresentation TexturedFrame(long callback, float x, ushort word)
         {
             NativeBattlePreparedPresentation frame = Frame(callback, x, true, true, false, false);
