@@ -18,6 +18,7 @@ internal sealed partial class RecreateGame
     private CrossoverMappingMenu? crossoverSetup;
     private CombinedSessionSave? pendingMixedOriginResume;
     private bool InFf7 => crossover?.ActiveGame == SessionGame.Ff7;
+    protected override string WindowIconResource => InFf7 ? ApplicationWindowIcon.Meteor : base.WindowIconResource;
 
     private CombinedSessionSave? ReadInitialCrossover()
     {
@@ -287,6 +288,7 @@ internal sealed partial class RecreateGame
         crossover = saved is null ? null : CrossoverSaveAdapter.ConsumeActiveFf8AtbOverride(saved);
         fieldAudio?.SetFocusPaused(InFf7);
         Window.Title = InFf7 ? "Memoria - Final Fantasy VII" : "Memoria - Final Fantasy VIII";
+        RefreshWindowIcon();
     }
 
     private void SynchronizeExtendedRosterCrossover()

@@ -1,5 +1,11 @@
 # Application icons
 
+## Final Fantasy VII
+
+`meteor.png` is a transparent still of the FFVII title meteor at presentation second 4. It was rendered from [MeteorScene.fx](../../src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx), isolating the stone, combustion and sparks from the title background. The launcher and game menus share this image. `meteor.ico` fits the same image into square icons for the launcher and the Windows game window.
+
+## Memoria and Final Fantasy VIII
+
 These transparent silver lion icons are generated from the title screen's existing vector contours with `TitleArtworkRenderer.CreateSilverCrestImage`. The full crest is centered in a square with a 3% margin. No installed game resources, fonts or external artwork tools are needed.
 
 From the product root, regenerate all files with the configured .NET SDK:

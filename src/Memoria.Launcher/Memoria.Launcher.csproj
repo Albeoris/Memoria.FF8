@@ -21,6 +21,8 @@
     <ProjectReference Include="../../tools/Memoria.Launcher.LocalizationChecks/Memoria.Launcher.LocalizationChecks.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <EmbeddedResource Include="../../Artwork/Application/application.ico" LogicalName="Memoria.Application.ico" />
     <EmbeddedResource Include="../../Artwork/Application/application-512.png" LogicalName="Memoria.Launcher.Crest.png" />
+    <EmbeddedResource Include="../../Artwork/Application/meteor.png" LogicalName="Memoria.Launcher.Meteor.png" />
+    <EmbeddedResource Include="../../Artwork/Application/meteor.ico" LogicalName="Memoria.Application.Meteor.ico" />
     <PackageReference Include="Tmds.DBus.Protocol" />
     <PackageReference Include="SharpCompress" />
     <PackageReference Include="Avalonia" />

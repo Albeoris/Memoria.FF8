@@ -56,11 +56,6 @@ internal sealed partial class LauncherWindow : Window
     public LauncherWindow(UpdateResume? updateResume = null)
     {
         this.updateResume = updateResume;
-        Title = "Memoria — FINAL FANTASY VIII";
-        using (Stream icon = typeof(LauncherWindow).Assembly.GetManifestResourceStream("Memoria.Application.ico") ?? throw new InvalidOperationException("The application icon is missing."))
-        {
-            Icon = new WindowIcon(icon);
-        }
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = FontFamily.Default;
         CreateLauncherLayout();

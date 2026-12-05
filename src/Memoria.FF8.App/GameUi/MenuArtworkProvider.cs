@@ -21,6 +21,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     private CardFaceComposer? cardComposer;
     private string? cardFontFamily;
     private PixelImage? silverCrest;
+    private PixelImage? meteor;
     private readonly Dictionary<int, PixelImage> timerDigits = [];
     private readonly Dictionary<(int Id, int Owner, int Modifier, bool Grayscale), PixelImage> cardFaces = [];
 
@@ -87,6 +88,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
         {
             UiImageKind.ControllerButton => Portraits.GetControllerButtonIcon(source.Id),
             UiImageKind.SilverCrest => silverCrest ??= ReadSilverCrest(),
+            UiImageKind.Meteor => meteor ??= ReadMeteor(),
             UiImageKind.SystemTimerDigit => ReadTimerDigit(source.Id),
             UiImageKind.StatusSymbol => BattleStatusSymbolArtwork.Read((NativeStatusId)source.Id),
             UiImageKind.CharacterPortrait => Portraits.GetCharacterPortrait(source.Id),
@@ -129,6 +131,14 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             }
         }
         return image;
+    }
+
+    private static PixelImage ReadMeteor()
+    {
+        using Stream stream = typeof(MenuArtworkProvider).Assembly.GetManifestResourceStream("Memoria.Application.Meteor.png") ?? throw new InvalidOperationException("The embedded meteor emblem is missing.");
+        using MemoryStream data = new();
+        stream.CopyTo(data);
+        return ModImageDecoder.Decode(data.ToArray(), "meteor.png").Image;
     }
 
     private PixelImage ReadTimerDigit(int digit)

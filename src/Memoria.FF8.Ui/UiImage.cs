@@ -29,7 +29,8 @@ public enum UiImageKind
     GuardianForcePortraitGrayscale,
     Weapon,
     WeaponVariant,
-    StatusSymbol
+    StatusSymbol,
+    Meteor
 }
 
 /// <summary>Stable artwork identity, independent of translated or player-assigned display names.</summary>

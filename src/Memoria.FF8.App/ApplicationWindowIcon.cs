@@ -8,47 +8,69 @@ namespace Memoria.FF8;
 
 internal sealed class ApplicationWindowIcon : IDisposable
 {
+    internal const string SilverCrest = "Memoria.Application.ico";
+    internal const string Meteor = "Memoria.Application.Meteor.ico";
+
+    private string? currentResource;
     private nint window;
     private nint largeIcon;
     private nint smallIcon;
     private nint previousLargeIcon;
     private nint previousSmallIcon;
 
-    internal static ApplicationWindowIcon Apply(GameWindow gameWindow)
+    internal void Apply(GameWindow gameWindow, string resource)
     {
-        ApplicationWindowIcon icon = new();
+        if (currentResource == resource)
+        {
+            return;
+        }
         if (OperatingSystem.IsWindows())
         {
-            icon.ApplyWindows(gameWindow);
+            ApplyWindows(gameWindow, resource);
         }
         // MonoGame Native loads the embedded Icon.bmp through its own SDL runtime when creating the window.
-        return icon;
+        currentResource = resource;
     }
 
     [SupportedOSPlatform("windows")]
-    private void ApplyWindows(GameWindow gameWindow)
+    private void ApplyWindows(GameWindow gameWindow, string resource)
     {
-        using Stream stream = typeof(ApplicationWindowIcon).Assembly.GetManifestResourceStream("Memoria.Application.ico") ?? throw new InvalidOperationException("The application icon resource is missing.");
+        using Stream stream = typeof(ApplicationWindowIcon).Assembly.GetManifestResourceStream(resource) ?? throw new InvalidOperationException($"The application icon resource '{resource}' is missing.");
         using MemoryStream contents = new();
         stream.CopyTo(contents);
         byte[] bytes = contents.ToArray();
-        window = NativeWindowsGameWindow.ResolveHandle(gameWindow.Title);
+        if (window == 0)
+        {
+            window = NativeWindowsGameWindow.ResolveHandle(gameWindow.Title);
+        }
+        nint replacementLargeIcon = CreateIcon(bytes, GetSystemMetrics(11), GetSystemMetrics(12));
+        nint replacementSmallIcon;
         try
         {
-            largeIcon = CreateIcon(bytes, GetSystemMetrics(11), GetSystemMetrics(12));
-            smallIcon = CreateIcon(bytes, GetSystemMetrics(49), GetSystemMetrics(50));
+            replacementSmallIcon = CreateIcon(bytes, GetSystemMetrics(49), GetSystemMetrics(50));
         }
         catch
         {
-            if (largeIcon != 0)
-            {
-                DestroyIcon(largeIcon);
-                largeIcon = 0;
-            }
+            DestroyIcon(replacementLargeIcon);
             throw;
         }
-        previousLargeIcon = SendMessage(window, 0x0080, 1, largeIcon);
-        previousSmallIcon = SendMessage(window, 0x0080, 0, smallIcon);
+        SetWindowsIcon(1, replacementLargeIcon, ref largeIcon, ref previousLargeIcon);
+        SetWindowsIcon(0, replacementSmallIcon, ref smallIcon, ref previousSmallIcon);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void SetWindowsIcon(nuint slot, nint replacement, ref nint current, ref nint original)
+    {
+        nint previous = SendMessage(window, 0x0080, slot, replacement);
+        if (current == 0)
+        {
+            original = previous;
+        }
+        else
+        {
+            DestroyIcon(current);
+        }
+        current = replacement;
     }
 
     [SupportedOSPlatform("windows")]

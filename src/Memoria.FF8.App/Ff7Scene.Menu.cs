@@ -47,7 +47,7 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
-        playerMenu = new(ReadPlayerMenuData, ApplyPlayerMenuAction) { ShowMainScreenTitle = true, MenuCrest = null, Ff7Settings = true };
+        playerMenu = new(ReadPlayerMenuData, ApplyPlayerMenuAction) { ShowMainScreenTitle = true, MenuCrest = new(UiImageKind.Meteor, 0), Ff7Settings = true };
         playerMenu.HasNewGamePlusLevelRules = () => ReadGuestGameplayDocument()?.NewGamePlus is not null;
         playerMenu.ConnectPreferences(() => PresentationPreferences, ApplyPlayerMenuAction);
         ConnectMenuControls(playerMenu);

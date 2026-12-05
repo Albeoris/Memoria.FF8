@@ -7,7 +7,7 @@ public sealed partial class MenuController
     private MenuPresentation presentation;
     private IMenuPresentation presentationProvider = new VectorMenuPresentation();
     private readonly MenuTheme menuTheme = new();
-    internal UiImageSource? MenuCrest { get; init; } = new(UiImageKind.SilverCrest, 0);
+    internal UiImageSource MenuCrest { get; init; } = new(UiImageKind.SilverCrest, 0);
 
     public MenuPresentation Presentation
     {
@@ -360,14 +360,10 @@ public sealed partial class MenuController
         Place(header, VectorLabel(SystemText("ui.vectorheader.caption.m.e.n.u", "M E N U"), 10, true), 0);
         Place(header, VectorLabel(title, 40), 1);
         Place(header, VectorLabel(help, 13, true), 2);
-        if (MenuCrest is not { } crest)
-        {
-            return header;
-        }
         var branded = Grid([1], [70, 1], 14);
         branded.ColumnDefinitions[0] = UiGridLength.Pixel(70);
         branded.ColumnDefinitions[1] = UiGridLength.Star();
-        Place(branded, new VectorCrest(crest), 0);
+        Place(branded, new VectorCrest(MenuCrest), 0);
         Place(branded, header, 0, 1);
         return branded;
     }

@@ -35,7 +35,7 @@ public sealed partial class MenuController
         UiButton sections = SettingsCommand("settings-sections", SettingsText("sections", "Sections"), () => FocusSettingsPane(SettingsPane.Navigation));
         Place(header, sections, 0);
         string title = breadcrumb ?? CurrentScreen.Title;
-        Place(header, Panel(null, Label(title, 23, UiTextFlow.Wrap)), 0, 1);
+        Place(header, Panel(null, WithMeteorEmblem(Label(title, 23, UiTextFlow.Wrap))), 0, 1);
         UiButton moreDetails = SettingsCommand("settings-details", SettingsText("details", "Details"), () => FocusSettingsPane(SettingsPane.Inspector));
         Place(header, moreDetails, 0, 2);
         UiElement? closeNavigation = FocusableDescendants(navigation).FirstOrDefault(element => element.Id == "settings-navigation-back");

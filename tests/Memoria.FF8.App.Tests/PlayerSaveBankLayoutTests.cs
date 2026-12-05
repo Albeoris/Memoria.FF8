@@ -1,3 +1,4 @@
+using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Ui;
 
@@ -66,6 +67,24 @@ public sealed class PlayerSaveBankLayoutTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public void Ff7SaveBankDrawsTheEmbeddedMeteorWithoutAnInstalledGame()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        PlayerSaveMenu menu = new(new PlayerSaveStore(Path.Combine(path, "checkpoint.json"), path, game: SessionGame.Ff7));
+        UiView view = new(PlayerSaveView.BuildBanks(0, menu: menu));
+        view.Resize(922, 72);
+        RecordingCanvas canvas = new();
+        view.Draw(canvas, new UiTheme());
+
+        UiImageSource source = Assert.Single(canvas.Images);
+        Assert.Equal(UiImageKind.Meteor, source.Kind);
+        var image = new MenuArtworkProvider(path).Read(source);
+        Assert.True(image.Width > image.Height);
+        Assert.Contains(image.Pixels, pixel => pixel.A == 0);
+        Assert.Contains(image.Pixels, pixel => pixel.A == 255 && pixel.G > pixel.R);
     }
 
     private sealed class RecordingCanvas : IUiCanvas

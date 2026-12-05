@@ -131,6 +131,61 @@ public sealed class WindowModeControllerTests
         }
     }
 
+    [Fact]
+    public void GameWindowIconSwitchesBetweenGamesAndRestoresTheOriginal()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows icons require Windows.");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_WINDOW_MODE_TEST") == "1", "Set MEMORIA_FF8_WINDOW_MODE_TEST=1 to run the visible window icon check.");
+        Exception? failure = null;
+        Thread thread = new(() =>
+        {
+            try
+            {
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException, threadScope: true);
+                using Game game = new();
+                using GraphicsDeviceManager graphics = new(game);
+                game.Window.Title = "Memoria window icon test";
+                game.RunOneFrame();
+                (nint Large, nint Small) original = ReadIcons(game.Window);
+                using (ApplicationWindowIcon icon = new())
+                {
+                    icon.Apply(game.Window, ApplicationWindowIcon.SilverCrest);
+                    (nint Large, nint Small) lion = ReadIcons(game.Window);
+                    icon.Apply(game.Window, ApplicationWindowIcon.Meteor);
+                    (nint Large, nint Small) meteor = ReadIcons(game.Window);
+                    Assert.NotEqual(0, meteor.Large);
+                    Assert.NotEqual(0, meteor.Small);
+                    Assert.NotEqual(lion.Large, meteor.Large);
+                    Assert.NotEqual(lion.Small, meteor.Small);
+                    icon.Apply(game.Window, ApplicationWindowIcon.Meteor);
+                    Assert.Equal(meteor, ReadIcons(game.Window));
+                    icon.Apply(game.Window, ApplicationWindowIcon.SilverCrest);
+                    (nint Large, nint Small) restoredLion = ReadIcons(game.Window);
+                    Assert.NotEqual(meteor.Large, restoredLion.Large);
+                    Assert.NotEqual(meteor.Small, restoredLion.Small);
+                }
+                Assert.Equal(original, ReadIcons(game.Window));
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Window icon check timed out.");
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    private static (nint Large, nint Small) ReadIcons(GameWindow window) =>
+        (SendMessage(window.Handle, 0x007F, 1, 0), SendMessage(window.Handle, 0x007F, 0, 0));
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint window, uint message, nuint parameter, nint value);
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(nint window);

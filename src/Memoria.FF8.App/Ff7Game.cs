@@ -49,6 +49,8 @@ internal sealed partial class Ff7Game : GamePresentationHost
         InitializePlatform();
     }
 
+    protected override string WindowIconResource => ApplicationWindowIcon.Meteor;
+
     protected override void LoadGameContent()
     {
         batch = GraphicsHostReadiness.Initialize(() => new SpriteBatch(GraphicsDevice));

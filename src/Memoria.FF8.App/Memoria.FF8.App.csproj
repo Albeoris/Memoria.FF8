@@ -13,6 +13,8 @@
   <ItemGroup>
     <EmbeddedResource Include="../../Mods/Memoria/Seifer Coat Physics/models/field/main_chr/d032.springs.glb" LogicalName="Memoria.CrossWorld.Seifer Coat Physics.models/field/main_chr/d032.springs.glb" />
     <EmbeddedResource Include="../../Artwork/Application/application.ico" LogicalName="Memoria.Application.ico" />
+    <EmbeddedResource Include="../../Artwork/Application/meteor.ico" LogicalName="Memoria.Application.Meteor.ico" />
+    <EmbeddedResource Include="../../Artwork/Application/meteor.png" LogicalName="Memoria.Application.Meteor.png" />
     <EmbeddedResource Include="../../Artwork/Application/application.bmp" LogicalName="Icon.bmp" />
     <ProjectReference Include="../Memoria.FF8.Platform/Memoria.FF8.Platform.csproj" />
     <ProjectReference Include="../../vendor/Topten.RichTextKit.Bidi/Memoria.FF8.Text.Unicode.csproj" />

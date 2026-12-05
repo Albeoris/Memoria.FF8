@@ -8,7 +8,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Memoria.FF8;
 using Memoria.FF8.Mods;
@@ -43,7 +42,6 @@ internal sealed partial class LauncherWindow
     private bool launcherModChangingRows;
     private const string LauncherMemoriaGroupKey = "group:Memoria";
     private bool launcherMemoriaExpanded;
-    private Bitmap? launcherModCrest;
     private LauncherModRow[] launcherMemoriaComponents = [];
 
 
@@ -721,16 +719,7 @@ internal sealed partial class LauncherWindow
             toggle.VerticalAlignment = VerticalAlignment.Center;
             toggle.Click += (_, _) => ToggleLauncherMemoriaGroup();
             header.Children.Add(toggle);
-            if (launcherModCrest is null)
-            {
-                using Stream? stream = typeof(LauncherWindow).Assembly.GetManifestResourceStream("Memoria.Launcher.Crest.png");
-                if (stream is not null)
-                {
-                    launcherModCrest = new Bitmap(stream);
-                    launcherArtwork.Add(launcherModCrest);
-                }
-            }
-            Image crest = new() { Source = launcherModCrest, Width = 30, Height = 32, Stretch = Stretch.Uniform };
+            Image crest = new() { Source = GameEmblem(ff7: false), Width = 30, Height = 32, Stretch = Stretch.Uniform };
             Grid.SetColumn(crest, 1);
             header.Children.Add(crest);
             StackPanel title = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };

@@ -36,7 +36,8 @@ internal sealed partial class PlayerSaveView
             UiRect icon = new(Bounds.X + 12, Bounds.Y + 6, iconWidth, Bounds.Height - 12);
             if (bank == 0)
             {
-                canvas.Image(new UiImageSource(UiImageKind.SilverCrest, 0), icon);
+                UiImageKind emblem = menu?.IsFf7 == true ? UiImageKind.Meteor : UiImageKind.SilverCrest;
+                canvas.Image(new UiImageSource(emblem, 0), icon);
             }
             else
             {

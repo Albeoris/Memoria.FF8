@@ -341,7 +341,23 @@ public sealed partial class MenuController
         MenuEntry? entry = SelectedEntry;
         string help = LanguageChangeInProgress ? LanguageChangeStatus() : ScreenId == "main" && !ShowMainScreenTitle && !IsSelectingCharacter && entry?.Action?.Kind != "quit-game" ? FormatSystemText("ui.help.help.main.template", "{0} Menu", (entry?.Label ?? SystemText("ui.help.help.main", "Main"))) : entry?.Help ?? CurrentScreen.Help;
         string caption = ScreenId == "main" && ShowMainScreenTitle ? CurrentScreen.Title : SystemText("ui.help.panel.help", "HELP");
-        return Panel(caption, Label(Message.Length > 0 ? Message : help, IsOriginalMenuPage ? 22 : 18, UiTextFlow.Wrap));
+        UiElement text = Label(Message.Length > 0 ? Message : help, IsOriginalMenuPage ? 22 : 18, UiTextFlow.Wrap);
+        return Panel(caption, ScreenId == "main" ? WithMeteorEmblem(text) : text);
+    }
+
+    private UiElement WithMeteorEmblem(UiElement text)
+    {
+        if (MenuCrest.Kind != UiImageKind.Meteor)
+        {
+            return text;
+        }
+
+        var branded = Grid([1], [1, 1], 8);
+        branded.ColumnDefinitions[0] = UiGridLength.Pixel(64);
+        branded.ColumnDefinitions[1] = UiGridLength.Star();
+        Place(branded, new UiImage { Source = MenuCrest }, 0, 0);
+        Place(branded, text, 0, 1);
+        return branded;
     }
 
     private UiElement Footer()

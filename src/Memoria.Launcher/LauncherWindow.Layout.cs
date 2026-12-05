@@ -28,8 +28,12 @@ internal sealed partial class LauncherWindow
         TabStripPlacement = Dock.Left,
         ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Vertical })
     };
-    private readonly List<Bitmap> launcherArtwork = [];
-    private readonly List<(Border Frame, Grid Layout, TextBlock Heading, Image? Crest)> gameHeroes = [];
+    private readonly Image launcherEmblem = new() { Width = 30, Height = 38, Stretch = Stretch.Uniform };
+    private Bitmap? silverCrest;
+    private Bitmap? meteor;
+    private WindowIcon? silverCrestIcon;
+    private WindowIcon? meteorIcon;
+    private readonly List<(Border Frame, Grid Layout, TextBlock Heading, Image Emblem, bool Ff7)> gameHeroes = [];
     private Control? ff8Home;
     private Control? ff7Home;
     private readonly TextBlock installationProblem = new() { Foreground = LauncherProblem, TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -107,15 +111,7 @@ internal sealed partial class LauncherWindow
         ToolTip.SetTip(selectedGame, Ui.Get("Core.GameChoiceHelp"));
 
         StackPanel brand = new() { Orientation = Orientation.Horizontal, Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
-        using (Stream? crestStream = typeof(LauncherWindow).Assembly.GetManifestResourceStream("Memoria.Launcher.Crest.png"))
-        {
-            if (crestStream is not null)
-            {
-                Bitmap crest = new(crestStream);
-                launcherArtwork.Add(crest);
-                brand.Children.Add(new Image { Source = crest, Width = 30, Height = 38, Stretch = Stretch.Uniform });
-            }
-        }
+        brand.Children.Add(launcherEmblem);
         brand.Children.Add(new TextBlock { Text = "MEMORIA", FontSize = 17, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         brand.Children.Add(new TextBlock { Text = Ui.Get("Core.Engine"), FontSize = 11, Foreground = LauncherMuted, VerticalAlignment = VerticalAlignment.Center });
         launcherHeader.Children.Add(brand);
@@ -152,10 +148,8 @@ internal sealed partial class LauncherWindow
         Opened += (_, _) => FitLauncherToScreen();
         Closed += (_, _) =>
         {
-            foreach (Bitmap artwork in launcherArtwork)
-            {
-                artwork.Dispose();
-            }
+            silverCrest?.Dispose();
+            meteor?.Dispose();
         };
         UpdateNavigationWidth();
     }
@@ -204,7 +198,7 @@ internal sealed partial class LauncherWindow
         return content;
     }
 
-    private Border CreateGameHero(string title, string subtitle, string eyebrow)
+    private Border CreateGameHero(string title, string subtitle, string eyebrow, bool ff7 = false)
     {
         Grid hero = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 158 };
         StackPanel words = new() { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
@@ -213,16 +207,9 @@ internal sealed partial class LauncherWindow
         words.Children.Add(heading);
         words.Children.Add(LauncherDescription(subtitle));
         hero.Children.Add(words);
-        Image? image = null;
-        using Stream? stream = typeof(LauncherWindow).Assembly.GetManifestResourceStream("Memoria.Launcher.Crest.png");
-        if (stream is not null)
-        {
-            Bitmap crest = new(stream);
-            launcherArtwork.Add(crest);
-            image = new Image { Source = crest, Width = 122, Height = 148, Opacity = 0.72, Stretch = Stretch.Uniform };
-            Grid.SetColumn(image, 1);
-            hero.Children.Add(image);
-        }
+        Image image = new() { Source = GameEmblem(ff7), Opacity = ff7 ? 1 : 0.72, Stretch = Stretch.Uniform };
+        Grid.SetColumn(image, 1);
+        hero.Children.Add(image);
         Border frame = new()
         {
             Padding = new Thickness(24, 16),
@@ -240,7 +227,7 @@ internal sealed partial class LauncherWindow
             },
             Child = hero
         };
-        gameHeroes.Add((frame, hero, heading, image));
+        gameHeroes.Add((frame, hero, heading, image, ff7));
         return frame;
     }
 
@@ -330,9 +317,26 @@ internal sealed partial class LauncherWindow
         return actions;
     }
 
+    private Bitmap GameEmblem(bool ff7)
+    {
+        return ff7
+            ? meteor ??= ReadBrandArtwork("Memoria.Launcher.Meteor.png", stream => new Bitmap(stream))
+            : silverCrest ??= ReadBrandArtwork("Memoria.Launcher.Crest.png", stream => new Bitmap(stream));
+    }
+
+    private static T ReadBrandArtwork<T>(string resource, Func<Stream, T> decode)
+    {
+        using Stream stream = typeof(LauncherWindow).Assembly.GetManifestResourceStream(resource) ?? throw new InvalidOperationException($"The embedded branding resource '{resource}' is missing.");
+        return decode(stream);
+    }
+
     private void UpdateSelectedGamePresentation()
     {
         bool ff7 = selectedGame.SelectedIndex == 1;
+        launcherEmblem.Source = GameEmblem(ff7);
+        Icon = ff7
+            ? meteorIcon ??= ReadBrandArtwork("Memoria.Application.Meteor.ico", stream => new WindowIcon(stream))
+            : silverCrestIcon ??= ReadBrandArtwork("Memoria.Application.ico", stream => new WindowIcon(stream));
         if (ff8Home is not null && ff7Home is not null)
         {
             ff8Home.IsVisible = !ff7;
@@ -368,11 +372,8 @@ internal sealed partial class LauncherWindow
             hero.Layout.MinHeight = compact ? 108 : 158;
             hero.Heading.FontSize = compact ? 28 : 32;
             hero.Heading.LineHeight = compact ? 34 : 39;
-            if (hero.Crest is not null)
-            {
-                hero.Crest.Width = compact ? 96 : 122;
-                hero.Crest.Height = compact ? 108 : 148;
-            }
+            hero.Emblem.Width = hero.Ff7 ? (compact ? 128 : 176) : (compact ? 96 : 122);
+            hero.Emblem.Height = compact ? 108 : 148;
         }
     }
 

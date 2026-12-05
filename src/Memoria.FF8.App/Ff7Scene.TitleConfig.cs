@@ -1,4 +1,5 @@
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8;
@@ -13,7 +14,7 @@ internal sealed partial class Ff7Scene
     {
         if (titleConfigMenu is null)
         {
-            titleConfigMenu = new(ReadTitleConfigData, ApplyTitleConfigAction) { Ff7Settings = true, IsSettingsTitle = () => true };
+            titleConfigMenu = new(ReadTitleConfigData, ApplyTitleConfigAction) { Ff7Settings = true, MenuCrest = new(UiImageKind.Meteor, 0), IsSettingsTitle = () => true };
             titleConfigMenu.ConnectPreferences(() => PresentationPreferences, ApplyTitleConfigAction);
             ConnectMenuControls(titleConfigMenu);
         }

@@ -11,7 +11,7 @@ internal abstract class GamePresentationHost : Game
     private GraphicsDeviceManager graphics = null!;
     private Func<UiPreferences> readPreferences = null!;
     private GraphicsHostReadiness? readiness;
-    private ApplicationWindowIcon? applicationWindowIcon;
+    private readonly ApplicationWindowIcon applicationWindowIcon = new();
     private WindowTransferState? incomingWindow;
     private bool maximizeOnStartup;
     private bool paceFrames;
@@ -29,6 +29,7 @@ internal abstract class GamePresentationHost : Game
     protected readonly PresentationPacer presentationPacer = new();
     protected readonly PcmAudioOutput audioOutput = new();
     protected int? appliedFrameLimit;
+    protected virtual string WindowIconResource => ApplicationWindowIcon.SilverCrest;
     protected (string Device, int VendorId, int DeviceId) RenderAdapter => readiness?.RenderAdapter ?? (GraphicsDevice.Adapter.Description, GraphicsDevice.Adapter.VendorId, GraphicsDevice.Adapter.DeviceId);
 
     protected void ConfigurePresentation(UiPreferences preferences, LaunchOptions? options, Func<UiPreferences> currentPreferences, string title, bool maximize, WindowTransferState? transfer = null, bool pace = true, bool offscreen = false)
@@ -86,9 +87,14 @@ internal abstract class GamePresentationHost : Game
 
     protected sealed override void LoadContent()
     {
-        applicationWindowIcon ??= ApplicationWindowIcon.Apply(Window);
+        RefreshWindowIcon();
         readiness = GraphicsHostReadiness.Initialize(() => new GraphicsHostReadiness(GraphicsDevice));
         LoadGameContent();
+    }
+
+    protected void RefreshWindowIcon()
+    {
+        applicationWindowIcon.Apply(Window, WindowIconResource);
     }
 
     protected abstract void LoadGameContent();
@@ -253,7 +259,7 @@ internal abstract class GamePresentationHost : Game
 #else
             displayRefreshRate?.Dispose();
 #endif
-            applicationWindowIcon?.Dispose();
+            applicationWindowIcon.Dispose();
             presentationPacer.Dispose();
         }
         try

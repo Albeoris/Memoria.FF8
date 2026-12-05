@@ -438,7 +438,7 @@ public sealed partial class MenuController
                 else if (IsMemoriaSettingsPackage(row.View.Package) || IsBundledMemoriaMod(row.View.Package))
                 {
                     float size = Math.Max(0, Math.Min(26 * owner.menus.TextScale, bounds.Height - 8));
-                    canvas.Image(new(UiImageKind.SilverCrest, 0), new(x, bounds.Y + (bounds.Height - size) / 2, size, size));
+                    canvas.Image(owner.menus.MenuCrest, new(x, bounds.Y + (bounds.Height - size) / 2, size, size));
                     x += size + 8;
                 }
                 else if (owner.covers[index].Length > 0 && canvas.ModPreview(owner.covers[index], new(right - 73 * scale, bounds.Y + 4, 73 * scale, bounds.Height - 8)))
