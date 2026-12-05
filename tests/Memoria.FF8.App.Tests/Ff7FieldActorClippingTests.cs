@@ -2,13 +2,56 @@ using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework.Graphics;
 using Color = Microsoft.Xna.Framework.Color;
+using Rectangle = Microsoft.Xna.Framework.Rectangle;
 
 namespace Memoria.FF8.App.Tests;
 
 [Collection("GPU rendering")]
 public sealed class Ff7FieldActorClippingTests
 {
+    [Theory]
+    [InlineData(641, 361, 320, 224)]
+    [InlineData(641, 361, 288, 240)]
+    [InlineData(361, 641, 320, 180)]
+    public void MovieOverlayCannotSpillOutsideThePresentedVideo(int width, int height, int movieWidth, int movieHeight)
+    {
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        using RasterizerState rasterizer = new() { CullMode = CullMode.None, ScissorTestEnable = true };
+        using RenderTarget2D output = device.CreateTarget(width, height);
+        PixelBounds renderSize = ViewportLayout.FieldRenderTarget(width, height, 321);
+        using Texture2D overlay = new(device.Device, renderSize.Width, renderSize.Height);
+        overlay.SetData(Enumerable.Repeat(Color.Red, overlay.Width * overlay.Height).ToArray());
+        PixelBounds field = ViewportLayout.Fit(overlay.Width, overlay.Height, width, height);
+        Rectangle destination = new(field.X, field.Y, field.Width, field.Height);
+        PixelBounds native = ViewportLayout.Fit(320, 240, width, height);
+        PixelBounds video = ViewportLayout.Fit(movieWidth, movieHeight, native.Width, native.Height);
+        Rectangle movieBounds = new(native.X + video.X, native.Y + video.Y, video.Width, video.Height);
+
+        device.Device.SetRenderTarget(output);
+        device.Device.Clear(Color.Black);
+        batch.Begin(samplerState: SamplerState.PointClamp);
+        batch.Draw(overlay, destination, Color.White);
+        batch.End();
+        Color[] uncropped = GpuTestDevice.Read(output);
+        Assert.Contains(Color.Red, uncropped.Where((pixel, index) => !movieBounds.Contains(index % width, index / width)));
+
+        device.Device.SetRenderTarget(output);
+        device.Device.Clear(Color.Black);
+        Rectangle previousScissor = new(0, 0, width - 1, height - 1);
+        RasterizerState previousRasterizer = device.Device.RasterizerState;
+        device.Device.ScissorRectangle = previousScissor;
+        Ff7Scene.DrawMovieOverlay(batch, overlay, destination, movieBounds, rasterizer);
+        Assert.Equal(previousScissor, device.Device.ScissorRectangle);
+        Assert.Same(previousRasterizer, device.Device.RasterizerState);
+        Color[] clipped = GpuTestDevice.Read(output);
+        Color[] expected = uncropped.Select((pixel, index) => movieBounds.Contains(index % width, index / width) ? pixel : Color.Black).ToArray();
+        Assert.Equal(expected, clipped);
+    }
+
     [Theory]
     [InlineData(640, 240, false)]
     [InlineData(640, 240, true)]

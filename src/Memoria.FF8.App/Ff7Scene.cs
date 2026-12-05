@@ -477,15 +477,30 @@ internal sealed partial class Ff7Scene : IDisposable
                 {
                     batch.Draw(pixel, windowBounds, Color.Black);
                 }
+                Rectangle? movieBounds = null;
                 if (Session.World is null && displayedBattle is null && Session.Highway is null && Session.ChocoboRace is null && Session.Snowboard is null && Session.Condor is null && Session.Submarine is null)
                 {
-                    DrawMovie(batch, bounds);
+                    movieBounds = movie?.Draw(batch, bounds);
                 }
                 if (!StandaloneSenseScan && !bufferingMovie && (renderer is not null || Session.World is not null || Session.Battle is not null || Session.Highway is not null || Session.ChocoboRace is not null || Session.Snowboard is not null || Session.Condor is not null || Session.Submarine is not null) && error is null)
                 {
                     PixelBounds fieldFit = ViewportLayout.Fit(triangles.Target.Width, triangles.Target.Height, windowBounds.Width, windowBounds.Height);
                     sceneBounds = new(windowBounds.X + fieldFit.X, windowBounds.Y + fieldFit.Y, fieldFit.Width, fieldFit.Height);
-                    if (fieldContent is { } field)
+                    if (movieBounds is { } movieDestination)
+                    {
+                        // The movie and field surface have independent fits. Clip at composition so resampling cannot spill into the bars.
+                        movieOverlayRasterizer ??= new() { CullMode = CullMode.None, ScissorTestEnable = true };
+                        try
+                        {
+                            batch.End();
+                            DrawMovieOverlay(batch, triangles.Target, sceneBounds, movieDestination, movieOverlayRasterizer);
+                        }
+                        finally
+                        {
+                            batch.Begin(samplerState: SamplerState.PointClamp, blendState: BlendState.AlphaBlend);
+                        }
+                    }
+                    else if (fieldContent is { } field)
                     {
                         batch.Draw(triangles.Target, field.Destination, field.Source, Color.White);
                     }
@@ -1075,6 +1090,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         triangles.Dispose();
         ff7FieldSideBarBlur?.Dispose();
+        movieOverlayRasterizer?.Dispose();
         enemyScanRenderer?.Dispose();
         titleBackground?.Dispose();
         titleArtwork?.Dispose();

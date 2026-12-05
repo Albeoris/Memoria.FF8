@@ -20,6 +20,7 @@ internal sealed partial class Ff7Scene
     private readonly MovieSkipGesture movieSkipGesture = new();
     private (long Generation, long? Request)? movieSkipIdentity;
     private bool movieCompletionPending;
+    private RasterizerState? movieOverlayRasterizer;
 
     internal bool IsMovieBuffering => Session?.World is null && Session?.Battle is null && Session?.Highway is null && Session?.Host.Process.Movie is { Playing: true } && movie?.HasFrame != true;
 
@@ -261,11 +262,28 @@ internal sealed partial class Ff7Scene
         return source?.CameraAtFrame?.Invoke(state.Frame)?.Camera;
     }
 
-    private void DrawMovie(SpriteBatch batch, Rectangle bounds)
+    internal static void DrawMovieOverlay(SpriteBatch batch, Texture2D surface, Rectangle destination, Rectangle movieBounds, RasterizerState rasterizer)
     {
-        if (movie is { HasFrame: true })
+        GraphicsDevice device = surface.GraphicsDevice;
+        Rectangle previousScissor = device.ScissorRectangle;
+        RasterizerState previousRasterizer = device.RasterizerState;
+        try
         {
-            movie.Draw(batch, bounds);
+            device.ScissorRectangle = movieBounds;
+            batch.Begin(samplerState: SamplerState.PointClamp, blendState: BlendState.AlphaBlend, rasterizerState: rasterizer);
+            try
+            {
+                batch.Draw(surface, destination, Color.White);
+            }
+            finally
+            {
+                batch.End();
+            }
+        }
+        finally
+        {
+            device.ScissorRectangle = previousScissor;
+            device.RasterizerState = previousRasterizer;
         }
     }
 

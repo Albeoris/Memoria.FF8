@@ -193,11 +193,11 @@ internal sealed class MoviePresentation : IDisposable
         return true;
     }
 
-    public void Draw(SpriteBatch batch, Rectangle bounds)
+    public Rectangle? Draw(SpriteBatch batch, Rectangle bounds)
     {
         if (decodedFrame is not { } frame)
         {
-            return;
+            return null;
         }
         directTexture ??= new Texture2D(device, Width, Height);
         if (directTextureRevision != revision)
@@ -209,6 +209,7 @@ internal sealed class MoviePresentation : IDisposable
         var target = new Rectangle(bounds.X + fit.X, bounds.Y + fit.Y, fit.Width, fit.Height);
         batch.Draw(directTexture, target, Color.White);
         DrawSubtitles(batch, target);
+        return target;
     }
 
     private void DrawSubtitles(SpriteBatch batch, Rectangle videoBounds)
