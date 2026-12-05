@@ -56,6 +56,7 @@ public sealed class Ff7GuestNativeMenuParityTests
         scene.ConfigureCharacterIdentity(ff8Root!);
         scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         scene.ConfigureSharedControls(new KeyboardInput { Profile = ControlsProfile.CreateDefault() }, new GameplayClock());
+        scene.Continue(entry);
         scene.PrepareMappedCombatForSwitch();
         Ff7Session host = scene.Session!;
         host.Host.Execute(new(1L << 59, 0, 7, 0, new FieldPartyCommand(FieldPartyOperation.Replace, 0, 1, 255)));
@@ -77,6 +78,10 @@ public sealed class Ff7GuestNativeMenuParityTests
         }
         Assert.Equal(0, battle.ReadyPlayer);
         Assert.Equal(new[] { 1, repeatCount }, battle.GuestMagicCastCounts(0, checked((ushort)fire.Id)));
+        Assert.NotEqual(0u, battle.GetGuestOriginBattleStatuses(0) & Ff7GuestBattleStatuses.OriginAura);
+        CrossoverMixedBattle mixed = Assert.IsType<CrossoverMixedBattle>(typeof(Ff7Scene).GetField("mixedCombat", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
+        CrossoverGuestHostActions guest = mixed.Actions;
+        Assert.True(guest.LimitReady, $"Source Crisis {guest.CaptureActor().LimitSelection}, host readiness {battle.GetGuestLimitReadyAt(0)}, guest HP {battle.Actors[0].Actor.HitPoints}.");
         Draw();
 
         BattleNativeLimitFamilyDefinition limit = assets.ReadNativeLimitFamily(BattleLimitFamily.Renzokuken);
@@ -117,19 +122,10 @@ public sealed class Ff7GuestNativeMenuParityTests
         Press(MenuInput.Down, Keys.Down);
         Press(MenuInput.Confirm, Keys.X);
         AssertMagicPage(fire);
-        Press(MenuInput.Right, Keys.Right);
-        AssertMagicPage(cure);
-        Press(MenuInput.Alternate, Keys.S);
-        Assert.Equal("ally", native.SelectedTarget?.Id);
-        Assert.Equal(native.WaitInteraction, scene.CurrentGuestBattleInteraction);
-        Assert.Equal(1, HighlightedBattleTarget().Slot);
-        Press(MenuInput.Cancel, Keys.C);
-        AssertMagicPage(cure);
-
-        Press(MenuInput.Left, Keys.Left);
-        AssertMagicPage(fire);
         Press(MenuInput.PageDown, Keys.PageDown);
         Assert.Equal(repeatCount, native.MagicCastCount);
+        Assert.Equal(native.MagicCastCount, SelectedGuestCastCount());
+        Assert.Equal(BattleWaitInteraction.MagicCastCount, native.WaitInteraction);
         Assert.Equal(native.WaitInteraction, scene.CurrentGuestBattleInteraction);
         Press(MenuInput.Confirm, Keys.X);
         Assert.Equal(native.MagicCastCount, SelectedGuestCastCount());
@@ -141,18 +137,39 @@ public sealed class Ff7GuestNativeMenuParityTests
 
         Press(MenuInput.PageDown, Keys.PageDown);
         Assert.Equal(1, native.MagicCastCount);
+        Assert.Equal(native.MagicCastCount, SelectedGuestCastCount());
+        Press(MenuInput.Right, Keys.Right);
+        AssertMagicPage(cure);
+        Press(MenuInput.Alternate, Keys.S);
+        Assert.Equal("ally", native.SelectedTarget?.Id);
+        Assert.Equal(native.WaitInteraction, scene.CurrentGuestBattleInteraction);
+        Assert.Equal(1, HighlightedBattleTarget().Slot);
+        Press(MenuInput.Cancel, Keys.C);
+        AssertMagicPage(cure);
+
+        Press(MenuInput.Left, Keys.Left);
+        AssertMagicPage(fire);
         Press(MenuInput.Confirm, Keys.X);
         Assert.Equal(1, SelectedGuestCastCount());
+        Step();
+        int enemySlot = HighlightedBattleTarget().Slot;
+        Assert.InRange(enemySlot, 4, 9);
         Press(MenuInput.Confirm, Keys.X);
-        Assert.Single(submitted, input => input.ActionId == fire.Id && input.TargetId == "enemy");
+        Assert.Single(submitted, input => input.ActionId == fire.Id && input.TargetId == "enemy" && input.MagicTargets.IsDefaultOrEmpty);
         for (int attempt = 0; attempt < 300 && scene.BattleTargetConfirmationPending; attempt++)
         {
             Thread.Sleep(10);
             Step();
         }
-        Ff7BattleGuestMagicSequence queued = Assert.Single(battle.Capture().GuestMagicSequences);
-        Assert.Equal((ushort)fire.Id, queued.Ability);
-        Assert.Single(queued.Targets);
+        Assert.Null(scene.BattleCommandRejectionReason);
+        Ff7BattleSnapshot submittedBattle = battle.Capture();
+        Ff7BattleQueuedCommand queued = Assert.Single(submittedBattle.Queue.Ready.OfType<Ff7BattleQueuedCommand>(), command => command.ActorSlot == 0);
+        Assert.Equal((byte)Ff7BattleCommand.Magic, queued.CommandId);
+        Assert.Equal((ushort)fire.Id, queued.Argument);
+        Assert.Equal((ushort)(1 << enemySlot), queued.TargetMask);
+        Assert.True(queued.MagicSelectionConfirmed);
+        Assert.Null(queued.MagicSequenceId);
+        Assert.Empty(submittedBattle.GuestMagicSequences);
 
         void Press(MenuInput command, Keys key)
         {
@@ -172,7 +189,7 @@ public sealed class Ff7GuestNativeMenuParityTests
 
         int SelectedGuestCastCount() => (int)typeof(Ff7Scene).GetField("battleMagicCastCount", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene)!;
 
-        (int Slot, int Identity) HighlightedBattleTarget() => ((int Slot, int Identity))typeof(Ff7Scene).GetField("highlightedBattleTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene)!;
+        (int Slot, int Identity) HighlightedBattleTarget() => Assert.IsType<(int Slot, int Identity)>(typeof(Ff7Scene).GetField("highlightedBattleTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
 
         void Step(params Keys[] keys)
         {

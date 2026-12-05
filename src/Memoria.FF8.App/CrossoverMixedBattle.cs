@@ -166,6 +166,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 AutoPotionHighMissingHpItems = profile.AutoPotionHighMissingHpItems,
                 InclusiveLowHitPointThreshold = profile.InclusiveLowHitPointThreshold,
                 GuardianOncePerBattle = profile.GuardianOncePerBattle,
+                ReadGuardianName = ReadGuardianName,
                 PocketStation = document.Progression?.Collections.PocketStation is { } pocket ? new(NativeInputConfiguration.OriginalInitHash, pocket.Values) { ChocoboName = pocket.ChocoboName } : null,
                 ChocoboRewards = document.Progression?.Collections.ChocoboRewards ?? new(),
                 OriginKnownMagic = document.Progression?.Collections.KnownMagic is { } known ? new(NativeInputConfiguration.OriginalInitHash, known) : null

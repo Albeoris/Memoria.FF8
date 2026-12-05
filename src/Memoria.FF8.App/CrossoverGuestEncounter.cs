@@ -70,6 +70,7 @@ internal sealed class CrossoverGuestEncounter
     public byte? OriginBattleSpeed { get; init; }
     public CrossoverGuestLimitLearningSettlement LimitLearning { get; set; }
     public CrossoverGuestGuardianProgress GuardianProgress { get; set; }
+    public Func<int, string>? ReadGuardianName { get; init; }
     public CrossoverGuestGuardianCharge? GuardianCharge { get; set; }
     public BattleSummonTimingRule? GuardianTiming { get; init; }
     public CrossoverGuardianDamageLimits? GuardianDamageLimits { get; init; }
@@ -136,6 +137,10 @@ internal sealed class CrossoverGuestEncounter
         if (saved?.GuardianProgress is not null)
         {
             GuardianProgress.Apply(origin, rows).Validate();
+            if (!GuardianProgress.Drawn.IsDefaultOrEmpty && GuardianProgress.Drawn.Any(draw => draw.FormationId == host.Formation.FormationId && !HasAuthoredGuardianDraw(host.EnemyExtension(draw.SourceSlot), draw.Id)))
+            {
+                throw new InvalidDataException("The saved Guardian Force Draw does not belong to an authored enemy in the current formation.");
+            }
         }
         GuardianCharge = saved?.GuardianCharge;
         if (GuardianCharge is { } charge && (!slots.Contains(charge.Caster) || charge.Tick < 0 || charge.Tick > host.Tick || charge.Remaining > charge.Initial || charge.Queued && charge.Remaining != 0 || charge.Ability is < 0xFE40 or > 0xFE4F || charge.Targets == 0 || (charge.Targets & ~0x3F7) != 0))
@@ -166,6 +171,13 @@ internal sealed class CrossoverGuestEncounter
     }
 
     public bool CanDraw(int sourceSlot, byte spell) => !ConsumedDrawSources.Contains(new(sourceSlot, spell));
+
+    private static bool HasAuthoredGuardianDraw(Ff7ResolvedEnemyExtension? source, int id)
+    {
+        int selection = 64 + id;
+        return source?.DrawSlots.Any(slot => slot.MagicId == selection) == true ||
+            source?.LevelProfile?.DrawTiers?.Any(tier => tier?.Slots?.Any(slot => slot?.MagicId == selection) == true) == true;
+    }
 
     public bool KnowsMagic(byte spell) => KnownDrawMagic.Contains(spell) || OriginKnownMagic?.Contains(spell) == true;
 

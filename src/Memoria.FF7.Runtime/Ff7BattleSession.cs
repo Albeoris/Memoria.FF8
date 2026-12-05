@@ -764,7 +764,7 @@ public sealed partial class Ff7BattleSession
             actor = actor with { Timers = status.Timers, Actor = actor.Actor with { Statuses = statuses, HitPoints = hp }, OriginSavedStatuses = hp == 0 ? (ushort)0 : actor.OriginSavedStatuses };
             actor = NormalizeOriginKnockout(actor);
             state.Actors[index] = actor;
-            ObserveGuestDeath(beforeStatusTick, actor);
+            ObserveMixedKnockout(beforeStatusTick, actor);
             if (status.PoisonDue)
             {
                 state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, new(3, slot, 0x23, 0, (ushort)(1 << slot))) };
@@ -999,7 +999,7 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private void Replace(Ff7BattleActorState actor)
+    private void Replace(Ff7BattleActorState actor, Ff7BattleQueuedCommand? knockoutSource = null, bool preview = false)
     {
         int index = ActorIndex(actor.Actor.Slot);
         actor = NormalizeOriginKnockout(actor);
@@ -1013,7 +1013,10 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleActorState previous = state.Actors[index];
         state.Actors[index] = actor;
-        ObserveGuestDeath(previous, actor);
+        if (!preview)
+        {
+            ObserveMixedKnockout(previous, actor, knockoutSource);
+        }
     }
 
     private int ActorIndex(int slot) => (uint)slot < actorSlotIndices.Length ? actorSlotIndices[slot] : -1;

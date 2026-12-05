@@ -5,14 +5,14 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloSupport
 {
-    public Ff7BattleGuestReaction? SelectAngeloSupport(bool knockedOut, bool criticalHp, ushort savedStatuses, uint battleStatuses)
+    public Ff7BattleGuestReaction? SelectAngeloSupport(uint hitPoints, uint maximumHp, ushort savedStatuses, uint battleStatuses)
     {
         if (!CanUseLimitFamily(BattleLimitFamily.Combine) || (sourceBattleFlags & 0x10) != 0 || originLimitProgress is not { } learned ||
             !encounter.Working.GuardianForces.Any(gf => (gf.Flags & 1) != 0))
         {
             return null;
         }
-        if (knockedOut)
+        if (hitPoints == 0)
         {
             return (battleStatuses & 0x10000) == 0 && (learned.AngeloFlags & 4) != 0 && ProcessRandomByte() <= 32 ? Ff7BattleGuestReaction.AngeloReverse : null;
         }
@@ -20,7 +20,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
         {
             return null;
         }
-        if ((learned.AngeloFlags & 2) != 0 && criticalHp && ProcessRandomByte() <= 16)
+        if ((learned.AngeloFlags & 2) != 0 && BattleCombatant.IsBelowQuarterHitPointThreshold(checked((int)hitPoints), checked((int)maximumHp), encounter.InclusiveLowHitPointThreshold) && ProcessRandomByte() <= 16)
         {
             return Ff7BattleGuestReaction.AngeloRecover;
         }

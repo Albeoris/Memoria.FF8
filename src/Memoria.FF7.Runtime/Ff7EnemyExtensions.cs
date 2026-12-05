@@ -28,7 +28,13 @@ public sealed record Ff7EnemyLevelRules(int MaximumEnemyLevel = 100, int Maximum
     }
 }
 
-public sealed record Ff7EnemyDrawSlot(byte MagicId, byte Resistance);
+public sealed record Ff7EnemyDrawSlot(byte MagicId, byte Resistance)
+{
+    [JsonIgnore]
+    public bool IsGuardianForce => MagicId is >= 64 and <= 79;
+
+    internal bool IsSupported => MagicId is >= 1 and <= 56 || IsGuardianForce;
+}
 public sealed record Ff7EnemyDrawTier(int MinimumDelta, Ff7EnemyDrawSlot[] Slots);
 public sealed record Ff7EnemyItemReplacement(int MinimumDelta, string Channel, [property: JsonRequired] short FromItemId, [property: JsonRequired] short ToItemId);
 public sealed record Ff7EnemyExtensionDelta
@@ -100,9 +106,9 @@ public sealed record Ff7EnemyExtensionDocument(int SchemaVersion, string Documen
             int previous = -1;
             foreach (Ff7EnemyDrawTier tier in enemy.DrawTiers ?? [])
             {
-                if (tier is null || tier.MinimumDelta <= previous || tier.MinimumDelta > 100 || tier.Slots is null || tier.Slots.Length > 4 || tier.Slots.Any(s => s is null || s.MagicId is < 1 or > 56) || tier.Slots.Select(s => s.MagicId).Distinct().Count() != tier.Slots.Length)
+                if (tier is null || tier.MinimumDelta <= previous || tier.MinimumDelta > 100 || tier.Slots is null || tier.Slots.Length > 4 || tier.Slots.Any(s => s is null || !s.IsSupported) || tier.Slots.Select(s => s.MagicId).Distinct().Count() != tier.Slots.Length)
                 {
-                    throw new InvalidDataException("Enemy Draw tiers require increasing deltas and up to four distinct FFVIII stock spells.");
+                    throw new InvalidDataException("Enemy Draw tiers require increasing deltas and up to four distinct FFVIII spell or Guardian Force selections.");
                 }
                 previous = tier.MinimumDelta;
             }
@@ -236,7 +242,7 @@ public sealed partial class Ff7BattleSession
                 }
                 return enemy;
             }
-            if (extension.EnemyId != enemy.Placement.EnemyId || extension.BaseLevel != enemy.Level || extension.Level > Ff7EnemyLevelRules.HighestLevel || extension.LevelProfile is { } profile && profile.EnemyId != extension.EnemyId || extension.DrawSlots is null || extension.Items is null || extension.DrawSlots.Any(slot => slot is null || slot.MagicId is < 1 or > 56))
+            if (extension.EnemyId != enemy.Placement.EnemyId || extension.BaseLevel != enemy.Level || extension.Level > Ff7EnemyLevelRules.HighestLevel || extension.LevelProfile is { } profile && profile.EnemyId != extension.EnemyId || extension.DrawSlots is null || extension.Items is null || extension.DrawSlots.Any(slot => slot is null || !slot.IsSupported))
             {
                 throw new InvalidDataException("A resolved enemy extension does not match its source actor or level/Draw contract.");
             }

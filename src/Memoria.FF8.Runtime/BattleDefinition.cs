@@ -774,12 +774,18 @@ public sealed partial class BattleCombatant
         if (CurrentHp != 0 && IsBelowHitPointThreshold(CurrentHp, MaximumHp >> 1, InclusiveLowHitPointThreshold && !recovery))
         {
             NativeStatus0 |= 0x200;
-            if (IsBelowHitPointThreshold(CurrentHp, MaximumHp >> 2, InclusiveLowHitPointThreshold))
+            if (IsBelowQuarterHitPointThreshold(CurrentHp, MaximumHp, InclusiveLowHitPointThreshold))
             {
                 NativeStatus0 |= 0x100;
             }
         }
     }
+
+    public static bool IsBelowQuarterHitPointThreshold(int hitPoints, int maximumHp, bool inclusive)
+    {
+        return IsBelowHitPointThreshold(hitPoints, maximumHp >> 2, inclusive);
+    }
+
     internal static bool IsBelowHitPointThreshold(int hitPoints, int threshold, bool inclusive)
     {
         return inclusive ? hitPoints <= threshold : hitPoints < threshold;

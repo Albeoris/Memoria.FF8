@@ -62,6 +62,22 @@ public sealed class BattleSmartRecoveryTargetTests
         Assert.Equal("patient", Open(session, BattleAbility.Magic).SelectedTarget!.Id);
     }
 
+    [Fact]
+    public void RecoveryShortcutChoosesTimedSlowOverProtectedSlowOnAnEarlierAlly()
+    {
+        BattleActionDefinition action = Action(battle: 4);
+        BattleDefinition definition = Create(action, 0, battleStatus: 4).ReadDefinition();
+        BattleCombatantDefinition later = definition.Combatants[1] with { Id = "timed-patient", ModelId = 2 };
+        BattleSession session = new(definition with { Combatants = [definition.Combatants[0], definition.Combatants[1], later, definition.Combatants[2]] }, BattleAtbMode.TurnBased);
+        session.Combatants.Single(actor => actor.Id == later.Id).NativeStatusTimers[2] = 100;
+        string before = JsonSerializer.Serialize(session.Capture());
+
+        Assert.Equal(default, session.ReadRemovableRecoveryStatuses("patient", action));
+        Assert.Equal(new BattleStatusPresentation(0, 4), session.ReadRemovableRecoveryStatuses(later.Id, action));
+        Assert.Equal(later.Id, session.PreviewMagicRecovery("caster")?.TargetId);
+        Assert.Equal(before, JsonSerializer.Serialize(session.Capture()));
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]

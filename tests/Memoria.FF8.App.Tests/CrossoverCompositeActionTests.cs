@@ -103,6 +103,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         private readonly byte crisis;
         private readonly bool separateLinkedRig;
         private readonly bool nativeProcess;
+        private readonly bool inclusiveLowHitPointThreshold;
         private readonly GameplayPreferences? preferences;
         private readonly CrossoverArenaSurfaceCapture? arenaCapture;
         private Ff7BattleSession host;
@@ -115,13 +116,14 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
         private readonly CrossoverAngelWingRules? angelWingRules;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false)
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
             Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff8) && !string.IsNullOrWhiteSpace(ff7), "Select both original game installations.");
             this.crisis = crisis;
             this.nativeProcess = nativeProcess;
+            this.inclusiveLowHitPointThreshold = inclusiveLowHitPointThreshold;
             this.preferences = preferences;
             this.arenaCapture = arenaCapture;
             game = new(ff8!);
@@ -981,7 +983,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 }
                 economy = economy with { Items = items };
             }
-            CrossoverGuestEncounter encounter = new(roster, origin, host, attack.GlobalRandom, NativeCrtRandomState.FromColdProcess(), economy, saved?.EncounterState(), preferences) { AngelWingRules = angelWingRules };
+            CrossoverGuestEncounter encounter = new(roster, origin, host, attack.GlobalRandom, NativeCrtRandomState.FromColdProcess(), economy, saved?.EncounterState(), preferences) { AngelWingRules = angelWingRules, InclusiveLowHitPointThreshold = inclusiveLowHitPointThreshold };
             provider = new(roster, kit, attack, host, game, assets, encounter, saved?.ActorState(), originLimitOptions: nativeProcess ? (ushort)0 : null, originLimitUiRandom: nativeProcess ? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom() : null);
             provider.BindLimitProgress(learned);
             if (nativeProcess)

@@ -27,7 +27,7 @@ This Scan-only contribution does not promote the target's level or alter its sta
 | `scaleLevel` | Independent level scaling. With `true`, take the higher of the source enemy level and the active party’s rounded-down mean level plus the campaign bonus, then apply the campaign enemy cap. With `false`, preserve the source level. Other channels remain independent. |
 | `growth` | Changed multiplier rows for `hp`, `attack`, `magic`, or `mp`; omit unchanged statistics. |
 | `rewardGrowth` | Separate native-unit FFVII multiplier rows for `exp`, `ap`, and `gil`. These are not FFVIII EXP or GF AP amounts. |
-| `drawTiers` | Increasing `minimumDelta` boundaries, each with at most four distinct `{magicId,resistance}` slots. IDs refer to stocked FFVIII magic, not FFVII attacks or GF identities. |
+| `drawTiers` | Increasing `minimumDelta` boundaries, each with at most four distinct `{magicId,resistance}` slots. IDs 1–56 are stocked FFVIII spells. IDs 64–79 select FFVIII Guardian Force IDs 0–15. |
 | `itemReplacements` | Explicit `{minimumDelta,channel,fromItemId,toItemId}` replacements; the bundled content uses only native `drop` and `steal` channels. |
 
 Growth coefficients are four signed integers with a fixed scale of 1,000,000, in `[A,B,C,D]` order. The initial coefficient is 1,000,000 and the remaining coefficients are nonnegative. For `t=(L-L0)/max(1,100-L0)`, the multiplier is `A+B*t+C*t*t+D*t*t*t`, divided by the coefficient scale. The implementation uses checked wide arithmetic and rounds down. At `L<=L0`, it returns the unchanged native anchor. Constant rows need not be declared.
@@ -35,6 +35,8 @@ Growth coefficients are four signed integers with a fixed scale of 1,000,000, in
 The level-100 divisor stays the same at higher levels. Native FFVII AI reads the level through a byte-sized value capped at 255, while combat calculations and Scan use the effective level.
 
 The anchor comes from the selected, resolved native data, including compatible source changes; it is not a baseline copied into the mod. Defenses, speed, luck and other undeclared properties retain their native ownership. Authored Draw resistance is a slot modifier; the spell's kernel Draw resistance remains independently authoritative.
+
+An enemy extension can explicitly offer a Guardian Force through Stock. For example, `"drawTiers": [{ "minimumDelta": 0, "slots": [{ "magicId": 66, "resistance": 0 }] }]` offers FFVIII Guardian Force ID 2. Guardian Force Draw ignores the slot's resistance. Acquisition preserves the original FFVIII Guardian Force's HP and removes that Guardian Force from all donors' Draw lists, including when a package offers it on multiple enemies. Cast is available for authored spells.
 
 An item replacement starts only at a positive level delta. It selects an existing native item identity in the stated channel and retains the native slot's rate and ordering. Where several tiers replace the same source item, the highest eligible threshold is resolved against the original selected slot. It is not a chain of repeated inventory grants. The bundled package does not add Morph commands or replace protected progression items.
 

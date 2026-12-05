@@ -184,11 +184,22 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             return active.StockAction is null && active.ItemCost is null && active.DrawCast is null && !active.PrepaidMagic && !active.ContactPublished &&
                 active.CompletionMessage is not null && active.Presentation.Action is { Command: 6, MagicId: 15, PresentationOnly: true } &&
                 active.Invocation.TargetSlot is >= 4 and <= 9 && active.Presentation.BoundContacts is [{ HostSlot: var source }] && source == active.Invocation.TargetSlot &&
-                encounter.CommittedSpells.LastOrDefault() is { DrawQuantity: > 0 } drawStock && drawStock.Ordinal == encounter.NextOrdinal - 1 && drawStock.OriginRow == kit.RecordRow && drawStock.Spell == active.Presentation.Ability;
+                OwnsDrawStock(active.Presentation.Ability, source);
         }
         BattleNativeAction action = active.Presentation.Action!;
         return (active.Invocation.GuestCommand != 4 || active.Presentation.Command == action.ReadPresentationInvocation().Command) &&
             OwnsAbilityCost(active.Invocation, action, active.StockAction, active.ItemCost, active.DrawCast, active.PrepaidMagic);
+    }
+
+    private bool OwnsDrawStock(ushort selection, int source)
+    {
+        if (selection >= 64)
+        {
+            var acquisition = new CrossoverGuestDrawnGuardian(selection - 64, kit.RecordRow, host.Formation.FormationId, source);
+            return !encounter.GuardianProgress.Drawn.IsDefaultOrEmpty && encounter.GuardianProgress.Drawn.Contains(acquisition);
+        }
+        return encounter.CommittedSpells.LastOrDefault() is { DrawQuantity: > 0 } drawStock &&
+            drawStock.Ordinal == encounter.NextOrdinal - 1 && drawStock.OriginRow == kit.RecordRow && drawStock.Spell == selection;
     }
 
     private bool OwnsAbilityCost(Ff7BattleGuestInvocation invocation, BattleNativeAction action, CrossoverBattleAction? stockAction, CrossoverGuestItemDebit? itemCost, CrossoverDrawCastReceipt? drawCast, bool prepaidMagic)

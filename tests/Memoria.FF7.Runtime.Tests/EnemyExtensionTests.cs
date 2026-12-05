@@ -22,7 +22,13 @@ internal static class EnemyExtensionTests
         Throws(() => new Ff7EnemyExtensionCatalog([scan, scan with { DocumentId = "other" }]), "Overlapping Scan properties must reject rather than silently overwrite.");
         Throws(() => Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"a","documentId":"b","enemies":[]}"""), "Duplicate JSON properties must reject.");
         Throws(() => Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"a","enemies":[{"enemyId":1,"level":99}]}"""), "A native replacement field must not masquerade as a delta.");
-        Throws(() => Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"a","enemies":[{"enemyId":1,"drawTiers":[{"minimumDelta":0,"slots":[{"magicId":64,"resistance":0}]}]}]}"""), "GF identities must not enter stocked magic pools.");
+        Ff7EnemyExtensionDocument draw = Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"draw","enemies":[{"enemyId":1,"drawTiers":[{"minimumDelta":0,"slots":[{"magicId":1,"resistance":12},{"magicId":56,"resistance":0},{"magicId":64,"resistance":0},{"magicId":79,"resistance":0}]}]}]}""");
+        Ff7EnemyDrawSlot[] selections = new Ff7EnemyExtensionCatalog([draw]).Find(1)!.DrawTiers![0].Slots;
+        Check(selections.Select(slot => slot.IsGuardianForce).SequenceEqual([false, false, true, true]) && selections[0].Resistance == 12, "The original selection byte distinguishes legacy spell slots from authored Guardian Forces.");
+        foreach (int invalid in new[] { 0, 57, 58, 59, 60, 61, 62, 63, 80, 255 })
+        {
+            Throws(() => Ff7EnemyExtensionDocument.Parse($$"""{"schemaVersion":1,"documentId":"invalid-draw","enemies":[{"enemyId":1,"drawTiers":[{"minimumDelta":0,"slots":[{"magicId":{{invalid}},"resistance":0}]}]}]}"""), $"Draw selection {invalid} must be rejected.");
+        }
         int[] row = [1000000, 1000000, 0, 0];
         Check(Ff7EnemyExtensionCatalog.Scale(77, 5, 20, row, 255) == 77 && Ff7EnemyExtensionCatalog.Scale(77, 20, 20, row, 255) == 77, "Baseline and lower party levels must be exact.");
         Check(Ff7EnemyExtensionCatalog.Scale(77, 100, 20, row, 255) == 154 && Ff7EnemyExtensionCatalog.Scale(0, 100, 20, row, 255) == 0, "Growth must retain its anchor and intentional zero.");

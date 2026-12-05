@@ -12,6 +12,117 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverEnemyDrawTests
 {
+    [Fact]
+    public void Authored_guardian_draw_is_stock_only_and_survives_capture_and_escape()
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7) && Directory.Exists(ff8), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using GameAssets game = new(ff8!);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(scene => scene.FormationId == 303);
+        const short guardHound = 17;
+        const int guardian = 2;
+        const byte selection = 64 + guardian;
+        const byte fire = 1;
+        short soldier = Assert.Single(formation.EnemyRewards, enemy => enemy.EnemyId >= 0 && enemy.EnemyId != guardHound).EnemyId;
+        string authoring = $$"""
+            {
+                "schemaVersion": 1,
+                "documentId": "test.guardian-draw",
+                "enemies": [
+                    { "enemyId": {{guardHound}}, "drawTiers": [{ "minimumDelta": 0, "slots": [{ "magicId": {{selection}}, "resistance": 0 }, { "magicId": {{fire}}, "resistance": 0 }] }] },
+                    { "enemyId": {{soldier}}, "drawTiers": [{ "minimumDelta": 0, "slots": [{ "magicId": {{selection}}, "resistance": 0 }] }] }
+                ]
+            }
+            """;
+        Ff7EnemyExtensionCatalog catalog = new([Ff7EnemyExtensionDocument.Parse(authoring)]);
+        original.SetFullCombatEnabled(true);
+        original.ConfigureEnemyExtensions(catalog, enabled: true);
+        original.Host.StartEncounter(new(original.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(303)), 0);
+        Ff7BattleSession host = Assert.IsType<Ff7BattleSession>(original.Battle);
+        NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
+        NativeCharacterVitals origin = installed.DeepCopy();
+        int row = origin.FindPhysicalRow(0);
+        int drawCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)6) + 20;
+        origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)drawCommand } };
+        NativeGuardianForceVital unacquired = origin.GuardianForces[guardian];
+        origin.GuardianForces[guardian] = unacquired with { Flags = (byte)(unacquired.Flags & ~1), HitPoints = 7 };
+        GameplaySaveComponentDocument baseline = GameplaySaveSessionLoaderTests.Document(game, world: false);
+        GameplaySaveComponentDocument document = baseline with { Characters = GameplaySaveCharacters.Capture(origin) };
+        using MemoryStream payload = new();
+        GameplaySaveCodec.Write(payload, document);
+        CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = original.Capture(), Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombat = new(0) };
+        using CrossoverMixedBattle mixed = new(ff8!, source, host);
+        BindGeometry(mixed);
+        for (int tick = 0; tick < 1000 && host.ReadyPlayer != 0; tick++)
+        {
+            host.Advance();
+        }
+        Assert.Equal(0, host.ReadyPlayer);
+        int donor = Assert.Single(host.Actors, actor => actor.Actor.Slot >= 4 && actor.Identity == guardHound).Actor.Slot;
+        int other = Assert.Single(host.Actors, actor => actor.Actor.Slot >= 4 && actor.Identity == soldier).Actor.Slot;
+        ushort ability = CrossoverGuestHostActions.DrawStockAbility(selection);
+        var choices = host.Commands(0).Where(option => option.Category == "Draw").ToArray();
+        Ff7BattleCommandOption stock = Assert.Single(choices, option => option.Argument == ability);
+        Assert.Null(stock.UnsupportedReason);
+        Assert.Equal((ushort)((1 << donor) | (1 << other)), stock.ValidTargets);
+        Assert.Equal(selection, CrossoverGuestHostActions.DrawMagic(stock.Argument));
+        Assert.Equal(1, mixed.Actions.DrawSourceScore(donor, selection, cast: false));
+        Assert.Equal(0, mixed.Actions.DrawSourceScore(donor, selection, cast: true));
+        Assert.Equal(CrossoverGuestHostActions.DrawCastAbility(donor, fire), Assert.Single(choices, option => CrossoverGuestHostActions.IsDrawCast(option.Argument)).Argument);
+        Assert.True(host.SubmitGuestMagic(0, donor, ability));
+        for (int tick = 0; tick < 1000 && mixed.Actions.Invocation is null && host.GuestAbilityFailure is null; tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.Null(host.GuestAbilityFailure);
+        CrossoverGuestFireHostState active = Assert.IsType<CrossoverGuestFireHostState>(mixed.Actions.ActiveAbility);
+        Assert.Equal(new BattleNativePresentationInvocation(6, selection, game.ReadNativeBattleCommandSequences()[10]), active.Presentation.Action!.ReadPresentationInvocation());
+        CrossoverGuestGuardianProgress progress = Assert.IsType<CrossoverGuestGuardianProgress>(mixed.Actions.Capture().GuardianProgress);
+        Assert.Equal(new CrossoverGuestDrawnGuardian(guardian, row, formation.FormationId, donor), Assert.Single(progress.Drawn));
+        Assert.Empty(mixed.Actions.Capture().CommittedSpells!.Value);
+        Assert.Equal(0, mixed.Actions.DrawSourceScore(other, selection, cast: false));
+        Assert.Null(mixed.Actions.ReadAbility(Ff7BattleCommand.Magic, ability));
+        for (int tick = 0; tick < 1000 && mixed.Actions.Invocation is not null; tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.Null(mixed.Actions.Invocation);
+
+        CombinedSessionSave checkpoint = source with { Ff7 = original.Capture(), MixedBattlePayload = mixed.Capture() };
+        using Ff7Session copied = Ff7Session.Restore(installation, checkpoint.Ff7!);
+        Ff7BattleSession fork = Assert.IsType<Ff7BattleSession>(copied.Battle);
+        using CrossoverMixedBattle resumed = new(ff8!, checkpoint, fork);
+        BindGeometry(resumed);
+        Assert.Equal(progress.Drawn.ToArray(), resumed.Actions.Capture().GuardianProgress!.Drawn.ToArray());
+        Assert.Null(resumed.Actions.ReadAbility(Ff7BattleCommand.Magic, ability));
+        for (int tick = 0; tick < 6000 && !fork.ResultReady; tick++)
+        {
+            copied.AdvanceTick(advanceClock: false, escapeBattleHeld: true);
+        }
+        Assert.Equal(Ff7BattleOutcome.Escaped, fork.Outcome);
+        Assert.True(fork.ResultReady);
+        CrossoverBattleVitalsSettlementResult settled = resumed.Settle(checkpoint with { Ff7 = copied.Capture() }, installation);
+        GameplaySaveComponentDocument resulting = CrossoverSaveAdapter.ReadFf8(settled.Save);
+        NativeCharacterVitals final = resulting.RestoreCharacterVitals(installed);
+        Assert.Equal((byte)(origin.GuardianForces[guardian].Flags | 1), final.GuardianForces[guardian].Flags);
+        Assert.Equal((ushort)7, final.GuardianForces[guardian].HitPoints);
+        Assert.Equal(document.Economy.Gil, resulting.Economy.Gil);
+        Assert.Equal(original.Progress.Gil, settled.Save.Ff7!.Progress.Gil);
+        Assert.Equal(original.Progress.Inventory, settled.Save.Ff7.Progress.Inventory);
+        Assert.Same(settled.Save, CrossoverBattleVitalsSettlement.PrepareResult(settled.Save, installation, game).Save);
+
+        void BindGeometry(CrossoverMixedBattle battle)
+        {
+            Ff7BattleRenderer renderer = new(archive, formation.LocationId);
+            MethodInfo readVisual = typeof(Ff7Scene).GetMethod("BattleActorVisual", BindingFlags.Static | BindingFlags.NonPublic)!;
+            battle.BindForeignGeometry(slot => renderer.CaptureActorGeometry((Ff7BattleActorVisual)readVisual.Invoke(null, [battle.Host, battle.Host.Actors.Single(actor => actor.Actor.Slot == slot)])!));
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 
@@ -6,13 +7,26 @@ namespace Memoria.FF8;
 
 internal sealed record CrossoverGuestGuardianCharge(int Caster, ushort Ability, ushort Targets, bool Group, ushort Remaining, ushort Initial, long Tick, bool Queued = false);
 
+internal sealed record CrossoverGuestDrawnGuardian(int Id, int OriginRow, int FormationId, int SourceSlot);
+
 internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuardianForceCompatibilityChange> Affinity, ImmutableArray<BattleGuardianForceChange> HitPoints, ImmutableArray<BattleGuardianForceCounterChange> Counters, ushort Summoned = 0)
 {
     public static CrossoverGuestGuardianProgress Empty { get; } = new([], [], []);
-    public bool HasChanges => !Affinity.IsEmpty || !HitPoints.IsEmpty || !Counters.IsEmpty || Summoned != 0;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<CrossoverGuestDrawnGuardian> Drawn { get; init; }
+
+    public bool HasChanges => !Affinity.IsEmpty || !HitPoints.IsEmpty || !Counters.IsEmpty || Summoned != 0 || !Drawn.IsDefaultOrEmpty;
 
     public NativeCharacterVitals Apply(NativeCharacterVitals vitals, IReadOnlyCollection<int> guestRows)
     {
+        foreach (CrossoverGuestDrawnGuardian draw in Drawn.IsDefault ? [] : Drawn)
+        {
+            if (draw is null || (uint)draw.Id >= vitals.GuardianForces.Length || !guestRows.Contains(draw.OriginRow) || draw.FormationId < 0 || draw.SourceSlot is < 4 or > 9 || (vitals.GuardianForces[draw.Id].Flags & 1) != 0)
+            {
+                throw new InvalidDataException("A mixed battle Guardian Force Draw requires an unacquired original row, a guest, and an enemy source.");
+            }
+            vitals = vitals.AcquireGuardianForce(draw.Id);
+        }
         NativeCharacterVital[] characters = vitals.Records.ToArray();
         NativeGuardianForceVital[] guardians = vitals.GuardianForces.ToArray();
         foreach (BattleGuardianForceCompatibilityChange change in Affinity)
@@ -52,6 +66,16 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
     public ushort GuardianHp(NativeCharacterVitals vitals, int id)
     {
         return HitPoints.SingleOrDefault(change => change.Id == id)?.HitPointsAfter ?? vitals.GuardianForces[id].HitPoints;
+    }
+
+    public bool GuardianAcquired(NativeCharacterVitals vitals, int id)
+    {
+        return (uint)id < vitals.GuardianForces.Length && ((vitals.GuardianForces[id].Flags & 1) != 0 || !Drawn.IsDefaultOrEmpty && Drawn.Any(draw => draw.Id == id));
+    }
+
+    public CrossoverGuestGuardianProgress WithDrawnGuardian(CrossoverGuestDrawnGuardian draw)
+    {
+        return this with { Drawn = Drawn.IsDefault ? [draw] : Drawn.Add(draw) };
     }
 
     public CrossoverGuestGuardianProgress WithGuardianHp(NativeCharacterVitals vitals, int id, ushort hp)
@@ -251,7 +275,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
             return;
         }
         CrossoverGuestGuardianProgress progress = encounter.GuardianProgress;
-        int[] acquired = Enumerable.Range(0, 16).Where(id => (encounter.Working.GuardianForces[id].Flags & 1) != 0).ToArray();
+        int[] acquired = Enumerable.Range(0, 16).Where(id => progress.GuardianAcquired(encounter.Working, id)).ToArray();
         if (acquired.Length != 0 && progress.Compatibility(encounter.Working, kit.RecordRow) is { Length: 16 } before)
         {
             ushort[] after = before.ToArray();

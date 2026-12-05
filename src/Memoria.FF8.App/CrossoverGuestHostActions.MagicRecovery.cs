@@ -38,9 +38,8 @@ internal sealed partial class CrossoverGuestHostActions
 
                 ushort saved = host.GetOriginSavedStatuses(slot);
                 uint battle = host.GetOriginBattleStatuses(slot);
-                int removed = native.AttackType is 3 or 4 or 21 or 25 or 32 && target.HitPoints != 0 && (saved & 0x40) == 0
-                    ? BitOperations.PopCount((uint)(native.Statuses0 & saved & 0x7E)) + BitOperations.PopCount(native.Statuses1 & battle & 0x40560Du)
-                    : 0;
+                BattleStatusPresentation removable = BattleMagicRecoveryRules.ReadNativeStatusRemoval(native, saved, battle);
+                int removed = BitOperations.PopCount((uint)(removable.Saved & ~1)) + BitOperations.PopCount(host.RemovableOriginBattleStatuses(slot, removable.Battle));
                 int missingHp = checked((int)(target.MaxHitPoints - target.HitPoints));
                 BattleDamageForecast? healing = null;
                 if (kind == Ff7BattleRecoveryKind.HitPoints && missingHp > 0)

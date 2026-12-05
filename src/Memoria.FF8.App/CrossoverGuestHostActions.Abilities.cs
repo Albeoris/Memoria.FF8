@@ -278,7 +278,12 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
         {
-            return new(Ff7BattleCommand.Limit, 0, choice.Name, 0x12) { Category = choice.Category, RequiresMagic = false };
+            string?[] refusals = host.Actors.Where(actor => actor.Actor.Slot >= 4 && (actor.Actor.Conditions & 8) != 0 && Ff7GuestBattleStatuses.IsLivingTarget(actor.Actor, allowsPetrify: false))
+                .Select(actor => LimitTargetUnsupportedReason(host.GuestAbilityTarget(actor.Actor.Slot))).ToArray();
+            bool usable = refusals.Any(reason => reason is null);
+            bool checking = !usable && refusals.Contains(CapabilityPreparing);
+            string? refusal = usable || checking ? null : refusals.FirstOrDefault() ?? "No valid target is available for this ability.";
+            return new(Ff7BattleCommand.Limit, 0, choice.Name, 0x12, UnsupportedReason: refusal) { Category = choice.Category, RequiresMagic = false, CapabilityPending = checking };
         }
         byte flags = choice.NativeAction?.TargetFlags ?? 0;
         bool curesPetrify = choice.NativeAction is { } source && CrossoverBattleAbilityRules.CuresPetrify(source);

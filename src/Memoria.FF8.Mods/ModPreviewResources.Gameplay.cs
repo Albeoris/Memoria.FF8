@@ -432,7 +432,7 @@ public static partial class ModPreviewResources
             }
             foreach (Ff7EnemyDrawTier tier in enemy.DrawTiers ?? [])
             {
-                changes.Add($"Draw at +{tier.MinimumDelta} levels  ·  {string.Join(", ", tier.Slots.Select(slot => $"Magic {slot.MagicId} ({slot.Resistance} resistance)"))}");
+                changes.Add($"Draw at +{tier.MinimumDelta} levels  ·  {string.Join(", ", tier.Slots.Select(slot => slot.IsGuardianForce ? $"Guardian Force {slot.MagicId - 64}" : $"Magic {slot.MagicId} ({slot.Resistance} resistance)"))}");
             }
             foreach (Ff7EnemyItemReplacement item in enemy.ItemReplacements ?? [])
             {

@@ -1,6 +1,7 @@
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -101,8 +102,13 @@ internal sealed partial class CrossoverGuestHostActions
             return original;
         }
         List<CrossoverGuestAbility> choices = original.Where(choice => choice.Command != 6).ToList();
-        foreach (byte magic in enemies.SelectMany(enemy => enemy.DrawSlots.Where(slot => encounter.CanDraw(enemy.ActorSlot, slot.MagicId))).Select(slot => slot.MagicId).Distinct())
+        foreach (byte magic in enemies.SelectMany(enemy => enemy.DrawSlots.Where(slot => CanDrawSelection(enemy.ActorSlot, slot))).Select(slot => slot.MagicId).Distinct())
         {
+            if (magic >= 64)
+            {
+                choices.Add(new(DrawStockAbility(magic), 6, "Draw", "????", null, 0, null));
+                continue;
+            }
             BattleActionDefinition spell = SpellDefinition(magic);
             int count = encounter.Working.GetMagicCount(kit.RecordRow, magic);
             string? reason = encounter.Working.GetMagicCapacity(kit.RecordRow, magic) == 0 ? null : "There is no room to stock this spell.";
@@ -110,7 +116,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         foreach (Ff7ResolvedEnemyExtension enemy in enemies)
         {
-            foreach (byte magic in enemy.DrawSlots.Where(slot => encounter.CanDraw(enemy.ActorSlot, slot.MagicId)).Select(slot => slot.MagicId).Distinct())
+            foreach (byte magic in enemy.DrawSlots.Where(slot => !slot.IsGuardianForce && CanDrawSelection(enemy.ActorSlot, slot)).Select(slot => slot.MagicId).Distinct())
             {
                 BattleNativeAction action = assets.NativeActions.Single(action => action.Command == 2 && action.ActionId == magic);
                 action = action with { PresentationInvocation = new(6, action.ActionId, fireProgram.ReadPlayerCommandSequence(9)) };
@@ -137,7 +143,7 @@ internal sealed partial class CrossoverGuestHostActions
     internal static ushort DrawCastAbility(int source, byte magic) => (ushort)(0xD000 | ((source - 4) << 6) | magic);
     internal static bool IsDrawCast(ushort ability) => (ability & 0xFC00) == 0xD000;
     internal static int DrawSource(ushort ability) => 4 + ((ability & 0x3FF) >> 6);
-    internal static byte DrawMagic(ushort ability) => (byte)(ability & 63);
+    internal static byte DrawMagic(ushort ability) => IsDrawStock(ability) ? (byte)ability : (byte)(ability & 63);
 
     public bool RetainsSelectedDrawSource(ushort ability) => IsDrawStock(ability);
 
@@ -206,7 +212,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     internal string DrawSpellName(byte magic)
     {
-        if (!KnowsDrawMagic(magic))
+        if (magic >= 64 || !KnowsDrawMagic(magic))
         {
             return "????";
         }
@@ -216,9 +222,13 @@ internal sealed partial class CrossoverGuestHostActions
 
     internal int DrawSourceScore(int slot, byte magic, bool cast)
     {
-        if (!encounter.CanDraw(slot, magic) || host.EnemyExtension(slot) is not { } source || Array.Find(source.DrawSlots, entry => entry.MagicId == magic) is not { } drawSlot)
+        if (host.EnemyExtension(slot) is not { } source || Array.Find(source.DrawSlots, entry => entry.MagicId == magic) is not { } drawSlot || !CanDrawSelection(slot, drawSlot))
         {
             return 0;
+        }
+        if (drawSlot.IsGuardianForce)
+        {
+            return cast ? 0 : 1;
         }
         BattleActionDefinition spell = SpellDefinition(magic);
         int capacity = cast ? 100 : MagicInventoryResolver.Resolve(encounter.Working, kit.RecordRow).Capacity(magic);
@@ -241,6 +251,11 @@ internal sealed partial class CrossoverGuestHostActions
         return actor.Slot >= 4 && (actor.Conditions & 8) != 0 && Ff7GuestBattleStatuses.IsLivingTarget(actor, allowsPetrify: true);
     }
 
+    private bool CanDrawSelection(int slot, Ff7EnemyDrawSlot selection)
+    {
+        return selection.IsGuardianForce ? !encounter.GuardianProgress.GuardianAcquired(encounter.Working, selection.MagicId - 64) : encounter.CanDraw(slot, selection.MagicId);
+    }
+
     private bool OperationAvailable(ushort ability, int target)
     {
         if (IsProcessInvocation(ability))
@@ -256,7 +271,7 @@ internal sealed partial class CrossoverGuestHostActions
             return kit.Commands.Contains((byte)2) && (MagicStock(ability) > 0 || host.GuestMagicPrepaidAbility(ActorSlot) == ability);
         }
         byte magic = (byte)(ability & 255);
-        return kit.Commands.Contains((byte)6) && encounter.CanDraw(target, magic) && host.EnemyExtension(target)?.DrawSlots.Any(slot => slot.MagicId == magic) == true;
+        return kit.Commands.Contains((byte)6) && host.EnemyExtension(target)?.DrawSlots.Any(slot => slot.MagicId == magic && CanDrawSelection(target, slot)) == true;
     }
 
     public string ExecuteOperation(ushort ability, int targetSlot, Func<byte> nextRandomByte)
@@ -273,6 +288,14 @@ internal sealed partial class CrossoverGuestHostActions
         Ff7ResolvedEnemyExtension source = host.EnemyExtension(targetSlot)!;
         byte magic = (byte)(ability & 255);
         Ff7EnemyDrawSlot slot = source.DrawSlots.Single(entry => entry.MagicId == magic);
+        if (slot.IsGuardianForce)
+        {
+            int id = magic - 64;
+            encounter.GuardianProgress = encounter.GuardianProgress.WithDrawnGuardian(new(id, kit.RecordRow, host.Formation.FormationId, targetSlot));
+            completedDrawStock = ability;
+            string name = encounter.ReadGuardianName?.Invoke(id) ?? GameNames.DefaultName(GameNames.GuardianForceSubject(id));
+            return $"Acquired {name}.";
+        }
         BattleActionDefinition spell = SpellDefinition(magic);
         int quantity = DrawQuantity(source, slot, spell, nextRandomByte());
         encounter.Working = NativeBattleDrawRules.Resolve(encounter.Working, kit.RecordRow, magic, quantity, false, out MagicStockMutation? mutation);

@@ -665,7 +665,8 @@ internal sealed partial class Ff7Scene
         public IReadOnlyList<Ff7BattleCommandOption> Options { get; } = options;
         public CrossoverGuestHostActions? Guest { get; } = guest;
         public BattleMenuGroup[] Groups { get; } = guest is null ? options.GroupBy(BattleCategory).Select(group => HostBattleMenuGroup(group.Key, group.ToArray())).ToArray() : ReadGuestBattleMenuGroups(options, guest.ReadEquippedBattleCommands(), guest.HasOriginItems);
-        public ImmutableHashSet<CrossoverMenuChoice> RootCapabilities => rootCapabilities ??= Groups.Where(group => !group.OpensSubmenu).SelectMany(group => group.Options.Take(1)).Select(GuestMenuChoice).ToImmutableHashSet();
+        public ImmutableHashSet<CrossoverMenuChoice> RootCapabilities => rootCapabilities ??= Groups.Where(group => !group.OpensSubmenu).SelectMany(group => group.Options.Take(1))
+            .Concat(LimitFamilies.SelectMany(family => family.Options.Where(option => option.Command == Ff7BattleCommand.Limit))).Select(GuestMenuChoice).ToImmutableHashSet();
 
         public GuestDrawChoice[] DrawChoices(Ff7BattleSession battle, bool cast)
         {

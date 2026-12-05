@@ -443,7 +443,7 @@ public sealed class CrossoverGuestStatusHostTests
     [InlineData("Triple", 3, 0x40u, 1)]
     public void Repeated_Scan_publishes_all_selected_enemies_and_preserves_its_economical_charge(string multicast, int casts, uint economical, int cost)
     {
-        using Fixture fixture = new(economical, additionalSpells: ["Scan"], formationId: 420);
+        using Fixture fixture = new(economical, additionalSpells: ["Scan"], formationId: 420, scanStock: cost);
         fixture.Cast(0, multicast, 2);
         fixture.Ready(1);
         ushort scan = fixture.Spell("Scan");
@@ -455,17 +455,31 @@ public sealed class CrossoverGuestStatusHostTests
         string details = $"Scan {scan}, stock {stock}, target {string.Join(",", targets)}, mode {fixture.Host.GetGuestOriginBattleStatuses(1):X8}, option {option}.";
         Assert.Null(option.UnsupportedReason);
         Assert.True(fixture.Host.SubmitGuestMagicSequence(1, scan, targets.Select(slot => (ushort)(1 << slot)).ToArray()), details);
-        for (int tick = 0; tick < 500 && fixture.ScannedTargets.Count == 0; tick++)
+        HashSet<long> opened = [];
+        List<int> viewers = [];
+        bool restored = false;
+        for (int tick = 0; tick < 3600 && (viewers.Count < casts || fixture.Host.Action is not null); tick++)
         {
+            CrossoverGuestHostActions guest = fixture.Providers[1];
+            if (guest.VisibleScan is { } visible && opened.Add(visible.Tick))
+            {
+                viewers.Add(visible.Slot);
+                Assert.Equal(viewers, fixture.ScannedTargets);
+                guest.PublishScanInput(0x40);
+            }
             fixture.Host.Advance(waitForCommand: true);
+            Assert.Null(fixture.Host.GuestAbilityFailure);
+            if (!restored && viewers.Count == 1 && fixture.Host.Action is null)
+            {
+                Assert.Single(fixture.Host.Capture().GuestMagicSequences);
+                Assert.Equal(stock - 1, fixture.Stock(scan));
+                fixture.RestoreQueuedBoundary();
+                restored = true;
+            }
         }
-        Assert.Single(fixture.ScannedTargets);
-        Assert.Single(fixture.Host.Capture().GuestMagicSequences);
-        fixture.RestoreQueuedBoundary();
-        for (int tick = 0; tick < 500 && fixture.ScannedTargets.Count < casts; tick++)
-        {
-            fixture.Host.Advance(waitForCommand: true);
-        }
+        Assert.True(restored);
+        Assert.False(fixture.Providers[1].ScanOwnsPresentation);
+        Assert.Equal(targets, viewers);
         Assert.Equal(targets, fixture.ScannedTargets);
         Assert.Equal(stock - cost, fixture.Stock(scan));
         Assert.Equal(cost, fixture.Providers[1].Capture().CommittedSpells!.Value.Count(entry => entry.Spell == scan));
@@ -731,7 +745,7 @@ public sealed class CrossoverGuestStatusHostTests
         public CrossoverGuestHostActions[] Providers { get; private set; }
         public List<int> ScannedTargets { get; } = [];
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null, bool miniMog = false)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null, bool miniMog = false, int scanStock = 8)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -787,7 +801,7 @@ public sealed class CrossoverGuestStatusHostTests
             }
             foreach (string name in new[] { "Drain", "Double", "Triple", "Cure" }.Concat(additionalSpells ?? []).Distinct())
             {
-                origin = origin.ChangeMagicStock(0, Spell(name), name == "Cure" ? cureStock : 8, MagicOperationReason.ScriptReward, out _);
+                origin = origin.ChangeMagicStock(0, Spell(name), name == "Cure" ? cureStock : name == "Scan" ? scanStock : 8, MagicOperationReason.ScriptReward, out _);
             }
             if (zombieJunction)
             {

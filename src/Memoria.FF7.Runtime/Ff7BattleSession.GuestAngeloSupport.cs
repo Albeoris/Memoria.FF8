@@ -2,7 +2,7 @@ namespace Memoria.FF7.Runtime;
 
 public interface IFf7BattleGuestAngeloSupport
 {
-    Ff7BattleGuestReaction? SelectAngeloSupport(bool knockedOut, bool criticalHp, ushort savedStatuses, uint battleStatuses);
+    Ff7BattleGuestReaction? SelectAngeloSupport(uint hitPoints, uint maximumHp, ushort savedStatuses, uint battleStatuses);
 }
 
 public sealed partial class Ff7BattleSession
@@ -23,8 +23,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        bool criticalHp = actor.HitPoints < actor.MaxHitPoints >> 2;
-        if (support.SelectAngeloSupport(knockedOut, criticalHp, GetOriginSavedStatuses(slot), GetOriginBattleStatuses(slot)) is not { } reaction)
+        if (support.SelectAngeloSupport(actor.HitPoints, actor.MaxHitPoints, GetOriginSavedStatuses(slot), GetOriginBattleStatuses(slot)) is not { } reaction)
         {
             return;
         }

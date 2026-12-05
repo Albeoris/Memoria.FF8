@@ -60,7 +60,8 @@ public sealed partial class Ff7BattleSession
         state = state with { GuestOriginStatuses = (state.GuestOriginStatuses ?? []).Where(value => value.HostSlot != slot).Append(row).OrderBy(value => value.HostSlot).ToArray() };
     }
 
-    private uint RemovableOriginBattleStatuses(int slot, uint mask)
+    /// <summary>Filters the source battle statuses through this actor's retained origin timers.</summary>
+    public uint RemovableOriginBattleStatuses(int slot, uint mask)
     {
         if (state.GuestOriginStatuses?.SingleOrDefault(value => value.HostSlot == slot)?.Timers is { } timers)
         {

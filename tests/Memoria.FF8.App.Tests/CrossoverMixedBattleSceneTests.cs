@@ -430,15 +430,21 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
                 {
                     Ff7BattleCommandOption[] options = battle.Commands(0).Where(option => (option.CandidateTargets ?? option.ValidTargets) != 0 || option.UnsupportedReason is not null).ToArray();
                     Assert.Null(Assert.Single(options, option => option.Command == Ff7BattleCommand.Limit).UnsupportedReason);
-                    var categories = options.Select(option => (option.Command, Name: option.Category ?? option.Command.ToString())).Distinct().ToArray();
-                    int limitCategory = Array.FindIndex(categories, category => category.Command == Ff7BattleCommand.Limit);
-                    for (int move = 0; move < limitCategory; move++)
-                    {
-                        Press(Keys.Down);
-                    }
+                    Press(Keys.Right);
+                    Draw();
+                    Assert.Contains(scene.BattlePointerRows, pointer => pointer.Category is { Command: Ff7BattleCommand.Limit } && pointer.Argument < 0);
+                    scene.Update(new(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState(Keys.Right, Keys.Enter));
+                    Assert.Null(scene.Error);
+                    Assert.Equal(BattleWaitInteraction.Target, scene.CurrentGuestBattleInteraction);
+                    Press(Keys.Enter);
+                    Ff7BattleCommandQueueState queue = battle.Capture().Queue;
+                    Assert.True(scene.BattleTargetConfirmationPending || queue.Ready.Any(command => command is { GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Limit }), "The revealed Limit did not queue its host action or retain an in-progress target confirmation.");
                 }
-                Press(Keys.Enter);
-                Press(Keys.Enter);
+                else if (!scene.BattleTargetConfirmationPending)
+                {
+                    Press(Keys.Enter);
+                    Press(Keys.Enter);
+                }
                 submitted = true;
             }
             if (scene.MixedTriggerWindowOpen)
@@ -473,21 +479,27 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             Assert.Null(scene.Session!.Battle!.GuestRenderCameraOutput.Basis);
         }
         Assert.Equal(Ff7BattleOutcome.Victory, scene.Session!.Battle!.Outcome);
+        Ff7BattleGuestSlotState observed = Assert.Single(scene.Session.Battle.Capture().GetGuestSlotStates());
         CombinedSessionSave? committed = null;
         scene.MixedCombatSettled += result => committed = result;
         for (int page = 0; page < 8 && scene.Session?.Battle is not null && scene.BattleResultsExitAlpha == 0; page++)
         {
             Press(Keys.Enter);
         }
+        int startedFade = scene.BattleResultsExitAlpha;
         for (int frame = 1; frame <= 60 && committed is null; frame++)
         {
             scene.Update(new(frame * frameDuration, frameDuration), default);
             Assert.Null(scene.Error);
         }
-        Assert.NotNull(committed);
+        Assert.True(committed is not null, $"The victory callback did not publish settlement. Fade {startedFade}->{scene.BattleResultsExitAlpha}, outcome {scene.Session?.Battle?.Outcome}, ready {scene.Session?.Battle?.ResultReady}, active guest battle {scene.MixedCombatEnabled}, swirl {scene.IsBattleEntryTransitionActive}.");
         Assert.Null(scene.Session!.Battle);
-        Assert.NotNull(committed.GuestBattleSettlements);
+        Assert.True(committed.GuestBattleSettlements is { Length: > 0 }, $"Mixed settlement published a field continuation without a guest receipt. Host complete count {committed.Ff7?.Progress.CompletedBattles.Length}, mixed active payload {committed.MixedBattlePayload?.Length}.");
         Assert.Equal(expectedAbilityPoints, Assert.Single(committed.Ff7!.Progress.CompletedBattles).Reward.AbilityPoints);
+        NativeCharacterVital startingVitals = document.Characters.Records[originRow];
+        NativeCharacterVital settledVitals = CrossoverSaveAdapter.ReadFf8(committed).Characters.Records[originRow];
+        Assert.Equal(unchecked((ushort)(startingVitals.KillCount + observed.KillsObserved)), settledVitals.KillCount);
+        Assert.Equal(startingVitals.DeathCount is ushort startingDeaths ? unchecked((ushort)(startingDeaths + observed.DeathsObserved)) : (ushort?)null, settledVitals.DeathCount);
         Assert.Null(committed.MixedBattlePayload);
         Assert.True(scene.MixedCombatEnabled);
         output.WriteLine($"Guest scene rendered and settled request {committed.GuestBattleSettlements![0].RequestId}, origin HP {committed.GuestBattleSettlements[0].SettledHp}");

@@ -319,15 +319,7 @@ public sealed partial class Ff7BattleSession
             PublishGuestSourceInteraction(command, invocation.TargetSlot);
             FlushFormationAi();
             state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
-            if (command.MagicSequenceId is not null)
-            {
-                CompleteGuestMagic(command);
-                CompleteEconomyStatusPhase();
-            }
-            else
-            {
-                FinishTurn(command.ActorSlot);
-            }
+            FinishTurn(command.ActorSlot);
             return true;
         }
         else if (command.GuestAbility != 0)
@@ -554,6 +546,10 @@ public sealed partial class Ff7BattleSession
             }
             Ff7BattleActionReceipt limited = LimitGuestInvincibility(target, attack, prepared.Receipt);
             Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ApplyPreparedGuestContact(currentSource, currentTarget, limited, attack, targetSlot == command.ActorSlot);
+            if (TryAbsorbGuestGuardianDamage(command, target, attack, receipt))
+            {
+                return;
+            }
             if (targetSlot != command.ActorSlot)
             {
                 Replace(source with { Actor = source.Actor with { HitPoints = receipt.Source.Hp, MagicPoints = receipt.Source.Mp, Statuses = receipt.Source.Statuses } });

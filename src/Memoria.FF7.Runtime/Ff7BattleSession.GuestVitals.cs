@@ -88,15 +88,24 @@ public sealed partial class Ff7BattleSession
     public Ff7BattleGuestProjection? GuestProjection => GuestVitals is { } binding ? GetGuestProjection(binding.HostSlot) : null;
     public IReadOnlyList<Ff7BattleGuestVitalsBinding> GuestVitalsBindings => state.GetGuestSlotStates().Select(guest => guest.Binding).ToArray();
 
-    private void ObserveGuestDeath(Ff7BattleActorState previous, Ff7BattleActorState current)
+    private void ObserveMixedKnockout(Ff7BattleActorState previous, Ff7BattleActorState current, Ff7BattleQueuedCommand? source = null)
     {
-        if (previous.Actor.HitPoints != 0 && current.Actor.HitPoints == 0 && GetGuestSlotState(current.Actor.Slot) is { } guest)
+        if (previous.Actor.HitPoints == 0 || current.Actor.HitPoints != 0)
+        {
+            return;
+        }
+        int slot = current.Actor.Slot;
+        if (slot >= 4)
+        {
+            ObserveEnemyDefeatForGuest(source, slot);
+        }
+        else if (GetGuestSlotState(slot) is { } guest)
         {
             SetGuestSlotState(guest with { DeathsObserved = unchecked((ushort)(guest.DeathsObserved + 1)) });
         }
     }
 
-    private void ObserveEnemyDefeatForGuest(Ff7BattleQueuedCommand command, int targetSlot)
+    private void ObserveEnemyDefeatForGuest(Ff7BattleQueuedCommand? command, int targetSlot)
     {
         ushort slotBit = checked((ushort)(1 << targetSlot));
         if ((state.GuestObservedEnemyDefeats & slotBit) != 0 || state.GetGuestSlotStates().Count == 0)
@@ -104,7 +113,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         state = state with { GuestObservedEnemyDefeats = (ushort)(state.GuestObservedEnemyDefeats | slotBit) };
-        if (!command.GuestAttack || GetGuestSlotState(command.ActorSlot) is not { } guest)
+        if (command is not { GuestAttack: true } || GetGuestSlotState(command.ActorSlot) is not { } guest)
         {
             return;
         }
