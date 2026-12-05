@@ -560,7 +560,7 @@ public sealed class NativeOrdinaryCommandTests
         Assert.Null(until);
     }
 
-    private static BattleSession StartInstalled(GameAssets game, BattleAssets assets, BattleDefinition authored)
+    internal static BattleSession StartInstalled(GameAssets game, BattleAssets assets, BattleDefinition authored)
     {
         int party = authored.Combatants.Count(actor => actor.IsPlayer);
         int enemies = authored.Combatants.Length - party;
