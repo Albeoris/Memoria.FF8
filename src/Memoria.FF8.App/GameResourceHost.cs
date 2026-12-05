@@ -27,8 +27,16 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private readonly string? modelSourceDirectory;
     private readonly string? compatibilityCatalogDirectory;
     private NativeTextureMods nativeTextureMods = NativeTextureMods.Empty;
+    private DemasterTextureResolver? battleAtlasResolver;
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
+
+    internal BattleGfAtlasPreparationSource? CaptureBattleGfAtlasPreparation()
+    {
+        return battleAtlasResolver is { } resolver && Resources.GetSource<INativeBattleGfAtlasSource>() is { } atlas
+            ? new(Resources, Resources.CatalogGeneration, atlas, resolver)
+            : null;
+    }
 
     internal static GameResourceHost OpenForPlayerLoad(LaunchOptions options, BattleDifficulty? startupDifficulty = null)
     {
@@ -599,9 +607,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             usable.Add(shell.PackageId);
         }
         DemasterInspection demaster = DemasterTextureResolver.Inspect(source.Descriptor, catalog, (source as SelectedModelResourceSource)?.ModelSourceDescriptor);
+        DemasterTextureResolver? selectedDemaster = null;
         if (catalog.Files.Any(file => file.Format == ModFormat.Demaster))
         {
-            resolvers.Add(new DemasterTextureResolver(catalog));
+            selectedDemaster = new(catalog);
+            resolvers.Add(selectedDemaster);
             usable.AddRange(demaster.UsablePackageIds);
         }
         using ResourceSourceView candidateSource = new(source, encodedResources, resourceLanguage);
@@ -705,6 +715,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 SceneColorGrades = sceneGrades;
                 modelPublication = new(modelMods, springMods);
                 nativeTextureMods = nativeTextures;
+                battleAtlasResolver = selectedDemaster;
                 movieSubtitles = subtitles;
                 ItemOverrides = itemOverrides;
                 StartupPolicy = startupPolicy;

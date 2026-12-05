@@ -6,20 +6,21 @@ namespace Memoria.FF8.Assets.Remastered;
 /// <summary>Original native GF atlas banks selected by observed source-copy coordinates.</summary>
 public static class RemasteredBattleGfAtlasBanks
 {
+    internal static int CanvasWidth(int identity, int component) => identity switch
+    {
+        95 => 512,
+        184 => 384,
+        99 when component == 1 => 384,
+        _ => 256
+    };
+
     public static TextureSourceAtlasAddress Apply(TextureSourceAtlasAddress address, int identity, int component, NativeBattleTextureRegistration registration, TexturePrimitiveSample? sample = null)
     {
-        int canvasWidth = identity switch
-        {
-            95 => 512,
-            184 => 384,
-            99 when component == 1 => 384,
-            _ => 256
-        };
         if (identity is not (95 or 184 or 902) && (identity != 99 || component != 1))
         {
             return address;
         }
-        address = address with { CanvasWidth = canvasWidth };
+        address = address with { CanvasWidth = CanvasWidth(identity, component) };
         if (registration.CopyOrder is not { } order || order.IsDefault)
         {
             return address with { UnsupportedReason = "Native GF atlas selection requires retained source-copy observation order. Migrate the selected battle state before using this atlas." };

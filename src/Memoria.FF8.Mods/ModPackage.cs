@@ -100,6 +100,7 @@ public sealed class ModFile
     public TextureLayoutMetadata? TextureLayout { get; init; }
     public string? AbsolutePath { get; init; }
     public Func<FileStream>? OpenPhysicalVersion { get; init; }
+    internal Func<FileStream>? OpenTextureVersion { get; init; }
     /// <summary>Physical metadata version, retained when an explicit retry changes the read revision.</summary>
     public (long Length, long Modified)? ContentStamp { get; init; }
 

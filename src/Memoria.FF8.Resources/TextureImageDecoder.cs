@@ -12,6 +12,26 @@ public sealed record DecodedTextureImage(PixelImage Image, IReadOnlyList<PixelIm
 /// <summary>Storage-independent PNG and DDS decoding shared by installed resources and mod packages.</summary>
 public static class TextureImageDecoder
 {
+    /// <summary>Reads the stored dimensions and mip count without decoding pixels.</summary>
+    public static long EstimateDecodedBytes(ReadOnlySpan<byte> header, string path)
+    {
+        if (!Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase))
+        {
+            (int width, int height) = ReadPngDimensions(header, path);
+            return (long)width * height * 4;
+        }
+
+        (int mipWidth, int mipHeight, int mipCount) = ReadDdsDimensions(header);
+        long bytes = 0;
+        for (int mip = 0; mip < mipCount; mip++)
+        {
+            bytes += (long)mipWidth * mipHeight * 4;
+            mipWidth = Math.Max(1, mipWidth / 2);
+            mipHeight = Math.Max(1, mipHeight / 2);
+        }
+        return bytes;
+    }
+
     public static DecodedTextureImage Decode(byte[] bytes, string path)
     {
         ArgumentNullException.ThrowIfNull(bytes);
@@ -116,7 +136,7 @@ public static class TextureImageDecoder
         }
     }
 
-    private static DecodedTextureImage DecodeDds(byte[] bytes)
+    private static (int Width, int Height, int MipCount) ReadDdsDimensions(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 128 || Read(bytes, 0) != 0x20534444 || Read(bytes, 4) != 124 || Read(bytes, 76) != 32)
         {
@@ -135,6 +155,12 @@ public static class TextureImageDecoder
         {
             throw new InvalidDataException("DDS mip count exceeds its dimensions.");
         }
+        return (width, height, mipCount);
+    }
+
+    private static DecodedTextureImage DecodeDds(byte[] bytes)
+    {
+        (int width, int height, int mipCount) = ReadDdsDimensions(bytes);
         uint fourCc = Read(bytes, 84);
         int offset = 128;
         CompressionFormat? compression = null;
@@ -226,7 +252,7 @@ public static class TextureImageDecoder
         return new(levels[0], levels.AsReadOnly());
     }
 
-    private static uint Read(byte[] bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset, 4));
+    private static uint Read(ReadOnlySpan<byte> bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset, 4));
 
     private static void Require(byte[] bytes, int offset, int length)
     {

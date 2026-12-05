@@ -12,6 +12,12 @@ public sealed partial class RemasteredGameDataSource : INativeBattleGfAtlasSourc
         ObjectDisposedException.ThrowIf(disposed, this);
         return RemasteredBattleGfAtlasAddressing.Create(ReadBattleImageTable(), registrations, page, x, y, width, height, language, sample);
     }
+
+    public ImmutableArray<TextureSourceAtlasAddress> GetGfAtlasPreparationAddresses(IReadOnlySet<int> effectIdentities)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return RemasteredBattleGfAtlasAddressing.CreatePreparationAddresses(ReadBattleImageTable(), effectIdentities, language);
+    }
 }
 
 /// <summary>Native upload recognition and sampled-page ownership, using the selected source's image table.</summary>
@@ -66,7 +72,7 @@ public static class RemasteredBattleGfAtlasAddressing
             {
                 throw new NotSupportedException("Native GF image selector has an unsupported atlas component contract.");
             }
-            TextureSourceAtlasAddress address = new(match.Name, match.Member * 2, match.Kind, 256, 256, x, y, width, height) { Variant = identity == 991 && language == "jp" ? "_jp" : "" };
+            TextureSourceAtlasAddress address = Address(match, match.Member, language, x, y, width, height);
             int registeredPage = registration.X / 64 + (registration.Y / 256) * 16;
             // A selected effect atlas occupies its descriptor slot under the packed variant and identity.
             // These are the cases where the late driver lookup uses the atlas's own slot.
@@ -77,6 +83,53 @@ public static class RemasteredBattleGfAtlasAddressing
             return RemasteredBattleGfAtlasBanks.Apply(address, identity, match.Member, registration, sample);
         }
         return null;
+    }
+
+    internal static ImmutableArray<TextureSourceAtlasAddress> CreatePreparationAddresses(ImmutableArray<RemasteredBattleImageRecord> table, IReadOnlySet<int> effectIdentities, string language)
+    {
+        HashSet<TextureSourceAtlasAddress> seen = [];
+        ImmutableArray<TextureSourceAtlasAddress>.Builder addresses = ImmutableArray.CreateBuilder<TextureSourceAtlasAddress>();
+        foreach (RemasteredBattleImageRecord row in table)
+        {
+            if (!effectIdentities.Contains(row.Identity) || row.Kind is < 1 or > 2)
+            {
+                continue;
+            }
+            for (int component = 0; component < 4; component++)
+            {
+                if (component != row.Member && (row.Member >= 0 || !SupportsFallbackComponent(row.Identity, component)))
+                {
+                    continue;
+                }
+                TextureSourceAtlasAddress address = Address(row, component, language, 0, 0, RemasteredBattleGfAtlasBanks.CanvasWidth(row.Identity, component), 256);
+                if (seen.Add(address))
+                {
+                    addresses.Add(address);
+                }
+            }
+        }
+        return addresses.ToImmutable();
+    }
+
+    private static TextureSourceAtlasAddress Address(RemasteredBattleImageRecord row, int component, string language, int x, int y, int width, int height)
+    {
+        return new(row.Name, component * 2, row.Kind, RemasteredBattleGfAtlasBanks.CanvasWidth(row.Identity, component), 256, x, y, width, height) { Variant = row.Identity == 991 && language == "jp" ? "_jp" : "" };
+    }
+
+    private static bool SupportsFallbackComponent(int identity, int component)
+    {
+        if (identity == 205)
+        {
+            return component < 3;
+        }
+        for (int page = 0; page < 32; page++)
+        {
+            if (TryTimComponent(identity, page, component, out int selected) && selected == component)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool TryTimComponent(int identity, int page, int sourceMember, out int component)

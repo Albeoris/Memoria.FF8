@@ -213,6 +213,7 @@ Semantic gameplay loads and original-save imports create a fresh process using t
 | `MEMORIA_FF8_CONTENT_TEXTURE_FIXTURES` | External JSON array of native indexed upload fixtures for isolated content texture matching, package toggle and file revision acceptance. Paths resolve relative to the catalog. |
 | `MEMORIA_FF8_CONTENT_TEXTURE_ASSET_FIXTURES` | External JSON image catalog with expected dimensions and mip counts for complete supplied texture decoding and inactive content filename diagnostics. |
 | `MEMORIA_FF8_GF_ATLAS_FIXTURES` | External JSON catalog for original RAW GF producers and complete atlas replacements. Verifies primary source addressing, original resource identity, package toggle and revision reload without claiming a complete cinematic playthrough. |
+| `MEMORIA_FF8_PRELOAD_MODS_DIRECTORY` | External isolated mod directory with the selected Remastered Quezacotl and Tonberry atlas replacements. Pair with `MEMORIA_FF8_GAME_DIR` to verify entry selection, worker reuse of live replacement images, and stale preparation after a catalog update. |
 | `MEMORIA_FF8_MODEL_GROUP_FIXTURES` | External JSON catalog of complete model image groups. Checks active DDS/PNG precedence, anchored partial rectangles and ordered paired-atlas image copies against original model contexts. |
 | `MEMORIA_FF8_WHOLE_ATLAS_FIXTURES` | External JSON catalog for declared complete native atlases. Checks original model UV correspondence, actual material pixels, CPU/GPU previews, package toggles and metadata-only refresh. |
 

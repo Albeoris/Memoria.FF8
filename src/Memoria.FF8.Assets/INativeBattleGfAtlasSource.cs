@@ -8,4 +8,5 @@ namespace Memoria.FF8.Assets;
 public interface INativeBattleGfAtlasSource
 {
     TextureSourceAtlasAddress? TryGetGfAtlasAddress(ImmutableArray<NativeBattleTextureRegistration> registrations, ushort page, ushort clut, int x, int y, int width, int height, TexturePrimitiveSample? sample = null);
+    ImmutableArray<TextureSourceAtlasAddress> GetGfAtlasPreparationAddresses(IReadOnlySet<int> effectIdentities) => [];
 }

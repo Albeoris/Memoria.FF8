@@ -60,6 +60,7 @@ Tests that need installed resources or external fixtures require explicit config
 | `MEMORIA_FF8_CONTENT_TEXTURE_FIXTURES` | Optional external JSON array of isolated native upload fixtures for exact content matching, package toggle and revision acceptance. |
 | `MEMORIA_FF8_CONTENT_TEXTURE_ASSET_FIXTURES` | Optional external JSON image catalog for supplied texture dimensions, mip decoding and inactive content filename diagnostics. |
 | `MEMORIA_FF8_GF_ATLAS_FIXTURES` | Optional external JSON catalog of original RAW GF producer resources and complete atlas artwork for isolated primary-source acceptance. |
+| `MEMORIA_FF8_PRELOAD_MODS_DIRECTORY` | Optional isolated mod directory with Remastered Quezacotl and Tonberry atlas replacements for the installed battle preload test. |
 | `MEMORIA_FF8_MODEL_GROUP_FIXTURES` | Optional external JSON catalog of complete model image groups for active candidate precedence and native paired/partial upload acceptance. |
 | `MEMORIA_FF8_WHOLE_ATLAS_FIXTURES` | Optional external JSON catalog of original model resources and declared whole-atlas packages for native UV, CPU/GPU, toggle and metadata refresh acceptance. |
 | `MEMORIA_FF8_CARD_MOD_DIR` | Optional unpacked card texture package with the complete 31-file menu/mini-game layout for Demaster card routing tests. App integration checks also require `MEMORIA_FF8_GAME_DIR`. |

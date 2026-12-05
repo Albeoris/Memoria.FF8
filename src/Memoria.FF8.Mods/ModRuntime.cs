@@ -1257,7 +1257,8 @@ public sealed partial class ModRuntime : IModService, IDisposable
                                 ContentStamp = localizationManifest ? (localizationEpoch, 0) : (stamp.Length, stamp.LastWriteTicks),
                                 TextureLayout = textureLayout,
                                 AbsolutePath = Path.GetFullPath(physical),
-                                OpenPhysicalVersion = format == ModFormat.Demaster && relative.StartsWith("data/", StringComparison.OrdinalIgnoreCase) ? () => OpenFileVersion(packageRoot, physical, stamp) : null
+                                OpenPhysicalVersion = format == ModFormat.Demaster && relative.StartsWith("data/", StringComparison.OrdinalIgnoreCase) ? () => OpenFileVersion(packageRoot, physical, stamp) : null,
+                                OpenTextureVersion = format == ModFormat.Demaster && DemasterTextureResolver.IsGfAtlasImageFile(relative) ? () => OpenFileVersion(packageRoot, physical, stamp) : null
                             }, localizationEpoch, textureLayouts.Identity);
                             fileEntries[key] = previous;
                         }

@@ -14,7 +14,12 @@ public static class ModImageDecoder
     public static DecodedModImage Decode(ModFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file);
+        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null)!;
+    }
+
+    internal static DecodedModImage? TryDecodeForPreload(ModFile file, long byteBudget)
+    {
+        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, byteBudget);
     }
 
     private sealed class DecodedFileCache
@@ -22,7 +27,7 @@ public static class ModImageDecoder
         private readonly object sync = new();
         private WeakReference<PixelImage>[]? levels;
 
-        public DecodedModImage Get(ModFile file)
+        public DecodedModImage? Get(ModFile file, long? byteBudget)
         {
             lock (sync)
             {
@@ -41,26 +46,55 @@ public static class ModImageDecoder
                     }
                     if (complete)
                     {
-                        return new DecodedModImage(living[0], Array.AsReadOnly(living));
+                        return byteBudget is long limit && living.Sum(image => image.Pixels.LongLength * 4) > limit ? null : new DecodedModImage(living[0], Array.AsReadOnly(living));
                     }
                 }
-                DecodedModImage decoded = DecodeFile(file);
+                DecodedModImage? decoded = DecodeFile(file, byteBudget);
+                if (decoded is null)
+                {
+                    return null;
+                }
                 levels = decoded.MipLevels.Select(image => new WeakReference<PixelImage>(image)).ToArray();
                 return decoded;
             }
         }
     }
 
-    private static DecodedModImage DecodeFile(ModFile file)
+    private static DecodedModImage? DecodeFile(ModFile file, long? byteBudget)
     {
         try
         {
-            return Decode(file.ReadBytes(), file.RelativePath);
+            if (byteBudget is long limit && !FitsPreloadBudget(file, limit))
+            {
+                return null;
+            }
+            byte[] bytes = file.ReadBytes();
+            if (byteBudget is long budget && (bytes.LongLength > budget || Memoria.FF8.Resources.TextureImageDecoder.EstimateDecodedBytes(bytes, file.RelativePath) > budget))
+            {
+                return null;
+            }
+            return Decode(bytes, file.RelativePath);
         }
         catch (Exception exception) when (exception is not (ModTextureLoadException or OutOfMemoryException or OperationCanceledException))
         {
             throw new ModTextureLoadException(file.PackageId, file.RelativePath, exception);
         }
+    }
+
+    private static bool FitsPreloadBudget(ModFile file, long byteBudget)
+    {
+        if (file.OpenTextureVersion is not { } open)
+        {
+            return false;
+        }
+        using FileStream stream = open();
+        if (stream.Length > byteBudget)
+        {
+            return false;
+        }
+        Span<byte> header = stackalloc byte[128];
+        int read = stream.ReadAtLeast(header, header.Length, false);
+        return Memoria.FF8.Resources.TextureImageDecoder.EstimateDecodedBytes(header[..read], file.RelativePath) <= byteBudget;
     }
 
     public static DecodedModImage Decode(byte[] bytes, string path)

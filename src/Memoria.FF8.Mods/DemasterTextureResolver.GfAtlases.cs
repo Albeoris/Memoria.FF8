@@ -7,6 +7,7 @@ namespace Memoria.FF8.Mods;
 public sealed partial class DemasterTextureResolver
 {
     private const string GfAtlasLayout = "native-battle-gf-atlas";
+    private const string GfAtlasPathPrefix = "textures/battle.fs/hd_new/";
     private const int GfAtlasCropCount = 64;
     private const long GfAtlasCropBytes = 128L * 1024 * 1024;
     private static readonly Regex gfAtlasTarget = new(@"\Atextures/battle\.fs/hd_new/mag[0-9]{3}_[0-7](?:_jp)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -21,6 +22,16 @@ public sealed partial class DemasterTextureResolver
     private static bool IsGfAtlasTarget(string stem) => gfAtlasTarget.IsMatch(stem);
     private static bool IsGfAtlasImageTarget(string stem) => gfAtlasImageTarget.IsMatch(stem);
 
+    internal static bool IsGfAtlasImageFile(string path)
+    {
+        if (!path.StartsWith(GfAtlasPathPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        string extension = Path.GetExtension(path);
+        return (extension.Equals(".dds", StringComparison.OrdinalIgnoreCase) || extension.Equals(".png", StringComparison.OrdinalIgnoreCase)) && IsGfAtlasImageTarget(path[..^extension.Length]);
+    }
+
     private static IReadOnlyList<string> CandidateGfAtlasPaths(TextureBuildContext context)
     {
         if (context.NativeAtlas is not { } address || context.Layout != GfAtlasLayout || !HasLayout(context.Source, GfAtlasLayout))
@@ -28,7 +39,7 @@ public sealed partial class DemasterTextureResolver
             return [];
         }
         address.Validate();
-        return WithExtensions($"textures/battle.fs/hd_new/{address.Name}_{address.FirstImage}{address.Variant}");
+        return WithExtensions($"{GfAtlasPathPrefix}{address.Name}_{address.FirstImage}{address.Variant}");
     }
 
     private TextureReplacement? ResolveGfAtlas(TextureBuildContext context)
@@ -38,7 +49,7 @@ public sealed partial class DemasterTextureResolver
             return null;
         }
         address.Validate();
-        ModFile? file = CandidateGfAtlasPaths(context).SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
+        ModFile? file = FindGfAtlas(context);
         if (file is null)
         {
             return null;
@@ -56,6 +67,23 @@ public sealed partial class DemasterTextureResolver
         };
         return new(pixels.MipLevels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, pixels.MipLevels) { NativeBattleSampling = sampling };
     }
+
+    /// <summary>Warms only the selected source image and its mip levels, without admitting new crop or resource handles.</summary>
+    public DecodedModImage? PrepareGfAtlas(TextureBuildContext context, long byteBudget)
+    {
+        if (context.NativeAtlas is not { UnsupportedReason: null } address || FindGfAtlas(context) is not { } file)
+        {
+            return null;
+        }
+        DecodedModImage? source = ModImageDecoder.TryDecodeForPreload(file, byteBudget);
+        if (source is not null)
+        {
+            _ = GfAtlasScale(file, source.Image, address.CanvasWidth, address.CanvasHeight);
+        }
+        return source;
+    }
+
+    private ModFile? FindGfAtlas(TextureBuildContext context) => CandidateGfAtlasPaths(context).SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
 
     private GfAtlasPixels ReadGfAtlasPixels(GfAtlasCropKey key)
     {
@@ -97,11 +125,7 @@ public sealed partial class DemasterTextureResolver
     {
         ModFile file = address.File;
         DecodedModImage decoded = ModImageDecoder.Decode(file);
-        if (decoded.Image.Width <= 0 || decoded.Image.Height <= 0 || decoded.Image.Width % address.CanvasWidth != 0 || decoded.Image.Height % address.CanvasHeight != 0 || decoded.Image.Width / address.CanvasWidth != decoded.Image.Height / address.CanvasHeight)
-        {
-            throw new ModTextureLoadException(file.PackageId, file.RelativePath, new InvalidDataException("Whole native GF atlas replacements require equal positive integral scale over their source-published canvas."));
-        }
-        int scale = decoded.Image.Width / address.CanvasWidth;
+        int scale = GfAtlasScale(file, decoded.Image, address.CanvasWidth, address.CanvasHeight);
         long bytes = decoded.MipLevels.Sum(image => image.Pixels.LongLength * 4);
         if (address.X == 0 && address.Y == 0 && address.SampleXOffset == 0 && address.Width == address.CanvasWidth && address.Height == address.CanvasHeight)
         {
@@ -141,5 +165,14 @@ public sealed partial class DemasterTextureResolver
             bytes += crop.Pixels.LongLength * 4;
         }
         return new(address, decoded, levels.AsReadOnly(), scale, bytes);
+    }
+
+    private static int GfAtlasScale(ModFile file, PixelImage image, int width, int height)
+    {
+        if (image.Width <= 0 || image.Height <= 0 || image.Width % width != 0 || image.Height % height != 0 || image.Width / width != image.Height / height)
+        {
+            throw new ModTextureLoadException(file.PackageId, file.RelativePath, new InvalidDataException("Whole native GF atlas replacements require equal positive integral scale over their source-published canvas."));
+        }
+        return image.Width / width;
     }
 }

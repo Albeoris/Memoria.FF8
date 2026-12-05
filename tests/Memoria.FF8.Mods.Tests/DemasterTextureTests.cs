@@ -151,6 +151,44 @@ public sealed class DemasterTextureTests
     }
 
     [Fact]
+    public void GuardianAtlasPreloadUsesTheSelectedFileAndSharesItsPixelsWithTheLiveCrop()
+    {
+        const string layout = "native-battle-gf-atlas";
+        const string stem = "textures/battle.fs/hd_new/mag115_0";
+        int reads = 0;
+        byte[] dds = Dds(256, 256, 0x31545844, new byte[64 * 64 * 8]);
+        string physical = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(physical, dds);
+            ModFile preferred = new("Demaster/selected", ModFormat.Demaster, stem + ".dds", 1, () =>
+            {
+                reads++;
+                return dds;
+            }) { OpenTextureVersion = () => File.OpenRead(physical) };
+            ModFile fallback = new("Demaster/fallback", ModFormat.Demaster, stem + ".png", 1, () => throw new InvalidOperationException("The selected DDS must own the atlas."));
+            DemasterTextureResolver resolver = new(new(1, [], [fallback, preferred]));
+            TextureSourceAtlasAddress address = new("mag115", 0, 2, 256, 256, 0, 0, 256, 256);
+            TextureBuildContext whole = new(new(new("battle/native-gf-atlas"), "atlas"), new("memory", GameDataEdition.Remastered, [layout]), 1, layout, 256, 256, () => throw new InvalidOperationException()) { NativeAtlas = address };
+            Assert.Null(resolver.PrepareGfAtlas(whole, dds.Length - 1));
+            Assert.Null(resolver.PrepareGfAtlas(whole, 64 * 1024));
+            Assert.Equal(0, reads);
+            DecodedModImage prepared = Assert.IsType<DecodedModImage>(resolver.PrepareGfAtlas(whole, 256 * 1024));
+            TextureBuildContext crop = new(whole.Key, whole.Source, 1, layout, 128, 128, () => throw new InvalidOperationException()) { NativeAtlas = address with { X = 64, Y = 32, Width = 128, Height = 128 } };
+            TextureReplacement live = Assert.IsType<TextureReplacement>(resolver.Resolve(crop));
+            Assert.Equal(1, reads);
+            Assert.Same(prepared.Image, live.NativeBattleSampling!.Image.Value);
+            Assert.NotSame(prepared.Image, live.Image);
+            Assert.EndsWith(stem + ".dds@1", live.Provenance);
+            Assert.Null(new DemasterTextureResolver(new(2, [], [])).PrepareGfAtlas(whole, 256 * 1024));
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+    }
+
+    [Fact]
     public void MismatchedReplacementAspectDoesNotStretchOverClassicUv()
     {
         ModFile file = new("Demaster/A", ModFormat.Demaster, "textures/world/dat/texl/texl_001_0.png", 1, () => Png(512, 256, MagickColors.Red));

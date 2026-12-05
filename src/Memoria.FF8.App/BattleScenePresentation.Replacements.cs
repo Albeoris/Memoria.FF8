@@ -14,6 +14,12 @@ internal sealed partial class BattleScenePresentation
     private long boundTextureGeneration;
     private NativeBattleTextureReplacement[] boundReplacements = [];
     private int[] animatedStageSlots = [];
+    private PreparedBattleGfAtlases? preparedGfAtlases;
+
+    internal void RetainPreparedGfAtlases(PreparedBattleGfAtlases? prepared)
+    {
+        preparedGfAtlases = prepared?.Source.IsCurrent == true ? prepared : null;
+    }
 
     internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu)
     {
@@ -67,6 +73,10 @@ internal sealed partial class BattleScenePresentation
 
     internal IReadOnlyList<NativeBattleTextureReplacement> NativeModelReplacements(NativeBattlePreparedPresentation prepared)
     {
+        if (preparedGfAtlases is { } atlases && atlases.Source.Resources.CatalogGeneration != atlases.Source.CatalogGeneration)
+        {
+            preparedGfAtlases = null;
+        }
         // The stage's model override source can change independently of the texture publication.
         BattleStage? stage = prepared.StageResourceId is int stageId ? assets.LoadStage(stageId) : null;
         long generation = assets.TextureGeneration;
