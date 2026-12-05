@@ -175,6 +175,7 @@ public sealed partial class BattleRenderer
         TriangleRenderer?.Begin(Width, Height, new Vector4(0, 0, 0, 1));
         if (TriangleRenderer is null)
         {
+            EnsureSoftwareBuffers();
             if (!overlay)
             {
                 Array.Clear(pixels);
@@ -231,7 +232,7 @@ public sealed partial class BattleRenderer
             DrawNativePcRenderTail(frame.LastPcRenderTail, capabilities);
             DrawNativePcUi(uiFrame, uiTexture, true, true);
             TriangleRenderer.End();
-            return pixels;
+            return RenderOutput();
         }
         int stripes = Math.Min(8, Math.Min(Environment.ProcessorCount, Math.Max(1, Height / 90)));
         if (stripes == 1)

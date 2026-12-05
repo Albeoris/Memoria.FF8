@@ -113,7 +113,7 @@ internal sealed partial class BattleScenePresentation
         {
             renderer?.ClearNativeRawTextureCache();
             renderer?.ClearNativePilotInterval();
-            renderer = new BattleRenderer(width, height, ViewportLayout.Fit(320, 240, width, height)) { RetainPublishedSceneModelReplacements = true };
+            renderer = new BattleRenderer(width, height, ViewportLayout.Fit(320, 240, width, height)) { RetainPublishedSceneModelReplacements = true, ExternalTargetOwnsOutput = true };
             renderedPixels = null;
             renderedGpu = null;
         }

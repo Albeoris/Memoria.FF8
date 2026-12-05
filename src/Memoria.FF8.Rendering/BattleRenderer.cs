@@ -35,11 +35,11 @@ public sealed record BattleActorDraw(BattleModel Model, Vector3 Position, float 
     public NativeBattleEffectTextureState? NativeTextures { get; init; }
 }
 
-/// <summary>Perspective-correct CPU battle renderer for original stage and skeletal DAT assets.</summary>
+/// <summary>Perspective-correct battle renderer for original stage and skeletal DAT assets.</summary>
 public sealed partial class BattleRenderer
 {
-    private readonly byte[] pixels;
-    private readonly float[] depth;
+    private byte[] pixels;
+    private float[] depth;
     private Matrix4x4 view;
     private float focal;
     private float centerX;
@@ -67,12 +67,13 @@ public sealed partial class BattleRenderer
         {
             throw new ArgumentOutOfRangeException(nameof(projectionBounds));
         }
-        pixels = replayPixels ?? new byte[checked(width * height * 4)];
-        depth = replayDepth ?? new float[width * height];
+        pixels = replayPixels ?? [];
+        depth = replayDepth ?? [];
         nativeTriangles = replayTriangles ?? [];
     }
 
     public ITriangleRenderer? TriangleRenderer { get; set; }
+    internal bool ExternalTargetOwnsOutput { get; init; }
 
     public int Width { get; }
     public int Height { get; }
@@ -128,7 +129,7 @@ public sealed partial class BattleRenderer
             }
         }
         TriangleRenderer?.End();
-        return pixels;
+        return RenderOutput();
     }
 
     private sealed class EffectOverlayPass(ITriangleRenderer host) : ITriangleRenderer
@@ -164,6 +165,7 @@ public sealed partial class BattleRenderer
         centerY = ProjectionBounds.Y + ProjectionBounds.Height * camera.VerticalCenter;
         if (TriangleRenderer is null)
         {
+            EnsureSoftwareBuffers();
             Array.Clear(pixels);
             Array.Fill(depth, float.NegativeInfinity);
         }
@@ -176,6 +178,26 @@ public sealed partial class BattleRenderer
             pixels[index + 3] = 255;
         }
     }
+
+    private void EnsureSoftwareBuffers()
+    {
+        _ = EnsureSoftwarePixels();
+        if (depth.Length == 0)
+        {
+            depth = new float[checked(Width * Height)];
+        }
+    }
+
+    private byte[] EnsureSoftwarePixels()
+    {
+        if (pixels.Length == 0)
+        {
+            pixels = new byte[checked(Width * Height * 4)];
+        }
+        return pixels;
+    }
+
+    private byte[] RenderOutput() => TriangleRenderer is not null && ExternalTargetOwnsOutput ? [] : EnsureSoftwarePixels();
 
     private void DrawActor(BattleActorDraw actor)
     {

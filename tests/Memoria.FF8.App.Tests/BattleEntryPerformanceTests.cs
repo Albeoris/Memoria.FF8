@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Resources;
@@ -9,6 +10,143 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleEntryPerformanceTests
 {
+    [Fact]
+    public void World_entry_keeps_the_dormant_field_until_an_explicit_capture_or_return()
+    {
+        string? source = Environment.GetEnvironmentVariable("MEMORIA_FF8_WORLD_BATTLE_PUBLICATION_SOURCE");
+        string? profile = Environment.GetEnvironmentVariable("MEMORIA_FF8_WORLD_BATTLE_PUBLICATION_PROFILE");
+        Assert.SkipUnless(source is not null && File.Exists(source) && profile is not null && Directory.Exists(profile), "An optional standalone pending world battle and its matching resource catalog are required.");
+        string directory = TestResources.GameDirectory;
+        using GameResourceHost resources = new(directory, TestResources.ArtifactDirectory, watch: false, modLocations: new(profile!, [profile!], profile!, profile!));
+        using GameAssets assets = new(directory, resources: resources.Resources);
+        GameSession session = new(PlayerStateLoader.Load(source!, directory, sharedAssets: assets));
+        Assert.Equal(session.CharacterVitals!.KernelSha256.ToUpperInvariant(), assets.ReadNativeBattleExperienceDefinition().KernelSha256);
+        using GameWorld world = new(session, directory, resources: resources.Resources, sharedAssets: assets, modelOverrides: resources);
+        world.EnsureField();
+        Assert.NotNull(world.WorldScene);
+        Assert.NotNull(world.Field);
+        Assert.True(world.Events.HasFieldProgram);
+        NativeFieldEyeProcess eye = Assert.IsType<NativeFieldEyeProcess>(world.Events.Scene.NativeEyeProcess);
+        BattleEncounterOccurrence pending = Assert.IsType<BattleEncounterOccurrence>(session.State.PendingBattleEncounter);
+        Assert.Equal(SceneKind.WorldMap, pending.SourceScene);
+        long fieldFrame = world.Events.Frame;
+        var (entry, music) = PrepareWorldEntry(world, session);
+        GameState suspended = session.State;
+        JsonElement dormant = Assert.IsType<JsonElement>(suspended.EventState);
+        int captures = 0;
+        world.Events.PreparingCheckpoint += () => captures++;
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        world.PublishPreparedBattleEntry(entry);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 8 * 1024 * 1024, $"Dormant field publication allocated {allocated} bytes.");
+        Assert.Equal(0, captures);
+        Assert.Equal(dormant, session.State.EventState!.Value);
+        Assert.Same(suspended.World, session.State.World);
+        Assert.Equal(suspended.CrtRandom, session.State.CrtRandom);
+        Assert.Equal(suspended.GlobalRandom, session.State.GlobalRandom);
+        Assert.Equal(suspended.EventRandom, session.State.EventRandom);
+        Assert.Same(entry.Battle, world.Battle);
+        Assert.Same(music.Receipt, world.Events.Scene.NativeBattleMusicEntry);
+        Assert.Equal(0, entry.Battle.NativeHostCallbacks);
+
+        world.ApplyBattleInput(new(BattleInputKind.Tick));
+        Assert.Equal(1, entry.Battle.NativeHostCallbacks);
+        Assert.Equal(suspended.ExamTimer!.AdvanceCallbacks(NativeTimerCallbackKind.Battle, 1).ClockCalls, session.State.ExamTimer!.ClockCalls);
+        Assert.Equal(fieldFrame, world.Events.Frame);
+        Assert.Same(eye, world.Events.Scene.NativeEyeProcess);
+        Assert.Equal(0, captures);
+        GameState snapshot = session.PrepareSnapshot();
+        Assert.Equal(1, captures);
+        Assert.Equal(session.State.ExamTimer!.ClockCalls, snapshot.ExamTimer!.ClockCalls);
+        Assert.Equal(dormant, session.State.EventState!.Value);
+        JsonElement savedScene = snapshot.EventState!.Value.GetProperty("Scene");
+        JsonSerializerOptions eventJson = new() { IncludeFields = true, Converters = { new JsonStringEnumConverter() } };
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(music.Receipt, eventJson), savedScene.GetProperty("NativeBattleMusicEntry")));
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(world.Events.Scene.MusicProcess, eventJson), savedScene.GetProperty("MusicProcess")));
+        JsonElement savedEye = savedScene.GetProperty("NativeEyeProcess");
+        Assert.Equal(eye.Version, savedEye.GetProperty("Version").GetInt32());
+        Assert.Equal(eye.CrtRandom, savedEye.GetProperty("CrtRandom").Deserialize<NativeCrtRandomState>());
+        Assert.Equal(fieldFrame, snapshot.EventState.Value.GetProperty("Frame").GetInt64());
+
+        Assert.Equal(1, snapshot.Battle!.NativeHostCallbacks);
+        Assert.Equal(session.State.CrtRandom, snapshot.CrtRandom);
+        BattleSession continuation = entry.Battle.ForkForContinuation();
+        continuation.Tick();
+        world.ApplyBattleInput(new(BattleInputKind.Tick));
+        Assert.Equal(2, continuation.NativeHostCallbacks);
+        Assert.Equal(continuation.NativeHostCallbacks, entry.Battle.NativeHostCallbacks);
+        Assert.Equal(continuation.NativeExamTimer!.ClockCalls, entry.Battle.NativeExamTimer!.ClockCalls);
+        Assert.Equal(continuation.PreparedPresentation!.Primitives.LastCommands.SelectMany(command => command.Command.WordSpan.ToArray()), entry.Battle.PreparedPresentation!.Primitives.LastCommands.SelectMany(command => command.Command.WordSpan.ToArray()));
+
+        FinishWorldBattle(world);
+        Assert.Null(world.Battle);
+        Assert.Null(session.State.PendingBattleEncounter);
+        Assert.Single(session.State.AppliedBattleResultIds, id => id == pending.OccurrenceId);
+        Assert.Equal(pending, world.Events.Scene.NativeWorldBattleOutcome?.Encounter);
+        Assert.Equal(pending.OccurrenceId, session.State.EventState!.Value.GetProperty("Scene").GetProperty("NativeWorldBattleOutcome").GetProperty("Encounter").GetProperty("OccurrenceId").GetString());
+
+        using MemoryStream saved = new();
+        session.SaveCompactSnapshot(saved);
+        GameSession restoredSession = new(GameSession.Load(saved));
+        using GameWorld restored = new(restoredSession, directory, resources: resources.Resources, sharedAssets: assets, modelOverrides: resources);
+        restored.EnsureField();
+        Assert.Null(restored.Battle);
+        Assert.Equal(pending, restored.Events.Scene.NativeWorldBattleOutcome?.Encounter);
+        Assert.Single(restoredSession.State.AppliedBattleResultIds, id => id == pending.OccurrenceId);
+        Assert.Equal(world.Events.Frame, restored.Events.Frame);
+        Assert.Equal(world.Events.Scene.NativeEyeProcess!.CrtRandom, restored.Events.Scene.NativeEyeProcess!.CrtRandom);
+        Assert.Equal(session.State.CrtRandom, restoredSession.State.CrtRandom);
+    }
+
+    [Fact]
+    public void Field_entry_publishes_the_current_field_checkpoint()
+    {
+        const ushort formation = 87;
+        string directory = TestResources.GameDirectory;
+        using GameAssets assets = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        using GameWorld world = new(session, directory, sharedAssets: assets);
+        ExpandedBattleInstalledEntry.Prepare(world, session, current => current.SetCharacterVitals(current.CharacterVitals!.RebuildParty().Rest()), formation, allies: 3, additionalEnemies: 0);
+        GameWorld.AutoPlayBattleAdmission admission = world.CaptureAutoPlayBattleAdmission();
+        Assert.Equal(SceneKind.Field, admission.Occurrence.SourceScene);
+        GameWorld.PreparedBattleEntry entry = world.PrepareBattleEntry(formation, admission.Flags, 17, session.State.GameplayPreferences.AtbMode);
+        int captures = 0;
+        world.Events.PreparingCheckpoint += () => captures++;
+
+        world.PublishPreparedBattleEntry(entry);
+
+        Assert.Equal(1, captures);
+        Assert.Equal(formation, session.State.EventState!.Value.GetProperty("Scene").GetProperty("NativeBattleMusicEntry").GetProperty("Encounter").GetUInt16());
+        Assert.Same(entry.Battle, world.Battle);
+    }
+
+    private static (GameWorld.PreparedBattleEntry Entry, NativeBattleMusicEntryPreparation Music) PrepareWorldEntry(GameWorld world, GameSession session)
+    {
+        int encounter = session.State.PendingBattleEncounter!.Formation;
+        ushort flags = world.CaptureBattleEntryFlags();
+        world.CreateBattleEntryTransition();
+        NativeBattleMusicEntryPreparation music = world.BeginBattleEntryMusic(encounter, flags);
+        return (world.PrepareCommittedBattleEntry(encounter, flags, 17, session.State.GameplayPreferences.AtbMode, music), music);
+    }
+
+    private static void FinishWorldBattle(GameWorld world)
+    {
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        for (int callback = 0; callback < 2400 && !battle.CanReturnToField; callback++)
+        {
+            if (battle.Outcome == BattleOutcome.Active && battle.NativeEntryReady && battle.Combatants.FirstOrDefault(actor => actor.IsPlayer && battle.CanChoosePlayerCommand(actor.Id)) is { } actor && battle.Combatants.FirstOrDefault(target => !target.IsPlayer && target.IsActive && target.IsAlive) is { } target)
+            {
+                world.ApplyBattleInput(new(BattleInputKind.Attack, ActorId: actor.Id, TargetId: target.Id) { ForcePhysical = true });
+            }
+            world.ApplyBattleInput(new(BattleInputKind.Tick));
+        }
+        Assert.Equal(BattleOutcome.Victory, battle.Outcome);
+        Assert.True(battle.CanReturnToField);
+        world.ApplyBattleInput(new(BattleInputKind.Return));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

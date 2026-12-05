@@ -51,7 +51,11 @@ internal sealed partial class GameWorld
     {
         battle = CommitPreparedBattleEntry(entry);
         PublishBattleSnapshot(battle);
-        PublishEventProcess();
+        // The dormant field stays attached while the world encounter runs. Capture its live event owners when a checkpoint is requested.
+        if (session.State is not { Scene: SceneKind.WorldMap, EventState: not null } || !HasSuspendedWorldField)
+        {
+            PublishEventProcess();
+        }
     }
 
     internal NativeBattleEntryTransition CreateBattleEntryTransition()

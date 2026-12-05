@@ -303,7 +303,7 @@ internal sealed partial class GameWorld : IDisposable
         {
             return state with { WorldEventState = Events.CaptureWorldEventState() };
         }
-        if (state.Scene is SceneKind.Field or SceneKind.Movie && HasCurrentFieldAllocation || state.Scene == SceneKind.WorldMap && Field is not null && worldScene is not null || battle is not null && Events.PendingMenuBattle is not null || tutorial is not null)
+        if (state.Scene is SceneKind.Field or SceneKind.Movie && HasCurrentFieldAllocation || state.Scene == SceneKind.WorldMap && HasSuspendedWorldField || battle is not null && Events.PendingMenuBattle is not null || tutorial is not null)
         {
             // Suspended exploration publishes its current shared owners and battle callbacks only for persistence.
             return state with { EventState = Events.Capture(), WorldEventState = null };
@@ -332,6 +332,8 @@ internal sealed partial class GameWorld : IDisposable
     internal event Action<GameWorld>? BeforeFieldAllocation;
 
     internal bool HasCurrentFieldAllocation => session.State.Scene != SceneKind.WorldMap && worldScene is null && Events.FieldId == session.State.FieldId && Events.NextTrigger.Kind is not (PlayerTriggerKind.FieldTransition or PlayerTriggerKind.WorldMap);
+
+    private bool HasSuspendedWorldField => Field is not null && worldScene is not null;
 
     internal bool AdvanceMovieFrame(MoviePlaybackState playback, double seconds) => AdvanceMovieFrame(playback, seconds, 0, 0);
 

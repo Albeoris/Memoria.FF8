@@ -10,6 +10,33 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class BattleExpandedViewportTests
 {
+    [Fact]
+    public void External_triangle_target_uses_no_software_buffers_until_software_rendering_resumes()
+    {
+        const int width = 640;
+        const int height = 480;
+        NativeBattlePrimitiveFrame frame = Frame(80, 54, true, 1);
+        CaptureBackend earlier = new();
+        byte[] earlierOutput = new BattleRenderer(width, height) { TriangleRenderer = earlier }.RenderNativePrimitiveFrame(frame, null);
+        Assert.Equal(width * height * 4, earlierOutput.Length);
+        CaptureBackend target = new();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        BattleRenderer renderer = new(width, height) { TriangleRenderer = target, ExternalTargetOwnsOutput = true };
+        byte[] external = renderer.RenderNativePrimitiveFrame(frame, null);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(allocated < 512 * 1024, $"External target allocated {allocated} bytes.");
+        Assert.Empty(external);
+        Assert.NotEmpty(target.Triangles);
+        Assert.Equal(earlier.Triangles, target.Triangles);
+
+        renderer.TriangleRenderer = null;
+        byte[] expected = new BattleRenderer(width, height).RenderNativePrimitiveFrame(frame, null);
+        byte[] software = renderer.RenderNativePrimitiveFrame(frame, null);
+        Assert.Equal(width * height * 4, software.Length);
+        Assert.Equal(expected, software);
+        Assert.Same(software, renderer.RenderNativePrimitiveFrame(frame, null));
+    }
+
     [Theory]
     [InlineData(480, 240)]
     [InlineData(840, 240)]
