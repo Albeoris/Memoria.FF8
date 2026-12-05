@@ -55,7 +55,13 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int? FixedDamage { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int? GuestHitPointDamageLimit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int? GuestHitPointRecoveryLimit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool SourceMissingHitPoints { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int SourceMaximumHitPointMultiplier { get; init; }
     public int DamageScalePercent { get; init; } = 100;
     public int OriginDamageMultiplier { get; init; } = 1;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -73,6 +79,8 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     public byte RequiredTargetLevelMultiple { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequiresKnockedOutTarget { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte GuestTargetLevelPower { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public byte GuestDrainStatusAttack { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -112,8 +120,9 @@ public static class Ff7NativeBattleDamage
 
     public static bool IsConditionImmune(Ff7BattleDamageActor target, Ff7BattleDamageAction action)
     {
-        uint condition = (action.NativePhysicalCategory ?? action.UsePhysicalStats) ? 0x100U : 0x200U;
-        return (target.NativeConditions & condition) != 0;
+        bool physical = action.NativePhysicalCategory ?? action.UsePhysicalStats;
+        uint condition = physical ? 0x100U : 0x200U;
+        return (target.NativeConditions & condition) != 0 || physical && !action.Healing && (target.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginDefend) != 0;
     }
     private const uint Sadness = 0x10;
     private const uint Fury = 0x20;
@@ -130,6 +139,14 @@ public static class Ff7NativeBattleDamage
     /// <summary>Captures source-dependent operands before a command prepares its target contacts.</summary>
     public static Ff7BattleDamageAction BindSourceVitals(Ff7BattleDamageAction action, uint? sourceHitPoints, uint? sourceMaximumHitPoints)
     {
+        if (action.SourceMaximumHitPointMultiplier != 0)
+        {
+            if (action.Formula != 0x26 || action.FixedDamage is not null || sourceMaximumHitPoints is not uint sourceMaximum || action.SourceMaximumHitPointMultiplier < 0)
+            {
+                throw new InvalidDataException("A source maximum-HP action requires its current source HP pool and a positive multiplier.");
+            }
+            return action with { SourceMaximumHitPointMultiplier = 0, FixedDamage = checked((int)(sourceMaximum * action.SourceMaximumHitPointMultiplier)) };
+        }
         if (!action.SourceMissingHitPoints)
         {
             return action;
@@ -298,6 +315,10 @@ public static class Ff7NativeBattleDamage
         }
         action = action with { Affinity = action.IgnoreNativeAffinity ? Ff7BattleDamageAffinity.Normal : Ff7NativeBattleStatuses.ShieldAffinity(target.Statuses, action.NativeElements, action.IsItem, affinity) };
         bool immune = IsConditionImmune(target, action);
+        if (!physical && !action.Healing && (target.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginDefend) != 0)
+        {
+            damage >>= 1;
+        }
         int elementalDamage = immune ? 0 : ApplyAffinity(damage, action.Affinity);
         bool zombie = Ff7OriginSavedStatusRules.IsZombie(target.OriginSavedStatuses);
         bool zombieHoly = zombie && (action.NativeElements & 0x100) != 0 && !action.Healing && !action.IgnoreNativeAffinity;
@@ -311,7 +332,14 @@ public static class Ff7NativeBattleDamage
         }
         if (!immune && !zombieHoly && !action.IgnoreNativeAffinity && action.GuestElementAdjustment != 0)
         {
-            elementalDamage = elementalDamage * (100 + action.GuestElementAdjustment) / 100;
+            if (action.GuestElementPercent is byte originPercent)
+            {
+                elementalDamage += damage * originPercent * action.GuestElementAdjustment / 10_000;
+            }
+            else
+            {
+                elementalDamage = elementalDamage * (100 + action.GuestElementAdjustment) / 100;
+            }
         }
         elementalDamage = checked(elementalDamage * action.OriginDamageMultiplier);
         int limit = action.TargetsMagicPoints ? 999 : 9999;
@@ -323,7 +351,8 @@ public static class Ff7NativeBattleDamage
             damageBeforeRandomScale = zombieHealing ? Math.Abs(elementalDamage) : healing ? -elementalDamage : elementalDamage;
             elementalDamage = scale.Scale(elementalDamage, random);
         }
-        damage = Math.Clamp(elementalDamage, -limit, limit);
+        bool guestBounds = !action.TargetsMagicPoints && action.GuestHitPointDamageLimit is not null;
+        damage = guestBounds ? elementalDamage : Math.Clamp(elementalDamage, -limit, limit);
         if (zombieHealing)
         {
             damage = Math.Abs(damage);
@@ -332,6 +361,10 @@ public static class Ff7NativeBattleDamage
         if (result > 0)
         {
             result = checked((int)((long)result * action.DamageScalePercent / 100));
+        }
+        if (guestBounds)
+        {
+            result = Math.Clamp(result, -(action.GuestHitPointRecoveryLimit ?? limit), action.GuestHitPointDamageLimit!.Value);
         }
         return new(false, critical && !nullified, result);
     }

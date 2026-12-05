@@ -43,7 +43,7 @@ internal sealed partial class CrossoverGuestHostActions
         fallback = saved;
     }
 
-    private Ff7BattleGuestAttackUpdate FinishWithoutPresentation(Ff7BattleGuestInvocation invocation, Ff7BattleGuestPhysicalHit preparedContact, long hostTick)
+    private Ff7BattleGuestAttackUpdate FinishWithoutPresentation(Ff7BattleGuestInvocation invocation, BattleNativeAction action, Ff7BattleGuestPhysicalHit preparedContact, long hostTick)
     {
         Ff7BattleActionState active = host.Action ?? throw new InvalidDataException("The guest action lost its host contact schedule.");
         if (active.Command.ActorSlot != ActorSlot || active.StartedAt != invocation.StartedAt || active.GuestContinuation is not null)
@@ -51,6 +51,7 @@ internal sealed partial class CrossoverGuestHostActions
             throw new InvalidDataException("The guest action without presentation does not own its host contacts.");
         }
         attack.AdvanceIdle(hostTick, host.Actors.Single(actor => actor.Actor.Slot == ActorSlot).Actor.Statuses, null);
+        CompleteGuardianAffinity(action, IsDrawCast(invocation.GuestAbility));
         fallback = null;
         if (active.GuestComposite is not { } composite)
         {

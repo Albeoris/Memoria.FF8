@@ -56,7 +56,7 @@ internal sealed partial class CrossoverGuestHostActions
                 continue;
             }
 
-            hit ??= ApplyDrawCastScale(CrossoverBattleAbilityRules.Describe(kit, spell.NativeAction!));
+            hit ??= ApplyDrawCastScale(DescribeOriginAction(spell.NativeAction!));
             context ??= host.GuestContactContext(ActorSlot, targetSlot, hit, physical: false);
             var forecast = ForecastSmartMagicContact(hit, context, drawAdmission: roll => DrawQuantity(source, drawSlot, spell, roll) > 0);
             candidates.Add(new(spell, 1, 0, 1, forecast.Damage, sourceSlot.ToString(), sourceSlot, forecast.CanApplyParameterStatus));

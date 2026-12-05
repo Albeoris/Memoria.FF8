@@ -449,7 +449,7 @@ public sealed partial class Ff7BattleSession
         }
         if ((IsGuestVitalsSlot(slot) || GetGuestAttack(slot) is not null) && command == Ff7BattleCommand.Item && GetGuestAttack(slot) is IFf7BattleGuestItems { HasOriginItems: true })
         {
-            return !group && System.Numerics.BitOperations.IsPow2((uint)targets) && SubmitGuestItem(slot, System.Numerics.BitOperations.TrailingZeroCount((uint)targets), argument);
+            return SubmitGuestItemTargets(slot, targets, argument, group);
         }
         Ff7BattleCommandOption? option = Commands(slot).SingleOrDefault(candidate => candidate.Command == command && (candidate.Argument == argument || command == Ff7BattleCommand.Coin));
         if (option?.UnsupportedReason is string reason)
@@ -1211,6 +1211,10 @@ public sealed partial class Ff7BattleSession
         {
             Replace(source with { Actor = source.Actor with { HitPoints = result.Source.Hp, MagicPoints = result.Source.Mp, Statuses = result.Source.Statuses } });
         }
+        if (TryAbsorbGuestGuardianDamage(command, target, action, result))
+        {
+            return;
+        }
         cameraTargetRows?.Add(targetSlot);
         CaptureImpactPresentation(command, targetSlot, source, result, action, record);
         if (requestPlayerTheft && result.PlayerTheftAdmitted)
@@ -1226,9 +1230,13 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private void PublishHit(Ff7BattleQueuedCommand command, Ff7BattleActorState target, Ff7BattleDamageAction action, Ff7BattleActionReceipt result, bool runCounters = true)
+    private bool PublishHit(Ff7BattleQueuedCommand command, Ff7BattleActorState target, Ff7BattleDamageAction action, Ff7BattleActionReceipt result, bool runCounters = true, bool preview = false)
     {
         int targetSlot = target.Actor.Slot;
+        if (!preview && TryAbsorbGuestGuardianDamage(command, target, action, result))
+        {
+            return false;
+        }
         if (result.WithdrawTarget && targetSlot >= 4)
         {
             state = state with { WithdrawnMask = (ushort)(state.WithdrawnMask.GetValueOrDefault() | 1 << targetSlot) };
@@ -1267,8 +1275,27 @@ public sealed partial class Ff7BattleSession
         CaptureDamagePopup(hit);
         if (runCounters && !result.Damage.Missed)
         {
+            bool firstHit = (state.CounterProcessedMask.GetValueOrDefault() & (1 << targetSlot)) == 0;
+            QueueGuestContactReaction(command, target, action, result, firstHit, Ff7BattleGuestReaction.Counter);
+            QueueGuestAngeloSupport(command, target, action, result, firstHit);
+            QueueGuestContactReaction(command, target, action, result, firstHit, Ff7BattleGuestReaction.AutoPotion);
             PublishActorCounters(command, native, (result.AddedStatuses & 1) != 0, action.NativePhysicalCategory ?? action.UsePhysicalStats);
         }
+        return true;
+    }
+
+    private bool TryAbsorbGuestGuardianDamage(Ff7BattleQueuedCommand command, Ff7BattleActorState target, Ff7BattleDamageAction action, Ff7BattleActionReceipt result)
+    {
+        int slot = target.Actor.Slot;
+        if (target.Actor.HitPoints == 0 || action.TargetsMagicPoints || result.Damage.Missed || result.Damage.Damage <= 0 ||
+            GetGuestAttack(slot) is not IFf7BattleGuestGuardian guardian || !guardian.AbsorbGuardianForceDamage(result.Damage.Damage))
+        {
+            return false;
+        }
+        Ff7BattleHit hit = new(command.ActorSlot, slot, command.AttackId ?? command.Argument, result.Damage, Tick);
+        state = state with { LastHit = hit };
+        CaptureDamagePopup(hit);
+        return true;
     }
 
     private void PublishActorCounters(Ff7BattleQueuedCommand command, Ff7BattleAiActor target, bool knockedOut, bool physical, bool typed = true)

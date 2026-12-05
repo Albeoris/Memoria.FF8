@@ -80,6 +80,10 @@ public sealed class CrossoverGuestAbilityCatalogTests
         Assert.Equal(20, choice.DamagePercent);
         Assert.Equal(0, choices[1].Stock);
         Assert.Equal("This Guardian Force is knocked out.", choices[1].RuleUnsupportedReason);
+        CrossoverGuardianDamageLimits limits = new(12_345, ImmutableDictionary<int, int>.Empty.Add(83, 24_321));
+        IReadOnlyList<CrossoverGuestAbility> capped = CrossoverGuestAbilityCatalog.Read([], definitions, Binding, vitals, kit, null, 0, guardianDamageLimits: limits);
+        Assert.Equal(24_321, capped[0].GuardianForceDamageLimit);
+        Assert.Equal(12_345, capped[1].GuardianForceDamageLimit);
         Assert.Empty(CrossoverGuestAbilityCatalog.Read([], definitions, Binding, vitals, kit with { Commands = [] }, null, 0));
         vitals = vitals with { Records = [vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 0 } }] };
         Assert.Empty(CrossoverGuestAbilityCatalog.Read([], definitions, Binding, vitals, kit, null, 0));

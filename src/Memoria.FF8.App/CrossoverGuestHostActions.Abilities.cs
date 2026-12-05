@@ -18,6 +18,8 @@ internal sealed partial class CrossoverGuestHostActions
     private ushort menuSceneParticipants;
     private long capabilityVersion;
     private long menuCapabilityVersion;
+    private CrossoverGuestGuardianProgress? menuGuardianProgress;
+    private (int Caster, ushort Ability)? menuGuardianCharge;
     private object? menuState;
     private readonly Dictionary<CapabilityKey, string?> abilityCapabilities = [];
 
@@ -82,7 +84,8 @@ internal sealed partial class CrossoverGuestHostActions
                     }
                 }
             }
-            if (menuState is null || !ReferenceEquals(menuCatalog, catalog) || !ReferenceEquals(menuItems, encounter.Items) || menuDrawSources != encounter.ConsumedDrawSources || menuLimitReady != ready || menuPresentationReady != presentationReady || menuSceneParticipants != sceneParticipants || menuCapabilityVersion != capabilityVersion)
+            (int Caster, ushort Ability)? charging = encounter.GuardianCharge is { } charge ? (charge.Caster, charge.Ability) : null;
+            if (menuState is null || !ReferenceEquals(menuCatalog, catalog) || !ReferenceEquals(menuItems, encounter.Items) || menuDrawSources != encounter.ConsumedDrawSources || menuLimitReady != ready || menuPresentationReady != presentationReady || menuSceneParticipants != sceneParticipants || menuCapabilityVersion != capabilityVersion || !ReferenceEquals(menuGuardianProgress, encounter.GuardianProgress) || menuGuardianCharge != charging)
             {
                 menuCatalog = catalog;
                 menuItems = encounter.Items;
@@ -91,13 +94,15 @@ internal sealed partial class CrossoverGuestHostActions
                 menuPresentationReady = presentationReady;
                 menuSceneParticipants = sceneParticipants;
                 menuCapabilityVersion = capabilityVersion;
+                menuGuardianProgress = encounter.GuardianProgress;
+                menuGuardianCharge = charging;
                 menuState = new object();
             }
             return menuState;
         }
     }
 
-    private BattleNativeAction NativeAbility(ushort ability) => ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability)?.NativeAction ?? throw new InvalidOperationException("The selected ability is not available in the original guest's current command state.");
+    private BattleNativeAction NativeAbility(ushort ability) => ReadAngeloSupportAbility(ability)?.NativeAction ?? ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability)?.NativeAction ?? throw new InvalidOperationException("The selected ability is not available in the original guest's current command state.");
 
     internal (ushort Elements, uint Statuses) ReadResistanceProfile(Ff7BattleCommandOption option, BattleSmartAttackPreview? smartPreview)
     {
@@ -118,7 +123,7 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 return default;
             }
-            hit = CrossoverBattleAbilityRules.Describe(kit, action);
+            hit = DescribeOriginAction(action);
         }
 
         if (hit.Attack.Healing)
@@ -189,6 +194,15 @@ internal sealed partial class CrossoverGuestHostActions
 
     public Ff7BattleGuestAbility? ReadAbility(Ff7BattleCommand command, ushort ability)
     {
+        if (command == Ff7BattleCommand.Magic && ReadAngeloSupportAbility(ability) is { } support)
+        {
+            return new(command, ability, support.Name, CrossoverBattleAbilityRules.HostTargetFlags(support.NativeAction!.TargetFlags!.Value), 1)
+            {
+                RequiresMagic = false,
+                CanTargetDead = ability == 0xF00D,
+                SelfTargetOnly = ability != 0xF00B
+            };
+        }
         Ff7BattleGuestAbility? result = null;
         IReadOnlyList<CrossoverGuestAbility> choices = ReadOriginAbilities();
         for (int index = 0; index < choices.Count; index++)
@@ -241,6 +255,10 @@ internal sealed partial class CrossoverGuestHostActions
 
     private Ff7BattleGuestAbility ProjectAbility(CrossoverGuestAbility choice)
     {
+        if (IsGuardianForceAbility(choice.Key))
+        {
+            choice = choice with { Stock = encounter.GuardianProgress.GuardianHp(encounter.Working, GuardianId(choice.Key)), RuleUnsupportedReason = GuardianUnavailableReason(choice.Key) ?? choice.RuleUnsupportedReason };
+        }
         if (IsProcessInvocation(choice.Key))
         {
             return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, StartsLimitSelectionWithoutTarget(choice.Key) ? (byte)0x10 : (byte)0x12, 1, ProcessInvocationUnsupportedReason(choice)) { Category = choice.Category, RequiresMagic = false };
@@ -254,7 +272,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
             string? operationReason = choice.RuleUnsupportedReason ?? (available ? null : "No compatible enemy is available.");
-            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = true, MagicStockCapacity = choice.MagicStockCapacity };
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = true, CanInspectPetrifiedTarget = true, MagicStockCapacity = choice.MagicStockCapacity };
         }
         if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
         {
@@ -298,7 +316,7 @@ internal sealed partial class CrossoverGuestHostActions
             reason = supported || pending ? null : lastReason ?? "No valid target is available for this ability.";
         }
         byte hostFlags = CrossoverBattleAbilityRules.HostTargetFlags(flags);
-        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, CuresPetrify = curesPetrify, IncludesPetrifiedGroupTargets = includesPetrifiedGroupTargets, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(flags), AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending, MagicStockCapacity = choice.MagicStockCapacity };
+        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, CuresPetrify = curesPetrify, IncludesPetrifiedGroupTargets = includesPetrifiedGroupTargets, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(flags), AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending, MagicStockCapacity = choice.MagicStockCapacity };
     }
 
     public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
@@ -318,6 +336,13 @@ internal sealed partial class CrossoverGuestHostActions
 
     private string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target, bool prioritize)
     {
+        if (command == Ff7BattleCommand.Magic && ReadAngeloSupportAbility(ability) is { } support)
+        {
+            bool valid = ability == 0xF00B
+                ? target.Slot >= 4 && Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, allowsPetrify: false)
+                : target.Slot == ActorSlot && (target.Actor.HitPoints == 0) == (ability == 0xF00D);
+            return valid ? CrossoverBattleAbilityRules.UnsupportedReason(support.NativeAction!) : "The target is no longer available for Angelo support.";
+        }
         if (command == Ff7BattleCommand.Magic && IsProcessInvocation(ability))
         {
             return ProcessInvocationTargetIsLegal(ability, target.Slot) ? null : "This native Limit selects its own targets.";
@@ -446,6 +471,10 @@ internal sealed partial class CrossoverGuestHostActions
 
     private string? AbilityUnsupportedReason(CrossoverGuestAbility choice, int target, bool prioritize = false)
     {
+        if (IsGuardianForceAbility(choice.Key) && GuardianUnavailableReason(choice.Key) is { } guardian)
+        {
+            return guardian;
+        }
         if (IsDrawCast(choice.Key) && !OperationAvailable((ushort)(DrawStockKey | DrawMagic(choice.Key)), DrawSource(choice.Key)))
         {
             return "The Draw source is no longer available.";
@@ -463,12 +492,20 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return unsupported;
         }
+        if (original.AttackType is 13 or 16 && !host.CanChangeGuestEnemyLevel(target))
+        {
+            return "This target has no supported level-rebinding profile.";
+        }
+        if (UsesWeaponAttack(choice.Key))
+        {
+            return PlayerAttackUnsupportedReason ?? (attack.Supports(host.GuestAbilityTarget(target)) ? null : "The equipped weapon cannot reach this target.");
+        }
         return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, choice.Key, target, prioritize);
     }
 
     private bool UsesOrdinaryPresentationBridge(BattleNativeAction action)
     {
-        return !ProcessActive && selectedContinuation is null && action.Command is 2 or 4 or 254 && !action.PresentationOnly && action.DispatchCommand is null;
+        return !mixedProcessActive && selectedContinuation is null && (action.Command is 2 or 4 or 254 && action.DispatchCommand is null || action.Command is >= 23 and <= 34) && !action.PresentationOnly;
     }
 
     private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target, bool prioritize = false, bool processUi = false)

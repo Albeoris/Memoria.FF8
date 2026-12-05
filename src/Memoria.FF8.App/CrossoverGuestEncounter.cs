@@ -32,6 +32,10 @@ internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnaps
     public ImmutableArray<byte> KnownDrawMagic { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestDrawPolicy? DrawPolicy { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestGuardianProgress? GuardianProgress { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestGuardianCharge? GuardianCharge { get; init; }
 }
 
 /// <summary>Owns the suspended FFVIII state shared by all mapped combatants in one host encounter.</summary>
@@ -59,6 +63,13 @@ internal sealed class CrossoverGuestEncounter
     public ImmutableArray<byte> KnownDrawMagic { get; private set; }
     public byte? OriginBattleSpeed { get; init; }
     public CrossoverGuestLimitLearningSettlement LimitLearning { get; set; }
+    public CrossoverGuestGuardianProgress GuardianProgress { get; set; }
+    public CrossoverGuestGuardianCharge? GuardianCharge { get; set; }
+    public BattleSummonTimingRule? GuardianTiming { get; init; }
+    public CrossoverGuardianDamageLimits? GuardianDamageLimits { get; init; }
+    public ImmutableArray<int>? AutoPotionHighMissingHpItems { get; init; }
+    public bool InclusiveLowHitPointThreshold { get; init; }
+    public bool GuardianOncePerBattle { get; init; }
 
     public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved, GameplayPreferences? preferences = null, CrossoverGuestDrawPolicy? openingDrawPolicy = null)
     {
@@ -108,6 +119,16 @@ internal sealed class CrossoverGuestEncounter
         {
             throw new InvalidDataException("Mixed combat requires the admitted FFVIII owner for each guest.");
         }
+        GuardianProgress = saved?.GuardianProgress ?? CrossoverGuestGuardianProgress.Empty;
+        if (saved?.GuardianProgress is not null)
+        {
+            GuardianProgress.Apply(origin, rows).Validate();
+        }
+        GuardianCharge = saved?.GuardianCharge;
+        if (GuardianCharge is { } charge && (!slots.Contains(charge.Caster) || charge.Tick < 0 || charge.Tick > host.Tick || charge.Remaining > charge.Initial || charge.Queued && charge.Remaining != 0 || charge.Ability is < 0xFE40 or > 0xFE4F || charge.Targets == 0 || (charge.Targets & ~0x3F7) != 0))
+        {
+            throw new InvalidDataException("A mixed battle Guardian Force charge has a different caster or target occurrence.");
+        }
         CommittedSpells = saved?.CommittedSpells ?? (NextOrdinal == 1 ? [] : Enumerable.Range(1, checked((int)(NextOrdinal - 1))).Select(ordinal => new CrossoverGuestCommittedSpell(ordinal, 1, rows.Single())).ToImmutableArray());
         int maximumDraw = DrawPolicy.MaximumQuantity;
         if (CommittedSpells.IsDefault || CommittedSpells.Length != NextOrdinal - 1 || CommittedSpells.Where((cost, index) => cost is null || cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= Working.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity < 0 || cost.DrawQuantity > maximumDraw || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow)).Any() || CommittedSpells.Count(cost => cost.DrawQuantity == 0) > Working.MagicSystem.CommittedActionIds.Length)
@@ -135,6 +156,21 @@ internal sealed class CrossoverGuestEncounter
 
     public bool KnowsMagic(byte spell) => KnownDrawMagic.Contains(spell) || OriginKnownMagic?.Contains(spell) == true;
 
+    public void DiscoverOccupiedMagicStocks(IEnumerable<int> rows)
+    {
+        if (OriginKnownMagic is null)
+        {
+            return;
+        }
+        foreach (byte spell in rows.SelectMany(row => Working.GetMagicInventory(row)).Where(stock => stock.Count > 0).Select(stock => stock.SpellId).Distinct().Order())
+        {
+            if (spell is >= 1 and <= 56 && !KnowsMagic(spell))
+            {
+                DiscoverDrawMagic(spell);
+            }
+        }
+    }
+
     public void ConsumeDrawSource(int sourceSlot, byte spell)
     {
         if (Preferences.DrawOncePerSpell && CanDraw(sourceSlot, spell))
@@ -156,6 +192,8 @@ internal sealed class CrossoverGuestEncounter
         ConsumedDrawSources = ConsumedDrawSources.IsEmpty ? null : ConsumedDrawSources,
         LimitLearning = LimitLearning.HasChanges ? LimitLearning : null,
         KnownDrawMagic = KnownDrawMagic.IsEmpty ? default : KnownDrawMagic,
-        DrawPolicy = DrawPolicy
+        DrawPolicy = DrawPolicy,
+        GuardianProgress = GuardianProgress.HasChanges ? GuardianProgress : null,
+        GuardianCharge = GuardianCharge
     };
 }

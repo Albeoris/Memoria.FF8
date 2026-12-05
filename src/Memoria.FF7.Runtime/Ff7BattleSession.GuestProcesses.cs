@@ -43,6 +43,14 @@ public interface IFf7BattleGuestPresentationOnly
     }
 }
 
+public interface IFf7BattleGuestGuardian
+{
+    bool ChargingGuardianForce { get; }
+    bool IsGuardianForceAbility(ushort ability);
+    bool StartGuardianForceCharge(ushort ability, ushort targets, bool group);
+    bool AbsorbGuardianForceDamage(int damage);
+}
+
 public sealed partial class Ff7BattleSession
 {
     private uint GuestAbsoluteAddStatusImmunities(int slot) => (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteAddStatusImmunities ?? 0;
@@ -80,7 +88,7 @@ public sealed partial class Ff7BattleSession
                 process.CancelProcess();
                 continue;
             }
-            if (!CanAct(Actor(guest.ActorSlot)))
+            if (!CanAct(Actor(guest.ActorSlot)) && guest is not IFf7BattleGuestGuardian { ChargingGuardianForce: true })
             {
                 if (!held)
                 {

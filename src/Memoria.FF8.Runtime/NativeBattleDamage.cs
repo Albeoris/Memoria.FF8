@@ -214,6 +214,13 @@ public sealed record NativeBattleWeaponMagicPowerRule([property: JsonRequired] N
 /// <summary>Integer operation order from original492C40,491AD0,493280; RNG byte is supplied by the battle owner.</summary>
 public static class NativeBattleDamage
 {
+    public static int HitPointLimit(byte attackFlags) => (attackFlags & 8) != 0 ? 60_000 : 9_999;
+
+    public static int PrimaryHitPointLimit(byte attackFlags, int? nativeLimit, int tuningLimit)
+    {
+        return tuningLimit == 9_999 ? nativeLimit ?? HitPointLimit(attackFlags) : tuningLimit;
+    }
+
     public static int Element(int damage, byte elementMask, int defense, bool physical, int elementPercent)
     {
         if (elementMask == 0)

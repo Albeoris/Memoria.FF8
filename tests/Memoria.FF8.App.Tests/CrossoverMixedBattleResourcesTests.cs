@@ -12,8 +12,9 @@ public sealed class CrossoverMixedBattleResourcesTests
         using CrossoverMixedBattleResources profile = new(directory, OpenReader, null);
         using CrossoverMixedBattleResources.Lease initial = profile.Acquire();
         using CrossoverMixedBattleResources.Lease next = profile.Acquire();
-        using BattleAssets firstBattleAssets = initial.OpenBattleAssets();
-        using BattleAssets nextBattleAssets = next.OpenBattleAssets();
+        BattleAssets firstBattleAssets = initial.Battle;
+        Assert.Same(firstBattleAssets, initial.Battle);
+        BattleAssets nextBattleAssets = next.Battle;
         Assert.NotSame(firstBattleAssets, nextBattleAssets);
         Assert.Same(initial.Game, next.Game);
         Assert.Equal(1, readersOpened);
@@ -28,8 +29,8 @@ public sealed class CrossoverMixedBattleResourcesTests
         Assert.NotEmpty(defensive);
         Assert.NotEmpty(sprites);
 
-        firstBattleAssets.Dispose();
         initial.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => initial.Battle);
         Assert.True(meshes == next.Game.ReadNativeEffectMeshes());
         Assert.True(defensive == next.Game.ReadNativeBattleDefensiveResources());
         Assert.Same(texture, next.Game.ReadNativeCommonEffectTexture());
@@ -48,8 +49,8 @@ public sealed class CrossoverMixedBattleResourcesTests
         {
             Assert.NotEmpty(stillOpen.Entries);
         }
-        nextBattleAssets.Dispose();
         next.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => next.Battle);
         Assert.Throws<ObjectDisposedException>(() => originalReader.OpenArchive("battle"));
 
         ClassicGameDataSource OpenReader()

@@ -36,13 +36,13 @@ internal sealed class CrossoverMixedBattle : IDisposable
     {
     }
 
-    internal CrossoverMixedBattle(CrossoverMixedBattleResources.Lease resources, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null)
+    internal CrossoverMixedBattle(CrossoverMixedBattleResources.Lease resources, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null, (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[]? preparedOpeningGuests = null)
     {
         this.resources = resources;
         try
         {
             game = resources.Game;
-            assets = resources.OpenBattleAssets();
+            assets = resources.Battle;
             Host = host;
             IReadOnlyList<Ff7MixedCombatBinding> bindings = source.GetMixedCombatBindings();
             if (bindings.Count == 0)
@@ -62,6 +62,13 @@ internal sealed class CrossoverMixedBattle : IDisposable
             {
                 StatusStatModifiers = openingStatus,
                 EquipmentStatBonuses = sourcePolicy?.EquipmentStatBonuses,
+                GuardianTiming = sourcePolicy?.StatusTimingPolicy?.Summon,
+                GuardianDamageLimits = modelResources?.GuardianRules is { } guardianRules && (guardianRules.DefaultSummonDamageLimit is not null || guardianRules.SummonDamageLimits.Count != 0)
+                    ? new(guardianRules.DefaultSummonDamageLimit, guardianRules.SummonDamageLimits.ToImmutableDictionary())
+                    : null,
+                AutoPotionHighMissingHpItems = sourcePolicy?.StatusTimingPolicy?.AutoPotionHighMissingHpItems is { IsDefaultOrEmpty: false } autoPotionItems ? autoPotionItems : null,
+                InclusiveLowHitPointThreshold = sourcePolicy?.StatusTimingPolicy?.InclusiveLowHitPointThreshold ?? false,
+                GuardianOncePerBattle = modelResources?.GuardianRules.OncePerBattle ?? false,
                 AngelWingRules = sourcePolicy is { } policy && (policy.AngelWingPolicy is not null || policy.AngelWingWeaponPolicy is not null)
                     ? new(policy.AngelWingPolicy, policy.AngelWingWeaponPolicy)
                     : null
@@ -114,10 +121,10 @@ internal sealed class CrossoverMixedBattle : IDisposable
             {
                 CrossoverBattleBinding[] combat = bindings.Select(binding => new CrossoverBattleBinding(host.Actors.Single(actor => actor.Actor.Slot < 3 && actor.Identity == binding.StoryCharacter).Actor.Slot, binding.StoryCharacter, binding.OriginCharacter)).ToArray();
                 CharacterAppearanceMapping[] appearances = bindings.Select(binding => new CharacterAppearanceMapping(SessionGame.Ff7, binding.StoryCharacter, SessionGame.Ff8, binding.OriginCharacter, "native-battle")).ToArray();
-                roster = CrossoverBattleRoster.Create(previousFormation?.roster.EncounterId ?? Guid.NewGuid(), host.Capture(), combat, appearances);
+                roster = CrossoverBattleRoster.Create(previousFormation?.roster.EncounterId ?? host.GuestVitalsBindings.FirstOrDefault()?.EncounterId ?? Guid.NewGuid(), host.Capture(), combat, appearances);
                 if (previousFormation is null)
                 {
-                    openingGuests = CrossoverBattleVitalsSettlement.PrepareBindings(source, roster, document, origin, assets);
+                    openingGuests = preparedOpeningGuests ?? CrossoverBattleVitalsSettlement.PrepareBindings(source, roster, document, origin, assets);
                     vitals = openingGuests.Select(guest => guest.Binding).ToArray();
                 }
                 else
@@ -154,11 +161,20 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 OriginBattleSpeed = document.Progression?.Rules.Input?.BattleSpeed,
                 Tuning = rewardTuning,
                 AngelWingRules = profile.AngelWingRules,
+                GuardianTiming = profile.GuardianTiming,
+                GuardianDamageLimits = profile.GuardianDamageLimits,
+                AutoPotionHighMissingHpItems = profile.AutoPotionHighMissingHpItems,
+                InclusiveLowHitPointThreshold = profile.InclusiveLowHitPointThreshold,
+                GuardianOncePerBattle = profile.GuardianOncePerBattle,
                 OriginKnownMagic = document.Progression?.Collections.KnownMagic is { } known ? new(NativeInputConfiguration.OriginalInitHash, known) : null
             };
             if (previousFormation is not null)
             {
                 encounter.LimitLearning = previousFormation.encounter.LimitLearning;
+            }
+            else if (openingGuests is not null)
+            {
+                encounter.DiscoverOccupiedMagicStocks(vitals.Select(binding => binding.OriginRow));
             }
             NativeBattleUiRandomState limitUiRandom = (document.Progression?.Clocks.Playtime ?? NativePlaytimeState.FromColdProcess()).CreateBattleUiRandom();
             List<CrossoverGuestHostActions> guests = [];
@@ -193,7 +209,6 @@ internal sealed class CrossoverMixedBattle : IDisposable
         }
         catch
         {
-            assets?.Dispose();
             resources.Dispose();
             throw;
         }
@@ -234,7 +249,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     internal void PrepareCommandCapabilities()
     {
-        bool processActive = Guests.Any(guest => guest.ProcessActive);
+        bool processActive = Guests.Any(guest => guest.OwnsProcessInput);
         int? ready = Host.Action is null && !processActive ? Host.ReadyPlayer : null;
         int? reserved = Host.GuestDispatchPreparationSlot;
         foreach (CrossoverGuestHostActions guest in Guests)
@@ -326,7 +341,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     internal CrossoverGuestBattleRewardPreview PreviewRewards(Ff7BattleReward reward)
     {
-        NativeCharacterVitals working = encounter.Working;
+        NativeCharacterVitals working = encounter.GuardianProgress.Apply(encounter.Working, vitals.Select(binding => binding.OriginRow).ToArray());
         NativeCharacterVital[] records = working.Records.ToArray();
         foreach (Ff7BattleGuestVitalsBinding guest in vitals)
         {
@@ -338,13 +353,13 @@ internal sealed class CrossoverMixedBattle : IDisposable
         GameplayTuning tuning = profile.RewardTuning!;
         CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, originDocument, tuning, before, guestRows, profile.RewardGrowth!.Rule);
         NativeCharacterVitals after = projected.Apply(before, game, guestRows, tuning.PermanentStatIncrement);
-        return projected.Preview(before, after, vitals, GuardianName);
+        return projected.Preview(before, after, vitals, ReadGuardianName);
+    }
 
-        string GuardianName(int id)
-        {
-            int subject = GameNames.GuardianForceSubject(id);
-            return originDocument.Progression?.SceneFacts?.Names.GetValueOrDefault(subject) ?? originDocument.Progression?.OriginalResidue?.Names.GetValueOrDefault(subject) ?? game.ReadNameDefault(subject);
-        }
+    internal string ReadGuardianName(int id)
+    {
+        int subject = GameNames.GuardianForceSubject(id);
+        return originDocument.Progression?.SceneFacts?.Names.GetValueOrDefault(subject) ?? originDocument.Progression?.OriginalResidue?.Names.GetValueOrDefault(subject) ?? game.ReadNameDefault(subject);
     }
 
     public CrossoverBattleVitalsSettlementResult Settle(CombinedSessionSave source, Ff7Installation installation, CrossoverBattleSettlementHost? live = null)
@@ -358,21 +373,26 @@ internal sealed class CrossoverMixedBattle : IDisposable
         CrossoverGuestItemSettlement? items = actions.Items is { Ledger.IsEmpty: false } inventory ? new(roster.EncounterId, inventory, actions.OriginCrtRandom, actions.CrtRandom) : null;
         CrossoverGuestCrtSettlement? crt = magic is null && items is null && actions.CrtRandom != (actions.OriginCrtRandom ?? NativeCrtRandomState.FromColdProcess()) ? new(actions.OriginCrtRandom, actions.CrtRandom) : null;
         byte[]? retainedAction = Host.Outcome == Ff7BattleOutcome.Defeat && !Host.ReturnsAfterDefeat ? Capture() : null;
-        return CrossoverBattleVitalsSettlement.PrepareResult(source with { MixedBattlePayload = retainedAction }, installation, game, presentations: Guests.Select(CaptureAttack).ToArray(), magic: magic, items: items, crt: crt, limits: encounter.LimitLearning.HasChanges ? encounter.LimitLearning : null, live: live, knownDrawMagic: encounter.KnownDrawMagic, profile: profile);
+        return CrossoverBattleVitalsSettlement.PrepareResult(source with { MixedBattlePayload = retainedAction }, installation, game, presentations: Guests.Select(CaptureAttack).ToArray(), magic: magic, items: items, crt: crt, limits: encounter.LimitLearning.HasChanges ? encounter.LimitLearning : null, live: live, knownDrawMagic: encounter.KnownDrawMagic, profile: profile, guardians: actions.GuardianProgress);
     }
 
     public void Dispose()
     {
-        foreach (CrossoverGuestHostActions guest in Guests)
+        try
         {
-            guest.StopCapabilityPreparation();
-            guest.StopDispatchPreparation();
+            foreach (CrossoverGuestHostActions guest in Guests)
+            {
+                guest.StopCapabilityPreparation();
+                guest.StopDispatchPreparation();
+            }
+            if (ownsCapabilityPreparation)
+            {
+                capabilityPreparation?.Dispose();
+            }
         }
-        if (ownsCapabilityPreparation)
+        finally
         {
-            capabilityPreparation?.Dispose();
+            resources.Dispose();
         }
-        assets.Dispose();
-        resources.Dispose();
     }
 }

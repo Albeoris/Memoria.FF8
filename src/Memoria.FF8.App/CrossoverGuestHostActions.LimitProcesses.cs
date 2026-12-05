@@ -48,8 +48,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private sealed record DuelCapabilitySelection(BattleNativeDuelChoice Choice, BattleNativeDuelState Before, BattleNativeDuelState Selected);
 
-    public bool ProcessActive => mixedProcessActive;
+    public bool ProcessActive => mixedProcessActive || GuardianCharge is not null;
     public bool ProcessCancelling => processCancelling;
+    public bool OwnsProcessInput => mixedProcessActive && (mixedDuel is not null || mixedShot is not null || SlotsChoosing || mixedSlotsDeal is not null || ProcessFailure is not null);
     private bool HasActiveAngelWing => angelWing && host.Actors.Any(actor => actor.Actor.Slot == ActorSlot && actor.Actor.HitPoints > 0);
 
     public ulong AbsoluteOriginAddStatusImmunities
@@ -243,7 +244,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             SelectProcessAction(19, checked((byte)(ability & 255)));
         }
-        limitSelection = limitSelection with { Crisis = 0, ReadyTick = null };
+        if (choice.Command != 16 || mixedSlotsDeal is not null)
+        {
+            limitSelection = limitSelection with { Crisis = 0, ReadyTick = null };
+        }
         capabilityVersion++;
         return choice.Name;
     }
@@ -269,7 +273,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                 processParticipantBindings = CrossoverNativeMagicParticipant.Bind(restoredAngelWingParticipantSlots, ReadPresentationOwner);
                 restoredAngelWingParticipantSlots = [];
             }
-            return ProcessActive ? processParticipantBindings : [];
+            return mixedProcessActive ? processParticipantBindings : [];
         }
     }
 
@@ -288,7 +292,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             throw new InvalidDataException("The native action requires a nonempty set of distinct host recipients.");
         }
-        Func<int, BattleModelOwner> readOwner = ProcessActive ? ReadProcessParticipantOwner : ReadPresentationOwner;
+        Func<int, BattleModelOwner> readOwner = mixedProcessActive ? ReadProcessParticipantOwner : ReadPresentationOwner;
         return slots.Select(slot => new CrossoverNativeMagicTarget(slot, createContact(slot, readOwner(slot)))).ToImmutableArray();
     }
 
@@ -405,6 +409,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         mixedSlotsChecking = false;
         mixedSlotsAccepted = true;
         mixedSlotsDeal = null;
+        limitSelection = limitSelection! with { Crisis = 0, ReadyTick = null };
         SelectProcessAction(16, mixedSlots!.MagicId);
     }
 
@@ -418,6 +423,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public void AdvanceProcess(long hostTick)
     {
+        if (GuardianCharge is { } charge)
+        {
+            AdvanceGuardianCharge(charge, hostTick);
+            return;
+        }
         if (!mixedProcessActive || processCancelling && mixedShot?.Widget is null && mixedDuel is null)
         {
             return;
@@ -632,6 +642,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public Ff7BattleGuestProcessAction? PollProcess(long hostTick)
     {
+        if (GuardianCharge is { } charge)
+        {
+            return PollGuardianCharge(charge);
+        }
         if (!mixedProcessActive && angelWing)
         {
             BeginAngelWingTurn();
@@ -808,6 +822,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public void ProcessActionCompleted(ushort ability)
     {
+        if (GuardianCharge is { Queued: true } charge && charge.Ability == ability)
+        {
+            encounter.GuardianCharge = null;
+            return;
+        }
         if (angelWingFallback && ability == 0)
         {
             CancelProcess();
@@ -971,6 +990,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public void CancelProcess()
     {
+        if (GuardianCharge is not null)
+        {
+            encounter.GuardianCharge = null;
+        }
         mixedProcessActive = false;
         processCancelling = false;
         mixedDuel = null;

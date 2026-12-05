@@ -18,6 +18,17 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper output)
 {
     [Fact]
+    public void TerminalDefeatRetainsDormantRowAndStatusWhileScriptedDefeatPublishesThem()
+    {
+        byte[] record = new byte[132];
+        Ff7CharacterState dormant = new(0, "Cloud", 7, 0, 100, 50, record);
+        Ff7BattleAiActor battleRow = new(0, Ff7NativeBattleStatuses.Fury, 0x48, 0, 0, 0, 100);
+        string original = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(dormant)));
+        Assert.Equal(original, CrossoverBattleVitalsSettlement.ExpectedCharacterHash(dormant, battleRow, publishHostVitals: false));
+        Assert.NotEqual(original, CrossoverBattleVitalsSettlement.ExpectedCharacterHash(dormant, battleRow));
+    }
+
+    [Fact]
     public void Mixed_reward_preview_uses_guest_junction_edits_admitted_to_the_battle()
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");

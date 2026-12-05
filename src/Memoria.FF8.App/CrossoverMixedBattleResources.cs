@@ -68,21 +68,33 @@ internal sealed class CrossoverMixedBattleResources : IDisposable
     internal sealed class Lease(CrossoverMixedBattleResources resources) : IDisposable
     {
         private CrossoverMixedBattleResources? owner = resources;
+        private BattleAssets? battle;
 
         public GameAssets Game => (owner ?? throw new ObjectDisposedException(nameof(Lease))).Game;
         public IModelOverrideSource? ModelOverrides => (owner ?? throw new ObjectDisposedException(nameof(Lease))).ModelOverrides;
 
-        public BattleAssets OpenBattleAssets()
+        public BattleAssets Battle
         {
-            CrossoverMixedBattleResources current = owner ?? throw new ObjectDisposedException(nameof(Lease));
-            return current.Game.Resources.GetSource<ClassicGameDataSource>() is { } classic ? new(current.Directory, new(classic), current.ModelOverrides) : new(current.Directory, modelOverrides: current.ModelOverrides);
+            get
+            {
+                CrossoverMixedBattleResources current = owner ?? throw new ObjectDisposedException(nameof(Lease));
+                return battle ??= current.Game.Resources.GetSource<ClassicGameDataSource>() is { } classic ? new(current.Directory, new(classic), current.ModelOverrides) : new(current.Directory, modelOverrides: current.ModelOverrides);
+            }
         }
 
         public void Dispose()
         {
             CrossoverMixedBattleResources? previous = owner;
             owner = null;
-            previous?.ReleaseLease();
+            try
+            {
+                battle?.Dispose();
+            }
+            finally
+            {
+                battle = null;
+                previous?.ReleaseLease();
+            }
         }
     }
 }

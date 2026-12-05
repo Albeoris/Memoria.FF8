@@ -14,7 +14,7 @@ internal sealed record CrossoverNativeRenzokukenTrigger(NativeBattleUiServices U
 
     public CrossoverNativeRenzokukenTrigger Register(BattleModelOwner owner, BattleModelRoster roster, NativeBattleGraphicsModel source, NativeBattleSequenceCue cue)
     {
-        if (Widget is not null || Pending is not null || Consumed != 0 || cue is not { Kind: NativeBattleSequenceCueKind.TriggerWindow, TriggerWindow: { } block } || source.ResourceMagicId is not (141 or 160) || (Options & 1) != 0 && Random is null)
+        if (Widget is not null || Pending is not null || Consumed != 0 || cue is not { Kind: NativeBattleSequenceCueKind.TriggerWindow, TriggerWindow: { } block } || source.ResourceMagicId is not (141 or 160 or 259 or 332 or 333) || (Options & 1) != 0 && Random is null)
         {
             throw new InvalidDataException("Renzokuken requires one original replacement AB widget and its source options.");
         }

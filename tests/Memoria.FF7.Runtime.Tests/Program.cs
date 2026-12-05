@@ -2733,6 +2733,13 @@ if (args.Contains("--origin-status-rules-only", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Contains("--guest-opening-flow-only", StringComparer.Ordinal))
+{
+    NativeBattleFormationChainTests.RunGuestOpeningInitiative();
+    NativeBattleFormationChainTests.RunGuestHojo();
+    return 0;
+}
+
 if (args.Contains("--magic-sequence-only", StringComparer.Ordinal))
 {
     OriginMagicSequenceTests.Run();
@@ -3335,6 +3342,7 @@ var tests = new (string Name, Action Run)[]
     ("native story boss phases", NativeBattleStoryBossTests.Run),
     ("native Hundred Gunner formation chain", NativeBattleFormationChainTests.Run),
     ("native Hojo formation chain with guest", NativeBattleFormationChainTests.RunGuestHojo),
+    ("source guest opening initiative", NativeBattleFormationChainTests.RunGuestOpeningInitiative),
     ("native Shinra Sample H0512", NativeBattleShinraTests.RunSample),
     ("native Shinra elevator bosses", NativeBattleShinraTests.RunElevator),
     ("native Shinra Rufus", NativeBattleShinraTests.RunRufus),

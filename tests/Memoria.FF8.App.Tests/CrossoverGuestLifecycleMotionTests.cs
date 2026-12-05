@@ -140,11 +140,16 @@ public sealed class CrossoverGuestLifecycleMotionTests(ITestOutputHelper output)
     {
         Ff7BattleSession battle = Assert.IsType<Ff7BattleSession>(scene.Session!.Battle);
         draw();
-        for (int frame = 0; frame < 240 && battle.GuestVitalsBindings.Count == 0; frame++)
+        for (int frame = 0; frame < 240; frame++)
         {
             scene.Update(new(TimeSpan.FromSeconds((frame + 1) / 60d), TimeSpan.FromSeconds(1d / 60)), default);
             Assert.Null(scene.Error);
+            if (!scene.IsBattleEntryTransitionActive && battle.GuestVitalsBindings.Count > 0)
+            {
+                break;
+            }
         }
+        Assert.False(scene.IsBattleEntryTransitionActive);
         draw();
         return battle;
     }

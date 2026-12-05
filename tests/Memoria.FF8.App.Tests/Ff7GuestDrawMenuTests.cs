@@ -48,6 +48,7 @@ public sealed class Ff7GuestDrawMenuTests
         Assert.Equal(0, battle.ReadyPlayer);
 
         Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
+        Set("sharedInput", new KeyboardInput());
         Set("envelope", new CombinedSessionSave { ActiveGame = SessionGame.Ff7 });
         Set("battleTargetRows", Array.Empty<Ff7Scene.BattleTargetRow>());
         List<(UiRect Bounds, int Owner, (Ff7BattleCommand Command, string Name)? Category, int? Argument, (int Slot, int Identity)? Target)> pointerRows = [];
@@ -76,6 +77,31 @@ public sealed class Ff7GuestDrawMenuTests
             Assert.Contains("0", spells.Texts);
         }
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
+        if (!full && !exhaustSource)
+        {
+            BattleSession origin = new(new()
+            {
+                Combatants =
+                [
+                    new() { Id = "party", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Draw] },
+                    new() { Id = "empty", Name = "Empty enemy" },
+                    new() { Id = "donor", Name = "Donor", NativeDrawSlots = [new((byte)DrawProbe.OtherMagic, 0), new(DrawProbe.Magic, 0), new(0, 0), new(0, 0)] }
+                ],
+                NativeKnownMagic = BattleHudTestActions.KnownMagic,
+                ActionDefinitions =
+                [
+                    BattleHudTestActions.WithNativeRecord(new(BattleAbility.Magic, DrawProbe.OtherMagic, "Water", BattleActionEffect.Heal, 10, true)),
+                    BattleHudTestActions.WithNativeRecord(new(BattleAbility.Magic, DrawProbe.Magic, "Thunder", BattleActionEffect.Heal, 10, true))
+                ]
+            }, BattleAtbMode.TurnBased);
+            List<BattleInput> submitted = [];
+            BattleHudController hud = new(origin, (_, _) => { }, () => { }, () => { }, execute: submitted.Add, readPresentationUi: BattleHudTestPresentation.Visible);
+            hud.Choose(0);
+            Assert.Equal(hud.ActionChoices.Select(choice => choice.Id), pointerRows.Where(row => row.Argument >= 0).Select(row => row.Argument!.Value));
+            Assert.Equal("donor", Assert.Single(hud.Targets).Id);
+            hud.Navigate(MenuInput.Confirm);
+            Assert.Equal("donor", Assert.Single(submitted).TargetId);
+        }
         if (exhaustSource)
         {
             guest.Exhausted = true;

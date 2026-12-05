@@ -58,7 +58,7 @@ public sealed class CrossoverRenzokukenHostTests(ITestOutputHelper output)
         long request = finisher ? 1564 : 1;
         CrossoverNativeRenzokukenSelection selection = CrossoverNativeRenzokukenSelection.Begin(request, formation.FormationId).ObserveReady(0, source, 0, false, kit);
         Assert.True(selection.Crisis > 0);
-        _ = selection.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
+        _ = selection.Select(kit.FinisherFlags, CrossoverNativeRenzokukenSelection.ReadDefaultTargetSelectors(assets), out CrossoverNativeRenzokukenPlan plan);
         Assert.Equal(finisher, plan.Finisher == 0);
         host = Host(request, null);
         CrossoverBattleRoster roster = CrossoverBattleRoster.Create(Guid.NewGuid(), host.Capture(), [new(0, 0, guestCharacter)], []);
@@ -120,7 +120,7 @@ public sealed class CrossoverRenzokukenHostTests(ITestOutputHelper output)
             }
             renderedPackets = Math.Max(renderedPackets, actions.EffectVisual?.Ordering?.Packets.Count ?? 0);
         }
-        int expected = (plan.Variant == 141 ? 5 : 4) + (finisher ? 1 : 0);
+        int expected = (plan.Variant == 160 ? 4 : NativeBattleRenzokukenVariantProfile.ForEffect(plan.Variant).Contacts) + (finisher ? 1 : 0);
         Assert.Equal(expected, numeric.Count);
         Assert.Equal(expected, visible.Count);
         Assert.All(numeric.Zip(visible), pair => Assert.True(pair.First < pair.Second));

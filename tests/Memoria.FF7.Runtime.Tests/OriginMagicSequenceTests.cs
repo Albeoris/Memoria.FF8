@@ -86,7 +86,7 @@ internal static class OriginMagicSequenceTests
         foreach ((uint statuses, int count) in new[] { (0u, 1), (Double, 2), (Triple, 3), (Double | Triple, 3) })
         {
             Ff7BattleSession battle = fixture.Open(fixture.Ready(0, statuses));
-            Check(battle.GuestMagicCastCounts(0, ability).SequenceEqual(new[] { count }), "The source's ordinary Magic must expose exactly its owned cast count, with Triple taking precedence.");
+            Check(battle.GuestMagicCastCounts(0, ability).SequenceEqual(new[] { count }), "The FFVII resident's ordinary Magic must expose its existing cast count, with Triple taking precedence.");
             ushort[] targets = Enumerable.Range(0, count).Select(index => (ushort)(index % 2 == 0 ? 0x10 : 0x20)).ToArray();
             Check(battle.SubmitMagicSequence(0, ability, targets), "A native FFVII caster must admit one chosen spell with independently chosen ordered targets.");
             List<Ff7BattleHit> hits = fixture.Complete(ref battle);

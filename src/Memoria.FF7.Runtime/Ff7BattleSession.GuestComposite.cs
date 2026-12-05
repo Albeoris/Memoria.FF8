@@ -37,9 +37,17 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("The composite action lost its origin source owner.");
         }
-        if (continuation is null && (!CanAct(Actor(command.ActorSlot)) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses)))
+        if (continuation is null && (!CanAct(Actor(command.ActorSlot)) && !CanDispatchAngeloWhileKnockedOut(command) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses)))
         {
-            FinishTurn(command.ActorSlot);
+            if (command.GuestReaction is null)
+            {
+                FinishTurn(command.ActorSlot);
+            }
+            return;
+        }
+        if (command.GuestReaction is Ff7BattleGuestReaction.AngeloRecover or Ff7BattleGuestReaction.AngeloReverse or Ff7BattleGuestReaction.AngeloRush &&
+            (!GuestMagicTargetIsLegal(guest, command.GuestAbility, Actor(invocation.TargetSlot)) || command.GuestReaction == Ff7BattleGuestReaction.AngeloReverse && !CanDispatchAngeloWhileKnockedOut(command)))
+        {
             return;
         }
         if (program.Phases.Count == 0 || program.Phases.Any(phase => phase is null || phase.Repetitions is < 1 or > 255 || !Enum.IsDefined(phase.TargetPolicy)))
@@ -344,16 +352,21 @@ public sealed partial class Ff7BattleSession
                     Ff7BattleActionVitals targetVitals = BattleContactVitals(target);
                     Ff7BattleDamageAction attack = reflected?.Attack ?? ProjectGuestOutgoingAttack(slot, description) with { Split = false };
                     Ff7BattleDamageActor sourceStats = description.Source with { Statuses = source.Actor.Statuses, CurrentHitPoints = source.Actor.HitPoints, OriginSavedStatuses = sourceVitals.OriginSavedStatuses };
-                    Ff7BattleActionReceipt receipt = reflected?.Receipt ?? Ff7NativeBattleActionResolver.ResolveGuestContact(ProjectGuestSourceStatusStats(command.ActorSlot, sourceStats), sourceVitals, Stats(target), targetVitals, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot));
+                    Ff7BattleDamageActor projectedSource = ProjectGuestSourceStatusStats(command.ActorSlot, sourceStats);
+                    Ff7BattleDamageActor targetStats = Stats(target);
+                    Ff7BattleGuestGuardianContact? guardian = reflected is null && attack.BaseDamage is not null && GetGuestAttack(command.ActorSlot) is IFf7BattleGuestGuardian provider && provider.IsGuardianForceAbility(command.GuestAbility)
+                        ? new(projectedSource, targetStats, candidateRandom.Capture())
+                        : null;
+                    Ff7BattleActionReceipt receipt = reflected?.Receipt ?? Ff7NativeBattleActionResolver.ResolveGuestContact(projectedSource, sourceVitals, targetStats, targetVitals, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot));
                     receipt = LimitGuestInvincibility(target, attack, receipt);
                     receipt = Ff7NativeBattleActionResolver.ApplyPreparedGuestContact(sourceVitals, targetVitals, receipt, attack, slot == command.ActorSlot);
-                    Ff7BattleGuestPhysicalHit prepared = description with { Attack = attack, PreparedContact = new(invocation with { TargetSlot = slot }, sourceVitals, targetVitals, receipt) };
+                    Ff7BattleGuestPhysicalHit prepared = description with { Attack = attack, PreparedContact = new(invocation with { TargetSlot = slot }, sourceVitals, targetVitals, receipt) { Guardian = guardian } };
                     contacts.Add(new(contacts.Count, phaseIndex, hit, prepared) { Reflected = reflected?.Reflected == true, Reflections = reflections });
                     if (slot != command.ActorSlot)
                     {
                         Replace(source with { Actor = source.Actor with { HitPoints = receipt.Source.Hp, MagicPoints = receipt.Source.Mp, Statuses = receipt.Source.Statuses } });
                     }
-                    PublishHit(command, target, attack, receipt, runCounters: false);
+                    PublishHit(command, target, attack, receipt, runCounters: false, preview: true);
                 }
             }
             return contacts.ToImmutable();
@@ -423,7 +436,12 @@ public sealed partial class Ff7BattleSession
             Ff7BattleGuestCompositeContact contact = current.Contacts[ordinal];
             ApplyGuestCompositeReflections(contact.Reflections);
             int target = contact.HitDescription.PreparedContact!.Invocation.TargetSlot;
-            ApplyGuestHit(active.Command, target, contact.HitDescription);
+            Ff7BattleGuestPhysicalHit applied = ApplyGuestGuardianBoost(contact.HitDescription, update.GuardianBoostPercent);
+            ApplyGuestHit(active.Command, target, applied);
+            if (applied != contact.HitDescription)
+            {
+                current = current with { Contacts = current.Contacts.SetItem(ordinal, contact with { HitDescription = applied }) };
+            }
             state = state with { DisplayedHit = state.LastHit };
             settled = settled.Add(ordinal);
             current = current with { NextContact = current.NextContact + 1, SettledContacts = settled };
@@ -454,6 +472,22 @@ public sealed partial class Ff7BattleSession
         }
     }
 
+    private Ff7BattleGuestPhysicalHit ApplyGuestGuardianBoost(Ff7BattleGuestPhysicalHit hit, byte? percent)
+    {
+        if (hit is not { PreparedContact: { Guardian: { } guardian } prepared, Attack.BaseDamage: int basis } || percent is null or 100)
+        {
+            return hit;
+        }
+        int sourceSlot = prepared.Invocation.ActorSlot;
+        int targetSlot = prepared.Invocation.TargetSlot;
+        Ff7BattleDamageAction attack = hit.Attack with { BaseDamage = checked((int)((long)basis * percent.Value / 100)) };
+        Ff7BattleRng occurrence = new(kernel[2].Data.Span, guardian.Random);
+        Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(guardian.Source, prepared.SourceBefore, guardian.Target, prepared.TargetBefore, attack, hit.StatusRecord, occurrence,
+            sourceSlot == targetSlot, GetGuestProjection(targetSlot)?.OriginStatusResistances, guardian.Target.OriginBattleStatuses, prepared.SourceBefore.OriginSavedStatuses, prepared.TargetBefore.OriginSavedStatuses);
+        receipt = LimitGuestInvincibility(Actor(targetSlot), attack, receipt);
+        return hit with { Attack = attack, PreparedContact = prepared with { Receipt = receipt, Guardian = null } };
+    }
+
     private void ApplyGuestCompositeReflections(ImmutableArray<Ff7BattleGuestCompositeReflection> reflections)
     {
         foreach (Ff7BattleGuestCompositeReflection reflection in reflections)
@@ -475,7 +509,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (!active.Command.GuestAttack || active.Command.CommandId != (byte)Ff7BattleCommand.Magic || active.GuestLimit is not null || composite.Contacts.IsDefaultOrEmpty || composite.Contacts.Length > 255 || composite.NextContact < 0 || composite.NextContact > composite.Contacts.Length || active.Applied != (composite.NextContact == composite.Contacts.Length) || composite.SettledContacts.IsDefault)
+        if (!active.Command.GuestAttack || (active.Command.CommandId != (byte)Ff7BattleCommand.Magic && !(active.Command.CommandId == (byte)Ff7BattleCommand.Item && active.Command.GroupTarget && composite.GroupPublication)) || active.GuestLimit is not null || composite.Contacts.IsDefaultOrEmpty || composite.Contacts.Length > 255 || composite.NextContact < 0 || composite.NextContact > composite.Contacts.Length || active.Applied != (composite.NextContact == composite.Contacts.Length) || composite.SettledContacts.IsDefault)
         {
             throw new InvalidDataException("The saved composite action has an invalid contact cursor.");
         }

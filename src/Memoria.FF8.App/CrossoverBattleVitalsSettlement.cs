@@ -84,16 +84,21 @@ internal static class CrossoverBattleVitalsSettlement
 
     private static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[] PrepareBindings(CrossoverBattleRoster roster, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
     {
-        return roster.Guests.OrderBy(guest => guest.HostSlot).Select(guest => ReadBinding(roster.EncounterId, guest, sourceHash, document, vitals, assets)).ToArray();
+        return PrepareBindings(roster.EncounterId, roster.Guests.OrderBy(guest => guest.HostSlot).Select(guest => new CrossoverBattleBinding(guest.HostSlot, guest.Story.NativeId, guest.Combat.NativeId)), sourceHash, document, vitals, assets);
     }
 
-    private static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit) ReadBinding(Guid encounter, CrossoverBattleParticipant guest, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
+    internal static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[] PrepareBindings(Guid encounter, IEnumerable<CrossoverBattleBinding> guests, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
     {
-        int character = guest.Combat.NativeId;
+        return guests.Select(guest => ReadBinding(encounter, guest, sourceHash, document, vitals, assets)).ToArray();
+    }
+
+    private static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit) ReadBinding(Guid encounter, CrossoverBattleBinding guest, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
+    {
+        int character = guest.GuestCharacter;
         CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(vitals, assets, character, source: document);
         Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
         ushort initialHp = Math.Min(kit.HitPoints, projection.MaximumHp);
-        Ff7BattleGuestVitalsBinding binding = new(encounter, sourceHash, guest.HostSlot, guest.Story.NativeId, character, kit.RecordRow, initialHp, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense)
+        Ff7BattleGuestVitalsBinding binding = new(encounter, sourceHash, guest.HostSlot, guest.StoryCharacter, character, kit.RecordRow, initialHp, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense)
         {
             OriginStatuses = kit.Statuses.Saved,
             OriginBattleStatuses = kit.Statuses.Battle,
@@ -115,7 +120,7 @@ internal static class CrossoverBattleVitalsSettlement
     public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
         => PrepareResult(source, installation, game, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, CrossoverMixedBattleProfile? profile = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, CrossoverMixedBattleProfile? profile = null, CrossoverGuestGuardianProgress? guardians = null)
     {
         source.Validate();
         if (source is not { ActiveGame: SessionGame.Ff7, Ff7: { } host, Ff8Payload: { Length: > 0 } payload })
@@ -170,6 +175,12 @@ internal static class CrossoverBattleVitalsSettlement
         {
             characters = document.Characters with { Records = finalStock.Records, Magic = GameplaySaveCharacters.Capture(finalStock).Magic };
         }
+        if (guardians is not null)
+        {
+            finalStock = guardians.Apply(finalStock, bindings.Select(binding => binding.OriginRow).ToArray());
+            GameplaySaveCharacters projected = GameplaySaveCharacters.Capture(finalStock);
+            characters = characters with { Records = projected.Records, GuardianForces = projected.GuardianForces };
+        }
         NativeCharacterVital[] rows = (NativeCharacterVital[])characters.Records.Clone();
         List<Ff7GuestBattleSettlementCharacter> guests = [];
         foreach (Ff7BattleGuestSlotState slot in slots)
@@ -185,7 +196,9 @@ internal static class CrossoverBattleVitalsSettlement
                 throw new InvalidDataException("Guest settlement requires consistent HP and supported battle statuses for every admitted slot.");
             }
             rows[row] = rows[row] with { HitPoints = new(hp, hp), Status = Ff7BattleSession.ProjectOriginSavedStatuses(actor, binding.OriginStatuses) };
-            guests.Add(new(binding.StoryCharacter, row, hp, ExpectedCharacterHash(host.Progress.Characters.Single(character => character.Id == binding.StoryCharacter), projected)));
+            Ff7CharacterState storyCharacter = host.Progress.Characters.Single(character => character.Id == binding.StoryCharacter);
+            string dormantHash = ExpectedCharacterHash(storyCharacter, projected, publishHostVitals: battle.Outcome != Ff7BattleOutcome.Defeat || battle.RequestMode != 0);
+            guests.Add(new(binding.StoryCharacter, row, hp, dormantHash));
         }
         GameplaySaveComponentDocument updated = ApplyDrawDiscoveries(document with { Characters = characters with { Records = rows } }, knownDrawMagic);
         if (magic is not null)
@@ -294,8 +307,8 @@ internal static class CrossoverBattleVitalsSettlement
     private static string CharacterHash(Ff7Progress progress, int storyCharacter)
         => Hash(JsonSerializer.SerializeToUtf8Bytes(progress.Characters.Single(character => character.Id == storyCharacter)));
 
-    internal static string ExpectedCharacterHash(Ff7CharacterState original, Ff7BattleAiActor actor)
-        => Hash(JsonSerializer.SerializeToUtf8Bytes(Ff7NativeBattlePartyRecord.ProjectStatusesAndRow(original, actor)));
+    internal static string ExpectedCharacterHash(Ff7CharacterState original, Ff7BattleAiActor actor, bool publishHostVitals = true)
+        => Hash(JsonSerializer.SerializeToUtf8Bytes(publishHostVitals ? Ff7NativeBattlePartyRecord.ProjectStatusesAndRow(original, actor) : original));
 
     private static string Hash(byte[] payload) => Convert.ToHexString(SHA256.HashData(payload));
 

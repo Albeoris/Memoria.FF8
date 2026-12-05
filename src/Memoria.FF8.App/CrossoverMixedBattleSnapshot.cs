@@ -9,6 +9,17 @@ namespace Memoria.FF8;
 
 internal sealed record CrossoverMixedBattleGuardianGrowth(GuardianForceGrowthRule? Rule);
 
+internal sealed record CrossoverGuardianDamageLimits(int? Default, ImmutableDictionary<int, int> Learned)
+{
+    internal void Validate()
+    {
+        if (Default is <= 0 || Learned is null || Learned.Any(pair => pair.Key is < 0 or > 115 || pair.Value <= 0))
+        {
+            throw new InvalidDataException("Mixed Guardian Force damage limits require positive original ability rules.");
+        }
+    }
+}
+
 internal record CrossoverMixedBattleProfile
 {
     public ImmutableArray<StatusStatModifier>? StatusStatModifiers { get; init; }
@@ -20,6 +31,16 @@ internal record CrossoverMixedBattleProfile
     public CrossoverMixedBattleGuardianGrowth? RewardGrowth { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverAngelWingRules? AngelWingRules { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleSummonTimingRule? GuardianTiming { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuardianDamageLimits? GuardianDamageLimits { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<int>? AutoPotionHighMissingHpItems { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InclusiveLowHitPointThreshold { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GuardianOncePerBattle { get; init; }
 
     // The base record's copy constructor retains the rules without retaining snapshot payloads.
     public CrossoverMixedBattleProfile Copy()
@@ -30,6 +51,7 @@ internal record CrossoverMixedBattleProfile
     public NativeCharacterVitals ReadInstalled(GameAssets game)
     {
         EquipmentStatBonuses?.Validate();
+        GuardianDamageLimits?.Validate();
         NativeCharacterVitals installed = game.ReadNewGameCharacterVitals();
         return installed with { Definitions = installed.Definitions with { EquipmentStatBonuses = EquipmentStatBonuses } };
     }

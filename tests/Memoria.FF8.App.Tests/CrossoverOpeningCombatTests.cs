@@ -220,7 +220,7 @@ public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
                     CrossoverNativeRenzokukenSelection ready = CrossoverNativeRenzokukenSelection.Begin(request, formationId).ObserveReady(0, source, 0, false, kit);
                     if (ready.Crisis > 0)
                     {
-                        _ = ready.Select(kit.FinisherFlags, out plan);
+                        _ = ready.Select(kit.FinisherFlags, CrossoverNativeRenzokukenSelection.ReadDefaultTargetSelectors(assets), out plan);
                         if (finisher == (plan.Finisher == 0))
                         {
                             break;

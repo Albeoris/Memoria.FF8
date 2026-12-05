@@ -51,13 +51,27 @@ public sealed partial class BattleHudController
 
     private BattleCombatant? BestDrawSource(int id, bool cast)
     {
-        return session.Combatants.Where(IsDrawSource).Where(source => source.NativeDrawSlots.Any(slot => slot.Id == id)).Select(source => (Source: source, Score: DrawSourceScore(source, id, cast))).Where(candidate => candidate.Score > 0).OrderByDescending(candidate => candidate.Score).Select(candidate => candidate.Source).FirstOrDefault();
+        return BattleDrawMenu.ChooseDonors(ReadDrawDonors(cast, id), cast).Select(choice => choice.Donor).SingleOrDefault();
     }
 
     private IReadOnlyList<BattleActionDefinition> DrawChoices(bool cast)
     {
-        int[] selections = session.Combatants.Where(IsDrawSource).SelectMany(actor => actor.NativeDrawSlots).Select(slot => (int)slot.Id).Where(id => id != 0 && (!cast || id < 64)).Distinct().Order().ToArray();
-        return selections.Where(id => BestDrawSource(id, cast) is not null).Select(id => id >= 64 ? new BattleActionDefinition(BattleAbility.Draw, id, "????", BattleActionEffect.Native, 0, false) : DrawMagicChoice(id)).ToArray();
+        return BattleDrawMenu.ChooseDonors(ReadDrawDonors(cast), cast)
+            .Select(choice => choice.Spell >= 64 ? new BattleActionDefinition(BattleAbility.Draw, choice.Spell, "????", BattleActionEffect.Native, 0, false) : DrawMagicChoice(choice.Spell)).ToArray();
+    }
+
+    private IEnumerable<BattleDrawChoice<BattleCombatant>> ReadDrawDonors(bool cast, int? spell = null)
+    {
+        foreach (BattleCombatant source in session.Combatants.Where(IsDrawSource))
+        {
+            foreach (int id in source.NativeDrawSlots.Select(slot => (int)slot.Id).Distinct())
+            {
+                if ((spell is null || id == spell) && BattleDrawMenu.IsDrawable(id, cast))
+                {
+                    yield return new(id, source, DrawSourceScore(source, id, cast));
+                }
+            }
+        }
     }
 
     private IReadOnlyList<BattleActionDefinition> DrawActionChoices() => DrawChoices(DrawCast);
@@ -112,10 +126,9 @@ public sealed partial class BattleHudController
             ChangeDrawPage(input == MenuInput.PageRight);
             return true;
         }
-        BattleDrawLayout layout = BattleDrawLayout.Calculate(ActionChoices.Count);
         int direction = input is MenuInput.Up or MenuInput.Left ? -1 : 1;
         bool horizontal = input is MenuInput.Left or MenuInput.Right;
-        int next = horizontal ? layout.MoveHorizontal(ChoiceIndex, direction) : layout.MoveVertical(ChoiceIndex, direction);
+        int next = BattleMagicMenu.MoveChoice(ChoiceIndex, ActionChoices.Count, horizontal ? direction : 0, horizontal ? 0 : direction);
         if (horizontal && next < 0)
         {
             ChangeDrawPage(input == MenuInput.Right);

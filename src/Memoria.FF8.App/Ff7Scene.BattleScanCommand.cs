@@ -19,14 +19,15 @@ internal sealed partial class Ff7Scene
 
     private readonly record struct GuestScanTarget(Ff7BattleActorState Actor, bool Known, bool CanCast)
     {
-        public bool Available => Known || CanCast;
+        public BattleScanTargetAccess Access => new(Known, CanCast);
+        public bool Available => Access.Available;
     }
 
     private GuestScanTarget[] ReadGuestScanTargets(Ff7BattleSession battle, BattleMenuView menu)
     {
         Ff7BattleCommandOption? spell = menu.Options.FirstOrDefault(option => option.Command == Ff7BattleCommand.Magic && option.Argument == CrossoverGuestHostActions.ScanMagicId);
         ushort castable = spell is { UnsupportedReason: null, Cost: > 0 } ? spell.ValidTargets : (ushort)0;
-        return battle.Actors.Where(target => target.Actor.Slot >= 4 && Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, allowsPetrify: false) && (target.Actor.Conditions & 8) != 0)
+        return battle.Actors.Where(target => target.Actor.Slot >= 4 && Ff7GuestBattleStatuses.IsLivingTarget(target.Actor, allowsPetrify: true) && (target.Actor.Conditions & 8) != 0)
             .Select(target => new GuestScanTarget(target, Session?.IsEnemyScanned(target.Identity) == true, (castable & 1 << target.Actor.Slot) != 0))
             .OrderByDescending(target => target.Known).ToArray();
     }
@@ -51,6 +52,7 @@ internal sealed partial class Ff7Scene
             {
                 return false;
             }
+            guestLimitCommandSelected = false;
             battleCommandPage = GuestScanCategory;
             PlayBattleCursorMoveSound();
             return true;
@@ -58,16 +60,7 @@ internal sealed partial class Ff7Scene
 
         if (semanticInput.Cancel || !SelectingGuestScanTargets && (clickedHeader || semanticInput.MenuHorizontal > 0))
         {
-            if (SelectingGuestScanTargets)
-            {
-                selectingGuestScanTargets = false;
-                highlightedBattleTarget = null;
-            }
-            else
-            {
-                battleCommandPage = null;
-                sharedInput.SuppressHeldUiInput();
-            }
+            ReturnFromGuestScanPage(SelectingGuestScanTargets ? BattleScanPage.Targets : BattleScanPage.Commands);
             PlayBattleCursorMoveSound();
             return true;
         }
@@ -78,7 +71,7 @@ internal sealed partial class Ff7Scene
         {
             if (semanticInput.Confirm || clickedScanPage && pointerArgument == CrossoverGuestHostActions.ScanMagicId)
             {
-                if (targets.Any(target => target.Available))
+                if (BattleScanMenu.Confirm(BattleScanPage.Commands, targets.Any(target => target.Available)) == BattleScanMenuAction.OpenTargets)
                 {
                     selectingGuestScanTargets = true;
                     highlightedBattleTarget = null;
@@ -113,12 +106,13 @@ internal sealed partial class Ff7Scene
         if (pointer >= 0 || canConfirm && semanticInput.Confirm)
         {
             int slot = target.Actor.Actor.Slot;
-            if (target.Known)
+            BattleScanMenuAction action = BattleScanMenu.Confirm(BattleScanPage.Targets, false, target.Access);
+            if (action == BattleScanMenuAction.ReviewKnownTarget)
             {
                 ShowEnemyScan(battle, battle.ReadTargetScan(slot, menu.Guest!.ScanSpellName), 0, 0, 0);
                 reviewingGuestScanTarget = true;
             }
-            else if (target.CanCast && battle.Submit(owner, Ff7BattleCommand.Magic, CrossoverGuestHostActions.ScanMagicId, (ushort)(1 << slot)))
+            else if (action == BattleScanMenuAction.QueueScan && battle.SubmitMagicSequence(owner, CrossoverGuestHostActions.ScanMagicId, [(ushort)(1 << slot)]))
             {
                 ResetGuestScanCommand();
                 highlightedBattleTarget = null;
@@ -130,6 +124,25 @@ internal sealed partial class Ff7Scene
             }
         }
         return true;
+    }
+
+    private void ReturnFromGuestScanPage(BattleScanPage page)
+    {
+        switch (BattleScanMenu.Return(page))
+        {
+            case BattleScanMenuAction.ReturnToTargets:
+                reviewingGuestScanTarget = false;
+                break;
+            case BattleScanMenuAction.ReturnToCommands:
+                selectingGuestScanTargets = false;
+                highlightedBattleTarget = null;
+                break;
+            case BattleScanMenuAction.ClosePage:
+                battleCommandPage = null;
+                suppressGuestLimitUntilRightReleased |= semanticInput.MenuHorizontal > 0 && BattleLimitMenu.RightHeld(sharedInput.HeldFieldButtons);
+                sharedInput.SuppressHeldUiInput();
+                break;
+        }
     }
 
     private static int FindGuestScanTarget(GuestScanTarget[] targets, (int Slot, int Identity)? identity)

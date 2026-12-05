@@ -1,10 +1,12 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF8.GameUi;
 
 namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
     private int battleMagicCastCount = 1;
+    private bool battleMagicCastCountSelected;
     private readonly List<ushort> battleMagicTargets = [];
     private readonly List<bool> battleMagicTargetGroups = [];
 
@@ -13,11 +15,30 @@ internal sealed partial class Ff7Scene
         return option.Command == Ff7BattleCommand.Magic && battleMagicCastCount > 1 && battleMagicTargets.Count > 0;
     }
 
-    private void BeginGuestMagicSelection(Ff7BattleCommandOption option)
+    private void BeginGuestMagicSelection(Ff7BattleSession battle, int owner, Ff7BattleCommandOption option)
     {
         battleMagicTargets.Clear();
         battleMagicTargetGroups.Clear();
-        battleMagicCastCount = option.Command == Ff7BattleCommand.Magic && Session?.Battle is { } battle && battleInputOwner is int owner ? battle.GuestMagicCastCounts(owner, option.Argument).LastOrDefault(1) : 1;
+        if (option.Command == Ff7BattleCommand.Magic)
+        {
+            battleMagicCastCount = BattleMagicMenu.ResolveCastCount(battle.GuestMagicCastCounts(owner, option.Argument), battleMagicCastCount, battleCommandPage == GuestMagicCategory && battleMagicCastCountSelected);
+        }
+        else
+        {
+            battleMagicCastCount = 1;
+        }
+    }
+
+    private void ChangeGuestMagicCastCount(Ff7BattleSession battle, int owner, Ff7BattleCommandOption option, int direction)
+    {
+        IReadOnlyList<int> counts = battle.GuestMagicCastCounts(owner, option.Argument);
+        if (counts.Count < 2)
+        {
+            return;
+        }
+        battleMagicCastCount = BattleMagicMenu.CycleCastCount(counts, battleMagicCastCount, direction);
+        battleMagicCastCountSelected = true;
+        PlayBattleCursorMoveSound();
     }
 
     private bool CancelGuestMagicSelection()
@@ -41,8 +62,10 @@ internal sealed partial class Ff7Scene
         if (!counts.Contains(battleMagicCastCount))
         {
             battleMagicCastCount = counts.LastOrDefault(1);
-            battleMagicTargets.Clear();
-            battleMagicTargetGroups.Clear();
+            while (battleMagicTargets.Count >= battleMagicCastCount)
+            {
+                CancelGuestMagicSelection();
+            }
         }
     }
 

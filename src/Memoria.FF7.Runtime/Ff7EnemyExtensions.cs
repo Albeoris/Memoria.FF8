@@ -168,7 +168,7 @@ public sealed class Ff7EnemyExtensionCatalog
         }
     }
 
-    private static Ff7EnemyExtensionDelta Clone(Ff7EnemyExtensionDelta source) => source with { Growth = source.Growth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), RewardGrowth = source.RewardGrowth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), DrawTiers = source.DrawTiers?.Select(t => t with { Slots = t.Slots.ToArray() }).ToArray(), ItemReplacements = source.ItemReplacements?.ToArray() };
+    internal static Ff7EnemyExtensionDelta Clone(Ff7EnemyExtensionDelta source) => source with { Growth = source.Growth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), RewardGrowth = source.RewardGrowth?.ToDictionary(p => p.Key, p => p.Value.ToArray()), DrawTiers = source.DrawTiers?.Select(t => t with { Slots = t.Slots.ToArray() }).ToArray(), ItemReplacements = source.ItemReplacements?.ToArray() };
 
     public Ff7EnemyExtensionDelta? Find(short id) => enemies.TryGetValue(id, out Ff7EnemyExtensionDelta? value) ? Clone(value) : null;
 
@@ -196,6 +196,14 @@ public sealed class Ff7EnemyExtensionCatalog
 
 public sealed record Ff7ResolvedEnemyExtension(int ActorSlot, short EnemyId, ushort BaseLevel, ushort Level, string? ScanDescription, Ff7EnemyDrawSlot[] DrawSlots, uint Hp, ushort Mp, byte Attack, byte Magic)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7EnemyExtensionDelta? LevelProfile { get; init; }
+
+    internal Ff7ResolvedEnemyExtension Copy()
+    {
+        return this with { DrawSlots = DrawSlots.ToArray(), Items = Items.ToArray(), LevelProfile = LevelProfile is { } profile ? Ff7EnemyExtensionCatalog.Clone(profile) : null };
+    }
+
     public uint Experience { get; init; }
     public uint Gil { get; init; }
     public ushort AbilityPoints { get; init; }
@@ -208,7 +216,7 @@ public sealed partial class Ff7BattleSession
     public Ff7ResolvedEnemyExtension? EnemyExtension(int slot)
     {
         Ff7ResolvedEnemyExtension? extension = state.EnemyExtensions?.SingleOrDefault(e => e.ActorSlot == slot);
-        return extension is null ? null : extension with { DrawSlots = extension.DrawSlots.ToArray(), Items = extension.Items.ToArray() };
+        return extension?.Copy();
     }
 
     private static SceneBattleData ApplyEnemyExtensions(SceneBattleData source, Ff7ResolvedEnemyExtension[] extensions, Ff7EnemyLevelRules? rules)
@@ -228,7 +236,7 @@ public sealed partial class Ff7BattleSession
                 }
                 return enemy;
             }
-            if (extension.EnemyId != enemy.Placement.EnemyId || extension.BaseLevel != enemy.Level || extension.Level > Ff7EnemyLevelRules.HighestLevel || extension.DrawSlots is null || extension.Items is null || extension.DrawSlots.Any(slot => slot is null || slot.MagicId is < 1 or > 56))
+            if (extension.EnemyId != enemy.Placement.EnemyId || extension.BaseLevel != enemy.Level || extension.Level > Ff7EnemyLevelRules.HighestLevel || extension.LevelProfile is { } profile && profile.EnemyId != extension.EnemyId || extension.DrawSlots is null || extension.Items is null || extension.DrawSlots.Any(slot => slot is null || slot.MagicId is < 1 or > 56))
             {
                 throw new InvalidDataException("A resolved enemy extension does not match its source actor or level/Draw contract.");
             }
@@ -267,21 +275,27 @@ public sealed partial class Ff7BattleSession
             {
                 level = checked((ushort)Math.Min(enemy.Level, rules.MaximumEnemyLevel));
             }
-            int growthDelta = Math.Max(0, level - enemy.Level);
-            int Grow(string stat, int value, int maximum) => delta.Growth?.TryGetValue(stat, out int[]? row) == true ? Ff7EnemyExtensionCatalog.Scale(value, level, enemy.Level, row, maximum) : value;
-            Ff7EnemyDrawSlot[] draw = delta.DrawTiers?.LastOrDefault(t => t.MinimumDelta <= growthDelta)?.Slots ?? [];
-            uint Reward(string channel, uint value, uint maximum) => Ff7EnemyExtensionCatalog.ScaleUnsigned(value, level, enemy.Level, delta.RewardGrowth?.GetValueOrDefault(channel), maximum);
-            SceneItemSlot[] items = enemy.Rewards.Items.Select(item =>
-            {
-                string channel = (item.Rate & 128) != 0 ? "steal" : "drop";
-                Ff7EnemyItemReplacement? replacement = delta.ItemReplacements?.Where(r => r.Channel == channel && r.FromItemId == item.ItemId && r.MinimumDelta <= growthDelta).OrderBy(r => r.MinimumDelta).LastOrDefault();
-                return replacement is null ? item : item with { ItemId = replacement.ToItemId };
-            }).ToArray();
-            short nativeMorph = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(enemy.Rewards.Raw.Span.Slice(160, 2));
-            Ff7EnemyItemReplacement? morphReplacement = delta.ItemReplacements?.Where(r => r.Channel == "morph" && r.FromItemId == nativeMorph && r.MinimumDelta <= growthDelta).OrderBy(r => r.MinimumDelta).LastOrDefault();
-            uint hp = Ff7EnemyExtensionCatalog.ScaleUnsigned(enemy.MaxHitPoints, level, enemy.Level, delta.Growth?.GetValueOrDefault("hp"), int.MaxValue);
-            result.Add(new(enemy.FormationSlot + 4, enemy.Placement.EnemyId, enemy.Level, level, delta.ScanDescription, draw, hp, (ushort)Grow("mp", enemy.MaxMagicPoints, ushort.MaxValue), (byte)Grow("attack", enemy.Strength, byte.MaxValue), (byte)Grow("magic", enemy.Magic, byte.MaxValue)) { Experience = Reward("exp", enemy.Rewards.Experience, uint.MaxValue), Gil = Reward("gil", enemy.Rewards.Gil, uint.MaxValue), AbilityPoints = (ushort)Reward("ap", enemy.Rewards.AbilityPoints, ushort.MaxValue), Items = items, MorphItemId = morphReplacement?.ToItemId });
+            result.Add(ResolveEnemyExtension(enemy, delta, level));
         }
         return result.ToArray();
     }
+
+    private static Ff7ResolvedEnemyExtension ResolveEnemyExtension(SceneBattleEnemy enemy, Ff7EnemyExtensionDelta delta, ushort level)
+    {
+        int growthDelta = Math.Max(0, level - enemy.Level);
+        int Grow(string stat, int value, int maximum) => delta.Growth?.TryGetValue(stat, out int[]? row) == true ? Ff7EnemyExtensionCatalog.Scale(value, level, enemy.Level, row, maximum) : value;
+        Ff7EnemyDrawSlot[] draw = delta.DrawTiers?.LastOrDefault(t => t.MinimumDelta <= growthDelta)?.Slots ?? [];
+        uint Reward(string channel, uint value, uint maximum) => Ff7EnemyExtensionCatalog.ScaleUnsigned(value, level, enemy.Level, delta.RewardGrowth?.GetValueOrDefault(channel), maximum);
+        SceneItemSlot[] items = enemy.Rewards.Items.Select(item =>
+        {
+            string channel = (item.Rate & 128) != 0 ? "steal" : "drop";
+            Ff7EnemyItemReplacement? replacement = delta.ItemReplacements?.Where(r => r.Channel == channel && r.FromItemId == item.ItemId && r.MinimumDelta <= growthDelta).OrderBy(r => r.MinimumDelta).LastOrDefault();
+            return replacement is null ? item : item with { ItemId = replacement.ToItemId };
+        }).ToArray();
+        short nativeMorph = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(enemy.Rewards.Raw.Span.Slice(160, 2));
+        Ff7EnemyItemReplacement? morphReplacement = delta.ItemReplacements?.Where(r => r.Channel == "morph" && r.FromItemId == nativeMorph && r.MinimumDelta <= growthDelta).OrderBy(r => r.MinimumDelta).LastOrDefault();
+        uint hp = Ff7EnemyExtensionCatalog.ScaleUnsigned(enemy.MaxHitPoints, level, enemy.Level, delta.Growth?.GetValueOrDefault("hp"), int.MaxValue);
+        return new(enemy.FormationSlot + 4, enemy.Placement.EnemyId, enemy.Level, level, delta.ScanDescription, draw, hp, (ushort)Grow("mp", enemy.MaxMagicPoints, ushort.MaxValue), (byte)Grow("attack", enemy.Strength, byte.MaxValue), (byte)Grow("magic", enemy.Magic, byte.MaxValue)) { Experience = Reward("exp", enemy.Rewards.Experience, uint.MaxValue), Gil = Reward("gil", enemy.Rewards.Gil, uint.MaxValue), AbilityPoints = (ushort)Reward("ap", enemy.Rewards.AbilityPoints, ushort.MaxValue), Items = items, MorphItemId = morphReplacement?.ToItemId, LevelProfile = Ff7EnemyExtensionCatalog.Clone(delta) };
+    }
+
 }

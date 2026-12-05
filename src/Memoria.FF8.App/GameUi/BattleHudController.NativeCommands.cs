@@ -63,17 +63,17 @@ public sealed partial class BattleHudController
             return;
         }
         nativeCommandHeldButtons = buttons;
-        suppressLimitUntilRightReleased &= (buttons & 0x2000) != 0;
+        suppressLimitUntilRightReleased &= BattleLimitMenu.RightHeld(buttons);
         RefreshNativeLimitSelection();
         if (!CommandMenuHidden && !scanCommandPage && !SelectingAction && !SelectingTarget)
         {
-            SelectNativeLimit((buttons & 0x2000) != 0 && (buttons & 0x5000) == 0);
+            SelectNativeLimit(BattleLimitMenu.RightHeld(buttons) && BattleLimitMenu.DirectionAllowsReveal(buttons));
         }
     }
 
     private void SelectNativeLimit(bool selected)
     {
-        bool next = selected && !suppressLimitUntilRightReleased && commandIndex == 0 && NativeLimitInspectable;
+        bool next = BattleLimitMenu.SelectsLimit(selected, commandIndex, NativeLimitInspectable, suppressLimitUntilRightReleased);
         if (next != nativeLimitCommandSelected)
         {
             nativeLimitCommandSelected = next;
@@ -285,8 +285,7 @@ public sealed partial class BattleHudController
 
     private void AdvanceCommandRowTransition(TimeSpan elapsed)
     {
-        float progress = (float)(elapsed.TotalSeconds / 0.12);
-        limitCommandReveal = nativeLimitCommandSelected ? Math.Min(1, limitCommandReveal + progress) : Math.Max(0, limitCommandReveal - progress);
+        limitCommandReveal = BattleLimitMenu.AdvanceReveal(limitCommandReveal, nativeLimitCommandSelected, elapsed);
     }
 
     private void PlayCommandCursorSound()

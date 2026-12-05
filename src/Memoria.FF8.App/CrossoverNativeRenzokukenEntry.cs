@@ -17,11 +17,19 @@ internal static partial class CrossoverNativeRenzokukenEntry
 {
     public static CrossoverNativeRenzokukenEntryState Begin(GameAssets game, int hostTarget, BattleModelOwner sourceOwner, BattleModelOwner targetOwner, ushort variant, bool finisherPending, NativeCrtRandomState random, NativeBattleEffectTextureState? sharedTextures = null, byte casterModelId = 0)
     {
-        if (casterModelId >= 11 || sourceOwner.Side != BattleSide.Allies || targetOwner.Side != BattleSide.Enemies || variant is not (141 or 160) || sharedTextures is { Count: not 0 })
+        if (casterModelId >= 11 || sourceOwner.Side != BattleSide.Allies || targetOwner.Side != BattleSide.Enemies || variant is not (141 or 160 or 259 or 332 or 333) || sharedTextures is { Count: not 0 })
         {
             throw new InvalidDataException("The guest Renzokuken entry requires its ordinary native variant and one host enemy.");
         }
-        NativeBattleRenzokuken160Resources resources = variant == 141 ? game.ReadNativeRenzokuken141Resources() : game.ReadNativeRenzokuken160Resources();
+        NativeBattleRenzokuken160Resources resources = variant switch
+        {
+            141 => game.ReadNativeRenzokuken141Resources(),
+            160 => game.ReadNativeRenzokuken160Resources(),
+            259 => game.ReadNativeRenzokuken259Resources(),
+            332 => game.ReadNativeRenzokuken332Resources(),
+            333 => game.ReadNativeRenzokuken333Resources(),
+            _ => throw new InvalidDataException("Unknown ordinary Renzokuken entry.")
+        };
         BattleModelRoster roster = new([sourceOwner, targetOwner]);
         NativeBattleModelAliases aliases = new(roster, [(NativeBattleModelSlot.Decode(0), sourceOwner), (NativeBattleModelSlot.Decode(3), targetOwner)]);
         NativeBattleActionPacketsState packets = NativeBattleActionPacketsState.Create(roster, NativeBattleRetainedActionPackets.FromColdLoaderStorage(new byte[640], new byte[1176]), aliases);
@@ -39,7 +47,9 @@ internal static partial class CrossoverNativeRenzokukenEntry
         {
             memory = memory with { Textures = sharedTextures with { Slots = memory.Textures!.Slots, Count = memory.Textures.Count } };
         }
-        NativeBattleRenzokuken160Frame frame = variant == 141 ? NativeBattleRenzokukenVariantController.Enter61DE70(memory, effect, packets, resources, random) : NativeBattleRenzokuken160Controller.Enter5FF080(memory, effect, packets, resources, random);
+        NativeBattleRenzokuken160Frame frame = variant == 160
+            ? NativeBattleRenzokuken160Controller.Enter5FF080(memory, effect, packets, resources, random)
+            : NativeBattleRenzokukenVariantController.Enter(NativeBattleRenzokukenVariantProfile.ForEffect(variant), memory, effect, packets, resources, random);
         frame = frame with { Memory = frame.Memory with { Textures = frame.Memory.Textures!.Drain505D20(frame.Memory.Arena!).State } };
         return new(hostTarget, sourceOwner, aliases, frame, packets, resources, 0) { CasterModelId = casterModelId };
     }
@@ -52,10 +62,11 @@ internal static partial class CrossoverNativeRenzokukenEntry
         }
         ImmutableArray<NativeBattleRenzokuken160Operation>.Builder operations = ImmutableArray.CreateBuilder<NativeBattleRenzokuken160Operation>();
         NativeBattleRenzokuken160Inputs inputs = new(0, [], actor => actor == source.SourceOwner ? caster : throw new InvalidDataException("The native prelude queried an unbound actor."), Execute);
-        bool firstVariant = source.Resources.ActorResource.MagicId == 141;
-        NativeBattleRenzokuken160Frame frame = firstVariant
-            ? NativeBattleRenzokukenVariantController.Advance61F710(source.Frame, (current, pool, slot) => NativeBattleRenzokukenVariantController.AdvanceController(current, pool, slot, inputs, source.Resources, NativeBattleRenzokukenVariantProfile.Renzokuken141), BeforeParticles)
-            : NativeBattleRenzokuken160Controller.Advance600930(source.Frame, (current, pool, slot) => NativeBattleRenzokuken160Controller.Advance5FF180(current, pool, slot, inputs, source.Resources), BeforeParticles);
+        ushort variant = source.Resources.ActorResource.MagicId;
+        NativeBattleRenzokukenVariantProfile? profile = variant == 160 ? null : NativeBattleRenzokukenVariantProfile.ForEffect(variant);
+        NativeBattleRenzokuken160Frame frame = profile is null
+            ? NativeBattleRenzokuken160Controller.Advance600930(source.Frame, (current, pool, slot) => NativeBattleRenzokuken160Controller.Advance5FF180(current, pool, slot, inputs, source.Resources), BeforeParticles)
+            : NativeBattleRenzokukenVariantController.AdvanceRoot(source.Frame, profile, (current, pool, slot) => NativeBattleRenzokukenVariantController.AdvanceController(current, pool, slot, inputs, source.Resources, profile), BeforeParticles);
         return new(source with { Frame = frame, Callbacks = source.Callbacks + 1 }, operations.ToImmutable());
 
         NativeBattleRenzokuken160Frame Execute(NativeBattleRenzokuken160Frame frame, NativeBattleRenzokuken160Operation operation)

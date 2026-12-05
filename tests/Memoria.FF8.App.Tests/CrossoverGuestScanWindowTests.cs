@@ -4,6 +4,7 @@ using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -25,11 +26,13 @@ public sealed class CrossoverGuestScanWindowTests
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
         Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
         using GameAssets game = new(ff8Root!);
+        using BattleAssets assets = new(ff8Root!);
         NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
         int row = origin.FindPhysicalRow(0);
         int magicCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
+        int drawCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)6) + 20;
         NativeCharacterVital squall = origin.Records[row];
-        origin.Records[row] = squall with { Junction = squall.Junction with { Commands = (uint)magicCommand } };
+        origin.Records[row] = squall with { Junction = squall.Junction with { Commands = (uint)(magicCommand | drawCommand << 8) } };
         origin = origin.ChangeMagicStock(row, CrossoverGuestHostActions.ScanMagicId, 1, MagicOperationReason.ScriptReward, out _);
         GameplaySaveComponentDocument sourceDocument = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(origin) };
         using Ff7Session initial = Ff7Session.NewGame(installation);
@@ -54,17 +57,46 @@ public sealed class CrossoverGuestScanWindowTests
         scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         scene.ConfigureSharedControls(new KeyboardInput { Profile = ControlsProfile.CreateDefault() }, new GameplayClock());
         Ff7BattleSession battle = EnterReadyBattle(source);
+        BattleActionDefinition nativeScan = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == CrossoverGuestHostActions.ScanMagicId);
+        BattleSession originBattle = new(new()
+        {
+            Name = "Scan command input",
+            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]),
+            Combatants =
+            [
+                new() { Id = "guest", Name = "Squall", IsPlayer = true, CurrentHp = 100, MaximumHp = 100, InitialAtb = BattleSession.AtbMaximum,
+                    Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw], MagicStocks = [new(CrossoverGuestHostActions.ScanMagicId, 1)] },
+                new() { Id = "foe", Name = "Foe", ModelId = 1, CurrentHp = 100, MaximumHp = 100 }
+            ],
+            ActionDefinitions = [nativeScan]
+        }, BattleAtbMode.Normal);
+        List<BattleInput> originSubmitted = [];
+        BattleHudController originHud = new(originBattle, (_, _) => { }, () => { }, () => { }, execute: originSubmitted.Add, readPresentationUi: BattleHudTestPresentation.Visible);
         Step(0, Keys.Left);
+        originHud.Navigate(MenuInput.Left);
+        Assert.True(originHud.ShowingScanCommandPage);
+        Assert.Equal(originHud.WaitInteraction, scene.CurrentGuestBattleInteraction);
         Draw();
         var scan = Assert.Single(scene.BattlePointerRows, row => row.Category?.Name == "Scan" && row.Argument == CrossoverGuestHostActions.ScanMagicId);
         Click(scan.Bounds);
+        BattleCombatant originActor = originBattle.Combatants.Single(actor => actor.IsPlayer);
+        BattleCombatant originEnemy = originBattle.Combatants.Single(actor => !actor.IsPlayer);
+        Assert.True(originHud.ScanCommandAvailable, $"Installed Scan {nativeScan.NativeAction}; admitted {originBattle.SupportsExpandedAction(nativeScan)}, stock {originBattle.GetAvailableMagicCasts(originActor.Id, nativeScan.Id)}, reveal {originBattle.CanRecordPartyScan(originEnemy)}, target {BattleSession.IsValidSelectedActionTarget(originActor, nativeScan, originEnemy)}.");
+        originHud.Navigate(MenuInput.Confirm);
+        Assert.Equal(BattleWaitInteraction.Target, originHud.WaitInteraction);
+        Assert.Equal(originHud.WaitInteraction, scene.CurrentGuestBattleInteraction);
+        originHud.Navigate(MenuInput.Confirm);
+        Assert.False(originHud.ShowingScanCommandPage);
         Draw();
         var targetRow = scene.BattlePointerRows.First(row => row.Category?.Name == "Scan" && row.Target is not null);
         int selected = targetRow.Target!.Value.Slot;
         Step(0);
         Click(targetRow.Bounds);
         Ff7BattleQueuedCommand queued = Assert.Single(battle.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>(), command => command.ActorSlot == 0);
-        Assert.Equal(CrossoverGuestHostActions.ScanMagicId, queued.GuestAbility);
+        BattleInput nativeQueued = Assert.Single(originSubmitted);
+        Assert.Equal(BattleAbility.Magic, nativeQueued.Ability);
+        Assert.Equal("foe", nativeQueued.TargetId);
+        Assert.Equal(nativeQueued.ActionId, queued.GuestAbility);
         Assert.Equal((ushort)(1 << selected), queued.TargetMask);
         var mixedField = typeof(Ff7Scene).GetField("mixedCombat", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         CrossoverGuestHostActions guest = ((CrossoverMixedBattle)mixedField.GetValue(scene)!).GuestAt(0)!;
@@ -213,6 +245,20 @@ public sealed class CrossoverGuestScanWindowTests
         Assert.Equal(beforeReview, JsonSerializer.Serialize(knownBattle.Capture()));
         Assert.Empty(ReadActions(scene.Capture()).CommittedSpells!.Value);
         Assert.Null(ReadScan(scene.Capture()));
+
+        Step(0);
+        Step(0, Keys.C);
+        Step(0);
+        Step(0, Keys.Right);
+        Draw();
+        var draw = Assert.Single(scene.BattlePointerRows, row => row.Category?.Name == "Draw" && row.Argument is null);
+        Step(0);
+        Click(draw.Bounds);
+        originHud.Choose(originHud.Commands.ToList().IndexOf(BattleAbility.Draw));
+        Assert.False(originHud.ShowingDrawList);
+        Assert.Equal(BattleWaitInteraction.Commands, originHud.WaitInteraction);
+        Assert.Equal(originHud.WaitInteraction, scene.CurrentGuestBattleInteraction);
+        Assert.Equal("No drawable entries remain.", scene.BattleCommandRejectionReason);
 
         Ff7BattleSession EnterReadyBattle(CombinedSessionSave save, ushort formation = 300)
         {

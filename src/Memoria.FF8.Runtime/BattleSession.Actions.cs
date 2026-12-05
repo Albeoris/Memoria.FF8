@@ -119,7 +119,7 @@ public sealed partial class BattleSession
         int magicMode = actor.IsPlayer && casts.Length == 2 && (NativeBattleStatusBits(actor) & 0x60000) == 0x40000 ? 3 : 0;
         BattleAttackCommand queued = new(actorId, targetId, request, ability, actionId, drawCast) { MagicCasts = casts, NativeMagicCastMode = magicMode, ReservedNativeItemSlot = reservedItemSlot, NativeQueuedCommand = ability == BattleAbility.GuardianForce ? (byte)254 : nativeMenuCommand, StrategicEmergencyCure = strategicEmergencyCure };
         queued = EnsureMagicReservation(actor, queued with { SmartAttack = pendingSmartAttack });
-        OnNativePlayerCommandSubmitted(actor, nativeMenuCommand);
+        OnNativePlayerCommandSubmitted(actor, queued.NativeQueuedCommand!.Value);
         if (ability == BattleAbility.GuardianForce)
         {
             QueueGuardianForce(actor, queued);

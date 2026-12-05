@@ -19,12 +19,15 @@ internal sealed partial class CrossoverGuestHostActions
         return stocks.Where(stock => stock.ItemId is > 0 and <= battleItemCount && stock.Count != 0 && battleItems.Contains(stock.ItemId)).Select(stock => (ushort)stock.ItemId).Distinct().OrderBy(id => order is null ? id - 1 : order[id - 1]).ToArray();
     }
     public int ItemStock(ushort item) => ItemIds.Contains(item) ? encounter.Items!.Slots.SingleOrDefault(stock => stock.ItemId == item)?.Count ?? 0 : 0;
+    public bool ItemTargetsGroup(ushort item) => (OriginalItem(item).TargetFlags & 0x30) is 0 or 0x20;
+    public bool ItemTargetsBothSides(ushort item) => (OriginalItem(item).TargetFlags & 0x30) == 0x20;
+
     public string ItemName(ushort item) => OriginalItem(item).Name ?? throw new InvalidDataException("The original item has no localized source name.");
 
     public bool SupportsItem(ushort item, Ff7BattleGuestAttackTarget target)
     {
         BattleNativeAction? original = FindItemAction(item);
-        return kit.Commands.Contains((byte)4) && HasOriginItems && original?.TargetFlags is byte flags && CanSelectTarget(flags, target.Slot, ItemCuresPetrify(original)) && OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, target.Slot) is null && PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot) is null;
+        return (kit.Commands.Contains((byte)4) || encounter.Items?.PendingFor(ActorSlot, autoPotion: true)?.Selection.ItemId == item) && HasOriginItems && original?.TargetFlags is byte flags && CanSelectTarget(flags, target.Slot, ItemCuresPetrify(original)) && OriginItemUnsupportedReason(original) is null && ItemOriginStatusUnsupportedReason(original, target.Slot) is null && PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot) is null;
     }
 
     internal string? ItemTargetUnsupportedReason(ushort item, int target)
@@ -74,7 +77,7 @@ internal sealed partial class CrossoverGuestHostActions
         BattleNativeAction action = OriginalItem(item);
         if (action.AttackType == 28 && OriginItemUnsupportedReason(action) is null)
         {
-            return new(0) { OffensiveContact = CrossoverBattleAbilityRules.Describe(kit, action) };
+            return new(0) { OffensiveContact = DescribeOriginAction(action) };
         }
         return DescribeOriginItem(action, kit.StatusPassives);
     }
@@ -85,9 +88,9 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "The native item requires a combat or progression operation that the recovery bridge cannot represent.";
         }
-        if (original.HitCount != 1 || original.TargetFlags is not byte flags || (flags & 2) != 0 || (flags & 0x30) != 0x10 || (flags & 1) != 0 && original.AttackType != 5)
+        if (original.HitCount != 1 || original.TargetFlags is not byte flags || (flags & 2) != 0 || (flags & 0x30) == 0x30 || (flags & 1) != 0 && original.AttackType != 5)
         {
-            return "The native item requires a target group or selection process outside the single-recipient recovery bridge.";
+            return "The native item requires an unsupported target selection process.";
         }
         if (original.AttackType == 28)
         {
@@ -171,15 +174,15 @@ internal sealed partial class CrossoverGuestHostActions
         bool medData = (original.AttackFlags & 3) == 2 && (statusPassives & 2) != 0;
         if (original.AttackType == 32)
         {
-            return new(0, removed, MaximumHitPointFraction: original.Power, FractionRecoveryLimit: (original.AttackFlags & 8) != 0 ? (ushort)60000 : (ushort)9999, RecoveryMultiplier: medData ? (byte)2 : (byte)1) { RemoveParameterStatuses = ItemRecoveryParameterStatuses(original), RemoveOriginSavedStatuses = ItemRecoveryOriginSavedStatuses(original) };
+            return new(0, removed, MaximumHitPointFraction: original.Power, FractionRecoveryLimit: checked((ushort)NativeBattleDamage.HitPointLimit(original.AttackFlags)), RecoveryMultiplier: medData ? (byte)2 : (byte)1) { RemoveParameterStatuses = ItemRecoveryParameterStatuses(original), RemoveOriginSavedStatuses = ItemRecoveryOriginSavedStatuses(original), SourceRecoveryRolls = 2 };
         }
-        int maximum = (original.AttackFlags & 8) != 0 ? 60_000 : 9_999;
-        return new(checked((ushort)Math.Min(maximum, 50 * original.Power * (medData ? 2 : 1))), removed) { RemoveParameterStatuses = ItemRecoveryParameterStatuses(original), RemoveOriginSavedStatuses = ItemRecoveryOriginSavedStatuses(original) };
+        int maximum = NativeBattleDamage.HitPointLimit(original.AttackFlags);
+        return new(checked((ushort)Math.Min(maximum, 50 * original.Power * (medData ? 2 : 1))), removed) { RemoveParameterStatuses = ItemRecoveryParameterStatuses(original), RemoveOriginSavedStatuses = ItemRecoveryOriginSavedStatuses(original), SourceRecoveryRolls = 2 };
     }
 
     public void ReserveItem(Ff7BattleGuestItemSelection selection)
     {
-        if (encounter.Items is not { } inventory || selection.RequestId != host.RequestId || selection.ActorSlot != ActorSlot || selection.SubmittedAt != host.Tick || ItemStock(selection.ItemId) == 0)
+        if (encounter.Items is not { } inventory || selection.RequestId != host.RequestId || selection.ActorSlot != ActorSlot || selection.SubmittedAt != host.Tick || (selection.AutoPotion ? OriginItemCount(selection.ItemId) : ItemStock(selection.ItemId)) == 0)
         {
             throw new InvalidDataException("The guest item does not belong to the current original inventory and host turn.");
         }
@@ -190,6 +193,13 @@ internal sealed partial class CrossoverGuestHostActions
     {
         encounter.Items = (encounter.Items ?? throw new InvalidDataException("The guest has no origin inventory owner.")).Complete(ActorSlot, target, item, refund: true);
     }
+
+    public void CompleteCancelledAutoPotion(ushort item)
+    {
+        encounter.Items = (encounter.Items ?? throw new InvalidDataException("The guest has no origin inventory owner.")).Complete(ActorSlot, ActorSlot, item, refund: false, autoPotion: true);
+    }
+
+    private int OriginItemCount(ushort item) => encounter.Items?.Slots.SingleOrDefault(stock => stock.ItemId == item)?.Count ?? 0;
 
     public void PrepareItem(Ff7BattleGuestPhysicalHit value)
     {
@@ -252,7 +262,9 @@ internal sealed partial class CrossoverGuestHostActions
 
     private void BeginItem(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target)
     {
-        if (Invocation is not null || prepared is not { PreparedContact: { } receipt } hit || receipt.Invocation != invocation || encounter.Items is not { } inventory || inventory.PendingFor(ActorSlot) is not { } cost || !SupportsItem(invocation.GuestAbility, target) || cost.Selection.ItemId != invocation.GuestAbility || cost.Selection.TargetSlot != target.Slot)
+        bool grouped = !preparedGroup.IsEmpty;
+        bool autoPotion = invocation.Reaction == Ff7BattleGuestReaction.AutoPotion;
+        if (Invocation is not null || prepared is not { PreparedContact: { } receipt } hit || (receipt.Invocation with { TargetSlot = invocation.TargetSlot }) != invocation || encounter.Items is not { } inventory || inventory.PendingFor(ActorSlot, autoPotion) is not { } cost || !SupportsItem(invocation.GuestAbility, target) || cost.Selection.ItemId != invocation.GuestAbility || cost.Selection.TargetSlot != invocation.TargetSlot || !grouped && receipt.Invocation.TargetSlot != target.Slot)
         {
             throw new InvalidDataException("The guest item requires one reserved origin unit and one prepared host receipt.");
         }
@@ -262,15 +274,15 @@ internal sealed partial class CrossoverGuestHostActions
         CrossoverNativeMagicPresentationState? program;
         try
         {
-            NativeBattleContactHalf contact = PreparedPresentationContact(original, receipt, ReadPresentationOwner(target.Slot));
-            program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, contact, original, encounter.GlobalRandom, CreateArena(placement));
+            ImmutableArray<CrossoverNativeMagicTarget> targets = PresentationTargets(grouped ? preparedGroup : [hit], original);
+            program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), targets: targets);
         }
         catch (NotSupportedException error) when (CanOmitPresentation(original, error))
         {
             LastPresentationOmission = new(invocation, original.MagicId, error.Message);
             program = null;
         }
-        encounter.Items = inventory.Complete(ActorSlot, target.Slot, invocation.GuestAbility, refund: false);
+        encounter.Items = inventory.Complete(ActorSlot, invocation.TargetSlot, invocation.GuestAbility, refund: false, autoPotion: autoPotion);
         if (program is null)
         {
             fallback = new(invocation, original, hit) { ItemCost = cost };
@@ -278,8 +290,9 @@ internal sealed partial class CrossoverGuestHostActions
         else
         {
             BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
-            fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, hit, null, program, false) { ItemCost = cost };
+            fire = new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, hit, null, program, false) { ItemCost = cost, GroupPrepared = preparedGroup };
         }
+        preparedGroup = [];
         prepared = null;
     }
 }

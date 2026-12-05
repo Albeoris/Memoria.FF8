@@ -2,11 +2,17 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7BattleGuestItemSelection(long RequestId, long SubmittedAt, int ActorSlot, int TargetSlot, ushort ItemId);
+public sealed record Ff7BattleGuestItemSelection(long RequestId, long SubmittedAt, int ActorSlot, int TargetSlot, ushort ItemId)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoPotion { get; init; }
+}
 public sealed record Ff7BattleGuestItemEffect(ushort HitPoints, uint RemoveStatuses = 0, byte ReviveDivisor = 0, byte MaximumHitPointFraction = 0, ushort FractionRecoveryLimit = 9999, byte RecoveryMultiplier = 1)
 {
     [JsonIgnore]
     public Ff7BattleGuestPhysicalHit? OffensiveContact { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public byte SourceRecoveryRolls { get; init; }
     public uint RemoveParameterStatuses { get; init; }
     public ushort RemoveOriginSavedStatuses { get; init; }
 }
@@ -24,9 +30,12 @@ public interface IFf7BattleGuestItems
     bool HasOriginItems { get; }
     IReadOnlyList<ushort> ItemIds { get; }
     int ItemStock(ushort item);
+    bool ItemTargetsGroup(ushort item) => false;
+    bool ItemTargetsBothSides(ushort item) => false;
     bool SupportsItem(ushort item, Ff7BattleGuestAttackTarget target);
     Ff7BattleGuestItemEffect DescribeItem(ushort item);
     void ReserveItem(Ff7BattleGuestItemSelection selection);
     void CancelItem(int target, ushort item);
+    void CompleteCancelledAutoPotion(ushort item) { }
     void PrepareItem(Ff7BattleGuestPhysicalHit prepared);
 }

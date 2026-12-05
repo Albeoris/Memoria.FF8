@@ -27,8 +27,9 @@ public sealed class CrossoverNativeRenzokukenSelectionTests
         Assert.Same(ready, ready.ObserveReady(100, source, 1, false, kit));
         CrossoverNativeRenzokukenSelection cold = JsonSerializer.Deserialize<CrossoverNativeRenzokukenSelection>(JsonSerializer.Serialize(ready))!;
         cold.Validate(100);
-        CrossoverNativeRenzokukenSelection selected = cold.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
-        Assert.Equal(new CrossoverNativeRenzokukenPlan(141, 0), plan);
+        IReadOnlyList<ushort> targetMagicIds = CrossoverNativeRenzokukenSelection.ReadDefaultTargetSelectors(assets);
+        CrossoverNativeRenzokukenSelection selected = cold.Select(kit.FinisherFlags, targetMagicIds, out CrossoverNativeRenzokukenPlan plan);
+        Assert.Equal(new CrossoverNativeRenzokukenPlan(332, 0), plan);
         Assert.Equal(native.Indexes[0] + 4, selected.Random.Indexes[0]);
         Assert.Null(selected.ReadyTick);
 

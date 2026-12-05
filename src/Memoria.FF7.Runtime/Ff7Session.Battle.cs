@@ -26,6 +26,8 @@ public sealed partial class Ff7Session
     private readonly HashSet<ushort> scannedEnemies = [];
 
     public Ff7BattleSession? Battle { get; private set; }
+    public Func<IReadOnlyList<Ff7BattleGuestSlotState>>? PrepareOpeningBattleGuests { get; set; }
+    public Action? CancelOpeningBattleGuests { get; set; }
     private Ff7EnemyExtensionCatalog? enemyExtensions;
     private Func<IReadOnlyList<int>>? enemyExtensionPartyLevels;
     private Func<Ff7EnemyLevelRules?>? enemyExtensionLevelRules;
@@ -95,9 +97,21 @@ public sealed partial class Ff7Session
 
     private Ff7BattleSession CreateBattle(SceneFormation formation, long requestId, ushort flags, byte requestMode, int track, FieldVariables variables, Ff7BattleSnapshot? previousFormation = null)
     {
-        IReadOnlyList<int>? guestCharacters = GuestFieldVitals?.StoryCharacters;
-        HashSet<int>? guestSlots = guestCharacters is { Count: > 0 } ? Enumerable.Range(0, Progress.Party.Length).Where(slot => guestCharacters.Contains(Progress.Party[slot])).ToHashSet() : null;
-        return new(formation, Progress, battleKernel!, executable.NativeMateriaStatModifiers, requestId, flags, animations: battleAnimations, limits: battleLimits, beatRushSymbols: beatRushSymbols, requestMode: requestMode, musicTrack: track > 0 ? track : null, bigShotChargeRotation: previousFormation?.BigShotChargeRotation ?? battleBigShotChargeRotation, bigShotCounterRotation: previousFormation?.BigShotCounterRotation ?? battleBigShotCounterRotation, searchScopeScaleCounter: previousFormation?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, cameraScripts: LoadBattleCameraScripts(Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, (flags & 4) != 0)), cameraPresentationCounter: previousFormation?.Camera?.Scripts.PresentationCounter ?? battleCameraPresentationCounter, silkDirection: previousFormation?.SilkDirection ?? battleSilkDirection, enemyExtensions: enemyExtensions, enemyExtensionPartyLevels: enemyExtensionPartyLevels?.Invoke(), initialSaveBank1: Ff7BattleSession.CaptureNativeSaveBank(variables), previousFormation: previousFormation, systemMessages: battleSystemMessages, commandResources: battleCommandResources, enemyLevelRules: enemyExtensionLevelRules?.Invoke(), guestEquipmentSlots: guestSlots);
+        IReadOnlyList<Ff7BattleGuestSlotState>? openingGuests = previousFormation is null ? PrepareOpeningBattleGuests?.Invoke() : null;
+        try
+        {
+            IReadOnlyList<int>? guestCharacters = GuestFieldVitals?.StoryCharacters;
+            HashSet<int>? guestSlots = guestCharacters is { Count: > 0 } ? Enumerable.Range(0, Progress.Party.Length).Where(slot => guestCharacters.Contains(Progress.Party[slot])).ToHashSet() : null;
+            return new(formation, Progress, battleKernel!, executable.NativeMateriaStatModifiers, requestId, flags, animations: battleAnimations, limits: battleLimits, beatRushSymbols: beatRushSymbols, requestMode: requestMode, musicTrack: track > 0 ? track : null, bigShotChargeRotation: previousFormation?.BigShotChargeRotation ?? battleBigShotChargeRotation, bigShotCounterRotation: previousFormation?.BigShotCounterRotation ?? battleBigShotCounterRotation, searchScopeScaleCounter: previousFormation?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, cameraScripts: LoadBattleCameraScripts(Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, (flags & 4) != 0)), cameraPresentationCounter: previousFormation?.Camera?.Scripts.PresentationCounter ?? battleCameraPresentationCounter, silkDirection: previousFormation?.SilkDirection ?? battleSilkDirection, enemyExtensions: enemyExtensions, enemyExtensionPartyLevels: previousFormation is null && openingGuests is not { Count: > 0 } ? enemyExtensionPartyLevels?.Invoke() : null, initialSaveBank1: Ff7BattleSession.CaptureNativeSaveBank(variables), previousFormation: previousFormation, systemMessages: battleSystemMessages, commandResources: battleCommandResources, enemyLevelRules: enemyExtensionLevelRules?.Invoke(), guestEquipmentSlots: guestSlots, openingGuests: openingGuests);
+        }
+        catch
+        {
+            if (openingGuests is not null)
+            {
+                CancelOpeningBattleGuests?.Invoke();
+            }
+            throw;
+        }
     }
 
     private void AdvanceBattle(bool waitForCommand, bool confirmLimit, bool escapeHeld, bool turnBased)

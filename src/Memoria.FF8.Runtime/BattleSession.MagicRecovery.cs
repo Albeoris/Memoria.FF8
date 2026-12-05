@@ -15,7 +15,7 @@ public sealed partial class BattleSession
             return null;
         }
         BattleActionDefinition[] spells = definition.ActionDefinitions.Where(action => action.Ability == BattleAbility.Magic && action.Available && GetAvailableMagicCasts(actorId, action.Id) > 0).ToArray();
-        List<(BattleActionDefinition Action, BattleCombatant Target, int Removed, double Revived, BattleDamageForecast? Healing)> candidates = [];
+        List<BattleMagicRecoveryCandidate<string>> candidates = [];
         foreach (BattleCombatant target in allies.Where(target => target.Slot.HasValue).OrderBy(target => target.Slot!.Value.Position))
         {
             foreach (BattleActionDefinition action in spells.OrderBy(action => action.Id))
@@ -28,36 +28,20 @@ public sealed partial class BattleSession
                 if (!target.IsAlive && (removable.Saved & 1) != 0)
                 {
                     double revived = action.NativeAction is { } revive ? revive.AttackType == 6 ? target.MaximumHp : Math.Max(1, target.MaximumHp / definition.Tuning.BattleMinorRevivalDivisor) : action.Power == 0 ? Math.Max(1, target.MaximumHp / 8) : target.MaximumHp;
-                    candidates.Add((action, target, 0, revived, null));
+                    candidates.Add(new(action.Id, target.Id, target.Slot!.Value.Position, 0, 0, revived));
                     continue;
                 }
                 int removed = BitOperations.PopCount((uint)(removable.Saved & ~1)) + BitOperations.PopCount(removable.Battle);
                 BattleDamageForecast? healing = target.IsAlive && target.CurrentHp < target.MaximumHp ? ForecastRecoveryMagic(actor, target, action) : null;
                 if (removed > 0 || healing?.ExpectedDamage > 0)
                 {
-                    candidates.Add((action, target, removed, 0, healing));
+                    candidates.Add(new(action.Id, target.Id, target.Slot!.Value.Position, target.MaximumHp - target.CurrentHp, removed, Healing: healing));
                 }
             }
         }
-        var revival = candidates.Where(candidate => candidate.Revived > 0).OrderByDescending(candidate => candidate.Revived).ThenBy(candidate => candidate.Target.Slot!.Value.Position).ThenBy(candidate => candidate.Action.Id).FirstOrDefault();
-        if (revival.Action is not null)
-        {
-            return new(revival.Action.Id, revival.Target.Id, revival.Revived, 1);
-        }
-        var status = candidates.Where(candidate => candidate.Removed > 0).OrderByDescending(candidate => candidate.Removed).ThenBy(candidate => candidate.Target.Slot!.Value.Position).ThenBy(candidate => candidate.Action.Id).FirstOrDefault();
-        if (status.Action is not null)
-        {
-            return new(status.Action.Id, status.Target.Id);
-        }
-        var injured = candidates.Where(candidate => candidate.Healing?.ExpectedDamage > 0).OrderByDescending(candidate => candidate.Target.MaximumHp - candidate.Target.CurrentHp).ThenBy(candidate => candidate.Target.Slot!.Value.Position).FirstOrDefault();
-        if (injured.Action is null)
-        {
-            return null;
-        }
-        var heals = candidates.Where(candidate => candidate.Target.Id == injured.Target.Id && candidate.Healing?.ExpectedDamage > 0).ToArray();
-        var reliable = heals.Where(candidate => candidate.Healing!.KillProbability >= 0.8).OrderBy(candidate => candidate.Healing!.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).ToArray();
-        var chosen = reliable.Length > 0 ? reliable[0] : heals.OrderByDescending(candidate => candidate.Healing!.ExpectedDamage).ThenBy(candidate => candidate.Action.Id).First();
-        return new(chosen.Action.Id, chosen.Target.Id, chosen.Healing!.ExpectedDamage, chosen.Healing.KillProbability);
+        return BattleMagicRecoveryRules.Choose(candidates) is { } choice
+            ? new(choice.ActionId, choice.Target, choice.Revived > 0 ? choice.Revived : choice.Healing?.ExpectedDamage ?? 0, choice.Revived > 0 ? 1 : choice.Healing?.KillProbability ?? 0)
+            : null;
     }
 
     private BattleDamageForecast? ForecastRecoveryMagic(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, bool angelWingTactics = false)

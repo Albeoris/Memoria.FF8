@@ -84,7 +84,7 @@ public sealed partial class Ff7BattleSession
 
     private bool SubmitGuestMagicTargets(int slot, ushort targets, ushort ability, bool group)
     {
-        if (ability == 0 || Outcome != Ff7BattleOutcome.Fighting || GetGuestAttack(slot) is not IFf7BattleGuestAttack guest || ReadyPlayer != slot || !CanAct(Actor(slot)))
+        if (ability is 0 or 0xF00B or 0xF00C or 0xF00D || Outcome != Ff7BattleOutcome.Fighting || GetGuestAttack(slot) is not IFf7BattleGuestAttack guest || ReadyPlayer != slot || !CanAct(Actor(slot)))
         {
             return false;
         }
@@ -93,8 +93,7 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
-        StageGuestMagic(slot, targets, ability, group || !option.SelectSingle, confirmed: false);
-        return true;
+        return StageGuestMagic(slot, targets, ability, group || !option.SelectSingle, confirmed: false);
     }
 
     /// <summary>Admits a final manual target selection to the normal queue and its authoritative presentation check.</summary>
@@ -102,7 +101,7 @@ public sealed partial class Ff7BattleSession
     public bool TrySubmitConfirmedGuestMagic(int slot, ushort ability, ushort targets, bool group, out string? refusal)
     {
         refusal = null;
-        if (ability == 0 || ReadyPlayer != slot || GetGuestAttack(slot) is not IFf7BattleGuestAttack guest || !AllowsConfirmedGuestMagic(guest, ability) || MaximumMagicCasts(slot, ability) > 1)
+        if (ability == 0 || ReadyPlayer != slot || GetGuestAttack(slot) is not IFf7BattleGuestAttack guest || guest is IFf7BattleGuestGuardian guardian && guardian.IsGuardianForceAbility(ability) || !AllowsConfirmedGuestMagic(guest, ability) || MaximumMagicCasts(slot, ability) > 1)
         {
             return false;
         }
@@ -121,8 +120,7 @@ public sealed partial class Ff7BattleSession
                 return false;
             }
         }
-        StageGuestMagic(slot, targets, ability, group || !option.SelectSingle, confirmed: true);
-        return true;
+        return StageGuestMagic(slot, targets, ability, group || !option.SelectSingle, confirmed: true);
     }
 
     private static bool AllowsConfirmedGuestMagic(IFf7BattleGuestAttack guest, ushort ability)
@@ -154,12 +152,23 @@ public sealed partial class Ff7BattleSession
         return (guest is IFf7BattleGuestGroupMagic or IFf7BattleGuestCompositeActions) && (!option.SelectSingle || option.GroupUses > 0) && targets == ((option.CandidateTargets ?? option.ValidTargets) & side);
     }
 
-    private void StageGuestMagic(int slot, ushort targets, ushort ability, bool grouped, bool confirmed)
+    private bool StageGuestMagic(int slot, ushort targets, ushort ability, bool grouped, bool confirmed)
     {
-        byte command = (byte)Ff7BattleCommand.Magic;
-        Ff7BattleQueuedCommand action = new(Ff7BattleCommandQueue.ReadyPriority(command), slot, command, ability, targets, GroupTarget: grouped) { GuestAttack = true, GuestAbility = ability, GuestPresentationConfirmed = confirmed };
-        state = state with { Queue = Ff7BattleCommandQueue.StageReady(state.Queue, action) };
+        if (GetGuestAttack(slot) is IFf7BattleGuestGuardian guardian && guardian.IsGuardianForceAbility(ability))
+        {
+            if (!guardian.StartGuardianForceCharge(ability, targets, grouped))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            byte command = (byte)Ff7BattleCommand.Magic;
+            Ff7BattleQueuedCommand action = new(Ff7BattleCommandQueue.ReadyPriority(command), slot, command, ability, targets, GroupTarget: grouped) { GuestAttack = true, GuestAbility = ability, GuestPresentationConfirmed = confirmed };
+            state = state with { Queue = Ff7BattleCommandQueue.StageReady(state.Queue, action) };
+        }
         Replace(Actor(slot) with { AwaitingTurn = false });
+        return true;
     }
 
     private void DispatchGuestGroupMagic(Ff7BattleQueuedCommand command, IFf7BattleGuestAttack guest, Ff7BattleGuestInvocation invocation)

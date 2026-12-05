@@ -11,7 +11,9 @@ internal sealed partial class CrossoverGuestHostActions
 
     public IReadOnlyList<int> MagicCastCounts(ushort ability)
     {
-        return host.GuestMagicCastCounts(ActorSlot, ability);
+        return SupportsMagicSequence(ability)
+            ? NativeBattleMagicRepetition.PlayerCounts(host.GetGuestOriginBattleStatuses(ActorSlot), MagicStock(ability), kit.StatusPassives)
+            : [1];
     }
 
     public int MagicCastCost(ushort ability, int casts)

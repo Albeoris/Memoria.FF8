@@ -113,8 +113,11 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("Guest speed disagrees with its original encounter projection.");
         }
-        SetGuestSlotState(guest with { BaseDexterity = initialDexterity });
-        RefreshGuestSpeedDenominator();
+        if (guest.BaseDexterity is null)
+        {
+            SetGuestSlotState(guest with { BaseDexterity = initialDexterity });
+            RefreshGuestSpeedDenominator();
+        }
     }
 
     private void RefreshGuestSpeedDenominator()

@@ -11,14 +11,11 @@ public sealed partial class BattleHudController
     private readonly List<string> selectedMagicTargets = [];
 
     public int MagicCastCount => magicCastCount;
+    internal BattleWaitInteraction WaitInteraction => BattleMenuInteraction.Read(SelectingTarget, SelectingAction, SelectedCommand == BattleAbility.Magic && magicCastCountSelected, SelectingNativeSlots);
+
     internal void PublishWaitInteraction()
     {
-        BattleWaitInteraction interaction = SelectingTarget ? BattleWaitInteraction.Target
-            : SelectingNativeSlots ? BattleWaitInteraction.SlotSearch
-            : SelectingAction && SelectedCommand == BattleAbility.Magic && magicCastCountSelected ? BattleWaitInteraction.MagicCastCount
-            : SelectingAction ? BattleWaitInteraction.ActionList
-            : BattleWaitInteraction.Commands;
-        session.PublishWaitInteraction(interaction);
+        session.PublishWaitInteraction(WaitInteraction);
     }
     public bool CanConfirmMagicTargets => SelectingTarget && SelectedCommand == BattleAbility.Magic && selectedMagicTargets.Count > 0;
     public string MagicConfirmBindingHint { get; set; } = new KeyboardInput().BindingPrompt(ControlAction.Card);
@@ -64,8 +61,7 @@ public sealed partial class BattleHudController
             IReadOnlyList<int> choices = session.GetPlayerMagicCastCounts(actor.Id, action.Id);
             if (choices.Count != 0)
             {
-                int index = choices.ToList().IndexOf(magicCastCount);
-                magicCastCount = choices[(Math.Max(0, index) + direction + choices.Count) % choices.Count];
+                magicCastCount = BattleMagicMenu.CycleCastCount(choices, magicCastCount, direction);
                 magicCastCountSelected = true;
                 selectedMagicTargets.Clear();
                 SetSystemMessage(() => FormatSystemText("battle.ui.changemagiccastcount.magic.page.up.down.number.of.casts", "Magic \u00D7{0}. Page Up/Down: number of casts.", magicCastCount));
@@ -85,10 +81,7 @@ public sealed partial class BattleHudController
         if (SelectedCommand == BattleAbility.Magic && SelectedAction is { } action)
         {
             IReadOnlyList<int> choices = session.GetPlayerMagicCastCounts(actor.Id, action.Id);
-            if (!magicCastCountSelected || !choices.Contains(magicCastCount))
-            {
-                magicCastCount = choices.Count == 0 ? 1 : choices[^1];
-            }
+            magicCastCount = BattleMagicMenu.ResolveCastCount(choices, magicCastCount, magicCastCountSelected);
         }
     }
 

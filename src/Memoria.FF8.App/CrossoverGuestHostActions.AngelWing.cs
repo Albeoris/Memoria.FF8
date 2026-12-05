@@ -102,7 +102,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private AngelWingTacticScores ScoreAngelWingTargets(BattleNativeAction action, ushort targets, AngelWingPolicy policy, bool randomTarget, Dictionary<int, AngelWingRecipientScore>? recipientScores = null)
     {
-        Ff7BattleGuestPhysicalHit hit = AmplifyAngelWingMagic(CrossoverBattleAbilityRules.Describe(kit, action), tactics: true);
+        Ff7BattleGuestPhysicalHit hit = AmplifyAngelWingMagic(DescribeOriginAction(action), tactics: true);
         Ff7BattleAiActor[] recipients = host.Actors.Where(actor => (targets & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor).ToArray();
         return AngelWingTacticPlanner.ScoreTargets(recipients, ReadScore, randomTarget);
 

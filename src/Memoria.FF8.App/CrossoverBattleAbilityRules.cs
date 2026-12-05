@@ -28,7 +28,11 @@ internal static class CrossoverBattleAbilityRules
         {
             return "This command requires its native invocation process.";
         }
-        if (action.AttackType is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 11 or 15 or 20 or 21 or 22 or 25 or 26 or 27 or 28 or 29 or 32 or 35 or 36))
+        if (action.Command == 28)
+        {
+            return null;
+        }
+        if (action.AttackType is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 11 or 13 or 15 or 16 or 18 or 20 or 21 or 22 or 25 or 26 or 27 or 28 or 29 or 32 or 35 or 36))
         {
             return $"Native attack type {action.AttackType} requires a combat operation that the bridge cannot represent.";
         }
@@ -42,17 +46,21 @@ internal static class CrossoverBattleAbilityRules
         return null;
     }
 
-    public static Ff7BattleGuestPhysicalHit Describe(CrossoverFf8BattleKit kit, BattleNativeAction action, int? abilityLevel = null, int damagePercent = 0)
+    public static Ff7BattleGuestPhysicalHit Describe(CrossoverFf8BattleKit kit, BattleNativeAction action, int? abilityLevel = null, int damagePercent = 0, int? guardianForceDamageLimit = null)
     {
         if (UnsupportedReason(action) is { } reason)
         {
             throw new NotSupportedException(reason);
         }
-        bool physical = action.AttackType is 1 or 7 or 9 or 36;
+        if (action.Command == 28)
+        {
+            return CrossoverGunbladeHostAttack.ProjectDarkside(CrossoverGunbladeHostAttack.ProjectContact(kit, 0));
+        }
+        bool physical = action.AttackType is 1 or 7 or 9 or 18 or 36;
         bool healing = IsHealing(action.AttackType);
         bool revive = action.AttackType is 5 or 6;
         bool fraction = action.AttackType is 5 or 6 or 8 or 20 or 21 or 32;
-        bool fixedDamage = action.AttackType is 4 or 25 or 27 or 29 or 35;
+        bool fixedDamage = action.AttackType is 4 or 18 or 25 or 27 or 29 or 35;
         bool guardian = action.AttackType is 11 or 15;
         int level = abilityLevel ?? kit.Level;
         ArgumentOutOfRangeException.ThrowIfLessThan(level, 1);
@@ -67,7 +75,8 @@ internal static class CrossoverBattleAbilityRules
         {
             statuses |= Ff7NativeBattleStatuses.BeneficialDispelMask;
         }
-        byte formula = physical ? (byte)0x11 : action.AttackType == 28 ? (byte)0x6A : fixedDamage ? (byte)0x26 : fraction ? (byte)(action.AttackType == 8 ? 0x23 : 0x24) : healing ? (byte)0x25 : (byte)0x22;
+        bool levelChange = action.AttackType is 13 or 16;
+        byte formula = levelChange ? (byte)0 : fixedDamage ? (byte)0x26 : physical ? (byte)0x11 : action.AttackType == 28 ? (byte)0x6A : fraction ? (byte)(action.AttackType == 8 ? 0x23 : 0x24) : healing ? (byte)0x25 : (byte)0x22;
         // The shared profile preserves the original opening magic/healing calibration across all source powers.
         // The remaining-HP formula uses nonzero power to mark a damaging action and reads its amount from the target.
         int power = action.AttackType == 28 ? 1 : fraction ? action.Power * 2 : physical ? CrossoverGunbladeHostAttack.ProjectPhysicalPower(action.Power, 2) : action.Power * (healing ? 5 : 8) / 18;
@@ -88,6 +97,8 @@ internal static class CrossoverBattleAbilityRules
         Ff7BattleDamageAction mechanics = new(formula, checked((byte)Math.Min(255, power)), accuracy, LongRange: !physical, Healing: healing, UsePhysicalStats: physical, IgnoreDefense: action.AttackType is 15 or 22 or 36, HasStatusOperation: record is not null || parameter is not null || originSavedStatuses != 0, AddsStatuses: (record is not null || parameter is not null || originSavedStatuses != 0) && !healing)
         {
             AlwaysHits = revive || IgnoresStatuses(action.AttackType) || action.Hit == 255,
+            GuestTargetLevelPower = levelChange ? action.Power : (byte)0,
+            SourceMaximumHitPointMultiplier = action.AttackType == 18 ? NativeBattleOrdinaryCommandRules.KamikazeMultiplier : 0,
             Reflectable = NativeBattleReflectionRules.CanReflect(action.Command, action.AttackFlags, action.AttackType),
             SuppressCritical = !physical,
             RequiresKnockedOutTarget = revive,
@@ -95,6 +106,8 @@ internal static class CrossoverBattleAbilityRules
             RequiredTargetLevelMultiple = action.AttackType == 26 ? action.Hit ?? byte.MaxValue : (byte)0,
             BaseDamage = guardian && action.Power != 0 ? ProjectGuardianForceBase(action, level, damagePercent) : null,
             SourceMissingHitPoints = action.AttackType == 25,
+            GuestHitPointDamageLimit = guardianForceDamageLimit ?? NativeBattleDamage.HitPointLimit(action.AttackFlags),
+            GuestHitPointRecoveryLimit = NativeBattleDamage.HitPointLimit(action.AttackFlags),
             FixedDamage = action.AttackType switch
             {
                 4 => action.Power * 50,

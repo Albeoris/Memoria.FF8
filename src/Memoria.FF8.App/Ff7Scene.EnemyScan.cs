@@ -70,7 +70,7 @@ internal sealed partial class Ff7Scene
         {
             if (reviewingGuestScanTarget)
             {
-                reviewingGuestScanTarget = false;
+                ReturnFromGuestScanPage(BattleScanPage.Review);
             }
             else if (currentGuest)
             {

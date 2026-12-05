@@ -115,7 +115,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
         private readonly CrossoverAngelWingRules? angelWingRules;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null)
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -160,7 +160,14 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 int guardianCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3) + 20;
                 origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)(magicCommand | guardianCommand << 8), GuardianForces = checked((ushort)(1 << guardian.Id)) } };
                 NativeGuardianForceVital acquired = origin.GuardianForces[guardian.Id] with { Flags = (byte)(origin.GuardianForces[guardian.Id].Flags | 1) };
+                int boost = Assert.Single(Enumerable.Range(19, 9), index => (origin.Definitions.GuardianForceModifiers[index - 19].Flags & 1) != 0);
+                acquired = acquired with { LearnedBank = acquired.LearnedBank with { High = guardianBoost ? acquired.LearnedBank.High | (1UL << boost) : acquired.LearnedBank.High & ~(1UL << boost) } };
                 origin.GuardianForces[guardian.Id] = acquired with { HitPoints = origin.Definitions.GuardianForceMaximum(guardian.Id, acquired) };
+            }
+            if (acquiredGuardianForSupport)
+            {
+                NativeGuardianForceVital acquired = origin.GuardianForces[0];
+                origin.GuardianForces[0] = acquired with { Flags = (byte)(acquired.Flags | 1) };
             }
             if (allFinishers)
             {
@@ -296,7 +303,15 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             int expectedContacts = checked(action.HitCount * targetsPerHit);
             string stock = JsonSerializer.Serialize(provider.WorkingStock);
             Assert.True(host.Submit(0, Ff7BattleCommand.Magic, ability.Key, targets));
-            Assert.Equal(targets, Assert.Single(host.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>()).TargetMask);
+            if (ability.Command == 254)
+            {
+                Assert.Equal(targets, provider.Capture().GuardianCharge!.Targets);
+                Assert.Empty(host.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>());
+            }
+            else
+            {
+                Assert.Equal(targets, Assert.Single(host.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>()).TargetMask);
+            }
             Assert.Equal(stock, JsonSerializer.Serialize(provider.WorkingStock));
             if (queuedRoundTrip)
             {
@@ -620,7 +635,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             BattleNativeAction selected = Assert.Single(assets.NativeActions, action => action.Command == 249 && action.ActionId == id);
             CrossoverNativeRenzokukenSelection selection = Enumerable.Range(0, 256).Select(seed => new CrossoverNativeRenzokukenSelection(NativeBattleRandomState.Initialize((byte)seed), host.Tick, 4)).First(candidate =>
             {
-                _ = candidate.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
+                _ = candidate.Select(kit.FinisherFlags, CrossoverNativeRenzokukenSelection.ReadDefaultTargetSelectors(assets), out CrossoverNativeRenzokukenPlan plan);
                 return plan.Finisher == id;
             });
             if (overkill)

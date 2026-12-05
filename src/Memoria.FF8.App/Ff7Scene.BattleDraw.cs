@@ -18,7 +18,11 @@ internal sealed partial class Ff7Scene
 
     private static GuestDrawChoice[] ReadGuestDrawChoices(Ff7BattleSession battle, BattleMenuView menu, bool cast)
     {
-        Dictionary<byte, (GuestDrawChoice Choice, int Score)> choices = [];
+        return BattleDrawMenu.ChooseDonors(ReadGuestDrawDonors(battle, menu, cast), cast).Select(choice => choice.Donor).ToArray();
+    }
+
+    private static IEnumerable<BattleDrawChoice<GuestDrawChoice>> ReadGuestDrawDonors(Ff7BattleSession battle, BattleMenuView menu, bool cast)
+    {
         foreach (Ff7BattleCommandOption option in menu.OptionsFor(GuestDrawCategory))
         {
             bool available = option.UnsupportedReason is null && (option.ValidTargets != 0 || option.CapabilityPending);
@@ -38,13 +42,9 @@ internal sealed partial class Ff7Scene
                 }
 
                 int score = menu.Guest?.DrawSourceScore(slot, magic, cast) ?? 1;
-                if (score > 0 && (!choices.TryGetValue(magic, out var current) || score > current.Score))
-                {
-                    choices[magic] = (new(magic, slot, option), score);
-                }
+                yield return new(magic, new(magic, slot, option), score);
             }
         }
-        return choices.Values.Select(entry => entry.Choice).OrderBy(choice => choice.Magic).ToArray();
     }
 
     private void OpenGuestDraw(Ff7BattleSession battle, int owner, BattleMenuView menu)
@@ -137,25 +137,20 @@ internal sealed partial class Ff7Scene
             return true;
         }
 
-        BattleDrawLayout grid = BattleDrawLayout.Calculate(choices.Length);
-        int pageDirection = (mouseClicked ? pointerArgument : null) switch { PreviousGuestBattlePagePointer => -1, NextGuestBattlePagePointer => 1, _ => semanticInput.MenuPage };
+        int pageDirection = (mouseClicked ? pointerArgument : null) switch { PreviousGuestBattlePagePointer => -1, NextGuestBattlePagePointer => 1, _ => sharedInput.UiCharacterPage };
         int next = Array.FindIndex(choices, choice => choice.Magic == pointerArgument);
         bool pointer = next >= 0;
         if (!pointer)
         {
             next = previous;
-            if (pageDirection == 0 && semanticInput.MenuHorizontal != 0)
+            if (pageDirection == 0)
             {
-                next = grid.MoveHorizontal(previous, Math.Sign(semanticInput.MenuHorizontal));
+                next = BattleMagicMenu.MoveChoice(previous, choices.Length, semanticInput.MenuHorizontal, semanticInput.MenuVertical);
                 if (next < 0)
                 {
                     pageDirection = semanticInput.MenuHorizontal;
                     next = previous;
                 }
-            }
-            else if (pageDirection == 0 && semanticInput.MenuVertical != 0)
-            {
-                next = grid.MoveVertical(previous, Math.Sign(semanticInput.MenuVertical));
             }
         }
 

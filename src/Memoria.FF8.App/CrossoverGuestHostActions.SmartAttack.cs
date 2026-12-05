@@ -14,7 +14,9 @@ internal sealed partial class CrossoverGuestHostActions
 
     public BattleSmartAttackPreview PreviewSmartAttack(int targetSlot, bool forcePhysical = false)
     {
-        Ff7BattleGuestPhysicalHit physicalHit = CrossoverGunbladeHostAttack.ProjectContact(kit, 0);
+        ushort savedStatuses = host.GetOriginSavedStatuses(ActorSlot);
+        short timing = NativeGunbladeAttack.ForecastTiming(attack.GunbladeMode, (savedStatuses & 8) != 0);
+        Ff7BattleGuestPhysicalHit physicalHit = ApplyOriginDamageLimit(CrossoverGunbladeHostAttack.ProjectContact(kit, timing), kit.Attack);
         Ff7BattleGuestContactContext physicalContext = host.GuestContactContext(ActorSlot, targetSlot, physicalHit, physical: true);
         bool mugHasItem = host.GuestMugHasItem(ActorSlot, targetSlot);
         uint statuses = host.GetGuestOriginBattleStatuses(ActorSlot);
@@ -64,7 +66,7 @@ internal sealed partial class CrossoverGuestHostActions
                     pendingCapability |= reason == CapabilityPreparing;
                     continue;
                 }
-                Ff7BattleGuestPhysicalHit hit = CrossoverBattleAbilityRules.Describe(kit, native);
+                Ff7BattleGuestPhysicalHit hit = DescribeOriginAction(native);
                 Ff7BattleGuestContactContext context = host.GuestContactContext(ActorSlot, targetSlot, hit, physical: false);
                 int stock = encounter.Working.GetMagicCount(kit.RecordRow, definition.Id);
                 int casts = NativeBattleMagicRepetition.PlayerCounts(statuses, quote.Available, kit.StatusPassives)[^1];

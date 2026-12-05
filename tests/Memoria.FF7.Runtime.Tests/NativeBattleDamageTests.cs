@@ -11,6 +11,8 @@ internal static class NativeBattleDamageTests
         InstalledOpeningAttacks();
         InstalledAireTamStorm();
         InstalledLevelDeath();
+        GuestDamageBounds();
+        GuestPartialElementDefense();
     }
 
     public static void InstalledAdrenaline()
@@ -254,6 +256,29 @@ internal static class NativeBattleDamageTests
         Check(Ff7NativeBattleDamage.Resolve(attacker, player with { CurrentHitPoints = target.Hp }, fractional, random) == new Ff7BattleDamageResult(false, false, 9), "A powered level formula must scale current HP, split, then apply affinity.");
         Check(Ff7NativeBattleDamage.Resolve(attacker, player with { Level = 41, CurrentMagicPoints = target.Mp }, fractional with { Accuracy = 0, TargetsMagicPoints = true }, random) == new Ff7BattleDamageResult(false, false, 8), "A zero divisor skips the level check, and the MP variant must use current MP.");
         Check(JsonSerializer.Serialize(random.Capture()) == JsonSerializer.Serialize(seed), "The level predicate, fraction, and guaranteed status must not advance native RNG.");
+    }
+
+    private static void GuestDamageBounds()
+    {
+        Ff7BattleDamageActor actor = new(1, 0, 0, 0, 0, 0, 0, 0, 0);
+        Ff7BattleDamageAction action = new(0x26, 1, 255) { FixedDamage = 30_000, AlwaysHits = true };
+        Ff7BattleRng Random() => new(new byte[3988], Ff7BattleRng.BeginBattle());
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, action, Random()).Damage == 9_999, "The resident HP cap must remain 9999.");
+        Ff7BattleDamageAction guest = action with { GuestHitPointDamageLimit = 60_000, GuestHitPointRecoveryLimit = 9_999 };
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, guest, Random()).Damage == 30_000, "The guest action cap must be taken from its origin.");
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, guest with { GuestHitPointDamageLimit = 15_000 }, Random()).Damage == 15_000, "An equipped source cap must apply to the final amount.");
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, guest with { Healing = true }, Random()).Damage == -9_999, "A larger damage cap must retain the origin recovery limit.");
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, guest with { TargetsMagicPoints = true }, Random()).Damage == 999, "The MP cap is independent.");
+    }
+
+    private static void GuestPartialElementDefense()
+    {
+        Ff7BattleDamageActor actor = new(1, 0, 0, 0, 0, 0, 0, 0, 0);
+        Ff7BattleDamageAction action = new(0x26, 1, 255) { FixedDamage = 100, AlwaysHits = true, NativeElements = 1, GuestElementPercent = 50, GuestElementAdjustment = -100 };
+        Ff7BattleRng Random() => new(new byte[3988], Ff7BattleRng.BeginBattle());
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, action, Random()).Damage == 50, "50 percent Fire against 900 Fire defense must halve the incoming HP amount.");
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, action with { GuestElementPercent = 100 }, Random()).Damage == 0, "A fully Fire contact should be negated by 900 Fire defense.");
+        Check(Ff7NativeBattleDamage.Resolve(actor, actor, action with { GuestElementPercent = 0 }, Random()).Damage == 100, "An unjunctioned physical contact must remain neutral.");
     }
 
     private static void CheckInstalledHit(KernelSection randomTable, Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, int expectedDamage, uint wordCount, byte firstStreamIndex)

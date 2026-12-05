@@ -56,6 +56,8 @@ internal sealed record CrossoverNativeMagicPresentationState(CrossoverNativeCast
     public ImmutableArray<NativeBattleModuleDraw> Draws { get; init; } = [];
     public bool ContinueBackground { get; init; }
     public bool ReinvokePending { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrossoverGuestGuardianBoost? GuardianBoost { get; init; }
     public bool Complete => !ContinueBackground && Cast.Complete && Effect?.GuardianCameraBusy != true && (Cast.RetainsProcess || Auxiliary.Head is null && Modules.Head is null) && EffectComplete;
     public bool EffectComplete => !ReinvokePending && (Cast.Phase >= 7 || Effect is { Invoked: true } effect && (Cast.RetainsProcess || Cast.ImmediateInvocation ? effect.ServiceComplete : effect.Complete));
     [JsonIgnore]
@@ -326,6 +328,11 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         NativeCrtRandomState random = source.Random;
         ImmutableArray<byte> motion = source.TextureAnimations;
         NativeBattleEffectPresentation? effect = source.Effect;
+        CrossoverGuestGuardianBoost? boost = source.GuardianBoost;
+        for (int pollIndex = 1; pollIndex < BattlePresentationTiming.NativeUiServicePollsPerCallback && boost?.Widget is not null; pollIndex++)
+        {
+            boost = boost.Advance();
+        }
         if ((cast.GuardianInvocation || cast.ServiceCallback == 0x50A9A0) && effect is null)
         {
             PrepareEffect(true);
@@ -340,6 +347,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         }
         if (poll.InvokeEffect)
         {
+            boost = boost?.Register(action.ActionId);
             if (effect is null || source.ReinvokePending)
             {
                 PrepareEffect(false);
@@ -435,12 +443,17 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             }
         }, selectedResource);
         effect?.PublishSource(sourceOwner, cast.Model);
+        if (boost?.Widget is not null)
+        {
+            uint duration = ReadGraphicsRules().UiPublicationDuration ?? throw new InvalidDataException("Guardian Force Boost requires the original UI publication period.");
+            boost = boost.Advance(duration);
+        }
         if (cast.GuardianInvocation && cast.Complete && effect is { Invoked: true, Complete: true, GuardianCameraBusy: false })
         {
             CollectNativeStep(effect.CompleteInvocation(), false);
         }
         textures = textures.Drain505D20().State;
-        return new(source with { RenderCamera = renderCamera, RenderProjection = renderProjection, Cast = cast, Auxiliary = auxiliary, Modules = modules, Textures = textures, TextureAnimations = motion, Random = random, GlobalRandom = effect?.GlobalRandom ?? source.GlobalRandom, Effect = effect, BodyTextures = cast.Model.BodyTextureSlots ?? source.BodyTextures, Draws = draws, PublishedContacts = source.PublishedContacts + contactOrdinals.Count, PublishedContactOrdinals = previousOrdinals.AddRange(contactOrdinals), ReinvokePending = false }, contact, shared.Draws.Where(draw => draw.Kind == NativeBattleModuleDrawKind.Sound).ToImmutableArray()) { EffectSounds = effectSounds, ContactTargets = contactTargets.ToImmutable(), ContactOrdinals = contactOrdinals.ToImmutable(), Sequences = sequences };
+        return new(source with { RenderCamera = renderCamera, RenderProjection = renderProjection, Cast = cast, Auxiliary = auxiliary, Modules = modules, Textures = textures, TextureAnimations = motion, Random = random, GlobalRandom = effect?.GlobalRandom ?? source.GlobalRandom, Effect = effect, BodyTextures = cast.Model.BodyTextureSlots ?? source.BodyTextures, Draws = draws, PublishedContacts = source.PublishedContacts + contactOrdinals.Count, PublishedContactOrdinals = previousOrdinals.AddRange(contactOrdinals), ReinvokePending = false, GuardianBoost = boost }, contact, shared.Draws.Where(draw => draw.Kind == NativeBattleModuleDrawKind.Sound).ToImmutableArray()) { EffectSounds = effectSounds, ContactTargets = contactTargets.ToImmutable(), ContactOrdinals = contactOrdinals.ToImmutable(), Sequences = sequences };
 
         void CollectNativeStep(NativeBattleEffectPresentationStep next, bool advanceSource = true)
         {

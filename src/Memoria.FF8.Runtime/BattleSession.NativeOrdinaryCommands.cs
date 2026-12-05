@@ -1,5 +1,14 @@
 namespace Memoria.FF8.Runtime;
 
+public static class NativeBattleOrdinaryCommandRules
+{
+    public const int DarksideMultiplier = 3;
+    public const int KamikazeMultiplier = 5;
+
+    public static int DarksideCost(int maximumHitPoints) => maximumHitPoints / 10;
+    public static int ProjectLevel(int currentLevel, byte power, int maximumLevel) => Math.Clamp(power * currentLevel / 8, 1, maximumLevel);
+}
+
 public sealed partial class BattleSession
 {
     private void OnNativePlayerCommandSubmitted(BattleCombatant actor, byte command)
@@ -61,7 +70,7 @@ public sealed partial class BattleSession
 
     private int ProjectNativeLevel(BattleNativeAction action, int currentLevel)
     {
-        return Math.Clamp(action.Power * currentLevel / 8, 1, definition.LevelRules.MaximumEnemyLevel);
+        return NativeBattleOrdinaryCommandRules.ProjectLevel(currentLevel, action.Power, definition.LevelRules.MaximumEnemyLevel);
     }
 
     private bool CanRebindExpandedEnemyLevel(BattleCombatant recipient, int level, IReadOnlyList<uint>? savedLocals = null)
@@ -112,7 +121,7 @@ public sealed partial class BattleSession
             return;
         }
         //484180 queues0/id6 before poison, even after a missed Darkside attack. No formula/status RNG is consumed.
-        int damage = actor.MaximumHp / 10;
+        int damage = NativeBattleOrdinaryCommandRules.DarksideCost(actor.MaximumHp);
         if (unchecked((uint)damage) >= unchecked((uint)actor.CurrentHp) && actor.NativeAi is not null && (actor.NativeCombatantFlags & 0x20) != 0)
         {
             StoreNativeActionMemory(actor, actor, BattleAbility.EnemyAbility, 0, 6, 0, 3);

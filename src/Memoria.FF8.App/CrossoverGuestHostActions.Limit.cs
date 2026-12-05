@@ -22,6 +22,8 @@ internal sealed partial class CrossoverGuestHostActions
     private readonly ushort? limitOptions;
     private NativeBattleUiRandomState? limitUiRandom;
     private CrossoverNativeRenzokukenSelection? limitSelection;
+    private IReadOnlyList<ushort>? renzokukenTargetSelectors;
+    private IReadOnlyList<ushort> RenzokukenTargetSelectors => renzokukenTargetSelectors ??= CrossoverNativeRenzokukenSelection.ReadDefaultTargetSelectors(assets);
     private CrossoverGuestRenzokukenHostState? limit;
 
     public bool LimitReady => CanUseLimitFamily(BattleLimitFamily.Renzokuken) && limitOptions is ushort options && ((options & 1) == 0 || limitUiRandom is not null) && limitSelection is { Crisis: > 0 } selected && SelectsSupported(selected);
@@ -45,7 +47,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "The original Limit source or selected target is not ready.";
         }
-        _ = selection.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
+        _ = selection.Select(kit.FinisherFlags, RenzokukenTargetSelectors, out CrossoverNativeRenzokukenPlan plan);
         return plan.Finisher is not byte finisher ? null : PresentationUnsupportedReason(SelectedFinisherAction(finisher), CrossoverGuestAbilityCatalog.Key(249, finisher), target.Slot, prioritize);
     }
 
@@ -91,7 +93,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private bool SelectsSupported(CrossoverNativeRenzokukenSelection selected)
     {
-        _ = selected.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
+        _ = selected.Select(kit.FinisherFlags, RenzokukenTargetSelectors, out CrossoverNativeRenzokukenPlan plan);
         return plan.Finisher is not byte finisher || CrossoverBattleAbilityRules.UnsupportedReason(SelectedFinisherAction(finisher)) is null;
     }
 
@@ -134,7 +136,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             throw new InvalidDataException("The guest Renzokuken lacks its retained Crisis selection or loaded source occurrence.");
         }
-        CrossoverNativeRenzokukenSelection next = limitSelection!.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
+        CrossoverNativeRenzokukenSelection next = limitSelection!.Select(kit.FinisherFlags, RenzokukenTargetSelectors, out CrossoverNativeRenzokukenPlan plan);
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         (_, short yaw, _, int distance) = placement.ResolveContact(target.Placement, target.CollisionRadius);
         CrossoverNativeRenzokukenProgramState program = limitProgram.Begin(visual.Model, target.Slot, ReadPresentationOwner(ActorSlot), ReadPresentationOwner(target.Slot), plan.Variant, plan.Finisher is not null, distance, yaw, encounter.CrtRandom, options, limitUiRandom);

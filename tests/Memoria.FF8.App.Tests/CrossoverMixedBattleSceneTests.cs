@@ -26,7 +26,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void World_switch_mapping_owns_saved_gear_and_junctions_without_changing_a_restored_native_battle(int characterId) => RunOpeningBattle(useLimit: false, useWorldSwitch: true, characterId);
+    public void World_switch_mapping_owns_saved_gear_and_junctions_at_battle_admission(int characterId) => RunOpeningBattle(useLimit: false, useWorldSwitch: true, characterId);
 
     [Fact]
     public void ReassigningSquallInTheWorldEditorRestoresCloudAndRebindsBarret()
@@ -358,10 +358,26 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             session.AdvanceTick();
         }
         Assert.NotNull(session.Battle);
+        FieldInfo openingField = typeof(Ff7Scene).GetField("preparedOpeningBattle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        object? opening = openingField.GetValue(scene);
+        Assert.NotNull(opening);
+        CrossoverMixedBattleResources.Lease openingLease = Assert.IsType<CrossoverMixedBattleResources.Lease>(opening.GetType().GetProperty("Resources")!.GetValue(opening));
+        BattleAssets openingAssets = openingLease.Battle;
         uint expectedAbilityPoints = checked((uint)session.Battle.Data.Enemies.Sum(enemy => enemy.Rewards.AbilityPoints));
-        Ff7SessionSave nativeBattle = session.Capture();
         using RenderTarget2D target = device.CreateTarget(320, 240);
         Draw();
+        TimeSpan frameDuration = TimeSpan.FromSeconds(1d / 60);
+        for (int frame = 1; frame <= 180 && scene.IsBattleEntryTransitionActive; frame++)
+        {
+            scene.Update(new(frame * frameDuration, frameDuration), default);
+            Assert.Null(scene.Error);
+        }
+        Assert.False(scene.IsBattleEntryTransitionActive);
+        Draw();
+        Assert.Null(openingField.GetValue(scene));
+        CrossoverMixedBattle openedBattle = Assert.IsType<CrossoverMixedBattle>(typeof(Ff7Scene).GetField("mixedCombat", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
+        Assert.Same(openingLease, typeof(CrossoverMixedBattle).GetField("resources", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(openedBattle));
+        Assert.Same(openingAssets, typeof(CrossoverMixedBattle).GetField("assets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(openedBattle));
         string originName = CrossoverGuestFieldVitals.ReadGuestName(document, characterId);
         Assert.Equal(originName, session.Battle!.Name(0));
         Assert.Equal((uint)origin.Records[originRow].HitPoints.Minimum, session.Battle!.Actors.Single(actor => actor.Actor.Slot == 0).Actor.HitPoints);
@@ -382,10 +398,8 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             Assert.NotEqual(0u, attack.StatusRecord.StatusMask & Ff7NativeBattleActionResolver.Darkness);
             ColdContinue(active);
             Assert.Equal(originName, scene.Session!.Battle!.Name(0));
-            ColdContinue(source with { Mappings = mappings, Ff7 = nativeBattle });
-            Assert.Equal(nativeBattle.Battle!.Tick, scene.Session!.Battle!.Tick);
-            Assert.Null(scene.Session.Battle.GuestVitals);
-            Assert.Equal("Cloud", scene.Session.Battle.Name(0));
+            Assert.Equal(active.Ff7!.Battle!.Tick, scene.Session.Battle!.Tick);
+            Assert.Equal(active.Ff7.Battle.GuestVitals, Assert.Single(scene.Session.Battle.GuestVitalsBindings));
             return;
         }
         scene.Continue(active);

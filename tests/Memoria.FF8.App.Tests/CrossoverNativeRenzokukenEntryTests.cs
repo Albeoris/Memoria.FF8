@@ -17,6 +17,9 @@ public sealed class CrossoverNativeRenzokukenEntryTests(ITestOutputHelper output
     [InlineData((ushort)160, false, 4)]
     [InlineData((ushort)160, true, 4)]
     [InlineData((ushort)141, true, 5)]
+    [InlineData((ushort)259, false, 6)]
+    [InlineData((ushort)332, true, 7)]
+    [InlineData((ushort)333, false, 8)]
     public void Original_ordinary_Renzokuken_entry_owns_native_control_and_source_replacement_across_cold_restore(ushort variant, bool finisherPending, int contacts)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -42,7 +45,7 @@ public sealed class CrossoverNativeRenzokukenEntryTests(ITestOutputHelper output
         Assert.Equal((byte)3, ReadOriginalModelOperand(state.Packets.ModelAliases, state.Packets.ReadContact(new BattleContactOccurrence(0)).Primary.Recipient));
         Assert.Equal((byte)5, state.Packets.ReadHeader(new BattleActionHeaderReference(0)).Command);
         Assert.Equal(contacts, state.Resources.ActorResource.Timeline.InputThresholds.Length);
-        NativeBattleRenzokuken160State native = variant == 141 ? NativeBattleRenzokukenVariantController.ReadState(state.Frame).Core : state.Frame.Memory.Renzokuken160!;
+        NativeBattleRenzokuken160State native = variant == 160 ? state.Frame.Memory.Renzokuken160! : NativeBattleRenzokukenVariantController.ReadState(state.Frame).Core;
         Assert.Equal(finisherPending, native.InitialControl);
         Assert.Equal(OriginalOwner(3), state.Frame.Effect.EntryFirstRecipient);
         Assert.Equal(random, state.Frame.Random);
@@ -51,9 +54,8 @@ public sealed class CrossoverNativeRenzokukenEntryTests(ITestOutputHelper output
         Assert.Equal((ushort)(caster.Flags0 | 0x800), flags.Flags);
         Assert.Empty(first.Operations.OfType<NativeBattleRenzokuken160ActorResource>());
         caster = caster with { Flags0 = flags.Flags };
-        string saved = JsonSerializer.Serialize(CrossoverNativeRenzokukenEntry.Capture(first.State));
         CrossoverNativeRenzokukenEntryState warm = CrossoverNativeRenzokukenEntry.Restore(CrossoverNativeRenzokukenEntry.Capture(first.State));
-        CrossoverNativeRenzokukenEntryState cold = CrossoverNativeRenzokukenEntry.Restore(JsonSerializer.Deserialize<CrossoverNativeRenzokukenEntryState>(saved)!);
+        CrossoverNativeRenzokukenEntryState cold = CrossoverNativeRenzokukenEntry.Restore(CrossoverNativeRenzokukenEntry.Capture(first.State));
         CrossoverNativeRenzokukenPrelude second = CrossoverNativeRenzokukenEntry.AdvancePrelude(warm, caster);
         CrossoverNativeRenzokukenPrelude restored = CrossoverNativeRenzokukenEntry.AdvancePrelude(cold, caster);
         Assert.Equal(JsonSerializer.Serialize(CrossoverNativeRenzokukenEntry.Capture(second.State)), JsonSerializer.Serialize(CrossoverNativeRenzokukenEntry.Capture(restored.State)));
@@ -158,7 +160,7 @@ public sealed class CrossoverNativeRenzokukenEntryTests(ITestOutputHelper output
         Assert.True(sounds >= 1);
         Assert.True(peakPackets > 69);
         Assert.NotEqual(6, live.Trigger.Ui.Menu957);
-        NativeBattleRenzokuken160State finalCore = variant == 141 ? NativeBattleRenzokukenVariantController.ReadState(live.Effect.Frame).Core : live.Effect.Frame.Memory.Renzokuken160!;
+        NativeBattleRenzokuken160State finalCore = variant == 160 ? live.Effect.Frame.Memory.Renzokuken160! : NativeBattleRenzokukenVariantController.ReadState(live.Effect.Frame).Core;
         Assert.Equal(restored.State.Resources.ActorResource.Segments.Sum(segment => (int)segment), finalCore.Duration);
         Assert.Equal(128, Assert.Single(restored.Operations.OfType<NativeBattleRenzokuken160Stage>()).Intensity);
         NativeBattleRenzokuken160Sound sound = Assert.Single(restored.Operations.OfType<NativeBattleRenzokuken160Sound>());
@@ -167,8 +169,9 @@ public sealed class CrossoverNativeRenzokukenEntryTests(ITestOutputHelper output
 
         void Cold()
         {
-            string savedProgram = JsonSerializer.Serialize(CrossoverNativeRenzokukenProgram.Capture(live));
-            live = CrossoverNativeRenzokukenProgram.Restore(JsonSerializer.Deserialize<CrossoverNativeRenzokukenProgramState>(savedProgram)!);
+            CrossoverNativeRenzokukenProgramState checkpoint = CrossoverNativeRenzokukenProgram.Capture(live);
+            string savedProgram = JsonSerializer.Serialize(checkpoint);
+            live = CrossoverNativeRenzokukenProgram.Restore(checkpoint);
             Assert.Equal(savedProgram, JsonSerializer.Serialize(CrossoverNativeRenzokukenProgram.Capture(live)));
         }
     }

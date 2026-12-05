@@ -135,6 +135,69 @@ public sealed class Ff7GuestLimitProcessUiTests
     }
 
     [Fact]
+    public void Standard_Slots_cancel_keeps_Crisis_and_reopens_the_same_turn_with_advanced_random()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Slot", 5, 4, nativeProcess: true);
+        fixture.OpenNativeSelection();
+        CrossoverGuestHostActions provider = fixture.ProcessProvider;
+        Ff7BattleSession host = fixture.ProcessHost;
+        Ff7Scene scene = Scene(fixture);
+        CrossoverNativeRenzokukenSelection opened = Get<CrossoverNativeRenzokukenSelection>(provider, "limitSelection");
+        Set(scene, "semanticInput", new InputFrame(0, 0, true, false, false, false));
+        Assert.True(Read(scene));
+        CrossoverNativeRenzokukenSelection rolled = Get<CrossoverNativeRenzokukenSelection>(provider, "limitSelection");
+        Assert.NotEqual(opened.Random.Indexes, rolled.Random.Indexes);
+        Set(scene, "semanticInput", new InputFrame(0, 0, false, true, false, false));
+        Assert.True(Read(scene));
+        Assert.Equal(0, host.ReadyPlayer);
+        Assert.Equal(rolled, provider.Capture().LimitSelection);
+        Assert.True(host.Submit(0, Ff7BattleCommand.Magic, 0x1000, 1));
+        fixture.AdvanceToNativeInput();
+        CrossoverNativeRenzokukenSelection reopened = Get<CrossoverNativeRenzokukenSelection>(provider, "limitSelection");
+        Assert.Equal(rolled.Crisis, reopened.Crisis);
+        Assert.Equal(rolled.ReadyTick, reopened.ReadyTick);
+        Assert.NotEqual(rolled.Random.Indexes, reopened.Random.Indexes);
+        fixture.SelectSlotsSpell("Fire");
+        Set(scene, "mixedSlotsChoice", 1);
+        Set(scene, "semanticInput", new InputFrame(0, 0, true, false, false, false));
+        Assert.True(Read(scene));
+        Assert.False(provider.SlotsChoosing);
+        CrossoverNativeRenzokukenSelection accepted = Get<CrossoverNativeRenzokukenSelection>(provider, "limitSelection");
+        Assert.Equal(0, accepted.Crisis);
+        Assert.Null(accepted.ReadyTick);
+        for (int tick = 0; tick < 2000 && provider.ProcessActive; tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.False(provider.ProcessActive);
+        Assert.Null(host.GuestAbilityFailure);
+        Assert.Equal(0, host.Actors.Single(actor => actor.Actor.Slot == 0).Gauge);
+    }
+
+    [Theory]
+    [InlineData((ushort)0x1300)]
+    [InlineData((ushort)0x1304)]
+    public void Rinoa_noninteractive_Limit_leaves_the_other_host_actor_ready(ushort ability)
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true);
+        CrossoverGuestHostActions provider = fixture.ProcessProvider;
+        Ff7BattleSession host = fixture.ProcessHost;
+        provider.BindLimitProgress(Get<GameplaySaveLimitProgress>(provider, "originLimitProgress") with { AngeloFlags = 0x10 });
+        Set(provider, "limitSelection", new CrossoverNativeRenzokukenSelection(NativeBattleRandomState.Initialize(0), host.Tick, 4));
+        Assert.True(host.Submit(0, Ff7BattleCommand.Magic, ability, 1));
+        Ff7BattleSnapshot snapshot = host.Capture();
+        Set(host, "state", snapshot with { Actors = snapshot.Actors.Select(actor => actor.Actor.Slot == 1 ? actor with { Gauge = ushort.MaxValue, AwaitingTurn = true, Actor = actor.Actor with { Statuses = 0 } } : actor).ToArray() });
+        for (int tick = 0; tick < 240 && !provider.ProcessActive; tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.True(provider.ProcessActive);
+        Assert.Equal(1, host.ReadyPlayer);
+        Assert.False(Read(Scene(fixture)));
+        Assert.True(host.Submit(1, Ff7BattleCommand.Defend, 0, 2));
+    }
+
+    [Fact]
     public async Task Slots_draw_reads_only_the_current_roll_and_a_pending_cast_submits_after_admission()
     {
         using CrossoverCompositeActionTests.Fixture fixture = new("Slot", 5, 4, nativeProcess: true);

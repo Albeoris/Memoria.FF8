@@ -23,6 +23,8 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     public bool GuestPresentationConfirmed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuestAttack { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleGuestReaction? GuestReaction { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ushort GuestAbility { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -209,6 +211,20 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("A linked follow-up strike requires a resident actor and a native attack.");
         }
+        if (command.GuestReaction is { } guestReaction &&
+            (command is not { GuestAttack: true, ActorSlot: >= 0 and < 3, Priority: 1, GroupTarget: false, EquipmentReaction: null, MagicSequenceId: null, Reflected: false, CompelledAttack: false } ||
+                guestReaction switch
+                {
+                    Ff7BattleGuestReaction.Counter => command.CommandId != (byte)Ff7BattleCommand.Attack || (command.TargetMask & 0x3F0) == 0,
+                    Ff7BattleGuestReaction.AutoPotion => command.CommandId != (byte)Ff7BattleCommand.Item || command.TargetMask != 1 << command.ActorSlot,
+                    Ff7BattleGuestReaction.AngeloRush => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: 0xF00B } || (command.TargetMask & 0x3F0) == 0,
+                    Ff7BattleGuestReaction.AngeloRecover => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: 0xF00C } || command.TargetMask != 1 << command.ActorSlot,
+                    Ff7BattleGuestReaction.AngeloReverse => command is not { CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: 0xF00D } || command.TargetMask != 1 << command.ActorSlot,
+                    _ => true
+                }))
+        {
+            throw new InvalidDataException("A guest reaction requires its origin command and contact target.");
+        }
         bool guestShape = command is { GuestAbility: 0, CommandId: 1, Argument: 0 } or { GuestAbility: 0, CommandId: 0x14, Argument: 0 } or { GuestAbility: > 0, CommandId: 2 } or { GuestAbility: > 0 and <= byte.MaxValue, CommandId: 4 };
         if (command.ManipulationController is int controller && (controller is < 0 or >= 3 || command.ActorSlot < 4 || command.Priority != ReadyPriority((byte)Ff7BattleCommand.ControlledEnemy) || command.CommandId is not (0x20 or 2 or 0x0D) || command.GuestAttack || command.EquipmentReaction is not null))
         {
@@ -234,7 +250,7 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("A confirmed guest presentation requires an ordinary, single-cast guest Magic command.");
         }
-        if (command.GuestAbility != 0 && !command.GuestAttack || command.GuestAttack && (command.Priority != ReadyPriority(command.CommandId) || command is not { ActorSlot: >= 0 and < 3, AttackId: null, Message: null, Callback: null } || !guestShape || command.Argument != command.GuestAbility || (command.TargetMask & 0x3F7) != command.TargetMask || command.CommandId == 0x14 && (command.TargetMask & 0x3F0) != command.TargetMask || (!command.CompelledAttack && (command.GroupTarget ? command.CommandId != 2 || command.TargetMask == 0 : !System.Numerics.BitOperations.IsPow2(command.TargetMask)))))
+        if (command.GuestAbility != 0 && !command.GuestAttack || command.GuestAttack && (command.Priority != (command.GuestReaction is null ? ReadyPriority(command.CommandId) : 1) || command is not { ActorSlot: >= 0 and < 3, AttackId: null, Message: null, Callback: null } || !guestShape || command.Argument != command.GuestAbility || (command.TargetMask & 0x3F7) != command.TargetMask || command.CommandId == 0x14 && (command.TargetMask & 0x3F0) != command.TargetMask || (!command.CompelledAttack && (command.GroupTarget ? command.CommandId is not (2 or 4) || command.TargetMask == 0 : !System.Numerics.BitOperations.IsPow2(command.TargetMask)))))
         {
             throw new InvalidDataException("A guest command requires one selected actor occurrence and the ordinary player queue class.");
         }

@@ -11,6 +11,7 @@ public sealed class CrossoverGuestScriptInteractionTests
     [InlineData(2, 5, 2, 65535)]
     [InlineData(3, 1, 3, 65535)]
     [InlineData(2, 769, 3, 65535)]
+    [InlineData(2, 0xFE42, 3, 65535)]
     [InlineData(4, 9, 4, 5)]
     [InlineData(4, 5, 4, 65535)]
     [InlineData(4, 7, 4, 65535)]

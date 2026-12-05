@@ -5,55 +5,15 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class BattleHudController
 {
-    private enum MagicSection
-    {
-        GroupAttack,
-        SingleAttack,
-        Buffs,
-        Recovery,
-        Debuffs,
-        Other
-    }
-
-    private MagicSection magicSection;
+    private BattleMagicSection magicSection;
     private IReadOnlyList<BattleActionDefinition>? presentationMagicStockChoices;
 
     public bool ShowingMagicList => SelectedCommand == BattleAbility.Magic && SelectingAction && !SelectingTarget && !HasGuardianFormCommands;
-    private MagicSection CurrentMagicSection => MagicSections.Contains(magicSection) ? magicSection : MagicSections.FirstOrDefault();
-    private MagicSection[] MagicSections => MagicStockChoices().Select(ClassifyMagic).Distinct().Order().ToArray();
+    private BattleMagicSection CurrentMagicSection => MagicSections.Contains(magicSection) ? magicSection : MagicSections.FirstOrDefault();
+    private BattleMagicSection[] MagicSections => MagicStockChoices().Select(BattleMagicMenu.Classify).Distinct().Order().ToArray();
     public bool MagicPreviousSectionAvailable => MagicSections.ToList().IndexOf(CurrentMagicSection) > 0;
     public bool MagicNextSectionAvailable => MagicSections.ToList().IndexOf(CurrentMagicSection) is int index && index >= 0 && index < MagicSections.Length - 1;
-    public string MagicSectionCaption => CurrentMagicSection switch
-    {
-        MagicSection.GroupAttack => SystemText("battle.ui.magic.section.group.attack", "Multi-target attack"),
-        MagicSection.SingleAttack => SystemText("battle.ui.magic.section.single.attack", "Single-target attack"),
-        MagicSection.Buffs => SystemText("battle.ui.magic.section.buffs", "Buffs"),
-        MagicSection.Recovery => SystemText("battle.ui.magic.section.recovery", "Recovery"),
-        MagicSection.Debuffs => SystemText("battle.ui.magic.section.debuffs", "Debuffs"),
-        _ => SystemText("battle.ui.magic.section.other", "Other")
-    };
-
-    private static MagicSection ClassifyMagic(BattleActionDefinition action)
-    {
-        if (action.Effect == BattleActionEffect.RemoveStatus || action.NativeAction is { Power: 0, AttackType: 3 or 4 or 21 or 32 })
-        {
-            return action.Allies ? MagicSection.Recovery : MagicSection.Debuffs;
-        }
-        if (action.Effect is BattleActionEffect.Heal or BattleActionEffect.FullHeal or BattleActionEffect.Revive || action.NativeAction?.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32)
-        {
-            return MagicSection.Recovery;
-        }
-        if (action.Effect == BattleActionEffect.Damage || action.NativeAction is { Power: > 0, AttackType: 1 or 7 or 8 or 9 or 10 or 11 or 15 or 18 or 20 or 22 or 26 or 27 or 28 or 29 or 33 or 34 or 35 or 36 })
-        {
-            bool randomGroup = action.NativeAction is { HitCount: > 1, TargetFlags: byte flags } && (flags & 2) != 0;
-            return action.AllTargets || randomGroup ? MagicSection.GroupAttack : MagicSection.SingleAttack;
-        }
-        if (action.Effect == BattleActionEffect.Status)
-        {
-            return action.Allies ? MagicSection.Buffs : MagicSection.Debuffs;
-        }
-        return MagicSection.Other;
-    }
+    public string MagicSectionCaption => BattleMagicMenu.Caption(CurrentMagicSection, SystemText);
 
     private IReadOnlyList<BattleActionDefinition> MagicStockChoices()
     {
@@ -71,8 +31,8 @@ public sealed partial class BattleHudController
 
     private IReadOnlyList<BattleActionDefinition> MagicActionChoices()
     {
-        MagicSection section = CurrentMagicSection;
-        return MagicStockChoices().Where(action => ClassifyMagic(action) == section).ToArray();
+        BattleMagicSection section = CurrentMagicSection;
+        return MagicStockChoices().Where(action => BattleMagicMenu.Classify(action) == section).ToArray();
     }
 
     public void ChangeMagicSection(int direction)
@@ -81,10 +41,10 @@ public sealed partial class BattleHudController
         {
             return;
         }
-        MagicSection[] sections = MagicSections;
+        BattleMagicSection[] sections = MagicSections;
         int index = Array.IndexOf(sections, CurrentMagicSection);
-        int next = index + Math.Sign(direction);
-        if (next < 0 || next >= sections.Length)
+        int next = BattleMagicMenu.AdjacentSection(index, sections.Length, direction);
+        if (next == index)
         {
             return;
         }
@@ -120,10 +80,13 @@ public sealed partial class BattleHudController
         }
         if (input is MenuInput.Up or MenuInput.Down or MenuInput.Left or MenuInput.Right)
         {
-            BattleDrawLayout layout = BattleDrawLayout.Calculate(ActionChoices.Count);
+            if (ActionChoices.Count == 0)
+            {
+                return true;
+            }
             int direction = input is MenuInput.Up or MenuInput.Left ? -1 : 1;
             bool horizontal = input is MenuInput.Left or MenuInput.Right;
-            int next = horizontal ? layout.MoveHorizontal(ChoiceIndex, direction) : layout.MoveVertical(ChoiceIndex, direction);
+            int next = BattleMagicMenu.MoveChoice(ChoiceIndex, ActionChoices.Count, horizontal ? direction : 0, horizontal ? 0 : direction);
             if (horizontal && next < 0)
             {
                 ChangeMagicSection(direction);
@@ -144,7 +107,7 @@ public sealed partial class BattleHudController
         }
         bool confirm = SelectedAction?.Id == recovery.ActionId;
         BattleActionDefinition action = MagicStockChoices().Single(action => action.Id == recovery.ActionId);
-        magicSection = ClassifyMagic(action);
+        magicSection = BattleMagicMenu.Classify(action);
         actionIndex = ActionChoices.ToList().FindIndex(candidate => candidate.Id == recovery.ActionId);
         selectedMagicTargets.Clear();
         if (confirm)

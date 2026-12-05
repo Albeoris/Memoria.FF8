@@ -16,6 +16,7 @@ internal sealed partial class Ff7Scene
     private CrossoverGuestFieldVitals? mixedFieldVitals;
     private CrossoverSuspendedGuestState? settlingGuestState;
     private Ff7BattleSession? nativeOnlyBattle;
+    private PreparedOpeningBattle? preparedOpeningBattle;
     private GameResourceHost? sharedOriginGameplayResources;
     private OriginGameplayProfile? originGameplayProfile;
     internal Func<BattleDifficulty, GameResourceHost>? OpenOriginGameplayResources { get; set; }
@@ -93,6 +94,7 @@ internal sealed partial class Ff7Scene
 
     private void ReleaseMixedBattleResources()
     {
+        DiscardOpeningBattle();
         mixedBattleResources?.Dispose();
         mixedBattleResources = null;
     }
@@ -202,6 +204,48 @@ internal sealed partial class Ff7Scene
         session.SetFullCombatEnabled(true);
     }
 
+    private IReadOnlyList<Ff7BattleGuestSlotState> PrepareOpeningBattleGuests()
+    {
+        DiscardOpeningBattle();
+        Ff7Session session = Session ?? throw new InvalidOperationException("A mixed encounter requires its native FFVII session.");
+        Ff7MixedCombatBinding[] mapped = ResolveMappedCombat(session, requireUnique: true);
+        SetMappedCombat(mapped);
+        if (mapped.Length == 0)
+        {
+            return [];
+        }
+
+        string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
+        mixedBattleResources ??= new(directory, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), OriginGameplayResources);
+        CrossoverMixedBattleResources.Lease resources = mixedBattleResources.Acquire();
+        try
+        {
+            GameplaySaveComponentDocument document = suspendedGuests.Read();
+            CrossoverMixedBattleProfile profile = new() { EquipmentStatBonuses = OriginGameplayResources?.GameplayPolicy.EquipmentStatBonuses };
+            NativeCharacterVitals origin = document.RestoreCharacterVitals(profile.ReadInstalled(resources.Game));
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(suspendedGuests.Capture(envelope).Ff8Payload!));
+            CrossoverBattleBinding[] bindings = mapped.Select(binding => new CrossoverBattleBinding(Array.IndexOf(session.Progress.Party, binding.StoryCharacter), binding.StoryCharacter, binding.OriginCharacter)).OrderBy(binding => binding.HostSlot).ToArray();
+            var guests = CrossoverBattleVitalsSettlement.PrepareBindings(Guid.NewGuid(), bindings, hash, document, origin, resources.Battle);
+            Ff7BattleGuestSlotState[] slots = guests.Select(guest => new Ff7BattleGuestSlotState(guest.Binding, CrossoverGuestHostActions.Projection(guest.Kit), CrossoverGuestHostActions.ProjectSpeed(guest.Kit.Stats.Speed))).ToArray();
+            preparedOpeningBattle = new(resources, guests);
+            return slots;
+        }
+        catch
+        {
+            resources.Dispose();
+            throw;
+        }
+    }
+
+    private sealed record PreparedOpeningBattle(CrossoverMixedBattleResources.Lease Resources, (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[] Guests);
+
+    private void DiscardOpeningBattle()
+    {
+        PreparedOpeningBattle? opening = preparedOpeningBattle;
+        preparedOpeningBattle = null;
+        opening?.Resources.Dispose();
+    }
+
     private void EnsureMixedBattle(Ff7BattleSession battle)
     {
         if (ReferenceEquals(mixedCombat?.Host, battle) || ReferenceEquals(nativeOnlyBattle, battle))
@@ -215,26 +259,35 @@ internal sealed partial class Ff7Scene
         }
         if (!MixedCombatEnabled)
         {
+            DiscardOpeningBattle();
             nativeOnlyBattle = battle;
             return;
         }
         CrossoverMixedBattle? previousFormation = mixedCombat is { } previous && previous.Precedes(battle) ? previous : null;
         nativeOnlyBattle = null;
-        if (previousFormation is null)
+        PreparedOpeningBattle? opening = preparedOpeningBattle;
+        preparedOpeningBattle = null;
+        if (opening is not null && (previousFormation is not null || !opening.Guests.Select(guest => guest.Binding).SequenceEqual(battle.GuestVitalsBindings)))
         {
-            ResetMixedCombat();
+            opening.Resources.Dispose();
+            opening = null;
         }
-        else
-        {
-            DeliverGuestBattleSounds();
-        }
-        CombinedSessionSave source = CaptureNativeSession();
-        string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
-        GameplaySaveComponentDocument document = suspendedGuests.Read();
-        mixedBattleResources ??= new(directory, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), OriginGameplayResources);
-        CrossoverMixedBattle mixed = new(mixedBattleResources.Acquire(), source, battle, ReadOriginStatusStatModifiers, previousFormation, tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originDocument: document, publishTargetScan: session.RecordTargetScan);
+        CrossoverMixedBattle? mixed = null;
         try
         {
+            if (previousFormation is null)
+            {
+                ResetMixedCombat();
+            }
+            else
+            {
+                DeliverGuestBattleSounds();
+            }
+            CombinedSessionSave source = CaptureNativeSession();
+            string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
+            GameplaySaveComponentDocument document = suspendedGuests.Read();
+            mixedBattleResources ??= new(directory, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), OriginGameplayResources);
+            mixed = new(opening?.Resources ?? mixedBattleResources.Acquire(), source, battle, ReadOriginStatusStatModifiers, previousFormation, tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originDocument: document, publishTargetScan: session.RecordTargetScan, preparedOpeningGuests: opening?.Guests);
             mixed.BindForeignGeometry(slot =>
             {
                 if (mixed.GuestAt(slot) is { } guest)
@@ -255,7 +308,14 @@ internal sealed partial class Ff7Scene
         }
         catch
         {
-            mixed.Dispose();
+            if (mixed is not null)
+            {
+                mixed.Dispose();
+            }
+            else
+            {
+                opening?.Resources.Dispose();
+            }
             throw;
         }
         mixedCombat = mixed;
@@ -347,6 +407,7 @@ internal sealed partial class Ff7Scene
 
     private void ResetMixedCombat()
     {
+        DiscardOpeningBattle();
         DeliverGuestBattleSounds();
         mixedCombat?.Dispose();
         mixedCombat = null;
@@ -355,6 +416,8 @@ internal sealed partial class Ff7Scene
         if (Session is { } session)
         {
             session.GuestFieldVitals = null;
+            session.PrepareOpeningBattleGuests = null;
+            session.CancelOpeningBattleGuests = null;
         }
     }
 
@@ -372,6 +435,8 @@ internal sealed partial class Ff7Scene
             return;
         }
         session.GuestFieldVitals = null;
+        session.PrepareOpeningBattleGuests = suspendedGuests.HasPayload && envelope.Mappings.Length != 0 ? PrepareOpeningBattleGuests : null;
+        session.CancelOpeningBattleGuests = session.PrepareOpeningBattleGuests is null ? null : DiscardOpeningBattle;
         session.BeginGuestFieldEntry = suspendedGuests.HasPayload && envelope.Mappings.Length != 0 ? BeginFieldEntry : null;
         session.ReadGuestRosterLevel = session.BeginGuestFieldEntry is null ? null : ReadGuestRosterLevel;
         if (session.Battle?.GuestVitalsBindings is not { Count: > 0 })

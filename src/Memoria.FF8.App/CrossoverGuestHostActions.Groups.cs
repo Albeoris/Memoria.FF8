@@ -24,7 +24,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         try
         {
-            BattleNativeAction original = NativeAbility(invocation.GuestAbility);
+            BattleNativeAction original = invocation.GuestCommand == 4 ? OriginalItem(invocation.GuestAbility) : NativeAbility(invocation.GuestAbility);
             foreach (Ff7BattleGuestPhysicalHit value in values)
             {
                 if (SourceStatusTargetUnsupportedReason(original, value.PreparedContact!.Invocation.TargetSlot) is { } unsupported)

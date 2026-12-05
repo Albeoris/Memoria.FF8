@@ -8,9 +8,9 @@ internal sealed partial class CrossoverNativeRenzokukenProgram
     private (NativeBattleModuleState State, NativeBattleRenzokuken160Frame Frame, NativeBattleLogicalOrdering Ordering, ImmutableArray<NativeBattleModuleDraw> Draws) AdvanceShared(NativeBattleModuleState modules, BattleModelOwner owner, NativeBattleModelAliases aliases, NativeBattleRenzokuken160Frame frame, NativeBattleRenzokuken160Resources resources, NativeBattleGraphicsModel model, NativeBattleGraphicsResource resource, NativeBattleCameraProjection projection, NativeBattleSummonColors colors)
     {
         ushort variant = resources.ActorResource.MagicId;
-        NativeBattleRenzokukenVariantProfile profile = NativeBattleRenzokukenVariantProfile.Renzokuken141;
-        uint emitter = variant == 141 ? profile.SharedEmitterCallback : 0x5FF4E0;
-        uint streak = variant == 141 ? profile.SharedStreakCallback : 0x5FF770;
+        NativeBattleRenzokukenVariantProfile? profile = variant == 160 ? null : NativeBattleRenzokukenVariantProfile.ForEffect(variant);
+        uint emitter = profile?.SharedEmitterCallback ?? 0x5FF4E0;
+        uint streak = profile?.SharedStreakCallback ?? 0x5FF770;
         NativeBattlePoseSource pose = resource.PoseSource!;
         NativeBattleModelTransform transform = model.Transform!;
         NativeBattleActionMatrix view = projection.View!;

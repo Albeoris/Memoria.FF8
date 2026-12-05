@@ -24,6 +24,11 @@ internal static class BattlePartyProjection
 
     internal static BattleActionDefinition ProjectGuardianForceAction(NativeCharacterVitals vitals, BattleActionDefinition action, GuardianForceRules? rules = null)
     {
+        return ProjectGuardianForceAction(vitals, action, rules?.DefaultSummonDamageLimit, rules?.SummonDamageLimits);
+    }
+
+    internal static BattleActionDefinition ProjectGuardianForceAction(NativeCharacterVitals vitals, BattleActionDefinition action, int? defaultLimit, IReadOnlyDictionary<int, int>? learnedLimits)
+    {
         NativeGuardianForceVital gf = vitals.GuardianForces[action.Id];
         int percent = 0;
         byte flags = 0;
@@ -40,9 +45,9 @@ internal static class BattlePartyProjection
             }
         }
         int? learnedLimit = null;
-        if (rules is not null)
+        if (learnedLimits is not null)
         {
-            foreach ((int ability, int limit) in rules.SummonDamageLimits)
+            foreach ((int ability, int limit) in learnedLimits)
             {
                 if (gf.HasLearnedAbility(ability) && (learnedLimit is null || limit > learnedLimit))
                 {
@@ -50,7 +55,7 @@ internal static class BattlePartyProjection
                 }
             }
         }
-        return action with { Level = NativeStatDefinitions.Level(gf.Experience, vitals.Definitions.GuardianForces[action.Id]), DamagePercent = unchecked((byte)percent), Available = gf.HitPoints > 0 && (gf.Flags & 1) != 0, Statuses = action.Statuses?.ToArray(), NativeGuardianBoostAvailable = (flags & 1) != 0, GuardianForceSummonDamageLimit = learnedLimit ?? rules?.DefaultSummonDamageLimit ?? action.GuardianForceSummonDamageLimit };
+        return action with { Level = NativeStatDefinitions.Level(gf.Experience, vitals.Definitions.GuardianForces[action.Id]), DamagePercent = unchecked((byte)percent), Available = gf.HitPoints > 0 && (gf.Flags & 1) != 0, Statuses = action.Statuses?.ToArray(), NativeGuardianBoostAvailable = (flags & 1) != 0, GuardianForceSummonDamageLimit = learnedLimit ?? defaultLimit ?? action.GuardianForceSummonDamageLimit };
     }
 
     public static BattleCombatantDefinition[] Create(GameState state, IReadOnlyDictionary<int, string>? names, LiveMenuCatalog catalog, BattleAssets resources, IReadOnlyList<byte>? battleRows = null)

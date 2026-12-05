@@ -12,7 +12,7 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
-        if (battle.GuestAbilityFailure is { } failure)
+        if (battle.GuestAbilityFailure is { } failure && !ReferenceEquals(failure, acknowledgedGuestAbilityFailure))
         {
             throw new NotSupportedException($"Automatic combat stopped at an unavailable guest action: {failure.Reason}");
         }

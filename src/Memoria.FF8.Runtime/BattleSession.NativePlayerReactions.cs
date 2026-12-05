@@ -12,6 +12,32 @@ public enum BattleNativePlayerReaction
     PhoenixRevival
 }
 
+public static class NativeBattlePlayerReactionRules
+{
+    internal static IReadOnlyList<int> StandardHighMissingHpItems { get; } = [3, 1, 2, 4, 5, 9];
+
+    public static bool CanReact(ushort saved, uint battle) => (saved & 5) == 0 && (battle & 0x4009) == 0;
+
+    public static bool CanCounter(uint passives, bool enemy, bool physical) => enemy && physical && (passives & 4) != 0;
+
+    public static bool HasAutoPotionCriticalHp(int hitPoints, int maximumHp, bool inclusive)
+    {
+        return hitPoints != 0 && BattleCombatant.IsBelowHitPointThreshold(hitPoints, maximumHp >> 1, inclusive);
+    }
+
+    public static bool CanAutoPotion(uint passives, bool damagedByOther) => damagedByOther && (passives & 0x40000) != 0;
+
+    public static int SelectAutoPotionItem(int missing, Func<int, bool> available, IReadOnlyList<int>? highMissingHpItems = null)
+    {
+        if (missing <= 200)
+        {
+            return 0;
+        }
+        IReadOnlyList<int> choices = missing <= 1000 ? [1] : highMissingHpItems ?? StandardHighMissingHpItems;
+        return choices.FirstOrDefault(available);
+    }
+}
+
 public sealed partial class BattleSession
 {
     private void InterpretNativePlayerReaction(BattleCombatant actor, int stage)
@@ -25,7 +51,7 @@ public sealed partial class BattleSession
             RunNativePlayerDeathSupport(actor);
             return;
         }
-        if (stage != 2 || (NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x4009) != 0 || (actor.NativeCombatantFlags & 0x4000) != 0)
+        if (stage != 2 || !NativeBattlePlayerReactionRules.CanReact(NativeSavedStatusBits(actor), NativeBattleStatusBits(actor)) || (actor.NativeCombatantFlags & 0x4000) != 0)
         {
             return;
         }
@@ -35,13 +61,13 @@ public sealed partial class BattleSession
         if (attacker is { IsPlayer: false } && (flags & 4) != 0)
         {
             byte attackClass = actor.LastNativeAction?.AttackType ?? throw new NotSupportedException("Native Counter requires the received attack's original class byte.");
-            if (attackClass == 0)
+            if (NativeBattlePlayerReactionRules.CanCounter(flags, enemy: true, physical: attackClass == 0))
             {
                 QueueNativePlayerReaction(actor, BattleNativePlayerReaction.Counter, 1, 0, SelectBattleTarget(attacker, replacement: BattleTargetReplacement.UseCurrentBattlePolicy));
             }
         }
         RunNativePlayerDamageSupport(actor);
-        if ((flags & 0x40000) == 0 || attacker == actor)
+        if (!NativeBattlePlayerReactionRules.CanAutoPotion(flags, attacker != actor))
         {
             if (attacker == actor && participantCallbackObservations is not null)
             {
@@ -55,10 +81,6 @@ public sealed partial class BattleSession
             return;
         }
         int missing = actor.MaximumHp - actor.CurrentHp;
-        if (missing <= 200)
-        {
-            return;
-        }
         int item = SelectNativeAutoPotionItem(actor.Id, missing);
         if (item != 0)
         {
@@ -68,13 +90,11 @@ public sealed partial class BattleSession
 
     private int SelectNativeAutoPotionItem(string actorId, int missing)
     {
-        IReadOnlyList<int> choices = missing <= 1000 ? [1]
-            : definition.StatusTimingPolicy?.AutoPotionHighMissingHpItems is { IsDefaultOrEmpty: false } configured ? configured
-            : [3, 1, 2, 4, 5, 9];
-        return choices.FirstOrDefault(id => nativeItems.Any(stock => stock.ItemId == id && stock.Count != 0) &&
+        IReadOnlyList<int>? configured = definition.StatusTimingPolicy?.AutoPotionHighMissingHpItems is { IsDefaultOrEmpty: false } policy ? policy : null;
+        return NativeBattlePlayerReactionRules.SelectAutoPotionItem(missing, id => nativeItems.Any(stock => stock.ItemId == id && stock.Count != 0) &&
             (strategicActionUses is null || CanUseStrategicResource(actorId, BattleAbility.Item, id) ||
                 UsesRedGiantRecoveryPolicy && definition.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Item && action.Id == id) is { } recovery &&
-                CanUseStrategicTargetedResource(GetActor(actorId), recovery, GetActor(actorId))));
+                CanUseStrategicTargetedResource(GetActor(actorId), recovery, GetActor(actorId))), configured);
     }
 
     private void QueueNativePlayerReaction(BattleCombatant actor, BattleNativePlayerReaction reaction, byte command, ushort id, BattleTargetRequest request)

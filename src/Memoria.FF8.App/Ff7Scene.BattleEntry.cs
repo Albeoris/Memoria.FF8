@@ -13,6 +13,7 @@ internal sealed partial class Ff7Scene
     {
         if (Session?.Battle is null)
         {
+            DiscardOpeningBattle();
             battleEntryObserved = false;
             ResetBattleEntry();
         }

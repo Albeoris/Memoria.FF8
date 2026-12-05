@@ -14,7 +14,7 @@ internal static partial class CrossoverNativeRenzokukenEntry
             throw new InvalidOperationException("Renzokuken visual callbacks require their active source replacement and descriptor.");
         }
         ushort variant = source.Resources.ActorResource.MagicId;
-        NativeBattleRenzokukenVariantProfile profile = NativeBattleRenzokukenVariantProfile.Renzokuken141;
+        NativeBattleRenzokukenVariantProfile? profile = variant == 160 ? null : NativeBattleRenzokukenVariantProfile.ForEffect(variant);
         NativeBattlePoseSource pose = resource.PoseSource ?? throw new InvalidDataException("Renzokuken has no original source body pose.");
         NativeBattleActionMatrix view = projection.View ?? throw new InvalidDataException("Renzokuken has no host projection in source coordinates.");
         NativeBattleRenzokuken160Resources resources = source.Resources with { DefaultModelColor = colors.Transition };
@@ -22,10 +22,10 @@ internal static partial class CrossoverNativeRenzokukenEntry
         short depth = source.StageDepth;
         ImmutableArray<NativeBattleRenzokuken160Sound>.Builder sounds = ImmutableArray.CreateBuilder<NativeBattleRenzokuken160Sound>();
         ImmutableArray<NativeBattleRenzokuken160SharedTask>.Builder shared = ImmutableArray.CreateBuilder<NativeBattleRenzokuken160SharedTask>();
-        NativeBattleRenzokuken160Frame frame = variant == 141 ? NativeBattleRenzokukenVariantController.Advance61F710(source.Frame, AdvanceChild, AdvanceParticles) : NativeBattleRenzokuken160Controller.Advance600930(source.Frame, AdvanceChild, AdvanceParticles);
+        NativeBattleRenzokuken160Frame frame = profile is null ? NativeBattleRenzokuken160Controller.Advance600930(source.Frame, AdvanceChild, AdvanceParticles) : NativeBattleRenzokukenVariantController.AdvanceRoot(source.Frame, profile, AdvanceChild, AdvanceParticles);
         return new(source with { Frame = frame, Callbacks = source.Callbacks + 1, Ordering = ordering, StageDepth = depth }, caster, sounds.ToImmutable(), shared.ToImmutable());
 
-        NativeBattleRenzokuken160State Core(NativeBattleRenzokuken160Frame current) => variant == 141 ? NativeBattleRenzokukenVariantController.ReadState(current).Core : current.Memory.Renzokuken160!;
+        NativeBattleRenzokuken160State Core(NativeBattleRenzokuken160Frame current) => profile is null ? current.Memory.Renzokuken160! : NativeBattleRenzokukenVariantController.ReadState(current).Core;
 
         NativeBattleGraphicsModel ReadModel(BattleModelOwner actor) => actor == source.SourceOwner ? caster : throw new InvalidDataException("Renzokuken queried an unbound graphics actor.");
 
@@ -43,15 +43,20 @@ internal static partial class CrossoverNativeRenzokukenEntry
                 ReadWeaponTip = actor => NativeBattleRenzokuken160Controller.ReadWeaponTip5FFEE0(ReadModel(actor), resource)
             };
             uint callback = pool.Slots[slot].Callback;
-            return variant == 141 ? callback switch
+            return profile is not null ? callback switch
             {
-                0x61DF70 => NativeBattleRenzokukenVariantController.AdvanceController(current, pool, slot, inputs, resources, profile),
-                0x61E8B0 => NativeBattleRenzokuken160Controller.Advance5FFAA0(current, pool, slot, inputs, view, projection, current.Memory.ScriptedGraphics, colors),
-                0x61EDF0 => NativeBattleRenzokuken160Controller.Advance5FFFE0(current, pool, slot, inputs),
-                0x61EF20 => NativeBattleRenzokuken160Controller.Advance600110(current, pool, slot, inputs, resources, profile.ImpactCallback),
-                0x61F2B0 => NativeBattleRenzokuken160Controller.Advance6004A0(current, pool, slot, inputs, resources, view, projection, colors),
-                0x61F590 => NativeBattleRenzokukenVariantController.Advance61F590(current, pool, slot, inputs, resources, view, projection, colors),
-                _ => throw new NotSupportedException($"Renzokuken141 callback {callback:X} has no source owner.")
+                var id when id == profile.ControllerCallback => NativeBattleRenzokukenVariantController.AdvanceController(current, pool, slot, inputs, resources, profile),
+                var id when id == profile.TrailCallback => NativeBattleRenzokuken160Controller.Advance5FFAA0(current, pool, slot, inputs, view, projection, current.Memory.ScriptedGraphics, colors),
+                var id when id == profile.SpiralCallback => NativeBattleRenzokuken160Controller.Advance5FFFE0(current, pool, slot, inputs),
+                var id when id == profile.ContactCallback => NativeBattleRenzokuken160Controller.Advance600110(current, pool, slot, inputs, resources, profile.ImpactCallback, profile.HasContactOffsets ? contact => ContactOrigin(current, contact) : null),
+                var id when id == profile.ImpactCallback => NativeBattleRenzokuken160Controller.Advance6004A0(current, pool, slot, inputs, resources, view, projection, colors),
+                0x61F590 when variant == 141 => NativeBattleRenzokukenVariantController.Advance61F590(current, pool, slot, inputs, resources, view, projection, colors),
+                0x5A8340 when variant == 259 => NativeBattleRenzokukenVariantController.Advance5A8340(current, pool, slot, inputs, resources, view, projection, colors),
+                0x58D130 when variant == 332 => NativeBattleRenzokukenVariantController.Advance58D130(current, pool, slot, inputs, resources, view, projection, colors),
+                0x58D2D0 when variant == 332 => NativeBattleRenzokukenVariantController.Advance58D2D0(current, pool, slot, inputs, resources, view, projection, colors),
+                0x58B3A0 when variant == 333 => NativeBattleRenzokukenVariantController.Advance58B3A0(current, pool, slot, inputs, resources, view, projection, colors),
+                0x58B520 when variant == 333 => NativeBattleRenzokukenVariantController.Advance58B520(current, pool, slot, inputs, resources, view, projection, colors),
+                _ => throw new NotSupportedException($"Renzokuken{variant} callback {callback:X} has no source owner.")
             } : callback switch
             {
                 0x5FF180 => NativeBattleRenzokuken160Controller.Advance5FF180(current, pool, slot, inputs, resources),
@@ -62,6 +67,16 @@ internal static partial class CrossoverNativeRenzokukenEntry
                 0x600780 => NativeBattleRenzokuken160Controller.Advance600780(current, pool, slot, inputs, resources, view, projection, colors),
                 _ => throw new NotSupportedException($"Renzokuken160 callback {callback:X} has no source owner.")
             };
+        }
+
+        NativeBattleRenzokukenContactOrigin ContactOrigin(NativeBattleRenzokuken160Frame current, int contact)
+        {
+            NativeBattleRenzokuken160State state = Core(current);
+            NativeBattleActionMatrix body = caster.GeometryWorldMatrix ?? throw new InvalidDataException("Renzokuken contact has no source actor matrix.");
+            ImmutableArray<NativeBattleVector> offsets = resources.ContactOffsets ?? throw new InvalidDataException("Renzokuken contact has no source offset table.");
+            NativeBattleVector offset = NativeBattleGfMatrices.RotateShort56C4F0(body, offsets[contact]);
+            NativeBattleVector origin = new(unchecked((short)(state.Origin.X + offset.X)), unchecked((short)(state.Origin.Y + offset.Y)), unchecked((short)(state.Origin.Z + offset.Z)));
+            return new(origin, null);
         }
 
         NativeBattleRenzokuken160Frame AdvanceParticles(NativeBattleRenzokuken160Frame current) => NativeBattleRenzokuken160Controller.AdvanceParticles600980(current, resources, 0, (actual, sprite) =>

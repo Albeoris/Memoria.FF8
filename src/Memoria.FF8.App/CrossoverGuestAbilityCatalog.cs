@@ -8,18 +8,19 @@ internal sealed record CrossoverGuestAbility(ushort Key, byte Command, string Ca
 {
     public int? AbilityLevel { get; init; }
     public int DamagePercent { get; init; }
+    public int? GuardianForceDamageLimit { get; init; }
     public int? MagicStockCapacity { get; init; }
 }
 
 internal static class CrossoverGuestAbilityCatalog
 {
-    public static IReadOnlyList<CrossoverGuestAbility> Read(BattleAssets assets, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null)
+    public static IReadOnlyList<CrossoverGuestAbility> Read(BattleAssets assets, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
-        return Read(assets.NativeActions, assets.ActionDefinitions, assets.ReadNativeCommand, vitals, kit, limits, crisisLevel, drawPolicy);
+        return Read(assets.NativeActions, assets.ActionDefinitions, assets.ReadNativeCommand, vitals, kit, limits, crisisLevel, drawPolicy, guardianDamageLimits);
     }
 
-    internal static IReadOnlyList<CrossoverGuestAbility> Read(IReadOnlyList<BattleNativeAction> nativeActions, IReadOnlyList<BattleActionDefinition> actionDefinitions, Func<byte, BattleNativeCommandBinding> readCommand, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null)
+    internal static IReadOnlyList<CrossoverGuestAbility> Read(IReadOnlyList<BattleNativeAction> nativeActions, IReadOnlyList<BattleActionDefinition> actionDefinitions, Func<byte, BattleNativeCommandBinding> readCommand, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(crisisLevel, 4);
         List<CrossoverGuestAbility> choices = [];
@@ -50,17 +51,21 @@ internal static class CrossoverGuestAbilityCatalog
                 {
                     continue;
                 }
-                BattleActionDefinition definition = BattlePartyProjection.ProjectGuardianForceAction(vitals, actionDefinitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == id));
+                BattleActionDefinition definition = BattlePartyProjection.ProjectGuardianForceAction(vitals, actionDefinitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == id), guardianDamageLimits?.Default, guardianDamageLimits?.Learned);
                 BattleNativeAction action = definition.NativeAction ?? throw new InvalidDataException("The assigned GF has no original action record.");
-                choices.Add(Choice(action, "GF", gf.HitPoints) with { Name = definition.DisplayName ?? definition.Name, AbilityLevel = definition.Level, DamagePercent = definition.DamagePercent, RuleUnsupportedReason = gf.HitPoints == 0 ? "This Guardian Force is knocked out." : null });
+                choices.Add(Choice(action, "GF", gf.HitPoints) with { Name = definition.DisplayName ?? definition.Name, AbilityLevel = definition.Level, DamagePercent = definition.DamagePercent, GuardianForceDamageLimit = definition.GuardianForceSummonDamageLimit, RuleUnsupportedReason = gf.HitPoints == 0 ? "This Guardian Force is knocked out." : null });
             }
         }
         foreach (byte command in kit.Commands.Distinct().Where(command => command is not (0 or 1 or 2 or 3 or 4 or 12)))
         {
             BattleNativeCommandBinding binding = readCommand(command);
-            BattleNativeAction? action = nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null);
+            BattleNativeAction? action = command == 28
+                ? kit.Attack with { Command = command, DispatchCommand = command, ActionId = 0, TargetFlags = binding.TargetFlags, Name = binding.Name }
+                : nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null);
             string category = command == 6 ? "Draw" : binding.Name;
-            choices.Add(action is null ? Invocation(binding, category, "This command requires its native selection process.") : Choice(action, category, 1) with { Name = binding.Name, RuleUnsupportedReason = "This equipped command requires native command operations beyond the shared ability transaction." });
+            string missing = command == 38 ? "MiniMog requires the source pocket companion and battle economy." : "This command requires its native selection process.";
+            string? requiredData = command is 7 or 29 ? "This enemy has no FFVIII card or Devour record." : null;
+            choices.Add(action is null ? Invocation(binding, category, missing) : Choice(action, category, 1) with { Name = binding.Name, RuleUnsupportedReason = requiredData });
         }
         if (crisisLevel != 0)
         {

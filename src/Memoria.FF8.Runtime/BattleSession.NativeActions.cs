@@ -555,7 +555,7 @@ public sealed partial class BattleSession
         }
         if (native.Command is 28 or 243)
         {
-            damage *= definition.NativeDamageStages?.DarksideMultiplier ?? 3;
+            damage *= definition.NativeDamageStages?.DarksideMultiplier ?? NativeBattleOrdinaryCommandRules.DarksideMultiplier;
         }
         if (ReadNativeAttackRandomBonus(actor, native) is { } randomBonus)
         {
@@ -566,7 +566,7 @@ public sealed partial class BattleSession
         {
             damage = ApplyNativeCoverScale(actor, damage);
         }
-        int maximum = (native.AttackFlags & 8) != 0 ? 60_000 : 9_999;
+        int maximum = NativeBattleDamage.HitPointLimit(native.AttackFlags);
         int damageLimit = actor.IsPlayer && command.Ability == BattleAbility.GuardianForce && action.Ability == BattleAbility.GuardianForce &&
             native is { Command: 254, KernelSection: 2 } && native.KernelIndex == action.Id && native.ActionId == action.Id + 64 &&
             action.GuardianForceSummonDamageLimit is int summonLimit
@@ -612,8 +612,7 @@ public sealed partial class BattleSession
 
     private int NativePrimaryDamageLimit(byte attackFlags)
     {
-        int nativeMaximum = definition.NativePrimaryDamageLimit ?? ((attackFlags & 8) != 0 ? 60_000 : 9_999);
-        return definition.Tuning.MaximumDamage == 9_999 ? nativeMaximum : definition.Tuning.MaximumDamage;
+        return NativeBattleDamage.PrimaryHitPointLimit(attackFlags, definition.NativePrimaryDamageLimit, definition.Tuning.MaximumDamage);
     }
 
     private NativeBattleWeaponRandomBonus? ReadNativeAttackRandomBonus(BattleCombatant actor, BattleNativeAction? action)
@@ -694,7 +693,7 @@ public sealed partial class BattleSession
 
     private int NativeKamikazeDamage(BattleCombatant actor)
     {
-        return (definition.NativeDamageStages?.KamikazeMaxHpMultiplier ?? 5) * actor.MaximumHp;
+        return (definition.NativeDamageStages?.KamikazeMaxHpMultiplier ?? NativeBattleOrdinaryCommandRules.KamikazeMultiplier) * actor.MaximumHp;
     }
 
     private bool HasNativePartyAura(BattleCombatant actor)

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Memoria.FF8.Assets;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 
@@ -27,6 +28,12 @@ internal sealed record CrossoverNativeRenzokukenPlan(ushort Variant, byte? Finis
 
 internal sealed record CrossoverNativeRenzokukenSelection([property: JsonRequired] NativeBattleRandomState Random, long? ReadyTick = null, byte Crisis = 0)
 {
+    public static IReadOnlyList<ushort> ReadDefaultTargetSelectors(BattleAssets assets)
+    {
+        // Host enemies use the selector bank shared by ordinary FFVIII enemies.
+        return assets.ReadNativeRenzokukenMagicIds(0);
+    }
+
     public static CrossoverNativeRenzokukenSelection Begin(long requestId, int formationId)
     {
         // The FFVII encounter has no FFVIII entry seed. Profile 1 derives one from the immutable host occurrence.
@@ -47,20 +54,20 @@ internal sealed record CrossoverNativeRenzokukenSelection([property: JsonRequire
         return new(random, tick, crisis);
     }
 
-    public CrossoverNativeRenzokukenSelection Select(byte finisherFlags, out CrossoverNativeRenzokukenPlan plan)
+    public CrossoverNativeRenzokukenSelection Select(byte finisherFlags, IReadOnlyList<ushort> targetMagicIds, out CrossoverNativeRenzokukenPlan plan)
     {
-        if (ReadyTick is null || Crisis is < 1 or > 4)
+        if (ReadyTick is null || Crisis is < 1 or > 4 || targetMagicIds.Count != 7)
         {
             throw new InvalidOperationException("The guest Renzokuken needs a retained original Crisis selection.");
         }
         NativeBattleRandomState random = Random.Draw(out byte variant).Draw(out byte finisherRoll);
         byte? finisher = null;
-        if (NativeBattleRenzokukenRules.HasFinisher(Crisis, finisherRoll))
+        if (NativeBattleRenzokukenRules.HasFinisher(Crisis, finisherRoll) && finisherFlags != 0)
         {
             random = random.Draw(out byte learnedRoll);
             finisher = NativeBattleRenzokukenRules.Finisher(finisherFlags, learnedRoll);
         }
-        plan = new((variant & 1) == 0 ? (ushort)141 : (ushort)160, finisher);
+        plan = new(targetMagicIds[Crisis + (variant & 1) + 1], finisher);
         return new(random);
     }
 

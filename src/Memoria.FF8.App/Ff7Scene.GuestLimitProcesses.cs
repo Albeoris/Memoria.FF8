@@ -12,12 +12,21 @@ internal sealed partial class Ff7Scene
     private Guid guestSlotsDealId;
     private UiRect guestSlotsBounds;
 
-    private CrossoverGuestHostActions? InputLimitProcess => mixedCombat?.Guests.FirstOrDefault(guest => guest.ProcessActive);
+    private CrossoverGuestHostActions? InputLimitProcess => mixedCombat?.Guests.FirstOrDefault(guest => guest.OwnsProcessInput);
 
     private bool ReadGuestLimitProcess(TimeSpan elapsed, bool mouseHeld, bool mouseClicked)
     {
+        CrossoverGuestHostActions? caster = mixedCombat?.ActiveGuest;
+        ushort boostButtons = InputLimitProcess is null ? sharedInput.HeldFieldButtons : (ushort)0;
+        bool boostInput = (boostButtons & 0x100) != 0 && caster?.GuardianBoostWidget is { Enabled: true };
+        caster?.SetGuardianBoostButtons(boostButtons, boostInput && sharedInput.GuardianBoostRequested);
+        if (boostInput)
+        {
+            return true;
+        }
         if (InputLimitProcess is not { } guest)
         {
+            mixedSlotsChoice = 0;
             guestSlotsCards = null;
             return false;
         }
@@ -42,6 +51,7 @@ internal sealed partial class Ff7Scene
         if (guest.SlotsChoosing && semanticInput.Cancel)
         {
             (mixedCombat?.Host ?? Session?.Battle)!.CancelGuestProcessSelection(guest.ActorSlot);
+            mixedSlotsChoice = 0;
             return true;
         }
         if (guest.SlotsChoosing)
@@ -71,6 +81,17 @@ internal sealed partial class Ff7Scene
                 guest.TriggerProcessShot();
             }
         }
+        return true;
+    }
+
+    private bool DrawGuestGuardianBoost(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale)
+    {
+        if ((sharedInput.HeldFieldButtons & 0x100) == 0 || mixedCombat?.ActiveGuest?.GuardianBoostWidget is not { Enabled: true } boost)
+        {
+            return false;
+        }
+        string instruction = boost.Phase != 4 ? "Wait" : boost.Window == 0 ? "Stop" : $"Press {sharedInput.NativeButtonBindingHint(0x80)}";
+        DrawBattleChoices(canvas, theme, layout, textScale, $"GF BOOST {boost.DisplayPercent}%", [new(instruction)], 0);
         return true;
     }
 

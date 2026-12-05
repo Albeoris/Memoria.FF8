@@ -23,7 +23,7 @@ public sealed partial class Ff7BattleSession
 
     public IReadOnlyList<int> GuestMagicCastCounts(int slot, ushort ability)
     {
-        return [AffordableMagicCasts(slot, ability, MaximumMagicCasts(slot, ability))];
+        return GetGuestAttack(slot) is IFf7BattleGuestMagic guest ? guest.MagicCastCounts(ability) : [AffordableMagicCasts(slot, ability, MaximumMagicCasts(slot, ability))];
     }
 
     private int MaximumMagicCasts(int slot, ushort ability) => SupportsMagicSequence(slot, ability) ? MagicCastCount(slot) : 1;
@@ -270,6 +270,11 @@ public sealed partial class Ff7BattleSession
 
     private void CompleteGuestMagic(Ff7BattleQueuedCommand command)
     {
+        if (command.GuestReaction is not null)
+        {
+            return;
+        }
+        CompleteGuestOrdinaryCommand(command);
         Ff7BattleGuestMagicSequence? sequence = state.GuestMagicSequences.SingleOrDefault(sequence => MatchesMagicSequence(sequence, command));
         if (sequence is null && state.GuestMagicSequences.Any(sequence => sequence.ActorSlot == command.ActorSlot))
         {

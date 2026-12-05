@@ -1,4 +1,4 @@
-﻿using Memoria.FF7.Formats;
+using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
@@ -22,7 +22,8 @@ public static class Ff7GuestBattleStatuses
     public const uint OriginCurse = 0x200;
     public const uint OriginFloat = 0x2000;
     public const uint OriginMulticast = 0x60000;
-    public const uint SupportedOwnedOriginBattle = OriginAura | OriginFloat | OriginMulticast;
+    public const uint OriginDefend = 0x80000;
+    public const uint SupportedOwnedOriginBattle = OriginAura | OriginCurse | OriginFloat | OriginMulticast | OriginDefend;
     public const uint OriginDefenseReduction = 0x1000000;
     public const uint DispellableOriginBattle = 0x621F2;
 

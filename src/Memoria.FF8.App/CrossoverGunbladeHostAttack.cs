@@ -632,16 +632,27 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         byte accuracy = native.Hit ?? 255;
         byte power = ProjectPhysicalPower(native.Power, gunblade ? timing / 20 + 2 : 2);
         Ff7BattleAttack? status = Ff7GuestBattleStatuses.ToHostStatusRecord(native.Statuses0, native.Statuses1, native.StatusAttack);
-        Ff7BattleDamageAction action = new(0x11, power, accuracy, CanBeBlinded: !gunblade, UsePhysicalStats: true, HasStatusOperation: status is not null, AddsStatuses: status is not null)
+        ushort originSavedStatuses = native.StatusAttack > 100 ? (ushort)(native.Statuses0 & Ff7OriginSavedStatusRules.Supported) : (ushort)0;
+        bool hasStatuses = status is not null || originSavedStatuses != 0;
+        Ff7BattleDamageAction action = new(0x11, power, accuracy, CanBeBlinded: !gunblade, UsePhysicalStats: true, HasStatusOperation: hasStatuses, AddsStatuses: hasStatuses)
         {
             SuppressCritical = gunblade,
-            AlwaysHits = gunblade || accuracy == 255
+            AlwaysHits = gunblade || accuracy == 255,
+            GuestOriginSavedStatuses = originSavedStatuses,
+            GuestOriginStatusAttack = native.StatusAttack,
+            GuestHitPointDamageLimit = NativeBattleDamage.HitPointLimit(native.AttackFlags),
+            GuestHitPointRecoveryLimit = NativeBattleDamage.HitPointLimit(native.AttackFlags)
         };
         return new(ProjectPhysicalSource(kit) with { CriticalBonus = (byte)(native.Critical.GetValueOrDefault() * 100 / 256) }, action, Ff7GuestBattleStatuses.ToHostElements(native.Element))
         {
             ElementPercent = native.ElementPercent,
             StatusRecord = status
         };
+    }
+
+    internal static Ff7BattleGuestPhysicalHit ProjectDarkside(Ff7BattleGuestPhysicalHit hit)
+    {
+        return hit with { Attack = hit.Attack with { OriginDamageMultiplier = NativeBattleOrdinaryCommandRules.DarksideMultiplier } };
     }
 
     // Original physical type9 uses P/16 and untriggered type10 uses 2*P/32.

@@ -144,6 +144,11 @@ public static class Ff7NativeBattleActionResolver
         {
             return new(source, target, new(true, false, 0), 0, 0);
         }
+        if (action.GuestTargetLevelPower != 0)
+        {
+            bool missed = action.GuestOriginStatusAttack <= random.NextByte();
+            return new(source, target, new(missed, false, 0), 0, 0) { SuppressNumericPopup = true };
+        }
         Ff7BattleActionReceipt receipt = ResolveCore(sourceStats, source, targetStats, target, action, record, random, sameActor, true, originStatusResistances, originBattleStatuses);
         if (receipt.Damage.Missed)
         {
@@ -156,7 +161,7 @@ public static class Ff7NativeBattleActionResolver
             mask = (receipt.Target.Statuses & (Death | Petrify | Peerless | Resist)) == 0 ? mask & ~blockedBattle : 0;
         }
         uint changed = 0;
-        ReadOnlySpan<uint> originStatusBits = [Ff7GuestBattleStatuses.OriginAura, Ff7GuestBattleStatuses.OriginFloat, 0x20000, 0x40000];
+        ReadOnlySpan<uint> originStatusBits = [Ff7GuestBattleStatuses.OriginAura, Ff7GuestBattleStatuses.OriginCurse, Ff7GuestBattleStatuses.OriginFloat, 0x20000, 0x40000, Ff7GuestBattleStatuses.OriginDefend];
         foreach (uint bit in originStatusBits)
         {
             if ((mask & bit) == 0 || (originBattleStatuses & bit) != 0 && !action.Healing)

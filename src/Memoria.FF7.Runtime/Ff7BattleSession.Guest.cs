@@ -11,6 +11,8 @@ public sealed record Ff7BattleGuestInvocation(long RequestId, int FormationId, l
     public ushort GuestAbility { get; init; }
     public byte? GuestCommand { get; init; }
     public bool Reflected { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleGuestReaction? Reaction { get; init; }
 }
 public sealed record Ff7BattleGuestAttackTarget(int Slot, SceneBattleEnemy? Native, Ff7BattleAiActor Actor, Ff7BattlePlacement Placement, int CollisionRadius)
 {
@@ -27,7 +29,12 @@ public sealed record Ff7BattleGuestPhysicalHit(Ff7BattleDamageActor Source, Ff7B
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public Ff7BattleAttack? StatusRecord { get; init; }
 }
-public sealed record Ff7BattleGuestPreparedContact(Ff7BattleGuestInvocation Invocation, Ff7BattleActionVitals SourceBefore, Ff7BattleActionVitals TargetBefore, Ff7BattleActionReceipt Receipt);
+public sealed record Ff7BattleGuestPreparedContact(Ff7BattleGuestInvocation Invocation, Ff7BattleActionVitals SourceBefore, Ff7BattleActionVitals TargetBefore, Ff7BattleActionReceipt Receipt)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleGuestGuardianContact? Guardian { get; init; }
+}
+public sealed record Ff7BattleGuestGuardianContact(Ff7BattleDamageActor Source, Ff7BattleDamageActor Target, Ff7BattleRngState Random);
 public sealed record Ff7BattleGuestContactContext(Ff7BattleDamageActor Source, Ff7BattleActionVitals SourceVitals, Ff7BattleDamageActor Target, Ff7BattleActionVitals TargetVitals, Ff7BattleDamageAction Attack, ReadOnlyMemory<byte> RandomKernel)
 {
     public Ff7BattleDamageActor? TargetWithParameterStatus { get; init; }
@@ -42,6 +49,7 @@ public sealed record Ff7BattleGuestAttackUpdate(Ff7BattleGuestPhysicalHit? Hit, 
     public byte? AttackTargetCue { get; init; }
     public int? LimitPresentedContact { get; init; }
     public byte? LimitTargetCue { get; init; }
+    public byte? GuardianBoostPercent { get; init; }
     public Ff7BattleGuestContinuation? Continuation { get; init; }
 }
 
@@ -78,6 +86,7 @@ public interface IFf7BattleGuestMagic
 {
     bool SupportsMagicSequence(ushort ability) => MagicIds.Contains(ability);
     bool UsesLiveOrdinaryMagicTargets(ushort ability) => false;
+    bool RetainsSelectedDrawSource(ushort ability) => false;
     string? QueuedMagicSourceUnavailableReason(ushort ability, int targetSlot) => null;
     IReadOnlyList<int> MagicCastCounts(ushort ability) => [1];
     int MagicCastCost(ushort ability, int casts) => casts;
@@ -145,7 +154,7 @@ public sealed partial class Ff7BattleSession
                 : active.GuestLimit is { } limitState
                 ? guest is IFf7BattleGuestLimit limit && (limitState.PresentationCompleted ? guest.Invocation is null : guest.Invocation == GuestInvocation(active.Command, active.StartedAt) && limit.PublishedContacts == limitState.Contacts)
                 : guest.Invocation == GuestInvocation(active.Command, active.StartedAt) && guest.ContactPublished == active.Applied;
-            if (!matches || guest.HostTick != Tick)
+            if (!matches || guest.HostTick != Tick || active.GuestAttackTargetCue is not null && !UsesGuestWeaponAttack(active.Command, guest))
             {
                 throw new InvalidDataException("The guest presentation does not match the saved host action occurrence.");
             }
@@ -191,8 +200,8 @@ public sealed partial class Ff7BattleSession
             return false;
         }
         IFf7BattleGuestAttack guest = RequireGuestAttack(command);
-        bool playerTheft = command is { CommandId: (byte)Ff7BattleCommand.Attack, CompelledAttack: false } && guest.PlayerAttackTheftLevel.HasValue;
-        if (command is { CommandId: (byte)Ff7BattleCommand.Attack, CompelledAttack: false } && guest is not IFf7BattleGuestProcess { ProcessActive: true } && guest.PlayerAttackUnsupportedReason is { } attackUnavailable)
+        bool playerTheft = command is { CommandId: (byte)Ff7BattleCommand.Attack, CompelledAttack: false, GuestReaction: null } && guest.PlayerAttackTheftLevel.HasValue;
+        if (command is { CommandId: (byte)Ff7BattleCommand.Attack, CompelledAttack: false, GuestReaction: null } && guest is not IFf7BattleGuestProcess { ProcessActive: true } && guest.PlayerAttackUnsupportedReason is { } attackUnavailable)
         {
             RejectGuestAbility(command, attackUnavailable);
             return true;
@@ -212,7 +221,10 @@ public sealed partial class Ff7BattleSession
             }
             command = command with { TargetMask = selected, CompelledAttack = false };
         }
-        command = command with { TargetMask = RedirectNativeSuccessorTargets(command.TargetMask, Mask(state.Actors.Where(actor => (actor.Actor.Conditions & 8) != 0))) };
+        if (command.CommandId != (byte)Ff7BattleCommand.Item && !(guest is IFf7BattleGuestMagic selectedMagic && selectedMagic.RetainsSelectedDrawSource(command.GuestAbility)))
+        {
+            command = command with { TargetMask = RedirectNativeSuccessorTargets(command.TargetMask, Mask(state.Actors.Where(actor => (actor.Actor.Conditions & 8) != 0))) };
+        }
         Ff7BattleGuestInvocation invocation = GuestInvocation(command, Tick);
         playerTheft &= invocation.TargetSlot >= 4;
         if (playerTheft && GuestPlayerTheftUnavailableReason(guest, invocation.TargetSlot) is { } theftUnavailable)
@@ -236,6 +248,19 @@ public sealed partial class Ff7BattleSession
         {
             return true;
         }
+        if (command.CommandId == (byte)Ff7BattleCommand.Magic && guest is IFf7BattleGuestOrdinaryCommands ordinary && ordinary.UsesWeaponAttack(command.GuestAbility))
+        {
+            Ff7BattleActorState recipient = Actor(invocation.TargetSlot);
+            Ff7BattleGuestAttackTarget selected = DescribeGuestTarget(invocation.TargetSlot);
+            if (!CanAct(Actor(command.ActorSlot)) || !GuestMagicTargetIsLegal(guest, command.GuestAbility, recipient) || !SupportsGuestAbility(guest, command.GuestAbility, selected) || !guest.Supports(selected))
+            {
+                FinishTurn(command.ActorSlot);
+                return true;
+            }
+            guest.Begin(invocation, VisualPlacement(command.ActorSlot), selected);
+            state = state with { Action = new(command, Tick, -1), GuestAttackUsed = true };
+            return true;
+        }
         if (command.CommandId == (byte)Ff7BattleCommand.Magic && !(guest is IFf7BattleGuestOperation operationOwner && operationOwner.HandlesOperation(command.GuestAbility)) && guest is IFf7BattleGuestCompositeActions composite && composite.DescribeCompositeAction(command.GuestAbility) is { } program)
         {
             DispatchGuestCompositeAction(command, guest, composite, program, invocation);
@@ -255,7 +280,10 @@ public sealed partial class Ff7BattleSession
         }
         if (!CanAct(Actor(command.ActorSlot)) || !GuestMagicTargetIsLegal(guest, command.GuestAbility, target))
         {
-            FinishTurn(command.ActorSlot);
+            if (command.GuestReaction is null)
+            {
+                FinishTurn(command.ActorSlot);
+            }
             return true;
         }
         Ff7BattleGuestAttackTarget targetDescription = DescribeGuestTarget(invocation.TargetSlot);
@@ -270,9 +298,12 @@ public sealed partial class Ff7BattleSession
             state = state with { Action = new(command, Tick, -1) { GuestLimit = new() }, GuestAttackUsed = true };
             return true;
         }
-        if (!SupportsGuestAbility(guest, command.GuestAbility, targetDescription) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses))
+        if (command.GuestReaction == Ff7BattleGuestReaction.Counter ? !guest.Supports(targetDescription) : !SupportsGuestAbility(guest, command.GuestAbility, targetDescription) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses))
         {
-            FinishTurn(command.ActorSlot);
+            if (command.GuestReaction is null)
+            {
+                FinishTurn(command.ActorSlot);
+            }
             return true;
         }
         else if (guest is IFf7BattleGuestOperation operation && operation.HandlesOperation(command.GuestAbility))
@@ -281,7 +312,15 @@ public sealed partial class Ff7BattleSession
             PublishGuestSourceInteraction(command, invocation.TargetSlot);
             FlushFormationAi();
             state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
-            FinishTurn(command.ActorSlot);
+            if (command.MagicSequenceId is not null)
+            {
+                CompleteGuestMagic(command);
+                CompleteEconomyStatusPhase();
+            }
+            else
+            {
+                FinishTurn(command.ActorSlot);
+            }
             return true;
         }
         else if (command.GuestAbility != 0)
@@ -344,9 +383,12 @@ public sealed partial class Ff7BattleSession
 
     private void RejectGuestAbility(Ff7BattleQueuedCommand command, string reason)
     {
-        CancelGuestMagicSequence(command.ActorSlot);
-        Ff7BattleActorState source = Actor(command.ActorSlot);
-        Replace(source with { AwaitingTurn = true });
+        if (command.GuestReaction is null)
+        {
+            CancelGuestMagicSequence(command.ActorSlot);
+            Ff7BattleActorState source = Actor(command.ActorSlot);
+            Replace(source with { AwaitingTurn = true });
+        }
         GuestAbilityFailure = new(Tick, command.ActorSlot, command.GuestAbility, reason);
     }
 
@@ -410,7 +452,7 @@ public sealed partial class Ff7BattleSession
         }
         if (update.AttackTargetCue is byte cue)
         {
-            if (cue != 4 || active.Command.GuestAbility != 0 || active.Command.CommandId != (byte)Ff7BattleCommand.Attack || active.GuestAttackTargetCue is not null)
+            if (cue != 4 || !UsesGuestWeaponAttack(active.Command, guest) || active.GuestAttackTargetCue is not null)
             {
                 throw new InvalidDataException("The guest Attack target cue has no matching physical action.");
             }
@@ -493,7 +535,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleDamageAction attack = ProjectGuestOutgoingAttack(targetSlot, hit);
-        if (command.GuestAbility != 0)
+        if (!UsesGuestWeaponAttack(command, RequireGuestAttack(command)))
         {
             ValidateGuestAction(command.GuestAbility, hit);
             Ff7BattleGuestPreparedContact prepared = hit.PreparedContact ?? throw new InvalidDataException("Guest magic lost its prepared native numeric receipt.");
@@ -510,7 +552,14 @@ public sealed partial class Ff7BattleSession
                 Replace(source with { Actor = source.Actor with { HitPoints = receipt.Source.Hp, MagicPoints = receipt.Source.Mp, Statuses = receipt.Source.Statuses } });
             }
             bool continuation = state.Action?.GuestContinuation is not null;
-            PublishHit(command, target, attack, receipt, runCounters: !continuation);
+            if (!receipt.Damage.Missed && attack.GuestTargetLevelPower != 0)
+            {
+                (target, receipt) = ApplyGuestLevelChange(command, target, receipt, attack.GuestTargetLevelPower);
+            }
+            if (!PublishHit(command, target, attack, receipt, runCounters: !continuation))
+            {
+                return;
+            }
             if (continuation)
             {
                 RecordGuestContinuationContact(targetSlot, !receipt.Damage.Missed, (receipt.AddedStatuses & Ff7NativeBattleActionResolver.Death) != 0, attack.UsePhysicalStats);
@@ -580,7 +629,7 @@ public sealed partial class Ff7BattleSession
     }
 
     private Ff7BattleGuestInvocation GuestInvocation(Ff7BattleQueuedCommand command, long startedAt)
-        => new(RequestId, Formation.FormationId, startedAt, command.ActorSlot, command.GuestPrimaryTarget ?? BitOperations.TrailingZeroCount(command.TargetMask)) { TargetMask = command.GroupTarget ? command.TargetMask : (ushort)0, GuestAbility = command.GuestAbility, GuestCommand = command.CommandId switch { (byte)Ff7BattleCommand.Item => command.CommandId, (byte)Ff7BattleCommand.Limit => 5, _ => null }, Reflected = command.Reflected };
+        => new(RequestId, Formation.FormationId, startedAt, command.ActorSlot, command.GuestPrimaryTarget ?? BitOperations.TrailingZeroCount(command.TargetMask)) { TargetMask = command.GroupTarget ? command.TargetMask : (ushort)0, GuestAbility = command.GuestAbility, GuestCommand = command.CommandId switch { (byte)Ff7BattleCommand.Item => command.CommandId, (byte)Ff7BattleCommand.Limit => 5, _ => null }, Reflected = command.Reflected, Reaction = command.GuestReaction };
 
     private static bool SupportsGuestAbility(IFf7BattleGuestAttack guest, ushort ability, Ff7BattleGuestAttackTarget target)
         => ability == 0 ? guest.Supports(target) : guest is IFf7BattleGuestAbilities catalog ? catalog.SupportsAbility(Ff7BattleCommand.Magic, ability, target) : guest is IFf7BattleGuestMagic magic && magic.MagicStock(ability) > 0 && magic.SupportsMagic(ability, target);

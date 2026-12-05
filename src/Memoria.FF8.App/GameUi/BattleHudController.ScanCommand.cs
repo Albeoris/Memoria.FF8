@@ -14,7 +14,12 @@ public sealed partial class BattleHudController
     internal BattleCombatant? KnownScanTarget { get; private set; }
 
     internal string ScanCommandLabel => scanCommandSpell is { } spell ? ChoiceLabel(spell) : SystemText("battle.scan.title", "Scan");
-    internal bool ScanCommandAvailable => ScanCommandTargets().Any(target => session.IsPartyScanKnown(target) || CanCastScan(target));
+    internal bool ScanCommandAvailable => ScanCommandTargets().Any(target => ScanAccess(target).Available);
+
+    private BattleScanTargetAccess ScanAccess(BattleCombatant target)
+    {
+        return session.IsPartyScanKnown(target) ? new(true, false) : new(false, CanCastScan(target));
+    }
 
     private BattleCombatant[] ScanCommandTargets()
     {
@@ -67,44 +72,37 @@ public sealed partial class BattleHudController
 
     private void ConfirmScanCommand()
     {
-        if (KnownScanTarget is not null)
+        BattleScanPage page = ScanPage();
+        BattleCombatant? target = page == BattleScanPage.Targets ? SelectedTarget : null;
+        switch (BattleScanMenu.Confirm(page, page == BattleScanPage.Commands && ScanCommandAvailable, target is null ? null : ScanAccess(target)))
         {
-            CancelScanCommand();
-            return;
-        }
-        if (!SelectingTarget)
-        {
-            if (!ScanCommandAvailable)
-            {
+            case BattleScanMenuAction.ReturnToTargets:
+                CancelScanCommand();
+                return;
+            case BattleScanMenuAction.OpenTargets:
+                SelectingTarget = true;
+                selectedTargetId = null;
+                session.OpenNativeActionMenu();
+                SoundRequested?.Invoke(MenuSound.Confirm);
+                return;
+            case BattleScanMenuAction.ReviewKnownTarget:
+                KnownScanTarget = target;
+                SoundRequested?.Invoke(MenuSound.Confirm);
+                return;
+            case BattleScanMenuAction.Reject:
                 SoundRequested?.Invoke(MenuSound.Error);
                 return;
-            }
-            SelectingTarget = true;
-            selectedTargetId = null;
-            session.OpenNativeActionMenu();
-            SoundRequested?.Invoke(MenuSound.Confirm);
-            return;
-        }
-        if (SelectedTarget is not { } target)
-        {
-            return;
-        }
-        if (session.IsPartyScanKnown(target))
-        {
-            KnownScanTarget = target;
-            SoundRequested?.Invoke(MenuSound.Confirm);
-            return;
-        }
-        if (!CanCastScan(target))
-        {
-            SoundRequested?.Invoke(MenuSound.Error);
-            return;
+            case BattleScanMenuAction.QueueScan:
+                break;
+            default:
+                return;
         }
 
         BattleCombatant actor = SelectedActor!;
+        BattleCombatant recipient = target!;
         try
         {
-            (execute ?? throw new NotSupportedException("Battle action dispatcher is unavailable."))(new BattleInput(BattleInputKind.Action, ActorId: actor.Id, TargetId: target.Id, Ability: BattleAbility.Magic, ActionId: scanCommandSpell!.Id));
+            (execute ?? throw new NotSupportedException("Battle action dispatcher is unavailable."))(new BattleInput(BattleInputKind.Action, ActorId: actor.Id, TargetId: recipient.Id, Ability: BattleAbility.Magic, ActionId: scanCommandSpell!.Id));
         }
         catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
         {
@@ -112,7 +110,7 @@ public sealed partial class BattleHudController
             Console.Error.WriteLine(error);
             return;
         }
-        Message = $"{CombatantDisplayName(actor)}: {ScanCommandLabel} → {CombatantDisplayName(target)}";
+        Message = $"{CombatantDisplayName(actor)}: {ScanCommandLabel} → {CombatantDisplayName(recipient)}";
         ResetScanCommand();
         SoundRequested?.Invoke(MenuSound.Confirm);
         selectedActorId = null;
@@ -121,21 +119,26 @@ public sealed partial class BattleHudController
         nativeLimitSelectionActorId = null;
     }
 
+    private BattleScanPage ScanPage()
+    {
+        return KnownScanTarget is not null ? BattleScanPage.Review : SelectingTarget ? BattleScanPage.Targets : BattleScanPage.Commands;
+    }
+
     private void CancelScanCommand()
     {
-        if (KnownScanTarget is not null)
+        switch (BattleScanMenu.Return(ScanPage()))
         {
-            KnownScanTarget = null;
-        }
-        else if (SelectingTarget)
-        {
-            SelectingTarget = false;
-            selectedTargetId = null;
-            session.CloseNativeActionMenu();
-        }
-        else
-        {
-            ResetScanCommand();
+            case BattleScanMenuAction.ReturnToTargets:
+                KnownScanTarget = null;
+                break;
+            case BattleScanMenuAction.ReturnToCommands:
+                SelectingTarget = false;
+                selectedTargetId = null;
+                session.CloseNativeActionMenu();
+                break;
+            case BattleScanMenuAction.ClosePage:
+                ResetScanCommand();
+                break;
         }
         SoundRequested?.Invoke(MenuSound.Cancel);
     }

@@ -15,9 +15,13 @@ internal sealed partial class Ff7Scene
             return default;
         }
 
-        return mixedCombat?.GuestAt(owner) is { } guest
-            ? guest.ReadResistanceProfile(option, smartPreview)
-            : battle.ReadCommandResistanceProfile(owner, option);
+        if (mixedCombat?.GuestAt(owner) is not { } guest)
+        {
+            return battle.ReadCommandResistanceProfile(owner, option);
+        }
+        int? drawSpell = option.Command == Ff7BattleCommand.Magic && CrossoverGuestHostActions.IsDrawCast(option.Argument) ? CrossoverGuestHostActions.DrawMagic(option.Argument)
+            : smartPreview is { Ability: BattleAbility.Draw } ? smartPreview.ActionId : null;
+        return drawSpell is int spell && !guest.KnowsDrawMagic(checked((byte)spell)) ? default : guest.ReadResistanceProfile(option, smartPreview);
     }
 
     private Dictionary<int, Ff7TargetScan> ReadKnownScanTargets(Ff7BattleSession battle, IEnumerable<Ff7BattleActorState> targets)

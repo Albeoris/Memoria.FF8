@@ -401,7 +401,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (limitReady && limitSelection is { } selection)
         {
-            _ = selection.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
+            _ = selection.Select(kit.FinisherFlags, RenzokukenTargetSelectors, out CrossoverNativeRenzokukenPlan plan);
             if (plan.Finisher is byte finisher)
             {
                 BattleNativeAction action = SelectedFinisherAction(finisher);

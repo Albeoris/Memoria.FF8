@@ -31,9 +31,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestScriptA
         }
         return originCommand switch
         {
-            1 => new(1, 0),
+            1 or 12 or 28 => new(1, 0),
             2 => new(2, ushort.MaxValue),
-            3 => new(3, ushort.MaxValue),
+            3 or 254 => new(3, ushort.MaxValue),
             4 => new(4, originAction == 9 ? (ushort)5 : ushort.MaxValue),
             _ => new(byte.MaxValue, ushort.MaxValue)
         };

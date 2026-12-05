@@ -22,7 +22,7 @@ internal sealed record CrossoverGuestItemInventory(NativeItemStock[] Slots, Immu
     [JsonIgnore]
     public IEnumerable<CrossoverGuestItemDebit> AllPending => Pending is not { } first ? [] : new[] { first }.Concat(OtherPending.IsDefault ? [] : OtherPending);
 
-    public CrossoverGuestItemDebit? PendingFor(int actor) => AllPending.SingleOrDefault(debit => debit.Selection.ActorSlot == actor);
+    public CrossoverGuestItemDebit? PendingFor(int actor, bool autoPotion = false) => AllPending.SingleOrDefault(debit => debit.Selection.ActorSlot == actor && debit.Selection.AutoPotion == autoPotion);
 
     public static CrossoverGuestItemInventory Begin(GameplaySaveEconomy source)
     {
@@ -32,7 +32,7 @@ internal sealed record CrossoverGuestItemInventory(NativeItemStock[] Slots, Immu
 
     public CrossoverGuestItemInventory Reserve(Ff7BattleGuestItemSelection selection)
     {
-        if (PendingFor(selection.ActorSlot) is not null)
+        if (PendingFor(selection.ActorSlot, selection.AutoPotion) is not null)
         {
             throw new InvalidOperationException("This guest already owns a queued item reservation.");
         }
@@ -46,9 +46,9 @@ internal sealed record CrossoverGuestItemInventory(NativeItemStock[] Slots, Immu
     public CrossoverGuestItemInventory Complete(int target, ushort item, bool refund)
         => Complete(Pending?.Selection.ActorSlot ?? -1, target, item, refund);
 
-    public CrossoverGuestItemInventory Complete(int actor, int target, ushort item, bool refund)
+    public CrossoverGuestItemInventory Complete(int actor, int target, ushort item, bool refund, bool autoPotion = false)
     {
-        if (PendingFor(actor) is not { } pending || pending.Selection.TargetSlot != target || pending.Selection.ItemId != item)
+        if (PendingFor(actor, autoPotion) is not { } pending || pending.Selection.TargetSlot != target || pending.Selection.ItemId != item)
         {
             throw new InvalidDataException("The guest item queue no longer owns its original physical debit.");
         }
@@ -101,26 +101,26 @@ internal sealed record CrossoverGuestItemInventory(NativeItemStock[] Slots, Immu
         foreach ((long operation, bool complete, CrossoverGuestItemDebit debit) in journal.OrderBy(entry => entry.Sequence))
         {
             Ff7BattleGuestItemSelection selection = debit.Selection;
-            if (operation != ++sequence || selection.RequestId != request || !actors.Contains(selection.ActorSlot) || selection.SubmittedAt < 0 || selection.SubmittedAt > tick || selection.TargetSlot is < 0 or 3 or > 9 || !Supports(selection.ItemId))
+            if (operation != ++sequence || selection.RequestId != request || !actors.Contains(selection.ActorSlot) || selection.SubmittedAt < 0 || selection.SubmittedAt > tick || selection.TargetSlot is < 0 or 3 or > 9 || selection.AutoPotion && selection.TargetSlot != selection.ActorSlot || !Supports(selection.ItemId))
             {
                 throw new InvalidDataException("The guest item receipt belongs to a different queue occurrence or origin item.");
             }
             if (complete)
             {
-                if (expected.PendingFor(selection.ActorSlot)?.Ordinal != debit.Ordinal)
+                if (expected.PendingFor(selection.ActorSlot, selection.AutoPotion)?.Ordinal != debit.Ordinal)
                 {
                     throw new InvalidDataException("A completed guest item does not own its recorded reservation.");
                 }
-                expected = expected.Complete(selection.ActorSlot, selection.TargetSlot, selection.ItemId, debit.Refunded);
+                expected = expected.Complete(selection.ActorSlot, selection.TargetSlot, selection.ItemId, debit.Refunded, selection.AutoPotion);
             }
             else
             {
-                if (expected.PendingFor(selection.ActorSlot) is not null)
+                if (expected.PendingFor(selection.ActorSlot, selection.AutoPotion) is not null)
                 {
                     throw new InvalidDataException("A guest has multiple pending item reservations.");
                 }
                 expected = expected.Reserve(selection);
-                CrossoverGuestItemDebit reserved = expected.PendingFor(selection.ActorSlot)!;
+                CrossoverGuestItemDebit reserved = expected.PendingFor(selection.ActorSlot, selection.AutoPotion)!;
                 if (reserved.Ordinal != debit.Ordinal || reserved.OriginSlot != debit.OriginSlot)
                 {
                     throw new InvalidDataException("The guest item receipt changed its ordinal or physical origin stock row.");
