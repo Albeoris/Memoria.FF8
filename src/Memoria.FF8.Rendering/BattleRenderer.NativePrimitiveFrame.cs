@@ -629,7 +629,12 @@ public sealed partial class BattleRenderer
         NativeBattlePcTextureWindowSelection window = drawMode.TextureSelection ?? throw new NotSupportedException("Native465CE0 requires its executed PC window-cache selection; explicitly migrate the named snapshot.");
         window.Validate();
         NativeBattlePcTextureWindowPixels? retainedPixels;
-        if (drawMode.TexturePixelSnapshot is int snapshot)
+        if (drawMode.SampledStagePixels is { } stagePixels)
+        {
+            retainedPixels = stagePixels;
+            retainedPixels.ValidateMapping(window.Row, new(window.X, window.Y, window.Width, window.Height));
+        }
+        else if (drawMode.TexturePixelSnapshot is int snapshot)
         {
             ImmutableArray<NativeBattlePcTextureWindowPixels> snapshots = frame.LastTextureSnapshots ?? throw new NotSupportedException("Native texture draw requires its executed resource pixel snapshots.");
             if ((uint)snapshot >= snapshots.Length)

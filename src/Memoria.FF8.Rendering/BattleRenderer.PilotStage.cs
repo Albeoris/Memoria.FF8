@@ -11,7 +11,8 @@ public sealed partial class BattleRenderer
         private readonly string textureOwner;
         private readonly NativeBattlePrimitiveDrawMode? fallbackMode;
         private readonly HashSet<NativeBattlePilotVisualIdentity> retained = [];
-        private readonly Dictionary<(byte Pass, ushort Page), NativeBattlePrimitiveDrawMode> modes = [];
+        private readonly bool hasSceneCopies;
+        private readonly Dictionary<(byte Pass, ushort Page, ushort? Clut), NativeBattlePrimitiveDrawMode?> modes = [];
         private readonly HashSet<NativeBattlePilotVisualIdentity> visible = [];
         private readonly List<NativeBattleLogicalCommandReference> additional = [];
         private readonly List<NativeBattleLogicalResolvedCommand> resolved = [];
@@ -20,6 +21,7 @@ public sealed partial class BattleRenderer
         {
             source = earlier.Primitives.LastCommands;
             fallbackMode = earlier.PilotStageDrawMode;
+            hasSceneCopies = earlier.Textures?.SceneCopies is not null;
             textureOwner = FormattableString.Invariant($"battle/a0stg{earlier.StageResourceId:000}.x");
             foreach (ref readonly NativeBattleLogicalResolvedCommand command in source)
             {
@@ -33,9 +35,11 @@ public sealed partial class BattleRenderer
                     continue;
                 }
                 retained.Add(command.Command.Pilot.Identity);
-                if (command.DrawMode.TexturePage is ushort page)
+                bool ordered = !hasSceneCopies || command.DrawMode.TexturePixelSnapshot.HasValue;
+                if (ordered && command.DrawMode.TexturePage is ushort page)
                 {
-                    modes.TryAdd((command.Pass, page), command.DrawMode);
+                    ushort clut = (ushort)(command.Command.WordSpan[2] >> 16);
+                    modes.TryAdd((command.Pass, page, hasSceneCopies ? clut : null), command.DrawMode);
                 }
             }
         }
@@ -57,18 +61,38 @@ public sealed partial class BattleRenderer
             {
                 byte pass = (byte)((command.Opcode & 2) != 0 ? 2 : 1);
                 ushort page = (ushort)(command.WordSpan[4] >> 16);
-                if (!modes.TryGetValue((pass, page), out NativeBattlePrimitiveDrawMode? mode))
+                ushort clut = (ushort)(command.WordSpan[2] >> 16);
+                (byte Pass, ushort Page, ushort? Clut) key = (pass, page, hasSceneCopies ? clut : null);
+                if (!modes.TryGetValue(key, out NativeBattlePrimitiveDrawMode? mode))
                 {
-                    mode = modes.TryGetValue(((byte)(3 - pass), page), out NativeBattlePrimitiveDrawMode? otherPass)
-                        ? otherPass
-                        : (modes.Values.FirstOrDefault() ?? fallbackMode)!;
-                    uint window = mode.TextureWindowBits ?? throw new InvalidDataException("A sampled stage polygon requires its native texture window.");
-                    ushort clut = (ushort)(command.WordSpan[2] >> 16);
-                    var selection = cache.Preprocess462F90(page, clut).Prepare464BD0().Cache.Resolve465CE0(page, clut, window).Selection;
-                    mode = mode with { TexturePage = page, TextureSelection = selection with { UsesRetainedPixelWords = false }, TexturePixelSnapshot = null, SceneCopyPalette = null, SceneCaptureSample = null };
-                    modes.Add((pass, page), mode);
+                    NativeBattlePrimitiveDrawMode? inherited = modes.Values.FirstOrDefault(value => value is not null) ?? fallbackMode;
+                    if (inherited?.TextureWindowBits is not uint window)
+                    {
+                        continue;
+                    }
+                    NativeBattlePcTextureWindowSelection selection = cache.Preprocess462F90(page, clut).Prepare464BD0().Cache.Resolve465CE0(page, clut, window).Selection;
+                    NativeBattlePcTextureWindowPixels? pixels = null;
+                    if (earlier.Textures is { SceneCopies: not null } textures)
+                    {
+                        pixels = NativeBattlePcTextureWindowPixels.Capture(selection.Row, new(selection.X, selection.Y, selection.Width, selection.Height), textures);
+                    }
+                    // A missing endpoint packet cannot supply ordered VRAM and CLUT receipts for scene-copy sampling.
+                    // An unrelated scene copy elsewhere in VRAM does not prevent this stage window from being used.
+                    mode = pixels?.SceneCopies is null ? inherited with
+                    {
+                        TexturePage = page,
+                        TextureSelection = selection with { UsesRetainedPixelWords = false },
+                        TexturePixelSnapshot = null,
+                        SceneCopyPalette = null,
+                        SceneCaptureSample = null,
+                        SampledStagePixels = pixels
+                    } : null;
+                    modes.Add(key, mode);
                 }
-                resolved.Add(new(command, mode, pass));
+                if (mode is not null)
+                {
+                    resolved.Add(new(command, mode, pass));
+                }
             }
             resolved.Sort(static (a, b) =>
             {

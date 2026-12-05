@@ -145,9 +145,9 @@ public sealed partial class BattleRenderer
     private PixelImage ApplySceneCopyTexture(NativeBattlePreparedPrimitiveFrame frame, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePrimitiveColorState colors, PixelImage image)
     {
         NativeBattlePcTextureWindowSelection window = drawMode.TextureSelection ?? throw new InvalidDataException("Scene texture sampling requires its selected native window.");
-        NativeBattlePcTextureWindowPixels? retained = drawMode.TexturePixelSnapshot is int index
+        NativeBattlePcTextureWindowPixels? retained = drawMode.SampledStagePixels ?? (drawMode.TexturePixelSnapshot is int index
             ? (frame.LastTextureSnapshots ?? throw new InvalidDataException("Scene texture sampling requires its ordered pixels."))[index]
-            : null;
+            : null);
         ImmutableArray<NativeBattleSceneCopyRegion>? regions = retained?.SceneCopies ?? (retained is null ? textures?.SceneCopies : null);
         if (regions is null)
         {

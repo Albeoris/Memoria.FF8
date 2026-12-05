@@ -121,6 +121,13 @@ public sealed class BattleStageCameraCoverageTests
             Assert.Equal(before, renderer.RenderNativePilotPrimitiveFrame(earlier, replacement, 0.5f));
         }
 
+        NativeBattleSceneCapture copy = new(BattleSceneVisibleArea.Native, NativeBattleSceneCaptureKind.Copy) { X = 704, Y = 256, ReplaySourceId = 1 };
+        NativeBattleEffectTextureState disjoint = textures with { SceneCopies = [new(copy, 704, 256, 1, 1, 0, 0)] };
+        byte[] withUnrelatedCopy = renderer.RenderNativePilotPrimitiveFrame(earlier with { Textures = disjoint }, later with { Textures = disjoint }, 0.5f);
+        Assert.True(withUnrelatedCopy[sample] > 200 && withUnrelatedCopy[sample + 1] == 0 && withUnrelatedCopy[sample + 2] == 0);
+        NativeBattleEffectTextureState overlapping = textures with { SceneCopies = [new(copy with { X = 0, Y = 0 }, 0, 0, 1, 1, 0, 0)] };
+        Assert.Equal(before, renderer.RenderNativePilotPrimitiveFrame(earlier with { Textures = overlapping }, later with { Textures = overlapping }, 0.5f));
+
         NativeBattlePreparedPresentation clipped = Frame(3, 0, 0, 400);
         NativeBattlePreparedPresentation unclipped = Frame(4, 0, 0, 320);
         Assert.Equal(before, renderer.RenderNativePilotPrimitiveFrame(clipped, unclipped, 0.125f));

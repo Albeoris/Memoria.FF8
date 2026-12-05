@@ -26,6 +26,8 @@ public sealed record NativeBattlePrimitiveDrawMode([property: JsonRequired] usho
     public NativeSoftwareViewportInputs? ViewportInputs { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleSpriteFilterState? SpriteFilter { get; init; }
+    [JsonIgnore]
+    public NativeBattlePcTextureWindowPixels? SampledStagePixels { get; init; }
     public int? BlendMode => TexturePage is ushort page ? (page >> 5) & 3 : null;
 
     public NativeBattlePrimitivePassResult ExecutePass(ImmutableArray<NativeBattlePrimitiveCommand> commands, ImmutableArray<uint> nativeHandlers)
