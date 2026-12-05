@@ -70,11 +70,34 @@ internal sealed partial class RecreateGame
         BattleEffectTexturePreparationSource? effectSource = useGpu ? resourceHost?.CaptureBattleEffectTexturePreparation() : null;
         TaskCompletionSource<BattleEntryTextures> textures = new(TaskCreationOptions.RunContinuationsAsynchronously);
         battleEntryTexturePreparation = textures.Task;
-        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music), filtering, useGpu, artwork, effectSource, textures.SetResult));
+        battleEntryPreparation = QueueBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music), filtering, useGpu, artwork, effectSource, textures.SetResult);
         battleEntryTransition = transition;
     }
 
-    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleEffectTexturePreparationSource? effectSource, Action<BattleEntryTextures>? publishTextures = null)
+    private Task<PreparedBattlePresentation> QueueBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleEffectTexturePreparationSource? effectSource, Action<BattleEntryTextures>? publishTextures = null)
+    {
+        TaskCompletionSource<PreparedBattlePresentation> publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                PreparedBattlePresentation prepared = PrepareBattlePresentation(entryWorld, prepare, filtering, useGpu, artworkRequest, effectSource, publishTextures, out Action? prepareOpening);
+                publication.SetResult(prepared);
+                // Encoded versions share this worker without becoming a condition for party reveal.
+                prepareOpening?.Invoke();
+            }
+            catch (Exception exception)
+            {
+                if (!publication.TrySetException(exception))
+                {
+                    Console.Error.WriteLine(exception);
+                }
+            }
+        });
+        return publication.Task;
+    }
+
+    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleEffectTexturePreparationSource? effectSource, Action<BattleEntryTextures>? publishTextures, out Action? prepareOpening)
     {
         long start = Stopwatch.GetTimestamp();
         GameWorld.PreparedBattleEntry entry = prepare();
@@ -82,24 +105,33 @@ internal sealed partial class RecreateGame
         BattleAssets assets = entryWorld.BattleResources;
         IReadOnlySet<int> guardianEffects = InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
         BattleScenePresentation scene = new(assets, definition);
-        if (guardianEffects.Count != 0)
+        try
         {
-            scene.RetainBattleContent(effectSource);
-        }
-        IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu, out int stageImageCount);
-        PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets, entry.Battle.HasNativeGilgameshSupport);
-        Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null;
+            if (guardianEffects.Count != 0)
+            {
+                scene.RetainBattleContent(effectSource);
+            }
+            IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu, out int stageImageCount);
+            PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets, entry.Battle.HasNativeGilgameshSupport);
+            Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null;
 #if MEMORIA_DX12
-        if (effectImages is not null)
-        {
-            decodedUploads = PreparedBc7Upload.Prepare(effectImages.PreloadOrder.Where(image => !GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)), PreparedBc7Upload.MaximumDecodedBytes + effectImages.GilgameshOpeningBytes);
-        }
+            if (effectImages is not null)
+            {
+                decodedUploads = PreparedBc7Upload.Prepare(effectImages.PreloadOrder.Where(image => !GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)), PreparedBc7Upload.MaximumDecodedBytes + effectImages.GilgameshOpeningBytes);
+            }
 #endif
-        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, stageImageCount, effectImages, decodedUploads);
-        publishTextures?.Invoke(textures);
-        EnsureLiveMenuCatalog();
-        BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
-        return new(entry, scene, textures, artwork, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, stageImageCount, effectImages, decodedUploads);
+            publishTextures?.Invoke(textures);
+            EnsureLiveMenuCatalog();
+            BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
+            prepareOpening = scene.CaptureEdenOpeningPreparation(entry.Battle, guardianEffects, entryWorld.ValidationAssets);
+            return new(entry, scene, textures, artwork, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+        catch
+        {
+            scene.ReleaseBattleContent();
+            throw;
+        }
     }
 
     private BattleEntryArtworkRequest? CaptureBattleEntryArtworkRequest()
@@ -163,10 +195,11 @@ internal sealed partial class RecreateGame
         bool useGpu = battleGpu is not null;
         BattleEntryArtworkRequest? artwork = CaptureBattleEntryArtworkRequest();
         BattleEffectTexturePreparationSource? effectSource = useGpu ? resourceHost?.CaptureBattleEffectTexturePreparation() : null;
-        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), filtering, useGpu, artwork, effectSource));
+        autoPlayBattleEntryPreparation = QueueBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), filtering, useGpu, artwork, effectSource);
+        PreparedBattlePresentation? prepared = null;
         try
         {
-            PreparedBattlePresentation prepared = await autoPlayBattleEntryPreparation;
+            prepared = await autoPlayBattleEntryPreparation;
             if (!ReferenceEquals(world, entryWorld) || !ReferenceEquals(autoPlay, owner))
             {
                 throw new OperationCanceledException("The autoplay battle no longer owns its original scene.");
@@ -181,6 +214,10 @@ internal sealed partial class RecreateGame
         }
         finally
         {
+            if (prepared is not null && !ReferenceEquals(prepared.Scene, battleScene))
+            {
+                prepared.Scene.ReleaseBattleContent();
+            }
             autoPlayBattleEntryPreparation = null;
             autoPlayBattleEntrySurface = null;
         }
@@ -228,9 +265,10 @@ internal sealed partial class RecreateGame
 
     private void FinishBattleEntry()
     {
+        PreparedBattlePresentation? prepared = null;
         try
         {
-            PreparedBattlePresentation prepared = battleEntryPreparation!.GetAwaiter().GetResult();
+            prepared = battleEntryPreparation!.GetAwaiter().GetResult();
             world!.PublishPreparedBattleEntry(prepared.Entry);
             PublishBattleEntryArtwork(prepared);
             prepared.Scene.RetainPreparedEffectImages(prepared.Textures.EffectImages);
@@ -248,6 +286,10 @@ internal sealed partial class RecreateGame
         }
         finally
         {
+            if (prepared is not null && !ReferenceEquals(prepared.Scene, battleScene))
+            {
+                prepared.Scene.ReleaseBattleContent();
+            }
             battleEntryTransition = null;
             battleEntryPreparation = null;
             battleEntryTexturePreparation = null;
@@ -380,7 +422,11 @@ internal sealed partial class RecreateGame
         {
             try
             {
-                pending.GetAwaiter().GetResult();
+                PreparedBattlePresentation prepared = pending.GetAwaiter().GetResult();
+                if (!ReferenceEquals(prepared.Scene, battleScene))
+                {
+                    prepared.Scene.ReleaseBattleContent();
+                }
             }
             catch (Exception exception)
             {

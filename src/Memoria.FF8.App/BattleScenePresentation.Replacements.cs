@@ -40,6 +40,26 @@ internal sealed partial class BattleScenePresentation
         battleContentSource = null;
     }
 
+    internal Action? CaptureEdenOpeningPreparation(BattleSession battle, IReadOnlySet<int> guardianEffects, GameAssets game)
+    {
+        if (!guardianEffects.Contains(NativeBattleEffectIdentity.IndexFromBindingEffect(NativeBattlePcTextureUploadSource.EdenEffect)) ||
+            battleContentSource is not { HasCurrentCatalog: true } source || battleContentRetention is not { IsActive: true } retention ||
+            battle.Presentation?.NativeEffectMemory?.Textures is not { } entryTextures)
+        {
+            return null;
+        }
+        try
+        {
+            NativeBattleEffectBinding binding = game.ReadBattleEffectBinding(NativeBattlePcTextureUploadSource.EdenEffect);
+            ImmutableArray<byte> edge = NativeBattlePcTextureUploadSource.CaptureEdenOpeningEdge(entryTextures);
+            return () => source.PrepareEdenOpening(retention, binding, edge);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     private INativeBattleEffectTextureSource CurrentEffectTextureSource()
     {
         if (battleContentSource?.HasCurrentCatalog == false)

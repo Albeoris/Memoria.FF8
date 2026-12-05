@@ -32,6 +32,17 @@ public sealed partial class DemasterTextureResolver
         }
 
         internal DemasterTextureResolver Resolver { get; }
+        public bool IsActive => !Volatile.Read(ref disposed);
+
+        /// <summary>Reads the version selected by a complete native upload into this encounter's encoded budget.</summary>
+        public long PrepareUpload(ResourceSourceDescriptor source, TextureSourceUpload upload, long availableBytes)
+        {
+            if (availableBytes <= 0 || !IsActive || Resolver.SelectCompleteUpload(source, upload) is not { ContentStamp: { Length: > 0 } stamp } file || stamp.Length > availableBytes)
+            {
+                return 0;
+            }
+            return Read(file)?.LongLength ?? 0;
+        }
 
         internal byte[]? Read(ModFile file)
         {
@@ -117,7 +128,7 @@ public sealed partial class DemasterTextureResolver
         {
             lock (gate)
             {
-                disposed = true;
+                Volatile.Write(ref disposed, true);
                 bytes = 0;
                 entries.Clear();
                 recent.Clear();

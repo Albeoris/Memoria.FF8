@@ -152,6 +152,49 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void EncodedOpeningRetainsOnlyTheMatchingVersionAndServesTheLiveUpload()
+    {
+        string physical = Path.GetTempFileName();
+        try
+        {
+            byte[] expected = Bc7Dds(99);
+            File.WriteAllBytes(physical, expected);
+            int opens = 0;
+            ModFile selected = new("Demaster/Test", ModFormat.Demaster, Target(Context()) + ".dds", 1, () => throw new InvalidOperationException())
+            {
+                ContentStamp = (expected.Length, 0),
+                OpenTextureVersion = () =>
+                {
+                    opens++;
+                    return File.OpenRead(physical);
+                }
+            };
+            DemasterTextureResolver resolver = Resolver(selected);
+            using DemasterTextureResolver.BattleContentRetention retention = new(resolver, expected.Length);
+            TextureBuildContext context = Context(upload: new(16, 8, 4, 0, () => new byte[512]) { ContentRetentionScope = retention });
+            TextureBuildContext changed = Context(pixels: Enumerable.Repeat((byte)127, 512).ToArray());
+            Assert.Equal(0, retention.PrepareUpload(changed.Source, changed.NativeUpload!, expected.Length));
+            Assert.Equal(0, retention.PrepareUpload(context.Source, context.NativeUpload!, expected.Length - 1));
+            Assert.Equal(0, opens);
+
+            Assert.Equal(expected.Length, retention.PrepareUpload(context.Source, context.NativeUpload!, expected.Length));
+            Assert.Equal(expected.Length, retention.PrepareUpload(context.Source, context.NativeUpload!, expected.Length));
+            TextureReplacement resolved = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
+            Assert.False(resolved.Image.HasExposedPixels);
+            Assert.Equal(expected.AsSpan(148, 512).ToArray(), Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(resolved.Image)).Blocks.ToArray());
+            Assert.Equal(1, opens);
+
+            retention.Dispose();
+            Assert.Equal(0, retention.PrepareUpload(context.Source, context.NativeUpload!, expected.Length));
+            Assert.Equal(1, opens);
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+    }
+
+    [Fact]
     public void EncodedBattleRetentionEvictsByByteBudgetAndDistinguishesFileVersions()
     {
         string firstPath = Path.GetTempFileName();
