@@ -46,6 +46,8 @@ internal sealed class PresentationPacer : IDisposable
         awaitingPresentation = true;
     }
 
+    internal int RequestedFrameLimit => requestedFrameLimit;
+
     internal void RequestFrameLimit(int frameLimit) => requestedFrameLimit = frameLimit;
 
     internal void WaitForPresentation(long now)

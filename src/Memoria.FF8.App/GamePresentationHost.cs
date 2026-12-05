@@ -15,6 +15,7 @@ internal abstract class GamePresentationHost : Game
     private WindowTransferState? incomingWindow;
     private bool maximizeOnStartup;
     private bool paceFrames;
+    private bool paceBeforePresent;
     private bool offscreen;
     private int appliedMsaaSamples;
     private int? appliedSoftwareFrameLimit;
@@ -196,16 +197,14 @@ internal abstract class GamePresentationHost : Game
 
     protected virtual bool CanPresentFrame => true;
 
-    // At high software limits, rendering before the wait lets its variable cost use the current frame budget.
-    private bool PaceAtPresent => appliedSoftwareFrameLimit >= 120 && GraphicsDevice.PresentationParameters.PresentationInterval == PresentInterval.Immediate;
-
     protected sealed override bool BeginDraw()
     {
         if (!CanPresentFrame || !base.BeginDraw())
         {
             return false;
         }
-        if (paceFrames && !PaceAtPresent)
+        paceBeforePresent = paceFrames && PresentationPacingPolicy.WaitAfterDrawing(appliedSoftwareFrameLimit, presentationPacer.RequestedFrameLimit, GraphicsDevice.PresentationParameters.PresentationInterval == PresentInterval.Immediate, offscreen);
+        if (paceFrames && !paceBeforePresent)
         {
             presentationPacer.WaitForPresentation(Stopwatch.GetTimestamp());
         }
@@ -216,7 +215,7 @@ internal abstract class GamePresentationHost : Game
 
     protected sealed override void EndDraw()
     {
-        if (paceFrames && PaceAtPresent)
+        if (paceBeforePresent)
         {
             presentationPacer.WaitForPresentation(Stopwatch.GetTimestamp());
         }
