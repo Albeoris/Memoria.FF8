@@ -920,7 +920,23 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         Bc7TextureLevel? retainedBlocks = blockCompressed ? source : null;
         long bytes = blockCompressed ? source!.Blocks.Length : RgbaTextureBytes(image);
         bool cacheable = bytes <= maximumCachedTextureBytes;
-        if (!blockCompressed && cacheable && FindOrphanedTexture(image.Width, image.Height) is { } reusable && reusable.Value.Bytes == bytes)
+        Rgba32[]? decodedPixels = null;
+#if MEMORIA_DX12
+        if (!blockCompressed && !dynamicTexture && cacheable && source is not null && GetVersionedBlockKey(source).HasValue)
+        {
+            // An RGBA upload can still own the exact immutable file level. Keep the writable image closed.
+            decodedPixels = source.DecodePixels();
+            if (ReferenceEquals(ImageBlocks(image), source))
+            {
+                retainedBlocks = source;
+            }
+            else
+            {
+                decodedPixels = null;
+            }
+        }
+#endif
+        if (retainedBlocks is null && cacheable && FindOrphanedTexture(image.Width, image.Height) is { } reusable && reusable.Value.Bytes == bytes)
         {
             Texture2D retained = reusable.Value.Texture;
             try
@@ -954,7 +970,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
             try
             {
-                UploadTexture(texture, image);
+                UploadTexture(texture, image, decodedPixels);
             }
             catch
             {
@@ -964,7 +980,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         if (cacheable)
         {
-            RememberTexture(image, texture, bytes, retainedBlocks, changes);
+            RememberTexture(image, texture, bytes, retainedBlocks, changes, blockCompressed);
         }
         else
         {
@@ -982,15 +998,16 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private void UploadTexture(Texture2D texture, PixelImage image)
+    private void UploadTexture(Texture2D texture, PixelImage image, Rgba32[]? decodedPixels = null)
     {
         using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
         if (previousShadowTextures.ContainsKey(image))
         {
             InvalidateFieldShadow();
         }
-        texture.SetData(image.Pixels);
-        RecordTextureUpload(checked((long)image.Pixels.Length * 4));
+        Rgba32[] pixels = decodedPixels ?? image.Pixels;
+        texture.SetData(pixels);
+        RecordTextureUpload((long)pixels.Length * 4);
     }
 
     private void UploadTextureRegions(Texture2D texture, PixelImage image, ReadOnlySpan<TexturePixelRegion> regions)

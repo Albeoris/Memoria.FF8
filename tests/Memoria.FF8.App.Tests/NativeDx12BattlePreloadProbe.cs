@@ -72,19 +72,43 @@ internal sealed class NativeDx12BattlePreloadProbe : Game
         gpu.AdvanceBattleTexturePreload();
         Require(!gpu.HasBattleTexturePreload && !gpu.ContainsTexture(partial), "A mutable image retained a stale staged upload.");
         Require(DrawTexture(gpu, partial).All(pixel => pixel == Color.Lime), "The mutable fallback did not upload current pixels.");
+        CheckUnpreparedRgba(gpu);
         GraphicsDevice.Clear(Color.Black);
         completed = true;
         Exit();
     }
 
-    private static Color[] DrawTexture(GpuTriangleRenderer gpu, PixelImage image)
+    private static void CheckUnpreparedRgba(GpuTriangleRenderer gpu)
+    {
+        // The odd dimensions exercise the RGBA fallback regardless of compressed hardware support.
+        byte[] file = CreateFile(7, 5, 1, 64);
+        CreateFixture().AsSpan(148, 64).CopyTo(file.AsSpan(148));
+        object fileVersion = new();
+        PixelImage authored = Retain(file, fileVersion).Image;
+        PixelImage alias = Retain(file, fileVersion).Image;
+        Color[] expected = DrawTexture(gpu, TextureImageDecoder.Decode(file, FixtureName).Image);
+        long bytes = (long)authored.Width * authored.Height * 4;
+        Require(DrawTexture(gpu, authored).AsSpan().SequenceEqual(expected) && !authored.HasExposedPixels && gpu.FrameTextureUploadBytes == bytes, "A cold immutable RGBA upload changed the authored mip or exposed its writable pixels.");
+        Require(DrawTexture(gpu, alias).AsSpan().SequenceEqual(expected) && gpu.FrameTextureUploadBytes == 0, "A reopened immutable RGBA mip reuploaded its pixels.");
+        Array.Fill(alias.Pixels, new Rgba32(0, 255, 0, 255));
+        Require(DrawTexture(gpu, alias).All(pixel => pixel == Color.Lime) && gpu.FrameTextureUploadBytes == bytes, "A mutable RGBA alias reused the immutable upload.");
+        Require(DrawTexture(gpu, authored).AsSpan().SequenceEqual(expected) && gpu.FrameTextureUploadBytes == 0, "Updating one RGBA alias changed the original file version.");
+
+        PixelImage dynamicImage = Retain(file, fileVersion).Image;
+        Require(DrawTexture(gpu, dynamicImage, dynamic: true).AsSpan().SequenceEqual(expected) && gpu.FrameTextureUploadBytes == bytes, "A dynamic draw bound the immutable RGBA cache entry.");
+        Array.Fill(dynamicImage.Pixels, new Rgba32(0, 255, 0, 255));
+        Require(DrawTexture(gpu, dynamicImage, dynamic: true).All(pixel => pixel == Color.Lime) && gpu.FrameTextureUploadBytes == bytes, "Dynamic refresh left a stale RGBA texture.");
+        Require(DrawTexture(gpu, authored).AsSpan().SequenceEqual(expected) && gpu.FrameTextureUploadBytes == 0, "A dynamic refresh overwrote an immutable RGBA entry.");
+    }
+
+    private static Color[] DrawTexture(GpuTriangleRenderer gpu, PixelImage image, bool dynamic = false)
     {
         gpu.Begin(32, 32, new(1, 0, 1, 1));
         TriangleVertex a = new(new(0, 0), 0.5f, 1, new(0, 0), Vector4.One);
         TriangleVertex b = new(new(32, 0), 0.5f, 1, new(1, 0), Vector4.One);
         TriangleVertex c = new(new(32, 32), 0.5f, 1, new(1, 1), Vector4.One);
         TriangleVertex d = new(new(0, 32), 0.5f, 1, new(0, 1), Vector4.One);
-        TriangleMaterial material = new(image, MinimumAlpha: 0, Sampler: TriangleSampler.PointClamp) { PreserveTargetAlpha = false };
+        TriangleMaterial material = new(image, MinimumAlpha: 0, Sampler: TriangleSampler.PointClamp) { PreserveTargetAlpha = false, DynamicTexture = dynamic };
         gpu.Draw(a, b, d, material);
         gpu.Draw(b, c, d, material);
         gpu.End();
