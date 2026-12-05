@@ -47,6 +47,9 @@ public static partial class NativeBattleZantetsukenRendering
         private readonly uint color;
         private readonly short depth;
         private readonly ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
+        private NativeBattleGeometryRegisterStep? registers;
+        private NativeBattleLightBackTransform.PreparedTransform? plane;
+        private Dictionary<NativeBattleVector, NativeBattleLightBackTransform.Result>? planeVertices;
         private int allocated;
         private readonly Dictionary<int, NativeBattleVector>? capturedPoints;
         private int capturedObject;
@@ -108,6 +111,7 @@ public static partial class NativeBattleZantetsukenRendering
                     continue;
                 }
                 capturedObject = index;
+                planeVertices?.Clear();
                 NativeBattleZantetsukenRenderObject selected = objects[index];
                 selected.Mesh.Validate();
                 TransformVertices(selected.Mesh);
@@ -138,12 +142,28 @@ public static partial class NativeBattleZantetsukenRendering
                     ProcessFace(face);
                 }
             }
+            if (registers is { } current)
+            {
+                memory = memory with { GeometryRegisters = current.Geometry, ScriptedColorRegisters = current.Colors };
+            }
             return new(memory, temporary, scratch, new(attempts.ToImmutable(), allocated));
         }
 
-        private NativeBattleGeometryRegisterStep Registers => new(memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), memory.ScriptedColorRegisters ?? NativeBattleScriptedColorRegisters.Unknown());
+        private NativeBattleGeometryRegisterStep Registers => registers ?? new(memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), memory.ScriptedColorRegisters ?? NativeBattleScriptedColorRegisters.Unknown());
         private NativeBattleScriptedGraphicsMemory Controls => memory.ScriptedGraphics ?? throw new NotSupportedException("Zantetsuken drawing requires its actual projection and depth averaging controls.");
-        private void Publish(NativeBattleGeometryRegisterStep step) => memory = memory with { GeometryRegisters = step.Geometry, ScriptedColorRegisters = step.Colors };
+        private void Publish(NativeBattleGeometryRegisterStep step) => registers = step;
+
+        private NativeBattleLightBackTransform.Result EvaluatePlane(NativeBattleVector vertex)
+        {
+            Dictionary<NativeBattleVector, NativeBattleLightBackTransform.Result> vertices = planeVertices ??= new();
+            if (!vertices.TryGetValue(vertex, out NativeBattleLightBackTransform.Result result))
+            {
+                NativeBattleLightBackTransform.PreparedTransform controls = plane ??= NativeBattleLightBackTransform.Prepare(memory.ScriptedLighting!);
+                result = controls.Evaluate(vertex.X, vertex.Y, vertex.Z);
+                vertices.Add(vertex, result);
+            }
+            return result;
+        }
 
         private void LoadMatrix(NativeBattlePackedMatrix32 matrix, int capturedRole = 0)
         {
@@ -212,11 +232,12 @@ public static partial class NativeBattleZantetsukenRendering
         private bool Triangle(int[] indices, ushort[] uv, bool initial)
         {
             capturedPart = 0;
+            Span<NativeBattleVector> vertices = stackalloc NativeBattleVector[3];
             NativeBattleGeometryRegisterStep step = Registers;
             for (int index = 0; index < 3; index++)
             {
                 temporary = Copy(scratch, checked(indices[index] * 8), temporary, 0x48 + index * 16, 8);
-                step = LoadVertex(step, index, 0x48 + index * 16);
+                step = LoadVertex(step, index, 0x48 + index * 16, out vertices[index]);
             }
             step = NativeBattleGeometry.ProjectTriple(step, inputs.Projection, Controls.Dqa, Controls.Dqb);
             uint flags = step.Colors.Flags!.Value;
@@ -240,14 +261,18 @@ public static partial class NativeBattleZantetsukenRendering
                     return false;
                 }
             }
-            int[] distance = new int[3];
+            Span<int> distance = stackalloc int[3];
+            NativeBattleLightBackTransform.Result light = default;
+            // The first two evaluations supply IR1 for edge classification. The third also leaves the complete MAC/IR/FLAG state.
             for (int index = 0; index < 3; index++)
             {
-                memory = NativeBattleZantetsukenGte.EvaluatePlane(memory, index);
-                distance[index] = memory.ScriptedColorRegisters!.Ir[0] ?? throw new NotSupportedException("Zantetsuken plane distance requires its actually loaded first light row and back control.");
+                light = EvaluatePlane(vertices[index]);
+                distance[index] = light.FirstIr ?? throw new NotSupportedException("Zantetsuken plane distance requires its actually loaded first light row and back control.");
                 temporary = Put(temporary, 0x80 + index * 16, 0);
                 temporary = Put(temporary, 0x84 + index * 16, unchecked((uint)distance[index]));
             }
+            step = step with { Colors = light.Publish(step.Colors) };
+            Publish(step);
             int mask = 0;
             for (int index = 0; index < 3; index++)
             {
@@ -261,8 +286,8 @@ public static partial class NativeBattleZantetsukenRendering
             if (stage && initial)
             {
                 NativeBattleModelRendererRegisters far = memory.PrimitiveProcess!.ModelRendererRegisters!;
-                NativeBattleScriptedColorRegisters shaded = NativeBattleScriptedDpcs.Transform45F270(memory.ScriptedColorRegisters!, Read(temporary, 0x20), unchecked((uint)(int)depth), far, inputs.Constants).Registers;
-                memory = memory with { ScriptedColorRegisters = shaded };
+                NativeBattleScriptedColorRegisters shaded = NativeBattleScriptedDpcs.Transform45F270(step.Colors, Read(temporary, 0x20), unchecked((uint)(int)depth), far, inputs.Constants).Registers;
+                Publish(step with { Colors = shaded });
                 temporary = Put(temporary, 0x20, shaded.Rgb[2] ?? throw new NotSupportedException("Zantetsuken stage color requires its actual source material code."));
             }
             temporary = Put(temporary, 0x1C, (uint)mask);

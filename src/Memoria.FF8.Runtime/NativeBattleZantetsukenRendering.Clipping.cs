@@ -55,15 +55,17 @@ public static partial class NativeBattleZantetsukenRendering
             LoadMatrix(inputs.Main);
         }
 
-        private NativeBattleGeometryRegisterStep LoadVertex(NativeBattleGeometryRegisterStep step, int slot, int offset)
+        private NativeBattleGeometryRegisterStep LoadVertex(NativeBattleGeometryRegisterStep step, int slot, int offset, out NativeBattleVector vector)
         {
-            (byte[] bytes, bool[] known) = temporary.ReadSnapshot(offset, 8);
-            if (known.Take(6).Any(value => !value))
+            Span<byte> bytes = stackalloc byte[8];
+            Span<bool> known = stackalloc bool[8];
+            temporary.ReadWithKnownness(offset, bytes, known);
+            if (known[..6].Contains(false))
             {
                 throw new NotSupportedException("Zantetsuken clipping requires its actually transformed vertex coordinates.");
             }
-            NativeBattleVector vector = new(BinaryPrimitives.ReadInt16LittleEndian(bytes), BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(2)), BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(4)));
-            short? w = known[6] && known[7] ? BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(6)) : null;
+            vector = new(BinaryPrimitives.ReadInt16LittleEndian(bytes), BinaryPrimitives.ReadInt16LittleEndian(bytes[2..]), BinaryPrimitives.ReadInt16LittleEndian(bytes[4..]));
+            short? w = known[6] && known[7] ? BinaryPrimitives.ReadInt16LittleEndian(bytes[6..]) : null;
             if (capturedPoints is not null)
             {
                 capturedPoints[offset] = vector;
@@ -80,7 +82,7 @@ public static partial class NativeBattleZantetsukenRendering
             {
                 for (int corner = 0; corner < 3; corner++)
                 {
-                    step = LoadVertex(step, corner, offsets[corner]);
+                    step = LoadVertex(step, corner, offsets[corner], out _);
                 }
                 step = NativeBattleGeometry.ProjectTriple(step, inputs.Projection, Controls.Dqa, Controls.Dqb);
             }
@@ -104,7 +106,7 @@ public static partial class NativeBattleZantetsukenRendering
             }
             if (quad)
             {
-                step = LoadVertex(step, 0, offsets[3]);
+                step = LoadVertex(step, 0, offsets[3], out _);
                 step = NativeBattleGeometry.ProjectSingle(step, inputs.Projection, Controls.Dqa, Controls.Dqb);
             }
             for (int corner = 0; corner < offsets.Length; corner++)

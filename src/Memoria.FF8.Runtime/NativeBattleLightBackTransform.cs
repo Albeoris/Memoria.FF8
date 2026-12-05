@@ -32,17 +32,22 @@ public static class NativeBattleLightBackTransform
         NativeBattleScriptedLightingMemory lighting = memory.ScriptedLighting ?? NativeBattleScriptedLightingMemory.Unknown();
         NativeBattleGeometryRegisters geometry = memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown();
         NativeBattleScriptedColorRegisters colors = memory.ScriptedColorRegisters ?? NativeBattleScriptedColorRegisters.Unknown();
-        lighting.Validate();
+        PreparedTransform transform = Prepare(lighting);
         geometry.Validate();
         colors.Validate();
-        ImmutableArray<byte?> vector = slot switch
+        Result result;
+        if (slot == 0)
         {
-            0 => colors.NormalInput is { } input ? input.Select((value, index) => colors.NormalInputKnown is { } known && !known[index] ? (byte?)null : value).ToImmutableArray() : new byte?[8].ToImmutableArray(),
-            1 => geometry.V1,
-            _ => geometry.V2
-        };
-        short?[] components = [Word(vector, 0), Word(vector, 2), Word(vector, 4)];
-        return TransformCore(memory, lighting, geometry, colors, components, Enumerable.Range(0, 3).Select(row => lighting.BackColor?.ReadLane(row)).ToArray());
+            result = colors.NormalInput is { } input
+                ? transform.Evaluate(Word(input, colors.NormalInputKnown, 0), Word(input, colors.NormalInputKnown, 2), Word(input, colors.NormalInputKnown, 4))
+                : transform.Evaluate(null, null, null);
+        }
+        else
+        {
+            ImmutableArray<byte?> vector = slot == 1 ? geometry.V1 : geometry.V2;
+            result = transform.Evaluate(Word(vector, 0), Word(vector, 2), Word(vector, 4));
+        }
+        return memory with { GeometryRegisters = geometry, ScriptedColorRegisters = result.Publish(colors) };
     }
 
     public static NativeBattleEffectMemory TransformIr(NativeBattleEffectMemory memory)
@@ -50,47 +55,84 @@ public static class NativeBattleLightBackTransform
         NativeBattleScriptedLightingMemory lighting = memory.ScriptedLighting ?? NativeBattleScriptedLightingMemory.Unknown();
         NativeBattleGeometryRegisters geometry = memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown();
         NativeBattleScriptedColorRegisters colors = memory.ScriptedColorRegisters ?? NativeBattleScriptedColorRegisters.Unknown();
-        lighting.Validate();
+        PreparedTransform transform = Prepare(lighting, useBackColor: false);
         geometry.Validate();
         colors.Validate();
-        short?[] components = colors.Ir.Select(value => value is { } actual ? (short?)unchecked((short)actual) : null).ToArray();
-        return TransformCore(memory, lighting, geometry, colors, components, [0, 0, 0]);
+        Result result = transform.Evaluate(Word(colors.Ir[0]), Word(colors.Ir[1]), Word(colors.Ir[2]));
+        return memory with { GeometryRegisters = geometry, ScriptedColorRegisters = result.Publish(colors) };
+
+        static short? Word(int? value) => value is int actual ? unchecked((short)actual) : null;
     }
 
-    private static NativeBattleEffectMemory TransformCore(NativeBattleEffectMemory memory, NativeBattleScriptedLightingMemory lighting, NativeBattleGeometryRegisters geometry, NativeBattleScriptedColorRegisters colors, short?[] components, int?[] translations)
+    internal static PreparedTransform Prepare(NativeBattleScriptedLightingMemory lighting, bool useBackColor = true)
     {
-        int?[] mac = new int?[3];
-        int?[] ir = new int?[3];
-        uint flags = 0;
-        uint[] saturation = [0x81000000, 0x80800000, 0x00400000];
-        for (int row = 0; row < 3; row++)
+        lighting.Validate();
+        return new(ReadLane(0), ReadLane(1), ReadLane(2));
+
+        Lane ReadLane(int row)
         {
-            double?[] products = new double?[3];
-            for (int column = 0; column < 3; column++)
-            {
-                int offset = (row * 3 + column) * 2;
-                short? coefficient = lighting.LightMatrix is { } matrix && matrix.Known[offset] && matrix.Known[offset + 1] ? BinaryPrimitives.ReadInt16LittleEndian(matrix.Bytes.AsSpan().Slice(offset, 2)) : null;
-                short? component = components[column];
-                products[column] = coefficient == 0 || component == 0 ? 0 : coefficient is { } a && component is { } b ? a * (b * (1d / 4096d)) : null;
-            }
-            int? translation = translations[row];
-            if (translation is not { } add || products.Any(value => !value.HasValue))
-            {
-                continue;
-            }
-            int value = unchecked(NativePrecision53.RoundInteger(products[2]!.Value + products[1]!.Value + products[0]!.Value) + add);
-            mac[row] = value;
-            ir[row] = Math.Clamp(value, short.MinValue, short.MaxValue);
-            if (value is < short.MinValue or > short.MaxValue)
-            {
-                flags |= saturation[row];
-            }
+            int offset = row * 6;
+            return new(Coefficient(offset), Coefficient(offset + 2), Coefficient(offset + 4), useBackColor ? lighting.BackColor?.ReadLane(row) : 0);
         }
-        return memory with { GeometryRegisters = geometry, ScriptedColorRegisters = colors with { Mac = mac.ToImmutableArray(), Ir = ir.ToImmutableArray(), Flags = mac.All(value => value.HasValue) ? flags : null } };
+
+        short? Coefficient(int offset)
+        {
+            return lighting.LightMatrix is { } matrix && matrix.Known[offset] && matrix.Known[offset + 1]
+                ? BinaryPrimitives.ReadInt16LittleEndian(matrix.Bytes.AsSpan(offset, 2))
+                : null;
+        }
+    }
+
+    internal readonly record struct PreparedTransform(Lane X, Lane Y, Lane Z)
+    {
+        internal Result Evaluate(short? x, short? y, short? z) => new(X.Evaluate(x, y, z), Y.Evaluate(x, y, z), Z.Evaluate(x, y, z));
+    }
+
+    internal readonly record struct Lane(short? X, short? Y, short? Z, int? Translation)
+    {
+        internal int? Evaluate(short? x, short? y, short? z)
+        {
+            double? a = Product(X, x);
+            double? b = Product(Y, y);
+            double? c = Product(Z, z);
+            return Translation is int translation && a is double first && b is double second && c is double third
+                ? unchecked(NativePrecision53.RoundInteger(third + second + first) + translation)
+                : null;
+        }
+
+        private static double? Product(short? coefficient, short? component)
+        {
+            if (coefficient == 0 || component == 0)
+            {
+                return 0;
+            }
+            return coefficient is short scale && component is short value ? scale * (value * (1d / 4096d)) : null;
+        }
+    }
+
+    internal readonly record struct Result(int? X, int? Y, int? Z)
+    {
+        internal int? FirstIr => Saturate(X);
+
+        internal NativeBattleScriptedColorRegisters Publish(NativeBattleScriptedColorRegisters colors)
+        {
+            int? y = Saturate(Y);
+            int? z = Saturate(Z);
+            int? x = FirstIr;
+            uint flags = (X != x ? 0x81000000u : 0) | (Y != y ? 0x80800000u : 0) | (Z != z ? 0x00400000u : 0);
+            return colors with { Mac = [X, Y, Z], Ir = [x, y, z], Flags = X.HasValue && Y.HasValue && Z.HasValue ? flags : null };
+        }
+
+        private static int? Saturate(int? value) => value is int actual ? Math.Clamp(actual, short.MinValue, short.MaxValue) : null;
     }
 
     private static short? Word(ImmutableArray<byte?> bytes, int offset)
     {
         return bytes[offset] is { } low && bytes[offset + 1] is { } high ? unchecked((short)(low | high << 8)) : null;
+    }
+
+    private static short? Word(ImmutableArray<byte> bytes, ImmutableArray<bool>? known, int offset)
+    {
+        return known is { } mask && (!mask[offset] || !mask[offset + 1]) ? null : BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(offset, 2));
     }
 }
