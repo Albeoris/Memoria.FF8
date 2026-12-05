@@ -60,6 +60,65 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DoomtrainContinuationReachesSubsequentEnemyAndPlayerActionsAndVictory()
+    {
+        using PreparedBattle fixture = new(formation: 147, holdEnemyCommands: false);
+        BattleSession battle = fixture.CreateReady("party-0");
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "party-0");
+        BattleHudController hud = Hud(battle, caster.Id, BattleAbility.GuardianForce);
+        Pick(hud, 11);
+        ConfirmTarget(hud);
+        bool remastered = battle.Presentation!.Memory.PrimitiveProcess!.UsesRemasteredCommonLayout;
+        for (int callback = 0; callback < 1600 && caster.IsBusy; callback++)
+        {
+            battle.Tick();
+            if (battle.Presentation.Memory.PrimitiveProcess!.CommonPacketMemory?.RemasteredBank070Extension is not null)
+            {
+                break;
+            }
+        }
+
+        Assert.Equal(remastered, battle.Presentation.Memory.PrimitiveProcess!.CommonPacketMemory?.RemasteredBank070Extension is not null);
+        battle = battle.ForkForContinuation();
+        caster = battle.Combatants.Single(actor => actor.Id == "party-0");
+        for (int callback = 0; callback < 1600 && caster.IsBusy; callback++)
+        {
+            battle.Tick();
+        }
+        Assert.False(caster.IsBusy);
+        Assert.Contains(battle.Events, item => item is { Kind: "ActionComplete", ActorId: "party-0" });
+        Assert.Equal(BattleOutcome.Active, battle.Outcome);
+
+        foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive && actor.IsAlive))
+        {
+            enemy.Atb = BattleSession.AtbMaximum;
+        }
+        int first = battle.Events.Count;
+        for (int callback = 0; callback < 1600 && !EnemyCompleted(); callback++)
+        {
+            battle.Tick();
+        }
+        Assert.True(EnemyCompleted());
+
+        int attacks = 0;
+        while (attacks < 40 && battle.Combatants.Any(actor => !actor.IsPlayer && actor.IsActive && actor.IsAlive && !actor.Untargetable))
+        {
+            PreparedBattle.Ready(battle, caster.Id);
+            Resolve(battle, caster, Hud(battle, caster.Id, BattleAbility.Attack), "Attack after Doomtrain");
+            attacks++;
+        }
+        Assert.InRange(attacks, 1, 40);
+        for (int callback = 0; callback < 1600 && !battle.CanReturnToField; callback++)
+        {
+            battle.Tick();
+        }
+        Assert.Equal(BattleOutcome.Victory, battle.Outcome);
+        Assert.True(battle.CanReturnToField);
+
+        bool EnemyCompleted() => battle.Events.Skip(first).Any(item => item.Kind == "ActionComplete" && item.ActorId is { } actorId && battle.Combatants.Any(actor => actor.Id == actorId && !actor.IsPlayer));
+    }
+
+    [Fact]
     public void EachInstalledPartyModelCompletesItsOrdinaryAttackThroughTheHud()
     {
         using PreparedBattle fixture = new(includeAllPartyModels: true);
@@ -236,12 +295,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
     {
         int before = battle.Events.Count;
         long firstFrame = battle.Frame;
-        if (hud.SelectingTarget)
-        {
-            BattleCombatant target = Assert.IsType<BattleCombatant>(hud.Targets.LastOrDefault(entry => targetId is null || entry.Id == targetId));
-            hud.SelectTarget(target.Id, false);
-            hud.Navigate(MenuInput.Confirm);
-        }
+        ConfirmTarget(hud, targetId);
         Assert.True(actor.IsBusy, $"{name} did not queue a command.");
         HashSet<ushort> descriptors = [];
         bool pressedTrigger = false;
@@ -290,18 +344,28 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         return requestedEffects;
     }
 
+    private static void ConfirmTarget(BattleHudController hud, string? targetId = null)
+    {
+        if (hud.SelectingTarget)
+        {
+            BattleCombatant target = Assert.IsType<BattleCombatant>(hud.Targets.LastOrDefault(entry => targetId is null || entry.Id == targetId));
+            hud.SelectTarget(target.Id, false);
+            hud.Navigate(MenuInput.Confirm);
+        }
+    }
+
     private sealed class PreparedBattle : IDisposable
     {
         private readonly GameWorld world;
         internal BattleSession Battle { get; }
 
-        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null)
+        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null, bool holdEnemyCommands = true)
         {
             string directory = TestResources.GameDirectory;
             GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory);
             world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels, unacquiredGuardian, fireStock, weapons), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0);
             Battle = Assert.IsType<BattleSession>(world.Battle);
-            Battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+            Battle.ConfigureDiagnosticScheduling(holdEnemyCommands);
             Battle.SetMode(BattleAtbMode.Normal);
             ExpandedBattleInstalledEntry.WaitForEntry(world, Battle);
         }

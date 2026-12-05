@@ -14,18 +14,27 @@ public sealed class ExpandedHostedIndependentGuardianTests
     private const int CallbackBudget = 3200;
 
     [Theory]
-    [InlineData("MiniMog")]
-    [InlineData("MiniMogUnavailable")]
-    [InlineData("Chocobo")]
-    [InlineData("ChocoboAway")]
-    [InlineData("Phoenix")]
-    public void Installed_independent_guardian_or_MiniMog_completes_on_the_attached_process(string route)
+    [InlineData("MiniMog", 0)]
+    [InlineData("MiniMogUnavailable", 0)]
+    [InlineData("Chocobo", 0)]
+    [InlineData("Chocobo", 1)]
+    [InlineData("Chocobo", 2)]
+    [InlineData("Chocobo", 3)]
+    [InlineData("ChocoboAway", 0)]
+    [InlineData("Phoenix", 0)]
+    [InlineData("Moomba", 0)]
+    public void Installed_independent_guardian_or_MiniMog_completes_on_the_attached_process(string route, byte variant)
     {
         bool miniMog = route.StartsWith("MiniMog", StringComparison.Ordinal);
         bool phoenix = route == "Phoenix";
         int item = phoenix ? 31 : 30;
         string directory = TestResources.GameDirectory;
         using GameAssets assets = new(directory);
+        if (route == "Moomba")
+        {
+            using BattleAssets battleAssets = new(directory);
+            item = Assert.Single(battleAssets.NativeActions, action => action is { Command: 4, AttackType: 14, MagicId: 15 }).ActionId;
+        }
         GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory()) with { GlobalRandom = new(917) };
         NativePocketStationState pocket = Assert.IsType<NativePocketStationState>(field.PocketStation);
         byte flags = route switch
@@ -37,7 +46,7 @@ public sealed class ExpandedHostedIndependentGuardianTests
         };
         byte[] name = new byte[12];
         FF8Encoding.CreateEuropean(FF8TextLanguage.EN).GetBytes("Kweh").CopyTo(name, 0);
-        pocket = pocket with { Raw = pocket.Raw.SetItem(0, flags).SetItem(1, 20).SetItem(45, 1), ChocoboName = name.ToImmutableArray() };
+        pocket = pocket with { Raw = pocket.Raw.SetItem(0, flags).SetItem(1, 20).SetItem(45, variant), ChocoboName = name.ToImmutableArray() };
         NativeEconomy economy = Assert.IsType<NativeEconomy>(field.Economy);
         economy = economy with { Gil = 10000 };
         if (!miniMog)
@@ -55,7 +64,7 @@ public sealed class ExpandedHostedIndependentGuardianTests
         try
         {
             ExpandedBattleInstalledEntry.Prepare(world, session, current => PrepareParty(current, miniMog, phoenix));
-            RunAction(world, session, route, item, miniMog, phoenix);
+            RunAction(world, session, route, variant, item, miniMog, phoenix);
         }
         catch (Exception failure)
         {
@@ -98,7 +107,7 @@ public sealed class ExpandedHostedIndependentGuardianTests
         session.SetCharacterVitals(vitals);
     }
 
-    private static void RunAction(GameWorld world, GameSession session, string route, int item, bool miniMog, bool phoenix)
+    private static void RunAction(GameWorld world, GameSession session, string route, byte variant, int item, bool miniMog, bool phoenix)
     {
         BattleSession battle = ExpandedBattleInstalledEntry.Start(world);
         BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
@@ -134,6 +143,7 @@ public sealed class ExpandedHostedIndependentGuardianTests
         List<NativeBattleActionHeaderSlot> headers = [];
         Dictionary<BattleContactOccurrence, BattleModelOwner> expected = [];
         List<NativeBattlePresentationReceipt> receipts = [];
+        HashSet<ushort> effects = [];
         for (int frame = 0; frame < CallbackBudget && !Completed(battle, firstEvent); frame++)
         {
             world.ApplyBattleInput(new(BattleInputKind.Tick));
@@ -151,6 +161,10 @@ public sealed class ExpandedHostedIndependentGuardianTests
             if (process.LastFrameServices is { } services)
             {
                 receipts.AddRange(services.ReadOrderedReceipts());
+            }
+            if (process.Graphics.OriginalEffect is { ReturnedDescriptor: > 0 } effect)
+            {
+                effects.Add(effect.RequestedEffect);
             }
             Assert.Same(process, battle.Presentation);
             Assert.Equal(BattleOutcome.Active, battle.Outcome);
@@ -181,10 +195,12 @@ public sealed class ExpandedHostedIndependentGuardianTests
         }
         else
         {
-            ushort childId = phoenix ? Assert.Single(definition.NativeActions, action => action is { Command: 4, ActionId: 31 }).MagicId : (ushort)3;
+            bool moomba = route == "Moomba";
+            ushort childId = phoenix || moomba ? Assert.Single(definition.NativeActions, action => action.Command == 4 && action.ActionId == item).MagicId : checked((ushort)(variant + 2));
             BattleNativeAction summon = Assert.Single(definition.NativeActions, action => action.Command == 244 && action.ActionId == childId);
             Assert.Equal(phoenix ? 2 : 1, headers.Count);
-            AssertHeader(headers[0], 244, childId, summon.MagicId, enemies.Length);
+            AssertHeader(headers[0], 244, childId, summon.MagicId, moomba ? 1 : enemies.Length);
+            Assert.Contains(summon.MagicId, effects);
             if (phoenix)
             {
                 AssertHeader(headers[1], 0, 8, 0, 4);

@@ -26,7 +26,8 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         const byte gilgameshUnlock = 8;
         // The original enemy banks and active roster size determine how far entry advances the RNG lane.
         ushort formation = action.ActionId == 9 ? (ushort)89 : (ushort)71;
-        int additionalEnemies = action.ActionId == 9 ? 11 : 10;
+        bool masamune = action.ActionId == 9;
+        int allies = masamune ? 9 : 11;
         using GameAssets game = new(directory);
         NativeSavedBattleFlags flags = field.SavedBattleFlags ?? game.ReadNewGameSavedBattleFlags();
         Assert.Equal(0x0A, flags.EffectiveKnownMask & 0x0A);
@@ -36,6 +37,12 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             SavedBattleFlags = flags with { Value = (byte)((flags.Value & ~0x0A) | selectedUnlock) },
             CharacterVitals = field.CharacterVitals!.AcquireGuardianForce(0)
         };
+        if (masamune)
+        {
+            NativeCharacterVitals vitals = field.CharacterVitals.AcquireGuardianForce(3).TeachGuardianForceAbility(3, 78).SetGuardianForcePassiveAbilityEnabled(3, 78, true);
+            Assert.Equal(1, vitals.GetEncounterAbilityFlags() & 1);
+            field = field with { CharacterVitals = vitals };
+        }
 
         // These seeds cover the original rolls after the formation's party and enemy entry draws.
         byte[] seeds = action.ActionId switch
@@ -43,13 +50,13 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             0 => [14, 31, 3, 15],
             7 => [41, 42, 121],
             8 => [174, 192, 104],
-            9 => [255, 108, 47],
+            9 => [47],
             10 => [129, 144, 55],
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
         foreach (byte seed in seeds)
         {
-            using GameWorld world = StartBattle(directory, field, formation, nativeSeed: seed, additionalEnemies: additionalEnemies);
+            using GameWorld world = StartBattle(directory, field, formation, requireMaximumParty: !masamune, nativeSeed: seed, allies: allies);
             BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
             ExpandedBattleInstalledEntry.WaitForEntry(world, battle);
             BattleAttackCommand? queued = battle.QueuedActions.FirstOrDefault(command => command is { NativeQueuedCommand: 245, NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian });
