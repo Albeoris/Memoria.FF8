@@ -280,6 +280,47 @@ public sealed class NativeBattleModelMaterialRenderingTests
         Assert.Throws<InvalidDataException>(() => renderer.RenderNativePrimitiveFrame(frame, missing, textureWindowCache: cache));
     }
 
+    [Fact]
+    public void Ordinary_sampler_binding_rechecks_replacements_and_the_actor_palette_between_intervals()
+    {
+        NativeBattleEffectTextureState global = Texture(0x7C00);
+        NativeBattleEffectTextureState actor = Texture(0x001F);
+        NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null);
+        NativeBattleEffectTextureState original = global.WithPresentationTexture("actor", new(actor, cache));
+        NativeBattleEffectTextureState paletteChanged = original.WithPresentationTexture("actor", new(Texture(0x03E0), cache));
+        NativeBattleLogicalResolvedCommand resolved = Quad(10, new("actor"), FullWindowMode() with { TexturePixelSnapshot = 0 });
+        NativeBattlePilotVisualGeometry pilot = new(new(0, 0x502D40, 1, 0, 0), new(80, 80, 100), new(240, 80, 100), new(80, 240, 100), new(240, 240, 100), 4, true) { ScreenSpace = true };
+        NativeBattleLogicalCommand command = resolved.Command.ToCommand() with { Pilot = pilot };
+        NativeBattlePcTextureWindowPixels ordered = NativeBattlePcTextureWindowPixels.Capture(0, new(0, 0, 256, 256), actor);
+        NativeBattlePreparedPrimitiveFrame frame = NativeBattlePreparedPrimitiveFrame.From(Frame([resolved with { Command = command }]) with { LastTextureSnapshots = [ordered] });
+        PixelImage blue = new(8, 8);
+        Array.Fill(blue.Pixels, new Rgba32(0, 0, 255));
+        byte[] palette = new byte[32];
+        BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2), 0x001F);
+        NativeBattleTextureReplacement[] replacements = [new(0, Clut, 0, 0, 8, 8, blue, 2, Enumerable.Repeat((byte)0x11, 32).ToImmutableArray(), palette.ToImmutableArray())];
+        BattleRenderer renderer = new(320, 216);
+
+        AssertPixel(Render(1, original), 20, 0, 0, 255);
+        AssertPixel(Render(2, original), 20, 0, 0, 255);
+        PixelImage white = new(8, 8);
+        Array.Fill(white.Pixels, new Rgba32(255, 255, 255));
+        replacements[0] = replacements[0] with { Image = white };
+        AssertPixel(Render(3, original), 20, 255, 255, 255);
+        AssertPixel(Render(4, paletteChanged), 20, 0, 255, 0);
+
+        byte[] Render(long callback, NativeBattleEffectTextureState textures)
+        {
+            NativeBattlePreparedPresentation earlier = new(callback, callback, callback, false, frame, textures, cache, null, null, [], null, null, [], null)
+            {
+                SceneMotion = true,
+                PilotCamera = new(new(0, 0, 0), new(0, 0, 100), 100, 0),
+                PilotProjection = new(NativeBattleCuragaMatrices.Identity8DD770(), 100, 160, 108)
+            };
+            NativeBattlePreparedPresentation later = earlier with { Callback = callback + 1 };
+            return renderer.RenderNativePilotPrimitiveFrame(earlier, later, 0.5f, replacements: replacements);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

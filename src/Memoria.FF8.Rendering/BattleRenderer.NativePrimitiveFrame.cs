@@ -295,7 +295,6 @@ public sealed partial class BattleRenderer
 
     private void SubmitNativePrimitives(NativeBattlePreparedPrimitiveFrame frame, NativeBattleEffectTextureState? textures, BattleCamera? overlayCamera, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse)
     {
-        BeginNativeSamplerSubmission(replacements);
         // Offscreen source packets have already populated VRAM and do not cover the visible framebuffer.
         Span<NativeBattlePrimitiveDepthVertex> projected = stackalloc NativeBattlePrimitiveDepthVertex[4];
         INativeBattleViewportRenderer? viewportRenderer = TriangleRenderer as INativeBattleViewportRenderer;
@@ -303,6 +302,8 @@ public sealed partial class BattleRenderer
         NativeBattlePilotInterval? selectedPilot = activePilotInterval is { } interval && ReferenceEquals(frame, interval.Earlier.Primitives) ? interval : null;
         NativeBattlePilotStageCommands? stage = selectedPilot?.SampledStage;
         NativeBattlePilotTextureMaterial[]? pilotMaterials = selectedPilot?.PrepareMaterials(capabilities, replacements, nativeEffectTextureSource, replacementReuse.SameModels, TextureFiltering, PilotDiagnosticsEnabled);
+        // Each selection still uses its ordered texture window and UV coverage as the lookup key.
+        BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
         NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage);
         while (commands.MoveNext())
         {
@@ -1068,6 +1069,7 @@ public sealed partial class BattleRenderer
         nativeRawTextureBytes = 0;
         sceneReplayRootRenderer = null;
         pilotInterval?.ClearMaterials();
+        BeginNativeSamplerSubmission(null);
         ClearNativeModelTextureVariants();
         stageCompositionMemo.Clear();
     }

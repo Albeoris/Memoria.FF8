@@ -17,25 +17,66 @@ public sealed partial class BattleRenderer
     private readonly Dictionary<(int Page, int Clut, string Owner), NativeBattleTextureReplacement?> nativeStagePageCandidates = [];
     private IReadOnlyList<NativeBattleTextureReplacement>? samplerModelSource;
     private IReadOnlyList<NativeBattleTextureReplacement>? stagePageSource;
+    private NativeBattleEffectTextureState? samplerTextureState;
+    private NativeBattlePrimitiveCapabilities? samplerCapabilities;
+    private bool samplerFiltering;
 
     private readonly record struct NativeSamplerMaterial(NativeBattleSamplerTexture? Texture, NativeBattleSamplerBinding Binding);
 
-    private void BeginNativeSamplerSubmission(IReadOnlyList<NativeBattleTextureReplacement>? replacements)
+    private void BeginNativeSamplerSubmission(IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattleEffectTextureState? stableTextures = null, NativeBattlePrimitiveCapabilities? capabilities = null, bool sameModels = true, bool sameEffectSource = false)
     {
-        nativeSamplerEffects.Clear();
-        nativeSamplerModelAvailability.Clear();
-        nativeSamplerMaterials.Clear();
-        nativePointModelReplacements.Clear();
-        if (!ReferenceEquals(stagePageSource, replacements))
+        if (stableTextures is null || !sameModels || !sameEffectSource || samplerCapabilities != capabilities || samplerFiltering != TextureFiltering || !SameSamplerTextureBanks(samplerTextureState, stableTextures))
+        {
+            nativeSamplerEffects.Clear();
+            nativeSamplerModelAvailability.Clear();
+            nativeSamplerMaterials.Clear();
+            nativePointModelReplacements.Clear();
+        }
+        samplerTextureState = stableTextures;
+        samplerCapabilities = capabilities;
+        samplerFiltering = TextureFiltering;
+        if (!sameModels || !ReferenceEquals(stagePageSource, replacements))
         {
             stagePageSource = replacements;
             nativeStagePageCandidates.Clear();
         }
-        if (!ReferenceEquals(samplerModelSource, replacements))
+        if (!sameModels || !ReferenceEquals(samplerModelSource, replacements))
         {
             samplerModelSource = replacements;
             nativeSamplerModelCandidates.Clear();
         }
+    }
+
+    private static bool SameSamplerTextureBanks(NativeBattleEffectTextureState? prior, NativeBattleEffectTextureState current)
+    {
+        if (prior is null || !SameSamplerTexturePublication(prior, current))
+        {
+            return false;
+        }
+        var previousBanks = prior.PresentationTextures;
+        var currentBanks = current.PresentationTextures;
+        if (ReferenceEquals(previousBanks, currentBanks))
+        {
+            return true;
+        }
+        if (previousBanks is null || currentBanks is null || previousBanks.Count != currentBanks.Count)
+        {
+            return false;
+        }
+        foreach (var (actor, bank) in currentBanks)
+        {
+            if (!previousBanks.TryGetValue(actor, out NativeBattlePresentationTextureBank? previous) || !SameSamplerTexturePublication(previous.Textures, bank.Textures))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool SameSamplerTexturePublication(NativeBattleEffectTextureState a, NativeBattleEffectTextureState b)
+    {
+        return ReferenceEquals(a, b) || ReferenceEquals(a.VramPublicationIdentity, b.VramPublicationIdentity) && a.VramReadTail == b.VramReadTail
+            && a.LiveTextureSources == b.LiveTextureSources && a.TextureRegistrations == b.TextureRegistrations && a.SceneCopies == b.SceneCopies;
     }
 
     private PixelImage? SelectCoveredPointModel(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners, out NativeTextureSampling sampling)
