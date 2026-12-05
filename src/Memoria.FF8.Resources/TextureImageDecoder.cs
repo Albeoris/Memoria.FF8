@@ -72,7 +72,12 @@ public static class TextureImageDecoder
             }
             int mipWidth = width;
             int mipHeight = height;
-            PixelImage image = PixelImage.FromDeferredPixels(width, height, () => DecodeBlocks(new BcDecoder(), blocks.Span, mipWidth, mipHeight, CompressionFormat.Bc7));
+            PixelImage? image = null;
+            image = PixelImage.FromDeferredPixels(width, height, () =>
+            {
+                Bc7TextureLevel.Release(image!);
+                return DecodeBlocks(new BcDecoder(), blocks.Span, mipWidth, mipHeight, CompressionFormat.Bc7);
+            });
             new Bc7TextureLevel(blocks, pitch).Register(image);
             levels.Add(image);
             offset += length;

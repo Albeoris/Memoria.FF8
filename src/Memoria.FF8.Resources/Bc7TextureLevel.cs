@@ -55,4 +55,9 @@ public sealed class Bc7TextureLevel
     {
         Levels.Add(image, this);
     }
+
+    internal static void Release(PixelImage image)
+    {
+        Levels.Remove(image);
+    }
 }

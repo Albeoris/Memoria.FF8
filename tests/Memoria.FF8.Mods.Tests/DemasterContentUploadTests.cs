@@ -67,6 +67,37 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void WholeBc7ContentAndEntryPreparationUseTheSameVersionedSource()
+    {
+        TextureBuildContext context = Context();
+        string physical = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(physical, Bc7Dds(99));
+            int opens = 0;
+            ModFile file = new("Demaster/Test", ModFormat.Demaster, Target(context) + ".dds", 1, () => throw new InvalidOperationException("Complete content must read the prepared file version."))
+            {
+                OpenTextureVersion = () =>
+                {
+                    opens++;
+                    return File.OpenRead(physical);
+                }
+            };
+            DemasterTextureResolver resolver = Resolver(file);
+            DecodedModImage prepared = Assert.IsType<DecodedModImage>(resolver.PrepareContentUpload(context.Source, context.NativeUpload!, 4096));
+            TextureReplacement normal = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
+            Assert.Same(prepared.Image, normal.Image);
+            Assert.NotNull(Bc7TextureLevel.Find(normal.Image));
+            Assert.False(normal.Image.HasExposedPixels);
+            Assert.Equal(2, opens);
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+    }
+
+    [Fact]
     public void CompleteUploadSharesDecodedPixelsAndMipsAcrossResolverGenerations()
     {
         TextureBuildContext context = Context();

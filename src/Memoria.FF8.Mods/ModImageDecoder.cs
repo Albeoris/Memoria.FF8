@@ -75,7 +75,7 @@ public static class ModImageDecoder
                 return null;
             }
             byte[] bytes;
-            if (retainBc7 && file.OpenTextureVersion is { } open)
+            if (retainBc7 && file.RelativePath.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) && file.OpenTextureVersion is { } open)
             {
                 using FileStream input = open();
                 bytes = GC.AllocateUninitializedArray<byte>(checked((int)input.Length));
