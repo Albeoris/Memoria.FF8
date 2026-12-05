@@ -20,14 +20,32 @@ $matrix = @(
 )
 $downloads = [Collections.Generic.List[string]]::new()
 $assets = @{}
+$downloadFailures = [Collections.Generic.Queue[Exception]]::new()
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 
-function Invoke-WebRequest([string]$Uri, [string]$OutFile) {
-    if (!$assets.ContainsKey($Uri)) {
-        throw "Unexpected network request: $Uri"
+function New-Object([string]$TypeName) {
+    if ($TypeName -cne 'System.Net.Http.HttpClient') {
+        throw "Unexpected object type: $TypeName"
     }
-    $downloads.Add($Uri)
-    Copy-Item -LiteralPath $assets[$Uri] -Destination $OutFile
+    $client = [pscustomobject]@{ Timeout = $null; Assets = $assets; Downloads = $downloads; Failures = $downloadFailures }
+    Add-Member -InputObject $client -MemberType ScriptMethod -Name GetByteArrayAsync -Value {
+        param([uri]$Uri)
+        $url = $Uri.AbsoluteUri
+        if ($this.Timeout.TotalSeconds -ne 60 -or !$this.Assets.ContainsKey($url)) {
+            throw "Unexpected network request or deadline: $url"
+        }
+        $this.Downloads.Add($url)
+        $result = [Threading.Tasks.TaskCompletionSource[byte[]]]::new()
+        if ($this.Failures.Count -gt 0) {
+            $result.SetException($this.Failures.Dequeue())
+        }
+        else {
+            $result.SetResult([IO.File]::ReadAllBytes($this.Assets[$url]))
+        }
+        return $result.Task
+    }
+    Add-Member -InputObject $client -MemberType ScriptMethod -Name Dispose -Value {}
+    return $client
 }
 
 function Get-Hash([string]$Path) {
@@ -270,9 +288,16 @@ try {
     $before = $downloads.Count
     Add-Content -LiteralPath $fixture.cachedAsset 'Corrupted cache'
     Assert-Fails { Restore-Fixture $fixture $fixture.output -VerifyOnly } 'SHA-256 differs from the lock'
-    Restore-Fixture $fixture $fixture.output
-    if ($downloads.Count -ne $before + 1) {
-        throw 'A stale package cache entry must be repaired from the locked release only during restore.'
+    $downloadFailures.Enqueue([OperationCanceledException]::new('Simulated download deadline'))
+    $downloadFailures.Enqueue([Net.Http.HttpRequestException]::new('Simulated network failure'))
+    Assert-Fails { Restore-Fixture $fixture $fixture.output 3>$null } 'after 2 attempts'
+    if ($downloads.Count -ne $before + 2 -or @(Get-ChildItem -LiteralPath $cache -Recurse -Filter '*.tmp').Count -ne 0) {
+        throw 'A failed download must stop after two attempts and leave no partial archive.'
+    }
+    $downloadFailures.Enqueue([OperationCanceledException]::new('Simulated download deadline'))
+    Restore-Fixture $fixture $fixture.output 3>$null
+    if ($downloads.Count -ne $before + 4) {
+        throw 'Restore must retry a transient failure and repair the cache using the locked release.'
     }
     Add-Content -LiteralPath (Join-Path $fixture.output $fixture.library) 'Corrupted output'
     Assert-Fails { Restore-Fixture $fixture $fixture.output -VerifyOnly } 'does not match the authenticated archive'

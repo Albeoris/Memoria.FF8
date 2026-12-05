@@ -246,12 +246,38 @@ function Open-LockedArchive {
     }
 }
 
+function Copy-ReleaseArchive([uri]$Uri, [string]$Destination) {
+    $client = New-Object System.Net.Http.HttpClient
+    try {
+        # GetByteArrayAsync includes the response body in the request deadline.
+        $client.Timeout = [TimeSpan]::FromSeconds(60)
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            Write-Host "Downloading locked native package $asset (attempt $attempt of 2, 60 second limit)."
+            try {
+                $bytes = $client.GetByteArrayAsync($Uri).GetAwaiter().GetResult()
+                break
+            }
+            catch [Net.Http.HttpRequestException], [OperationCanceledException] {
+                if ($attempt -eq 2) {
+                    throw [IO.IOException]::new("Could not download locked native package $asset from $Uri after $attempt attempts.", $_.Exception)
+                }
+                Write-Warning "Download failed for $asset. Retrying: $($_.Exception.Message)"
+            }
+        }
+        [IO.File]::WriteAllBytes($Destination, $bytes)
+    }
+    finally {
+        $client.Dispose()
+    }
+}
+
 $archiveStream = Open-LockedArchive
+$cacheHit = $null -ne $archiveStream
 if (!$VerifyOnly -and !$archiveStream) {
     [IO.Directory]::CreateDirectory($cache) | Out-Null
     $pending = "$archive.$([Guid]::NewGuid().ToString('N')).tmp"
     try {
-        Invoke-WebRequest -Uri "$repository/releases/download/memoria-native-$version/$asset" -OutFile $pending
+        Copy-ReleaseArchive "$repository/releases/download/memoria-native-$version/$asset" $pending
         if ((Get-Hash $pending) -cne $pin.sha256) {
             throw "The downloaded native package SHA-256 differs from the lock for $asset."
         }
@@ -322,4 +348,5 @@ try {
 finally {
     $archiveStream.Dispose()
 }
-Write-Host "Verified $asset against the native package lock, receipt and dependency notices."
+$origin = if ($cacheHit) { 'cache' } else { 'download' }
+Write-Host "Verified $asset from $origin against the native package lock, receipt and dependency notices."
