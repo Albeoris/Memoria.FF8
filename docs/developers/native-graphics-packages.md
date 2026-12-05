@@ -2,7 +2,7 @@
 
 [Build and test](building-and-testing.md) · [Graphics host selection](graphics-backends.md)
 
-A Release distribution restores a versioned native graphics package for each host that uses Memoria's patched MonoGame runtime. The four delivery targets are Windows x64, Linux x64, Intel macOS and Apple Silicon. A player receives the selected binaries, source provenance and notices inside the ordinary self-contained distribution.
+Release builds use versioned native graphics packages for Vulkan. The Windows release workflow builds Direct3D 12 from pinned sources to provide BC7 texture uploads. The four delivery targets are Windows x64, Linux x64, Intel macOS and Apple Silicon. A player receives the selected binaries, source provenance and notices inside the ordinary self-contained distribution.
 
 ## Package selection
 
@@ -10,7 +10,7 @@ A Release distribution restores a versioned native graphics package for each hos
 | --- | --- | --- | --- |
 | Direct3D 11 | win-x64 | MonoGame.Framework.WindowsDX | Official WindowsDX dependencies |
 | Vulkan | win-x64 | MonoGame.Framework.Native | Vulkan / win-x64 |
-| Direct3D 12 | win-x64 | MonoGame.Framework.Native | DX12 / win-x64 |
+| Direct3D 12 | win-x64 | MonoGame.Framework.Native | Pinned source recipe in release CI, DX12 / win-x64 package in default local builds |
 | Vulkan | linux-x64 | MonoGame.Framework.Native | Vulkan / linux-x64 |
 | Vulkan | osx-x64 | MonoGame.Framework.Native | Vulkan / osx-x64 |
 | Vulkan | osx-arm64 | MonoGame.Framework.Native | Vulkan / osx-arm64 |
@@ -25,7 +25,7 @@ The [package lock](../../vendor/MonoGame.Native.Packages/native-runtime-packages
 
 Restore checks the SHA-256 of the actual archive bytes, verifies its identity and contents, and stages the verified library for that host. A cached archive goes through the same checks. Failed or interrupted preparation must leave an already verified package usable. The final game distribution retains the published dependency-family, native ABI, shader and updater checks. The PSF codec has its own build prerequisites.
 
-By default, archive copies live under `native-packages/<version>/` in the build's artifacts directory. Set `MEMORIA_NATIVE_PACKAGE_CACHE` to reuse a cache across builds or provide the locked archives on an offline build machine. Both the Release distribution and the standalone Release Portable graph restore the packages required by their hosts. The launcher-only scope needs no graphics package. Debug builds use the source recipe. Pass `-BuildNativeFromSource` to `Build.ps1` to select that recipe for a Release build.
+By default, archive copies live under `native-packages/<version>/` in the build's artifacts directory. Set `MEMORIA_NATIVE_PACKAGE_CACHE` to reuse a cache across builds or provide the locked archives on an offline build machine. The standalone Release Portable graph restores the packages required by its hosts. The launcher-only scope needs no graphics package. Debug builds use the source recipes. For a Windows Release distribution with BC7 support, use `./Build.ps1 -RuntimeIdentifier win-x64 -BuildDirect3D12FromSource`. The Windows release workflow selects this same route. Pass `-BuildNativeFromSource` instead when reproducing both native source recipes.
 
 ## Updating the pin
 

@@ -96,6 +96,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+      MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE: ${{ matrix.rid == 'win-x64' }}
     steps:
       - uses: actions/checkout@v7
       - name: Find a tested payload for this source and RID
@@ -105,7 +106,7 @@ jobs:
           retries: 3
           script: |
             const findDistribution = require('./.github/scripts/find-distribution.cjs');
-            await findDistribution({ github, context, core, rid: '${{ matrix.rid }}' });
+            await findDistribution({ github, context, core, rid: '${{ matrix.rid }}', buildDirect3D12FromSource: process.env.MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE === 'true' });
       - name: Download the existing tested payload
         if: steps.distribution.outputs.reuse == 'true'
         uses: actions/download-artifact@v8
@@ -226,11 +227,14 @@ jobs:
         if: steps.distribution.outputs.reuse != 'true'
         shell: pwsh
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-            ./Build.ps1 -RuntimeIdentifier ${{ matrix.rid }}
-          } else {
-            ./Build.ps1 -RuntimeIdentifier ${{ matrix.rid }} -TestPortable
+          $buildArguments = @{ RuntimeIdentifier = '${{ matrix.rid }}' }
+          if ($env:MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE -eq 'true') {
+            $buildArguments.BuildDirect3D12FromSource = $true
           }
+          if ($env:GITHUB_EVENT_NAME -ne 'pull_request') {
+            $buildArguments.TestPortable = $true
+          }
+          ./Build.ps1 @buildArguments
       - name: Build portable graph and run selected tests
         if: github.event_name == 'pull_request' && steps.distribution.outputs.reuse != 'true'
         shell: pwsh

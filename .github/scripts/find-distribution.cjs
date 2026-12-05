@@ -2,7 +2,7 @@
 // independent of whether publishing the release later succeeds.
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-module.exports = async function findDistribution({ github, context, core, rid }) {
+module.exports = async function findDistribution({ github, context, core, rid, buildDirect3D12FromSource = false }) {
     if (!['win-x64', 'linux-x64', 'osx-x64', 'osx-arm64'].includes(rid)) {
         throw new Error('A supported RID is required for distribution reuse.');
     }
@@ -11,6 +11,13 @@ module.exports = async function findDistribution({ github, context, core, rid })
     for (const file of ['Build.ps1', 'global.json', 'Directory.Packages.props', 'Directory.TransitivePackages.props', '.github/nuget/packages.lock.json', 'tools/New-DistributionManifest.ps1', 'tools/packaging/MacBundleLauncher.targets', 'tools/Memoria.FF8.Distribution.Check/MacBundleSigning.cs', 'src/Memoria.FF8.Platform/MacCodeSigning.cs']) {
         recipe.update(file);
         recipe.update(fs.readFileSync(file));
+    }
+    if (buildDirect3D12FromSource) {
+        if (rid !== 'win-x64') {
+            throw new Error('The Direct3D 12 source recipe requires the Windows x64 distribution.');
+        }
+        recipe.update('BuildDirect3D12FromSource');
+        recipe.update(fs.readFileSync('vendor/MonoGame.Native.DX12/native-runtime-lock.json'));
     }
     const identity = recipe.digest('hex');
     const name = `Memoria-FF8-${rid}-${identity.slice(0, 16)}`;

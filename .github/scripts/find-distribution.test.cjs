@@ -18,9 +18,9 @@ function fixture({ runs = [], artifacts = {}, jobs = {} } = {}) {
     return { github, core, context: { repo: { owner: 'owner', repo: 'repo' }, sha: source, runId: 99, ref: 'refs/heads/main', eventName: 'push' }, outputs };
 }
 
-async function identity(rid) {
+async function identity(rid, buildDirect3D12FromSource = false) {
     const input = fixture();
-    await find({ ...input, rid });
+    await find({ ...input, rid, buildDirect3D12FromSource });
     return input.outputs['artifact-name'];
 }
 
@@ -30,6 +30,21 @@ test('artifact recipe identity is stable and RID-specific', async () => {
     assert.match(windows, /^Memoria-FF8-win-x64-[0-9a-f]{16}$/);
     assert.notEqual(windows, linux);
     assert.equal(linux, await identity('linux-x64'));
+});
+
+test('a pinned Windows package cannot satisfy the Direct3D 12 source recipe', async () => {
+    const rid = 'win-x64';
+    const pinned = await identity(rid);
+    const sourceBuilt = await identity(rid, true);
+    assert.notEqual(pinned, sourceBuilt);
+    const input = fixture({ runs: [trustedRun()], artifacts: { 7: [{ name: pinned, expired: false }] } });
+    await find({ ...input, rid, buildDirect3D12FromSource: true });
+    assert.equal(input.outputs['artifact-name'], sourceBuilt);
+    assert.equal(input.outputs.reuse, 'false');
+
+    const matching = fixture({ runs: [trustedRun()], artifacts: { 7: [{ name: sourceBuilt, expired: false }] } });
+    await find({ ...matching, rid, buildDirect3D12FromSource: true });
+    assert.equal(matching.outputs.reuse, 'true');
 });
 
 test('main and tag builds reuse the same immutable payload in both directions for every RID', async () => {
@@ -128,6 +143,9 @@ test('publication matrix covers four native RIDs with macOS 26 architecture-spec
     assert.equal(rows.find(row => row[2] === 'osx-x64')[1], 'macos-26-intel');
     assert.match(workflow, /Verify the native macOS build host/);
     assert.match(workflow, /Publication\.Tests\.ps1/);
+    assert.match(workflow, /MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE: \$\{\{ matrix\.rid == 'win-x64' \}\}/);
+    assert.match(workflow, /buildDirect3D12FromSource: process\.env\.MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE === 'true'/);
+    assert.match(workflow, /if \(\$env:MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE -eq 'true'\) \{\r?\n\s+\$buildArguments\.BuildDirect3D12FromSource = \$true/);
 });
 
 test('source and RID packaging queues feed a publication job without compilation or restamping', () => {

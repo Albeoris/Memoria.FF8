@@ -2,6 +2,9 @@
 .PARAMETER BuildNativeFromSource
 Reproduce the patched MonoGame native libraries using the pinned source recipes.
 Release distributions and portable builds otherwise restore the pinned binary packages.
+.PARAMETER BuildDirect3D12FromSource
+Build the Direct3D 12 runtime from its pinned source recipe for the Windows x64 distribution.
+Release builds continue to restore the normal Vulkan package.
 #>
 [CmdletBinding()]
 param(
@@ -14,7 +17,8 @@ param(
     [string]$ArtifactsDirectory = '',
     [switch]$Test,
     [switch]$TestPortable,
-    [switch]$BuildNativeFromSource
+    [switch]$BuildNativeFromSource,
+    [switch]$BuildDirect3D12FromSource
 )
 
 $ErrorActionPreference = 'Stop'
@@ -279,17 +283,17 @@ $artifacts = if ($ArtifactsDirectory) { [IO.Path]::GetFullPath($ArtifactsDirecto
 $buildId = [Guid]::NewGuid().ToString('N')
 $nativeWork = Join-Path $artifacts ('native-packages-work-' + $buildId)
 $useNativePackages = $Scope -ne 'Launcher' -and $Configuration -eq 'Release' -and !$BuildNativeFromSource
+$useNativeDirect3D12Package = $useNativePackages -and !$BuildDirect3D12FromSource
+$nativeDirect3D12 = if ($useNativeDirect3D12Package) { Join-Path $nativeWork 'dx12' } else { Join-Path $artifacts 'native-dx12' }
 $nativePackageArguments = @()
 if ($useNativePackages) {
     $nativeCache = if ($env:MEMORIA_NATIVE_PACKAGE_CACHE) { [IO.Path]::GetFullPath($env:MEMORIA_NATIVE_PACKAGE_CACHE) } else { Join-Path $artifacts 'native-packages' }
     $restoreNative = Join-Path $root 'tools/Restore-NativeRuntimePackage.ps1'
     $nativeVulkan = Join-Path $nativeWork 'vulkan'
-    $nativeDirect3D12 = Join-Path $nativeWork 'dx12'
     $nativePackageArguments = @('-p:MemoriaNativePackages=true', ('-p:MemoriaNativePackagesCache=' + $nativeCache))
 }
 else {
     $nativeVulkan = Join-Path $artifacts "native-vulkan/$RuntimeIdentifier"
-    $nativeDirect3D12 = Join-Path $artifacts 'native-dx12'
 }
 $nativeVulkanArguments = $nativePackageArguments + @('-p:MemoriaNativeVulkanDirectory=' + $nativeVulkan)
 if (!$useNativePackages) {
@@ -385,7 +389,7 @@ try {
     }
     if ($RuntimeIdentifier -eq 'win-x64') {
         Invoke-DistributionPhase 'Native Direct3D 12' {
-            if ($useNativePackages) {
+            if ($useNativeDirect3D12Package) {
                 & $restoreNative -Backend dx12 -RuntimeIdentifier $RuntimeIdentifier -CacheDirectory $nativeCache -OutputDirectory $nativeDirect3D12
             }
             else {
@@ -411,8 +415,11 @@ try {
             $nativePublishArguments += @(('-p:MemoriaPsfDecoderDirectory=' + [IO.Path]::GetFullPath($env:MEMORIA_FF8_PSF_DECODER_DIRECTORY)), '-p:MemoriaPsfDecoderPrepared=true')
         }
         if ($RuntimeIdentifier -eq 'win-x64' -and $backend.Name -eq 'Direct3D12') {
-            $nativePublishArguments += $nativePackageArguments + @('-p:MemoriaNativeDirect3D12Directory=' + $nativeDirect3D12)
-            if (!$useNativePackages) {
+            $nativePublishArguments += '-p:MemoriaNativeDirect3D12Directory=' + $nativeDirect3D12
+            if ($useNativeDirect3D12Package) {
+                $nativePublishArguments += $nativePackageArguments
+            }
+            else {
                 $nativePublishArguments += '-p:MemoriaNativeDirect3D12Prepared=true'
             }
         }
