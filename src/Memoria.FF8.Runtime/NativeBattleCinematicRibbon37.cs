@@ -14,6 +14,9 @@ public sealed record NativeBattleCinematicRibbon37Services(Func<NativeBattleWate
 
 public static class NativeBattleCinematicRibbon37
 {
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> WriteMask = Enumerable.Range(0, 44).Select(index => index >= 3 ? NativeBattleGfPacketByteState.Known : NativeBattleGfPacketByteState.Untouched).ToImmutableArray();
+    private static readonly ImmutableArray<int> PacketDepths = [0, 0, 0, 0];
+
     public static NativeBattleWaterExecutionFrame Draw(NativeBattleWaterExecutionFrame frame, NativeBattleCinematicRibbon37Services services, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -37,7 +40,7 @@ public static class NativeBattleCinematicRibbon37
             uint first = state + 32;
             NativeBattleVector position = SlotVector(0x94);
             StoreVector(first, position);
-            bool follow = (Read(state + 16, 1)[0] & 1) != 0;
+            bool follow = (Byte(state + 16) & 1) != 0;
             int dx = follow ? unchecked((int)SlotDword(0x74)) >> 16 : SignedWord(payload + 2);
             int dy = follow ? unchecked((int)SlotDword(0x78)) >> 16 : SignedWord(payload + 4);
             int dz = follow ? unchecked((int)SlotDword(0x7C)) >> 16 : SignedWord(payload + 6);
@@ -90,7 +93,7 @@ public static class NativeBattleCinematicRibbon37
                     uint previous = Segment(counter - 1);
                     frame = frame.WriteTemporaryDword(0x80, (uint)counter).WriteTemporaryDword(0x6C, current).WriteTemporaryDword(0x68, previous).WriteTemporaryDword(0x78, Word(state + 4));
                     uint target = frame.ReadTemporaryDword(0x98);
-                    bool follow = (Read(state + 16, 1)[0] & 1) != 0;
+                    bool follow = (Byte(state + 16) & 1) != 0;
                     if (follow)
                     {
                         NativeBattleVector position = SlotVector(0x94);
@@ -149,7 +152,7 @@ public static class NativeBattleCinematicRibbon37
         void Render()
         {
             state = SlotDword(0xBC);
-            int span = (Read(state + 16, 1)[0] & 1) != 0 ? SignedSlot(0x8E) << 4 : SignedWord(frame.ReadTemporaryDword(0x98) + 0x8C) << 4;
+            int span = (Byte(state + 16) & 1) != 0 ? SignedSlot(0x8E) << 4 : SignedWord(frame.ReadTemporaryDword(0x98) + 0x8C) << 4;
             frame = frame.WriteTemporaryDword(0x90, unchecked((uint)span));
             uint colorNode = frame.ReadTemporaryDword(0x9C);
             uint firstColor = PackedColor(colorNode + 0x94);
@@ -183,6 +186,13 @@ public static class NativeBattleCinematicRibbon37
                 colors = unchecked(colors + (uint)(timer * 8));
             }
             frame = frame.WriteTemporaryDword(0x7C, 1);
+            ReadOnlySpan<int> second = [3, 4, 0, 0, 7, 8, 0, 0];
+            Span<uint> addresses = stackalloc uint[4];
+            Span<uint> faceColors = stackalloc uint[4];
+            Span<uint> words = stackalloc uint[11];
+            words[0] = 10u << 24;
+            words[2] = 0;
+            Span<byte> data = stackalloc byte[44];
             while (unchecked((int)frame.ReadTemporaryDword(0x7C)) <= unchecked((int)frame.ReadTemporaryDword(0x88)))
             {
                 int strip = unchecked((int)frame.ReadTemporaryDword(0x7C));
@@ -203,42 +213,51 @@ public static class NativeBattleCinematicRibbon37
                     StoreDword(unchecked(destination + (uint)(index * 8)), projected.Screen);
                     StoreWord(unchecked(destination + (uint)(index * 8 + 4)), unchecked((ushort)projected.Depth));
                 }
-                int[] first = [1, 2, 3, 4, 5, 6, 7, 8];
-                int[] second = [3, 4, 0, 0, 7, 8, 0, 0];
                 for (int face = 0; face < 8; face++)
                 {
                     bool inner = (face & 2) != 0;
-                    uint[] addresses = [unchecked(newBank + (uint)(first[face] * 8)), unchecked(newBank + (uint)(second[face] * 8)), unchecked(oldBank + (uint)(first[face] * 8)), unchecked(oldBank + (uint)(second[face] * 8))];
-                    uint[] faceColors = inner ? [Dword(colors + 4), Dword(colors), Dword(colors + 12), Dword(colors + 8)] : [frame.ReadTemporaryDword(0x60), Dword(colors + 4), 0, Dword(colors + 12)];
-                    byte[] data = new byte[44];
-                    data[3] = 10;
-                    BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), frame.ReadTemporaryDword(0x64));
+                    uint firstOffset = (uint)((face + 1) * 8);
+                    uint secondOffset = (uint)(second[face] * 8);
+                    addresses[0] = unchecked(newBank + firstOffset);
+                    addresses[1] = unchecked(newBank + secondOffset);
+                    addresses[2] = unchecked(oldBank + firstOffset);
+                    addresses[3] = unchecked(oldBank + secondOffset);
+                    faceColors[0] = inner ? Dword(colors + 4) : frame.ReadTemporaryDword(0x60);
+                    faceColors[1] = inner ? Dword(colors) : Dword(colors + 4);
+                    faceColors[2] = inner ? Dword(colors + 12) : 0;
+                    faceColors[3] = inner ? Dword(colors + 8) : Dword(colors + 12);
+                    words[1] = frame.ReadTemporaryDword(0x64);
                     int depthSum = 0;
                     for (int corner = 0; corner < 4; corner++)
                     {
-                        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(12 + corner * 8), faceColors[corner]);
-                        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16 + corner * 8), Dword(addresses[corner]));
+                        words[3 + corner * 2] = faceColors[corner];
+                        words[4 + corner * 2] = Dword(addresses[corner]);
                         depthSum = unchecked(depthSum + Word(addresses[corner] + 4));
                     }
+                    for (int index = 0; index < words.Length; index++)
+                    {
+                        BinaryPrimitives.WriteUInt32LittleEndian(data[(index * 4)..], words[index]);
+                    }
                     uint ordering = unchecked(frame.ReadTemporaryDword(0x14C) + (uint)(((depthSum / 4) >> 2) & ~3));
-                    ImmutableArray<NativeBattleGfPacketByteState> mask = Enumerable.Range(0, 44).Select(index => index >= 3 ? NativeBattleGfPacketByteState.Known : NativeBattleGfPacketByteState.Untouched).ToImmutableArray();
-                    ImmutableArray<uint> words = Enumerable.Range(0, 11).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(index * 4))).ToImmutableArray();
-                    NativeBattleGeometryPrimitive primitive = new(0, words, [0, 0, 0, 0]) { PhysicalWriteMask = mask };
-                    if (pilotIdentity is { } identity && pilotVertices is not null && addresses.All(pilotVertices.ContainsKey))
+                    NativeBattlePilotVisualGeometry? geometry = null;
+                    if (pilotIdentity is { } identity && pilotVertices is not null && pilotVertices.TryGetValue(addresses[0], out var a) && pilotVertices.TryGetValue(addresses[1], out var b) && pilotVertices.TryGetValue(addresses[2], out var c) && pilotVertices.TryGetValue(addresses[3], out var d))
                     {
                         int newerSegment = checked((int)((Segment(Word(state) - strip + 1) - state - 32) / 72));
                         NativeBattlePilotVisualIdentity segmentIdentity = NativeBattlePilotVisualLifetimes.Identity(identity.Effect, frame.Arena, state + 32, newerSegment, face);
-                        NativeBattlePilotVisualGeometry geometry = new(segmentIdentity, pilotVertices[addresses[0]], pilotVertices[addresses[1]], pilotVertices[addresses[2]], pilotVertices[addresses[3]], 4);
                         if (identity.Effect is 219 or 229 || NativeBattleCinematic30Presentation.OwnsRibbon(identity.Effect))
                         {
                             int olderSegment = checked((int)((segment - state - 32) / 72));
                             NativeBattlePilotVisualIdentity olderIdentity = NativeBattlePilotVisualLifetimes.Identity(identity.Effect, frame.Arena, state + 32, olderSegment);
                             NativeBattlePilotVisualIdentity ownerIdentity = identity with { Primitive = unchecked(identity.Primitive * 397 + newerSegment * 8 + face), ResourceGeneration = unchecked((identity.ResourceGeneration * 397 ^ segmentIdentity.Generation) * 397 ^ olderIdentity.Generation) };
-                            geometry = geometry with { Identity = ownerIdentity, UseSourceDepths = true, SourceDepths = System.Numerics.Vector4.Zero };
+                            geometry = new(ownerIdentity, a, b, c, d, 4) { UseSourceDepths = true, SourceDepths = System.Numerics.Vector4.Zero };
                         }
-                        primitive = primitive with { PilotGeometry = geometry };
+                        else
+                        {
+                            geometry = new(segmentIdentity, a, b, c, d, 4);
+                        }
                     }
-                    frame = services.Append(frame, output, ordering, new([new(0, data.ToImmutableArray(), mask, primitive)], 44));
+                    NativeBattleGeometryPrimitive primitive = new(0, ImmutableArray.Create((ReadOnlySpan<uint>)words), PacketDepths) { PhysicalWriteMask = WriteMask, PilotGeometry = geometry };
+                    frame = services.Append(frame, output, ordering, new([new(0, ImmutableArray.Create((ReadOnlySpan<byte>)data), WriteMask, primitive)], 44));
                     output = unchecked(output + 44);
                 }
                 colors = unchecked(colors + 8);
@@ -276,12 +295,12 @@ public static class NativeBattleCinematicRibbon37
 
         uint Segment(int counter) => unchecked(state + 32 + (uint)((counter % Word(state + 2)) * 72));
         uint ManagerDword(uint offset) => CoreDword(frame, unchecked(CoreDword(frame, 0x27973EC) + offset));
-        uint SlotDword(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(ReadSlot(frame, offset, 4));
+        uint SlotDword(int offset) => frame.Arena.ReadUInt32(SlotOffset(frame, offset, 4));
         short SignedSlot(int offset) => unchecked((short)SlotWord(frame, offset));
-        byte[] Read(uint address, int length) => frame.Arena.Read(ArenaOffset(address, length), length);
-        ushort Word(uint address) => BinaryPrimitives.ReadUInt16LittleEndian(Read(address, 2));
+        byte Byte(uint address) => frame.Arena.ReadByte(ArenaOffset(address, 1));
+        ushort Word(uint address) => frame.Arena.ReadUInt16(ArenaOffset(address, 2));
         short SignedWord(uint address) => unchecked((short)Word(address));
-        uint Dword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(Read(address, 4));
+        uint Dword(uint address) => frame.Arena.ReadUInt32(ArenaOffset(address, 4));
         NativeBattleVector Vector(uint address) => new(SignedWord(address), SignedWord(address + 2), SignedWord(address + 4));
         NativeBattleVector SlotVector(int offset) => new(SignedSlot(offset), SignedSlot(offset + 2), SignedSlot(offset + 4));
         NativeBattleVector TemporaryVector(int offset) => new(unchecked((short)frame.ReadTemporaryWord(offset)), unchecked((short)frame.ReadTemporaryWord(offset + 2)), unchecked((short)frame.ReadTemporaryWord(offset + 4)));
@@ -296,8 +315,18 @@ public static class NativeBattleCinematicRibbon37
             value = unchecked(value << 8) | low;
             return unchecked((uint)value);
         }
-        void StoreWord(uint address, ushort value) => frame = frame with { Arena = frame.Arena.Write(ArenaOffset(address, 2), BitConverter.GetBytes(value)) };
-        void StoreDword(uint address, uint value) => frame = frame with { Arena = frame.Arena.Write(ArenaOffset(address, 4), BitConverter.GetBytes(value)) };
+        void StoreWord(uint address, ushort value)
+        {
+            Span<byte> bytes = stackalloc byte[2];
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes, value);
+            frame.Arena.Write(ArenaOffset(address, 2), bytes);
+        }
+        void StoreDword(uint address, uint value)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
+            frame.Arena.Write(ArenaOffset(address, 4), bytes);
+        }
         void StoreVector(uint address, NativeBattleVector value)
         {
             StoreWord(address, unchecked((ushort)value.X));
@@ -305,8 +334,18 @@ public static class NativeBattleCinematicRibbon37
             StoreWord(address + 4, unchecked((ushort)value.Z));
         }
         void StoreTemporaryVector(int offset, NativeBattleVector value) => frame = frame.WriteTemporaryWord(offset, unchecked((ushort)value.X)).WriteTemporaryWord(offset + 2, unchecked((ushort)value.Y)).WriteTemporaryWord(offset + 4, unchecked((ushort)value.Z));
-        void SlotStoreByte(int offset, byte value) => frame = frame with { Arena = frame.Arena.Write(SlotOffset(frame, offset, 1), [value]) };
-        void SlotStoreWord(int offset, ushort value) => frame = frame with { Arena = frame.Arena.Write(SlotOffset(frame, offset, 2), BitConverter.GetBytes(value)) };
-        void SlotStoreDword(int offset, uint value) => frame = frame with { Arena = frame.Arena.Write(SlotOffset(frame, offset, 4), BitConverter.GetBytes(value)) };
+        void SlotStoreByte(int offset, byte value) => frame.Arena.Write(SlotOffset(frame, offset, 1), [value]);
+        void SlotStoreWord(int offset, ushort value)
+        {
+            Span<byte> bytes = stackalloc byte[2];
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes, value);
+            frame.Arena.Write(SlotOffset(frame, offset, 2), bytes);
+        }
+        void SlotStoreDword(int offset, uint value)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
+            frame.Arena.Write(SlotOffset(frame, offset, 4), bytes);
+        }
     }
 }

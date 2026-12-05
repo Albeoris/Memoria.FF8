@@ -15,17 +15,22 @@ public static class NativeBattleCinematicRibbonWork
         }
         int inner = unchecked(width * 3 << 9) / 4096;
         int z = unchecked(-distance);
-        NativeBattleVector[] points = [new(0, 0, unchecked((short)z)), new(unchecked((short)width), 0, unchecked((short)z)), new(unchecked((short)-width), 0, unchecked((short)z)), new(unchecked((short)inner), 0, unchecked((short)z)), new(unchecked((short)-inner), 0, unchecked((short)z)), new(0, unchecked((short)width), unchecked((short)z)), new(0, unchecked((short)-width), unchecked((short)z)), new(0, unchecked((short)inner), unchecked((short)z)), new(0, unchecked((short)-inner), unchecked((short)z))];
+        ReadOnlySpan<NativeBattleVector> points = stackalloc NativeBattleVector[9]
+        {
+            new(0, 0, unchecked((short)z)), new(unchecked((short)width), 0, unchecked((short)z)), new(unchecked((short)-width), 0, unchecked((short)z)),
+            new(unchecked((short)inner), 0, unchecked((short)z)), new(unchecked((short)-inner), 0, unchecked((short)z)), new(0, unchecked((short)width), unchecked((short)z)),
+            new(0, unchecked((short)-width), unchecked((short)z)), new(0, unchecked((short)inner), unchecked((short)z)), new(0, unchecked((short)-inner), unchecked((short)z))
+        };
+        Span<byte> vector = stackalloc byte[6];
         for (int index = 0; index < points.Length; index++)
         {
             NativeBattleVector point = points[index];
             frame = frame.WriteTemporaryWord(0xF0, unchecked((ushort)point.X)).WriteTemporaryWord(0xF2, unchecked((ushort)point.Y)).WriteTemporaryWord(0xF4, unchecked((ushort)point.Z));
             NativeBattleFullMacVertex mac = NativeBattleGfMatrices.TransformMac460840(matrix, point);
-            byte[] vector = new byte[6];
             BinaryPrimitives.WriteInt16LittleEndian(vector, (short)Math.Clamp(mac.X, short.MinValue, short.MaxValue));
-            BinaryPrimitives.WriteInt16LittleEndian(vector.AsSpan(2), (short)Math.Clamp(mac.Y, short.MinValue, short.MaxValue));
-            BinaryPrimitives.WriteInt16LittleEndian(vector.AsSpan(4), (short)Math.Clamp(mac.Z, short.MinValue, short.MaxValue));
-            frame = frame with { Arena = frame.Arena.Write(ArenaOffset(unchecked(output + (uint)(index * 8)), 6), vector) };
+            BinaryPrimitives.WriteInt16LittleEndian(vector[2..], (short)Math.Clamp(mac.Y, short.MinValue, short.MaxValue));
+            BinaryPrimitives.WriteInt16LittleEndian(vector[4..], (short)Math.Clamp(mac.Z, short.MinValue, short.MaxValue));
+            frame.Arena.Write(ArenaOffset(unchecked(output + (uint)(index * 8)), 6), vector);
             frame = frame.WriteTemporaryDword(0xFC, mac.Flags);
         }
         return frame;
@@ -85,7 +90,9 @@ public static class NativeBattleCinematicRibbonWork
 
         void Store(uint value)
         {
-            frame = frame with { Arena = frame.Arena.Write(ArenaOffset(output, 4), BitConverter.GetBytes(value)) };
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
+            frame.Arena.Write(ArenaOffset(output, 4), bytes);
             output = unchecked(output + 4);
         }
     }

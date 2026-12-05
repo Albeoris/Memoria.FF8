@@ -14,6 +14,9 @@ public sealed partial class BattlePresentationProcess
         {
             graphics = graphics with { PrimitiveFrame = primitiveFrame with { Pending = orderingTransaction.View } };
         }
+        bool capturedProjectedInput = false;
+        byte[] lastProjectedInput = new byte[8];
+        bool[] lastProjectedKnown = new bool[8];
         NativeBattleCinematicRibbon37Services services = new((current, selector) =>
         {
             NativeBattleWaterSlotBank bank = NativeBattleWaterInstructionDispatcher.CurrentBank(current, resourceLength);
@@ -39,10 +42,23 @@ public sealed partial class BattlePresentationProcess
             return new(current, result.Matrix);
         }, (current, matrix, address) =>
         {
-            current = PublishInput(current, address);
-            NativeBattleScriptedGraphicsMemory controls = RequireWaterMemory().ScriptedGraphics ?? throw new NotSupportedException("Native cinematic ribbon requires its retained depth-cue controls.");
+            NativeBattleEffectMemory memory = RequireWaterMemory();
+            if (!capturedProjectedInput)
+            {
+                (memory.ScriptedColorRegisters ?? throw new NotSupportedException("Native cinematic ribbon requires its retained V0 registers.")).Validate();
+            }
+            Span<byte> packed = stackalloc byte[8];
+            Span<bool> known = stackalloc bool[8];
+            NativeBattleCinematicRibbonInput.Read(current, address, packed, known);
+            packed.CopyTo(lastProjectedInput);
+            known.CopyTo(lastProjectedKnown);
+            capturedProjectedInput = true;
+            NativeBattleScriptedGraphicsMemory controls = memory.ScriptedGraphics ?? throw new NotSupportedException("Native cinematic ribbon requires its retained depth-cue controls.");
             NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native cinematic ribbon requires its actual projection controls.");
-            NativeBattleVector point = NativeBattleScriptedMeshPreparation.Vector(current.Arena.Read(ArenaOffset(address, 6), 6));
+            int offset = ArenaOffset(address, 6);
+            Span<byte> coordinates = stackalloc byte[6];
+            current.Arena.ReadInto(offset, coordinates);
+            NativeBattleVector point = NativeBattleScriptedMeshPreparation.Vector(coordinates);
             NativeBattleModuleDepthCueVertex result = NativeBattleModuleProjection.ProjectWithCue45FAA0(matrix, point, projection, controls.Dqa, controls.Dqb);
             return new(current, result.Projected.Screen, result.Projected.Depth, result.Projected.Flags) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, point), projection) };
         }, (current, output, ordering, batch) =>
@@ -53,7 +69,20 @@ public sealed partial class BattlePresentationProcess
         });
         NativeBattleWaterSlotBank visualBank = NativeBattleWaterInstructionDispatcher.CurrentBank(frame, resourceLength);
         NativeBattlePilotVisualIdentity identity = NativeBattleCinematicVisualIdentity.Identity(graphics.OriginalEffect!.Binding.Effect, frame, visualBank, NativeBattleWaterInstructionDispatcher.CurrentIndex(frame, visualBank));
-        frame = NativeBattleCinematicRibbon37.Draw(frame, services, identity);
+        try
+        {
+            frame = NativeBattleCinematicRibbon37.Draw(frame, services, identity);
+        }
+        finally
+        {
+            // Projection and packet append do not consume V0. Retain the last accepted input even when a later operation fails.
+            if (capturedProjectedInput)
+            {
+                NativeBattleEffectMemory memory = RequireWaterMemory();
+                NativeBattleScriptedColorRegisters registers = memory.ScriptedColorRegisters!;
+                NativeEffectMemory = memory with { ScriptedColorRegisters = NativeBattleCinematicRibbonInput.Publish(registers, lastProjectedInput, lastProjectedKnown) };
+            }
+        }
         if (orderingTransaction is not null)
         {
             graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = orderingTransaction.Freeze() } };

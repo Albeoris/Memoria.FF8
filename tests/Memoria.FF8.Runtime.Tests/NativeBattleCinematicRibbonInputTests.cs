@@ -27,9 +27,9 @@ public sealed class NativeBattleCinematicRibbonInputTests
     public void ProjectionInputCapturePreservesUnknownPaddingMask()
     {
         NativeBattleWaterExecutionFrame frame = WaterSchedulerFixture.Create();
-        frame = frame with { Arena = frame.Arena.Write(0x4000, new byte[] { 1, 2, 3, 4, 5, 6 }).MarkUnknown(0x4006, 2) };
+        frame = frame with { Arena = frame.Arena.Write(0x4000, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }).MarkUnknown(0x4006, 2) };
         NativeBattleScriptedColorRegisters result = NativeBattleCinematicRibbonInput.Capture(frame, NativeBattleEffectNodeMemory.ArenaAddress + 0x4000, NativeBattleScriptedColorRegisters.Unknown());
-        Assert.Equal(new byte[] { 1, 2, 3, 4, 5, 6 }, result.NormalInput!.Value.Take(6));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5, 6, 0, 0 }, result.NormalInput!.Value);
         Assert.Equal(new bool[] { true, true, true, true, true, true, false, false }, result.NormalInputKnown!.Value);
     }
 }

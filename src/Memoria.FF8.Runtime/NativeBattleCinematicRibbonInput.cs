@@ -10,38 +10,40 @@ public static class NativeBattleCinematicRibbonInput
     public static NativeBattleScriptedColorRegisters Capture(NativeBattleWaterExecutionFrame frame, uint address, NativeBattleScriptedColorRegisters registers)
     {
         registers.Validate();
-        byte[] raw;
-        bool[] known;
+        Span<byte> raw = stackalloc byte[8];
+        Span<bool> known = stackalloc bool[8];
+        Read(frame, address, raw, known);
+        return Publish(registers, raw, known);
+    }
+
+    internal static void Read(NativeBattleWaterExecutionFrame frame, uint address, Span<byte> raw, Span<bool> known)
+    {
         if (address >= frame.TemporaryFrame.Address && (long)address - frame.TemporaryFrame.Address <= 0x180 - 8)
         {
             int offset = checked((int)(address - frame.TemporaryFrame.Address));
-            raw = new byte[8];
-            known = new bool[8];
             frame.TemporaryFrame.ReadWithKnownness(offset, raw, known);
         }
         else if (address >= NativeBattleScriptedEffectMemory.Address && (long)address - NativeBattleScriptedEffectMemory.Address <= NativeBattleScriptedEffectMemory.Length - 8)
         {
-            (raw, known) = frame.Core.ReadSnapshot(address, 8);
+            frame.Core.ReadWithKnownness(address, raw, known);
         }
         else
         {
             int offset = checked((int)(address - NativeBattleEffectNodeMemory.ArenaAddress));
-            raw = new byte[8];
-            known = new bool[8];
-            for (int index = 0; index < 8; index++)
+            for (int index = 0; index < raw.Length; index++)
             {
-                try
+                frame.Arena.ReadWithKnownness(offset + index, raw.Slice(index, 1), known.Slice(index, 1));
+                if (!known[index])
                 {
-                    raw[index] = frame.Arena.Read(offset + index, 1)[0];
-                    known[index] = true;
-                }
-                catch (NotSupportedException)
-                {
-                    known[index] = false;
+                    raw[index] = 0;
                 }
             }
         }
-        return registers with { NormalInput = raw.ToImmutableArray(), NormalInputKnown = known.All(value => value) ? null : known.ToImmutableArray() };
+    }
+
+    internal static NativeBattleScriptedColorRegisters Publish(NativeBattleScriptedColorRegisters registers, ReadOnlySpan<byte> raw, ReadOnlySpan<bool> known)
+    {
+        return registers with { NormalInput = ImmutableArray.Create(raw), NormalInputKnown = known.Contains(false) ? ImmutableArray.Create(known) : null };
     }
 
     public static NativeBattleCinematicRibbonInputResult PrepareParent(NativeBattleActionMatrix basis, NativeBattleScriptedColorRegisters registers)
