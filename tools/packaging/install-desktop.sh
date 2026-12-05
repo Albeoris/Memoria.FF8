@@ -51,7 +51,7 @@ write_entry() (
     stage=$(mktemp -d "$directory/.memoria-desktop.XXXXXXXX") || exit 1
     trap 'rm -f -- "$stage/$entry"; rmdir -- "$stage"' EXIT
     trap 'exit 1' HUP INT TERM
-    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Memoria FF8' 'Comment=Play Final Fantasy VIII with Memoria' "Exec=/bin/sh \"$executable\" --launch" "Icon=$icon" 'StartupWMClass=org.memoria.ff8' 'Terminal=false' 'Categories=Game;RolePlaying;' > "$stage/$entry" || exit 1
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Memoria FF8' 'Comment=Play Final Fantasy VII and VIII with Memoria' "Exec=/bin/sh \"$executable\" --launch" "Icon=$icon" 'StartupWMClass=org.memoria.ff8' 'Terminal=false' 'Categories=Game;RolePlaying;' > "$stage/$entry" || exit 1
     chmod "$mode" "$stage/$entry" || exit 1
     # Moving into the parent replaces the file without following its symlink.
     mv -f -- "$stage/$entry" "$directory/"

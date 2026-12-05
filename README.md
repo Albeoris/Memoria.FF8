@@ -1,11 +1,11 @@
-<h1 align="center">Memoria for Final Fantasy VIII</h1>
+<h1 align="center">Memoria for Final Fantasy VII/VIII</h1>
 
 <p align="center">
-  <strong>A from-scratch recreation of the <em>FINAL FANTASY VIII</em> engine in C#, built to bring the original game to life through an independent, readable implementation.</strong>
+  <strong>An independently written C# engine for <em>FINAL FANTASY VII</em> and <em>FINAL FANTASY VIII</em>.</strong>
 </p>
 
 <p align="center">
-  <a href="#about"><img src="https://img.shields.io/badge/status-playable-green" alt="Status: playable"></a>
+  <a href="#about"><img src="https://img.shields.io/badge/FFVIII-playable-green" alt="FFVIII status: playable"></a>
   <a href="https://github.com/Albeoris/Memoria.FF8/actions/workflows/build.yml"><img src="https://github.com/Albeoris/Memoria.FF8/actions/workflows/build.yml/badge.svg" alt="Desktop distributions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <br/>
@@ -29,29 +29,29 @@
 </p>
 
 > [!IMPORTANT]
-> This project ships **no game files**. You need your own legally obtained copy of a supported edition of *FINAL FANTASY VIII*. Memoria FF8 is an independent fan project and is not affiliated with or endorsed by the game's rights holders.
+> This project ships **no game files**. You need your own legally acquired copy of a supported edition of *FINAL FANTASY VIII*. Experimental *FINAL FANTASY VII* gameplay also requires your own copy of *FINAL FANTASY VII*. Memoria is an independent fan project and is not affiliated with or endorsed by the games' rights holders.
 
 ## Legal Notice and Rights-Holder Information
 
-This is an unofficial, non-commercial, independently developed game engine compatible with FINAL FANTASY VIII. It is a fan-led software project, provided free of charge to support interoperability, preservation, and continued use of legally acquired copies of the game. It is not affiliated with, sponsored by, endorsed by, or approved by Square Enix or any other rights holder.
+This is an unofficial, non-commercial, independently developed game engine for FINAL FANTASY VII and FINAL FANTASY VIII. It is a fan-led software project, provided free of charge to support interoperability, preservation, and continued use of legally acquired copies of the games. It is not affiliated with, sponsored by, endorsed by, or approved by Square Enix or any other rights holder.
 
 ### Independent implementation
 
-The engine is written from scratch in C#, using its own implementation to reproduce the original engine's behavior and read compatible game data. It is not a recompilation of the original executable or a translation of the original game's source or machine code. The implementation does not incorporate copied original engine code.
+The engine is written from scratch in C#, using its own implementation to reproduce the original engines' behavior and read compatible game data. It is not a recompilation of the original executables or a translation of the original games' source or machine code. The implementation does not incorporate copied original engine code.
 
 ### Original game required; no game content distributed
 
 This repository and its official releases do not include or redistribute original game executables, proprietary engine code, or game assets, including data archives, scripts, dialogue, maps, textures, models, fonts, music, sound effects, and video. The engine reads the necessary game content from files supplied locally by the user.
 
-To play FINAL FANTASY VIII with this engine, users must own a legitimate copy of a supported edition and supply the required data from that copy. Copies obtained through Steam, GOG, or original physical media may be used where the corresponding edition is supported. The project does not provide the game itself and is not a substitute for acquiring it legally.
+To play FINAL FANTASY VII or FINAL FANTASY VIII with this engine, users must own a legitimate copy of the relevant game and supply the required data from a supported edition. Copies obtained through Steam, GOG, or original physical media may be used where the corresponding edition is supported. The project does not provide the games and is not a substitute for acquiring them legally.
 
 The project does not provide unauthorized game downloads, cracks, or activation keys. Nothing in this notice grants permission to redistribute game content or circumvent DRM or other access controls.
 
 ### Ownership and licensing
 
-All rights in FINAL FANTASY VIII, its content, names, characters, artwork, and associated trademarks remain with their respective rights holders. References to the game and storefronts identify compatibility and acquisition sources only; they do not imply affiliation or endorsement.
+All rights in FINAL FANTASY VII and FINAL FANTASY VIII, their content, names, characters, artwork, and associated trademarks remain with their respective rights holders. References to the games and storefronts identify compatibility and acquisition sources only; they do not imply affiliation or endorsement.
 
-The project's software license covers only material its contributors are entitled to license. Third-party components remain subject to their respective licenses. No license to the original game, its content, or its trademarks is granted. The description of this project as non-commercial states the maintainers' purpose and distribution model; it does not add restrictions to the applicable software licenses.
+The project's software license covers only material its contributors are entitled to license. Third-party components remain subject to their respective licenses. No license to the original games, their content, or their trademarks is granted. The description of this project as non-commercial states the maintainers' purpose and distribution model; it does not add restrictions to the applicable software licenses.
 
 ### Rights-holder contact
 
@@ -61,7 +61,9 @@ We will review concerns promptly and in good faith and address confirmed issues 
 
 ## About
 
-Memoria FF8 is an experimental, standalone engine for FINAL FANTASY VIII. It reads resources from your own installed copy. The supported gameplay baseline is **English Steam 2013 on Windows x64**. Native Linux and macOS packages are available for testing. Gameplay, battle behavior and rendering remain under development. English Remastered has a verified opening route from New Game into the classroom. Further Remastered gameplay remains experimental, with an explicit error at unsupported boundaries.
+FINAL FANTASY VII is the current development focus. Experimental gameplay is available from the launcher's **FINAL FANTASY VII** tab, with a validated story route from New Game to the world map after leaving Midgar. See [FFVII gameplay and setup](docs/developers/ff7-experiment.md).
+
+The FINAL FANTASY VIII gameplay baseline is **English Steam 2013 on Windows x64**. Native Linux and macOS packages are available for testing. English Remastered has a verified opening route from New Game into the classroom. Further Remastered gameplay remains experimental, with an explicit error at unsupported boundaries.
 
 Watch the [gameplay video](https://youtu.be/QnqDSBLkN58).
 
@@ -132,7 +134,7 @@ The [documentation index](docs/README.md) is the starting point for players, mod
 | Engine development | [Architecture](docs/developers/architecture.md), [UI](docs/developers/ui-framework.md), [rendering](docs/developers/rendering.md). |
 | Tools and automation | [Command line](docs/reference/command-line.md), [environment variables](docs/reference/environment-variables.md), [control API](docs/reference/control-api.md), [automatic exploration](docs/players/automatic-exploration.md). |
 | Other resource formats | [Experimental Remastered provider](docs/developers/remastered-resources.md); bounded opening-route support and remaining limitations. |
-| FFVII experiment | [Optional FFVII resource configuration and separate reader/VM projects](docs/developers/ff7-experiment.md); FFVII gameplay is not available. |
+| FINAL FANTASY VII | [Experimental gameplay](docs/developers/ff7-experiment.md), including launcher setup, the validated route and current limits. |
 
 ## Automated releases
 

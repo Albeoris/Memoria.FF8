@@ -9,6 +9,10 @@
 
 The release includes the .NET runtimes it needs. Remastered support is experimental. The English edition has a verified opening route from New Game into the classroom. See [Remastered resources](../developers/remastered-resources.md).
 
+## Experimental FINAL FANTASY VII gameplay
+
+Keep your FINAL FANTASY VIII installation selected in the launcher. Switch to **FINAL FANTASY VII**, select your own installed copy, then choose **Start FFVII debug**. See [FFVII gameplay and setup](../developers/ff7-experiment.md) for the validated route and current limits.
+
 ## Launcher language
 
 The launcher follows your system language by default and uses English if that language is unavailable. Open **Settings → Interface language** to choose English, French, German, Spanish, Italian, Japanese, or Russian. The launcher saves your choice and applies it the next time it opens. Select **Restart launcher now** to apply it immediately.

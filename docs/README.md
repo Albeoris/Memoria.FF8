@@ -1,6 +1,6 @@
-# Memoria FF8 documentation
+# Memoria for Final Fantasy VII/VIII documentation
 
-Memoria is an experimental engine that reads data from your own copy of FINAL FANTASY VIII. The supported playable edition is **English Steam 2013 on Windows x64**. Resource loading for other editions does not establish playable support. See the [legal notice](../README.md#legal-notice-and-rights-holder-information) before using or distributing the project.
+Memoria reads game data from your own installations. FINAL FANTASY VII is the current development focus and is available through the launcher's experimental mode. The FINAL FANTASY VIII gameplay baseline is **English Steam 2013 on Windows x64**. See the [legal notice](../README.md#legal-notice-and-rights-holder-information) before using or distributing the project.
 
 ## Play
 
@@ -8,6 +8,7 @@ Start with [installation and first launch](players/getting-started.md), then use
 
 | Guide | What you will find |
 | --- | --- |
+| [Experimental FINAL FANTASY VII gameplay](developers/ff7-experiment.md) | Launcher setup, validated story route, world switching and current limits. |
 | [Controls](players/controls.md) | Keyboard, controller, remapping and shortcuts. |
 | [Mod library](players/mod-library.md) | Browse Junction, download with recovery, check packages and prepare safe installations. |
 | [Magic rules and Smart Attack](players/magic-system.md) | Shared stock, limited uses, automatic attacks and save compatibility. |
