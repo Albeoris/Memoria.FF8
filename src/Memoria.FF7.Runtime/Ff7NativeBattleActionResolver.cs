@@ -279,7 +279,7 @@ public static class Ff7NativeBattleActionResolver
             WithdrawTarget = !receipt.Damage.Missed && (record is { AdditionalEffect: 0x1B } || record is { AdditionalEffect: 0x23 } && (receipt.AddedStatuses & Death) != 0),
             ToggleTargetRow = !receipt.Damage.Missed && record is { AdditionalEffect: 0x19 },
             TheftEffect = !receipt.Damage.Missed && record is { AdditionalEffect: 0x06 or 0x07 } ? record.AdditionalEffect : null,
-            SuppressNumericPopup = record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { AdditionalEffect: 0x19 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0
+            SuppressNumericPopup = record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { Power: 0 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0
         };
 
     private static Ff7BattleActionReceipt ApplyConditionImmunity(Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleActionReceipt receipt)

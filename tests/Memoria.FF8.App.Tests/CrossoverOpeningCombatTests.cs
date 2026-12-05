@@ -9,6 +9,69 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Original_Search_Scope_keeps_its_visual_contact_without_a_guest_miss_popup(int targetSlot)
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using GameAssets game = new(ff8Root!);
+        using BattleAssets assets = new(ff8Root!);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[324];
+        SceneBattleAttack scope = SceneBattleData.Read(formation).Attacks.Single(attack => attack.Id == 0x11C);
+        Assert.True(scope.Data is { DamageCalculation: 0x11, Power: 0, StatusMask: uint.MaxValue, AdditionalEffect: byte.MaxValue });
+        Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
+        Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+        Ff7Progress progress = original.Progress with { Party = [0, 1, 255] };
+        NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().WithExtendedRoster(true);
+        Ff7BattleSession host = Create();
+        Guid encounter = Guid.NewGuid();
+        int[] guests = [0, 6];
+        for (int slot = 0; slot < guests.Length; slot++)
+        {
+            CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, assets, guests[slot]);
+            Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
+            ushort hitPoints = Math.Clamp(kit.HitPoints, (ushort)1, projection.MaximumHp);
+            host.BindGuestVitals(new(encounter, new('A', 64), slot, slot, guests[slot], kit.RecordRow, hitPoints, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense) { OriginName = slot == 0 ? "Squall" : "Seifer" });
+            host.ReprojectGuestVitals(slot, projection);
+        }
+        Ff7BattleSnapshot initial = host.Capture();
+        Ff7BattleAiActor before = host.Actors.Single(actor => actor.Actor.Slot == targetSlot).Actor;
+        host = Create(initial with { Queue = Ff7BattleCommandQueue.Enqueue(initial.Queue, new(2, 4, 0x20, (ushort)scope.Slot, (ushort)(1 << targetSlot), scope.Id)) });
+
+        for (int tick = 0; tick < 600 && host.Action?.SearchScope is null; tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.NotNull(host.Action?.SearchScope);
+        Assert.Null(host.DisplayedHit);
+        Ff7BattleSession cold = Create(RoundTrip(host.Capture()));
+        for (int tick = 0; tick < 600 && host.Action is not null; tick++)
+        {
+            host.Advance(waitForCommand: true);
+            cold.Advance(waitForCommand: true);
+            Assert.Empty(host.DamagePopups());
+        }
+        Assert.Null(host.Action);
+        Ff7BattleHit hit = Assert.IsType<Ff7BattleHit>(host.DisplayedHit);
+        Assert.Equal(scope.Id, hit.AttackId);
+        Assert.Equal(targetSlot, hit.Target);
+        Assert.Equal(new Ff7BattleDamageResult(true, false, 0), hit.Damage);
+        Assert.True(hit.SuppressNumericPopup);
+        Ff7BattleAiActor after = host.Actors.Single(actor => actor.Actor.Slot == targetSlot).Actor;
+        Assert.Equal((before.HitPoints, before.Statuses), (after.HitPoints, after.Statuses));
+        Assert.Equal(JsonSerializer.Serialize(host.Capture()), JsonSerializer.Serialize(cold.Capture()));
+
+        Ff7BattleSession Create(Ff7BattleSnapshot? snapshot = null) => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: snapshot, animations: animations);
+    }
+
     [Fact]
     public void Original_opening_formations_reach_victory_with_a_cold_restored_guest_turn()
     {

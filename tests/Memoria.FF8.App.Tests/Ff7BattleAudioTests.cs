@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Audio;
@@ -42,15 +43,25 @@ public sealed class Ff7BattleAudioTests
             session.AdvanceTick();
         }
         Ff7BattleSession battle = Assert.IsType<Ff7BattleSession>(session.Battle);
+        PcmMixer mixer = new();
+        SetOutput(scene, mixer);
+        int track = battle.MusicTrack ?? session.Host.Process.NativeMusicTrack ?? session.Host.ResolveNativeMusicTrack(session.Host.Process.Music?.Track ?? 0);
+        typeof(Ff7Scene).GetField("audioTrack", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scene, Ff7FieldHost.NormalizeNativeMusicTrack(track));
+        scene.Update(new GameTime(), default);
+        Assert.True(scene.IsBattleEntryTransitionActive);
+        TimeSpan entryStep = TimeSpan.FromMilliseconds(250);
+        for (int tick = 1; tick <= 16 && scene.IsBattleEntryTransitionActive; tick++)
+        {
+            scene.Update(new GameTime(entryStep * tick, entryStep), default);
+            Assert.Null(scene.Error);
+        }
+        Assert.False(scene.IsBattleEntryTransitionActive);
+        Assert.True(session.Host.Process.SoundChannelStoppedByFade[0]);
         for (int tick = 0; tick < 2000 && battle.Capture().SoundRequests.Length == 0; tick++)
         {
             session.AdvanceTick();
         }
         Ff7BattleSoundReceipt request = Assert.Single(battle.Capture().SoundRequests);
-        PcmMixer mixer = new();
-        SetOutput(scene, mixer);
-        int track = battle.MusicTrack ?? session.Host.Process.NativeMusicTrack ?? session.Host.ResolveNativeMusicTrack(session.Host.Process.Music?.Track ?? 0);
-        typeof(Ff7Scene).GetField("audioTrack", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scene, Ff7FieldHost.NormalizeNativeMusicTrack(track));
         scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState());
         Assert.Null(scene.Error);
         Assert.Empty(battle.Capture().SoundRequests);
@@ -164,6 +175,41 @@ public sealed class Ff7BattleAudioTests
         session.AdvanceAudioClock(TimeSpan.FromSeconds(2));
         Invoke(scene, "ApplyNativeResidentStops");
         Assert.Empty(Channels(scene).Capture(0));
+    }
+
+    [Fact]
+    public void BattleSoundsSurviveAudioUpdatesAfterTheModuleStopsResidentVoices()
+    {
+        Ff7Installation installation = InstalledGame();
+        using GpuTestDevice device = new();
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), _ => throw new InvalidOperationException());
+        scene.StartNewGame();
+        Ff7Session session = Assert.IsType<Ff7Session>(scene.Session);
+        PcmMixer mixer = new();
+        SetOutput(scene, mixer);
+        session.Host.ApplyBattleSoundGain(new(1, 0, 64) { ChannelGain = 32 });
+        session.Host.SubmitNativeAudio(new FieldAudioCommand(0x20, 64, 0));
+        session.Host.SubmitNativeAudio(new FieldAudioCommand(0xF1, 0));
+        Assert.True(session.Host.Process.SoundChannelStoppedByFade[0]);
+        Assert.Equal(127, session.Host.Process.SoundChannelVolumes[0]);
+        Assert.Equal(32, session.Host.Process.SoundChannelGainPublications[0]);
+
+        foreach (ushort sound in new ushort[] { 16, 26, 18 })
+        {
+            Invoke(scene, "PlayBattleSound", new Ff7BattleSoundReceipt(sound, sound, 64));
+            Assert.False(session.Host.Process.SoundChannelStoppedByFade[0]);
+            short[] firstUpdate = new short[1470 * 2];
+            mixer.Render(firstUpdate);
+            Invoke(scene, "ApplyNativeResidentStops");
+            Invoke(scene, "RefreshNativeGains");
+            Ff7SoundVoicePosition voice = Assert.Single(Channels(scene).Capture(0));
+            Assert.Equal(sound, voice.SoundId);
+            Assert.Equal(127, voice.NativeVolume);
+            short[] nextUpdate = new short[1470 * 2];
+            mixer.Render(nextUpdate);
+            Assert.Contains(nextUpdate, sample => sample != 0);
+            Assert.True(Assert.Single(Channels(scene).Capture(0)).PositionFrames > voice.PositionFrames);
+        }
     }
 
     private static Ff7Installation InstalledGame()

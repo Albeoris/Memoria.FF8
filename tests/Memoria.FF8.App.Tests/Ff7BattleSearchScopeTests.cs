@@ -125,8 +125,29 @@ public sealed class Ff7BattleSearchScopeTests
                 renderer.Render(gpu, 320, 240, new(scene.Cameras[0], []) { SearchScope = state });
                 Assert.True(baseline.Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue) > 8, $"Original Search Scope has no pixels at callback {frame}.");
             }
+            if (frame == 25)
+            {
+                AssertAdditiveSpriteStages(renderer, gpu, scene.Cameras[0], state.Primary!);
+            }
         }
         Assert.True(state.Completed);
+    }
+
+    private static void AssertAdditiveSpriteStages(Ff7BattleRenderer renderer, GpuTriangleRenderer gpu, SceneCameraPlacement camera, Ff7BattlePrimaryState primary)
+    {
+        Ff7BattleStageFadeState fade = new(Transparency: 1024);
+        Ff7BattleRenderFrame arena = new(camera, []) { StageFade = fade };
+        renderer.Render(gpu, 320, 240, arena);
+        Color[] baseline = GpuTestDevice.Read(gpu.Target);
+        for (int stage = 0; stage < 2; stage++)
+        {
+            Ff7BattlePrimaryDraw[] sprites = primary.Draws.OfType<Ff7BattlePrimaryScopeSpriteDraw>().Where(sprite => sprite.Stage == stage).ToArray();
+            Assert.NotEmpty(sprites);
+            renderer.Render(gpu, 320, 240, arena with { PrimaryEffects = primary with { Draws = sprites } });
+            Color[] composited = GpuTestDevice.Read(gpu.Target);
+            Assert.DoesNotContain(baseline.Zip(composited), pair => pair.Second.R < pair.First.R || pair.Second.G < pair.First.G || pair.Second.B < pair.First.B);
+            Assert.True(baseline.Zip(composited).Count(pair => (pair.First.PackedValue & 0x00FFFFFF) != 0 && (stage == 0 ? pair.Second.G > pair.First.G : pair.Second.B > pair.First.B)) > 8, $"Original Search Scope sprite stage {stage} did not add its color to the dimmed arena.");
+        }
     }
 
     [Fact]

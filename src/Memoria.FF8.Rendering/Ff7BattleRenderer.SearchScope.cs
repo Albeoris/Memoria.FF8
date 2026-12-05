@@ -38,7 +38,11 @@ public sealed partial class Ff7BattleRenderer
     private void DrawSearchScopeSprite(ITriangleRenderer renderer, Ff7BattleBraverPoint position, int stage, int frame, CameraView view)
     {
         const string path = "ff7/data/battle/special/scorp/";
-        searchScopeSprites ??= [LoadBillboard(path + "hit11.s", [path + "hit1.tex"], Ff7BattleSearchScopeEffect.FirstSpriteFrames, _ => 0), LoadBillboard(path + "baku11.s", [path + "baku1.tex"], Ff7BattleSearchScopeEffect.SecondSpriteFrames, _ => 0)];
+        searchScopeSprites ??=
+        [
+            LoadBillboard(path + "hit11.s", [path + "hit1.tex"], Ff7BattleSearchScopeEffect.FirstSpriteFrames, _ => 0, TriangleBlend.Add),
+            LoadBillboard(path + "baku11.s", [path + "baku1.tex"], Ff7BattleSearchScopeEffect.SecondSpriteFrames, _ => 0, TriangleBlend.Add)
+        ];
         searchScopeSprites[stage].Draw(renderer, frame, view.Transform(position.Position), view.Width, view.Height, view.Focal, 2.25f);
     }
 }

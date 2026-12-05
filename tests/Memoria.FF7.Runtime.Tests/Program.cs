@@ -3376,6 +3376,7 @@ var tests = new (string Name, Action Run)[]
     ("native Hell House transformation fade", NativeBattleHellHouseTests.Run),
     ("native battle sound dispatch and cold continuation", NativeBattleSoundTests.Run),
     ("native battle actor model callbacks", NativeBattleActorModelTests.Run),
+    ("native Guard Scorpion Rifle volleys", NativeGuardScorpionRifleTests.Run),
     ("native Grosspanzer detached gun reaction", NativeBattleActorModelTests.RunGrosspanzerGunReaction),
     ("native Emerald Weapon linked actor models", NativeBattleActorModelTests.RunEmeraldLinkedModels),
     ("native guest limit contact continuation", NativeGuestLimitTests.Run),

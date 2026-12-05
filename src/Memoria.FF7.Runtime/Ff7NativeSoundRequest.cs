@@ -24,9 +24,7 @@ public sealed partial class Ff7FieldHost
         }
         ApplyNativeSoundStartState(request.Channel, request.Sound, (byte)request.Pan, request.StopStream);
         NativeSoundRequested?.Invoke(request);
-        bool[] stopped = (bool[])Process.SoundChannelStoppedByFade.Clone();
-        stopped[request.Channel - 1] = false;
-        Process = Process with { SoundChannelStoppedByFade = stopped };
+        AcknowledgeNativeSoundRestart(request.Channel);
     }
 
     public void ApplyBattleSoundGain(Ff7BattleSoundReceipt receipt)
@@ -49,6 +47,10 @@ public sealed partial class Ff7FieldHost
 
         Ff7NativeSoundRequest request = new(receipt.Channel, receipt.Sound, receipt.Pan, StopStream: true);
         ApplyNativeSoundStartState(request.Channel, request.Sound, (byte)request.Pan, request.StopStream);
+        if (!streamed)
+        {
+            AcknowledgeNativeSoundRestart(request.Channel);
+        }
         return ResolveNativeSoundPlaybackPan(request, streamed);
     }
 

@@ -279,10 +279,20 @@ public sealed partial class Ff7FieldHost
         AudioRequested?.Invoke(audio);
         if (restartedChannel is int restarted)
         {
-            bool[] stopped = (bool[])Process.SoundChannelStoppedByFade.Clone();
-            stopped[restarted - 1] = false;
-            Process = Process with { SoundChannelStoppedByFade = stopped };
+            AcknowledgeNativeSoundRestart(restarted);
         }
+    }
+
+    private void AcknowledgeNativeSoundRestart(int channel)
+    {
+        int index = channel - 1;
+        if (!Process.SoundChannelStoppedByFade[index])
+        {
+            return;
+        }
+        bool[] stopped = (bool[])Process.SoundChannelStoppedByFade.Clone();
+        stopped[index] = false;
+        Process = Process with { SoundChannelStoppedByFade = stopped };
     }
 
     private void ApplyNativeSoundStartState(int soundChannel, int sound, byte pan, bool stopStream)

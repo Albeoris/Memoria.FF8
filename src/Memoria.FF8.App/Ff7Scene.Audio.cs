@@ -327,9 +327,15 @@ internal sealed partial class Ff7Scene
         var decoded = DecodeSound(request.Sound);
         audioNative ??= Ff7PcExecutableData.Load(installation);
         int pan;
+        int nativeVolume = 127;
+        long gainVersion = 0;
         if (Session is { } session)
         {
             pan = session.Host.PrepareBattleSoundPlayback(request, decoded.Streamed);
+            int gainOwner = decoded.Streamed ? 0 : request.Channel - 1;
+            Ff7FieldProcess state = session.Host.Process;
+            nativeVolume = state.SoundChannelVolumes[gainOwner];
+            gainVersion = state.SoundChannelGainVersions[gainOwner];
         }
         else if (request.RawPan)
         {
@@ -339,7 +345,7 @@ internal sealed partial class Ff7Scene
         {
             pan = request.Pan;
         }
-        soundChannels.Play(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, decoded.Streamed, audioNative.NativeSoundPan[pan], NativeGain(127, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, channel: request.Channel, nativeVolume: 127, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay);
+        soundChannels.Play(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, decoded.Streamed, audioNative.NativeSoundPan[pan], NativeGain(nativeVolume, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, channel: request.Channel, nativeVolume: nativeVolume, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay, nativeGainVersion: gainVersion);
         soundChannels.Pause(audioPaused);
     }
 
