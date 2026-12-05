@@ -9,13 +9,13 @@ internal sealed record OriginalChocoboWorldExport(GameState Source, string Desti
     public const string CompanionFileName = "chocorpg.ff8";
     public byte[]? PublishedCompanion => Companion ?? (TrackCompanion ? PreviousCompanion : null);
 
-    public static OriginalChocoboWorldExport Prepare(GameState state, string destination, string? gameDirectory = null)
+    public static OriginalChocoboWorldExport Prepare(GameState state, string destination, string? gameDirectory = null, bool? remasteredDestination = null)
     {
         destination = Path.GetFullPath(destination);
         OriginalSavePublication.ValidateDestination(destination);
         string directory = Path.GetDirectoryName(destination)!;
         OriginalSavePublication.Recover(directory);
-        bool remastered = OriginalSaveLocation.IsRemasteredDirectory(directory);
+        bool remastered = remasteredDestination ?? OriginalSaveLocation.IsRemasteredDirectory(directory);
         NativePocketStationState? pocket = state.PocketStation;
         bool away = pocket is not null && !pocket.Raw.IsDefault && pocket.Raw.Length == 64 && (pocket.Flags & 2) != 0;
         byte[]? companion = null;

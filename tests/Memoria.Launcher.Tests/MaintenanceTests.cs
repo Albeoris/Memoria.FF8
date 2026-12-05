@@ -98,6 +98,39 @@ public sealed class MaintenanceStorageTests : IDisposable
         MaintenanceLocation Row(string name) => Assert.Single(report.Locations, location => location.Name == name);
     }
 
+    [Theory]
+    [InlineData(true, "recompdata", true)]
+    [InlineData(false, "recompdata", true)]
+    [InlineData(true, "Data", false)]
+    public void ManagedLogCleanupOffersKnownLogsAndProtectsUnrelatedFiles(bool insideInstallation, string folder, bool eligible)
+    {
+        (_, string launcher, string temporary, string updateSaves) = CreateRoots();
+        string managed = Path.Combine(insideInstallation ? launcher : directory, folder);
+        ApplicationPaths paths = ApplicationPaths.Resolve(HostPlatforms.Current, directory, directory, variable => variable == "RECOMPLAUNCHER_DATA" ? managed : null);
+        string attempt = Path.Combine(paths.Logs, $"Vulkan-{Guid.NewGuid():N}");
+        string[] disposable = ["stdout.log", "ready.json", "failure.json", "restart.json", "result.json"];
+        foreach (string receipt in disposable)
+        {
+            Write(Path.Combine(attempt, receipt), 1);
+        }
+        string crashLog = Path.Combine(attempt, "stderr.log");
+        Write(crashLog, 1);
+        string incident = Path.Combine(ErrorIncident.PendingRoot(paths.Reports), Guid.NewGuid().ToString("N"), "incident.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(incident)!);
+        File.WriteAllText(incident, JsonSerializer.Serialize(new { LogPaths = new[] { crashLog } }));
+        Write(Path.Combine(attempt, "player.json"), 1);
+        Write(Path.Combine(attempt, "player.log"), 1);
+        Write(Path.Combine(paths.Logs, "Vulkan-personal", "result.json"), 1);
+        string launcherLog = $"game-20261205-201210-0000000-{Guid.NewGuid():N}.log";
+        Write(Path.Combine(paths.Logs, launcherLog), 1);
+
+        MaintenanceReport report = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+
+        MaintenanceLocation logs = Assert.Single(report.Locations, location => location.Path == paths.Logs);
+        string[] expected = eligible ? [.. disposable.Append(launcherLog).Order()] : [];
+        Assert.Equal(expected, logs.Files.Where(file => file.CanDelete).Select(file => Path.GetFileName(file.Path)).Order());
+    }
+
     [Fact]
     public void ClearsOnlyConfirmedUnchangedDownloadFilesAndPreservesUpdateRecovery()
     {

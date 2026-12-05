@@ -135,12 +135,21 @@ internal sealed partial record UiPreferences
 
     public static UiPreferences Load(string path)
     {
+        return Load(path, RecompLauncherEnvironment.IsBigPicture);
+    }
+
+    internal static UiPreferences Load(string path, bool defaultBorderlessWindow)
+    {
         JsonObject? document = GraphicsBackendPreferences.LoadDocument(path, out _);
         if (document is null)
         {
-            return new UiPreferences();
+            return new UiPreferences { BorderlessWindow = defaultBorderlessWindow };
         }
         UiPreferences preferences = document.Deserialize<UiPreferences>() ?? throw new InvalidDataException("Empty UI preferences.");
+        if (defaultBorderlessWindow && !document.ContainsKey(nameof(BorderlessWindow)))
+        {
+            preferences = preferences with { BorderlessWindow = true };
+        }
         if (!document.ContainsKey(nameof(AchievementNotifications)) && document["ShowAchievementProgress"]?.GetValue<bool>() == true)
         {
             preferences = preferences with { AchievementNotifications = AchievementNotificationMode.Progress };

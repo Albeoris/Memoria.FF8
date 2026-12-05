@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework.Input;
 
@@ -18,6 +19,11 @@ internal sealed partial class RecreateGame
     {
         if (bank == 0 || playerSaves.OriginalDirectory is not null)
         {
+            return true;
+        }
+        if (ApplicationPaths.Current.RecompLauncherData is not null)
+        {
+            playerSaves.OpenManagedOriginalDirectory();
             return true;
         }
         BrowseOriginalSaveBank(bank, saveMenu.IsTransferring);

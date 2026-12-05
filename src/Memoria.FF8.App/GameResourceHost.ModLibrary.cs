@@ -137,7 +137,7 @@ internal sealed partial class GameResourceHost
         }
         try
         {
-            if (modLibraryLeases.TryGetValue(legacyRoot, out ModDirectoryResourceLease? lease) && lease.IsWriter)
+            if (ApplicationPaths.Current.RecompLauncherData is null && modLibraryLeases.TryGetValue(legacyRoot, out ModDirectoryResourceLease? lease) && lease.IsWriter)
             {
                 GirlNextDoorMigration.FromGame(applicationDataDirectory, legacyRoot);
             }

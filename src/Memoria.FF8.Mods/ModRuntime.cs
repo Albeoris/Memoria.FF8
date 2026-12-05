@@ -66,6 +66,11 @@ public sealed partial class ModRuntime : IModService, IDisposable
 
     public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null, bool useReadGenerations = false, Func<string, bool>? ownsDiscoveryCapture = null, string? compatibilityCatalogDirectory = null)
     {
+        if (modsDirectory is null && modLocations is null && ApplicationInstallation.ResolveManagedModDirectories(ApplicationPaths.Current) is { } managedMods)
+        {
+            modLocations = managedMods;
+            additionalBaseDirectories = null;
+        }
         modsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modLocations?.Primary ?? modsDirectory ?? DefaultModsDirectory(applicationBaseDirectory ?? AppContext.BaseDirectory)));
         preferenceRoot = modLocations?.Preferences ?? modsRoot;
         legacyModsRoot = modLocations?.LegacyDefault ?? modsRoot;

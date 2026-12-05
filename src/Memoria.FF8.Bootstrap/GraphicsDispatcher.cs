@@ -126,7 +126,8 @@ public static class GraphicsDispatcher
         GraphicsBackend requested = RequestedBackend(args);
         selectedBackend(requested.ToString());
         IReadOnlyList<GraphicsBackend> order = GraphicsBackendSelection.InitializationOrder(requested, HostPlatforms.Current);
-        string diagnostics = Environment.GetEnvironmentVariable("MEMORIA_FF8_HOST_DIAGNOSTICS_DIRECTORY") ?? Path.Combine(ApplicationPaths.Current.Logs, "graphics", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
+        ApplicationPaths paths = ApplicationPaths.Current;
+        string diagnostics = Environment.GetEnvironmentVariable("MEMORIA_FF8_HOST_DIAGNOSTICS_DIRECTORY") ?? (paths.RecompLauncherData is not null ? paths.Logs : Path.Combine(paths.Logs, "graphics", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(diagnostics);
         bool graphical = !args.Contains("--validate", StringComparer.Ordinal) && !(args.FirstOrDefault() is "--probe-steam-achievements" or "--import-save" or "--export-save" or "--headless-play" or "--headless-control" or "--auto-play" or "--menu-preview" or "--battle-preview" or FieldEditorWire.SaveCatalogSwitch);
         Exception? lastException = null;

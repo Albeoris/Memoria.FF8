@@ -639,7 +639,7 @@ internal sealed partial class LauncherWindow : Window
             {
                 return;
             }
-            bool detached = closeAfterLaunch.IsChecked == true && resume is null && graphicsRecovery is null;
+            bool detached = !RecompLauncherEnvironment.IsActive && closeAfterLaunch.IsChecked == true && resume is null && graphicsRecovery is null;
             start = GameInstallationSelection.CreateStartInfo(AppContext.BaseDirectory, selected.Directory, localOnly, mediaDirectory, requestedGraphicsBackend, resourceLanguage: launchLanguage, modelSourceDirectory: selectedModelSourceDirectory, redirectOutput: !detached, ff7GameDirectory: selectedFf7GameDirectory, ff7Debug: ff7Debug, openModManager: openModManager);
             if (openModManager && await Task.Run(IsAnotherGameRunning))
             {

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -25,7 +26,7 @@ internal sealed partial class Ff7Game
         string? originalDirectory = null;
         try
         {
-            if (launchOptions?.ControlExclusive != true && File.Exists(Ff7SaveBankPreferencesPath))
+            if (launchOptions?.ControlExclusive != true && ApplicationPaths.Current.RecompLauncherData is null && File.Exists(Ff7SaveBankPreferencesPath))
             {
                 string? configured = JsonSerializer.Deserialize<Ff7SaveBankPreferences>(File.ReadAllText(Ff7SaveBankPreferencesPath))?.OriginalDirectory;
                 if (configured is not null && Directory.Exists(configured))
@@ -127,6 +128,11 @@ internal sealed partial class Ff7Game
     {
         if (bank == 0 || playerSaves.OriginalDirectory is not null)
         {
+            return true;
+        }
+        if (ApplicationPaths.Current.RecompLauncherData is not null)
+        {
+            playerSaves.OpenManagedOriginalDirectory();
             return true;
         }
         if (!choosingOriginalSaveDirectory)

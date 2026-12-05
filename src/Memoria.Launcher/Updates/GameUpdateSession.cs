@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF8.Platform;
 
 namespace Memoria.Launcher;
 
@@ -55,7 +56,7 @@ internal sealed record UpdateResume(string GameDirectory, string SavePath, bool 
 
 internal sealed class GameUpdateSession
 {
-    internal static string SaveRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Memoria.FF8", "auto-update");
+    internal static string SaveRoot => Path.Combine(ApplicationPaths.Current.RecompLauncherData ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Memoria.FF8"), "auto-update");
 
     internal string Directory { get; }
     internal string SavePath { get; private set; }

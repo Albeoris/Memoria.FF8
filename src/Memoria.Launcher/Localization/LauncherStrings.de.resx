@@ -492,6 +492,9 @@ Wenn die Update-Wiederherstellung fehlgeschlagen ist, behalte den Ordner .memori
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Halte die Engine aktuell. Installierte Spiele bleiben offline spielbar.</value>
   </data>
+  <data name="Updates.RecompLauncherManaged" xml:space="preserve">
+    <value>RecompLauncher verwaltet die Memoria-Updates.</value>
+  </data>
   <data name="Core.UpdatePlatformRequired" xml:space="preserve">
     <value>Updates benötigen ein zur Plattform des Launchers passendes Paket: Windows x64, Linux x64, macOS auf Intel oder macOS auf Apple Silicon.</value>
   </data>

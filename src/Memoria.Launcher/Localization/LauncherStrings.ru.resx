@@ -492,6 +492,9 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Обновляйте движок. Установленные игры доступны без интернета.</value>
   </data>
+  <data name="Updates.RecompLauncherManaged" xml:space="preserve">
+    <value>Обновлениями Memoria управляет RecompLauncher.</value>
+  </data>
   <data name="Core.UpdatePlatformRequired" xml:space="preserve">
     <value>Для обновления нужен пакет для ОС и архитектуры лаунчера: Windows x64, Linux x64, macOS на Intel или macOS на Apple Silicon.</value>
   </data>

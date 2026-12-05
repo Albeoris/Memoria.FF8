@@ -492,6 +492,9 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Mantén el motor actualizado. Puedes seguir jugando sin conexión.</value>
   </data>
+  <data name="Updates.RecompLauncherManaged" xml:space="preserve">
+    <value>RecompLauncher gestiona las actualizaciones de Memoria.</value>
+  </data>
   <data name="Core.UpdatePlatformRequired" xml:space="preserve">
     <value>Para actualizar, el paquete debe coincidir con el sistema y la arquitectura del lanzador: Windows x64, Linux x64, macOS con Intel o macOS con Apple Silicon.</value>
   </data>

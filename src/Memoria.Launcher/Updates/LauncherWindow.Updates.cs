@@ -25,6 +25,11 @@ internal sealed partial class LauncherWindow
     private StackPanel CreateUpdatePanel()
     {
         StackPanel panel = new() { Margin = new Thickness(0, 0, 0, 14) };
+        if (RecompLauncherEnvironment.IsActive)
+        {
+            panel.Children.Add(updateStatus);
+            return panel;
+        }
         WrapPanel buttons = new();
         buttons.Children.Add(releaseUpdate);
         buttons.Children.Add(cancelUpdate);

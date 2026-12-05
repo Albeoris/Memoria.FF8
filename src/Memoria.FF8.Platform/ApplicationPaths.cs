@@ -3,6 +3,7 @@ namespace Memoria.FF8.Platform;
 /// <summary>Resolves user storage without touching the filesystem or changing the process working directory.</summary>
 public sealed record ApplicationPaths(string Configuration, string Saves, string Cache, string Logs, string LegacyState)
 {
+    public string? RecompLauncherData { get; private init; }
     public string LauncherSettings => Path.Combine(Configuration, "launcher.json");
     public string DefaultCheckpoint => Path.Combine(LegacyState, "checkpoint.json");
     public string Reports => Path.Combine(LegacyState, "reports");
@@ -14,6 +15,16 @@ public sealed record ApplicationPaths(string Configuration, string Saves, string
     public static ApplicationPaths Resolve(HostPlatform platform, string home, string localApplicationData, Func<string, string?> environment)
     {
         ArgumentNullException.ThrowIfNull(environment);
+        string? recompData = environment(RecompLauncherEnvironment.DataVariable);
+        if (!string.IsNullOrEmpty(recompData))
+        {
+            if (!Path.IsPathFullyQualified(recompData))
+            {
+                throw new ArgumentException($"{RecompLauncherEnvironment.DataVariable} must be an absolute directory.");
+            }
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(recompData));
+            return new(Path.Combine(root, "config"), Path.Combine(root, "saves"), Path.Combine(root, "cache"), Path.Combine(root, "logs"), root) { RecompLauncherData = root };
+        }
         ArgumentException.ThrowIfNullOrWhiteSpace(home);
         if (platform == HostPlatform.Windows)
         {

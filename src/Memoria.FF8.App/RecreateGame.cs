@@ -3,6 +3,7 @@ using Memoria.FF8.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Platform.FieldEditing;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.TitleScene;
@@ -99,16 +100,17 @@ internal sealed partial class RecreateGame : GamePresentationHost
         updateSave = new UpdateSaveHandoff(CaptureUpdateState, ValidatePlayerState, EnsureUpdateSaveIsSafe, writeGameplay: WritePlayerGameplaySave);
         startup = new StartupSequence(StartupSequence.ShouldPlay(options));
         movieClock = new MovieClock(session, options.GameDirectory, options.MediaToolsDirectory);
+        bool useOriginalSaveBanks = ApplicationPaths.Current.RecompLauncherData is null && !options.ControlExclusive;
         ff8PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, locationName: state =>
         {
             EnsureLiveMenuCatalog();
             return liveMenuCatalog!.LocationName(state);
-        }, originalDirectory: options.ControlExclusive || fieldEditor is not null ? null : ReadOriginalSaveDirectory(), loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: !options.ControlExclusive && fieldEditor is null, loadMemoria: ReadPlayerState, gameDirectory: options.GameDirectory);
-        ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: options.ControlExclusive ? null : ReadOriginalSaveDirectory(ff7: true), discoverOriginalSaves: false, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7);
+        }, originalDirectory: useOriginalSaveBanks && fieldEditor is null ? ReadOriginalSaveDirectory() : null, loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: useOriginalSaveBanks && fieldEditor is null, loadMemoria: ReadPlayerState, gameDirectory: options.GameDirectory);
+        ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: useOriginalSaveBanks ? ReadOriginalSaveDirectory(ff7: true) : null, discoverOriginalSaves: false, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7);
         saveMenu = new PlayerSaveMenu(playerSaves);
         saveMenu.BeforeBankChange = EnsurePlayerSaveBank;
         saveMenu.SoundRequested += cue => fieldAudio?.PlayUiSound(cue);
-        if (options.SettingsDirectory is null)
+        if (options.SettingsDirectory is null && ApplicationPaths.Current.RecompLauncherData is null)
         {
             globalSettings.ImportLegacyFiles(options.SavePath);
         }

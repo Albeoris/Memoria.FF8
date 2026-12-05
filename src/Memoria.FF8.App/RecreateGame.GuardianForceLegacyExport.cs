@@ -19,7 +19,7 @@ internal sealed partial class RecreateGame
 
     private async Task<OriginalChocoboWorldExport> ReviewOriginalChocoboWorldExportAsync(GameState snapshot, string destination)
     {
-        OriginalChocoboWorldExport plan = OriginalChocoboWorldExport.Prepare(snapshot, destination, options.GameDirectory);
+        OriginalChocoboWorldExport plan = playerSaves.PrepareOriginalChocoboWorldExport(snapshot, destination);
         if (plan.Losses.Count == 0)
         {
             return plan;

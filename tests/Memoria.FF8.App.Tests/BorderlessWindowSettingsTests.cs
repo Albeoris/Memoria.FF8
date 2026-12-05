@@ -45,6 +45,28 @@ public sealed class BorderlessWindowSettingsTests
     }
 
     [Fact]
+    public void Big_picture_defaults_to_borderless_and_keeps_a_saved_window_mode()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "memoria-big-picture-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            Assert.True(UiPreferences.Load(path, defaultBorderlessWindow: true).BorderlessWindow);
+            File.WriteAllText(path, """{"VSync":false,"MusicVolume":85}""");
+            UiPreferences bigPicture = UiPreferences.Load(path, defaultBorderlessWindow: true);
+            Assert.True(bigPicture.BorderlessWindow);
+            Assert.False(bigPicture.VSync);
+            Assert.Equal(85, bigPicture.MusicVolume);
+            Assert.False(UiPreferences.Load(path, defaultBorderlessWindow: false).BorderlessWindow);
+            (bigPicture with { BorderlessWindow = false }).Save(path);
+            Assert.False(UiPreferences.Load(path, defaultBorderlessWindow: true).BorderlessWindow);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Graphics_menu_applies_window_mode_through_the_global_preference_owner()
     {
         UiPreferences preferences = new();

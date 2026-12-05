@@ -4,7 +4,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record LaunchOptions
 {
-    public static string ConfiguredGameDirectory => Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") ?? Environment.GetEnvironmentVariable("FF8_GAME_DIRECTORY") ?? string.Empty;
+    public static string ConfiguredGameDirectory => ApplicationInstallation.ConfiguredGameDirectory;
     public string GameDirectory { get; init; } = ConfiguredGameDirectory;
     public static string? ConfiguredFf7GameDirectory
     {
@@ -85,8 +85,10 @@ public sealed record LaunchOptions
 
     public static LaunchOptions Parse(string[] args, Func<string, string, GameState>? loadState = null, Func<string, LaunchOptions, GameState>? loadConfiguredState = null)
     {
+        const string gameDirectoryPrefix = "--game-dir=";
+        const string ff7DebugPrefix = "--ff7-debug=";
         var options = new LaunchOptions();
-        bool ff7DebugRequested = args.Contains("--ff7-debug", StringComparer.Ordinal) || args.Contains("--ff7-new-game", StringComparer.Ordinal);
+        bool ff7DebugRequested = args.Any(argument => argument is "--ff7-debug" or "--ff7-new-game" || argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal));
         for (int index = 0; index < args.Length; index++)
         {
             string argument = args[index];
@@ -101,8 +103,10 @@ public sealed record LaunchOptions
             options = argument switch
             {
                 "--game-dir" => options with { GameDirectory = Path.GetFullPath(Value()) },
+                _ when argument.StartsWith(gameDirectoryPrefix, StringComparison.Ordinal) => options with { GameDirectory = Path.GetFullPath(argument[gameDirectoryPrefix.Length..]) },
                 "--ff7-game-dir" => options with { Ff7GameDirectory = Path.GetFullPath(Value()) },
                 "--ff7-debug" => options with { Ff7Debug = true },
+                _ when argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal) => options with { Ff7Debug = true, Ff7GameDirectory = Path.GetFullPath(argument[ff7DebugPrefix.Length..]) },
                 "--ff7-new-game" => options with { Ff7Debug = true, Ff7StartNewGame = true },
                 "--crossover-state" => options with { CrossoverStatePath = Path.GetFullPath(Value()) },
                 "--crossover-save" => options with { CrossoverSavePath = Path.GetFullPath(Value()) },
@@ -203,7 +207,7 @@ public sealed record LaunchOptions
         {
             string data = ApplicationInstallation.DataDirectory;
             string standalonePackage = ApplicationInstallation.ResolveModPackageDirectory(data);
-            string package = ApplicationInstallation.ConfiguredModPackageDirectory(standalonePackage);
+            string package = applicationPaths.RecompLauncherData is null ? ApplicationInstallation.ConfiguredModPackageDirectory(standalonePackage) : standalonePackage;
             ModDirectories locations = ApplicationInstallation.ResolveModDirectories(package, options.GameDirectory, applicationPaths, launcherSettings);
             if (!ApplicationInstallation.ModPathComparer.Equals(package, standalonePackage))
             {

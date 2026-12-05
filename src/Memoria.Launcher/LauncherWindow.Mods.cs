@@ -101,7 +101,10 @@ internal sealed partial class LauncherWindow
         Grid.SetColumn(launcherModRefresh, 1);
         navigation.Children.Add(launcherModRefresh);
         header.Children.Add(navigation);
-        header.Children.Add(CreateLauncherModLocationControl());
+        if (ApplicationPaths.Current.RecompLauncherData is null)
+        {
+            header.Children.Add(CreateLauncherModLocationControl());
+        }
 
         Grid filters = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 8 };
         filters.Children.Add(launcherModSearch);

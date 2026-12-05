@@ -15,8 +15,8 @@ internal static class UnixHostProcess
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardOutput = host.RedirectStandardOutput,
+            RedirectStandardError = host.RedirectStandardError,
             WorkingDirectory = host.WorkingDirectory
         };
         start.ArgumentList.Add(Command);

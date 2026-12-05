@@ -492,6 +492,9 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Mantieni aggiornato il motore. I giochi installati restano utilizzabili offline.</value>
   </data>
+  <data name="Updates.RecompLauncherManaged" xml:space="preserve">
+    <value>RecompLauncher gestisce gli aggiornamenti di Memoria.</value>
+  </data>
   <data name="Core.UpdatePlatformRequired" xml:space="preserve">
     <value>Gli aggiornamenti richiedono un pacchetto compatibile con il sistema e l’architettura del launcher: Windows x64, Linux x64, macOS Intel o macOS Apple Silicon.</value>
   </data>

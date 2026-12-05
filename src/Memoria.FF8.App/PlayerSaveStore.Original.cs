@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using Memoria.FF7.Runtime;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -7,11 +9,27 @@ internal sealed partial class PlayerSaveStore
 {
     public string? OriginalDirectory { get; private set; }
     public IReadOnlyList<string> OriginalDirectoryCandidates { get; }
+    private bool? managedOriginalRemastered;
 
     public void SetOriginalDirectory(string path)
     {
         OriginalDirectory = ValidateOriginalDirectory(path);
+        managedOriginalRemastered = null;
         entries.Clear();
+    }
+
+    internal void OpenManagedOriginalDirectory()
+    {
+        bool remastered = Game == SessionGame.Ff8 && gameDirectory is not null && GamePlatformContextResolver.Resolve(gameDirectory).ResourceEdition == GameDataEdition.Remastered;
+        string path = Game == SessionGame.Ff7 ? Path.Combine(directory, "original") : Path.Combine(directory, "ff8-original", remastered ? "remastered" : "classic");
+        Directory.CreateDirectory(path);
+        SetOriginalDirectory(path);
+        managedOriginalRemastered = remastered;
+    }
+
+    internal OriginalChocoboWorldExport PrepareOriginalChocoboWorldExport(GameState snapshot, string destination)
+    {
+        return OriginalChocoboWorldExport.Prepare(snapshot, destination, gameDirectory, managedOriginalRemastered);
     }
 
     public static int GetBank(int slot)
@@ -37,7 +55,7 @@ internal sealed partial class PlayerSaveStore
 
     public void Transfer(int sourceSlot, int destinationSlot, Action<GameState>? validateContinuation = null, NativeCharacterVitals? targetSource = null, bool allowGuardianForceLoss = false, GameState? reviewedSource = null, short? originalPlaceId = null, Func<GameState, string, Action<GameState>?, GameState>? writeGameplay = null, bool allowBattleLoadoutLoss = false, OriginalChocoboWorldExport? reviewedChocobo = null)
     {
-        if (Game != Memoria.FF7.Runtime.SessionGame.Ff8)
+        if (Game != SessionGame.Ff8)
         {
             throw new InvalidOperationException("Use the FFVII transfer contract in the FFVII world.");
         }

@@ -1,6 +1,8 @@
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Assets;
 
@@ -14,6 +16,11 @@ internal static partial class Program
     {
         string directory = options.Ff7GameDirectory ?? throw new ArgumentException("Select an FFVII installation in the launcher or supply --ff7-game-dir or MEMORIA_FF7_GAME_DIR alongside the primary FFVIII installation.");
         Ff7Installation installation = Ff7Installation.Discover(directory);
+        if (RecompLauncherEnvironment.IsActive)
+        {
+            using IResourceSource donor = GameDataSourceFactory.Open(options.GameDirectory, null, options.ResourceLanguage);
+            _ = GameDataResources.RequireNativeRuntimeProfile(new ResourceService(donor, options.ResourceLanguage));
+        }
         Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
         if (options.ValidateOnly)
         {

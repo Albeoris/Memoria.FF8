@@ -30,6 +30,7 @@ internal sealed partial class MaintenanceStorage
     private bool incomplete;
     private readonly HashSet<string> protectedRoots = new(PathComparer);
     private readonly HashSet<string> gameRoots = new(PathComparer);
+    private string? engineInstallationRoot;
     private readonly HashSet<string> modStorageRoots = new(PathComparer);
     private readonly HashSet<string> virtualMachineRoots = new(PathComparer);
     private bool protectionIncomplete;
@@ -52,7 +53,7 @@ internal sealed partial class MaintenanceStorage
         try
         {
             distributionRoot = MacBundleUpdate.NormalizeRoot(launcherDirectory);
-            gameRoots.Add(distributionRoot);
+            engineInstallationRoot = distributionRoot;
             Add(Ui.Get("Maintenance.EngineInstallation"), Ui.Get("Maintenance.EngineInventory"), distributionRoot, row => MeasurePackage(row, distributionRoot), showMissing: true);
             string downloadCache = UpdatePackageCache.DirectoryFor(distributionRoot);
             AddDirectory(Ui.Get("Maintenance.EngineDownloads"), Ui.Get("Maintenance.EngineDownloadsDescription"), downloadCache,
@@ -91,8 +92,10 @@ internal sealed partial class MaintenanceStorage
         });
 
         RegisterPendingReportFiles(ErrorIncident.PendingRoot(paths.Reports));
-        AddDirectory(Ui.Get("Maintenance.Logs"), Ui.Get("Maintenance.LogsDescription"), paths.Logs, showMissing: true, consequence: MaintenanceConsequence.Disposable, eligible: IsLog);
-        AddDirectory(Ui.Get("Maintenance.FallbackLogs"), Ui.Get("Maintenance.FallbackLogsDescription"), Path.Combine(temporaryDirectory, "Memoria.FF8", "logs"), consequence: MaintenanceConsequence.Disposable, eligible: IsLog);
+        string? managedLogs = paths.RecompLauncherData is not null ? paths.Logs : null;
+        bool logsInManagedInstall = managedLogs is not null && engineInstallationRoot is { } engine && PathComparer.Equals(managedLogs, Path.Combine(engine, "recompdata", "logs"));
+        AddDirectory(Ui.Get("Maintenance.Logs"), Ui.Get("Maintenance.LogsDescription"), paths.Logs, showMissing: true, consequence: MaintenanceConsequence.Disposable, eligible: file => IsLog(file, managedLogs), kind: logsInManagedInstall ? MaintenanceFileKind.ManagedGameLog : MaintenanceFileKind.Ordinary);
+        AddDirectory(Ui.Get("Maintenance.FallbackLogs"), Ui.Get("Maintenance.FallbackLogsDescription"), Path.Combine(temporaryDirectory, "Memoria.FF8", "logs"), consequence: MaintenanceConsequence.Disposable, eligible: file => IsLog(file, null));
         AddDirectory(Ui.Get("Maintenance.PerformanceReports"), Ui.Get("Maintenance.PerformanceDescription"), paths.PerformanceReports, consequence: MaintenanceConsequence.Disposable, eligible: file => file.Extension is ".csv" or ".json");
         AddDirectory(Ui.Get("Maintenance.DiagnosticReports"), Ui.Get("Maintenance.DiagnosticsDescription"), paths.Reports);
         AddDirectory(Ui.Get("Maintenance.PendingDiagnostics"), Ui.Get("Maintenance.PendingDiagnosticsDescription"), ErrorIncident.PendingRoot(paths.Reports));

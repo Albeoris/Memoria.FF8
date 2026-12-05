@@ -1,10 +1,66 @@
 using System.Buffers.Binary;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Platform.Tests;
 
 public sealed class PlatformTests
 {
+    [Theory]
+    [InlineData(HostPlatform.Windows)]
+    [InlineData(HostPlatform.Linux)]
+    [InlineData(HostPlatform.MacOS)]
+    public void RecompLauncherStorageKeepsWritablePathsUnderManagedData(HostPlatform platform)
+    {
+        string home = Path.GetFullPath("recomp fixture");
+        string root = Path.Combine(home, "install", "recompdata");
+        ApplicationPaths paths = ApplicationPaths.Resolve(platform, home, home, variable => variable == "RECOMPLAUNCHER_DATA" ? root : null);
+        Assert.Equal(Path.Combine(root, "config", "launcher.json"), paths.LauncherSettings);
+        Assert.Equal(Path.Combine(root, "saves"), paths.Saves);
+        Assert.Equal(Path.Combine(root, "cache"), paths.Cache);
+        Assert.Equal(Path.Combine(root, "logs"), paths.Logs);
+        Assert.Equal(Path.Combine(root, "checkpoint.json"), paths.DefaultCheckpoint);
+        LauncherSettings settings = new() { ModLocation = ModInstallationLocation.Game };
+        ModDirectories mods = ApplicationInstallation.ResolveModDirectories(Path.Combine(home, "install"), Path.Combine(home, "game"), paths, settings, platform);
+        Assert.Equal(Path.Combine(root, "Mods"), mods.Primary);
+        Assert.Equal([mods.Primary], mods.Discovery);
+        Assert.Equal(mods.Primary, mods.LegacyDefault);
+        Assert.Equal(Path.Combine(paths.Configuration, "Mods"), mods.Preferences);
+    }
+
+    [Fact]
+    public void RecompLauncherStorageRejectsARelativeDataDirectory()
+    {
+        string home = Path.GetFullPath("recomp fixture");
+        Assert.Throws<ArgumentException>(() => ApplicationPaths.Resolve(HostPlatform.Linux, home, home, variable => variable == "RECOMPLAUNCHER_DATA" ? "relative/recompdata" : null));
+    }
+
+    [Fact]
+    public void RecompLauncherInlineGameArgumentsSelectBothGamesAndKeepFf7StateRouting()
+    {
+        string ff8 = Path.GetFullPath("Final Fantasy VIII");
+        string ff7 = Path.GetFullPath("Final Fantasy VII");
+        string saved = Path.GetFullPath("combined save.ffsave");
+        LaunchOptions ff8Options = LaunchOptions.Parse([$"--game-dir={ff8}", $"--game-dir={ff8}"]);
+        Assert.Equal(ff8, ff8Options.GameDirectory);
+        Assert.False(ff8Options.Ff7Debug);
+        LaunchOptions ff7Options = LaunchOptions.Parse([$"--game-dir={ff8}", "--state", saved, $"--ff7-debug={ff7}"]);
+        Assert.Equal(ff8, ff7Options.GameDirectory);
+        Assert.Equal(ff7, ff7Options.Ff7GameDirectory);
+        Assert.True(ff7Options.Ff7Debug);
+        Assert.Equal(saved, ff7Options.CrossoverStatePath);
+        Assert.Null(ff7Options.StatePath);
+    }
+
+    [Fact]
+    public void NativeLauncherPathResolvesOutsideTheGameBootstrapDirectory()
+    {
+        string root = Path.GetFullPath("Memoria install");
+        Assert.Equal(Path.Combine(root, HostPlatforms.Current.ExecutableName("Memoria.Launcher")), ApplicationInstallation.CreateLauncherStartInfo(root).FileName);
+        string bundle = Path.Combine(root, "Memoria.FF8.app");
+        Assert.Equal(Path.Combine(bundle, "Contents", "MacOS", "Memoria.Launcher"), Path.GetFullPath(ApplicationInstallation.CreateLauncherStartInfo(bundle).FileName));
+    }
+
     [Fact]
     public void WindowsStorageRetainsReleasedPaths()
     {

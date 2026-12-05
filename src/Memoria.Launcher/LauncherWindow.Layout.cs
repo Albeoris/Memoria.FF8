@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Memoria.FF8.Platform;
 
 namespace Memoria.Launcher;
 
@@ -247,7 +248,10 @@ internal sealed partial class LauncherWindow
         StackPanel preferences = new() { Spacing = 10 };
         preferences.Children.Add(achievementsLocalOnly);
         preferences.Children.Add(LauncherDescription(Ui.Get("Core.AchievementsHelp")));
-        preferences.Children.Add(closeAfterLaunch);
+        if (!RecompLauncherEnvironment.IsActive)
+        {
+            preferences.Children.Add(closeAfterLaunch);
+        }
         page.Children.Add(LauncherCard(Ui.Get("Core.Launcher"), null, preferences));
         page.Children.Add(LauncherCard(Ui.Get("Core.InterfaceLanguage"), null, CreateInterfaceLanguageSelection()));
         page.Children.Add(LauncherCard(Ui.Get("Core.Appearance"), Ui.Get("Core.AppearanceHelp"), CreateAppearanceSelection()));

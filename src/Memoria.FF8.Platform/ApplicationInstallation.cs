@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using Memoria.Launcher;
+
 namespace Memoria.FF8.Platform;
 
 public enum ModInstallationLocation
@@ -18,9 +21,28 @@ public static class ApplicationInstallation
     public const string ModPackageDirectoryVariable = "MEMORIA_FF8_MOD_PACKAGE_DIRECTORY";
     public static StringComparer ModPathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    public static string ConfiguredGameDirectory => Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") ?? Environment.GetEnvironmentVariable("FF8_GAME_DIRECTORY") ?? string.Empty;
     public static string DataDirectory => Resolve(AppContext.BaseDirectory, Environment.GetEnvironmentVariable(DirectoryVariable));
 
-    public static string DefaultModsDirectory => ResolveModsDirectory(Path.GetDirectoryName(DataDirectory) ?? DataDirectory, HostPlatforms.Current, ApplicationPaths.Current.Configuration);
+    public static string DefaultModsDirectory => ResolveManagedModDirectories(ApplicationPaths.Current)?.Primary ?? ResolveModsDirectory(Path.GetDirectoryName(DataDirectory) ?? DataDirectory, HostPlatforms.Current, ApplicationPaths.Current.Configuration);
+
+    internal static ProcessStartInfo CreateLauncherStartInfo(string distributionRoot)
+    {
+        string executable = DistributionPaths.IsBundleRoot(distributionRoot) ? "Contents/MacOS/Memoria.Launcher" : HostPlatforms.Current.ExecutableName("Memoria.Launcher");
+        string launcher = Path.Combine(distributionRoot, executable);
+        PackageManifest.EnsureNoReparsePoints(launcher);
+        return new(launcher) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(launcher)! };
+    }
+
+    internal static ModDirectories? ResolveManagedModDirectories(ApplicationPaths paths)
+    {
+        if (paths.RecompLauncherData is not string recompData)
+        {
+            return null;
+        }
+        string mods = Path.Combine(recompData, "Mods");
+        return new(mods, [mods], Path.Combine(paths.Configuration, "Mods"), mods);
+    }
 
     public static string ResolveModsDirectory(string packageExecutableDirectory, HostPlatform platform, string configurationDirectory)
     {
@@ -60,6 +82,10 @@ public static class ApplicationInstallation
 
     public static ModDirectories ResolveModDirectories(string packageExecutableDirectory, string gameDirectory, ApplicationPaths paths, LauncherSettings settings, HostPlatform? hostPlatform = null)
     {
+        if (ResolveManagedModDirectories(paths) is { } managedMods)
+        {
+            return managedMods;
+        }
         HostPlatform platform = hostPlatform ?? HostPlatforms.Current;
         string package = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packageExecutableDirectory));
         string? contents = Path.GetDirectoryName(package);

@@ -8,7 +8,7 @@ using Microsoft.Win32;
 namespace Memoria.Launcher;
 
 internal enum MaintenanceConsequence { Protected, Disposable, Rebuildable, Review, Delete, Mods }
-internal enum MaintenanceFileKind { Ordinary, EngineDownload, ModDownload, RetiredStaging, RemoteCatalog, InstalledMod }
+internal enum MaintenanceFileKind { Ordinary, EngineDownload, ModDownload, RetiredStaging, RemoteCatalog, InstalledMod, ManagedGameLog }
 internal sealed record MaintenanceFile(string Path, long Bytes, DateTime LastWriteTimeUtc, DateTime CreationTimeUtc, bool CanDelete, MaintenanceConsequence Consequence, MaintenanceFileKind Kind, string? Owner);
 internal sealed record MaintenanceDeletion(long Bytes, int Removed, IReadOnlyList<string> Failures);
 internal sealed record MaintenanceProgress(int Completed, string Message);
@@ -225,7 +225,8 @@ internal sealed partial class MaintenanceStorage
         }
 
         bool hasOwner = kind is MaintenanceFileKind.EngineDownload or MaintenanceFileKind.ModDownload or MaintenanceFileKind.RetiredStaging or MaintenanceFileKind.InstalledMod;
-        if (gameRoots.Any(root => Within(root, path) && (!hasOwner || Within(scope, root))) ||
+        bool protectedEngine = kind != MaintenanceFileKind.ManagedGameLog && engineInstallationRoot is { } engine && Within(engine, path) && (!hasOwner || Within(scope, engine));
+        if (protectedEngine || gameRoots.Any(root => Within(root, path) && (!hasOwner || Within(scope, root))) ||
             modStorageRoots.Any(root => Within(root, path) && (!hasOwner || Within(scope, root) &&
                 !((kind is MaintenanceFileKind.InstalledMod or MaintenanceFileKind.RetiredStaging) && PathComparer.Equals(scope, root)))))
         {
@@ -245,11 +246,33 @@ internal sealed partial class MaintenanceStorage
         return false;
     }
 
-    private bool IsLog(FileInfo file)
+    private bool IsLog(FileInfo file, string? managedLogs)
     {
-        return !pendingReportInventoryIncomplete && (file.Extension.Equals(".log", StringComparison.OrdinalIgnoreCase) ||
-            file.DirectoryName is not null && file.DirectoryName.Split(Path.DirectorySeparatorChar).Contains("graphics", StringComparer.OrdinalIgnoreCase) &&
-            file.Extension.Equals(".json", StringComparison.OrdinalIgnoreCase));
+        if (pendingReportInventoryIncomplete)
+        {
+            return false;
+        }
+        if (file.Directory is not { } directory)
+        {
+            return false;
+        }
+        if (managedLogs is null)
+        {
+            return file.Extension.Equals(".log", StringComparison.OrdinalIgnoreCase) ||
+                file.Extension.Equals(".json", StringComparison.OrdinalIgnoreCase) && directory.FullName.Split(Path.DirectorySeparatorChar).Contains("graphics", StringComparer.OrdinalIgnoreCase);
+        }
+        if (PathComparer.Equals(directory.FullName, managedLogs) && file.Name.StartsWith("game-", StringComparison.Ordinal) && file.Extension == ".log")
+        {
+            string name = Path.GetFileNameWithoutExtension(file.Name);
+            int suffix = name.LastIndexOf('-');
+            return suffix > 5 && DateTime.TryParseExact(name.AsSpan(5, suffix - 5), "yyyyMMdd-HHmmss-fffffff", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                && Guid.TryParseExact(name.AsSpan(suffix + 1), "N", out _);
+        }
+        int separator = directory.Name.IndexOf('-');
+        return PathComparer.Equals(directory.Parent?.FullName, managedLogs)
+            && file.Name is "stdout.log" or "stderr.log" or "ready.json" or "failure.json" or "restart.json" or "result.json"
+            && separator > 0 && directory.Name[..separator] is "Direct3D12" or "Vulkan"
+            && Guid.TryParseExact(directory.Name.AsSpan(separator + 1), "N", out _);
     }
 
     private static bool IsPlayerSave(string root, FileInfo file)

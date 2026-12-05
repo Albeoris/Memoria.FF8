@@ -25,6 +25,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] arguments)
     {
+        RecompLauncherEnvironment.ConfigureTemporaryDirectory();
         Ui.Initialize(LauncherSettings.Load(LauncherSettings.DefaultPath).InterfaceLanguage);
         if (arguments.FirstOrDefault() == CrashReportArgument)
         {
@@ -152,7 +153,10 @@ internal static class Program
                 }
                 try
                 {
-                    UpdateInstaller.RetireTransientFiles(root);
+                    if (!RecompLauncherEnvironment.IsActive)
+                    {
+                        UpdateInstaller.RetireTransientFiles(root);
+                    }
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
@@ -160,7 +164,10 @@ internal static class Program
                 }
                 try
                 {
-                    GirlNextDoorMigration.FromLauncher(root);
+                    if (ApplicationPaths.Current.RecompLauncherData is null)
+                    {
+                        GirlNextDoorMigration.FromLauncher(root);
+                    }
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
                 {

@@ -492,6 +492,9 @@ If update recovery failed, keep the .memoria-update folder and its backups, clos
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Keep the engine up to date. Installed games remain playable offline.</value>
   </data>
+  <data name="Updates.RecompLauncherManaged" xml:space="preserve">
+    <value>RecompLauncher manages Memoria updates.</value>
+  </data>
   <data name="Core.UpdatePlatformRequired" xml:space="preserve">
     <value>Updates require a distribution matching this launcher's operating system and architecture: Windows x64, Linux x64, Intel macOS or Apple Silicon macOS. Packages for another operating system cannot be installed here.</value>
   </data>

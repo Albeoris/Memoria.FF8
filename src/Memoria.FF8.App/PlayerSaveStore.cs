@@ -225,7 +225,7 @@ internal sealed partial class PlayerSaveStore
                 {
                     throw new InvalidOperationException("Original world preview projection requires target game definitions.");
                 }
-                OriginalChocoboWorldExport chocobo = reviewedChocobo ?? OriginalChocoboWorldExport.Prepare(snapshot, target, gameDirectory);
+                OriginalChocoboWorldExport chocobo = reviewedChocobo ?? PrepareOriginalChocoboWorldExport(snapshot, target);
                 if (reviewedChocobo is null && chocobo.Losses.Count != 0)
                 {
                     throw new NotSupportedException("Review Chocobo World conversion before saving to this original FFVIII slot.");

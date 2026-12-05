@@ -25,6 +25,11 @@ try
         UnixHostProcess.Execute(args);
         throw new InvalidOperationException("The Unix host replacement unexpectedly returned.");
     }
+    RecompLauncherEnvironment.ConfigureTemporaryDirectory();
+    if (RecompLauncherEnvironment.IsActive && args.Length == 0 && string.IsNullOrWhiteSpace(ApplicationInstallation.ConfiguredGameDirectory))
+    {
+        return await NativeLauncher.RunAsync(AppContext.BaseDirectory, stopping.Token);
+    }
     if (EngineUpdateStartup.StartRecoveryIfNeeded(AppContext.BaseDirectory))
     {
         Console.Error.WriteLine("Recovering the interrupted engine update in the launcher. Start the game again when recovery finishes.");

@@ -81,6 +81,42 @@ public sealed class GraphicsDispatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagedLogFilesAreOneDirectoryBelowTheLogRootAndAllowAnExplicitOverride()
+    {
+        const string diagnosticsKey = "MEMORIA_FF8_HOST_DIAGNOSTICS_DIRECTORY";
+        const string managedKey = "RECOMPLAUNCHER_DATA";
+        string managedRoot = Path.Combine(directory, "recompdata");
+        string explicitRoot = Path.Combine(directory, "override");
+        string? previousOverride = Environment.GetEnvironmentVariable(diagnosticsKey);
+        string? previousManaged = Environment.GetEnvironmentVariable(managedKey);
+        try
+        {
+            Environment.SetEnvironmentVariable(diagnosticsKey, null);
+            Environment.SetEnvironmentVariable(managedKey, managedRoot);
+            await RunAndAssertLog(Path.Combine(managedRoot, "logs"));
+            Environment.SetEnvironmentVariable(diagnosticsKey, explicitRoot);
+            await RunAndAssertLog(explicitRoot);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(diagnosticsKey, previousOverride);
+            Environment.SetEnvironmentVariable(managedKey, previousManaged);
+        }
+
+        async Task RunAndAssertLog(string root)
+        {
+            using StringWriter output = new();
+            using StringWriter error = new();
+            int result = await RunAsync(GraphicsBackend.Vulkan, backend => Child(backend, ReadyScript + "\n[Console]::Error.WriteLine('captured stderr')"), output, error);
+            Assert.Equal(0, result);
+            string attempt = Assert.Single(Directory.GetDirectories(root));
+            Assert.StartsWith("Vulkan-", Path.GetFileName(attempt));
+            Assert.Contains("captured stderr", File.ReadAllText(Path.Combine(attempt, "stderr.log")));
+            Assert.True(File.Exists(Path.Combine(attempt, "result.json")));
+        }
+    }
+
+    [Fact]
     public async Task AutoTriesVulkanWhenTheFirstHostIsMissing()
     {
         Assert.SkipUnless(GraphicsBackendSelection.HasDirect3D12Runtime(HostPlatforms.Current), "Auto needs both Windows graphics hosts for this regression.");

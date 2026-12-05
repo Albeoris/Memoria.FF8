@@ -237,6 +237,51 @@ public sealed class WorldSaveIsolationTests : IDisposable
     }
 
     [Fact]
+    public void Managed_FF7_banks_can_create_a_native_bank_in_the_save_directory()
+    {
+        PlayerSaveStore store = Store(SessionGame.Ff7);
+        Assert.False(Directory.Exists(directory));
+        store.OpenManagedOriginalDirectory();
+        Assert.Equal(Path.Combine(directory, "ff7", "original"), store.OriginalDirectory);
+        Ff7NativeSaveSlot source = NativeSlot(10);
+        File.WriteAllBytes(store.GetPath(101), Ff7NativeSaveBank.Create().WithSlot(0, source).Encode());
+
+        store.TransferFf7(101, 116);
+
+        Ff7NativeSaveBank target = Ff7NativeSaveBank.Decode(File.ReadAllBytes(store.GetPath(116)));
+        Assert.Equal(source.Encode(), target.GetSlot(0).Encode());
+        Assert.True(target.GetSlot(1).IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(false, "classic")]
+    [InlineData(true, "remastered")]
+    public void Managed_FF8_banks_copy_original_slots_without_a_storefront_profile(bool remastered, string edition)
+    {
+        string game = Directory.CreateDirectory(Path.Combine(directory, "game")).FullName;
+        foreach (string marker in remastered ? new[] { "main.zzz", "other.zzz", "FFVIII_EN.exe.dat" } : ["FF8_EN.exe"])
+        {
+            File.WriteAllText(Path.Combine(game, marker), "");
+        }
+        string saves = Path.Combine(directory, "saves");
+        PlayerSaveStore store = new(Path.Combine(directory, "checkpoint.ffsave"), saves, loadOriginal: _ => new GameState { Scene = SceneKind.Field }, discoverOriginalSaves: false, gameDirectory: game);
+        Assert.False(Directory.Exists(saves));
+        store.OpenManagedOriginalDirectory();
+        Assert.Equal(Path.Combine(saves, "ff8-original", edition), store.OriginalDirectory);
+        byte[] block = new byte[NativePcSaveData.BlockSize];
+        "SC"u8.CopyTo(block);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(NativePcSaveData.SaveMapOffset + 2), 0x08FF);
+        byte[] nativeSave = NativePcSaveCodec.Encode(new NativePcSaveData(block));
+        File.WriteAllBytes(store.GetPath(101), nativeSave);
+
+        store.Transfer(101, 131);
+
+        Assert.Equal(nativeSave, File.ReadAllBytes(store.GetPath(131)));
+        Assert.False(File.Exists(Path.Combine(store.OriginalDirectory!, OriginalSaveMetadata.FileName)));
+        Assert.Empty(Directory.GetFiles(game, "*.ff8"));
+    }
+
+    [Fact]
     public void Switching_menu_store_closes_transient_operations_and_does_not_reuse_another_world_cursor()
     {
         PlayerSaveStore ff8 = Store(SessionGame.Ff8);
