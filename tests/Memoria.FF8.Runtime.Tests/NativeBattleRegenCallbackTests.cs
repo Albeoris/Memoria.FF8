@@ -178,8 +178,6 @@ public sealed class NativeBattleRegenCallbackTests
         BattlePresentationProcess process = battle.Presentation!;
         NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeModelCpuResources), cpu);
         NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeFileStaging), staging);
-        NativeBattleHostedTestFixture.SetField(process, "enemyGeometryViews", new Dictionary<int, NativeBattleEnemyGeometryCache>());
-        NativeBattleHostedTestFixture.SetField(process, "enemyResourceViews", new Dictionary<NativeBattleGraphicsResource, Dictionary<int, NativeBattleGraphicsResource>>(ReferenceEqualityComparer.Instance));
         Invoke(battle, "InitializeExpandedPartyPresentation");
     }
 

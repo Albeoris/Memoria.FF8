@@ -5,7 +5,7 @@ public sealed partial class BattlePresentationProcess
     private NativeBattleModelCpuResources? enemyResourceViewCpu;
     private NativeBattleFileStaging? enemyResourceViewStaging;
     private long enemyResourceViewStagingVersion;
-    private readonly Dictionary<int, NativeBattleEnemyGeometryCache> enemyGeometryViews = [];
+    private readonly Dictionary<int, NativeBattleEnemyResourceSections> enemyResourceSections = [];
     private readonly Dictionary<NativeBattleGraphicsResource, Dictionary<int, NativeBattleGraphicsResource>> enemyResourceViews = new(ReferenceEqualityComparer.Instance);
     private Dictionary<NativeBattleGraphicsResource, Dictionary<int, NativeBattleGraphicsResource>>? sharedEnemyResourceViews;
 
@@ -55,12 +55,12 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleGraphicsResource ReadCurrent()
         {
-            if (!enemyGeometryViews.TryGetValue(row, out NativeBattleEnemyGeometryCache? geometry))
+            if (!enemyResourceSections.TryGetValue(row, out NativeBattleEnemyResourceSections? sections))
             {
-                geometry = new();
-                enemyGeometryViews.Add(row, geometry);
+                sections = new();
+                enemyResourceSections.Add(row, sections);
             }
-            return NativeBattleEnemyResourceView.Resolve(cpu, staging, row, original, geometry);
+            return NativeBattleEnemyResourceView.Resolve(cpu, staging, row, original, sections);
         }
     }
 }

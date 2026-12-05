@@ -116,6 +116,21 @@ public sealed class NativeBattleHostedRosterResourceInitializationTests
         Assert.NotSame(first, changed);
         Assert.Equal((short)42, changed.Geometry!.Value[0].Vertices[0].Position.X);
         Assert.NotEqual((short)42, first.Geometry!.Value[0].Vertices[0].Position.X);
+        Assert.True(first.PoseSource!.Animations.Equals(changed.PoseSource!.Animations));
+
+        NativeBattleModelCpuReference animation = resource.Require(20);
+        int length = resource.Lengths[20];
+        NativeBattleModelCpuResources animationEdit = NativeBattleModelResourceView.WritePartySection(edited, staging, new(animation, null, length), length - 1, [0xE2]);
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeModelCpuResources), animationEdit);
+        NativeBattleGraphicsResource animated = resolve(row, original);
+        Assert.Equal(0xE2, animated.PoseSource!.Animations[^1]);
+        Assert.NotEqual(0xE2, changed.PoseSource.Animations[^1]);
+        Assert.True(changed.Geometry.Value.Equals(animated.Geometry!.Value));
+
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeModelCpuResources), cpu);
+        NativeBattleGraphicsResource restored = resolve(row, original);
+        Assert.Equal(first.PoseSource.Animations.ToArray(), restored.PoseSource!.Animations.ToArray());
+        Assert.Equal(first.Geometry.Value[0].Vertices[0].Position, restored.Geometry!.Value[0].Vertices[0].Position);
     }
 
     [Fact]

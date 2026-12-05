@@ -30,7 +30,7 @@ internal static class NativeBattleHostedTestFixture
         SetField(process, "presentationSounds", new List<NativeBattleModuleSound>());
         SetField(process, "presentationSequences", new List<NativeBattleForeignSequenceRequest>());
         SetField(process, "presentationActivations", new List<NativeBattleEffectActivation>());
-        SetField(process, "enemyGeometryViews", new Dictionary<int, NativeBattleEnemyGeometryCache>());
+        SetField(process, "enemyResourceSections", new Dictionary<int, NativeBattleEnemyResourceSections>());
         SetField(process, "enemyResourceViews", new Dictionary<NativeBattleGraphicsResource, Dictionary<int, NativeBattleGraphicsResource>>(ReferenceEqualityComparer.Instance));
         var limits = typeof(BattlePresentationProcess).GetField("limitPresentationScopes", PrivateInstance)!;
         limits.SetValue(process, Activator.CreateInstance(limits.FieldType));

@@ -9,10 +9,10 @@ public sealed class NativeBattleEnemyGeometryCacheTests
     [Fact]
     public void EqualBytesFromIndependentArraysReuseOnlyTheLastSuccessfulImmutableGeometry()
     {
-        NativeBattleEnemyGeometryCache cache = new();
+        NativeBattleEnemyResourceSections cache = new();
         byte[] bytes = Geometry(16);
-        ImmutableArray<NativeBattleRawMesh> first = cache.Read(bytes, 1);
-        ImmutableArray<NativeBattleRawMesh> same = cache.Read(bytes.ToArray(), 1);
+        ImmutableArray<NativeBattleRawMesh> first = cache.ReadGeometry(GeometryView(bytes), 1);
+        ImmutableArray<NativeBattleRawMesh> same = cache.ReadGeometry(GeometryView(bytes), 1);
         Assert.True(first.Equals(same));
         Assert.Equal(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(NativeBattleRawGeometryReader.Read(bytes, 1))), JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(first)));
     }
@@ -20,17 +20,17 @@ public sealed class NativeBattleEnemyGeometryCacheTests
     [Fact]
     public void CallerVertexAndUvMutationsInvalidateTheOwnedKeyAndPreservePriorOutputs()
     {
-        NativeBattleEnemyGeometryCache cache = new();
+        NativeBattleEnemyResourceSections cache = new();
         byte[] bytes = Geometry(16);
-        ImmutableArray<NativeBattleRawMesh> first = cache.Read(bytes, 1);
+        ImmutableArray<NativeBattleRawMesh> first = cache.ReadGeometry(GeometryView(bytes), 1);
         string original = JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(first));
         BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(14), 42);
-        ImmutableArray<NativeBattleRawMesh> moved = cache.Read(bytes, 1);
+        ImmutableArray<NativeBattleRawMesh> moved = cache.ReadGeometry(GeometryView(bytes), 1);
         Assert.False(first.Equals(moved));
         Assert.Equal((short)42, moved[0].Vertices[0].Position.X);
         int uv = Counts(16) + 12 + 8;
         bytes[uv] = 77;
-        ImmutableArray<NativeBattleRawMesh> textured = cache.Read(bytes, 1);
+        ImmutableArray<NativeBattleRawMesh> textured = cache.ReadGeometry(GeometryView(bytes), 1);
         Assert.False(moved.Equals(textured));
         Assert.Equal(77, textured[0].Polygons[0].Bytes[8]);
         Assert.Equal(0, moved[0].Polygons[0].Bytes[8]);
@@ -43,31 +43,33 @@ public sealed class NativeBattleEnemyGeometryCacheTests
     [Fact]
     public void ChangedBoneCountAndMalformedBytesValidateWithoutPoisoningTheLastSuccessfulEntry()
     {
-        NativeBattleEnemyGeometryCache cache = new();
+        NativeBattleEnemyResourceSections cache = new();
         byte[] bytes = Geometry(1);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(10), 1);
-        ImmutableArray<NativeBattleRawMesh> valid = cache.Read(bytes, 2);
-        Assert.Throws<InvalidDataException>(() => cache.Read(bytes, 1));
-        Assert.True(valid.Equals(cache.Read(bytes.ToArray(), 2)));
+        NativeBattleModelResourceView view = GeometryView(bytes);
+        ImmutableArray<NativeBattleRawMesh> valid = cache.ReadGeometry(view, 2);
+        Assert.Throws<InvalidDataException>(() => cache.ReadGeometry(view, 1));
+        Assert.True(valid.Equals(cache.ReadGeometry(GeometryView(bytes), 2)));
         byte[] malformed = bytes.ToArray();
         BinaryPrimitives.WriteInt32LittleEndian(malformed, -1);
-        Assert.Throws<InvalidDataException>(() => cache.Read(malformed, 2));
-        Assert.True(valid.Equals(cache.Read(bytes, 2)));
+        Assert.Throws<InvalidDataException>(() => cache.ReadGeometry(GeometryView(malformed), 2));
+        Assert.True(valid.Equals(cache.ReadGeometry(view, 2)));
     }
 
     [Fact]
     public void RepeatedEqualReadsDoNotReparseOrCopyTheirOwnedKey()
     {
-        NativeBattleEnemyGeometryCache cache = new();
+        NativeBattleEnemyResourceSections cache = new();
         byte[] bytes = Geometry(256);
-        byte[] identical = bytes.ToArray();
-        ImmutableArray<NativeBattleRawMesh> first = cache.Read(bytes, 1);
-        _ = cache.Read(identical, 1);
+        NativeBattleModelResourceView view = GeometryView(bytes);
+        NativeBattleModelResourceView identical = GeometryView(bytes);
+        ImmutableArray<NativeBattleRawMesh> first = cache.ReadGeometry(view, 1);
+        _ = cache.ReadGeometry(identical, 1);
         long before = GC.GetAllocatedBytesForCurrentThread();
         bool same = true;
         for (int iteration = 0; iteration < 100; iteration++)
         {
-            same &= first.Equals(cache.Read(iteration % 2 == 0 ? bytes : identical, 1));
+            same &= first.Equals(cache.ReadGeometry(iteration % 2 == 0 ? view : identical, 1));
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.True(same);
@@ -77,7 +79,7 @@ public sealed class NativeBattleEnemyGeometryCacheTests
     [Fact]
     public void ResolveReadsCurrentTransactionGeometryAndRejectsUnknownBytesBeforeConsultingCache()
     {
-        NativeBattleEnemyGeometryCache cache = new();
+        NativeBattleEnemyResourceSections cache = new();
         byte[] geometry = Geometry(16);
         NativeBattleModelCpuResources cpu = NativeBattleModelCpuResources.FromColdProcess();
         NativeBattleModelCpuResourceRow row = cpu.Rows[3].Set(12, new(3, 0)).Set(20, new(3, 64)).Set(24, new(3, 80)).Set(16, new(3, 128)).Set(44, null).Set(48, null);
@@ -94,6 +96,7 @@ public sealed class NativeBattleEnemyGeometryCacheTests
         string frozen = JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(first));
         NativeBattleGraphicsResource unrelated = NativeBattleEnemyResourceView.Resolve(cpu, source.Write(address + 1000, [1]), 3, original, cache);
         Assert.True(first.Geometry!.Value.Equals(unrelated.Geometry!.Value));
+        Assert.True(first.PoseSource!.Animations.Equals(unrelated.PoseSource!.Animations));
         using NativeBattleFileStagingTransaction transaction = new(source);
         NativeBattleFileStaging current = transaction.View.Write(address + 128 + 14, BitConverter.GetBytes((short)42));
         NativeBattleGraphicsResource changed = NativeBattleEnemyResourceView.Resolve(cpu, current, 3, original, cache);
@@ -104,6 +107,11 @@ public sealed class NativeBattleEnemyGeometryCacheTests
         current = current.Write(address + 128 + 14, BitConverter.GetBytes((short)42));
         NativeBattleGraphicsResource repaired = NativeBattleEnemyResourceView.Resolve(cpu, current, 3, original, cache);
         Assert.True(changed.Geometry!.Value.Equals(repaired.Geometry!.Value));
+        current = current.MarkUnknown(address + 64 + 11, 1);
+        Assert.Throws<NotSupportedException>(() => NativeBattleEnemyResourceView.Resolve(cpu, current, 3, original, cache));
+        current = current.Write(address + 64 + 11, [0x12]);
+        NativeBattleGraphicsResource animated = NativeBattleEnemyResourceView.Resolve(cpu, current, 3, original, cache);
+        Assert.Equal(0x12, animated.PoseSource!.Animations[^1]);
         NativeBattleFileStaging published = transaction.Freeze(current);
         Assert.Equal((short)42, BinaryPrimitives.ReadInt16LittleEndian(published.Read(address + 128 + 14, 2)));
         Assert.Equal(frozen, JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(first)));
@@ -145,6 +153,14 @@ public sealed class NativeBattleEnemyGeometryCacheTests
     }
 
     private static int Counts(int vertices) => (14 + vertices * 6 + 3) & ~3;
+
+    private static NativeBattleModelResourceView GeometryView(byte[] bytes)
+    {
+        NativeBattleModelCpuBank section = NativeBattleModelCpuBank.Unknown(bytes.Length).BindResource(0, bytes.ToImmutableArray(), 0, bytes.Length);
+        NativeBattleModelCpuResources cpu = NativeBattleModelCpuResources.FromColdProcess() with { EnemyResources = ImmutableDictionary<int, NativeBattleModelCpuBank>.Empty.Add(0, section) };
+        NativeBattleModelCpuReference reference = new(3, 0) { EnemyResourceId = 0 };
+        return NativeBattleModelResourceView.Open(cpu, NativeBattleFileStaging.Unknown(), reference, bytes.Length);
+    }
 
     private static byte[] Geometry(int vertices)
     {

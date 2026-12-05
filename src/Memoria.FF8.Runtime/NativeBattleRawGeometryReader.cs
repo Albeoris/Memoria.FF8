@@ -9,7 +9,12 @@ internal delegate void NativeBattleRawGeometryRead(int offset, Span<byte> destin
 /// <summary>The original packed model vertex groups and unchanged FT3/FT4 records.</summary>
 public static class NativeBattleRawGeometryReader
 {
-    public static ImmutableArray<NativeBattleRawMesh> Read(byte[] bytes, int boneCount) => Read((offset, destination) => bytes.AsSpan(offset, destination.Length).CopyTo(destination), boneCount);
+    public static ImmutableArray<NativeBattleRawMesh> Read(byte[] bytes, int boneCount) => Read(bytes.AsMemory(), boneCount);
+
+    internal static ImmutableArray<NativeBattleRawMesh> Read(ReadOnlyMemory<byte> bytes, int boneCount)
+    {
+        return Read((offset, destination) => bytes.Span.Slice(offset, destination.Length).CopyTo(destination), boneCount);
+    }
 
     public static ImmutableArray<NativeBattleRawMesh> Read(Func<int, int, byte[]> read, int boneCount, Action<int, ImmutableArray<ushort>, int, int>? observeObject = null, uint objectMask = uint.MaxValue)
     {

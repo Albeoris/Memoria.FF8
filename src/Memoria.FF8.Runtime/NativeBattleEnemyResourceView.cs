@@ -23,7 +23,7 @@ public static class NativeBattleEnemyResourceView
         return Resolve(cpu, staging, index, original, null);
     }
 
-    internal static NativeBattleGraphicsResource Resolve(NativeBattleModelCpuResources cpu, NativeBattleFileStaging staging, int index, NativeBattleGraphicsResource original, NativeBattleEnemyGeometryCache? geometryCache)
+    internal static NativeBattleGraphicsResource Resolve(NativeBattleModelCpuResources cpu, NativeBattleFileStaging staging, int index, NativeBattleGraphicsResource original, NativeBattleEnemyResourceSections? sections)
     {
         NativeBattleModelCpuResourceRow row = cpu.Rows[index];
         NativeBattleModelCpuReference? selectedGeometry = null;
@@ -41,35 +41,50 @@ public static class NativeBattleEnemyResourceView
         ImmutableArray<byte> Block(int field)
         {
             int length = row.Lengths.TryGetValue(field, out int known) ? known : throw new NotSupportedException("Native enemy resource section extent remains unknown.");
-            return ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleModelEnemyHeap.Read(cpu, staging, row.Require(field), length));
+            NativeBattleModelResourceView view = NativeBattleModelResourceView.Open(cpu, staging, row.Require(field), length);
+            return sections is null ? ImmutableCollectionsMarshal.AsImmutableArray(view.Read(0, length)) : sections.ReadBlock(field, view);
         }
 
         ImmutableArray<NativeBattleRawMesh> Geometry()
         {
             NativeBattleModelCpuReference reference = row.Require(16);
             selectedGeometry = reference;
-            byte[] bytes = NativeBattleModelEnemyHeap.Read(cpu, staging, reference, row.Lengths.TryGetValue(16, out int length) ? length : throw new NotSupportedException("Native enemy geometry extent remains unknown."));
-            return geometryCache is null ? NativeBattleRawGeometryReader.Read(bytes, boneCount) : geometryCache.Read(bytes, boneCount);
+            int length = row.Lengths.TryGetValue(16, out int known) ? known : throw new NotSupportedException("Native enemy geometry extent remains unknown.");
+            NativeBattleModelResourceView view = NativeBattleModelResourceView.Open(cpu, staging, reference, length);
+            return sections is null ? NativeBattleRawGeometryReader.Read(view.ReadMemory(0, length), boneCount) : sections.ReadGeometry(view, boneCount);
         }
     }
 }
 
-/// <summary>Memoize parsing only after comparing every currently observed geometry byte.</summary>
-internal sealed class NativeBattleEnemyGeometryCache
+/// <summary>Keep one current value per section after its live owner has supplied the actual slice.</summary>
+internal sealed class NativeBattleEnemyResourceSections
 {
-    private byte[]? source;
+    private readonly Dictionary<int, (ReadOnlyMemory<byte> Source, ImmutableArray<byte> Bytes)> blocks = [];
+    private ReadOnlyMemory<byte> geometrySource;
     private int boneCount;
     private ImmutableArray<NativeBattleRawMesh> geometry;
 
-    public ImmutableArray<NativeBattleRawMesh> Read(byte[] bytes, int bones)
+    public ImmutableArray<byte> ReadBlock(int field, NativeBattleModelResourceView view)
     {
-        if (source is not null && boneCount == bones && bytes.AsSpan().SequenceEqual(source))
+        ReadOnlyMemory<byte> source = view.ReadMemory(0, view.Length);
+        if (blocks.TryGetValue(field, out var cached) && (cached.Source.Equals(source) || cached.Source.Span.SequenceEqual(source.Span)))
+        {
+            return cached.Bytes;
+        }
+        ImmutableArray<byte> bytes = ImmutableCollectionsMarshal.AsImmutableArray(source.ToArray());
+        blocks[field] = (source, bytes);
+        return bytes;
+    }
+
+    public ImmutableArray<NativeBattleRawMesh> ReadGeometry(NativeBattleModelResourceView view, int bones)
+    {
+        ReadOnlyMemory<byte> source = view.ReadMemory(0, view.Length);
+        if (!geometry.IsDefault && boneCount == bones && (geometrySource.Equals(source) || geometrySource.Span.SequenceEqual(source.Span)))
         {
             return geometry;
         }
-        byte[] owned = bytes.AsSpan().ToArray();
-        ImmutableArray<NativeBattleRawMesh> parsed = NativeBattleRawGeometryReader.Read(owned, bones);
-        source = owned;
+        ImmutableArray<NativeBattleRawMesh> parsed = NativeBattleRawGeometryReader.Read(source, bones);
+        geometrySource = source;
         boneCount = bones;
         geometry = parsed;
         return parsed;
