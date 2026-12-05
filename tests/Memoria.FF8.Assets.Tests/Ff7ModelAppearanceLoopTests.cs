@@ -23,9 +23,13 @@ public sealed class Ff7ModelAppearanceLoopTests
         Ff7FieldModelResources original = Ff7FieldModelResources.Load(archive, descriptor);
         Ff7ModelAppearance appearance = Ff7ModelAppearance.CreateFieldCharacter(assets, (int)CharacterId.Seifer, descriptor, original);
         Ff8FieldAnatomy anatomy = Ff8FieldAnatomy.Profiles.Single(item => item.Character == CharacterId.Seifer);
-        FieldModel target = assets.LoadFieldModelSource(assets.GetFieldModelSource("test3", 2));
+        ModelCatalogEntry entry = assets.GetFieldModelSource("test3", 2);
+        FieldModel target = CrossWorldSpringPackages.Apply(anatomy, entry, assets.LoadFieldModelSource(entry));
         Ff7FieldAnatomy source = Ff7FieldAnatomy.Resolve(original.Hierarchy);
         Matrix4x4 calibration = Ff7ModelAppearance.CalibrateNeutralGeometry(target, descriptor, original, anatomy.LeftArm[^1], anatomy.RightArm[^1], source.Feet, source.Hands).Transform;
+        float scale = Vector3.TransformNormal(Vector3.UnitX, calibration).Length();
+        Matrix4x4 springSpace = calibration * Matrix4x4.CreateScale(1 / scale);
+        FieldSpringBoneSimulation constraints = new(target.GetSpringBoneParents(), target.SpringBones);
         int sourceFrames = original.Animations[clipName].Frames.Count;
         int targetFrames = target.Animations[slot].Frames.Count;
         Ff7ActorVisual actor = new(2, 1, 0, 0, 0, 0, slot, 0) { PartyCharacter = 1, AnimationLoop = true, FirstAnimationFrame = 39, LastAnimationFrame = sourceFrames - 1 };
@@ -33,7 +37,7 @@ public sealed class Ff7ModelAppearanceLoopTests
         foreach (int phase16 in new[] { 0, 7 * 16, sourceFrames * 16 - 8 })
         {
             float phase = phase16 / 16f * targetFrames / sourceFrames;
-            Vector3[] expected = target.PoseInterpolated(slot, phase, phase, 0, loop: true);
+            Vector3[] expected = ConstrainDonorPose(phase);
             Assert.True(appearance.TrySampleVertices(actor with { AnimationFrame16 = phase16 }, descriptor, original, out var submitted));
             Assert.Equal(expected.Length, submitted.Count);
             for (int vertex = 0; vertex < expected.Length; vertex++)
@@ -54,7 +58,7 @@ public sealed class Ff7ModelAppearanceLoopTests
                 {
                     int phase16 = (int)float.Lerp(previous, next, fraction) % (sourceFrames * 16);
                     float phase = (tick + fraction) * targetFrames / samples;
-                    Vector3[] expected = target.PoseInterpolated(slot, phase, phase, 0, loop: true);
+                    Vector3[] expected = ConstrainDonorPose(phase);
                     Assert.True(appearance.TrySampleVertices(actor with { AnimationFrame16 = phase16, FieldLoopClock = new(speed16, ResetBeforeAdvance: true) }, descriptor, original, out var submitted));
                     Assert.Equal(expected.Length, submitted.Count);
                     for (int vertex = 0; vertex < expected.Length; vertex++)
@@ -72,6 +76,12 @@ public sealed class Ff7ModelAppearanceLoopTests
         Assert.True(appearance.TryCreate(actor, descriptor, original, out var triangles));
         Assert.NotEmpty(triangles);
         Assert.All(triangles, triangle => Assert.NotNull(triangle.FrontFace));
+
+        Vector3[] ConstrainDonorPose(float phase)
+        {
+            Matrix4x4[] pose = target.ReadPresentationBoneTransforms(slot, phase, null, 0, new(phase, phase, 0, Loop: true));
+            return target.PoseSpringPresentationBones(constraints.Constrain(pose, springSpace), null);
+        }
     }
 
     [Fact]

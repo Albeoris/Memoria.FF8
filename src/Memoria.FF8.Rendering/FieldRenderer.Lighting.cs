@@ -194,7 +194,7 @@ public sealed partial class FieldRenderer
             Vector3[]? imported = null;
             if (springBoneTransforms is not null)
             {
-                imported = model.PosePresentationNormals(springBoneTransforms);
+                imported = model.PoseSpringPresentationNormals(springBoneTransforms);
             }
             else if (model.HasEditedRestRotations)
             {

@@ -61,7 +61,16 @@ public static partial class ModelExchange
                 rig = ChangeAuthoringBasis(rig, importing: true);
             }
             bool hasModelContent = root.TryGetProperty("meshes", out JsonElement meshes) && meshes.GetArrayLength() != 0 || root.TryGetProperty("animations", out JsonElement animations) && animations.GetArrayLength() != 0;
-            return new(rig.Bones, springs, destination, authoringBasis, hasModelContent);
+            int? surfaceCenter = null;
+            if (root.TryGetProperty("extras", out JsonElement extrasRoot) && extrasRoot.ValueKind == JsonValueKind.Object && extrasRoot.TryGetProperty("memoriaSpringSurfaceCenter", out JsonElement center))
+            {
+                if (!center.TryGetInt32(out int index) || (uint)index >= bones.Length)
+                {
+                    throw new InvalidDataException("A spring surface center must identify a glTF node.");
+                }
+                surfaceCenter = index;
+            }
+            return new(rig.Bones, springs, destination, authoringBasis, hasModelContent) { SurfaceCenter = surfaceCenter };
         }
         catch (Exception exception) when (IsGlbStructureException(exception))
         {
@@ -116,6 +125,12 @@ public static partial class ModelExchange
                 node.WriteTo(writer);
             }
             writer.WriteEndArray();
+            if (asset.SurfaceCenter is int center)
+            {
+                writer.WriteStartObject("extras");
+                writer.WriteNumber("memoriaSpringSurfaceCenter", center);
+                writer.WriteEndObject();
+            }
             writer.WriteStartArray("extensionsUsed");
             writer.WriteStringValue(VrmSpringBones.ExtensionName);
             writer.WriteEndArray();
@@ -144,7 +159,26 @@ public static partial class ModelExchange
 
 public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, VrmSpringBones Springs, ModelImportTarget? Destination, bool MemoriaAuthoringBasis, bool HasModelContent)
 {
+    public int? SurfaceCenter { get; init; }
+
+    public FieldModel Apply(FieldModel model)
+    {
+        IReadOnlyList<FieldSpringBoneJoint> joints = Bind(model, out int? surfaceCenter);
+        FieldSpringSurface? surface = surfaceCenter is int center ? FieldSpringSurface.Create(model, joints, center) : null;
+        return model with { SpringBones = joints, SpringSurface = surface };
+    }
+
     public IReadOnlyList<FieldSpringBoneJoint> Bind(FieldModel model)
+    {
+        IReadOnlyList<FieldSpringBoneJoint> joints = Bind(model, out int? surfaceCenter);
+        if (surfaceCenter is int center)
+        {
+            _ = FieldSpringSurface.Create(model, joints, model.Animations.Count == 0 ? null : center);
+        }
+        return joints;
+    }
+
+    private IReadOnlyList<FieldSpringBoneJoint> Bind(FieldModel model, out int? surfaceCenter)
     {
         IReadOnlyList<EditableBone>? edited = model.EditableOverride?.Bones;
         int[] parents = model.GetSpringBoneParents();
@@ -189,6 +223,7 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
             }
         }
         _ = new FieldSpringBoneSimulation(parents, joints);
+        surfaceCenter = SurfaceCenter is int surfaceNode ? RequireMapped(surfaceNode) : null;
         return Array.AsReadOnly(joints.ToArray());
 
         int RequireMapped(int node)

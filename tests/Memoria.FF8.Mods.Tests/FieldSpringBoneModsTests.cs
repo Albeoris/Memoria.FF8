@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -134,6 +135,36 @@ public sealed class FieldSpringBoneModsTests
         Assert.False(reimported.HasModelContent);
         Assert.Equal(asset.Nodes.Select(node => node.Parent), reimported.Nodes.Select(node => node.Parent));
         Assert.Equal(12f, Assert.Single(reimported.Bind(Model())).Stiffness);
+    }
+
+    [Fact]
+    public void SpringSurfaceSurvivesInstallationAndSeparatesTheInteriorOfTwoFaces()
+    {
+        JsonNode profile = JsonNode.Parse(Payload)!;
+        profile["extras"] = JsonNode.Parse("""{"memoriaSpringSurfaceCenter":0}""");
+        profile["nodes"]![0]!["children"]!.AsArray().Add(3);
+        profile["nodes"]!.AsArray().Add(JsonNode.Parse("""{"name":"bone_3"}"""));
+        JsonNode springs = profile["extensions"]!["VRMC_springBone"]!;
+        springs["colliders"] = JsonNode.Parse("""[{"node":3,"shape":{"sphere":{"offset":[0,0,0],"radius":0.1}}}]""");
+        springs["colliderGroups"] = JsonNode.Parse("""[{"name":"body","colliders":[0]}]""");
+        springs["springs"]![0]!["colliderGroups"] = JsonNode.Parse("""[0]""");
+        FieldSpringBoneAsset asset = ModelExchange.ReadFieldSpringBoneAsset(Glb(profile.ToJsonString()))!;
+        ModelModOutput output = Assert.Single(ModelModInstaller.PlanSpringBones("field/sample/0", asset).Files);
+        Assert.Equal(0, ModelExchange.ReadFieldSpringBoneAsset(output.Content)!.SurfaceCenter);
+        FieldSpringBoneMods mods = Prepare(new ModFile("sample", ModFormat.Memoria, output.RelativePath, 0, () => output.Content));
+        FieldModel model = new("sample", [new(-1, 0), new(0, 0), new(1, 0), new(0, 0)],
+            [new(new(1, -2, -2), 1), new(new(1, 2, -2), 1), new(new(1, 0, 2), 1), new(new(0.5f, -0.5f, 0), 3), new(new(1.5f, -0.5f, 0), 3), new(new(1.5f, 0.5f, 0), 3)],
+            [new([0, 1, 2], [], 0, false), new([3, 4, 5], [], 0, false)], [],
+            [new([new(Vector3.Zero, [new(0, -MathF.PI / 2, 0), Vector3.Zero, Vector3.Zero, Vector3.Zero])])]);
+        Assert.Single(mods.Definitions).ValidateRig(model with { Animations = [] });
+        FieldModel modified = mods.Apply("field/sample/0", model, model);
+        Matrix4x4[] pose = model.ReadPresentationBoneTransforms(0, 0, null, 0, null);
+        Vector3[] original = model.PosePresentationBones(pose, null);
+        Vector3[] result = modified.PoseSpringPresentationBones(pose, null);
+
+        Assert.All(result[..3], vertex => Assert.True(vertex.X > 1));
+        Assert.Equal(original[3..], result[3..]);
+        Assert.Equal(result, modified.PoseSpringPresentationBones(pose, null));
     }
 
     private static FieldSpringBoneMods Prepare(params ModFile[] files)

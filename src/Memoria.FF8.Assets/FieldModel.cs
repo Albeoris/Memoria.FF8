@@ -23,6 +23,7 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
     public ResourceSourceDescriptor? TextureSourceDescriptor { get; init; }
     public EditableModel? EditableOverride { get; init; }
     public IReadOnlyList<FieldSpringBoneJoint> SpringBones { get; init; } = [];
+    internal FieldSpringSurface? SpringSurface { get; init; }
     public bool HasEditedRestRotations => EditableOverride?.ImportTarget?.FieldRestRotation is not null;
     /// <summary>The native main-character library entry that supplies this model's geometry.</summary>
     public string? MainCharacterSourceId { get; init; }
@@ -175,9 +176,26 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         return TransformVertices(transforms, skinTranslations);
     }
 
+    public Vector3[] PoseSpringPresentationBones(Matrix4x4[] transforms, IReadOnlyDictionary<int, Vector3>? skinTranslations)
+    {
+        Vector3[] positions = PosePresentationBones(transforms, skinTranslations);
+        SpringSurface?.Constrain(positions);
+        return positions;
+    }
+
     public Vector3[]? PosePresentationNormals(Matrix4x4[] transforms)
     {
         return EditableOverride is { } edited ? ModelExchange.PoseNativeNormals(edited, transforms.Select(ModelExchange.ConvertTransform).ToArray()) : null;
+    }
+
+    public Vector3[]? PoseSpringPresentationNormals(Matrix4x4[] transforms)
+    {
+        Vector3[]? normals = PosePresentationNormals(transforms);
+        if (normals is not null)
+        {
+            SpringSurface?.UseDeformedNormals(normals);
+        }
+        return normals;
     }
 
     private Matrix4x4[] BuildInterpolatedTransforms(int animationId, float previousFrameNumber, float currentFrameNumber, float blend, Vector3? firstControlRotation, float rootTranslationZ, int firstFrame, int? terminalFrame, bool loop)

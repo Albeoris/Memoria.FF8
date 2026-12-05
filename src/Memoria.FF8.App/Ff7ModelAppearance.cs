@@ -184,7 +184,7 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
         {
             return true;
         }
-        Vector3[] posed = target.PosePresentationBones(pose, null);
+        Vector3[] posed = target.PoseSpringPresentationBones(pose, null);
         if (posed.Any(vertex => !float.IsFinite(vertex.X) || !float.IsFinite(vertex.Y) || !float.IsFinite(vertex.Z)))
         {
             throw new InvalidDataException("The compatible source pose exceeds finite target geometry coordinates.");

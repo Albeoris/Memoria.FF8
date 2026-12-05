@@ -541,7 +541,7 @@ internal sealed partial class RecreateGame
         FieldSpringBoneAsset? spring = springs.SingleOrDefault(item => item.ModelId == target)?.Asset;
         return spring is null
             ? resourceHost!.ApplySpringPreview(target, original, selected)
-            : selected with { SpringBones = spring.Bind(selected) };
+            : spring.Apply(selected);
     }
 
     private bool UpdateBrowserDraftFieldPreview()

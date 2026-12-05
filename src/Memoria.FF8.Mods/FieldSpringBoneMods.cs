@@ -32,10 +32,17 @@ public sealed class FieldSpringBoneMod
 
     public void ValidateRig(FieldModel model)
     {
-        _ = Apply(model);
+        if (model.Animations.Count == 0)
+        {
+            _ = asset.Bind(model);
+        }
+        else
+        {
+            _ = Apply(model);
+        }
     }
 
-    internal FieldModel Apply(FieldModel model) => replacements.GetValue(model, candidate => candidate with { SpringBones = asset.Bind(candidate) });
+    internal FieldModel Apply(FieldModel model) => replacements.GetValue(model, asset.Apply);
 }
 
 /// <summary>Resolves standard VRMC_springBone rigs in package precedence order.</summary>

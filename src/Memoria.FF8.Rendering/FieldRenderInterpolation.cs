@@ -95,7 +95,7 @@ public sealed partial class FieldRenderer
     {
         if (springBoneTransforms is not null)
         {
-            return model.PosePresentationBones(springBoneTransforms, actor.SkinTranslations);
+            return model.PoseSpringPresentationBones(springBoneTransforms, actor.SkinTranslations);
         }
         if (model.EditableOverride is not null)
         {
