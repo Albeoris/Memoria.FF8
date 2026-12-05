@@ -1322,7 +1322,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             return;
         }
         PreparePlayerSlotSave();
-        if (pendingAchievementWrite is not null)
+        if (achievements is { HasPendingProfileWrite: true })
         {
             UpdateAchievements(force: true);
         }
@@ -1429,7 +1429,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void ReplacePlayerSession(GameSession replacement, MovieClock? preparedClock = null, GameWorld? preparedWorld = null, bool menusPrepared = false)
     {
-        if (pendingAchievementWrite is not null)
+        if (achievements is { HasPendingProfileWrite: true })
         {
             UpdateAchievements(force: true);
         }

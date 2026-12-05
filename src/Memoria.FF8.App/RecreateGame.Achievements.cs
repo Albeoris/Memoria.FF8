@@ -109,7 +109,7 @@ internal sealed partial class RecreateGame
         try
         {
             bool writeComplete = CompleteAchievementWrite(force);
-            achievements.Pump();
+            bool deliveryReady = achievements.PumpDelivery(deferWrites: !force);
             if (observeOriginalAchievements && (force || DateTime.UtcNow >= nextOriginalAchievementObservation))
             {
                 session.ObserveOriginalAchievements(nativeLanguage12: false);
@@ -121,7 +121,7 @@ internal sealed partial class RecreateGame
                 Console.WriteLine($"achievements state={achievements.BackendState} pending={achievements.PendingDeliveryCount} diagnostic={achievements.Diagnostic}");
                 achievementBackendStatus = status;
             }
-            if (!writeComplete || !force && DateTime.UtcNow < nextAchievementRetry)
+            if (!writeComplete || !deliveryReady || !force && DateTime.UtcNow < nextAchievementRetry)
             {
                 return;
             }

@@ -26,12 +26,17 @@ public sealed class AchievementService : IAchievementService, IDisposable
         public readonly List<AchievementChange> Changes = [];
     }
 
-    private sealed record DeferredRecord(PreparedRecord Record, Task Save);
+    private sealed record DeferredRecord(AchievementProfile Profile, Task Save, List<AchievementChange>? Changes, Action? Published)
+    {
+        // Gameplay callers acknowledge the exact outbox cut. Delivery can complete its own profile writes.
+        internal bool IsDelivery => Changes is null;
+    }
 
     public event Action<AchievementChange>? Committed;
     public AchievementBackendState BackendState => backend.State;
     public string? Diagnostic { get; private set; }
     public int PendingDeliveryCount => profile.Destinations.Values.Count(state => state.Pending is not null);
+    public bool HasPendingProfileWrite => deferredRecord is not null;
 
     public AchievementService(AchievementRegistry registry, IAchievementRepository repository, IAchievementBackend? backend = null, IReadOnlyList<AchievementBinding>? bindings = null)
     {
@@ -137,8 +142,7 @@ public sealed class AchievementService : IAchievementService, IDisposable
             PresentRecordChanges(record.Changes);
             return true;
         }
-        next.Revision = checked(profile.Revision + 1);
-        deferredRecord = new(record, Task.Run(() => repository.Save(next)));
+        DeferCommit(next, record.Changes, published: null);
         return false;
     }
 
@@ -155,8 +159,12 @@ public sealed class AchievementService : IAchievementService, IDisposable
         }
         deferredRecord = null;
         pending.Save.GetAwaiter().GetResult();
-        profile = pending.Record.Profile;
-        PresentRecordChanges(pending.Record.Changes);
+        profile = pending.Profile;
+        if (pending.Changes is { } changes)
+        {
+            PresentRecordChanges(changes);
+        }
+        pending.Published?.Invoke();
         return true;
     }
 
@@ -238,50 +246,73 @@ public sealed class AchievementService : IAchievementService, IDisposable
 
     public void Pump()
     {
+        PumpDelivery(deferWrites: false);
+    }
+
+    /// <summary>Pumps platform callbacks on their owner thread. Returns whether the profile can accept a new gameplay write.</summary>
+    public bool PumpDelivery(bool deferWrites)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
+        bool deliveryReady = deferredRecord is not { IsDelivery: true } || CompleteDeliveryWrite(wait: !deferWrites);
         try
         {
             backend.Pump();
-            if (deferredRecord is not null)
+            if (deliveryReady && deferredRecord is null)
             {
-                // Continue dispatching platform callbacks on the owner thread. Delivery can write the same profile.
-                return;
+                AdvancePlatformDelivery(deferWrites);
             }
-            AchievementOwner? owner = CaptureOwner();
-            if (owner != activeOwner)
-            {
-                destinationLock?.Dispose();
-                destinationLock = null;
-                activeOwner = owner;
-                submittedRevision = null;
-                failures = 0;
-                nextAttempt = DateTime.MinValue;
-            }
-            if (owner is null || bindings.Count == 0 || backend.State is not (AchievementBackendState.Ready or AchievementBackendState.OfflineReady))
-            {
-                Diagnostic = backend.Diagnostic;
-                return;
-            }
-            if (destinationLock is null)
-            {
-                string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new[] { owner.Provider, owner.Product, owner.User }))));
-                string directory = Path.Combine(Path.GetTempPath(), "Memoria", "AchievementWriters");
-                Directory.CreateDirectory(directory);
-                destinationLock = new FileStream(Path.Combine(directory, digest + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            if (DateTime.UtcNow < nextAttempt)
-            {
-                return;
-            }
-            Deliver(owner);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             Retry(exception.Message);
         }
+        return deferredRecord is null;
     }
 
-    private void Deliver(AchievementOwner owner)
+    private bool CompleteDeliveryWrite(bool wait)
+    {
+        try
+        {
+            return TryCompleteDeferredRecord(wait);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            Retry(exception.Message);
+            return false;
+        }
+    }
+
+    private void AdvancePlatformDelivery(bool deferWrites)
+    {
+        AchievementOwner? owner = CaptureOwner();
+        if (owner != activeOwner)
+        {
+            destinationLock?.Dispose();
+            destinationLock = null;
+            activeOwner = owner;
+            submittedRevision = null;
+            failures = 0;
+            nextAttempt = DateTime.MinValue;
+        }
+        if (owner is null || bindings.Count == 0 || backend.State is not (AchievementBackendState.Ready or AchievementBackendState.OfflineReady))
+        {
+            Diagnostic = backend.Diagnostic;
+            return;
+        }
+        if (destinationLock is null)
+        {
+            string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new[] { owner.Provider, owner.Product, owner.User }))));
+            string directory = Path.Combine(Path.GetTempPath(), "Memoria", "AchievementWriters");
+            Directory.CreateDirectory(directory);
+            destinationLock = new FileStream(Path.Combine(directory, digest + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        if (DateTime.UtcNow >= nextAttempt)
+        {
+            Deliver(owner, deferWrites);
+        }
+    }
+
+    private void Deliver(AchievementOwner owner, bool deferWrites)
     {
         profile.Destinations.TryGetValue(owner.Key, out var state);
         if (submittedRevision is not null)
@@ -305,7 +336,10 @@ public sealed class AchievementService : IAchievementService, IDisposable
         }
         if (remote.PersistenceConfirmed)
         {
-            ImportConfirmedRemote(owner, remote);
+            if (!ImportConfirmedRemote(owner, remote, deferWrites))
+            {
+                return;
+            }
             state = profile.Destinations.GetValueOrDefault(owner.Key);
             failures = 0;
             Diagnostic = null;
@@ -320,7 +354,10 @@ public sealed class AchievementService : IAchievementService, IDisposable
             bool observed = remote.PersistenceConfirmed && pending.Targets.All(pair => bindings.Single(binding => binding.Id.Value == pair.Key).NativeCounter is null || remote.Counters[pair.Key] >= pair.Value) && pending.Unlocks.All(remote.Unlocks.Contains);
             if (observed)
             {
-                Acknowledge(pending, remote);
+                if (!Acknowledge(pending, remote, deferWrites))
+                {
+                    return;
+                }
                 state = profile.Destinations[owner.Key];
             }
             else
@@ -366,7 +403,11 @@ public sealed class AchievementService : IAchievementService, IDisposable
         AchievementProfile next = profile.Copy();
         AchievementDeliveryBatch batch = new(checked(profile.Revision + 1), owner, targets, covered, unlocks) { Baselines = baselines };
         Destination(next, owner).Pending = batch;
-        Commit(next);
+        if (!Commit(next, deferWrites))
+        {
+            // The next pump rechecks the owner and remote state before submitting this durable batch.
+            return;
+        }
         submittedRevision = batch.Revision;
         nextAttempt = DateTime.UtcNow.AddSeconds(5);
         backend.Submit(batch, bindings);
@@ -389,7 +430,7 @@ public sealed class AchievementService : IAchievementService, IDisposable
         Diagnostic = "Achievement batch accepted by SDK; awaiting observed state.";
     }
 
-    private void ImportConfirmedRemote(AchievementOwner owner, AchievementRemoteState remote)
+    private bool ImportConfirmedRemote(AchievementOwner owner, AchievementRemoteState remote, bool deferWrites)
     {
         AchievementProfile next = profile.Copy();
         bool changed = !next.Destinations.ContainsKey(owner.Key);
@@ -419,13 +460,10 @@ public sealed class AchievementService : IAchievementService, IDisposable
                 changed = true;
             }
         }
-        if (changed)
-        {
-            Commit(next);
-        }
+        return !changed || Commit(next, deferWrites);
     }
 
-    private void Acknowledge(AchievementDeliveryBatch batch, AchievementRemoteState remote)
+    private bool Acknowledge(AchievementDeliveryBatch batch, AchievementRemoteState remote, bool deferWrites)
     {
         AchievementProfile next = profile.Copy();
         AchievementDestinationState state = Destination(next, batch.Owner);
@@ -438,7 +476,11 @@ public sealed class AchievementService : IAchievementService, IDisposable
             }
         }
         state.Pending = null;
-        Commit(next);
+        return Commit(next, deferWrites, CompleteDeliveryAcknowledgment);
+    }
+
+    private void CompleteDeliveryAcknowledgment()
+    {
         submittedRevision = null;
         failures = 0;
         Diagnostic = null;
@@ -453,7 +495,10 @@ public sealed class AchievementService : IAchievementService, IDisposable
 
     public void Flush()
     {
-        TryCompleteDeferredRecord(wait: true);
+        if (deferredRecord is { IsDelivery: false })
+        {
+            TryCompleteDeferredRecord(wait: true);
+        }
         nextAttempt = DateTime.MinValue;
         Pump();
     }
@@ -484,11 +529,24 @@ public sealed class AchievementService : IAchievementService, IDisposable
         }
     }
 
-    private void Commit(AchievementProfile next)
+    private bool Commit(AchievementProfile next, bool defer = false, Action? published = null)
     {
+        if (defer)
+        {
+            DeferCommit(next, changes: null, published: published);
+            return false;
+        }
         next.Revision = checked(profile.Revision + 1);
         repository.Save(next);
         profile = next;
+        published?.Invoke();
+        return true;
+    }
+
+    private void DeferCommit(AchievementProfile next, List<AchievementChange>? changes, Action? published)
+    {
+        next.Revision = checked(profile.Revision + 1);
+        deferredRecord = new(next, Task.Run(() => repository.Save(next)), changes, published);
     }
 
     private static AchievementDestinationState Destination(AchievementProfile profile, AchievementOwner owner)

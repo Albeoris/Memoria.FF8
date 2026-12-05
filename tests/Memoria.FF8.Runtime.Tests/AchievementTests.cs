@@ -396,7 +396,7 @@ public sealed class AchievementTests
         using ManualResetEventSlim release = new();
         int ownerThread = Environment.CurrentManagedThreadId;
         MemoryRepository repository = new();
-        repository.BeforeSave = () =>
+        repository.BeforeSave = _ =>
         {
             if (Environment.CurrentManagedThreadId == ownerThread)
             {
@@ -434,6 +434,63 @@ public sealed class AchievementTests
             Assert.True(batch.Revision > 1);
             Assert.Contains(fact.EventId.Value, repository.Profile.Receipts[fact.ContextId.Value]);
             Assert.Equal(100, batch.Targets[Official.Value]);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public void DeferredPlatformBatchRemainsDurableAcrossAnAccountSwitchWithoutSubmittingToTheOldOwner()
+    {
+        using ManualResetEventSlim started = new();
+        using ManualResetEventSlim release = new();
+        int ownerThread = Environment.CurrentManagedThreadId;
+        MemoryRepository repository = new();
+        FakeBackend backend = new() { Identity = OwnerA, Counter = 90 };
+        using AchievementService service = new(Registry(), repository, backend, Bindings);
+        service.Record(Fact("pending-owner-a", 100, OwnerA));
+        repository.BeforeSave = next =>
+        {
+            if (next.Destinations[OwnerA.Key].Pending is not null)
+            {
+                Assert.NotEqual(ownerThread, Environment.CurrentManagedThreadId);
+                started.Set();
+                Assert.True(release.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            }
+        };
+        backend.BeforeSubmit = batch =>
+        {
+            Assert.Equal(ownerThread, Environment.CurrentManagedThreadId);
+            Assert.Equal(batch.Revision, repository.Profile.Destinations[batch.Owner.Key].Pending?.Revision);
+        };
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                service.PumpDelivery(deferWrites: true);
+                return started.IsSet;
+            }, TimeSpan.FromSeconds(5)));
+            Assert.True(service.HasPendingProfileWrite);
+            int callbacks = backend.PumpCalls;
+            Assert.Null(repository.Profile.Destinations[OwnerA.Key].Pending);
+            backend.Identity = OwnerB;
+            Assert.False(service.PumpDelivery(deferWrites: true));
+            Assert.Equal(callbacks + 1, backend.PumpCalls);
+            Assert.Empty(backend.Submitted);
+
+            release.Set();
+            Assert.True(SpinWait.SpinUntil(() => service.PumpDelivery(deferWrites: true), TimeSpan.FromSeconds(5)));
+            AchievementDeliveryBatch pending = repository.Profile.Destinations[OwnerA.Key].Pending!;
+            Assert.NotNull(pending);
+            Assert.Empty(backend.Submitted);
+
+            backend.Identity = OwnerA;
+            backend.State = AchievementBackendState.OfflineReady;
+            backend.PersistenceConfirmed = false;
+            Assert.True(service.PumpDelivery(deferWrites: true));
+            Assert.Equal(pending.Revision, Assert.Single(backend.Submitted).Revision);
         }
         finally
         {
@@ -685,12 +742,12 @@ public sealed class AchievementTests
     {
         public AchievementProfile Profile { get; private set; } = new();
         public bool FailSave { get; set; }
-        public Action? BeforeSave { get; set; }
+        public Action<AchievementProfile>? BeforeSave { get; set; }
         public int SaveCount { get; private set; }
         public AchievementProfile Load() => System.Text.Json.JsonSerializer.Deserialize<AchievementProfile>(System.Text.Json.JsonSerializer.Serialize(Profile))!;
         public void Save(AchievementProfile profile)
         {
-            BeforeSave?.Invoke();
+            BeforeSave?.Invoke(profile);
             if (FailSave)
             {
                 throw new IOException("Test disk failure");
@@ -714,10 +771,15 @@ public sealed class AchievementTests
         public bool PersistenceConfirmed { get; set; } = true;
         public int PumpCalls { get; private set; }
         public List<AchievementDeliveryBatch> Submitted { get; } = [];
+        public Action<AchievementDeliveryBatch>? BeforeSubmit { get; set; }
         public event Action<AchievementStoreCompletion>? StoreCompleted;
         public void Pump() => PumpCalls++;
         public AchievementRemoteState? Read(IReadOnlyList<AchievementBinding> bindings) => ReadAvailable ? new(new Dictionary<string, long> { [Official.Value] = Counter }, Unlocked ? new HashSet<string> { Official.Value } : new HashSet<string>(), PersistenceConfirmed) : null;
-        public void Submit(AchievementDeliveryBatch batch, IReadOnlyList<AchievementBinding> bindings) => Submitted.Add(batch);
+        public void Submit(AchievementDeliveryBatch batch, IReadOnlyList<AchievementBinding> bindings)
+        {
+            BeforeSubmit?.Invoke(batch);
+            Submitted.Add(batch);
+        }
         public void Complete(long revision, bool success) => Signal(new(revision, Identity!, success));
         public void Signal(AchievementStoreCompletion completion) => StoreCompleted?.Invoke(completion);
         public void Dispose()
