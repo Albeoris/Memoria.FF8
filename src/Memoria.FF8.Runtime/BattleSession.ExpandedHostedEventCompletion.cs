@@ -32,7 +32,7 @@ public sealed partial class BattleSession
         }
 
         ObserveDiagnosticHostedCompletionBeforeAck(process, receipt);
-        OwnedBattleDefinition definition = new(this.definition);
+        OwnedBattleDefinition definition = new(this.definition, installedActions);
         BattleSnapshot before = CaptureState(definition);
         if (!ReferenceEquals(before.ActiveAction, hostedEvent.ActivePresentation))
         {

@@ -54,6 +54,22 @@ public sealed record BattleNativeAction(byte Command, ushort ActionId, int Kerne
     [System.Text.Json.Serialization.JsonIgnore]
     public bool GrantsInvincibility => AttackType == 2 && (AppliedBattleStatuses & BattleDoubleStatusRule.Alias) != 0;
 
+    internal bool MatchesInstalledContract(BattleNativeAction? other)
+    {
+        if (other is null || RawRecord.IsDefault || SupplementalRecord.IsDefault || other.RawRecord.IsDefault || other.SupplementalRecord.IsDefault)
+        {
+            return false;
+        }
+        if (Equals(other))
+        {
+            return true;
+        }
+        // A reloaded action can have separate immutable buffers for the same installed bytes.
+        return RawRecord.AsSpan().SequenceEqual(other.RawRecord.AsSpan()) &&
+            SupplementalRecord.AsSpan().SequenceEqual(other.SupplementalRecord.AsSpan()) &&
+            (this with { RawRecord = other.RawRecord, SupplementalRecord = other.SupplementalRecord }).Equals(other);
+    }
+
     public BattleNativePresentationInvocation ReadPresentationInvocation()
     {
         byte command = DispatchCommand ?? Command;

@@ -151,7 +151,7 @@ public sealed partial class BattleSession
 
     private BattleActionDefinition FindAction(BattleAbility ability, int id)
     {
-        return definition.ActionDefinitions.SingleOrDefault(action => action.Ability == ability && action.Id == id) ?? throw new NotSupportedException($"Battle {ability} {id} has no supported installed effect contract.");
+        return installedActions.Find(ability, id) ?? throw new NotSupportedException($"Battle {ability} {id} has no supported installed effect contract.");
     }
 
     private void ApplySignedDamage(BattleCombatant actor, BattleCombatant target, int damage, string source)

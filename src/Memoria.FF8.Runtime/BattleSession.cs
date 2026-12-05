@@ -12,6 +12,7 @@ public sealed partial class BattleSession
     public const int AtbMaximum = 10_000;
     public const int MaximumAdvanceFrames = 18_000;
     private BattleDefinition definition;
+    private readonly InstalledActionCatalog installedActions;
     // Callback and snapshot order follows the original definition and allocation history.
     private readonly List<BattleCombatant> combatants;
     private readonly List<BattleCombatant> allies = [];
@@ -25,7 +26,7 @@ public sealed partial class BattleSession
     {
     }
 
-    private sealed record OwnedBattleDefinition(BattleDefinition Definition)
+    private sealed record OwnedBattleDefinition(BattleDefinition Definition, InstalledActionCatalog Actions)
     {
         internal void RequireIdentity(BattleDefinition definition)
         {
@@ -83,6 +84,7 @@ public sealed partial class BattleSession
         {
             ValidateDefinition(this.definition);
         }
+        installedActions = ownedDefinition?.Actions ?? new(this.definition);
         NativeGlobalSoundProcess = this.definition.NativeGlobalSoundProcess;
         NativeMusicProcess = this.definition.NativeMusicProcess;
         NativeVibrationProcess = this.definition.NativeVibrationProcess ?? this.definition.NativeRetainedMemory?.VibrationProcess;
@@ -444,7 +446,7 @@ public sealed partial class BattleSession
             Escape = nativeEscape,
             Definition = ownedDefinition?.Definition ?? CloneDefinition(definition),
             GuardianForms = CaptureGuardianForms(),
-            MagicVitals = magicVitals?.DeepCopy(),
+            MagicVitals = ownedDefinition is null ? magicVitals?.DeepCopy() : magicVitals,
             NativeEntryAdvantage = NativeEntryAdvantage,
             NativeTimedAction = CaptureNativeTimedAction(),
             NativeReactionOrder = nativeReactionOrder,
@@ -555,7 +557,7 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("A battle checkpoint with magic rules requires its authoritative banks and reservations.");
             }
             BattleSession session = new(snapshot.Definition, snapshot.Mode, false, ownedDefinition);
-            session.InitializeBattleMagic(snapshot.MagicVitals, false);
+            session.InitializeBattleMagic(snapshot.MagicVitals, false, alreadyOwned: ownedDefinition is not null);
             session.RestorePartyOccupancy(snapshot);
             session.RestoreNativeAllocations(snapshot.NativeAllocations);
             session.RestoreNativeEntry(snapshot);
@@ -1638,7 +1640,7 @@ public sealed partial class BattleSession
                 ? ResolveGuardianFormAction(form, ReadGuardianFormBinding(form, formAction)).NativeAction!
                 : learnedBinding is not null ? ResolveGuardianFormLearnedAction(actor, learnedBinding, nativeAction).NativeAction!
                 : nativeAction.PresentationOnly ? ValidateEncounterSummonControl(actor, targetId, ability, actionId, targetRequest) : nativeAction is { Command: 241, ActionId: 65530 or 65532 } ? ValidateNativeDuelControl241(actor, nativeAction) : FindNativeCommandAction(actor, nativeAction.Command, nativeAction.ActionId, nativeAction.CrisisLevel, learnedBinding);
-            if (!System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(installed), System.Text.Json.JsonSerializer.SerializeToElement(nativeAction)))
+            if (!installed.MatchesInstalledContract(nativeAction))
             {
                 throw new InvalidDataException("Queued native action differs from its installed kernel contract.");
             }

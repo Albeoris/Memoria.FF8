@@ -29,6 +29,12 @@ internal static class NativeBattleStorageSnapshots
         return new NativeBattleStorageCaptureContext().Map(value);
     }
 
+    // The logical action owner stays suspended until its synchronous candidate and preflight are restored.
+    internal static BattleSnapshot CaptureImmediateActionSeed(BattleSnapshot value)
+    {
+        return new NativeBattleStorageCaptureContext(reuseUnchangedArrays: true).Map(value);
+    }
+
     internal static T Fork<T>(T value)
     {
         return Restore(CapturePrivate(value));
@@ -104,6 +110,10 @@ internal static class NativeBattleStorageSnapshots
 
 internal sealed partial class NativeBattleStorageCaptureContext : NativeBattleStorageContext
 {
+    internal NativeBattleStorageCaptureContext(bool reuseUnchangedArrays = false) => ReuseUnchangedArrays = reuseUnchangedArrays;
+
+    internal bool ReuseUnchangedArrays { get; }
+
     protected override object MapStorage(INativeBattleStorageNode node)
     {
         if (node.IsSnapshot)
@@ -328,11 +338,11 @@ internal abstract class NativeBattleStorageContext
 
     private object MapArray(Array source)
     {
-        Array result = (Array)source.Clone();
+        Array? result = this is NativeBattleStorageCaptureContext { ReuseUnchangedArrays: true } ? null : (Array)source.Clone();
         Type elementType = source.GetType().GetElementType()!;
         if (source.Length == 0 || IsLeaf(elementType) || CanShareImmutableValues && IsImmutableValue(elementType))
         {
-            return result;
+            return result ?? source;
         }
         int[] indices = new int[source.Rank];
         for (int flat = 0; flat < source.Length; flat++)
@@ -347,10 +357,11 @@ internal abstract class NativeBattleStorageContext
             object? mapped = RequireAssignable(MapObject(original), elementType);
             if (!ReferenceEquals(original, mapped))
             {
+                result ??= (Array)source.Clone();
                 result.SetValue(mapped, indices);
             }
         }
-        return result;
+        return result ?? source;
     }
 
     private object MapRecord(object source, Type type)

@@ -5,8 +5,7 @@ public sealed partial class BattleSession
     private BattleActionPresentation? resolvingNativeAction;
     private BattleNativeAction FindInstalledNativeAction(byte command, ushort id, byte? crisis = null)
     {
-        BattleNativeAction[] matches = definition.NativeActions.Where(action => action.Command == command && action.ActionId == id && (action.CrisisLevel is null || action.CrisisLevel == crisis)).ToArray();
-        return matches.Length == 1 ? matches[0] : throw new NotSupportedException($"Native command {command}/{id} does not identify one installed action for crisis {crisis}.");
+        return installedActions.FindNative(command, id, crisis) ?? throw new NotSupportedException($"Native command {command}/{id} does not identify one installed action for crisis {crisis}.");
     }
 
     private BattleNativeAction FindNativeCommandAction(BattleCombatant actor, byte command, ushort id, byte? crisis = null, BattleNativeCommandBinding? learnedBinding = null)

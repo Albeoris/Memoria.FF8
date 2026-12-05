@@ -196,7 +196,7 @@ public sealed partial class BattleSession
         if (item?.Command is 240 or 245)
         {
             BattleIndependentGuardianInvocation support = command.IndependentGuardian ?? throw new InvalidDataException("Native support action lacks its prepared acquired-GF level owner.");
-            if (support.Level != IndependentSupportLevel(item) || support.FailureMessage is not null || !System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(support.Action), System.Text.Json.JsonSerializer.SerializeToElement(item)))
+            if (support.Level != IndependentSupportLevel(item) || support.FailureMessage is not null || !item.MatchesInstalledContract(support.Action))
             {
                 throw new InvalidDataException("Saved native support invocation differs from its original action and acquired-GF level.");
             }
@@ -233,7 +233,7 @@ public sealed partial class BattleSession
         {
             level = IndependentGuardianLevel();
         }
-        bool sameAction = invocation.Action is null ? failure is not null : failure is null && System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(invocation.Action), System.Text.Json.JsonSerializer.SerializeToElement(FindInstalledNativeAction(244, actionId)));
+        bool sameAction = invocation.Action is null ? failure is not null : failure is null && FindInstalledNativeAction(244, actionId).MatchesInstalledContract(invocation.Action);
         if (invocation.Level != level || invocation.FailureMessage != failure || !sameAction)
         {
             throw new InvalidDataException("Saved independent GF invocation differs from its original item and saved owners.");

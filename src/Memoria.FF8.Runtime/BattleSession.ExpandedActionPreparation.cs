@@ -10,7 +10,7 @@ public sealed partial class BattleSession
     private static PreparedActionSeed CapturePreparedActionSeed(BattleSnapshot snapshot, OwnedBattleDefinition definition)
     {
         definition.RequireIdentity(snapshot.Definition);
-        BattleSnapshot captured = NativeBattleStorageSnapshots.CapturePrivate(snapshot with { Definition = null! }) with { Definition = definition.Definition };
+        BattleSnapshot captured = NativeBattleStorageSnapshots.CaptureImmediateActionSeed(snapshot with { Definition = null! }) with { Definition = definition.Definition };
         return new(captured, definition);
     }
 
@@ -127,7 +127,7 @@ public sealed partial class BattleSession
     private void PrepareAndPublishExpandedAction(BattleActionPresentation command)
     {
         BattlePresentationProcess process = expandedPresentationProcess ?? throw new InvalidOperationException("Action preparation requires its attached presentation process.");
-        OwnedBattleDefinition definition = new(this.definition);
+        OwnedBattleDefinition definition = new(this.definition, installedActions);
         PreparedActionSeed before = CapturePreparedActionSeed(CaptureState(definition), definition);
         BattleSession candidate = CreatePreparedHostedActionCandidate(before.Snapshot, ownedDefinition: before.Definition);
         candidate.CommitExpandedAction(command);

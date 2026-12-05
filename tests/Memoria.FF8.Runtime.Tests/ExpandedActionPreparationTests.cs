@@ -11,6 +11,69 @@ public sealed class ExpandedActionPreparationTests
     private const byte CardReward = 4;
     private static readonly MethodInfo AdvanceExpandedAction = typeof(BattleSession).GetMethod("AdvanceExpandedAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
+    [Fact]
+    public void InstalledActionContractComparesReloadedBytesAndExactPresentationFields()
+    {
+        BattleNativeAction installed = Create().ReadDefinition().NativeActions.Single(action => action.Command == 2) with
+        {
+            SupplementalRecord = [6, 9],
+            PresentationInvocation = new(2, 1, 4)
+        };
+        BattleNativeAction restored = JsonSerializer.Deserialize<BattleNativeAction>(JsonSerializer.Serialize(installed))!;
+
+        Assert.False(installed.RawRecord == restored.RawRecord);
+        Assert.False(installed.SupplementalRecord == restored.SupplementalRecord);
+        Assert.True(installed.MatchesInstalledContract(restored));
+        Assert.False(installed.MatchesInstalledContract(restored with { RawRecord = restored.RawRecord.SetItem(0, 1) }));
+        Assert.False(installed.MatchesInstalledContract(restored with { SupplementalRecord = restored.SupplementalRecord.SetItem(1, 10) }));
+        Assert.False(installed.MatchesInstalledContract(restored with { PresentationInvocation = new(2, 1, 5) }));
+        Assert.False(installed.MatchesInstalledContract(restored with { Formula = new(BattleActionDamageFormula.Magic, BattleActionStatusOperation.Remove) }));
+        Assert.False(installed.MatchesInstalledContract(restored with { SupplementalRecord = default }));
+    }
+
+    [Fact]
+    public void ImmediateActionSeedRestoresPrivateCopiesAndPreservesInternalAliases()
+    {
+        uint[] variables = [17, 0, 0, 0, 0, 0, 0, 0];
+        BattleSnapshot live = Create().Capture() with { NativeAiVariables = variables, PersistentAiVariables = variables };
+        BattleSnapshot seed = NativeBattleStorageSnapshots.CaptureImmediateActionSeed(live with { Definition = null! });
+        Assert.Same(variables, seed.NativeAiVariables);
+
+        BattleSnapshot candidate = NativeBattleStorageSnapshots.Restore(seed);
+        BattleSnapshot preflight = NativeBattleStorageSnapshots.Restore(seed);
+        Assert.Same(candidate.NativeAiVariables, candidate.PersistentAiVariables);
+        Assert.Same(preflight.NativeAiVariables, preflight.PersistentAiVariables);
+        candidate.NativeAiVariables![0] = 19;
+        candidate.MagicVitals!.Records[1].Junction.MagicJunctions[0] ^= 1;
+        preflight.NativeAiVariables![1] = 23;
+
+        Assert.Equal(17u, live.NativeAiVariables![0]);
+        Assert.Equal(17u, preflight.NativeAiVariables[0]);
+        Assert.Equal(0u, candidate.NativeAiVariables[1]);
+        Assert.Equal(0u, live.NativeAiVariables[1]);
+        Assert.Equal(live.MagicVitals!.Records[1].Junction.MagicJunctions[0], preflight.MagicVitals!.Records[1].Junction.MagicJunctions[0]);
+        Assert.NotEqual(candidate.MagicVitals.Records[1].Junction.MagicJunctions[0], preflight.MagicVitals.Records[1].Junction.MagicJunctions[0]);
+    }
+
+    [Fact]
+    public void InstalledActionCatalogPreservesCrisisSelectionAndAmbiguity()
+    {
+        BattleDefinition definition = Create().ReadDefinition();
+        BattleNativeAction fire = definition.NativeActions.Single(action => action.Command == 2);
+        BattleNativeAction crisisThree = fire with { ActionId = 267, CrisisLevel = 3 };
+        BattleNativeAction crisisFour = crisisThree with { CrisisLevel = 4 };
+        BattleNativeAction ambiguous = fire with { CrisisLevel = 3 };
+        BattleSession owner = new(definition with { NativeActions = [.. definition.NativeActions, crisisThree, crisisFour, ambiguous] }, BattleAtbMode.TurnBased);
+        MethodInfo find = typeof(BattleSession).GetMethod("FindInstalledNativeAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        Assert.Equal(fire, find.Invoke(owner, [(byte)2, (ushort)1, null]));
+        Assert.Equal(crisisFour, find.Invoke(owner, [(byte)2, (ushort)267, (byte)4]));
+        TargetInvocationException duplicate = Assert.Throws<TargetInvocationException>(() => find.Invoke(owner, [(byte)2, (ushort)1, (byte)3]));
+        TargetInvocationException missing = Assert.Throws<TargetInvocationException>(() => find.Invoke(owner, [(byte)2, (ushort)267, (byte)1]));
+        Assert.IsType<NotSupportedException>(duplicate.InnerException);
+        Assert.IsType<NotSupportedException>(missing.InnerException);
+    }
+
     [Theory]
     [InlineData(BattleAbility.Attack, false)]
     [InlineData(BattleAbility.Magic, false)]

@@ -101,7 +101,7 @@ public sealed partial class BattleSession
         BattlePresentationProcess process = Presentation ?? throw new InvalidOperationException("AI callback requires its presentation process.");
 
         RequireEncounterAllocationCaptureBoundary();
-        OwnedBattleDefinition definition = new(this.definition);
+        OwnedBattleDefinition definition = new(this.definition, installedActions);
         PreparedActionSeed before = CapturePreparedActionSeed(CaptureState(definition), definition);
         BattleModelOwner completionOwner = RequirePresentationModelOwner(process.Graphics.ActorModels.Roster, actor);
         BattleSession candidate = CreatePreparedHostedActionCandidate(before.Snapshot, ownedDefinition: before.Definition);

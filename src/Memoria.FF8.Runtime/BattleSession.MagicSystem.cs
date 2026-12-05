@@ -47,9 +47,9 @@ public sealed partial class BattleSession
         return row is int owner && Enumerable.Range(0, 19).Any(slot => magicVitals.Records[owner].Junction.MagicJunctions[slot] == spellId && magicVitals.JunctionMagicSlotAvailable(owner, slot)) ? owner : null;
     }
 
-    private void InitializeBattleMagic(NativeCharacterVitals? source, bool newEncounter)
+    private void InitializeBattleMagic(NativeCharacterVitals? source, bool newEncounter, bool alreadyOwned = false)
     {
-        magicVitals = source?.DeepCopy();
+        magicVitals = alreadyOwned ? source : source?.DeepCopy();
         if (magicVitals is null)
         {
             return;
@@ -99,7 +99,7 @@ public sealed partial class BattleSession
         }
         if (quote.Allowed && actor.IsPlayer && actor.Magic > 0 && definition.DrawPolicy is { RequireBattleMagicForSpell: true } policy)
         {
-            int? resistance = definition.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Magic && action.Id == spellId)?.DrawResist;
+            int? resistance = installedActions.Find(BattleAbility.Magic, spellId)?.DrawResist;
             return policy.ApplyStockedSpellRequirement(quote, actor.Magic, resistance);
         }
         return quote;
