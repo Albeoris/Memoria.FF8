@@ -176,15 +176,12 @@ internal sealed partial class Ff7ModelAppearance : IFf7ActorAppearance
             }
         }
         Matrix4x4 world = targetToFf7 * Matrix4x4.CreateScale(descriptorRatio) * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256) * Matrix4x4.CreateTranslation(actor.X4096 / 4096f, actor.Y4096 / 4096f, actor.Z4096 / 4096f);
-        if (springParents.Length > 0)
-        {
-            pose = ApplyFieldSprings(actor, pose, world, springDeltaSeconds);
-        }
+        Vector3[]? springPose = springParents.Length > 0 ? PoseFieldSprings(actor, target, pose, world, springDeltaSeconds) : null;
         if (advanceSprings)
         {
             return true;
         }
-        Vector3[] posed = target.PoseSpringPresentationBones(pose, null);
+        Vector3[] posed = springPose ?? target.PoseSpringPresentationBones(pose, null);
         if (posed.Any(vertex => !float.IsFinite(vertex.X) || !float.IsFinite(vertex.Y) || !float.IsFinite(vertex.Z)))
         {
             throw new InvalidDataException("The compatible source pose exceeds finite target geometry coordinates.");

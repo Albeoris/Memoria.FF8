@@ -29,7 +29,7 @@ internal sealed partial class Ff7ModelAppearance
         }
     }
 
-    private Matrix4x4[] ApplyFieldSprings(Ff7ActorVisual actor, Matrix4x4[] pose, Matrix4x4 modelToWorld, float deltaSeconds)
+    private Vector3[]? PoseFieldSprings(Ff7ActorVisual actor, FieldModel target, Matrix4x4[] pose, Matrix4x4 modelToWorld, float deltaSeconds)
     {
         // Keep spring force in FFVIII model units while retaining FFVII world motion and its up axis.
         float scale = new Vector3(modelToWorld.M11, modelToWorld.M12, modelToWorld.M13).Length();
@@ -43,7 +43,7 @@ internal sealed partial class Ff7ModelAppearance
             {
                 if (sameActor && track!.Sample.Tick == sample.Tick)
                 {
-                    return pose;
+                    return null;
                 }
                 if (!sameActor || track!.Sample.Tick != sample.Tick - 1)
                 {
@@ -54,15 +54,35 @@ internal sealed partial class Ff7ModelAppearance
                 track.Sample = sample;
                 _ = track.Simulation.Step(pose, springSpace, deltaSeconds);
                 track.Current = track.Simulation.Capture();
-                return pose;
+                track.PreviousSurface = track.CurrentSurface;
+                track.CurrentSurface = null;
+                if (target.SpringSurface is { } surface)
+                {
+                    Matrix4x4[] sampled = track.Simulation.Pose(pose, springSpace, track.Current, track.Current, 1);
+                    track.CurrentSurface = surface.Capture(target.PosePresentationBones(sampled, null), track.PreviousSurface);
+                }
+                return null;
             }
             if (sameActor && track!.Sample.Tick == sample.Tick && track.Current is { } current)
             {
-                return track.Simulation.Pose(pose, springSpace, track.Previous ?? current, current, sample.Fraction);
+                Matrix4x4[] sampled = track.Simulation.Pose(pose, springSpace, track.Previous ?? current, current, sample.Fraction);
+                Vector3[] positions = target.PosePresentationBones(sampled, null);
+                if (target.SpringSurface is { } surface)
+                {
+                    if (track.CurrentSurface is { } offsets)
+                    {
+                        surface.Sample(positions, track.PreviousSurface ?? offsets, offsets, sample.Fraction);
+                    }
+                    else
+                    {
+                        surface.Constrain(positions);
+                    }
+                }
+                return positions;
             }
         }
         springConstraint ??= new(springParents, geometry.SpringBones);
-        return springConstraint.Constrain(pose, springSpace);
+        return target.PoseSpringPresentationBones(springConstraint.Constrain(pose, springSpace), null);
     }
 
     private sealed class SpringTrack(FieldSpringBoneSimulation simulation)
@@ -71,5 +91,7 @@ internal sealed partial class Ff7ModelAppearance
         internal Ff7ActorSpringSample Sample { get; set; }
         internal FieldSpringBoneSimulation.FieldSpringBonePose? Previous { get; set; }
         internal FieldSpringBoneSimulation.FieldSpringBonePose? Current { get; set; }
+        internal Vector3[]? PreviousSurface { get; set; }
+        internal Vector3[]? CurrentSurface { get; set; }
     }
 }

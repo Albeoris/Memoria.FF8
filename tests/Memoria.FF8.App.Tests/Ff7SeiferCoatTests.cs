@@ -165,6 +165,67 @@ public sealed class Ff7SeiferCoatTests
     [Theory]
     [InlineData("MEMORIA_FF8_GAME_DIR")]
     [InlineData("MEMORIA_FF8_REMASTERED_DIR")]
+    public void TrainSeatingKeepsCoatDisplacementBoundedBetweenAnimationFrames(string editionVariable)
+    {
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8 = Environment.GetEnvironmentVariable(editionVariable);
+        Assert.SkipUnless(Directory.Exists(ff7) && Directory.Exists(ff8), $"Configure MEMORIA_FF7_GAME_DIR and {editionVariable} to test the installed field models.");
+
+        using GameAssets assets = new(ff8!);
+        Ff7Installation installation = Ff7Installation.Discover(ff7!);
+        PcFieldModelDescriptor descriptor = Ff7FieldResources.Load(installation, "tin_1").Models.Models.Single(model => Path.GetFileNameWithoutExtension(model.Hrc).Equals("acgd", StringComparison.OrdinalIgnoreCase));
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        Ff7FieldModelResources original = Ff7FieldModelResources.Load(archive, descriptor);
+        Ff7ModelAppearance appearance = Ff7ModelAppearance.CreateFieldCharacter(assets, (int)CharacterId.Seifer, descriptor, original);
+        Ff7ModelAppearance originalAppearance = Ff7ModelAppearance.CreateFieldCharacter(assets, (int)CharacterId.Seifer, descriptor, original, worldModel: true);
+        Vector3[]? priorDisplacements = null;
+        bool sawCoatMotion = false;
+        long tick = 0;
+        foreach (string clip in new[] { "cded.a", "cdee.a" })
+        {
+            int animation = descriptor.Animations.ToList().FindIndex(name => Path.ChangeExtension(name, ".a").Equals(clip, StringComparison.OrdinalIgnoreCase));
+            Assert.True(animation >= 0);
+            int frames = original.Animations[clip].Frames.Count;
+            for (int frame = 0; frame < frames; frame++)
+            {
+                Ff7ActorSpringSample spring = new(tick++, 0, 0, 1);
+                Ff7ActorVisual actor = new(0, 0, 0, 0, 0, 0, animation, frame * 16)
+                {
+                    PartyCharacter = 1,
+                    LastAnimationFrame = frames - 1,
+                    SpringSample = spring
+                };
+                appearance.AdvanceFieldSprings(actor, descriptor, original, 1f / Ff7FieldTiming.CallbacksPerSecond);
+                for (int part = 1; part <= 4; part++)
+                {
+                    float fraction = part / 4f;
+                    Ff7ActorVisual sample = actor with
+                    {
+                        AnimationFrame16 = frame == 0 ? 0 : (frame - 1) * 16 + part * 4,
+                        SpringSample = spring with { Fraction = fraction }
+                    };
+                    Assert.True(appearance.TrySampleVertices(sample, descriptor, original, out var posed));
+                    Assert.True(originalAppearance.TrySampleVertices(sample, descriptor, original, out var unmodified));
+                    float height = unmodified.Max(vertex => vertex.Z) - unmodified.Min(vertex => vertex.Z);
+                    Vector3[] displacements = posed.Select((vertex, index) => vertex - unmodified[index]).ToArray();
+                    float maximum = displacements.Max(displacement => displacement.Length());
+                    Assert.True(maximum <= height * 0.75f, $"{clip} {frame}:{part} displaced the coat by {maximum} at height {height}.");
+                    if (priorDisplacements is not null && frame > 0)
+                    {
+                        float change = displacements.Select((displacement, index) => Vector3.Distance(displacement, priorDisplacements[index])).Max();
+                        Assert.True(change <= height * 0.25f, $"{clip} {frame}:{part} changed the coat displacement by {change} at height {height}.");
+                    }
+                    sawCoatMotion |= maximum > 1;
+                    priorDisplacements = displacements;
+                }
+            }
+        }
+        Assert.True(sawCoatMotion);
+    }
+
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_DIR")]
     public void EnabledCoatModValidatesTheSharedLibraryBeforeLoadingItsFieldClips(string editionVariable)
     {
         string? game = Environment.GetEnvironmentVariable(editionVariable);

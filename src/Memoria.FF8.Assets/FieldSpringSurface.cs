@@ -7,6 +7,9 @@ internal sealed class FieldSpringSurface
 {
     private const float ContactTolerance = 0.001f;
     private const float Clearance = 0.05f;
+    private const float MaxTravelPerEdge = 0.75f;
+    private const float RetainedOffset = 0.6f;
+    private const float MaxInterpolationCorrection = 0.125f;
     private readonly SurfaceTriangle[] triangles;
     private readonly Triangle[] body;
     private readonly int[] weldedVertices;
@@ -164,16 +167,67 @@ internal sealed class FieldSpringSurface
 
     internal void Constrain(Vector3[] positions)
     {
+        Solve(positions, null, null, 0, null);
+    }
+
+    internal Vector3[] Capture(Vector3[] positions, Vector3[]? previous)
+    {
+        Vector3[] offsets = new Vector3[positions.Length];
+        Solve(positions, previous, null, 1 - RetainedOffset, offsets);
+        return offsets;
+    }
+
+    internal void Sample(Vector3[] positions, Vector3[] previous, Vector3[] current, float fraction)
+    {
+        Solve(positions, previous, current, fraction, null);
+    }
+
+    private void Solve(Vector3[] positions, Vector3[]? previous, Vector3[]? current, float fraction, Vector3[]? offsets)
+    {
         Span<PoseTriangle> obstacles = body.Length <= 512 ? stackalloc PoseTriangle[body.Length] : new PoseTriangle[body.Length];
         for (int i = 0; i < body.Length; i++)
         {
             obstacles[i] = Sample(body[i], positions);
         }
 
+        // Tether the vertices to the spring pose. A contact across a pinned edge can be
+        // impossible to satisfy and must not stretch the free corner across the model.
+        Vector3[] posed = (Vector3[])positions.Clone();
+        float[] travel = new float[positions.Length];
+        foreach (SurfaceTriangle face in triangles)
+        {
+            var (a, b, c) = face.Indices;
+            float ab = Vector3.Distance(posed[a], posed[b]);
+            float bc = Vector3.Distance(posed[b], posed[c]);
+            float ca = Vector3.Distance(posed[c], posed[a]);
+            travel[a] = MathF.Max(travel[a], MathF.Max(ab, ca) * face.Movable.X * MaxTravelPerEdge);
+            travel[b] = MathF.Max(travel[b], MathF.Max(ab, bc) * face.Movable.Y * MaxTravelPerEdge);
+            travel[c] = MathF.Max(travel[c], MathF.Max(bc, ca) * face.Movable.Z * MaxTravelPerEdge);
+        }
+
+        bool moved = false;
+        // Mid-frame contacts can refine the interpolated offsets. The refinement fades
+        // to zero at each endpoint so rendering cannot replace a committed solution.
+        float residualLimit = MaxInterpolationCorrection * 4 * fraction * (1 - fraction);
+        Vector3[]? seed = null;
+        if (previous is not null)
+        {
+            foreach (int vertex in surfaceVertices)
+            {
+                if (weldedVertices[vertex] == vertex)
+                {
+                    moved |= Move(vertex, Vector3.Lerp(previous[vertex], current?[vertex] ?? Vector3.Zero, fraction));
+                }
+            }
+        }
+        if (current is not null)
+        {
+            seed = (Vector3[])positions.Clone();
+        }
+
         // Converge shared cloth vertices without moving the attachments or the collision mesh.
         const int passes = 24;
-        bool moved = false;
-        for (int pass = 0; pass < passes; pass++)
+        for (int pass = 0; pass < passes && (seed is null || residualLimit > 0); pass++)
         {
             bool adjusted = false;
             foreach (var face in triangles)
@@ -212,10 +266,9 @@ internal sealed class FieldSpringSurface
                 Vector3 movable = face.Movable * weights;
                 float response = Vector3.Dot(movable, weights);
                 Vector3 correction = normal * (depth / response);
-                positions[indices.A] += correction * movable.X;
-                positions[indices.B] += correction * movable.Y;
-                positions[indices.C] += correction * movable.Z;
-                adjusted = true;
+                adjusted |= Move(indices.A, correction * movable.X);
+                adjusted |= Move(indices.B, correction * movable.Y);
+                adjusted |= Move(indices.C, correction * movable.Z);
             }
             if (!adjusted)
             {
@@ -225,10 +278,34 @@ internal sealed class FieldSpringSurface
         }
         if (moved)
         {
-            for (int i = 0; i < weldedVertices.Length; i++)
+            foreach (int vertex in surfaceVertices)
             {
-                positions[i] = positions[weldedVertices[i]];
+                positions[vertex] = positions[weldedVertices[vertex]];
+                if (offsets is not null)
+                {
+                    offsets[vertex] = positions[vertex] - posed[vertex];
+                }
             }
+        }
+
+        bool Move(int vertex, Vector3 correction)
+        {
+            Vector3 next = positions[vertex] + correction;
+            if (seed is not null)
+            {
+                next = ClampTravel(next, seed[vertex], travel[vertex] * residualLimit);
+            }
+            next = ClampTravel(next, posed[vertex], travel[vertex]);
+            bool adjusted = Vector3.DistanceSquared(next, positions[vertex]) > ContactTolerance * ContactTolerance;
+            positions[vertex] = next;
+            return adjusted;
+        }
+
+        static Vector3 ClampTravel(Vector3 next, Vector3 origin, float maximum)
+        {
+            Vector3 offset = next - origin;
+            float length = offset.Length();
+            return length > maximum ? origin + offset * (maximum / length) : next;
         }
     }
 
