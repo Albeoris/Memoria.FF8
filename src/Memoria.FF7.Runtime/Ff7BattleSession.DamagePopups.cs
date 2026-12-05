@@ -62,6 +62,26 @@ public sealed partial class Ff7BattleSession
         return contacts is { Count: > 1 } ? [.. contacts] : null;
     }
 
+    private void PublishGuestDamagePopups()
+    {
+        List<Ff7BattleHit>? contacts = capturedDamageContacts;
+        capturedDamageContacts = null;
+        if (contacts is not { Count: > 0 })
+        {
+            return;
+        }
+        // A guest composite can settle several distinct actors at once. Keep the most recent
+        // label per actor, as with successive single guest contacts, and age each separately.
+        Dictionary<int, Ff7BattleDamagePopup> targets = new();
+        int targetMask = 0;
+        foreach (Ff7BattleHit hit in contacts)
+        {
+            targets[hit.Target] = new(hit);
+            targetMask |= 1 << hit.Target;
+        }
+        PublishDamagePopups(targets.Values, targetMask);
+    }
+
     private Ff7BattleActionState ReleaseDamagePopups(Ff7BattleActionState action, int? target = null)
     {
         if (action.PendingDamagePopups is not { } pending || target is int slot && !pending.Any(hit => hit.Target == slot))
@@ -89,9 +109,14 @@ public sealed partial class Ff7BattleSession
                 remaining.Add(hit);
             }
         }
-        ImmutableArray<Ff7BattleDamagePopup> earlier = state.ReleasedDamagePopups ?? [];
-        state = state with { ReleasedDamagePopups = [.. earlier.Where(popup => !popup.HasExpired(Tick) || Tick - popup.Hit.Tick < LogicUpdatesPerSecond).Concat(released).TakeLast(MaximumContactBatch * 2)] };
+        PublishDamagePopups(released);
         return action with { PendingDamagePopups = remaining.Count == 0 ? null : remaining.ToImmutable() };
+    }
+
+    private void PublishDamagePopups(IEnumerable<Ff7BattleDamagePopup> released, int replaceUnstaggeredTargets = 0)
+    {
+        ImmutableArray<Ff7BattleDamagePopup> earlier = state.ReleasedDamagePopups ?? [];
+        state = state with { ReleasedDamagePopups = [.. earlier.Where(popup => (popup.Staggered || (replaceUnstaggeredTargets & (1 << popup.Hit.Target)) == 0) && (!popup.HasExpired(Tick) || Tick - popup.Hit.Tick < LogicUpdatesPerSecond)).Concat(released).TakeLast(MaximumContactBatch * 2)] };
     }
 
     private static void ValidateDamagePopupSnapshot(Ff7BattleSnapshot snapshot)

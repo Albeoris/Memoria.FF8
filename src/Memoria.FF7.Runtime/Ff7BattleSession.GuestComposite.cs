@@ -431,6 +431,10 @@ public sealed partial class Ff7BattleSession
                 ordinals.Add(ordinal);
             }
         }
+        if (ordinals.Count != 0)
+        {
+            capturedDamageContacts = [];
+        }
         foreach (int ordinal in ordinals)
         {
             Ff7BattleGuestCompositeContact contact = current.Contacts[ordinal];
@@ -445,6 +449,10 @@ public sealed partial class Ff7BattleSession
             state = state with { DisplayedHit = state.LastHit };
             settled = settled.Add(ordinal);
             current = current with { NextContact = current.NextContact + 1, SettledContacts = settled };
+        }
+        if (ordinals.Count != 0)
+        {
+            PublishGuestDamagePopups();
         }
         PresentedGuestContacts = ordinals.Select(ordinal => current.Contacts[ordinal]).ToImmutableArray();
         active = active with { GuestComposite = current, Applied = current.NextContact == current.Contacts.Length, GuestContinuation = state.Action?.GuestContinuation ?? active.GuestContinuation };

@@ -101,6 +101,53 @@ public sealed class Ff7GuestGroupMagicTests
     }
 
     [Fact]
+    public void Simultaneous_guest_contacts_keep_each_targets_popup_and_apply_damage_once()
+    {
+        using Fixture fixture = new();
+        Ff7BattleSession battle = fixture.Battle;
+        fixture.Guest.PublishTogether = true;
+        Dictionary<int, uint> before = battle.Actors.Where(actor => actor.Actor.Slot >= 4).ToDictionary(actor => actor.Actor.Slot, actor => actor.Actor.HitPoints);
+        Assert.True(battle.Submit(0, Ff7BattleCommand.Magic, GroupProbe.Ability, 0x30));
+        for (int tick = 0; tick < 1000 && battle.PresentedGuestContacts.IsEmpty; tick++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+
+        Assert.Equal(2, battle.PresentedGuestContacts.Length);
+        Ff7BattleDamagePopup[] popups = battle.DamagePopups().ToArray();
+        Assert.Equal(new[] { 4, 5 }, popups.Select(popup => popup.Hit.Target).Order());
+        Assert.NotEqual(battle.GuestEffectTargetAnchor(4), battle.GuestEffectTargetAnchor(5));
+        Dictionary<int, uint> settled = before.ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (Ff7BattleDamagePopup popup in popups)
+        {
+            Ff7BattleHit hit = popup.Hit;
+            Ff7BattleGuestPreparedContact receipt = Assert.Single(fixture.Guest.Prepared, contact => contact.PreparedContact!.Invocation.TargetSlot == hit.Target).PreparedContact!;
+            Assert.Equal(receipt.Receipt.Damage, hit.Damage);
+            Assert.True(hit.Damage.Damage > 0);
+            Assert.Equal(0, popup.AgeAt(battle.Tick));
+            settled[hit.Target] = (uint)Math.Max(0, (long)before[hit.Target] - hit.Damage.Damage);
+        }
+        Assert.Equal(settled, HitPoints());
+        Assert.Equal(popups, battle.DamagePopups());
+        Assert.Equal(settled, HitPoints());
+
+        for (int tick = 0; tick < Ff7BattleSession.LogicUpdatesPerSecond - 1; tick++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Assert.Equal(popups, battle.DamagePopups());
+        Assert.Equal(settled, HitPoints());
+        battle.Advance(waitForCommand: true);
+        Assert.Empty(battle.DamagePopups());
+        Assert.Equal(settled, HitPoints());
+        Assert.True(fixture.Guest.Completed);
+        Assert.Equal(1, fixture.Guest.BeginCalls);
+        Assert.Equal(3, fixture.Guest.Stock);
+
+        Dictionary<int, uint> HitPoints() => battle.Actors.Where(actor => actor.Actor.Slot >= 4).ToDictionary(actor => actor.Actor.Slot, actor => actor.Actor.HitPoints);
+    }
+
+    [Fact]
     public void AllTargetGroupUsesTheWholeBattlefieldAndPublishesAlliesAndEnemies()
     {
         using Fixture fixture = new(allTargets: true);
@@ -557,6 +604,7 @@ public sealed class Ff7GuestGroupMagicTests
         public int? BlockedTarget { get; set; }
         public bool RejectPrepared { get; set; }
         public bool RepeatFirstTarget { get; set; }
+        public bool PublishTogether { get; set; }
         public bool ReverseOrder { get; set; }
         public Action? BeginAction { get; set; }
         public bool Completed { get; private set; }
@@ -601,6 +649,11 @@ public sealed class Ff7GuestGroupMagicTests
         public virtual Ff7BattleGuestAttackUpdate Advance(long hostTick)
         {
             HostTick = hostTick;
+            if (PublishTogether && published == 0)
+            {
+                published = Prepared.Count;
+                return new(null, false) { GroupHits = Prepared };
+            }
             if (published < Prepared.Count)
             {
                 Ff7BattleGuestPhysicalHit hit = Prepared[RepeatFirstTarget ? 0 : ReverseOrder ? Prepared.Count - 1 - published : published];
