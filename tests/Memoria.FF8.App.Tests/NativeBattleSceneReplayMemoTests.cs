@@ -176,6 +176,82 @@ public sealed class NativeBattleSceneReplayMemoTests
     }
 
     [Fact]
+    public void Published_independent_words_survive_an_unrelated_bank_change_and_follow_the_current_sources()
+    {
+        Fixture fixture = Create();
+        var originalPool = fixture.Frame.SceneReplaySources!;
+        NativeBattleSceneReplaySource leaf = originalPool[1];
+        var firstPool = originalPool.Add(2, leaf with { Callback = 2 });
+        var nextPool = originalPool.Add(3, leaf with { Callback = 3 });
+        Capture capture = new();
+        BattleRenderer renderer = Renderer(capture);
+        renderer.RetainPublishedSceneModelReplacements = true;
+        CountingSource source = new(fixture.SourceTextures);
+        ReadOnlyMemory<ushort> first = Draw(firstPool, source, new(255, 0, 0, 255));
+        Assert.Equal(1, source.Replays);
+        Assert.Equal(first, Draw(nextPool, source, new(255, 0, 0, 255)));
+        Assert.Equal(1, source.Replays);
+
+        var changedPool = nextPool.SetItem(1, WithColor(leaf, 0x03E0));
+        ReadOnlyMemory<ushort> changed = Draw(changedPool, source, new(0, 255, 0, 255));
+        Assert.NotEqual(first, changed);
+        Assert.Equal(2, source.Replays);
+
+        source.Generation++;
+        source.Tint = new(0, 0, 255, 255);
+        ReadOnlyMemory<ushort> nextGeneration = Draw(changedPool.SetItem(3, leaf with { Callback = 4 }), source, source.Tint.Value);
+        Assert.NotEqual(changed, nextGeneration);
+        Assert.Equal(3, source.Replays);
+
+        CountingSource replacement = new(fixture.SourceTextures) { Tint = new(255, 0, 0, 255) };
+        ReadOnlyMemory<ushort> nextTextureSource = Draw(changedPool.SetItem(3, leaf with { Callback = 5 }), replacement, replacement.Tint.Value);
+        Assert.NotEqual(nextGeneration, nextTextureSource);
+        Assert.Equal(1, replacement.Replays);
+
+        renderer.TextureFiltering = true;
+        Assert.NotEqual(nextTextureSource, Draw(changedPool.SetItem(3, leaf with { Callback = 6 }), replacement, replacement.Tint.Value));
+
+        ReadOnlyMemory<ushort> Draw(ImmutableDictionary<long, NativeBattleSceneReplaySource> pool, CountingSource textureSource, Rgba32 expected)
+        {
+            NativeBattlePreparedPrimitiveFrame frame = Consumer(pool, 1);
+            Render(renderer, frame, textureSource);
+            Assert.Equal(expected, capture.Image![100, 100]);
+            Capture coldCapture = new();
+            BattleRenderer cold = Renderer(coldCapture);
+            cold.TextureFiltering = renderer.TextureFiltering;
+            Render(cold, frame, new(fixture.SourceTextures) { Tint = textureSource.Tint });
+            Assert.Equal(coldCapture.Image!.Pixels, capture.Image.Pixels);
+            ReadOnlyMemory<ushort> words = ReplayWords(renderer, 1);
+            Assert.Equal(320 * 216, words.Length);
+            Assert.Equal(ReplayWords(cold, 1).ToArray(), words.ToArray());
+            return words;
+        }
+    }
+
+    [Fact]
+    public void Published_nested_words_are_rebuilt_when_the_nested_source_changes()
+    {
+        Fixture fixture = Create();
+        NativeBattleSceneReplaySource child = fixture.Frame.SceneReplaySources![1];
+        NativeBattleSceneReplaySource root = new(Consumer(ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty, 1), OuterTextures, BattleSceneVisibleArea.Native);
+        var pool = fixture.Frame.SceneReplaySources.Add(2, root);
+        Capture capture = new();
+        BattleRenderer renderer = Renderer(capture);
+        renderer.RetainPublishedSceneModelReplacements = true;
+        Render(renderer, Consumer(pool, 2), null);
+        Assert.Equal(new Rgba32(255, 0, 0, 255), capture.Image![40, 100]);
+        ReadOnlyMemory<ushort> first = ReplayWords(renderer, 2);
+
+        NativeBattlePreparedPrimitiveFrame next = Consumer(pool.SetItem(1, WithColor(child, 0x03E0)), 2);
+        Render(renderer, next, null);
+        Assert.Equal(new Rgba32(0, 255, 0, 255), capture.Image![40, 100]);
+        Assert.NotEqual(first, ReplayWords(renderer, 2));
+        BattleRenderer cold = Renderer(new());
+        Render(cold, next, null);
+        Assert.Equal(ReplayWords(cold, 2).ToArray(), ReplayWords(renderer, 2).ToArray());
+    }
+
+    [Fact]
     public void Populated_UI_and_nonempty_replacements_bypass_persistent_words()
     {
         Fixture fixture = Create();
@@ -213,7 +289,7 @@ public sealed class NativeBattleSceneReplayMemoTests
         NativeBattlePreparedPrimitiveFrame frame = fixture.Frame with { SceneReplaySources = pool };
         NativeBattlePcTextureWindowPixels ordered = frame.LastTextureSnapshots!.Value[0];
         NativeBattleSceneCopyRegion copy = ordered.SceneCopies!.Value[0];
-        NativeBattlePreparedPrimitiveFrame otherRegion = frame with { LastTextureSnapshots = [ordered with { SceneCopies = [copy with { SourceX = 128 }] }] };
+        NativeBattlePreparedPrimitiveFrame otherRegion = frame with { SceneReplaySources = pool.Add(2, original with { Callback = 2 }), LastTextureSnapshots = [ordered with { SceneCopies = [copy with { SourceX = 128 }] }] };
         NativeBattleTextureReplacement red = new(stage.DrawMode.TexturePage!.Value, 0, 0, 0, 256, 256, Solid(new(255, 0, 0, 255)), 256, [], []) { SourceOwner = stageOwner };
         NativeBattleTextureReplacement[] firstPublication = [red];
         NativeBattleTextureReplacement[] secondPublication = [red with { Image = Solid(new(0, 255, 0, 255)) }];
@@ -380,23 +456,38 @@ public sealed class NativeBattleSceneReplayMemoTests
     public void The_memo_does_not_keep_its_source_pool_or_frames_alive()
     {
         BattleRenderer renderer = Renderer(new());
-        WeakReference pool = PopulateWeak(renderer);
-        for (int attempt = 0; attempt < 3 && pool.IsAlive; attempt++)
+        renderer.RetainPublishedSceneModelReplacements = true;
+        (WeakReference pool, WeakReference leaf) = PopulateWeak(renderer);
+        for (int attempt = 0; attempt < 3 && (pool.IsAlive || leaf.IsAlive); attempt++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
         }
         Assert.False(pool.IsAlive);
+        Assert.False(leaf.IsAlive);
         GC.KeepAlive(renderer);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference PopulateWeak(BattleRenderer renderer)
+    private static (WeakReference Pool, WeakReference Leaf) PopulateWeak(BattleRenderer renderer)
     {
         Fixture fixture = Create();
         Render(renderer, fixture.Frame, null);
-        return new(fixture.Frame.SceneReplaySources!);
+        NativeBattleSceneReplaySource leaf = fixture.Frame.SceneReplaySources![1];
+        ReadOnlyMemory<ushort> first = ReplayWords(renderer, 1);
+        var next = fixture.Frame.SceneReplaySources.Add(2, leaf with { Callback = 2 });
+        Render(renderer, Consumer(next, 1), null);
+        Assert.Equal(first, ReplayWords(renderer, 1));
+        return (new(next), new(leaf));
+    }
+
+    private static ReadOnlyMemory<ushort> ReplayWords(BattleRenderer renderer, long id)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        object context = typeof(BattleRenderer).GetField("sceneReplayContext", fields)!.GetValue(renderer)!;
+        var words = (Dictionary<long, ReadOnlyMemory<ushort>>)context.GetType().GetField("Words", fields)!.GetValue(context)!;
+        return words[id];
     }
 
     private sealed record Fixture(NativeBattlePreparedPrimitiveFrame Frame, NativeBattleEffectTextureState SourceTextures);

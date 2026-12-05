@@ -28,6 +28,7 @@ public sealed partial class BattleRenderer
         internal NativeBattlePreparedPrimitiveFrame? DemandFrame;
         internal NativeBattleEffectTextureState? DemandTextures;
         internal Dictionary<long, PixelBounds>? Demand;
+        internal bool HasNestedReplay;
     }
 
     private sealed class SceneReplayMemo
@@ -39,7 +40,7 @@ public sealed partial class BattleRenderer
         internal required long TextureGeneration;
         internal required bool TextureFiltering;
         internal required long[] Dependencies;
-        internal readonly Dictionary<long, (ushort[] Words, long[] Dependencies, PixelBounds? Clipped)> Roots = [];
+        internal readonly Dictionary<long, (ushort[] Words, long[] Dependencies, PixelBounds? Clipped, WeakReference<NativeBattleSceneReplaySource>? IndependentSource)> Roots = [];
         internal readonly Queue<long> Order = [];
         internal readonly Dictionary<SceneCopyTextureKey, PixelImage> Images = [];
         private readonly Queue<(SceneCopyTextureKey Key, long Bytes)> imageOrder = [];
@@ -63,19 +64,32 @@ public sealed partial class BattleRenderer
             imageBytes += retained;
         }
 
-        internal void Add(long id, ushort[] words, PixelBounds? clipped)
+        internal void Add(long id, ushort[] words, PixelBounds? clipped, WeakReference<NativeBattleSceneReplaySource>? independentSource)
         {
+            var entry = (words, Dependencies, clipped, independentSource);
             if (Roots.ContainsKey(id))
             {
-                Roots[id] = (words, Dependencies, clipped);
+                Roots[id] = entry;
                 return;
             }
             while (Roots.Count >= 64)
             {
                 Roots.Remove(Order.Dequeue());
             }
-            Roots.Add(id, (words, Dependencies, clipped));
+            Roots.Add(id, entry);
             Order.Enqueue(id);
+        }
+
+        internal void KeepIndependentRoots(SceneReplayMemo previous, ImmutableDictionary<long, NativeBattleSceneReplaySource> sources)
+        {
+            foreach (long id in previous.Order)
+            {
+                var entry = previous.Roots[id];
+                if (entry.IndependentSource is { } source && source.TryGetTarget(out var original) && sources.TryGetValue(id, out var current) && ReferenceEquals(original, current))
+                {
+                    Add(id, entry.Words, entry.Clipped, source);
+                }
+            }
         }
     }
 
@@ -161,10 +175,12 @@ public sealed partial class BattleRenderer
         }
         long generation = textureSource?.Generation ?? 0;
         IReadOnlyList<NativeBattleTextureReplacement>? publication = replacedModels ? replacements : null;
-        if (sceneReplayMemo is not { } memo || !memo.Sources.TryGetTarget(out var previous) || !ReferenceEquals(previous, sources) || memo.Capabilities != capabilities ||
-            !ReferenceEquals(memo.ModelReplacements, publication) || !ReferenceEquals(memo.TextureSource, textureSource) || memo.TextureGeneration != generation || memo.TextureFiltering != TextureFiltering)
+        SceneReplayMemo? previousMemo = sceneReplayMemo;
+        bool sameMaterials = previousMemo is not null && previousMemo.Capabilities == capabilities && ReferenceEquals(previousMemo.ModelReplacements, publication) &&
+            ReferenceEquals(previousMemo.TextureSource, textureSource) && previousMemo.TextureGeneration == generation && previousMemo.TextureFiltering == TextureFiltering;
+        if (!sameMaterials || !previousMemo!.Sources.TryGetTarget(out var previous) || !ReferenceEquals(previous, sources))
         {
-            sceneReplayMemo = new()
+            SceneReplayMemo memo = new()
             {
                 Sources = new(sources),
                 Capabilities = capabilities,
@@ -175,6 +191,12 @@ public sealed partial class BattleRenderer
                 // With at most64 pool IDs this conservative footprint cannot exceed a valid render's source bound.
                 Dependencies = sources.Keys.ToArray()
             };
+            // The next completed draw can replace an unrelated bank while a published scene copy still reads the same root.
+            if (sameMaterials && RetainPublishedSceneModelReplacements)
+            {
+                memo.KeepIndependentRoots(previousMemo!, sources);
+            }
+            sceneReplayMemo = memo;
         }
         sceneReplayContext.Memo = sceneReplayMemo;
     }
@@ -370,6 +392,11 @@ public sealed partial class BattleRenderer
 
     private ReadOnlyMemory<ushort> ReplaySceneWords(NativeBattlePreparedPrimitiveFrame frame, long id, NativeBattlePrimitiveCapabilities? capabilities, NativeBattleSceneCopyRegion? region)
     {
+        bool root = sceneReplayContext.Active.Count == 0;
+        if (!root)
+        {
+            sceneReplayContext.HasNestedReplay = true;
+        }
         PixelBounds? requested = region is null ? null : SceneReplayWordBounds(region);
         PixelBounds? clipped = null;
         if (sceneReplayContext.Words.TryGetValue(id, out ReadOnlyMemory<ushort> cached))
@@ -404,7 +431,6 @@ public sealed partial class BattleRenderer
             sceneReplayContext.Words.Add(id, words);
             return words;
         }
-        bool root = sceneReplayContext.Active.Count == 0;
         if (root && sceneReplayContext.Memo is { } memo && memo.Roots.TryGetValue(id, out var retained) &&
             (retained.Clipped is not { } savedBounds || requested is { } requestedBounds && ContainsSceneReplayWords(savedBounds, requestedBounds)))
         {
@@ -424,6 +450,10 @@ public sealed partial class BattleRenderer
         if (!sceneReplayContext.Active.Add(id) || sceneReplayContext.Requested.Count > 64 || (long)sceneReplayContext.Active.Count * Width * Height * 8 > 256L * 1024 * 1024)
         {
             throw new InvalidDataException("Scene replay requires an acyclic bounded source graph.");
+        }
+        if (root)
+        {
+            sceneReplayContext.HasNestedReplay = false;
         }
         SceneReplayBuffer? buffer = null;
         BattleRenderer? renderer = null;
@@ -483,9 +513,10 @@ public sealed partial class BattleRenderer
             {
                 sceneReplayContext.ClippedWords.Add(id, bound);
             }
-            if (root)
+            if (root && sceneReplayContext.Memo is { } resultMemo)
             {
-                sceneReplayContext.Memo?.Add(id, words, clipped);
+                WeakReference<NativeBattleSceneReplaySource>? independentSource = RetainPublishedSceneModelReplacements && !sceneReplayContext.HasNestedReplay && sourceFrame.LastPcRenderTail is null ? new(source) : null;
+                resultMemo.Add(id, words, clipped, independentSource);
             }
             return words;
         }
