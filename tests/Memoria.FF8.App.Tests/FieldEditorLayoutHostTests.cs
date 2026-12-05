@@ -16,7 +16,7 @@ public sealed class FieldEditorLayoutHostTests
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(60));
         CancellationToken token = deadline.Token;
         string mods = Directory.CreateDirectory(TestResources.ArtifactFile("field-layout-mods")).FullName;
-        await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation, FieldId: fieldId, ResourceLanguage: "en", GraphicsBackend: GraphicsBackend.Direct3D11, ModsDirectory: mods) { IsAuthoringPreview = true }, token);
+        await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation, FieldId: fieldId, ResourceLanguage: "en", GraphicsBackend: GraphicsBackend.Auto, ModsDirectory: mods) { IsAuthoringPreview = true }, token);
         host.SetViewport(640, 480);
         FieldEditorPlayStatus status;
         do

@@ -14,9 +14,6 @@ public sealed class GpuBattleVertexStreamTests
     [InlineData(true, 116)]
     public void Battle_stream_preserves_pixels_and_draw_order_with_screen_and_atlas_vertices(bool atlas, int stride)
     {
-#if MEMORIA_NATIVE
-        Assert.Skip("The offscreen WindowsDX test device is unavailable on the Native host.");
-#endif
         using GpuTestDevice device = new();
         using GpuTriangleRenderer original = new(device.Device);
         using GpuTriangleRenderer battle = GpuTriangleRenderer.CreateBattleRenderer(device.Device);

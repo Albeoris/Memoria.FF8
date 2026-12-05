@@ -50,13 +50,18 @@ public sealed class FieldEditorLaunchTests
             string engine = Path.Combine(Directory.CreateDirectory(Path.Combine(bin, "Memoria.FF8.App", "release")).FullName, "Memoria.FF8.exe");
             File.WriteAllBytes(editor, []);
             File.WriteAllBytes(engine, []);
-            File.WriteAllText(Path.ChangeExtension(engine, ".deps.json"), "{\"libraries\":{\"MonoGame.Framework.WindowsDX/3.8\":{}}}");
-            var start = GameInstallationSelection.CreateFieldEditorStartInfo(launcher, temp.FullName, GraphicsBackend.Direct3D11, "en", null, null, null, HostPlatform.Windows);
+            string manifest = Path.ChangeExtension(engine, ".deps.json");
+            File.WriteAllText(manifest, """{"libraries":{"MonoGame.Runtime.Windows.DX12/3.8":{}}}""");
+            var start = GameInstallationSelection.CreateFieldEditorStartInfo(launcher, temp.FullName, GraphicsBackend.Direct3D12, "en", null, null, null, HostPlatform.Windows);
             string? configuredEditor = ConfiguredExecutable("MEMORIA_FF8_FIELD_EDITOR_PATH");
             string? configuredEngine = ConfiguredExecutable("MEMORIA_FF8_APP_PATH");
             Assert.Equal(configuredEditor ?? editor, start.FileName);
             Assert.Equal(configuredEngine ?? engine, start.ArgumentList[1]);
             Assert.Equal(configuredEngine, FieldEditorDevelopmentInstall.FindEngine(launcher, HostPlatform.Windows, GraphicsBackend.Vulkan));
+            File.WriteAllText(manifest, """{"libraries":{"MonoGame.Framework.WindowsDX/3.8":{}}}""");
+            Assert.Equal(configuredEngine, FieldEditorDevelopmentInstall.FindEngine(launcher, HostPlatform.Windows, GraphicsBackend.Auto));
+            File.WriteAllText(manifest, """{"libraries":{"MonoGame.Runtime.Windows.Vulkan/3.8":{}}}""");
+            Assert.Equal(configuredEngine ?? engine, FieldEditorDevelopmentInstall.FindEngine(launcher, HostPlatform.Windows, GraphicsBackend.Auto));
         }
         finally
         {

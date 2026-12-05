@@ -52,7 +52,7 @@ Start with [installation and first launch](players/getting-started.md), then use
 | [New Game+ ownership](developers/new-game-plus.md) | Completion purpose, detached setup, starting definitions, reward policies and migrations. |
 | [Excluded runtime ownership](developers/gameplay-runtime-ownership.md) | Nested state classification, restoration sources and required save regression checks. |
 | [Cross-platform migration](developers/cross-platform.md) | Portable projects, launcher/audio contracts and remaining native host gates. |
-| [Windows graphics hosts](developers/graphics-backends.md) | Shared-source DX11/Vulkan payloads, backend selection and initialization diagnostics. |
+| [Desktop graphics hosts](developers/graphics-backends.md) | Direct3D 12 and Vulkan payloads, backend selection and initialization diagnostics. |
 | [Shader artifacts](developers/shaders.md) | Reproducible backend profiles, manifests and shipped-payload checks. |
 | [Native graphics packages](developers/native-graphics-packages.md) | MonoGame binary selection, release pins, provenance and source builds. |
 | [Linux testing from Windows](developers/linux-testing.md) | One-command WSL2 or SSH testing, reusable builds, Vulkan diagnostics and setup. |

@@ -1,11 +1,3 @@
-#if VULKAN || DIRECTX12
-#define PS_PROFILE ps_6_0
-#define SAMPLE_TEXTURE(textureName, samplerName, uv) textureName.Sample(samplerName, uv)
-#else
-#define PS_PROFILE ps_4_0
-#define SAMPLE_TEXTURE(textureName, samplerName, uv) tex2D(samplerName, uv)
-#endif
-
 float Time;
 float Aspect;
 float InverseHeight;
@@ -16,13 +8,8 @@ float3 MeteorObjectAxisX;
 float3 MeteorObjectAxisY;
 float3 MeteorObjectAxisZ;
 float2 MeteorTailOffsets[9];
-#if VULKAN || DIRECTX12
 Texture2D Texture : register(t0);
 sampler TextureSampler : register(s0) = sampler_state
-#else
-texture Texture;
-sampler TextureSampler = sampler_state
-#endif
 {
     Texture = <Texture>;
     MinFilter = Linear;
@@ -396,7 +383,7 @@ float4 SurfacePixel(float4 position : SV_POSITION, float4 color : COLOR0, float2
 
 float4 CompositePixel(float4 position : SV_POSITION, float4 color : COLOR0, float2 uv : TEXCOORD0) : SV_TARGET
 {
-    float3 result = SAMPLE_TEXTURE(Texture, TextureSampler, uv).rgb;
+    float3 result = Texture.Sample(TextureSampler, uv).rgb;
     float2 p = float2((uv.x - 0.5) * Aspect, uv.y);
     float wordmarkScale = min(1.0, Aspect / (1600.0 / 900.0));
     float underlineY = 469.0 / 900.0 + 103.0 / 900.0 * wordmarkScale;
@@ -414,7 +401,7 @@ technique Surface
 {
     pass Pass0
     {
-        PixelShader = compile PS_PROFILE SurfacePixel();
+        PixelShader = compile ps_6_0 SurfacePixel();
     }
 }
 
@@ -422,6 +409,6 @@ technique Composite
 {
     pass Pass0
     {
-        PixelShader = compile PS_PROFILE CompositePixel();
+        PixelShader = compile ps_6_0 CompositePixel();
     }
 }

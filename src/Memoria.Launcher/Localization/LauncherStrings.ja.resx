@@ -254,6 +254,12 @@ FFmpeg はサードパーティー製の独立した LGPL 依存コンポーネ�
   <data name="Core.GraphicsHelp" xml:space="preserve">
     <value>共通エンジンで使用する描画方式を選びます。</value>
   </data>
+  <data name="Core.GraphicsMigrationNotice" xml:space="preserve">
+    <value>Direct3D 11 のサポートは終了しました。グラフィックス API を {0} に変更しました。</value>
+  </data>
+  <data name="Core.GraphicsRequiresDirect3D12Runtime" xml:space="preserve">
+    <value>Direct3D 12 には Windows の Direct3D 12 API と DXGI 1.6 が必要です。Vulkan を使うには「自動」を選択してください。</value>
+  </data>
   <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
     <value>描画の初期化が確認される前にホストが終了しました。</value>
   </data>

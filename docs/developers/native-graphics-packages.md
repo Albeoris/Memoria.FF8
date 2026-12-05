@@ -8,7 +8,6 @@ Release builds use versioned native graphics packages for Vulkan. The Windows re
 
 | Game host | Runtime identifier | Managed framework | Native package |
 | --- | --- | --- | --- |
-| Direct3D 11 | win-x64 | MonoGame.Framework.WindowsDX | Official WindowsDX dependencies |
 | Vulkan | win-x64 | MonoGame.Framework.Native | Vulkan / win-x64 |
 | Direct3D 12 | win-x64 | MonoGame.Framework.Native | Pinned source recipe in release CI, DX12 / win-x64 package in default local builds |
 | Vulkan | linux-x64 | MonoGame.Framework.Native | Vulkan / linux-x64 |

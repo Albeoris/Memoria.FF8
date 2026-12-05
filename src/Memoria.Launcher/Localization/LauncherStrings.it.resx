@@ -254,6 +254,12 @@ Conserva le informazioni su copyright, licenza e altri avvisi insieme agli strum
   <data name="Core.GraphicsHelp" xml:space="preserve">
     <value>Scegli il sistema di rendering per il motore condiviso.</value>
   </data>
+  <data name="Core.GraphicsMigrationNotice" xml:space="preserve">
+    <value>Direct3D 11 non è più supportato. La tua API grafica è ora {0}.</value>
+  </data>
+  <data name="Core.GraphicsRequiresDirect3D12Runtime" xml:space="preserve">
+    <value>Direct3D 12 richiede le API Direct3D 12 e DXGI 1.6 di Windows. Scegli Automatico per usare Vulkan.</value>
+  </data>
   <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
     <value>Il processo è terminato senza confermare l’inizializzazione grafica.</value>
   </data>

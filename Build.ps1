@@ -360,7 +360,7 @@ $extension = if ($RuntimeIdentifier -eq 'win-x64') { '.exe' } else { '' }
 $executable = 'Memoria.FF8' + $extension
 $launcherName = 'Memoria.Launcher' + $extension
 $editorName = if ($RuntimeIdentifier -eq 'win-x64') { 'Memoria.FieldEditor.exe' } else { 'Memoria.FF8' }
-$backends = if ($RuntimeIdentifier -eq 'win-x64') { @(@{ Name = 'Direct3D11'; Directory = 'dx11' }, @{ Name = 'Vulkan'; Directory = 'vulkan' }, @{ Name = 'Direct3D12'; Directory = 'dx12' }) } else { @(@{ Name = 'Vulkan'; Directory = 'vulkan' }) }
+$backends = if ($RuntimeIdentifier -eq 'win-x64') { @(@{ Name = 'Vulkan'; Directory = 'vulkan' }, @{ Name = 'Direct3D12'; Directory = 'dx12' }) } else { @(@{ Name = 'Vulkan'; Directory = 'vulkan' }) }
 $hostAssets = @()
 $launcher = Join-Path $staging 'launcher'
 $modDirectories = @('Tonberry', 'Demaster', 'Junction')
@@ -455,25 +455,23 @@ try {
             & (Join-Path $root 'tools/Get-MoltenVK.ps1') -Destination $hostOutput
         }
         Invoke-DistributionPhase 'Payload validation' {
-            if ($backend.Name -in @('Vulkan', 'Direct3D12')) {
-                $prepared = if ($backend.Name -eq 'Vulkan') { $nativeVulkan } else { $nativeDirect3D12 }
-                $library = switch ($RuntimeIdentifier) {
-                    'win-x64' { 'mgruntime.dll' }
-                    'linux-x64' { 'libmgruntime.so' }
-                    default { 'libmgruntime.dylib' }
+            $prepared = if ($backend.Name -eq 'Vulkan') { $nativeVulkan } else { $nativeDirect3D12 }
+            $library = switch ($RuntimeIdentifier) {
+                'win-x64' { 'mgruntime.dll' }
+                'linux-x64' { 'libmgruntime.so' }
+                default { 'libmgruntime.dylib' }
+            }
+            foreach ($file in @($library, 'native-runtime.json')) {
+                $published = Join-Path $hostOutput $file
+                if ((Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $prepared $file) -Algorithm SHA256).Hash) {
+                    throw "The published $($backend.Name) host does not match the verified native runtime: $file."
                 }
-                foreach ($file in @($library, 'native-runtime.json')) {
-                    $published = Join-Path $hostOutput $file
-                    if ((Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $prepared $file) -Algorithm SHA256).Hash) {
-                        throw "The published $($backend.Name) host does not match the verified native runtime: $file."
-                    }
-                }
-                if ($useNativePackages -and $RuntimeIdentifier -like 'osx-*') {
-                    $staticNotice = Join-Path $prepared 'licenses/MoltenVK.LICENSE'
-                    $dynamicNotice = Join-Path $hostOutput 'MoltenVK.LICENSE'
-                    if ((Get-FileHash -LiteralPath $staticNotice -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $dynamicNotice -Algorithm SHA256).Hash) {
-                        throw 'The native package MoltenVK notice differs from the pinned MoltenVK distribution.'
-                    }
+            }
+            if ($useNativePackages -and $RuntimeIdentifier -like 'osx-*') {
+                $staticNotice = Join-Path $prepared 'licenses/MoltenVK.LICENSE'
+                $dynamicNotice = Join-Path $hostOutput 'MoltenVK.LICENSE'
+                if ((Get-FileHash -LiteralPath $staticNotice -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $dynamicNotice -Algorithm SHA256).Hash) {
+                    throw 'The native package MoltenVK notice differs from the pinned MoltenVK distribution.'
                 }
             }
             Invoke-DotNet (@('run', '--project', 'tools/Memoria.FF8.Distribution.Check', '-c', $Configuration, '--no-build') + $graphArguments + @('--', $hostOutput, $RuntimeIdentifier))
@@ -663,7 +661,7 @@ finally {
     }
     Write-Host '  Managed build includes graph restore and the PSF codec target when executed.'
     if ($RuntimeIdentifier -eq 'win-x64') {
-        Write-Host '  Managed publish includes the DX11 and DX12 host builds and their PSF codec targets when executed.'
+        Write-Host '  Managed publish includes the Direct3D 12 host build and its PSF codec target when executed.'
     }
     if ($RuntimeIdentifier -like 'osx-*') {
         Write-Host '  macOS signing includes native launcher creation.'

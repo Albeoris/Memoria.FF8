@@ -152,7 +152,6 @@ public sealed class BattlePerformanceTraceHostTests
                 Assert.Contains($"Graphics backend: {GraphicsHostReadiness.Backend}", context);
                 Assert.Contains("Game edition: Remastered", context);
                 Assert.Contains("FFVIII scene renderer: GPU", context);
-                Assert.Contains("Battle GPU timestamps:", context);
                 if (demasterEnabled)
                 {
                     Assert.Contains(ModRuntime.InstalledDemasterPackageId, context);
@@ -203,7 +202,6 @@ public sealed class BattlePerformanceTraceHostTests
             }
             Assert.Contains("Scene: Battle", report.Description);
             Assert.Contains($"Graphics backend: {GraphicsHostReadiness.Backend}", report.Description);
-            Assert.Contains("Battle GPU timestamps:", report.Description);
         }
         finally
         {
@@ -284,23 +282,14 @@ public sealed class BattlePerformanceTraceHostTests
         string[][] stageRows = battleRows.Where(row => row[columns["battle_stage_id"]] == stage.ToString(CultureInfo.InvariantCulture)).ToArray();
         Assert.NotEmpty(stageRows);
         Assert.Contains(stageRows, row => row[columns["battle_render_path"]] is "Replay" or "Interpolated" && ReadNumber(row, "battle_raster_submit_ms") > 0 && ReadNumber(row, "battle_gpu_draws") > 0);
-        string[][] measuredRows = battleRows.Where(row => !string.IsNullOrEmpty(row[columns["battle_gpu_ms"]])).ToArray();
-        HashSet<int> battleFrames = battleRows.Select(row => int.Parse(row[columns["frame"]], CultureInfo.InvariantCulture)).ToHashSet();
-        foreach (string[] row in measuredRows)
+        Assert.All(battleRows, row =>
         {
-            int frame = int.Parse(row[columns["frame"]], CultureInfo.InvariantCulture);
-            int sourceFrame = int.Parse(row[columns["battle_gpu_source_frame"]], CultureInfo.InvariantCulture);
-            Assert.InRange(sourceFrame, 1, frame);
-            Assert.Contains(sourceFrame, battleFrames);
-            Assert.Equal("available", row[columns["battle_gpu_timing_status"]]);
-            Assert.True(double.Parse(row[columns["battle_gpu_ms"]], CultureInfo.InvariantCulture) >= 0);
-        }
-        if (string.Equals(GraphicsHostReadiness.Backend, "Direct3D11", StringComparison.Ordinal))
-        {
-            Assert.Contains(measuredRows, row => ReadNumber(row, "battle_gpu_ms") > 0);
-        }
+            Assert.Empty(row[columns["battle_gpu_source_frame"]]);
+            Assert.Empty(row[columns["battle_gpu_ms"]]);
+            Assert.Equal("unsupported", row[columns["battle_gpu_timing_status"]]);
+        });
 
-        TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Encounter 512, stage {stage}, {GraphicsHostReadiness.Backend}, InstalledDemaster {(demasterEnabled ? "active" : "disabled")}, {battleRows.Length} battle frames and {measuredRows.Length} GPU samples. Frame interval p95 {P95(battleRows, "interval_ms"):F3} ms, scene render p95 {P95(battleRows, "scene_render_ms"):F3} ms, raster submission p95 {P95(stageRows, "battle_raster_submit_ms"):F3} ms, GPU p95 {P95(measuredRows, "battle_gpu_ms"):F3} ms."));
+        TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Encounter 512, stage {stage}, {GraphicsHostReadiness.Backend}, InstalledDemaster {(demasterEnabled ? "active" : "disabled")}, {battleRows.Length} battle frames. Frame interval p95 {P95(battleRows, "interval_ms"):F3} ms, scene render p95 {P95(battleRows, "scene_render_ms"):F3} ms, raster submission p95 {P95(stageRows, "battle_raster_submit_ms"):F3} ms."));
         TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Model replacement calls {stageRows.Sum(row => ReadNumber(row, "battle_model_replace_calls")):F0}, produced images {stageRows.Sum(row => ReadNumber(row, "battle_model_replace_images")):F0}, replacement p95 {P95(stageRows, "battle_model_replace_ms"):F3} ms, native decode p95 {P95(stageRows, "battle_texture_decode_ms"):F3} ms, GPU readbacks {stageRows.Sum(row => ReadNumber(row, "battle_readbacks")):F0}, raster begin p95 {P95(stageRows, "battle_raster_begin_ms"):F3} ms."));
         string[][] steady = stageRows.TakeLast(48).ToArray();
         TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Last {steady.Length} battle frames: {1000 / steady.Average(row => ReadNumber(row, "interval_ms")):F2} FPS, interval p95 {P95(steady, "interval_ms"):F3} ms, texture upload p95 {P95(steady, "battle_texture_upload_bytes") / 1048576:F2} MiB, texture cache peak {stageRows.Max(row => ReadNumber(row, "battle_texture_cache_bytes")) / 1048576:F2} MiB of {stageRows.Max(row => ReadNumber(row, "battle_texture_cache_budget_bytes")) / 1048576:F2} MiB."));

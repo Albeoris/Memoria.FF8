@@ -31,12 +31,37 @@ public sealed class GraphicsDispatcherTests : IDisposable
         Assert.Equal(GraphicsBackend.Auto, GraphicsDispatcher.RequestedBackend(["--settings-dir", settings]));
         GraphicsBackendPreferences.Write(path, GraphicsBackend.Vulkan);
         Assert.Equal(GraphicsBackend.Vulkan, GraphicsDispatcher.RequestedBackend(["--settings-dir", settings]));
-        Assert.Equal(GraphicsBackend.Direct3D11, GraphicsDispatcher.RequestedBackend(["--settings-dir", settings, "--graphics-backend", "Direct3D11"]));
         Assert.Equal(GraphicsBackend.Auto, GraphicsDispatcher.RequestedBackend(["--settings-dir", settings, "--graphics-backend", "Auto"]));
         Assert.Equal(GraphicsBackend.Vulkan, GraphicsDispatcher.RequestedBackend(["--graphics-backend", "Auto", "--graphics-backend", "Vulkan"]));
         Assert.Throws<ArgumentException>(() => GraphicsDispatcher.RequestedBackend(["--graphics-backend"]));
         Assert.Throws<ArgumentException>(() => GraphicsDispatcher.RequestedBackend(["--graphics-backend", "OpenGL"]));
+        Assert.Throws<ArgumentException>(() => GraphicsDispatcher.RequestedBackend(["--graphics-backend", "Direct3D11"]));
+        Assert.Throws<ArgumentException>(() => GraphicsDispatcher.RequestedBackend(["--graphics-backend", "1"]));
         Assert.Equal(GraphicsBackend.Direct3D12, GraphicsDispatcher.RequestedBackend(["--graphics-backend", "Direct3D12"]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DispatcherMigratesTheSelectedSettingsBeforeChoosingAHost(bool useEnvironment)
+    {
+        string path = Path.Combine(directory, "ui-settings.json");
+        File.WriteAllText(path, """{"Graphics":{"Backend":"direct3d11","MsaaSamples":4},"Future":true}""");
+        GraphicsBackend expected = GraphicsBackendSelection.HasDirect3D12Runtime(HostPlatforms.Current) ? GraphicsBackend.Direct3D12 : GraphicsBackend.Vulkan;
+        string? previous = Environment.GetEnvironmentVariable("MEMORIA_FF8_SETTINGS_DIRECTORY");
+        try
+        {
+            Environment.SetEnvironmentVariable("MEMORIA_FF8_SETTINGS_DIRECTORY", useEnvironment ? directory : Path.Combine(directory, "unused"));
+            string[] arguments = useEnvironment ? [] : ["--settings-dir", directory];
+            Assert.Equal(expected, GraphicsDispatcher.RequestedBackend(arguments));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MEMORIA_FF8_SETTINGS_DIRECTORY", previous);
+        }
+        using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(expected.ToString(), saved.RootElement.GetProperty("Graphics").GetProperty("Backend").GetString());
+        Assert.True(saved.RootElement.GetProperty("Future").GetBoolean());
     }
 
     [Fact]
@@ -58,7 +83,7 @@ public sealed class GraphicsDispatcherTests : IDisposable
     [Fact]
     public async Task AutoTriesVulkanWhenTheFirstHostIsMissing()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows Auto has three graphics host candidates.");
+        Assert.SkipUnless(GraphicsBackendSelection.HasDirect3D12Runtime(HostPlatforms.Current), "Auto needs both Windows graphics hosts for this regression.");
         List<GraphicsBackend> attempts = [];
         using StringWriter output = new();
         using StringWriter error = new();
@@ -68,30 +93,33 @@ public sealed class GraphicsDispatcherTests : IDisposable
             return backend != GraphicsBackend.Vulkan ? MissingHost() : Child(backend, ReadyScript + "\nexit 0");
         }, output, error);
         Assert.Equal(0, result);
-        Assert.Equal([GraphicsBackend.Direct3D11, GraphicsBackend.Direct3D12, GraphicsBackend.Vulkan], attempts);
+        Assert.Equal([GraphicsBackend.Direct3D12, GraphicsBackend.Vulkan], attempts);
         Assert.Contains("Graphics ready: requested=Auto actual=Vulkan", output.ToString());
-        Assert.Contains("Direct3D11", error.ToString());
+        Assert.Contains("Direct3D12", error.ToString());
         Assert.Empty(failures);
-        Assert.Equal(3, Directory.GetFiles(Path.Combine(directory, "diagnostics"), "result.json", SearchOption.AllDirectories).Length);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(directory, "diagnostics"), "result.json", SearchOption.AllDirectories).Length);
     }
 
-    [Fact]
-    public async Task ExplicitMissingHostFailsWithRecoveryAndNeverChangesBackend()
+    [Theory]
+    [InlineData(GraphicsBackend.Direct3D12)]
+    [InlineData(GraphicsBackend.Vulkan)]
+    public async Task ExplicitMissingHostFailsWithRecoveryAndNeverChangesBackend(GraphicsBackend requested)
     {
+        Assert.SkipUnless(requested == GraphicsBackend.Vulkan || GraphicsBackendSelection.HasDirect3D12Runtime(HostPlatforms.Current), "The requested host requires the Windows Direct3D 12 runtime.");
         List<GraphicsBackend> attempts = [];
         using StringWriter output = new();
         using StringWriter error = new();
-        int result = await RunAsync(GraphicsBackend.Vulkan, backend =>
+        int result = await RunAsync(requested, backend =>
         {
             attempts.Add(backend);
             return MissingHost();
         }, output, error);
         Assert.NotEqual(0, result);
-        Assert.Equal([GraphicsBackend.Vulkan], attempts);
+        Assert.Equal([requested], attempts);
         Assert.Contains("Try Auto", error.ToString());
         BootstrapFailure failure = Assert.Single(failures);
         GraphicsAttemptEvidence attempt = Assert.Single(failure.Attempts);
-        Assert.Equal("Vulkan", attempt.Backend);
+        Assert.Equal(requested.ToString(), attempt.Backend);
         Assert.NotNull(attempt.Exception);
         Assert.NotNull(attempt.Exception.Stack);
         Assert.Contains("missing-host", attempt.Exception.Message);
@@ -172,14 +200,14 @@ public sealed class GraphicsDispatcherTests : IDisposable
     [Fact]
     public async Task OnlyClassifiedInitializationFailureCanFallbackAfterAHostStarts()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows Auto has three graphics host candidates.");
+        Assert.SkipUnless(GraphicsBackendSelection.HasDirect3D12Runtime(HostPlatforms.Current), "Auto needs both Windows graphics hosts for this regression.");
         List<GraphicsBackend> attempts = [];
         using StringWriter output = new();
         using StringWriter error = new();
         int result = await RunAsync(GraphicsBackend.Auto, backend =>
         {
             attempts.Add(backend);
-            return Child(backend, backend == GraphicsBackend.Direct3D11 ? """
+            return Child(backend, backend == GraphicsBackend.Direct3D12 ? """
                 $failure = @{schemaVersion=1; processId=$PID; backend=$Backend; graphicsInitialization=$true; message='Synthetic device initialization failure'} | ConvertTo-Json -Compress
                 [IO.File]::WriteAllText($env:MEMORIA_FF8_HOST_FAILURE_FILE + '.tmp', $failure)
                 [IO.File]::Move($env:MEMORIA_FF8_HOST_FAILURE_FILE + '.tmp', $env:MEMORIA_FF8_HOST_FAILURE_FILE)
@@ -187,14 +215,14 @@ public sealed class GraphicsDispatcherTests : IDisposable
                 """ : ReadyScript + "\nexit 0");
         }, output, error);
         Assert.Equal(0, result);
-        Assert.Equal([GraphicsBackend.Direct3D11, GraphicsBackend.Direct3D12], attempts);
-        Assert.Contains("Graphics ready: requested=Auto actual=Direct3D12", output.ToString());
+        Assert.Equal([GraphicsBackend.Direct3D12, GraphicsBackend.Vulkan], attempts);
+        Assert.Contains("Graphics ready: requested=Auto actual=Vulkan", output.ToString());
         Assert.Empty(failures);
     }
 
     [Theory]
     [InlineData("processId", "0")]
-    [InlineData("backend", "'Direct3D12'")]
+    [InlineData("backend", "'Auto'")]
     [InlineData("graphicsInitialization", "$false")]
     public async Task AnUnmatchedFailureReceiptCannotAuthorizeFallback(string property, string value)
     {

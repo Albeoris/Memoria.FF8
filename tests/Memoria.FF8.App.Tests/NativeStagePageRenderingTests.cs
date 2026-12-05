@@ -14,17 +14,14 @@ public sealed class NativeStagePageRenderingTests
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public void RemasteredEncounterRendersBeforeTheStageLoadsAndThenUsesItsReplacementPages(bool animated, bool windowsDx)
+    public void RemasteredEncounterRendersBeforeTheStageLoadsAndThenUsesItsReplacementPages(bool animated, bool useGpu)
     {
         string directory = TestResources.GameDirectory;
         using IResourceSource source = GameDataSourceFactory.Open(directory);
         Assert.SkipUnless(source.Descriptor.Edition == GameDataEdition.Remastered, "Installed Remastered battle resources are required.");
         ResourceService resources = new(source);
         resources.Prepare(new PageResolver(animated)).Commit();
-#if MEMORIA_NATIVE
-        Assert.SkipWhen(windowsDx, "The Direct3D 11 case requires the WindowsDX host.");
-#endif
-        using GpuTestDevice? device = windowsDx ? new GpuTestDevice() : null;
+        using GpuTestDevice? device = useGpu ? new GpuTestDevice() : null;
         using GpuTriangleRenderer? gpu = device is null ? null : new GpuTriangleRenderer(device.Device);
         using GameAssets game = new(directory);
         GameSession session = GameWorld.CreateColdProcess(directory);

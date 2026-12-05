@@ -1,21 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(MemoriaNativeGraphics)' != 'true'">
-    <Compile Remove="TitleSceneRenderer.cs;Artwork/TitleArtworkRenderer.cs" />
-  </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="MonoGame.Framework.WindowsDX" Condition="$(TargetFramework.Contains('-windows')) And '$(MemoriaGraphicsBackend)' == 'Direct3D11'" />
-    <PackageReference Include="MonoGame.Framework.Native" Condition="'$(MemoriaNativeGraphics)' == 'true'" />
+    <PackageReference Include="MonoGame.Framework.Native" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
-    <EmbeddedResource Include="Shaders/TitleScene.mgfxo" LogicalName="Memoria.FF8.TitleScene.TitleScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D11'" />
     <EmbeddedResource Include="Shaders/TitleScene.dx12.mgfxo" LogicalName="Memoria.FF8.TitleScene.TitleScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D12'" />
     <EmbeddedResource Include="Shaders/TitleScene.vulkan.mgfxo" LogicalName="Memoria.FF8.TitleScene.TitleScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
-    <EmbeddedResource Include="Shaders/MeteorScene.mgfxo" LogicalName="Memoria.FF8.TitleScene.MeteorScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D11'" />
     <EmbeddedResource Include="Shaders/MeteorScene.dx12.mgfxo" LogicalName="Memoria.FF8.TitleScene.MeteorScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D12'" />
     <EmbeddedResource Include="Shaders/MeteorScene.vulkan.mgfxo" LogicalName="Memoria.FF8.TitleScene.MeteorScene.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
     <EmbeddedResource Include="Artwork/SilverCrest.contours.json" LogicalName="Memoria.FF8.TitleScene.SilverCrest.contours.json" />
   </ItemGroup>
+  <Target Name="ValidateGraphicsBackend" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(MemoriaTargetRuntime)' != 'win-x64' And '$(MemoriaGraphicsBackend)' != 'Vulkan'" Text="Linux and macOS hosts support only the Vulkan backend." />
+    <Error Condition="'$(MemoriaGraphicsBackend)' != 'Vulkan' And '$(MemoriaGraphicsBackend)' != 'Direct3D12'" Text="MemoriaGraphicsBackend must be Direct3D12 or Vulkan. Publish hosts into separate output and intermediate directories." />
+  </Target>
 </Project>

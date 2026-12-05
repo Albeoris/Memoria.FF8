@@ -19,6 +19,7 @@ internal sealed partial class LauncherWindow : Window
 
     private readonly ComboBox graphicsBackend = new() { MinHeight = 32, MinWidth = 180 };
     private readonly TextBlock graphicsStatus = new() { TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly TextBlock graphicsMigrationNotice = new() { TextWrapping = TextWrapping.Wrap, Foreground = LauncherText, IsVisible = false, Margin = new Thickness(20, 10, 20, 4) };
     private readonly Button tryAuto = new() { Content = Ui.Get("Core.TryAuto"), IsVisible = false, MinHeight = 30 };
     private GraphicsBackend requestedGraphicsBackend;
     private bool loadingGraphicsBackend;
@@ -188,13 +189,23 @@ internal sealed partial class LauncherWindow : Window
         await Task.WhenAll(CheckUpdatesAsync(), officialMods);
     }
 
-    private async Task LoadGraphicsBackendAsync()
+    internal async Task LoadGraphicsBackendAsync(string? settingsPath = null)
     {
         loadingGraphicsBackend = true;
         try
         {
             graphicsPreferenceReadFailed = false;
-            requestedGraphicsBackend = await Task.Run(() => GraphicsBackendPreferences.Read(GraphicsBackendPreferences.DefaultPath));
+            (GraphicsBackend backend, bool migrated) = await Task.Run(() =>
+            {
+                GraphicsBackend selection = GraphicsBackendPreferences.Read(settingsPath ?? GraphicsBackendPreferences.DefaultPath, out bool didMigrate);
+                return (selection, didMigrate);
+            });
+            requestedGraphicsBackend = backend;
+            if (migrated)
+            {
+                graphicsMigrationNotice.Text = Ui.Get("Core.GraphicsMigrationNotice", GraphicsBackendLabel(backend));
+                graphicsMigrationNotice.IsVisible = true;
+            }
             if (HostPlatforms.Current != HostPlatform.Windows && requestedGraphicsBackend == GraphicsBackend.Auto)
             {
                 requestedGraphicsBackend = GraphicsBackend.Vulkan;
@@ -273,7 +284,11 @@ internal sealed partial class LauncherWindow : Window
             return null;
         }
 
-        return Enum.IsDefined(backend) ? Ui.Get("Core.GraphicsRequiresWindows", GraphicsBackendLabel(backend)) : Ui.Get("Core.GraphicsUnknown");
+        if (!Enum.IsDefined(backend))
+        {
+            return Ui.Get("Core.GraphicsUnknown");
+        }
+        return HostPlatforms.Current == HostPlatform.Windows ? Ui.Get("Core.GraphicsRequiresDirect3D12Runtime") : Ui.Get("Core.GraphicsRequiresWindows", GraphicsBackendLabel(backend));
     }
 
     private async Task BrowseAsync()

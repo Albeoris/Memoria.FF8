@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Platform;
@@ -134,14 +135,13 @@ internal sealed partial record UiPreferences
 
     public static UiPreferences Load(string path)
     {
-        if (!File.Exists(path))
+        JsonObject? document = GraphicsBackendPreferences.LoadDocument(path, out _);
+        if (document is null)
         {
             return new UiPreferences();
         }
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
-        UiPreferences preferences = document.RootElement.Deserialize<UiPreferences>() ?? throw new InvalidDataException("Empty UI preferences.");
-        if (!document.RootElement.TryGetProperty(nameof(AchievementNotifications), out _) &&
-            document.RootElement.TryGetProperty("ShowAchievementProgress", out JsonElement legacyProgress) && legacyProgress.GetBoolean())
+        UiPreferences preferences = document.Deserialize<UiPreferences>() ?? throw new InvalidDataException("Empty UI preferences.");
+        if (!document.ContainsKey(nameof(AchievementNotifications)) && document["ShowAchievementProgress"]?.GetValue<bool>() == true)
         {
             preferences = preferences with { AchievementNotifications = AchievementNotificationMode.Progress };
         }
@@ -614,7 +614,7 @@ internal sealed partial record UiPreferences
     public void Save(string path)
     {
         Validate();
-        AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(this, new JsonSerializerOptions { WriteIndented = true }));
+        GraphicsBackendPreferences.SaveDocument(path, JsonSerializer.SerializeToUtf8Bytes(this, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static bool ValidTravelFps(int fps) => fps is 30 or 60 or 120;

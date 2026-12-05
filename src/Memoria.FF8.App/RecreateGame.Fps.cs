@@ -13,7 +13,6 @@ internal sealed partial class RecreateGame
     private readonly PerformanceTrace performanceTrace = new();
     private readonly FpsOverlayLayout fpsOverlayLayout = new();
     private readonly FrameCostSummary? frameCosts = FrameCostSummary.FromEnvironment();
-    private BattleGpuTiming? battleGpuTiming;
     private string? traceStartContext;
     private VisualFrameRate? visualFrameRate;
     private readonly long presentationClockStarted = Stopwatch.GetTimestamp();
@@ -52,8 +51,7 @@ internal sealed partial class RecreateGame
             BattleSession? battle = InFf7 ? null : ActiveBattle;
             string scene = PerformanceTraceScene();
             int? fieldId = scene == "Field" ? session.State.FieldId : null;
-            BattleGpuTimingSample? gpuSample = battleGpuTiming?.TryRead(out BattleGpuTimingSample sample) == true ? sample : null;
-            performanceTrace.Presented(scene, fieldId, battle?.EncounterId, presentBegin, presentEnd, pacer, framePhases, gpuSample, battleGpuTiming?.Status ?? "unavailable", battleGpuTiming?.SkippedSamples ?? 0);
+            performanceTrace.Presented(scene, fieldId, battle?.EncounterId, presentBegin, presentEnd, pacer, framePhases);
         }
         PresentedFrameObserver?.Invoke(presentBegin, presentEnd, pacer, phases);
         if (observePacing)
@@ -155,29 +153,16 @@ internal sealed partial class RecreateGame
     private void StartPerformanceTraceDiagnostics()
     {
         traceStartContext = PerformanceTraceContext();
-        battleGpuTiming = new BattleGpuTiming(GraphicsDevice);
     }
 
     private string FinishPerformanceTraceDiagnostics()
     {
-        BattleGpuTiming? gpu = battleGpuTiming;
-        StopBattleGpuTiming();
         string endContext = PerformanceTraceContext();
         string context = traceStartContext is { } start && start != endContext
             ? $"Recording start:\n{start}\n\nRecording end:\n{endContext}"
             : endContext;
         traceStartContext = null;
-        return FormattableString.Invariant($"""
-            {context}
-            Battle GPU timestamps: {gpu?.Status ?? "unavailable"}
-            Battle GPU samples discarded: {gpu?.SkippedSamples ?? 0}
-            """);
-    }
-
-    private void StopBattleGpuTiming()
-    {
-        battleGpuTiming?.Dispose();
-        battleGpuTiming = null;
+        return context;
     }
 
     private void DrawFps(Rectangle bounds)

@@ -184,6 +184,12 @@ jobs:
         shell: pwsh
         run: |
           ./tools/packaging/tests/Packaging.Tests.ps1
+      - name: Validate shader artifacts
+        if: steps.distribution.outputs.reuse != 'true'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          ./tools/Test-Shaders.ps1
       - name: Validate native package restoration
         if: steps.distribution.outputs.reuse != 'true'
         timeout-minutes: 2
@@ -247,6 +253,14 @@ jobs:
         with:
           path: artifacts/native-packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
+      - name: Validate Windows graphics payloads
+        if: runner.os == 'Windows' && steps.distribution.outputs.reuse != 'true'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $checker = dotnet msbuild tools/Memoria.FF8.Distribution.Check -p:Configuration=Release -getProperty:TargetPath -nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Could not locate the built distribution checker.' }
+          ./tools/Test-GraphicsPayload.ps1 -CheckerAssembly $checker
       - name: Validated package receipt ${{ matrix.rid }}
         if: steps.distribution.outputs.reuse != 'true'
         shell: pwsh

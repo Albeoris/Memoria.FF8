@@ -11,7 +11,6 @@ public sealed class NativeWindowBackBufferTests
     [Fact]
     public void Native_maximize_borderless_and_restore_keep_client_viewport_and_backbuffer_equal()
     {
-#if MEMORIA_NATIVE
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The native Windows window adapter requires Windows.");
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_WINDOW_MODE_TEST") == "1", "Set MEMORIA_FF8_WINDOW_MODE_TEST=1 to run the visible window mode check.");
         Exception? failure = null;
@@ -63,8 +62,5 @@ public sealed class NativeWindowBackBufferTests
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
         }
-#else
-        Assert.Skip("This check requires the Native Vulkan host build.");
-#endif
     }
 }

@@ -1,6 +1,6 @@
 # Rendering and texture resources
 
-The application uses isolated MonoGame WindowsDX and Native Vulkan hosts built from shared presentation sources. Field, world and battle scenes submit geometry through the shared triangle renderer to the GPU; software framebuffers remain available for headless rendering. The world terrain uses retained vertex buffers: camera transformation, native horizon curvature, projection and clipping run on the GPU. The procedural title backdrop uses a separate shader. See [graphics host selection](graphics-backends.md).
+The application uses isolated MonoGame Native Direct3D 12 and Vulkan hosts built from shared presentation sources. Field, world and battle scenes submit geometry through the shared triangle renderer to the GPU; software framebuffers remain available for headless rendering. The world terrain uses retained vertex buffers: camera transformation, native horizon curvature, projection and clipping run on the GPU. The procedural title backdrop uses a separate shader. See [graphics host selection](graphics-backends.md).
 
 ## Customization points
 

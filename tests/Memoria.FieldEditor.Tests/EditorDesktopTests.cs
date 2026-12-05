@@ -64,7 +64,7 @@ public sealed class EditorDesktopTests
             using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
             ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
             {
-                EditorWindow window = new(new(game, engine, "en", null, GraphicsBackend.Direct3D11, null, null, "ru"), profiles) { Width = 1280, Height = 720 };
+                EditorWindow window = new(new(game, engine, "en", null, GraphicsBackend.Auto, null, null, "ru"), profiles) { Width = 1280, Height = 720 };
                 window.Show();
                 try
                 {
@@ -338,7 +338,7 @@ public sealed class EditorDesktopTests
             using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
             ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
             {
-                EditorWindow window = new(new(game, engine, "en", null, GraphicsBackend.Direct3D11, null, null, "ru"), profiles) { Width = 1280, Height = 720 };
+                EditorWindow window = new(new(game, engine, "en", null, GraphicsBackend.Auto, null, null, "ru"), profiles) { Width = 1280, Height = 720 };
                 window.Show();
                 try
                 {

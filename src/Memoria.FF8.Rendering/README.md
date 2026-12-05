@@ -16,21 +16,21 @@ Remaining fidelity limits: integer animation-frame sampling (native interpolatio
 
 ## Live GPU rendering and software diagnostics
 
-The Windows host renders battle ordering tables, component battle meshes, field tiles/actors/particles, world geometry/sky/fog and movie masks through the Direct3D GPU triangle backend. Shared scene code prepares the same ordered primitives for both backends. The live host renders directly into GPU targets; it uploads source textures and decoded video frames, without uploading a software scene framebuffer or reading GPU pixels back each frame. Consecutive primitives with the same material are batched while preserving submission order. Point-sampled field atlas quads carry their screen and source texel rectangles in the vertex stream; the shader selects a local source pixel before adding the atlas offset, keeping scrolling independent of atlas UV interpolation precision.
+The live host renders battle ordering tables, component battle meshes, field tiles/actors/particles, world geometry/sky/fog and movie masks through the GPU triangle renderer on Direct3D 12 or Vulkan. Shared scene code prepares the same ordered primitives for GPU and CPU rendering. The live host renders directly into GPU targets; it uploads source textures and decoded video frames, without uploading a software scene framebuffer or reading GPU pixels back each frame. Consecutive primitives with the same material are batched while preserving submission order. Point-sampled field atlas quads carry their screen and source texel rectangles in the vertex stream; the shader selects a local source pixel before adding the atlas offset, keeping scrolling independent of atlas UV interpolation precision.
 
 Normal launches use GPU rendering in Debug and Release, including controlled launches. Pass `--software-renderer` explicitly to use the CPU rasterizer in a live diagnostic session. The `scene-renderer` startup log and `SceneRenderer` control status identify the selected backend. Headless previews and tests without a graphics device continue to use the deterministic CPU renderer. Unsupported contracts fail with their original errors; the live host does not silently select a software backend.
 
-Depth tests, alpha cutouts, texture windows, per-pixel perspective UVs, ordering and blend equations are retained by the GPU material stream. Hardware depth precision, sampling boundaries and color conversion can differ from the CPU reference by small rounding amounts. GPU regression tests use a hidden real graphics device and exercise blends, depth, field/movie composition and world/battle comparisons.
+Depth tests, alpha cutouts, texture windows, per-pixel perspective UVs, ordering and blend equations are retained by the GPU material stream. Hardware depth precision, sampling boundaries and color conversion can differ from the CPU reference by small rounding amounts. GPU regression tests use a real graphics device and exercise blends, depth, field/movie composition and world/battle comparisons.
 
 World terrain uses a continuous presentation of the native horizon curve in both CPU and retained GPU rendering. Fractional camera depth and height remove the integer square steps that make the sea horizon shake during travel. The original depth threshold, height attenuation and signed height range remain; simulation, collision and native projection certificates retain their integer arithmetic. Frustum bounds include the continuous curve and its signed-height wrapping.
 
 Field model materials use centroid texture interpolation at MSAA edges, keeping both point-sampled alpha and smooth RGB inside the covered face instead of extrapolating into neighboring atlas texels. Depth and fog retain their separate pixel-center interpolation. Other materials keep their existing sampling policy; single-sample rendering uses the same pixel centers.
 
-The application embeds `src/Memoria.FF8.App/Shaders/Triangles.mgfxo`; ordinary builds do not require a shader compiler. After editing `Triangles.fx`, regenerate it from the product root with the pinned tool:
+The application embeds the compiled triangle effect for the selected backend. Ordinary builds do not require a shader compiler. After editing `Triangles.fx`, regenerate both profiles and the manifest from the product root on Windows:
 
 ```powershell
-dotnet tool restore
-dotnet tool run mgfxc src/Memoria.FF8.App/Shaders/Triangles.fx src/Memoria.FF8.App/Shaders/Triangles.mgfxo /Profile:DirectX_11
+pwsh ./tools/Update-Shaders.ps1
+pwsh ./tools/Update-Shaders.ps1 -Check
 ```
 
-Run hardware checks on Windows with `dotnet run --project tests/Memoria.FF8.App.Tests -c Release -- --filter-class '*Gpu*'`. Installed-resource checks require `MEMORIA_FF8_GAME_DIR`; an optional standalone battle comparison additionally reads `MEMORIA_FF8_BATTLE_PERFORMANCE_SNAPSHOT`. Neither switch changes the saved simulation schema.
+Choose the [hardware checks](../../docs/developers/building-and-testing.md) that exercise the changed contract. For example, use `dotnet run --project tests/Memoria.FF8.App.Tests -c Release -- --filter-class "*FieldSideBarBlurTests"` to check side bar composition. On Unix, set `MEMORIA_FF8_GRAPHICS_HOST_TEST=1` in a graphical desktop session. Windows builds default to Direct3D 12. Pass `-p:MemoriaGraphicsBackend=Vulkan` before `--` to validate Vulkan on Windows.

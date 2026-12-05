@@ -193,22 +193,22 @@ static class GraphicsPayload
 {
     public static void Validate(string directory, string backend, string manifestPath, string rid)
     {
-        bool vulkan = backend switch
+        (string runtimePackage, string expectedProfile) = (backend, rid) switch
         {
-            "Direct3D11" => false,
-            "Vulkan" => true,
-            "Direct3D12" => true,
-            _ => throw new ArgumentException("Graphics backend must be Direct3D11, Direct3D12 or Vulkan.")
+            ("Direct3D12", "win-x64") => ("Windows.DX12", "DirectX_12"),
+            ("Vulkan", "win-x64") => ("Windows.Vulkan", "Vulkan"),
+            ("Vulkan", "linux-x64") => ("Linux.Vulkan", "Vulkan"),
+            ("Vulkan", "osx-x64" or "osx-arm64") => ("Mac.Vulkan", "Vulkan"),
+            _ => throw new ArgumentException($"Unsupported graphics backend and RID: {backend} on {rid}.")
         };
-        string frameworkPackage = vulkan ? "MonoGame.Framework.Native" : "MonoGame.Framework.WindowsDX";
         using JsonDocument dependencies = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "Memoria.FF8.deps.json")));
         if (!dependencies.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString()!.EndsWith("/" + rid, StringComparison.Ordinal))
         {
             throw new InvalidDataException("Graphics payload RID does not match the requested target.");
         }
         string[] packages = dependencies.RootElement.GetProperty("libraries").EnumerateObject().Select(property => property.Name).Where(name => name.StartsWith("MonoGame.", StringComparison.OrdinalIgnoreCase)).ToArray();
-        string[] expectedPackages = vulkan ? [frameworkPackage + "/3.8.5.1", "MonoGame.Runtime." + (rid == "win-x64" ? (backend == "Direct3D12" ? "Windows.DX12" : "Windows.Vulkan") : rid == "linux-x64" ? "Linux.Vulkan" : "Mac.Vulkan") + "/3.8.5.1"] : [frameworkPackage + "/3.8.5.1"];
-        if (!packages.Order(StringComparer.Ordinal).SequenceEqual(expectedPackages.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+        string[] expectedPackages = ["MonoGame.Framework.Native/3.8.5.1", "MonoGame.Runtime." + runtimePackage + "/3.8.5.1"];
+        if (!packages.Order(StringComparer.Ordinal).SequenceEqual(expectedPackages, StringComparer.Ordinal))
         {
             throw new InvalidDataException($"Mixed, missing or unexpected MonoGame packages in {backend} host: {string.Join(", ", packages)}.");
         }
@@ -217,32 +217,28 @@ static class GraphicsPayload
         {
             MetadataReader metadata = framework.GetMetadataReader();
             HashSet<string> types = metadata.TypeDefinitions.Select(handle => metadata.GetString(metadata.GetTypeDefinition(handle).Name)).ToHashSet(StringComparer.Ordinal);
-            if (!types.Contains(vulkan ? "NativeGamePlatform" : "WinFormsGamePlatform") || types.Contains(vulkan ? "WinFormsGamePlatform" : "NativeGamePlatform"))
+            if (!types.Contains("NativeGamePlatform") || types.Contains("WinFormsGamePlatform"))
             {
                 throw new InvalidDataException($"The shipped MonoGame.Framework.dll does not match the {backend} dependency family.");
             }
         }
-        string runtime = rid == "win-x64" ? "mgruntime.dll" : rid == "linux-x64" ? "libmgruntime.so" : "libmgruntime.dylib";
-        if (vulkan != File.Exists(Path.Combine(directory, runtime)))
+        string runtime = rid switch
         {
-            throw new InvalidDataException("The native MonoGame runtime payload does not match the host backend.");
-        }
-        if (vulkan)
+            "win-x64" => "mgruntime.dll",
+            "linux-x64" => "libmgruntime.so",
+            _ => "libmgruntime.dylib"
+        };
+        using (FileStream runtimeStream = File.OpenRead(Path.Combine(directory, runtime)))
         {
-            using FileStream runtimeStream = File.OpenRead(Path.Combine(directory, runtime));
             NativeImage.RequireAbi(runtimeStream, rid);
         }
-        if (backend == "Vulkan" && rid != "win-x64")
+        if (rid != "win-x64")
         {
             ValidateDesktopWindowImports(Path.Combine(directory, "Memoria.FF8.dll"));
         }
         PayloadImages.Validate(directory, rid);
         using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
         JsonElement root = manifest.RootElement;
-        if (root.GetProperty("schemaVersion").GetInt32() != 1 || root.GetProperty("sourceNormalization").GetString() != "utf8-lf" || root.GetProperty("compiler").GetProperty("package").GetString() != "dotnet-mgfxc" || root.GetProperty("compiler").GetProperty("version").GetString() != "3.8.5.1" || root.GetProperty("effects").GetArrayLength() != 12)
-        {
-            throw new InvalidDataException("Shader manifest schema, compiler or complete variant inventory is invalid.");
-        }
         (string Assembly, string Resource, string Source)[] shaders =
         [
             ("Memoria.FF8.dll", "Memoria.FF8.Shaders.Triangles.mgfxo", "src/Memoria.FF8.App/Shaders/Triangles.fx"),
@@ -250,10 +246,19 @@ static class GraphicsPayload
             ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.TitleScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx"),
             ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.MeteorScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx")
         ];
+        (string Name, string Suffix, byte Id)[] profiles =
+        [
+            ("DirectX_12", ".dx12.mgfxo", 2),
+            ("Vulkan", ".vulkan.mgfxo", 80)
+        ];
+        if (root.GetProperty("schemaVersion").GetInt32() != 1 || root.GetProperty("sourceNormalization").GetString() != "utf8-lf" || root.GetProperty("compiler").GetProperty("package").GetString() != "dotnet-mgfxc" || root.GetProperty("compiler").GetProperty("version").GetString() != "3.8.5.1" || root.GetProperty("effects").GetArrayLength() != shaders.Length * profiles.Length)
+        {
+            throw new InvalidDataException("Shader manifest schema, compiler or complete variant inventory is invalid.");
+        }
         foreach (var shader in shaders)
         {
             string? sourceHash = null;
-            foreach (string profile in new[] { "DirectX_11", "Vulkan", "DirectX_12" })
+            foreach ((string profile, string suffix, byte profileId) in profiles)
             {
                 JsonElement[] entries = root.GetProperty("effects").EnumerateArray().Where(entry => entry.GetProperty("source").GetString() == shader.Source && entry.GetProperty("profile").GetString() == profile).ToArray();
                 if (entries.Length != 1)
@@ -261,10 +266,10 @@ static class GraphicsPayload
                     throw new InvalidDataException($"Shader manifest must contain exactly one {profile} variant of {shader.Source}.");
                 }
                 JsonElement entry = entries[0];
-                string expectedOutput = shader.Source[..^3] + (profile == "Vulkan" ? ".vulkan.mgfxo" : profile == "DirectX_12" ? ".dx12.mgfxo" : ".mgfxo");
+                string expectedOutput = shader.Source[..^3] + suffix;
                 string hash = entry.GetProperty("sourceSha256").GetString()!;
                 string outputHash = entry.GetProperty("outputSha256").GetString()!;
-                if (entry.GetProperty("output").GetString() != expectedOutput || !IsHash(hash) || !IsHash(outputHash) || (sourceHash is not null && sourceHash != hash))
+                if (entry.GetProperty("output").GetString() != expectedOutput || entry.GetProperty("defines").GetString() != "" || !IsHash(hash) || !IsHash(outputHash) || (sourceHash is not null && sourceHash != hash))
                 {
                     throw new InvalidDataException($"Shader manifest source/output correspondence is invalid: {shader.Source}.");
                 }
@@ -274,18 +279,18 @@ static class GraphicsPayload
                 {
                     throw new InvalidDataException($"Shader manifest source hash is stale: {shader.Source}.");
                 }
-                if (profile != (backend == "Direct3D12" ? "DirectX_12" : vulkan ? "Vulkan" : "DirectX_11"))
+                if (profile != expectedProfile)
                 {
                     continue;
                 }
                 byte[] payload = ReadResource(Path.Combine(directory, shader.Assembly), shader.Resource);
-                if (payload.Length < 10 || !payload.AsSpan(0, 4).SequenceEqual("MGFX"u8) || payload[4] != 11 || payload[5] != (backend == "Direct3D12" ? 2 : vulkan ? 80 : 1) || Sha256(payload) != outputHash)
+                if (payload.Length < 10 || !payload.AsSpan(0, 4).SequenceEqual("MGFX"u8) || payload[4] != 11 || payload[5] != profileId || Sha256(payload) != outputHash)
                 {
                     throw new InvalidDataException($"Embedded shader profile or artifact hash does not match {backend}: {shader.Resource}.");
                 }
             }
         }
-        Console.WriteLine($"Graphics payload verified: {backend}, isolated MonoGame family, {rid} native ABI, four embedded effects and complete three-profile manifest hashes.");
+        Console.WriteLine($"Graphics payload verified: {backend}, isolated MonoGame native runtime, {rid} native ABI, four embedded effects and complete two-profile manifest hashes.");
     }
 
     private static void ValidateDesktopWindowImports(string assemblyPath)

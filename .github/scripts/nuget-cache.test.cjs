@@ -51,3 +51,16 @@ test('the shared dependency lock covers every centrally pinned package version',
         }
     }
 });
+
+test('the desktop dependency lock contains only the native MonoGame hosts', () => {
+    const { packages } = require('../nuget/packages.lock.json');
+    const graphics = packages.map(({ id }) => id).filter(id => id.startsWith('monogame.'));
+    assert.deepEqual(graphics, [
+        'monogame.framework.native',
+        'monogame.runtime.linux.vulkan',
+        'monogame.runtime.mac.vulkan',
+        'monogame.runtime.windows.dx12',
+        'monogame.runtime.windows.vulkan',
+    ]);
+    assert.ok(!packages.some(({ id }) => id === 'sharpdx' || id.startsWith('sharpdx.')));
+});

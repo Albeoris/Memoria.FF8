@@ -11,7 +11,6 @@ public static class GraphicsDispatcher
     {
         string name = backend switch
         {
-            GraphicsBackend.Direct3D11 => "dx11",
             GraphicsBackend.Direct3D12 => "dx12",
             GraphicsBackend.Vulkan => "vulkan",
             _ => throw new PlatformNotSupportedException($"No game host for {backend}. Try Auto.")
@@ -26,7 +25,7 @@ public static class GraphicsDispatcher
         {
             return GraphicsBackendSelection.Parse(commandLine);
         }
-        string? settings = Option(args, "--settings-dir") ?? Environment.GetEnvironmentVariable("MEMORIA_FF8_SETTINGS_DIRECTORY");
+        string? settings = Option(args, "--settings-dir");
         string path = settings is null ? GraphicsBackendPreferences.DefaultPath : Path.Combine(settings, "ui-settings.json");
         return GraphicsBackendPreferences.Read(path);
     }

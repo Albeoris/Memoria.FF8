@@ -9,32 +9,8 @@ using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.App.Tests;
 
-[Collection("GPU rendering")]
-public sealed class GpuTriangleBlockTextureRenderingTests
+internal static class GpuBlockTextureFixture
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Shared_block_texture_matches_decoded_pixels_before_and_after_device_reset(bool opaque)
-    {
-        using GpuTestDevice device = new();
-        using GpuTriangleRenderer gpu = GpuTriangleRenderer.CreateBattleRenderer(device.Device);
-        (PixelImage authored, PixelImage decoded) = CreateBc7Fixture(opaque);
-        var expected = DrawImage(gpu, decoded);
-        Assert.True(expected.Distinct().Count() > 5);
-
-        Assert.Equal(expected, DrawImage(gpu, authored));
-        Assert.Equal(256, gpu.FrameTextureUploadBytes);
-        Assert.False(authored.HasExposedPixels);
-
-        device.Device.Reset();
-
-        Assert.Equal(expected, DrawImage(gpu, authored));
-        Assert.Equal(256, gpu.FrameTextureUploadBytes);
-        Assert.Equal(expected, DrawImage(gpu, authored));
-        Assert.Equal(0, gpu.FrameTextureUploadBytes);
-    }
-
     internal static Microsoft.Xna.Framework.Color[] DrawImage(GpuTriangleRenderer gpu, PixelImage texture)
     {
         gpu.Begin(16, 16, new(1, 0, 1, 1));

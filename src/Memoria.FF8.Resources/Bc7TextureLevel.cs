@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using BCnEncoder.Decoder;
 using BCnEncoder.Shared;
@@ -120,24 +119,6 @@ public sealed class Bc7TextureLevel
     public Rgba32 ReadTexel(int x, int y)
     {
         return (sampledBlocks ??= new()).Sample(this, x, y);
-    }
-
-    /// <summary>Exposes the original block address only for the duration of a synchronous native upload.</summary>
-    public T WithPinnedBlocks<T>(Func<nint, T> upload)
-    {
-        if (!MemoryMarshal.TryGetArray(blocks, out ArraySegment<byte> segment))
-        {
-            throw new InvalidOperationException("BC7 blocks require an owned file buffer.");
-        }
-        GCHandle handle = GCHandle.Alloc(segment.Array, GCHandleType.Pinned);
-        try
-        {
-            return upload(handle.AddrOfPinnedObject() + segment.Offset);
-        }
-        finally
-        {
-            handle.Free();
-        }
     }
 
     public static Bc7TextureLevel? Find(PixelImage image)

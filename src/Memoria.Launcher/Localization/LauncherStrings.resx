@@ -254,6 +254,12 @@ Keep copyright, license and other notices alongside the tools. Use native {3} bu
   <data name="Core.GraphicsHelp" xml:space="preserve">
     <value>Choose the renderer for the shared engine.</value>
   </data>
+  <data name="Core.GraphicsMigrationNotice" xml:space="preserve">
+    <value>Direct3D 11 has been retired. Your graphics backend was switched to {0}.</value>
+  </data>
+  <data name="Core.GraphicsRequiresDirect3D12Runtime" xml:space="preserve">
+    <value>Direct3D 12 requires the Windows Direct3D 12 and DXGI 1.6 APIs. Choose Auto to use Vulkan.</value>
+  </data>
   <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
     <value>The host exited without confirming graphics initialization.</value>
   </data>

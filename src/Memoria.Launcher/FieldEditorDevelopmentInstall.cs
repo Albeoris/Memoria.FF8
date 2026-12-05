@@ -6,7 +6,7 @@ internal static class FieldEditorDevelopmentInstall
 {
     internal static string? FindEditor(string launcherDirectory, HostPlatform platform) => Find("Memoria.FieldEditor", "Memoria.FieldEditor", "MEMORIA_FF8_FIELD_EDITOR_PATH", launcherDirectory, platform, null);
 
-    internal static string? FindEngine(string launcherDirectory, HostPlatform platform, GraphicsBackend? backend) => Find("Memoria.FF8.App", "Memoria.FF8", "MEMORIA_FF8_APP_PATH", launcherDirectory, platform, backend);
+    internal static string? FindEngine(string launcherDirectory, HostPlatform platform, GraphicsBackend? backend) => Find("Memoria.FF8.App", "Memoria.FF8", "MEMORIA_FF8_APP_PATH", launcherDirectory, platform, backend ?? GraphicsBackend.Auto);
 
     private static string? Find(string project, string executable, string variable, string launcherDirectory, HostPlatform platform, GraphicsBackend? backend)
     {
@@ -19,26 +19,39 @@ internal static class FieldEditorDevelopmentInstall
         DirectoryInfo entry = new(Path.GetFullPath(launcherDirectory));
         string configuration = Ancestors(entry).FirstOrDefault(directory => directory.Name.Equals("debug", StringComparison.OrdinalIgnoreCase) || directory.Name.Equals("release", StringComparison.OrdinalIgnoreCase))?.Name ?? "Release";
         DirectoryInfo? artifactProject = Ancestors(entry).FirstOrDefault(directory => directory.Name == "Memoria.Launcher" && directory.Parent?.Name == "bin");
-        if (artifactProject?.Parent is { } bin)
+        DirectoryInfo? product = Ancestors(entry).FirstOrDefault(directory => File.Exists(Path.Combine(directory.FullName, "Memoria.FF8.Distribution.slnx")));
+        IReadOnlyList<GraphicsBackend> selections = backend switch
         {
-            string candidate = Path.Combine(bin.FullName, project, configuration.ToLowerInvariant(), name);
-            if (Compatible(candidate, backend))
+            GraphicsBackend.Auto => GraphicsBackendSelection.InitializationOrder(GraphicsBackend.Auto, platform),
+            GraphicsBackend explicitBackend => [explicitBackend],
+            null when platform == HostPlatform.Windows => [GraphicsBackend.Direct3D12, GraphicsBackend.Vulkan],
+            null => [GraphicsBackend.Vulkan]
+        };
+        foreach (GraphicsBackend selection in selections)
+        {
+            GraphicsBackend? expected = backend is null ? null : selection;
+            if (artifactProject?.Parent is { } artifacts)
             {
-                return candidate;
+                string candidate = Path.Combine(artifacts.FullName, project, configuration.ToLowerInvariant(), name);
+                if (Compatible(candidate, expected))
+                {
+                    return candidate;
+                }
+            }
+            if (product is not null)
+            {
+                string output = Path.Combine(product.FullName, "src", project, "bin", selection.ToString(), configuration);
+                if (Directory.Exists(output))
+                {
+                    string? candidate = Directory.EnumerateDirectories(output, "net10.0*").OrderBy(path => path, StringComparer.Ordinal).Select(path => Path.Combine(path, name)).FirstOrDefault(candidate => Compatible(candidate, expected));
+                    if (candidate is not null)
+                    {
+                        return candidate;
+                    }
+                }
             }
         }
-        DirectoryInfo? product = Ancestors(entry).FirstOrDefault(directory => File.Exists(Path.Combine(directory.FullName, "Memoria.FF8.Distribution.slnx")));
-        if (product is null)
-        {
-            return null;
-        }
-        GraphicsBackend selection = backend is null or GraphicsBackend.Auto ? platform == HostPlatform.Windows ? GraphicsBackend.Direct3D11 : GraphicsBackend.Vulkan : backend.Value;
-        string output = Path.Combine(product.FullName, "src", project, "bin", selection.ToString(), configuration);
-        if (!Directory.Exists(output))
-        {
-            return null;
-        }
-        return Directory.EnumerateDirectories(output, "net10.0*").OrderBy(path => path, StringComparer.Ordinal).Select(path => Path.Combine(path, name)).FirstOrDefault(candidate => Compatible(candidate, backend));
+        return null;
     }
 
     private static bool Compatible(string candidate, GraphicsBackend? backend)
@@ -49,7 +62,6 @@ internal static class FieldEditorDevelopmentInstall
         }
         string library = backend switch
         {
-            GraphicsBackend.Direct3D11 => "MonoGame.Framework.WindowsDX/",
             GraphicsBackend.Direct3D12 => "MonoGame.Runtime.Windows.DX12/",
             GraphicsBackend.Vulkan => "MonoGame.Runtime.",
             _ => ""

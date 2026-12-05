@@ -177,11 +177,6 @@
       "sha512": "a294f93f5a7e086ef4c466af79382add0e4e64a77b319d11b35d31e137b097a6dc3dbbb848ba381749fa4410889ef04ac68475d13d75f97d0cf5d8232847ee73"
     },
     {
-      "id": "microsoft.netcore.app",
-      "version": "2.1.30",
-      "sha512": "ae35df05e5d964e8b17932178bc17e1e47d749ffa26ae4d0834c0ef8265bcea0ce9b95cf7ac7361b2a58434a2d14e05b7db14fe1ac19ad9c0d6bad0b69856f61"
-    },
-    {
       "id": "microsoft.netcore.app.crossgen2.linux-x64",
       "version": "10.0.12",
       "sha512": "841adba45968361dc19420cbc4f7dfdc495898652e40cd994ca95846d19761a93d7bed270cc4a6b5073102931fd3a7fc338986c84b06092b1c5b4067b89b84da"
@@ -242,34 +237,9 @@
       "sha512": "39afcb222032eabebe2c7fa51a37c491c6b0f456796ad7888431971b8eef4f689caee5454260398ce0ffafe491c565891b35e73afc67585a3e4c4bde995710ee"
     },
     {
-      "id": "microsoft.netcore.dotnetapphost",
-      "version": "2.1.30",
-      "sha512": "51e3847a001e2aff1dd2b3a1458cee6f268549372b57745e1d1ae7a5cc18567a912dbc42aac98682fc399942b58924a4e5db933cfa7739f23ee3e121154210d0"
-    },
-    {
-      "id": "microsoft.netcore.dotnethostpolicy",
-      "version": "2.1.30",
-      "sha512": "a75cdcee96e4ec30c8ec6dac58f2a022d1e151603a67e45e691852cfdeb300dd77b95de693e6ea6b73b0de1c2c7f75f9cf3a20a813814cd43d80b780184d6a7a"
-    },
-    {
-      "id": "microsoft.netcore.dotnethostresolver",
-      "version": "2.1.30",
-      "sha512": "0790c547a5533ba17ccd7a0df6628490a19e4e5b30bf59564466a3b801a01380b082049038905a98cb4d1e5d0ad26f4ae43465c3da475ea01c7236bcab208aca"
-    },
-    {
-      "id": "microsoft.netcore.jit",
-      "version": "2.0.8",
-      "sha512": "a756adba342337558949bcfd2b372cf57f5ccce2af91b19744bdfa0071516dec3606ae8aecea1b794005d21126ac553c153ce8c687972c6a36caf656d383e44c"
-    },
-    {
       "id": "microsoft.netcore.platforms",
       "version": "2.1.14",
       "sha512": "95d46d27d949ded9d87c1e875a217d90a3bb3fb2adcf284b313d8136d1adba7050fb7f191bd7b7e737263beb026761e2af7371ed88b1189ccf3626487cde62e3"
-    },
-    {
-      "id": "microsoft.netcore.targets",
-      "version": "2.0.0",
-      "sha512": "9899c232805f58bd25c71941149ffc7192937cfa48f364de919914aaf48206dba751a6aaaf62d5796975cd061d6a701d9380dd7f51c2c1bf3e0cd61a345064d7"
     },
     {
       "id": "microsoft.testing.extensions.telemetry",
@@ -307,11 +277,6 @@
       "sha512": "cfb3c9d83efc8fd9238fca6c2c226e319b6069a2f0f01637dbeee85057fe2f0df20cc4fadf54eb8c434c6fdb54deb2484b06c3505d4606b7b5d27175cdefb0b9"
     },
     {
-      "id": "monogame.framework.windowsdx",
-      "version": "3.8.5.1",
-      "sha512": "9ab8fd61670a3b89cc0c6cff98fd147c37cbf6c9998744ac0fb3c91eab0f74f01ba6d8e30487be745701f22d7780c9b6a38ec88a4c687e0d7862e809ad1eb4e2"
-    },
-    {
       "id": "monogame.runtime.linux.vulkan",
       "version": "3.8.5.1",
       "sha512": "687a88a163aeba07e8d5b1f7a4c8786d8b171cb226a501d81943a032e89cde15996b3c842d4ef19aae6425eb9d59de638cb176bc547dfc5b8746b11fd77b2513"
@@ -342,31 +307,6 @@
       "sha512": "09d09dd1fdb2e02d47cb5f3e5ea618dfe8563bb0cccf27b8f68686ac818adbf74a3e401e1729741629e9590e2347293a1394c05ab0ad1c29e049c29c3ab607e9"
     },
     {
-      "id": "runtime.win-x64.microsoft.netcore.app",
-      "version": "2.1.30",
-      "sha512": "b10f4f0171c8bc8c581eef391e3a5b226182acb2cef3654fae419c302a0527b6115671c6383d6002bf2522dc8582f3845909956b8ae9eae46ed35b8e33e75100"
-    },
-    {
-      "id": "runtime.win-x64.microsoft.netcore.dotnetapphost",
-      "version": "2.1.30",
-      "sha512": "3714d358e8f09cae9574a0c5ebc255fbd2cf182fe284caec2672d1e2026702a4f1b84b9483b276fa700279cec3dd5491c255b17cb423f744c8e70911d6f5e8bf"
-    },
-    {
-      "id": "runtime.win-x64.microsoft.netcore.dotnethostpolicy",
-      "version": "2.1.30",
-      "sha512": "b0f593a5e5abe37d0fb96a88d739a63c47b995a2a0823086f71f3142ad02c376f62fc80f81a39e03d0b8513952b52986e270c81a5efab62b5dadba33f7b90690"
-    },
-    {
-      "id": "runtime.win-x64.microsoft.netcore.dotnethostresolver",
-      "version": "2.1.30",
-      "sha512": "249375d9e161dc9a5bf97f8cf768a51192782960f8f1099ec61f43be1e1e4637f6673c5a858e3f8ec428c88a286b2747b332c218bbcfb641ee78ca325152efc1"
-    },
-    {
-      "id": "runtime.win-x64.microsoft.netcore.jit",
-      "version": "2.0.8",
-      "sha512": "1ace46e7b72a3abd9209d8c9a43df37bbb8ba80c62691fe9764fe99e8acc5d527924f4d8f505a80ac2fe33135c4d5943d2a28cf5b26d338c398c30200cdb4f42"
-    },
-    {
       "id": "sdl3-cs",
       "version": "3.4.18",
       "sha512": "b1d05651865a904a625ac32db87f58347bd7ea7a881eb33457f8ce3b951e1cc7215e610872d4672703fc7be40ce3be8c5a10e3fd83492b5f53be588f91b76239"
@@ -390,51 +330,6 @@
       "id": "sharpcompress",
       "version": "0.48.1",
       "sha512": "f494108380de31779145601e358647cca06e6a06facb30972a0bbd04958dd59f5be349ffaaa9d4f2e35acd17489b649bc55345d9ef2a04736aa95e5aa8e9d3c1"
-    },
-    {
-      "id": "sharpdx",
-      "version": "4.0.1",
-      "sha512": "d41f4038aa8b5de52a541db5e9347fae835c6adfd91385ed998a7c4c242b69e8caa961b8fb3ec76b6c4b8a897a64ace9ab64778c2f120d6c39bfaa18cc368965"
-    },
-    {
-      "id": "sharpdx.direct2d1",
-      "version": "4.0.1",
-      "sha512": "eb164979442f7106c96ea186414309d29671bc0eb68ad5ed0581f80b698de01c72f6deb78aca7cb67363eb0058f3a144070f2a2ae84537b7b9559d20c7e38798"
-    },
-    {
-      "id": "sharpdx.direct3d11",
-      "version": "4.0.1",
-      "sha512": "cd8db2621998300428223cb7bca7b8d381ec72a35aa3d85e273ccfeeffbcfe6a6035051cd3e27668e0ac567ce78c931f78e031964a9e41ff4ddbb3e9d0c786f9"
-    },
-    {
-      "id": "sharpdx.direct3d9",
-      "version": "4.0.1",
-      "sha512": "86bf2a213166bfb75ead72127d7012360084a360bf57323516d2810be188805aa5192cd2550eeebf62d0764ce1a42e5b6ab602a299f6ea64051ba360422cff5f"
-    },
-    {
-      "id": "sharpdx.dxgi",
-      "version": "4.0.1",
-      "sha512": "5f4ff6924997374b20d99dea8089dc95cd03d45fd5b518c429b61a26be187f0d97ceafc8db0eaf26a43f2b61065ca9ae37b9b207c416b8a6fa75d4fb7fd89d09"
-    },
-    {
-      "id": "sharpdx.mathematics",
-      "version": "4.0.1",
-      "sha512": "75345c2198428a057ef04f9d4a26365519338c8ba03e41b65fff29b2e35f53e782292b7b94f02de91a909a0e498a124efc3b21c34de768b111503f13c590d8eb"
-    },
-    {
-      "id": "sharpdx.mediafoundation",
-      "version": "4.0.1",
-      "sha512": "f589e2bf0ce9c2107fe579685ed560fb9997078695e08d09c3b2bee4c93407924aaa0505b3d26c3cc003d912721de4e025e537eeebca4e448f0a94c1ae08d0fe"
-    },
-    {
-      "id": "sharpdx.xaudio2",
-      "version": "4.0.1",
-      "sha512": "f40f93332b0f18b9739cb8844cbe156598cd9bbf38eff9b60a0504a469d22545adb395b11aa81ef53f9c8714f34083de51ca3b57e313578627b9fab4c0742898"
-    },
-    {
-      "id": "sharpdx.xinput",
-      "version": "4.0.1",
-      "sha512": "74bf559e4112b297d2e0a3401461cd38bc68deac1e1b00445a70fc4284d0a0d06f4de74b83b2f62b2942986f42603bee03ea0b09d4a7cb46f124d43835a53268"
     },
     {
       "id": "skiasharp",

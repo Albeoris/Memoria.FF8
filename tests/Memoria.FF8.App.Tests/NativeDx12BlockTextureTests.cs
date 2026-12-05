@@ -77,25 +77,25 @@ public sealed class NativeDx12BlockTextureTests
                 PixelImage image = original.MipLevels[level];
                 PixelImage reopened = alias.MipLevels[level];
                 Color[] expected = CheckBlockPixels(gpu, image, decoded.MipLevels[level]);
-                Assert.Equal(expected, GpuTriangleBlockTextureRenderingTests.DrawImage(gpu, reopened));
+                Assert.Equal(expected, GpuBlockTextureFixture.DrawImage(gpu, reopened));
                 Assert.Equal(0, gpu.FrameTextureUploadBytes);
                 Array.Fill(reopened.Pixels, new Rgba32(0, 255, 0, 255));
-                Assert.All(GpuTriangleBlockTextureRenderingTests.DrawImage(gpu, reopened), pixel => Assert.Equal(Color.Lime, pixel));
+                Assert.All(GpuBlockTextureFixture.DrawImage(gpu, reopened), pixel => Assert.Equal(Color.Lime, pixel));
                 Assert.Equal((long)reopened.Width * reopened.Height * 4, gpu.FrameTextureUploadBytes);
-                Assert.Equal(expected, GpuTriangleBlockTextureRenderingTests.DrawImage(gpu, image));
+                Assert.Equal(expected, GpuBlockTextureFixture.DrawImage(gpu, image));
                 Assert.Equal(0, gpu.FrameTextureUploadBytes);
             }
 
-            (PixelImage opaque, PixelImage plain) = GpuTriangleBlockTextureRenderingTests.CreateBc7Fixture(opaque: true);
+            (PixelImage opaque, PixelImage plain) = GpuBlockTextureFixture.CreateBc7Fixture(opaque: true);
             _ = CheckBlockPixels(gpu, opaque, plain);
         }
 
         private static Color[] CheckBlockPixels(GpuTriangleRenderer renderer, PixelImage texture, PixelImage decoded)
         {
             int blockBytes = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(texture)).Blocks.Length;
-            Color[] expected = GpuTriangleBlockTextureRenderingTests.DrawImage(renderer, decoded);
+            Color[] expected = GpuBlockTextureFixture.DrawImage(renderer, decoded);
             Assert.True(expected.Distinct().Count() > 5);
-            Assert.Equal(expected, GpuTriangleBlockTextureRenderingTests.DrawImage(renderer, texture));
+            Assert.Equal(expected, GpuBlockTextureFixture.DrawImage(renderer, texture));
             Assert.Equal(blockBytes, renderer.FrameTextureUploadBytes);
             Assert.False(texture.HasExposedPixels);
             return expected;

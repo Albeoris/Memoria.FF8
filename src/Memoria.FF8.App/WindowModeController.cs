@@ -34,18 +34,12 @@ internal sealed class WindowModeController
     {
         if (OperatingSystem.IsWindows())
         {
-#if MEMORIA_NATIVE
             return new WindowsGameWindow(window, NativeWindowsGameWindow.ResolveHandle(window.Title), graphics);
-#else
-            return new WindowsGameWindow(window, window.Handle, graphics);
-#endif
         }
-#if MEMORIA_NATIVE
         if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && graphics is not null)
         {
             return new NativeDesktopGameWindow(window, graphics);
         }
-#endif
         throw new PlatformNotSupportedException("This game host requires a supported desktop window adapter and graphics manager.");
     }
 

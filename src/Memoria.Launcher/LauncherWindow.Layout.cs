@@ -137,9 +137,10 @@ internal sealed partial class LauncherWindow
         };
         launcherPages.Margin = new Thickness(12, 8, 0, 0);
 
-        Grid shell = new() { RowDefinitions = new RowDefinitions("Auto,*") };
+        Grid shell = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         Add(shell, new Border { Background = LauncherBackground, BorderBrush = LauncherBorder, BorderThickness = new Thickness(0, 0, 0, 1), Child = launcherHeader }, 0);
-        Add(shell, launcherPages, 1);
+        Add(shell, graphicsMigrationNotice, 1);
+        Add(shell, launcherPages, 2);
         Content = shell;
 
         selectedGame.SelectionChanged += (_, _) => UpdateSelectedGamePresentation();

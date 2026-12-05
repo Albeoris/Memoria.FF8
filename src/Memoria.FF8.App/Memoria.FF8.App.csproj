@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework Condition="'$(MemoriaNativeGraphics)' == 'true'">net10.0</TargetFramework>
-    <TargetFramework Condition="'$(MemoriaNativeGraphics)' != 'true'">net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
 
     <ApplicationManifest Condition="'$(MemoriaTargetRuntime)' == 'win-x64'">app.manifest</ApplicationManifest>
     <PlatformTarget>$(MemoriaTargetArchitecture)</PlatformTarget>
@@ -24,14 +23,11 @@
     <Content Include="../../vendor/Steamworks/README.md" Link="Steam/NOTICE.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Artwork/Controller/*.svg" />
     <EmbeddedResource Include="Artwork/WeaponIcons.dds" LogicalName="Memoria.FF8.Artwork.WeaponIcons.dds" />
-    <EmbeddedResource Include="Shaders/Triangles.mgfxo" LogicalName="Memoria.FF8.Shaders.Triangles.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D11'" />
-    <EmbeddedResource Include="Shaders/FrameDifference.mgfxo" LogicalName="Memoria.FF8.Shaders.FrameDifference.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D11'" />
     <EmbeddedResource Include="Shaders/Triangles.vulkan.mgfxo" LogicalName="Memoria.FF8.Shaders.Triangles.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
     <EmbeddedResource Include="Shaders/FrameDifference.vulkan.mgfxo" LogicalName="Memoria.FF8.Shaders.FrameDifference.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
     <ProjectReference Include="../Memoria.FF8.Mods/Memoria.FF8.Mods.csproj" />
     <Using Include="System.IO" />
-    <PackageReference Include="MonoGame.Framework.WindowsDX" Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D11'" />
-    <PackageReference Include="MonoGame.Framework.Native" Condition="'$(MemoriaNativeGraphics)' == 'true'" />
+    <PackageReference Include="MonoGame.Framework.Native" />
     <PackageReference Include="MonoGame.Runtime.Windows.Vulkan" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan' And '$(MemoriaTargetRuntime)' == 'win-x64'" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.HarfBuzz" />
@@ -60,10 +56,6 @@
     <EmbeddedResource Include="Shaders/Triangles.dx12.mgfxo" LogicalName="Memoria.FF8.Shaders.Triangles.mgfxo" />
     <EmbeddedResource Include="Shaders/FrameDifference.dx12.mgfxo" LogicalName="Memoria.FF8.Shaders.FrameDifference.mgfxo" />
   </ItemGroup>
-  <Target Name="ValidateGraphicsBackend" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(MemoriaTargetRuntime)' != 'win-x64' And '$(MemoriaGraphicsBackend)' != 'Vulkan'" Text="Linux and macOS hosts support only the Vulkan backend." />
-    <Error Condition="'$(MemoriaGraphicsBackend)' != 'Direct3D11' And '$(MemoriaGraphicsBackend)' != 'Vulkan' And '$(MemoriaGraphicsBackend)' != 'Direct3D12'" Text="MemoriaGraphicsBackend must be Direct3D11, Vulkan or Direct3D12. Publish hosts into separate output and intermediate directories." />
-  </Target>
   <!-- The Windows hosts ship the native libraries without their separate package symbols. -->
   <Target Name="ExcludeWindowsGameHostNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' == 'win-x64'">
     <ItemGroup>

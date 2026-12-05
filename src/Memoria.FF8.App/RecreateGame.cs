@@ -2218,7 +2218,6 @@ internal sealed partial class RecreateGame : GamePresentationHost
             CancelAutoPlayFieldFrame();
             autoPlay?.Dispose();
             performanceTrace.Stop();
-            StopBattleGpuTiming();
             tracePrompt.Dispose();
             traceReport?.Dispose();
             ff7Scene?.Dispose();

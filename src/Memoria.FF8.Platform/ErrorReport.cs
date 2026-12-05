@@ -80,7 +80,7 @@ public static class ErrorReport
 
             Battle rows identify the rendered arena and target size, whether the image was reused, and report draw, upload and framebuffer readback counts and sizes. Texture cache bytes and budget refer to retained GPU textures. Texture timings isolate native decoding, model texture replacement and effect texture replacement. Render-thread cycles, where available, measure CPU work during the battle renderer call.
 
-            On Direct3D 11, battle GPU timestamps can arrive after the frame they measured. Join `battle_gpu_source_frame` to `frame`. The elapsed GPU command interval can include wait time between commands. An empty GPU sample means no result was ready for that row. The status and discarded count identify unavailable measurements or a full queue. Ending the recording never waits for pending GPU queries.
+            Battle GPU timestamp columns such as `battle_gpu_source_frame` are retained for CSV compatibility. The current graphics backends report these measurements as unsupported.
             """;
         Directory.CreateDirectory(directory);
         try

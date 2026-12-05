@@ -77,8 +77,8 @@ shared lock from the product root with:
 ./.github/scripts/Update-NuGetLock.ps1
 ```
 
-The refresh resolves the complete four-RID graphs and both additional Windows
-graphics backends. It includes the SDK runtime packs, native reference packages
+The refresh resolves the complete four-RID graphs and the additional Windows
+Direct3D 12 graph. It includes the SDK runtime packs, native reference packages
 and pinned shader tools, and fails if a package ID resolves to different versions
 across profiles.
 
@@ -95,7 +95,7 @@ Artifact reuse, orchestration, archive packaging, release publication, native ma
 The native graph is built for the selected RID with the same self-contained and
 debug settings as the distribution. Vulkan, dispatcher, music and launcher
 publishes use `--no-build` against that graph; they still compute and validate
-their individual payloads. DX11 and DX12 retain separate backend outputs. Each
+their individual payloads. Direct3D 12 uses a separate build output. Each
 `dotnet` invocation reports elapsed time, so restore/build/publish delays remain
 visible in the job log.
 

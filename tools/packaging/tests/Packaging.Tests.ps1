@@ -91,7 +91,7 @@ try {
         }
         Invoke-Checker @('--validate-archive', $externalArchive, $rid, (Join-Path $temporary "rejected-external-$rid")) -ExpectFailure -ErrorPattern 'contains an external component'
     }
-    foreach ($hostPath in @('dx11', 'vulkan', 'dx12/runtimes/win-x64/native')) {
+    foreach ($hostPath in @('vulkan', 'dx12/runtimes/win-x64/native')) {
         foreach ($symbol in @('libSkiaSharp.pdb', 'libHarfBuzzSharp.pdb')) {
             $symbolArchive = Join-Path $temporary 'native-symbol.zip'
             $zip = [IO.Compression.ZipFile]::Open($symbolArchive, [IO.Compression.ZipArchiveMode]::Create)
@@ -106,6 +106,15 @@ try {
             [IO.File]::Delete($symbolArchive)
         }
     }
+    $retiredArchive = Join-Path $temporary 'retired-host.zip'
+    $zip = [IO.Compression.ZipFile]::Open($retiredArchive, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $zip.CreateEntry('Data/Game/dx11/') | Out-Null
+    }
+    finally {
+        $zip.Dispose()
+    }
+    Invoke-Checker @('--validate-archive', $retiredArchive, 'win-x64', (Join-Path $temporary 'rejected-retired-host')) -ExpectFailure -ErrorPattern 'unexpected game host entry: dx11'
     $package = Join-Path $temporary 'package'
     foreach ($relative in @('Memoria.Launcher', 'Data/Memoria.FF8', 'Data/audio-host/Memoria.FF8.Music', 'Data/FieldEditor/Memoria.FF8', 'Data/Game/vulkan/Memoria.FF8', 'Data/Game/vulkan/Memoria.PsfDecoder')) {
         $path = Join-Path $package $relative
@@ -140,6 +149,13 @@ try {
     if ($versioned.Version -cne 'v1.2.3' -or $versioned.BuildId -cne $manifest.BuildId) {
         throw 'Version mutation changed source identity or failed to set the version.'
     }
+    $extraBackendRoot = Join-Path $temporary 'extra-linux-host'
+    $extraBackend = Join-Path $extraBackendRoot 'Data/Game/dx12'
+    New-Item -ItemType Directory -Force -Path $extraBackend | Out-Null
+    [IO.File]::WriteAllText((Join-Path $extraBackend 'unexpected.txt'), 'Windows-only backend')
+    $extraBackendArchive = Join-Path $temporary 'extra-linux-host.tar.gz'
+    Invoke-Checker @('--create-tar', $extraBackendRoot, $extraBackendArchive)
+    Invoke-Checker @('--validate-archive', $extraBackendArchive, 'linux-x64', (Join-Path $temporary 'rejected-extra-linux-host')) -ExpectFailure -ErrorPattern 'unexpected game host entry: dx12'
     # A fresh inventory does not make a foreign native architecture acceptable.
     $foreign = [IO.File]::ReadAllBytes((Join-Path $package 'Data/audio-host/Memoria.FF8.Music'))
     $foreign[18] = 183

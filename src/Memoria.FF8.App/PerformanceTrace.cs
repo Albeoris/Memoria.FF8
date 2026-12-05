@@ -66,7 +66,7 @@ internal sealed class PerformanceTrace
         }
     }
 
-    internal void Presented(string scene, int? fieldId, int? encounterId, long presentBegin, long presentEnd, PresentationPacerObservation pacer, in DiagnosticHostFramePhases phases, BattleGpuTimingSample? gpuSample = null, string gpuStatus = "unavailable", long gpuSkipped = 0)
+    internal void Presented(string scene, int? fieldId, int? encounterId, long presentBegin, long presentEnd, PresentationPacerObservation pacer, in DiagnosticHostFramePhases phases)
     {
         if (writer is null)
         {
@@ -99,7 +99,8 @@ internal sealed class PerformanceTrace
                 GpuTriangleBatchMetrics batches = render.Batches;
                 row.Append(CultureInfo.InvariantCulture, $",{batches.Draws},{batches.Vertices},{batches.VertexUploads},{render.VertexUploadBytes},{render.TextureUploadCount},{render.TextureUploadBytes},{render.ReadbackCount},{render.ReadbackBytes}");
                 row.Append(CultureInfo.InvariantCulture, $",{batches.TextureCapacity},{batches.MaterialChanges},{batches.PrimitiveKindChanges},{batches.Capacity},{batches.Capture},{batches.End},{batches.Other}");
-                row.Append(CultureInfo.InvariantCulture, $",{gpuSample?.Frame},{gpuSample?.Milliseconds:F3},{gpuStatus},{gpuSkipped}");
+                // Preserve the published column layout for existing trace readers.
+                row.Append(",,,unsupported,0");
                 BattleTextureTrace textures = BattleRender.Textures;
                 row.Append(CultureInfo.InvariantCulture, $",{render.RenderThreadCycles},{Ms(textures.DecodeTicks):F3},{textures.Decodes},{textures.DecodedPixels},{Ms(textures.ModelReplacementTicks):F3},{textures.ModelReplacementCalls},{textures.ModelReplacementImages},{textures.ModelReplacementPixels},{Ms(textures.EffectReplacementTicks):F3}");
                 row.Append(CultureInfo.InvariantCulture, $",{render.TextureCacheBytes},{render.TextureCacheBudget},{render.SampleRequest}");

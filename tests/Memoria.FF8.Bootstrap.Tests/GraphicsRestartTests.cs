@@ -31,7 +31,7 @@ public sealed class GraphicsRestartTests : IDisposable
     public void ValidReceiptReplacesOnlyStateAndBackendAndRetainsOtherArgumentsExactly()
     {
         WriteReceipt();
-        string[] original = ["--game-dir", "game files", "--state", "old state", "--ff7-game-dir", "FF7 resource files", "--mods-dir", "my mods", "--graphics-backend", "Auto", "--achievements-local-only", "--save-state", "player destination", "--state", "second old state", "--graphics-backend", "Direct3D11"];
+        string[] original = ["--game-dir", "game files", "--state", "old state", "--ff7-game-dir", "FF7 resource files", "--mods-dir", "my mods", "--graphics-backend", "Auto", "--achievements-local-only", "--save-state", "player destination", "--state", "second old state", "--graphics-backend", "Direct3D12"];
         string[] resumed = GraphicsRestart.ReadArguments(RequestPath, "owned-token", 42, original)!;
         Assert.Equal(["--game-dir", "game files", "--ff7-game-dir", "FF7 resource files", "--mods-dir", "my mods", "--achievements-local-only", "--save-state", "player destination", "--graphics-backend", "Vulkan", "--state", StatePath], resumed);
         Assert.Equal("old state", original[3]);
@@ -106,7 +106,7 @@ public sealed class GraphicsRestartTests : IDisposable
             return Child(backend, ReadyScript + (attempts.Count == 1 ? RestartScript + "\nexit 0" : "\nexit 0"));
         }, TimeSpan.FromSeconds(15));
         Assert.Equal(0, result);
-        Assert.Equal([GraphicsBackend.Vulkan, OperatingSystem.IsWindows() ? GraphicsBackend.Direct3D11 : GraphicsBackend.Vulkan], attempts);
+        Assert.Equal([GraphicsBackend.Vulkan, GraphicsBackendSelection.InitializationOrder(GraphicsBackend.Auto, HostPlatforms.Current)[0]], attempts);
         Assert.Contains("Graphics restart: resuming the preserved standalone game in a new host.", output.ToString());
         Assert.Contains("Graphics ready: requested=Auto actual=" + attempts[1], output.ToString());
         Assert.Equal(2, Directory.GetFiles(Path.Combine(directory, "diagnostics"), "result.json", SearchOption.AllDirectories).Length);
@@ -146,11 +146,14 @@ public sealed class GraphicsRestartTests : IDisposable
         Assert.DoesNotContain("Graphics restart: resuming", output.ToString());
     }
 
-    [Fact]
-    public void UnsupportedBackendAndMissingStateFailBeforeArgumentsAreRebuilt()
+    [Theory]
+    [InlineData("OpenGL")]
+    [InlineData("Direct3D11")]
+    [InlineData("1")]
+    public void UnsupportedBackendAndMissingStateFailBeforeArgumentsAreRebuilt(string backend)
     {
         JsonObject receipt = WriteReceipt();
-        receipt["backend"] = "OpenGL";
+        receipt["backend"] = backend;
         File.WriteAllText(RequestPath, receipt.ToJsonString());
         Assert.Throws<ArgumentException>(() => GraphicsRestart.ReadArguments(RequestPath, "owned-token", 42, []));
         WriteReceipt();

@@ -254,6 +254,12 @@ Conserva los avisos de autoría, licencia y demás junto a las herramientas. Usa
   <data name="Core.GraphicsHelp" xml:space="preserve">
     <value>Elige el renderizador del motor compartido.</value>
   </data>
+  <data name="Core.GraphicsMigrationNotice" xml:space="preserve">
+    <value>Direct3D 11 ya no es compatible. Tu API gráfica se ha cambiado a {0}.</value>
+  </data>
+  <data name="Core.GraphicsRequiresDirect3D12Runtime" xml:space="preserve">
+    <value>Direct3D 12 requiere las API Direct3D 12 y DXGI 1.6 de Windows. Elige Automático para usar Vulkan.</value>
+  </data>
   <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
     <value>El proceso se cerró sin confirmar la inicialización gráfica.</value>
   </data>

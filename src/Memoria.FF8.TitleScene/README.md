@@ -19,7 +19,7 @@ The standard-library exporter samples the same solid equations and validates clo
 The resource-free preview accepts `--ff7` in addition to its existing capture/sequence/benchmark options:
 
 ```powershell
-dotnet run --project tools/Memoria.FF8.TitleScene.Preview -c Release -f net10.0-windows -- --ff7 --resolution 1920x1080 --time 4 --output meteor-title.png
+dotnet run --project tools/Memoria.FF8.TitleScene.Preview -c Release -- --ff7 --resolution 1920x1080 --time 4 --output meteor-title.png
 ```
 
 The meteor has a stable upper-left key, a teal tail-side rim and a final fill at six percent of key power. Artist source offsets `(-3,+3,+2)`, `(+3,+1,-2)` and `(0,-1,+4)` become object-space toward-light vectors `(-1.797,-3.843,-2)`, `(3.161,+0.083,+2)` and `(-0.341,+0.94,-4)`. Each key/rim visibility query takes at most 24 solid samples with a moderate penumbra, corresponding to a source radius of roughly half the rock radius at the key distance. Microfacet slopes use the geometric tangent frame, with the mass normal controlling the light horizon. There is no ambient term, additive stone edge light or bright overlay; only the golden cracks emit. Rim and flame share the CPU-sampled flight-cycle intensity. During the advance it rises to 1.30 at the forward extreme, then returns to baseline during recoil. The existing +/-8 percent flicker fades out as the cycle boost rises, keeping the combined intensity at or below 1.30. The fixed tone-mapping shoulder compresses the visible brightness change; the multiplier describes emitted light, not a 30 percent display-RGB increase. The existing fixed exposure shoulder remains `1 - exp(-1.5 color)`; there is no bloom pass.
@@ -34,11 +34,11 @@ Translation uses a separate 120-second tracking-camera cycle along the fixed fli
 
 The flame shell follows the current head, with its radius variation reduced tenfold. Nine analytic position samples cover the preceding 0.25 seconds; delayed motion and small transverse filament flutter grow with squared downstream distance. The far plume reduces its response to transverse head movement, retaining a stable mean axis. Flame detail and sparks advect quickly from head to tail; the plume is never rigidly rotated with the stone. All samples derive from the supplied time, so seeking, pausing and repeating a time need no mutable history buffer or save fields. The static OBJ and implicit solid equations remain unchanged. Preview reports record the requested head offset and maximum tail lag.
 
-Rebuild all three compiled shader profiles and the manifest with `tools/Update-Shaders.ps1` after editing HLSL. Ordinary builds use the embedded effects and need no compiler, model exporter, OBJ loader or game artwork.
+Rebuild both compiled shader profiles and the manifest with `tools/Update-Shaders.ps1` after editing HLSL. Ordinary builds use the embedded effects and need no compiler, model exporter, OBJ loader or game artwork.
 
 ## FFVIII fabric
 
-`TitleSceneRenderer` is a shared MonoGame library for the isolated DX11 and Vulkan hosts' animated title backdrop: turbulent crimson fabric and filaments, shaded storm clouds, a pearl upper light and a sunset reflected in water on the right. It uses procedural GPU fields and no raster artwork, content pipeline, game assets, random simulation, or wall clock. The host owns the foreground crest, wordmark and menu. The graphics device must use `GraphicsProfile.HiDef`; the constructor checks before allocating resources.
+`TitleSceneRenderer` is a shared MonoGame library for the isolated Direct3D 12 and Vulkan hosts' animated title backdrop: turbulent crimson fabric and filaments, shaded storm clouds, a pearl upper light and a sunset reflected in water on the right. It uses procedural GPU fields and no raster artwork, content pipeline, game assets, random simulation, or wall clock. The host owns the foreground crest, wordmark and menu. The graphics device must use `GraphicsProfile.HiDef`; the constructor checks before allocating resources.
 
 ```csharp
 using var title = new TitleSceneRenderer(GraphicsDevice);
@@ -54,7 +54,7 @@ Construct, draw and dispose on the graphics thread. Bounds use the current viewp
 
 ## GPU passes and quality
 
-`Shaders/TitleScene.fx` holds the current implementation. Its compiled WindowsDX effect is embedded in the assembly, so ordinary builds and deployment need no shader compiler or external content files.
+`Shaders/TitleScene.fx` holds the current implementation. The assembly embeds the effect compiled for the selected backend, so ordinary builds and deployment need no shader compiler or external content files.
 
 1. **Bounded HDR surface field.** A `HalfVector4` target preserves bright filament and cloud lighting until the final highlight shoulder. Its size follows the destination aspect without stretching, capped at **1440 × 1080**, and never exceeds native resolution. A 3840 × 2160 destination uses **1440 × 810**. This target holds the large fabric shapes, torn material detail, warm horizon and water. Angular flow coordinates, low-frequency domain warping and several anisotropic noise scales form the fabric; independent breakup fields keep its highlights from becoming continuous contour lines. Clouds integrate fourteen fixed depth samples through a five-octave 3D density field, including neighboring light-density samples and finer surface lighting. Work below 61% of frame height exits immediately. The fixed target cap and fixed sample count bound this expensive pass.
 2. **Native-resolution composite and detail.** The final pass samples that field, then evaluates new directional fabric veins and hairline glints at the destination resolution. These follow the same coarse flow, break into finite irregular lengths, use pixel derivatives for antialiasing, and are masked by the field's red coverage to keep clouds and dark gaps clean. The sun's core, halo, rays, rings and the title underline/center glint are also analytic at native resolution. Tone mapping retains brighter detail instead of clipping it into solid red.
@@ -84,4 +84,4 @@ pwsh ./tools/Update-Shaders.ps1
 pwsh ./tools/Update-Shaders.ps1 -Check
 ```
 
-The tool manifest pins `dotnet-mgfxc` to **3.8.5.1**, matching the centrally versioned MonoGame packages. Commit the readable `.fx`, all three rebuilt `.mgfxo` profiles and the shader manifest together. See [artifact validation](../../docs/developers/shaders.md). The runtime only needs this assembly and its selected MonoGame dependency.
+The tool manifest pins `dotnet-mgfxc` to **3.8.5.1**, matching the centrally versioned MonoGame packages. Commit the readable `.fx`, both rebuilt `.mgfxo` profiles and the shader manifest together. See [artifact validation](../../docs/developers/shaders.md). The runtime only needs this assembly and its selected MonoGame dependency.

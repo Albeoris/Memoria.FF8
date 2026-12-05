@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) / [Build and test](building-and-testing.md)
 
-Windows DX11, Vulkan and DX12 share portable services, presentation, launcher and audio. Linux and macOS (Intel and Apple Silicon packages) package the same Native game host with Vulkan. See [graphics hosts](graphics-backends.md) for selection and isolated payloads. A successful cross-publish is not evidence of desktop, audio-device or gameplay acceptance on that OS.
+Windows Vulkan and Direct3D 12 share portable services, presentation, launcher and audio. Linux and macOS (Intel and Apple Silicon packages) package the same Native game host with Vulkan. See [graphics hosts](graphics-backends.md) for selection and isolated payloads. A successful cross-publish is not evidence of desktop, audio-device or gameplay acceptance on that OS.
 
 ## Build surfaces
 
@@ -31,12 +31,12 @@ Run `./tools/Get-PlatformInventory.ps1` for a project-level JSON inventory, or a
 | Platform, Runtime, Resources, Assets, Mods, Ui, Events, Rendering, Media, Diagnostics | Portable solution; focused tests on the affected contracts |
 | Launcher | Avalonia `net10.0`; separate self-contained win-x64/linux-x64/osx-x64/osx-arm64 publishes |
 | Audio and Music | Shared managed parser, sequencer, synthesizer and PCM mixer; native SDL3 device adapter and a shared game-process output |
-| TitleScene | Shared Native GPU renderer under `net10.0`; WindowsDX remains a separate build family |
+| TitleScene | Shared Native GPU renderer under `net10.0` |
 | TitleScene.Preview | Portable `--crest` output and Native Vulkan animated GPU preview |
 | Localization, Distribution.Check, Updater.Compatibility | Portable build; per-RID archive/native checks; immutable Windows updater fixture |
 | BattleEffects tool | Portable model/coordination build; owned-child supervision explicitly requires Windows Job Objects |
 | Portable tests | Included as compile roots; execution selection is explicit in `Build.ps1` |
-| App and App.Tests | Shared Native host/integration graph; isolated Windows DX11/Vulkan/DX12 payloads |
+| App and App.Tests | Shared Native host/integration graph; isolated Windows Direct3D 12 and Vulkan payloads |
 | Acceptance | External original-game tooling with explicit local inputs |
 | BattleEffects.Tests | Requires an authorized affected-effect selection; never included in aggregate portable execution |
 
@@ -58,9 +58,9 @@ MonoGame's [3.8.5 native backend announcement](https://monogame.net/blog/2026-07
 
 The inspected `MonoGame.Runtime.Mac.Vulkan` 3.8.5.1 Intel slice declares macOS 26.0 in `LC_BUILD_VERSION`. An older baseline requires a separately verified runtime build or compatible upstream package. The Intel CI runner builds and statically validates the complete bundle, including executable modes, native imports and deployment versions. An older runner OS cannot establish macOS 26 runtime acceptance. Cocoa lifecycle, GPU/audio behavior and Metal portability require target acceptance.
 
-The pinned `dotnet-mgfxc` 3.8.5.1 accepts `Vulkan` and `DirectX_12` profiles. Shared shader sources now retain shader model 4 for DX11 and select shader model 6 with explicit texture/sampler registers for Vulkan. Generated payloads are isolated and associated with source/profile/compiler hashes. See [shader generation](shaders.md).
+The pinned `dotnet-mgfxc` 3.8.5.1 accepts `Vulkan` and `DirectX_12` profiles. Both profiles compile the shared shader model 6 sources with explicit texture and sampler registers. Generated payloads are isolated and associated with source/profile/compiler hashes. See [shader generation](shaders.md).
 
-Windows graphics hosts live in separate backend directories and select their framework/runtime family before process startup. Keep WindowsDX and Native restore/build outputs separate. The dispatcher supplies the shared package data root for mods, configuration and helpers instead of deriving it from the nested backend executable directory.
+Windows graphics hosts live in separate backend directories and select their framework/runtime family before process startup. Keep backend-specific build outputs separate. The dispatcher supplies the shared package data root for mods, configuration and helpers instead of deriving it from the nested backend executable directory.
 
 ## Media tools and external acceptance
 
@@ -72,7 +72,7 @@ Portable CI, package ABI checks and software-rendered output are separate from r
 
 ## Distribution layouts and prerequisites
 
-Windows packages include Memoria.Launcher.exe, Data/Memoria.FF8.exe and the transitional x64 worker at Data/audio-host/Memoria.FF8.Music.exe. Data/Game/dx11, vulkan and dx12 have separate runtime families and matching shaders. Linux uses corresponding extensionless executables and only Data/Game/vulkan. Extract Memoria-FF8-linux-x64.tar.gz with a mode-preserving archive tool and start ./Memoria.Launcher. A separately installed .NET runtime is unnecessary. Ubuntu 24.04 x64 is the CI baseline. A Vulkan-capable driver, desktop session, font/fontconfig, X11/Wayland dependencies and working audio are required; [Linux testing](linux-testing.md) gives explicit dependency setup and diagnostics.
+Windows packages include Memoria.Launcher.exe, Data/Memoria.FF8.exe and the transitional x64 worker at Data/audio-host/Memoria.FF8.Music.exe. `Data/Game/dx12` and `Data/Game/vulkan` each contain the matching runtime and shaders. Linux uses corresponding extensionless executables and only Data/Game/vulkan. Extract Memoria-FF8-linux-x64.tar.gz with a mode-preserving archive tool and start ./Memoria.Launcher. A separately installed .NET runtime is unnecessary. Ubuntu 24.04 x64 is the CI baseline. A Vulkan-capable driver, desktop session, font/fontconfig, X11/Wayland dependencies and working audio are required; [Linux testing](linux-testing.md) gives explicit dependency setup and diagnostics.
 
 macOS requires macOS 26.0 and a Metal-capable Intel or Apple Silicon Mac compatible with MoltenVK. Extract `Memoria-FF8-osx-x64.tar.gz` on Intel or `Memoria-FF8-osx-arm64.tar.gz` on Apple Silicon and move Memoria.FF8.app to a writable location. Only the native entry point lives in Contents/MacOS. The complete managed launcher, runtime and Data payload live in Contents/Resources; Contents/Info.plist declares the deployment baseline. Both architectures use the same bundle layout with matching native executables and support updates from their matching release archive. Builds include official [MoltenVK 1.4.2](https://github.com/KhronosGroup/MoltenVK/releases/tag/v1.4.2), verified against a pinned SHA-256, and its license. The app selects that bundled library explicitly; no Vulkan SDK or Homebrew installation is required. Native macOS builds apply free ad hoc signatures to all Mach-O files and then the complete app. No certificate, private key or CI secret is needed. These signatures do not establish developer identity or notarization; Gatekeeper approval remains a user action. See [first launch](../players/getting-started.md#macos-first-launch).
 

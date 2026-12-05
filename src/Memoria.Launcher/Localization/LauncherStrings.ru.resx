@@ -254,6 +254,12 @@ FFmpeg — отдельная сторонняя зависимость под �
   <data name="Core.GraphicsHelp" xml:space="preserve">
     <value>Выберите способ рендеринга для общего движка.</value>
   </data>
+  <data name="Core.GraphicsMigrationNotice" xml:space="preserve">
+    <value>Поддержка Direct3D 11 прекращена. Ваш графический API изменён на {0}.</value>
+  </data>
+  <data name="Core.GraphicsRequiresDirect3D12Runtime" xml:space="preserve">
+    <value>Для Direct3D 12 нужны API Windows Direct3D 12 и DXGI 1.6. Выберите «Авто», чтобы использовать Vulkan.</value>
+  </data>
   <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
     <value>Процесс завершился без подтверждения инициализации графики.</value>
   </data>

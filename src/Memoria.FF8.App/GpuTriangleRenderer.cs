@@ -135,7 +135,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal int? RequestedMsaaSamples { get; set; }
     internal int TargetSampleRequest => target is null ? 0 : targetSampleRequest;
     internal bool ReuseResolvedTarget { get; init; }
-#if MEMORIA_NATIVE && !MEMORIA_DX12
+#if MEMORIA_VULKAN
     public bool SupportsNativePointAlternatePalette => false;
 #else
     public bool SupportsNativePointAlternatePalette => true;

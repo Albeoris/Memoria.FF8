@@ -11,7 +11,7 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class NativeBattleAlternatePaletteRenderingTests
 {
-#if !MEMORIA_NATIVE
+#if MEMORIA_DX12
     [Theory]
     [InlineData(0, 0, false)]
     [InlineData(1, 0, false)]
@@ -21,53 +21,16 @@ public sealed class NativeBattleAlternatePaletteRenderingTests
     [InlineData(1, 0, true)]
     [InlineData(0, 8, true)]
     [InlineData(1, 8, true)]
-    public void Point_sampled_device_palette_matches_live_CPU_conversion(byte shift, int msaa, bool compressed)
+    public void Direct3D12_point_palette_matches_live_CPU_conversion(byte shift, int msaa, bool compressed)
     {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "Set MEMORIA_FF8_GRAPHICS_HOST_TEST=1 to run this Direct3D 12 graphics host check.");
+        if (compressed)
+        {
+            Assert.SkipUnless(GpuTriangleRenderer.SupportsDx12BlockTextures, "The selected native runtime predates whole BC7 texture uploads.");
+        }
         using GpuTestDevice device = new();
         VerifyPalette(device.Device, shift, msaa, compressed);
     }
-#endif
-
-#if MEMORIA_DX12
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(1, 0)]
-    [InlineData(0, 8)]
-    [InlineData(1, 8)]
-    public void Direct3D12_point_palette_matches_live_CPU_conversion(byte shift, int msaa)
-    {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "Set MEMORIA_FF8_GRAPHICS_HOST_TEST=1 to run this Direct3D 12 graphics host check.");
-        using NativePaletteGame game = new(shift, msaa);
-        game.Run();
-        Assert.True(game.CheckedPalette);
-    }
-
-    private sealed class NativePaletteGame : Microsoft.Xna.Framework.Game
-    {
-        private readonly Microsoft.Xna.Framework.GraphicsDeviceManager manager;
-        private readonly byte shift;
-        private readonly int msaa;
-
-        internal NativePaletteGame(byte shift, int msaa)
-        {
-            this.shift = shift;
-            this.msaa = msaa;
-            manager = new(this) { PreferredBackBufferWidth = 160, PreferredBackBufferHeight = 120, GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
-            IsFixedTimeStep = false;
-            InactiveSleepTime = TimeSpan.Zero;
-        }
-
-        internal bool CheckedPalette { get; private set; }
-
-        protected override void Draw(Microsoft.Xna.Framework.GameTime gameTime)
-        {
-            VerifyPalette(GraphicsDevice, shift, msaa, compressed: false);
-            GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Black);
-            CheckedPalette = true;
-            Exit();
-        }
-    }
-#endif
 
     private static void VerifyPalette(GraphicsDevice device, byte shift, int msaa, bool compressed)
     {
@@ -102,6 +65,8 @@ public sealed class NativeBattleAlternatePaletteRenderingTests
         Assert.Equal(GpuTestDevice.Read(gpu.Target), direct);
         Assert.Equal(0, gpu.FrameTextureUploadBytes);
     }
+
+#endif
 
     [Fact]
     public void Switching_to_an_unsupported_or_filtering_renderer_resolves_the_converted_image()
@@ -157,7 +122,7 @@ public sealed class NativeBattleAlternatePaletteRenderingTests
     {
         if (compressed)
         {
-            return GpuTriangleBlockTextureRenderingTests.CreateBc7Fixture(opaque: false);
+            return GpuBlockTextureFixture.CreateBc7Fixture(opaque: false);
         }
         const int size = 16;
         Rgba32[] pixels = new Rgba32[size * size];

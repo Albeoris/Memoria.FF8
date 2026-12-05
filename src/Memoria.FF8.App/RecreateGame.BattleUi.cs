@@ -698,7 +698,6 @@ internal sealed partial class RecreateGame
         }
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         GpuTriangleRenderer? tracedGpu = trace is not null ? battleGpu : null;
-        BattleGpuTiming? gpuTiming = tracedGpu is not null && performanceTrace.NextFrameNumber > 0 ? battleGpuTiming : null;
         bool observeBatches = tracedGpu?.ObserveTriangleBatches ?? false;
         GpuTriangleBatchMetrics initialBatches = tracedGpu?.TriangleBatchMetrics ?? default;
         if (tracedGpu is not null)
@@ -721,21 +720,13 @@ internal sealed partial class RecreateGame
                 battleScene.SceneSun = SceneDirectionalLighting.Resolve(lighting);
                 battleScene.FighterSunShare = lighting?.Look?.FighterSun ?? 0;
             }
-            gpuTiming?.Begin(performanceTrace.NextFrameNumber);
-            try
+            uint thread = 0;
+            ulong cycles = 0;
+            bool readThreadCycles = trace is not null && DiagnosticThreadCycleCounter.TryRead(out thread, out cycles);
+            pixels = battleScene.Render(active, size.Width, size.Height, battleGpu, renderPhase, trace);
+            if (readThreadCycles && DiagnosticThreadCycleCounter.TryRead(out uint endThread, out ulong endCycles) && endThread == thread && endCycles >= cycles)
             {
-                uint thread = 0;
-                ulong cycles = 0;
-                bool readThreadCycles = trace is not null && DiagnosticThreadCycleCounter.TryRead(out thread, out cycles);
-                pixels = battleScene.Render(active, size.Width, size.Height, battleGpu, renderPhase, trace);
-                if (readThreadCycles && DiagnosticThreadCycleCounter.TryRead(out uint endThread, out ulong endCycles) && endThread == thread && endCycles >= cycles)
-                {
-                    trace!.Frame.RenderThreadCycles = endCycles - cycles;
-                }
-            }
-            finally
-            {
-                gpuTiming?.End();
+                trace!.Frame.RenderThreadCycles = endCycles - cycles;
             }
             if (trace is not null)
             {

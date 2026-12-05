@@ -73,7 +73,7 @@ public sealed class FieldEditorPlayHostTests
         FieldEditorTestState test = new(Story: 620, Party: [0], Bytes: new Dictionary<int, int> { [435] = 0, [1024] = 2, [1028] = 0 });
         string mods = Directory.CreateDirectory(TestResources.ArtifactFile("field-editor-particle-mods")).FullName;
         LoadProgress progress = new();
-        await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation!, FieldId: 142, ResourceLanguage: "en", GraphicsBackend: Memoria.FF8.Platform.GraphicsBackend.Direct3D11, ModsDirectory: mods, TestState: test) { IsAuthoringPreview = true }, progress, token);
+        await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation!, FieldId: 142, ResourceLanguage: "en", GraphicsBackend: Memoria.FF8.Platform.GraphicsBackend.Auto, ModsDirectory: mods, TestState: test) { IsAuthoringPreview = true }, progress, token);
         host.SetViewport(960, 540);
         FieldEditorPlayStatus status = await WaitForField(host, 142, token, visible: true);
         Assert.Null(status.Error);

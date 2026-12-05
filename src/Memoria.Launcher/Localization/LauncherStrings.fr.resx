@@ -254,6 +254,12 @@ Conservez les mentions de copyright et de licence avec les outils. Utilisez des 
   <data name="Core.GraphicsHelp" xml:space="preserve">
     <value>Choisissez le moteur de rendu utilisé par Memoria.</value>
   </data>
+  <data name="Core.GraphicsMigrationNotice" xml:space="preserve">
+    <value>Direct3D 11 n’est plus pris en charge. Votre API graphique est désormais {0}.</value>
+  </data>
+  <data name="Core.GraphicsRequiresDirect3D12Runtime" xml:space="preserve">
+    <value>Direct3D 12 nécessite les API Windows Direct3D 12 et DXGI 1.6. Choisissez Automatique pour utiliser Vulkan.</value>
+  </data>
   <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
     <value>Le processus s’est arrêté sans confirmer l’initialisation graphique.</value>
   </data>

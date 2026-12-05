@@ -48,7 +48,7 @@ The one-line installer for Linux, Steam Deck and macOS uses the latest stable re
 4. Approve [FFmpeg setup](#ffmpeg-setup) when prompted, wait for validation, then press **Play**.
 5. On the title screen, choose **New Game** or **Continue** to load a [compatible save](saves.md).
 
-Start with **Auto** under **Settings → Graphics backend**. If graphics initialization fails, try one of the explicit backends in the launcher. For missing game data or an unsupported event, see [startup troubleshooting](#if-startup-fails).
+Under **Settings → Graphics backend**, **Auto** starts with Direct3D 12 on compatible Windows systems and can retry with Vulkan if graphics initialization fails. After an update, an existing Direct3D 11 preference changes automatically to Direct3D 12 when Windows provides the required graphics APIs, or to Vulkan otherwise. You can change the selection in the launcher. For missing game data or an unsupported event, see [startup troubleshooting](#if-startup-fails).
 
 ## Linux x64
 

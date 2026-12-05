@@ -9,14 +9,10 @@ public sealed class NativeGpuTextureReuseHostTests
     [Fact]
     public void Native_game_host_preserves_texture_pixels_ownership_invalidation_and_combined_budgets()
     {
-#if MEMORIA_NATIVE
         Assert.SkipUnless(OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "Set MEMORIA_FF8_GRAPHICS_HOST_TEST=1 to run this graphics host check on a graphical Unix desktop.");
         using TextureReuseGame game = new();
         game.Run();
         Assert.True(game.Completed);
-#else
-        Assert.Skip("This check requires the Native graphics host build.");
-#endif
     }
 
     private sealed class TextureReuseGame : Game

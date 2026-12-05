@@ -15,7 +15,7 @@ internal sealed record GraphicsPreferences
     {
         if (!Enum.IsDefined(Backend))
         {
-            throw new InvalidDataException("Graphics.Backend must be Auto, Direct3D11, Direct3D12 or Vulkan.");
+            throw new InvalidDataException("Graphics.Backend must be Auto, Direct3D12 or Vulkan.");
         }
         if (MsaaSamples is not (0 or 2 or 4 or 8))
         {

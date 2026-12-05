@@ -19,10 +19,8 @@ internal abstract class GamePresentationHost : Game
     private bool offscreen;
     private int appliedMsaaSamples;
     private int? appliedSoftwareFrameLimit;
-#if MEMORIA_NATIVE
     private NativeWindowBackBufferSynchronizer? nativeBackBuffer;
     private nint nativeInputWindow;
-#endif
     private WindowsDisplayRefreshRate? displayRefreshRate;
 
     protected WindowModeController? windowMode;
@@ -62,13 +60,11 @@ internal abstract class GamePresentationHost : Game
         {
             return;
         }
-#if MEMORIA_NATIVE
         nativeInputWindow = OperatingSystem.IsWindows() ? NativeWindowsGameWindow.ResolveHandle(Window.Title) : 0;
         if (windowMode?.SupportsHiddenPresentation != false)
         {
             nativeBackBuffer = new NativeWindowBackBufferSynchronizer(Window, graphics, nativeInputWindow);
         }
-#endif
         if (incomingWindow is { } transfer)
         {
             windowMode!.RestoreTransfer(transfer);
@@ -102,9 +98,7 @@ internal abstract class GamePresentationHost : Game
     protected void RevealTransferWindow()
     {
         windowMode!.RevealTransferChild();
-#if MEMORIA_NATIVE
         nativeBackBuffer ??= new NativeWindowBackBufferSynchronizer(Window, graphics, nativeInputWindow);
-#endif
         SynchronizeWindowBackBuffer();
     }
 
@@ -114,11 +108,7 @@ internal abstract class GamePresentationHost : Game
         {
             return IsActive;
         }
-#if MEMORIA_NATIVE
         return NativeWindowsGameWindow.HasForeground(nativeInputWindow);
-#else
-        return NativeWindowsGameWindow.HasForeground(Window.Handle);
-#endif
     }
 
     protected void ApplyWindowMode(bool borderless)
@@ -133,9 +123,7 @@ internal abstract class GamePresentationHost : Game
 
     private void SynchronizeWindowBackBuffer()
     {
-#if MEMORIA_NATIVE
         nativeBackBuffer?.Synchronize();
-#endif
     }
 
     protected void ApplyPresentationSettings(UiPreferences preferences, int frameLimit, Action invalidateSceneTargets)
@@ -171,12 +159,8 @@ internal abstract class GamePresentationHost : Game
         int softwareFrameLimit = frameLimit;
         if (OperatingSystem.IsWindows() && preferences.VSync && GraphicsDevice.PresentationParameters.PresentationInterval == PresentInterval.One)
         {
-#if MEMORIA_NATIVE
             // MonoGame Native's Window.Handle is an SDL_Window pointer. Use the resolved Win32 window.
             nint handle = nativeInputWindow;
-#else
-            nint handle = Window.Handle;
-#endif
             if (handle != 0)
             {
                 displayRefreshRate ??= new WindowsDisplayRefreshRate(handle);
@@ -260,9 +244,7 @@ internal abstract class GamePresentationHost : Game
     {
         if (disposing)
         {
-#if MEMORIA_NATIVE
             nativeBackBuffer?.Dispose();
-#endif
             if (OperatingSystem.IsWindows())
             {
                 displayRefreshRate?.Dispose();

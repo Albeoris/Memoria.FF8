@@ -89,8 +89,7 @@ internal sealed class SdlDesktopDialogs : IDesktopDialogs, IDisposable
         {
             Check(SDL.SetStringProperty(pending.Properties, SDL.Props.FileDialogLocationString, request.InitialPath));
         }
-        // An HWND is never an SDL_Window*. DX11 uses an unparented native picker;
-        // an SDL host supplies its actual SDL_Window through the constructor.
+        // The parent must belong to this SDL3 runtime. MonoGame owns a separate SDL2 window.
         if (sdlWindow != 0)
         {
             Check(SDL.SetPointerProperty(pending.Properties, SDL.Props.FileDialogWindowPointer, sdlWindow));

@@ -254,6 +254,12 @@ Bewahre Urheberrechts-, Lizenz- und weitere Hinweise bei den Werkzeugen auf. Ver
   <data name="Core.GraphicsHelp" xml:space="preserve">
     <value>Wähle den Renderer für die gemeinsame Engine.</value>
   </data>
+  <data name="Core.GraphicsMigrationNotice" xml:space="preserve">
+    <value>Direct3D 11 wird nicht mehr unterstützt. Als Grafik-API wurde {0} eingestellt.</value>
+  </data>
+  <data name="Core.GraphicsRequiresDirect3D12Runtime" xml:space="preserve">
+    <value>Direct3D 12 benötigt die Windows-APIs Direct3D 12 und DXGI 1.6. Wähle Automatisch, um Vulkan zu verwenden.</value>
+  </data>
   <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
     <value>Der Host wurde beendet, ohne die Grafikinitialisierung zu bestätigen.</value>
   </data>

@@ -36,7 +36,7 @@ static class PackagedDistribution
             }
             if (rid == "win-x64" && !directory && parts.Length >= 4 &&
                 parts[0].Equals("Data", StringComparison.OrdinalIgnoreCase) && parts[1].Equals("Game", StringComparison.OrdinalIgnoreCase) &&
-                (parts[2].Equals("dx11", StringComparison.OrdinalIgnoreCase) || parts[2].Equals("vulkan", StringComparison.OrdinalIgnoreCase) || parts[2].Equals("dx12", StringComparison.OrdinalIgnoreCase)) &&
+                IsBackendDirectory(parts[2], rid, StringComparison.OrdinalIgnoreCase) &&
                 (parts[^1].Equals("libSkiaSharp.pdb", StringComparison.OrdinalIgnoreCase) || parts[^1].Equals("libHarfBuzzSharp.pdb", StringComparison.OrdinalIgnoreCase)))
             {
                 throw new InvalidDataException("The Windows game host contains native package symbols: " + name);
@@ -152,6 +152,18 @@ static class PackagedDistribution
     public static void Validate(string root, string rid)
     {
         string prefix = HostPlatforms.IsMacRuntime(rid) ? MacCodeSigning.PayloadPrefix : "";
+        string hostRoot = Path.Combine(root, prefix, "Data", "Game");
+        if (Directory.Exists(hostRoot))
+        {
+            foreach (string entry in Directory.EnumerateFileSystemEntries(hostRoot))
+            {
+                if (!Directory.Exists(entry) || !IsBackendDirectory(Path.GetFileName(entry), rid, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException($"The {rid} package contains an unexpected game host entry: {Path.GetFileName(entry)}.");
+                }
+            }
+        }
+
         PackageManifest manifest = PackageManifest.Read(root);
         bool mac = HostPlatforms.IsMacRuntime(rid);
         if (manifest.RuntimeIdentifier != rid || manifest.SchemaVersion != (rid == "win-x64" ? 1 : mac ? 3 : 2))
@@ -185,13 +197,18 @@ static class PackagedDistribution
                 throw new InvalidDataException("Package is missing a required process: " + path);
             }
         }
-        if (rid == "win-x64" && (!installed.Contains("Data/Game/dx11/Memoria.FF8.exe") || !installed.Contains("Data/Game/dx12/Memoria.FF8.exe") || !installed.Contains("Data/Game/dx11/Memoria.PsfDecoder.exe") || !installed.Contains("Data/Game/dx12/Memoria.PsfDecoder.exe")))
+        if (rid == "win-x64" && (!installed.Contains("Data/Game/dx12/Memoria.FF8.exe") || !installed.Contains("Data/Game/dx12/Memoria.PsfDecoder.exe")))
         {
-            throw new InvalidDataException("The Windows archive must contain all three isolated backend hosts.");
+            throw new InvalidDataException("The Windows archive is missing the Direct3D 12 game or PSF decoder.");
         }
         if (!expected.SetEquals(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))))
         {
             throw new InvalidDataException("Package contains files outside its inventory.");
         }
+    }
+
+    private static bool IsBackendDirectory(string name, string rid, StringComparison comparison)
+    {
+        return name.Equals("vulkan", comparison) || (rid == "win-x64" && name.Equals("dx12", comparison));
     }
 }

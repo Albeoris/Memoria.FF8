@@ -209,18 +209,15 @@ try {
         )
         Add-RestorePackages "$rid-packaging" 'tools/Memoria.FF8.Distribution.Check/Memoria.FF8.Distribution.Check.csproj' @("-p:MemoriaTargetRuntime=$rid")
     }
-    foreach ($backend in 'Direct3D11', 'Direct3D12') {
-        Add-RestorePackages "win-x64-$backend" 'src/Memoria.FF8.App/Memoria.FF8.App.csproj' @(
-            '-r'
-            'win-x64'
-            "-p:MemoriaGraphicsBackend=$backend"
-            '-p:SelfContained=true'
-            '-p:SkipMusicHost=true'
-            '-p:PublishTrimmed=false'
-            '-p:MemoriaPrecompile=true'
-            '-p:EnableWindowsTargeting=true'
-        )
-    }
+    Add-RestorePackages 'win-x64-Direct3D12' 'src/Memoria.FF8.App/Memoria.FF8.App.csproj' @(
+        '-r'
+        'win-x64'
+        '-p:MemoriaGraphicsBackend=Direct3D12'
+        '-p:SelfContained=true'
+        '-p:SkipMusicHost=true'
+        '-p:PublishTrimmed=false'
+        '-p:MemoriaPrecompile=true'
+    )
 
     # The SDK's locally installed apphost does not appear as a NuGet download dependency.
     $appHostVersions = @($packages.Keys | Where-Object { $_ -like 'microsoft.netcore.app.host.*' } | ForEach-Object { $packages[$_].Version } | Select-Object -Unique)

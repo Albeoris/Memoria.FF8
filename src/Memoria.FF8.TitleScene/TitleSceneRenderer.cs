@@ -23,7 +23,7 @@ public sealed class TitleSceneRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(graphicsDevice);
         if (graphicsDevice.GraphicsProfile != GraphicsProfile.HiDef)
         {
-            throw new NotSupportedException("The title scene requires MonoGame GraphicsProfile.HiDef for its DirectX 11 shaders.");
+            throw new NotSupportedException("The title scene requires MonoGame GraphicsProfile.HiDef for its shaders.");
         }
 
         this.graphicsDevice = graphicsDevice;

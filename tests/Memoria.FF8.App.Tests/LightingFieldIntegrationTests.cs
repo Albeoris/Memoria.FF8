@@ -304,7 +304,7 @@ public sealed class LightingFieldIntegrationTests(ITestOutputHelper output)
                 Field = scene.FieldName,
                 world.Events.Frame,
                 Adapter = Microsoft.Xna.Framework.Graphics.GraphicsAdapter.DefaultAdapter.Description,
-                Backend = "WindowsDX",
+                Backend = GraphicsHostReadiness.Backend,
                 EnabledLights = scene.Lights.Count,
                 ChangedModelPixels = changed,
                 BlackModelPixels = blackModelPixels,

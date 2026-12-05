@@ -57,7 +57,6 @@ public sealed class FieldSideBarBlurTests
     [InlineData(321, 241)]
     public void Each_bar_blurs_its_own_edge_and_leaves_the_scene_intact(int width, int height)
     {
-        Assert.SkipUnless(GraphicsHostReadiness.Backend == "Direct3D11", "This check uses the offscreen Direct3D11 device.");
         using GpuTestDevice host = new();
         using SpriteBatch batch = new(host.Device);
         using FieldSideBarBlur blur = new(host.Device);

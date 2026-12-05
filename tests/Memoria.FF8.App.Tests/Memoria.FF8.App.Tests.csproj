@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework Condition="'$(MemoriaNativeGraphics)' == 'true'">net10.0</TargetFramework>
-    <TargetFramework Condition="'$(MemoriaNativeGraphics)' != 'true'">net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
@@ -14,7 +13,6 @@
     <Compile Include="../Shared/NativeBattleTypedFixture.cs" Link="NativeBattleTypedFixture.cs" />
     <Compile Include="../Shared/NativeBattleOriginalModelObservations.cs" Link="NativeBattleOriginalModelObservations.cs" />
     <EmbeddedResource Include="GameplaySaveRuntimeSchema.txt" LogicalName="GameplaySaveRuntimeSchema.txt" />
-    <Compile Remove="WindowModeControllerTests.cs" Condition="'$(MemoriaNativeGraphics)' == 'true'" />
     <Content Include="../../Mods/Memoria/Depixelation/fields/*.json" Link="BundledMods/Memoria/Depixelation/fields/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Extended FFVIII Roster/*" Link="BundledMods/Memoria/Extended FFVIII Roster/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/Guardian Forms/gameplay/gf-forms.json" Link="BundledMods/Memoria/Guardian Forms/gameplay/gf-forms.json" CopyToOutputDirectory="PreserveNewest" />

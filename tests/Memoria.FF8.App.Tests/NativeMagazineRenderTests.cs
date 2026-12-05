@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Ui;
@@ -17,7 +16,7 @@ public sealed class NativeMagazineRenderTests
     [Fact]
     public void LiveMonoGameCanvasCanRenderToAnOffscreenTarget()
     {
-        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_MAGAZINE_RENDER_DIR") is not null, "Set MEMORIA_FF8_MAGAZINE_RENDER_DIR for the installed Windows GPU render check.");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_MAGAZINE_RENDER_DIR") is not null, "Set MEMORIA_FF8_MAGAZINE_RENDER_DIR for the installed GPU render check.");
         using GameAssets assets = Assets();
         using RenderDevice render = new(assets.GameDirectory);
         using RenderTarget2D target = new(render.Device, 160, 120);
@@ -76,7 +75,7 @@ public sealed class NativeMagazineRenderTests
     public void AllOriginalPagesRenderThroughTheLiveMonoGameCanvasAndRepresentativeImagesAreSaved()
     {
         string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_MAGAZINE_RENDER_DIR");
-        Assert.SkipUnless(output is not null, "Set MEMORIA_FF8_MAGAZINE_RENDER_DIR for the installed Windows GPU render check.");
+        Assert.SkipUnless(output is not null, "Set MEMORIA_FF8_MAGAZINE_RENDER_DIR for the installed GPU render check.");
         Directory.CreateDirectory(output!);
         using GameAssets assets = Assets();
         LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
@@ -295,24 +294,13 @@ public sealed class NativeMagazineRenderTests
 
     private sealed class RenderDevice : IDisposable
     {
-        private readonly nint window;
+        private readonly GpuTestDevice host;
         private readonly Texture2D pixel;
         private readonly SystemTextRenderer text;
 
         public RenderDevice(string gameDirectory)
         {
-            window = CreateWindowExW(0, "STATIC", "Memoria offscreen magazine validation", 0, 0, 0, 64, 64, 0, 0, 0, 0);
-            Assert.True(window != 0, $"Cannot create hidden render window: {Marshal.GetLastWin32Error()}.");
-            Device = new GraphicsDevice(GraphicsAdapter.DefaultAdapter, GraphicsProfile.HiDef, new PresentationParameters
-            {
-                DeviceWindowHandle = window,
-                BackBufferWidth = 64,
-                BackBufferHeight = 64,
-                BackBufferFormat = SurfaceFormat.Color,
-                DepthStencilFormat = DepthFormat.None,
-                IsFullScreen = false,
-                PresentationInterval = PresentInterval.Immediate
-            });
+            host = new();
             Batch = new SpriteBatch(Device);
             pixel = new Texture2D(Device, 1, 1);
             pixel.SetData(new[] { Color.White });
@@ -320,7 +308,7 @@ public sealed class NativeMagazineRenderTests
             Canvas = new MonoGameUiCanvas(Device, Batch, pixel, text, gameDirectory);
         }
 
-        public GraphicsDevice Device { get; }
+        public GraphicsDevice Device => host.Device;
         public SpriteBatch Batch { get; }
         public MonoGameUiCanvas Canvas { get; }
 
@@ -330,26 +318,7 @@ public sealed class NativeMagazineRenderTests
             text.Dispose();
             pixel.Dispose();
             Batch.Dispose();
-            Device.Dispose();
-            DestroyWindow(window);
+            host.Dispose();
         }
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern nint CreateWindowExW(uint extendedStyle, string className, string windowName, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool DestroyWindow(nint window);
     }
 }
-
-
-
-
-
-
-
-
-
-
-

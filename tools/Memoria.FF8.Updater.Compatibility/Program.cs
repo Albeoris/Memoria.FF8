@@ -11,6 +11,12 @@ internal static class Program
 {
     private const string LegacyArtwork = "Data/BundledMods/Memoria/Girl Next Door/GirlNextDoor.png";
     private static readonly string[] ExecutablePaths = ["Memoria.Launcher.exe", "Data/Memoria.FF8.exe", "Data/audio-host/Memoria.FF8.Music.exe"];
+    private static readonly string[] RetiredGraphicsPaths =
+    [
+        "Data/Game/dx11/Memoria.FF8.exe",
+        "Data/Game/dx11/Memoria.PsfDecoder.exe",
+        "Data/Game/dx11/MonoGame.Framework.dll"
+    ];
     private static readonly IReadOnlyDictionary<string, string> UserFiles = new Dictionary<string, string>
     {
         ["Mods/Tonberry/CompatibilityUser/mod.ini"] = "user Tonberry settings",
@@ -18,6 +24,7 @@ internal static class Program
         ["Mods/Junction/CompatibilityUser/mod.ini"] = "user Junction settings",
         ["Mods/Memoria/CompatibilityUser/mod.ini"] = "user Memoria settings",
         ["Mods/Memoria/Girl Next Door/mod.ini"] = "enabled = 0",
+        ["Data/Game/dx11/custom/user-notes.txt"] = "unowned data alongside the retired host",
         ["Data/compatibility-user/custom.bin"] = "unowned application data",
         ["compatibility-user-notes.txt"] = "user notes"
     };
@@ -59,7 +66,7 @@ internal static class Program
     {
         WithTemporaryDirectory(root =>
         {
-            PackageManifest original = CreateOriginalInstallation(root, includeLegacyArtwork: true);
+            PackageManifest original = CreateOriginalInstallation(root, includeRetiredPayload: true);
             byte[] originalManifest = File.ReadAllBytes(Path.Combine(root, PackageManifest.ManifestPath));
             foreach ((string path, string content) in UserFiles)
             {
@@ -105,15 +112,20 @@ internal static class Program
             else
             {
                 Require(actual.Files.SequenceEqual(incoming.Files), "The installed manifest inventory differs from the incoming archive.");
+                foreach (string path in RetiredGraphicsPaths)
+                {
+                    Require(!File.Exists(Path.Combine(root, path)), "A retired graphics payload remains installed: " + path);
+                    Require(File.ReadAllText(Path.Combine(root, UpdateInstaller.WorkDirectory, "backup", path)) == "original:" + path, "The released updater did not back up a retired graphics file: " + path);
+                }
                 Require(!File.Exists(Path.Combine(root, LegacyArtwork)), "The incoming archive still contains the external artwork.");
                 Require(File.ReadAllText(Path.Combine(root, UpdateInstaller.WorkDirectory, "backup", LegacyArtwork)) == "original:" + LegacyArtwork, "The released updater did not retain legacy artwork for offline migration.");
             }
         });
     }
 
-    private static PackageManifest CreateOriginalInstallation(string root, bool includeLegacyArtwork = false)
+    private static PackageManifest CreateOriginalInstallation(string root, bool includeRetiredPayload = false)
     {
-        IEnumerable<string> inventory = includeLegacyArtwork ? ExecutablePaths.Append(LegacyArtwork) : ExecutablePaths;
+        IEnumerable<string> inventory = includeRetiredPayload ? ExecutablePaths.Append(LegacyArtwork).Concat(RetiredGraphicsPaths) : ExecutablePaths;
         PackageFile[] files = inventory.Select(path =>
         {
             byte[] content = Encoding.UTF8.GetBytes("original:" + path);

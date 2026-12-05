@@ -59,6 +59,31 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.Equal("new", PackageManifest.Read(root).BuildId);
     }
 
+    [Fact]
+    public void UpdateRemovesTheRetiredGraphicsHostFilesAndKeepsUnownedFiles()
+    {
+        const string retiredHost = "Data/Game/dx11/Memoria.FF8.exe";
+        const string retiredFramework = "Data/Game/dx11/MonoGame.Framework.dll";
+        const string userData = "Data/Game/dx11/user-notes.txt";
+        const string direct3D12Host = "Data/Game/dx12/Memoria.FF8.exe";
+        const string vulkanHost = "Data/Game/vulkan/Memoria.FF8.exe";
+        AddPackageFile(root, retiredHost, "retired engine");
+        AddPackageFile(root, retiredFramework, "retired framework");
+        AddPackageFile(root, direct3D12Host, "old Direct3D 12 engine");
+        AddPackageFile(Staged, direct3D12Host, "new Direct3D 12 engine");
+        AddPackageFile(Staged, vulkanHost, "new Vulkan engine");
+        Write(root, userData, "user data beside the retired host");
+
+        UpdateInstaller.Apply(root);
+
+        Assert.False(File.Exists(Path.Combine(root, retiredHost)));
+        Assert.False(File.Exists(Path.Combine(root, retiredFramework)));
+        Assert.Equal("user data beside the retired host", Read(userData));
+        Assert.Equal("new Direct3D 12 engine", Read(direct3D12Host));
+        Assert.Equal("new Vulkan engine", Read(vulkanHost));
+        PackageManifest.Verify(root, PackageManifest.Read(root));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

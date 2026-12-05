@@ -23,11 +23,10 @@ public sealed class PerformanceTraceTests
             trace.Presented("Field", 74, null, start, end, default, default);
             Assert.True(trace.BytesWritten > headerBytes);
             Assert.Equal(new FileInfo(firstFile).Length, trace.BytesWritten);
-            Assert.Equal(2, trace.NextFrameNumber);
             trace.BattleRender.Frame.StageId = 5;
             trace.BattleRender.Frame.Path = BattleRenderTracePath.Replay;
             trace.Presented("Battle", null, 12, end, end + 1, default, default);
-            trace.Presented("WorldMap", null, null, end + 1, end + 2, default, default, new BattleGpuTimingSample(2, 3.25), "available", 1);
+            trace.Presented("WorldMap", null, null, end + 1, end + 2, default, default);
             trace.Stop();
             Assert.False(trace.IsRecording);
             Assert.Null(trace.Error);
@@ -43,10 +42,10 @@ public sealed class PerformanceTraceTests
             Assert.Equal("5", ReadColumn(2, "battle_stage_id"));
             Assert.Equal("None", ReadColumn(3, "battle_render_path"));
             Assert.Empty(ReadColumn(3, "battle_stage_id"));
-            Assert.Equal("2", ReadColumn(3, "battle_gpu_source_frame"));
-            Assert.Equal("3.250", ReadColumn(3, "battle_gpu_ms"));
-            Assert.Equal("available", ReadColumn(3, "battle_gpu_timing_status"));
-            Assert.Equal("1", ReadColumn(3, "battle_gpu_samples_skipped"));
+            Assert.Empty(ReadColumn(3, "battle_gpu_source_frame"));
+            Assert.Empty(ReadColumn(3, "battle_gpu_ms"));
+            Assert.Equal("unsupported", ReadColumn(3, "battle_gpu_timing_status"));
+            Assert.Equal("0", ReadColumn(3, "battle_gpu_samples_skipped"));
 
             Assert.True(trace.Start(directory.FullName));
             Assert.NotEqual(firstFile, trace.FilePath);

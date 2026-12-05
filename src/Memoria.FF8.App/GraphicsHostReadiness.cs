@@ -9,10 +9,8 @@ internal sealed class GraphicsHostReadiness
 {
 #if MEMORIA_DX12
     public const string Backend = "Direct3D12";
-#elif MEMORIA_VULKAN
-    public const string Backend = "Vulkan";
 #else
-    public const string Backend = "Direct3D11";
+    public const string Backend = "Vulkan";
 #endif
     private readonly GraphicsHostCapabilities capabilities;
     private readonly GraphicsDevice device;
@@ -58,30 +56,12 @@ internal sealed class GraphicsHostReadiness
             throw new NotSupportedException($"The {Backend} device cannot provide the required HalfVector4 title render target (actual {titleTarget.Format}).");
         }
         string identity = string.IsNullOrWhiteSpace(device.Adapter.Description) ? device.Adapter.DeviceName : device.Adapter.Description;
-        string frameworkIdentity = identity;
         int vendorId = device.Adapter.VendorId;
         int deviceId = device.Adapter.DeviceId;
-        string? renderAdapterLuid = null;
-        string identitySource = "FrameworkAdapter";
-#if !MEMORIA_NATIVE
-        // The display's adapter can differ from the device that actually renders.
-        SharpDX.Direct3D11.Device renderDevice = (SharpDX.Direct3D11.Device)device.Handle;
-        using (SharpDX.DXGI.Device dxgi = renderDevice.QueryInterface<SharpDX.DXGI.Device>())
-        using (SharpDX.DXGI.Adapter adapter = dxgi.Adapter)
-        {
-            SharpDX.DXGI.AdapterDescription description = adapter.Description;
-            identity = description.Description;
-            vendorId = description.VendorId;
-            deviceId = description.DeviceId;
-            renderAdapterLuid = description.Luid.ToString();
-            identitySource = "D3D11Device";
-        }
-#endif
         capabilities = new(identity, vendorId, deviceId, device.GraphicsProfile.ToString(), target.Format.ToString(), target.DepthStencilFormat.ToString(), titleTarget.Format.ToString(), device.PresentationParameters.MultiSampleCount, target.MultiSampleCount)
         {
-            FrameworkDevice = frameworkIdentity,
-            RenderAdapterIdentitySource = identitySource,
-            RenderAdapterLuid = renderAdapterLuid,
+            FrameworkDevice = identity,
+            RenderAdapterIdentitySource = "FrameworkAdapter",
             PresentationInterval = device.PresentationParameters.PresentationInterval.ToString()
         };
         Console.WriteLine($"graphics-backend={Backend} device={capabilities.Device} profile={capabilities.Profile} target={capabilities.ColorFormat}/{capabilities.DepthFormat} samples={capabilities.SceneSamples}");
@@ -119,7 +99,6 @@ internal sealed class GraphicsHostReadiness
     {
         public string? FrameworkDevice { get; init; }
         public string? RenderAdapterIdentitySource { get; init; }
-        public string? RenderAdapterLuid { get; init; }
         public string? PresentationInterval { get; init; }
     }
 }

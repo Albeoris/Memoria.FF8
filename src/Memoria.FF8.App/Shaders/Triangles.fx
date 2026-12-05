@@ -1,13 +1,3 @@
-#if VULKAN || DIRECTX12
-#define VS_PROFILE vs_6_0
-#define PS_PROFILE ps_6_0
-#define SAMPLE_TEXTURE(textureName, samplerName, uv) textureName.Sample(samplerName, uv)
-#else
-#define VS_PROFILE vs_4_0
-#define PS_PROFILE ps_4_0
-#define SAMPLE_TEXTURE(textureName, samplerName, uv) tex2D(samplerName, uv)
-#endif
-
 float2 ViewportSize;
 float4 MaterialParameters; // texture present, selects alpha, alpha multiplier, positive depth mapping
 float2 ActorOpacityParameters; // opacity, replace native alpha after coverage test
@@ -36,72 +26,35 @@ float WorldFocal;
 float WorldNativeCurvature;
 float4 WorldFf7Projection; // enabled, screen centre Y, curvature threshold, screen X offset
 float4 WorldFf7Bridge; // native rotation's Y axis, enabled
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture : register(t0);
-#else
-texture SourceTexture;
-#endif
 sampler TextureSampler : register(s0) = sampler_state
 { Texture = <SourceTexture>; };
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture1 : register(t1);
-#else
-texture SourceTexture1;
-#endif
 sampler TextureSampler1 : register(s1) = sampler_state
 { Texture = <SourceTexture1>; };
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture2 : register(t2);
-#else
-texture SourceTexture2;
-#endif
 sampler TextureSampler2 : register(s2) = sampler_state
 { Texture = <SourceTexture2>; };
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture3 : register(t3);
-#else
-texture SourceTexture3;
-#endif
 sampler TextureSampler3 : register(s3) = sampler_state
 { Texture = <SourceTexture3>; };
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture4 : register(t4);
-#else
-texture SourceTexture4;
-#endif
 sampler TextureSampler4 : register(s4) = sampler_state
 { Texture = <SourceTexture4>; };
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture5 : register(t5);
-#else
-texture SourceTexture5;
-#endif
 sampler TextureSampler5 : register(s5) = sampler_state
 { Texture = <SourceTexture5>; };
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture6 : register(t6);
-#else
-texture SourceTexture6;
-#endif
 sampler TextureSampler6 : register(s6) = sampler_state
 { Texture = <SourceTexture6>; };
-#if VULKAN || DIRECTX12
 Texture2D SourceTexture7 : register(t7);
-#else
-texture SourceTexture7;
-#endif
 sampler TextureSampler7 : register(s7) = sampler_state
 { Texture = <SourceTexture7>; };
 float4 SceneSun; // direction toward the sun in world space, directional shading strength
 float4 SceneLinearTint; // RGB multiplier, active flag
 float4 ColorGradeParameters; // first size, second size, interpolation, strength
-#if VULKAN || DIRECTX12
 Texture2D ColorGradeFirst : register(t9);
 Texture2D ColorGradeSecond : register(t10);
-#else
-texture ColorGradeFirst;
-texture ColorGradeSecond;
-#endif
 sampler ColorGradeFirstSampler : register(s9) = sampler_state
 { Texture = <ColorGradeFirst>; MinFilter = Linear; MagFilter = Linear; AddressU = Clamp; AddressV = Clamp; };
 sampler ColorGradeSecondSampler : register(s10) = sampler_state
@@ -126,13 +79,13 @@ float3 ApplyColorGrade(float3 color)
     if (ColorGradeParameters.x > 0)
     {
         float4 coordinate = ColorGradeCoordinates(color, ColorGradeParameters.x);
-        first = lerp(SAMPLE_TEXTURE(ColorGradeFirst, ColorGradeFirstSampler, coordinate.xz).rgb, SAMPLE_TEXTURE(ColorGradeFirst, ColorGradeFirstSampler, coordinate.yz).rgb, coordinate.w);
+        first = lerp(ColorGradeFirst.Sample(ColorGradeFirstSampler, coordinate.xz).rgb, ColorGradeFirst.Sample(ColorGradeFirstSampler, coordinate.yz).rgb, coordinate.w);
     }
     float3 second = color;
     if (ColorGradeParameters.y > 0 && ColorGradeParameters.z > 0)
     {
         float4 coordinate = ColorGradeCoordinates(color, ColorGradeParameters.y);
-        second = lerp(SAMPLE_TEXTURE(ColorGradeSecond, ColorGradeSecondSampler, coordinate.xz).rgb, SAMPLE_TEXTURE(ColorGradeSecond, ColorGradeSecondSampler, coordinate.yz).rgb, coordinate.w);
+        second = lerp(ColorGradeSecond.Sample(ColorGradeSecondSampler, coordinate.xz).rgb, ColorGradeSecond.Sample(ColorGradeSecondSampler, coordinate.yz).rgb, coordinate.w);
     }
     return lerp(color, lerp(first, second, ColorGradeParameters.z), ColorGradeParameters.w);
 }
@@ -155,14 +108,14 @@ float4 SampleSourceTexture(float slot, float2 uv)
 {
     switch ((int)slot)
     {
-        case 1: return SAMPLE_TEXTURE(SourceTexture1, TextureSampler1, uv);
-        case 2: return SAMPLE_TEXTURE(SourceTexture2, TextureSampler2, uv);
-        case 3: return SAMPLE_TEXTURE(SourceTexture3, TextureSampler3, uv);
-        case 4: return SAMPLE_TEXTURE(SourceTexture4, TextureSampler4, uv);
-        case 5: return SAMPLE_TEXTURE(SourceTexture5, TextureSampler5, uv);
-        case 6: return SAMPLE_TEXTURE(SourceTexture6, TextureSampler6, uv);
-        case 7: return SAMPLE_TEXTURE(SourceTexture7, TextureSampler7, uv);
-        default: return SAMPLE_TEXTURE(SourceTexture, TextureSampler, uv);
+        case 1: return SourceTexture1.Sample(TextureSampler1, uv);
+        case 2: return SourceTexture2.Sample(TextureSampler2, uv);
+        case 3: return SourceTexture3.Sample(TextureSampler3, uv);
+        case 4: return SourceTexture4.Sample(TextureSampler4, uv);
+        case 5: return SourceTexture5.Sample(TextureSampler5, uv);
+        case 6: return SourceTexture6.Sample(TextureSampler6, uv);
+        case 7: return SourceTexture7.Sample(TextureSampler7, uv);
+        default: return SourceTexture.Sample(TextureSampler, uv);
     }
 }
 struct VSInput { float3 WorldPosition : TEXCOORD5; float3 WorldNormal : TEXCOORD6; float3 Position : POSITION0; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float4 TextureScreenRectangle : TEXCOORD2; float4 TextureTexelRectangle : TEXCOORD3; float TextureSlot : TEXCOORD7; float4 LinearTint : TEXCOORD8; };
@@ -334,13 +287,8 @@ float4 FieldLightCone[8]; // inner cosine, outer cosine, sunlight enabled, unuse
 // TODO(TD-032): Keep this uniform name short until the pinned DX12 compiler accepts adjacent reflection separators.
 float4x4 FieldShadowMatrix;
 float4 FieldShadowParameters; // available, ground opacity, PCF radius in UV units, texel size
-#if VULKAN || DIRECTX12
 Texture2D FieldShadowTexture : register(t8);
 sampler FieldShadowSampler : register(s8) = sampler_state
-#else
-texture FieldShadowTexture;
-sampler FieldShadowSampler : register(s8) = sampler_state
-#endif
 { Texture = <FieldShadowTexture>; };
 float3 FieldLinear(float3 color)
 {
@@ -460,7 +408,7 @@ float2 FieldShadowCoverage(float3 world)
         [unroll] for (int x = -1; x <= 1; x++)
         {
             float2 sampleUv = uv + float2(x, y) * FieldShadowParameters.z;
-            float2 stored = SAMPLE_TEXTURE(FieldShadowTexture, FieldShadowSampler, sampleUv).rg;
+            float2 stored = FieldShadowTexture.Sample(FieldShadowSampler, sampleUv).rg;
             float2 texelCentre = (floor(sampleUv / FieldShadowParameters.w) + 0.5) * FieldShadowParameters.w;
             float comparisonDepth = receiverDepth + dot(depthGradient, texelCentre - uv);
             // The orthographic encoding subtracts from one, so its roundoff allowance uses unit scale.
@@ -727,8 +675,8 @@ technique TriangleTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE VertexMain();
-        PixelShader = compile PS_PROFILE PixelMain();
+        VertexShader = compile vs_6_0 VertexMain();
+        PixelShader = compile ps_6_0 PixelMain();
     }
 }
 
@@ -736,8 +684,8 @@ technique ScreenTriangleTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE ScreenVertexMain();
-        PixelShader = compile PS_PROFILE PixelMain();
+        VertexShader = compile vs_6_0 ScreenVertexMain();
+        PixelShader = compile ps_6_0 PixelMain();
     }
 }
 
@@ -745,8 +693,8 @@ technique NativePcTailTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE VertexMain();
-        PixelShader = compile PS_PROFILE NativePcTailPixelMain();
+        VertexShader = compile vs_6_0 VertexMain();
+        PixelShader = compile ps_6_0 NativePcTailPixelMain();
     }
 }
 
@@ -754,8 +702,8 @@ technique ScreenNativePcTailTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE ScreenVertexMain();
-        PixelShader = compile PS_PROFILE NativePcTailPixelMain();
+        VertexShader = compile vs_6_0 ScreenVertexMain();
+        PixelShader = compile ps_6_0 NativePcTailPixelMain();
     }
 }
 
@@ -763,8 +711,8 @@ technique FieldLightingTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE VertexMain();
-        PixelShader = compile PS_PROFILE FieldPixelMain();
+        VertexShader = compile vs_6_0 VertexMain();
+        PixelShader = compile ps_6_0 FieldPixelMain();
     }
 }
 
@@ -780,16 +728,16 @@ technique WorldTerrainTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE WorldVertexMain();
-        PixelShader = compile PS_PROFILE WorldPixelMain();
+        VertexShader = compile vs_6_0 WorldVertexMain();
+        PixelShader = compile ps_6_0 WorldPixelMain();
     }
 }
 technique Ff7UnderwaterTerrainTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE Ff7UnderwaterVertexMain();
-        PixelShader = compile PS_PROFILE WorldPixelMain();
+        VertexShader = compile vs_6_0 Ff7UnderwaterVertexMain();
+        PixelShader = compile ps_6_0 WorldPixelMain();
     }
 }
 
@@ -797,7 +745,7 @@ technique FieldShadowTechnique
 {
     pass P0
     {
-        VertexShader = compile VS_PROFILE FieldShadowVertex();
-        PixelShader = compile PS_PROFILE FieldShadowPixel();
+        VertexShader = compile vs_6_0 FieldShadowVertex();
+        PixelShader = compile ps_6_0 FieldShadowPixel();
     }
 }

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -9,53 +8,49 @@ public sealed class GpuRenderingCollection;
 
 internal sealed class GpuTestDevice : IDisposable
 {
-    private readonly nint window;
+    private readonly Game game;
+    private readonly WindowModeController? windowMode;
 
     public GpuTestDevice(int multiSampleCount = 0)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "The GPU rendering checks require Windows and a graphics device.");
-        RequirePresentationOutput();
-        GraphicsAdapter adapter = GraphicsAdapter.DefaultAdapter;
-        window = CreateWindowExW(0, "STATIC", "Memoria offscreen triangle validation", 0, 0, 0, 64, 64, 0, 0, 0, 0);
-        Assert.True(window != 0, $"Cannot create hidden render window: {Marshal.GetLastWin32Error()}.");
+        Assert.SkipUnless(OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "Set MEMORIA_FF8_GRAPHICS_HOST_TEST=1 to run GPU rendering checks on a graphical Unix desktop.");
+        if (OperatingSystem.IsMacOS())
+        {
+            Environment.SetEnvironmentVariable("SDL_VULKAN_LIBRARY", Path.Combine(AppContext.BaseDirectory, "libMoltenVK.dylib"));
+        }
+        game = new Game { IsFixedTimeStep = false, InactiveSleepTime = TimeSpan.Zero };
         try
         {
-            Device = new GraphicsDevice(adapter, GraphicsProfile.HiDef, new PresentationParameters
+            game.Window.Title = "Memoria offscreen rendering validation";
+            GraphicsDeviceManager graphics = new(game)
             {
-                DeviceWindowHandle = window,
-                BackBufferWidth = 64,
-                BackBufferHeight = 64,
-                BackBufferFormat = SurfaceFormat.Color,
-                DepthStencilFormat = DepthFormat.Depth24,
-                MultiSampleCount = multiSampleCount,
-                IsFullScreen = false,
-                PresentationInterval = PresentInterval.Immediate
-            });
+                PreferredBackBufferWidth = 64,
+                PreferredBackBufferHeight = 64,
+                GraphicsProfile = GraphicsProfile.HiDef,
+                PreferredBackBufferFormat = SurfaceFormat.Color,
+                PreferredDepthStencilFormat = DepthFormat.Depth24,
+                PreferMultiSampling = multiSampleCount > 0,
+                SynchronizeWithVerticalRetrace = false
+            };
+            graphics.PreparingDeviceSettings += (_, settings) =>
+            {
+                settings.GraphicsDeviceInformation.PresentationParameters.MultiSampleCount = GraphicsDeviceSettings.LimitSceneMsaaSamples(multiSampleCount);
+            };
+            if (OperatingSystem.IsWindows())
+            {
+                windowMode = WindowModeController.PrepareTransferChild(game.Window, graphics);
+            }
+            game.SuppressDraw();
+            game.RunOneFrame();
         }
         catch
         {
-            DestroyWindow(window);
+            Dispose();
             throw;
         }
     }
 
-    private static void RequirePresentationOutput()
-    {
-#if MEMORIA_NATIVE
-        throw new PlatformNotSupportedException("The WindowsDX offscreen HWND helper cannot initialize a Native SDL graphics host. Use a native Game host for Vulkan rendering checks.");
-#else
-        using SharpDX.DXGI.Factory1 factory = new();
-        int outputs = 0;
-        for (int index = 0; index < factory.GetAdapterCount(); index++)
-        {
-            using SharpDX.DXGI.Adapter1 adapter = factory.GetAdapter1(index);
-            outputs += adapter.GetOutputCount();
-        }
-        Assert.SkipUnless(outputs != 0, "MonoGame WindowsDX exposes adapters only for DXGI presentation outputs; none are accessible in this process. GPU rendering was not verified.");
-#endif
-    }
-
-    public GraphicsDevice Device { get; }
+    public GraphicsDevice Device => game.GraphicsDevice;
 
     public RenderTarget2D CreateTarget(int width, int height)
     {
@@ -72,20 +67,7 @@ internal sealed class GpuTestDevice : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            Device.Dispose();
-        }
-        finally
-        {
-            DestroyWindow(window);
-        }
+        game.Dispose();
+        GC.KeepAlive(windowMode);
     }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern nint CreateWindowExW(uint extendedStyle, string className, string windowName, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DestroyWindow(nint window);
 }
