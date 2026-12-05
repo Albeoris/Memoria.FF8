@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 internal sealed class ControllerDevice : IDisposable
 {
     private const float TriggerButtonThreshold = 30f / 255f;
+    internal const uint VibrationDurationMilliseconds = 250;
 
     private static readonly (SDL.GamepadButton Source, Buttons Target)[] ButtonMap =
     [
@@ -28,6 +29,8 @@ internal sealed class ControllerDevice : IDisposable
     ];
 
     private nint gamepad;
+    private nint unmappedRumbleJoystick;
+    private uint[] unmappedCandidatesWithoutRumble = [];
     private uint instanceId;
     private bool disposed;
 
@@ -59,6 +62,11 @@ internal sealed class ControllerDevice : IDisposable
             CloseSelectedDevice();
         }
 
+        if (unmappedRumbleJoystick != 0 && !SDL.JoystickConnected(unmappedRumbleJoystick))
+        {
+            CloseUnmappedRumbleJoystick();
+        }
+
         if (gamepad == 0)
         {
             uint[] candidates = SDL.GetGamepads(out _) ?? throw new InvalidOperationException($"Cannot enumerate SDL gamepads: {SDL.GetError()}");
@@ -70,6 +78,7 @@ internal sealed class ControllerDevice : IDisposable
                     continue;
                 }
 
+                CloseUnmappedRumbleJoystick();
                 gamepad = candidate;
                 instanceId = candidateId;
                 break;
@@ -114,15 +123,29 @@ internal sealed class ControllerDevice : IDisposable
         return new GamePadState(left, right, leftTrigger, rightTrigger, buttons);
     }
 
-    public bool SetVibration(float left, float right)
+    public bool SetVibration(ushort low, ushort high)
     {
-        if (disposed || gamepad == 0 || !SDL.GamepadConnected(gamepad))
+        if (disposed)
         {
             return false;
         }
 
-        // Refresh while active; a bounded duration also stops motors if the host ceases updating.
-        return SDL.RumbleGamepad(gamepad, MotorStrength(left), MotorStrength(right), 250);
+        bool silent = low == 0 && high == 0;
+        // SDL renews the timeout for equal strengths and services it in UpdateGamepads.
+        uint duration = silent ? 0 : VibrationDurationMilliseconds;
+        if (gamepad != 0)
+        {
+            return (silent || SDL.GamepadConnected(gamepad)) && SDL.RumbleGamepad(gamepad, low, high, duration);
+        }
+
+        if (!silent && unmappedRumbleJoystick == 0)
+        {
+            OpenUnmappedRumbleJoystick();
+        }
+
+        // The binding declares signed shorts for SDL_RumbleJoystick's Uint16 amplitudes.
+        return unmappedRumbleJoystick != 0 && (silent || SDL.JoystickConnected(unmappedRumbleJoystick))
+            && SDL.RumbleJoystick(unmappedRumbleJoystick, unchecked((short)low), unchecked((short)high), (int)duration);
     }
 
     public void Dispose()
@@ -133,6 +156,7 @@ internal sealed class ControllerDevice : IDisposable
         }
 
         CloseSelectedDevice();
+        CloseUnmappedRumbleJoystick();
         SDL.QuitSubSystem(SDL.InitFlags.Gamepad);
         disposed = true;
     }
@@ -151,9 +175,54 @@ internal sealed class ControllerDevice : IDisposable
         Presentation = ControllerPresentation.Generic;
     }
 
-    private static float Normalize(short value) => value < 0 ? value / 32768f : value / 32767f;
+    private void OpenUnmappedRumbleJoystick()
+    {
+        uint[]? candidates = SDL.GetJoysticks(out _);
+        if (candidates is null || candidates.AsSpan().SequenceEqual(unmappedCandidatesWithoutRumble))
+        {
+            return;
+        }
 
-    private static ushort MotorStrength(float value) => float.IsFinite(value) ? (ushort)MathF.Round(Math.Clamp(value, 0f, 1f) * ushort.MaxValue) : (ushort)0;
+        foreach (uint id in candidates)
+        {
+            if (SDL.IsGamepad(id) || SDL.GetJoystickTypeForID(id) is not (SDL.JoystickType.Gamepad or SDL.JoystickType.Unknown))
+            {
+                continue;
+            }
+
+            nint joystick = SDL.OpenJoystick(id);
+            if (joystick == 0)
+            {
+                continue;
+            }
+
+            if (SDL.GetBooleanProperty(SDL.GetJoystickProperties(joystick), SDL.Props.JoystickCapRumbleBoolean, false))
+            {
+                unmappedRumbleJoystick = joystick;
+                unmappedCandidatesWithoutRumble = [];
+                return;
+            }
+
+            SDL.CloseJoystick(joystick);
+        }
+
+        // Avoid reopening the same unsupported devices each time an envelope is sampled.
+        unmappedCandidatesWithoutRumble = candidates;
+    }
+
+    private void CloseUnmappedRumbleJoystick()
+    {
+        if (unmappedRumbleJoystick == 0)
+        {
+            return;
+        }
+
+        SDL.RumbleJoystick(unmappedRumbleJoystick, 0, 0, 0);
+        SDL.CloseJoystick(unmappedRumbleJoystick);
+        unmappedRumbleJoystick = 0;
+    }
+
+    private static float Normalize(short value) => value < 0 ? value / 32768f : value / 32767f;
 
     private static ControllerPresentation Classify(SDL.GamepadType type) => type switch
     {

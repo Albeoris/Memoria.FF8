@@ -119,8 +119,7 @@ public sealed partial class BattlePresentationProcess
                     }
                     ImmutableArray<byte> vibrationBytes = resources.Vibration.Data;
                     NativeVibrationBank bank = new(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(vibrationBytes.AsSpan())), [BinaryPrimitives.ReadInt32LittleEndian(vibrationBytes.AsSpan()), BinaryPrimitives.ReadInt32LittleEndian(vibrationBytes.AsSpan().Slice(4))], vibrationBytes);
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect64 requires its current vibration process.")).Enqueue(bank, vibration.Mode, vibration.Magnitude);
-                    NativeVibrationProcess = queued.State;
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, bank, vibration.Mode, vibration.Magnitude);
                     return NativeBattleEffect64Controller.WriteBytes(current, vibration.OutputAddress, NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(queued.Handle)), 4);
                 case NativeBattleEffect64StopVibration4A2940 stop:
                     NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect64 requires its current vibration process.")).Stop4A2940(stop.Handle);

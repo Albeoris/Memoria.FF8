@@ -5,6 +5,7 @@ namespace Memoria.FF8.Events;
 public sealed partial class EventEngine
 {
     private int playerMovementSpeedPercent = Memoria.FF8.Runtime.PlayerMovementSpeed.DefaultPercent;
+    private int movieVibrationClockUnits = 4;
 
     public int PlayerMovementSpeedPercent
     {
@@ -25,23 +26,31 @@ public sealed partial class EventEngine
     }
 
     /// <summary>Runs a decoded movie callback with the currently held movement axes.</summary>
-    public void StepMovieFrame(float horizontal, float vertical)
+    public void StepMovieFrame(float horizontal, float vertical, int vibrationClockUnits = 4)
     {
         if (!float.IsFinite(horizontal) || !float.IsFinite(vertical) || Math.Abs(horizontal) > 1 || Math.Abs(vertical) > 1)
         {
             throw new ArgumentOutOfRangeException(nameof(horizontal), "Movement axes must be finite and between -1 and 1.");
         }
-        if (horizontal == 0 && vertical == 0)
+        if (vibrationClockUnits is not (3 or 4))
         {
-            Step();
-            return;
+            throw new ArgumentOutOfRangeException(nameof(vibrationClockUnits), "A picture callback supplies four clock units or three while catching up.");
         }
         Vector2 axes = new(horizontal, vertical);
         if (axes.LengthSquared() > 1)
         {
             axes = Vector2.Normalize(axes);
         }
-        StepPlayerMovement(null, axes, Step, sampleAfterScripts: true);
+        int previousClockUnits = movieVibrationClockUnits;
+        movieVibrationClockUnits = vibrationClockUnits;
+        try
+        {
+            StepPlayerMovement(null, axes, Step, sampleAfterScripts: true);
+        }
+        finally
+        {
+            movieVibrationClockUnits = previousClockUnits;
+        }
     }
 
     private void StepPlayerMovement(ActorState? player, Vector2 axes, Action advance, bool sampleAfterScripts = false)

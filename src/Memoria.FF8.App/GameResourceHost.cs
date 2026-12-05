@@ -555,6 +555,15 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             encodedResources = encodedResources.Append(drawPointDefinitions).ToArray();
             usable.AddRange(drawPointMods.PackageIds);
         }
+        if (!VibrationProfileMods.TryPrepare(catalog, out EncodedResource? vibrationProfiles, out ModFile? vibrationOwner, out ModDiagnostic? vibrationDiagnostic))
+        {
+            return ModPreparationResult.RejectPackagePayloads([vibrationDiagnostic!]);
+        }
+        if (vibrationProfiles is not null)
+        {
+            encodedResources = encodedResources.Append(vibrationProfiles).ToArray();
+            usable.Add(vibrationOwner!.PackageId);
+        }
         if (nativeTables.Count > 0)
         {
             encodedResources = encodedResources.Concat(nativeTables).ToArray();

@@ -61,9 +61,7 @@ public sealed partial class BattlePresentationProcess
                 BattleModelOwner target = Contacts(action)[0].Primary.Recipient;
                 task.WriteExecutionReference(32, 2, new BattleExecutionReference.Model(target), owner.nativeActionPackets.ModelAliases.EncodeOperand(target, 2));
                 task = task.WriteWord(34, 0);
-                NativeVibrationProcessState process = owner.NativeVibrationProcess ?? throw new NotSupportedException("Native Ultima requires its current vibration process.");
-                NativeVibrationEnqueue queued = process.Enqueue(resources.Vibration, 1, 128);
-                owner.NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = owner.StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration, 1, 128);
                 state = state with { VibrationHandle = queued.Handle };
                 SpawnSideFade(task, false, 24);
             }

@@ -17,6 +17,8 @@ public sealed partial class BattlePresentationProcess
         }
         if (phase == 355)
         {
+            int handle = unchecked((int)originalChild.Slots[0].ReadDword(0x10));
+            NativeVibrationProcess = NativeVibrationProcess?.Stop4A2940(handle);
             graphics = PrepareNativeQuezacotlCleanup355(graphics with { OriginalEffect = effect });
             return (graphics, NativeEffectMemory!, graphics.OriginalEffect!, phase, depthTrace);
         }

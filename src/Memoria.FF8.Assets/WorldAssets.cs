@@ -74,6 +74,7 @@ public sealed partial class WorldAssets : IDisposable
             resources = new ResourceService(source);
         }
         this.resources = resources;
+        vibrationProfiles = new VibrationProfileResource(resources);
         worldSettingsKey = NativeResourceNames.WorldSettings(resources.ResourceLanguage);
         this.modelOverrides = modelOverrides;
         this.nativeSourceFieldName = nativeSourceFieldName;

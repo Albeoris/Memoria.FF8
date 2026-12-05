@@ -23,8 +23,7 @@ public sealed partial class BattlePresentationProcess
             }, current =>
             {
                 NativeVibrationBank vibration = current.Effect.Binding.Pandemona291Resources?.Vibration ?? throw new NotSupportedException("Native Pandemona requires its original vibration bank.");
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Pandemona requires its current vibration process.")).Enqueue(vibration, 1, 128);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, vibration, 1, 128);
                 return new(current, queued.Handle);
             });
             NativeBattlePandemona291TimelineServices timeline = new((current, request) =>

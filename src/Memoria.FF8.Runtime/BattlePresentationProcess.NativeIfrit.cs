@@ -697,7 +697,7 @@ public sealed partial class BattlePresentationProcess
                         {
                             throw new InvalidDataException("Native cinematic vibration resource does not match its current file header.");
                         }
-                        return resources.Vibration ?? throw new NotSupportedException("Native cinematic vibration command requires its actual non-null original resource pointer.");
+                        return ReadNativeBattleEffectVibrationBank(effect.Binding.Effect, resources.Vibration, resources.UsesArchiveVibrationReplacement);
                     });
                     NativeVibrationProcess = vibration.Vibration;
                     return vibration.Frame;

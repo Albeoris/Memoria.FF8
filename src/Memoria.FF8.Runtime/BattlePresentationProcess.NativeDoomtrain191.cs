@@ -394,8 +394,7 @@ public sealed partial class BattlePresentationProcess
                     PublishNativeModuleSound((current.Memory.SummonStream ?? throw new NotSupportedException("Native Doomtrain requires its retained stream number.")).Play5018C0(128, 96));
                     return current;
                 case NativeBattleDoomtrain191StartVibration:
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Doomtrain requires its vibration process.")).Enqueue(resources.Vibration.Bank, 1, 128);
-                    NativeVibrationProcess = queued.State;
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration.Bank, 1, 128);
                     return current with { Memory = current.Memory with { Doomtrain191 = state with { VibrationHandle = queued.Handle } } };
                 case NativeBattleDoomtrain191StopVibration:
                     NativeVibrationProcessState vibration = NativeVibrationProcess ?? throw new NotSupportedException("Native Doomtrain requires its vibration process.");

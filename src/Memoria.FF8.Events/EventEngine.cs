@@ -130,6 +130,10 @@ public sealed partial class EventEngine
         if (!restoringCheckpoint && program is not null)
         {
             StopDepartingFieldSounds();
+            if (services.VibrationProcess is { } vibration)
+            {
+                services.SetVibrationProcess(vibration.StopForSceneTransition());
+            }
         }
         if (!restoringCheckpoint)
         {
@@ -550,14 +554,9 @@ public sealed partial class EventEngine
         StepNativeDialogueWindows(movieUi ? 4 : 2);
         StepNativeBars(movieUi);
         NativeSalaryPresentation? salaryUi = services.SalaryPresentation?.Advance(movieUi ? 4 : 2);
-        NativeVibrationProcessState? vibrationUi = services.VibrationProcess?.Advance(movieUi ? 4 : 2);
+        NativeVibrationProcessState? vibrationUi = services.VibrationProcess?.Advance(movieUi ? movieVibrationClockUnits : 2);
         //4767B0 calls47B980 once after physical/model drawing; movie callbacks skip it.
         NativeFieldFadeState? fadeUi = movieUi ? services.FieldFade : services.FieldFade?.AdvanceCallback();
-        if (vibrationUi is not null && Scene.NativeFieldInitialization is not null)
-        {
-            //471F70 state4 remains active: every4767B0 callback ends with4A2940(-1)/49E8E0.
-            vibrationUi = vibrationUi.EndFieldCallback();
-        }
         if (vibrationUi is not null || fadeUi is not null)
         {
             if (!services.CanStoreNativeEventOwners || services.WorldControls is not NativeWorldControlState uiControls)

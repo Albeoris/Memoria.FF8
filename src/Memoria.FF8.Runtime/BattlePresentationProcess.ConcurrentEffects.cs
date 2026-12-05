@@ -63,7 +63,9 @@ public sealed partial class BattlePresentationProcess
 
             BattlePresentationProcess child = effect.Process;
             NativeBattleEffectTextureState textures = child.NativeEffectMemory!.Textures!;
+            child.NativeVibrationProcess = NativeVibrationProcess;
             NativeBattleEffectPresentationStep step = child.AdvanceEffectPresentation(child.ReadEffectPresentationSource(), child.ReadEffectPresentationRandom(), RequireConcurrentEffectProjection(), [], textures, graphics.PrimitiveFrame);
+            NativeVibrationProcess = child.NativeVibrationProcess;
             contacts.AddRange(step.Contacts);
             foreach (NativeBattleModuleSound sound in step.Sounds)
             {
@@ -113,7 +115,9 @@ public sealed partial class BattlePresentationProcess
             NativeTargets = bindings,
             PartyActorCount = nativeActionPackets.Roster.Party.Count()
         };
-        return new(inputs, nativeEffectResourceResolver);
+        BattlePresentationProcess child = new(inputs, nativeEffectResourceResolver, NativeVibrationProcess);
+        NativeVibrationProcess = child.NativeVibrationProcess;
+        return child;
     }
 
     private NativeBattleCameraProjection RequireConcurrentEffectProjection()

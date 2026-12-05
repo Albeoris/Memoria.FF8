@@ -186,7 +186,7 @@ internal sealed partial class RecreateGame
         previousSaveMousePressed = physicalInput.ReadMouse().LeftButton == ButtonState.Pressed;
         PollModalRecoveryControls();
         fieldAudio?.Update();
-        controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
+        controllerFeedback?.Stop();
         playerLoadTransition.Advance(elapsed);
         if (!playerLoadTransition.Active)
         {

@@ -75,8 +75,7 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleCactuar199VibrationStep StartVibration(NativeBattleCactuar199Frame current)
         {
-            NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Cactuar requires its retained vibration process.")).Enqueue(resources.Vibration.Bank, 1, 128);
-            NativeVibrationProcess = queued.State;
+            NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration.Bank, 1, 128);
             return new(current, queued.Handle);
         }
 

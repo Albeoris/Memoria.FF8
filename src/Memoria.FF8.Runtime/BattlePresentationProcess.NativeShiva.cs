@@ -85,8 +85,7 @@ public sealed partial class BattlePresentationProcess
                     //5018AF publishes the caller's completion byte synchronously before returning.
                     return current with { Memory = current.Memory with { SummonStream = stream.Publish501860(source, number), Shiva = shared with { SoundReady = 1 } } };
                 case NativeBattleShivaDirectorService.StartVibration:
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Shiva requires its retained vibration process.")).Enqueue(resources.Vibration, operation.Second, operation.Third);
-                    NativeVibrationProcess = queued.State;
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration, operation.Second, operation.Third);
                     return current with { Memory = current.Memory with { Shiva = shared with { VibrationHandle = queued.Handle } } };
                 case NativeBattleShivaDirectorService.StopVibrationIfActive:
                     NativeVibrationProcessState vibration = NativeVibrationProcess ?? throw new NotSupportedException("Native Shiva requires its current vibration process.");

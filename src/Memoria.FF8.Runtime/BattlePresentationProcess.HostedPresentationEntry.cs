@@ -56,6 +56,7 @@ public sealed partial class BattlePresentationProcess
         NativeGlobalSoundProcess = this.resources.InitialSound;
         NativeMusicProcess = this.resources.InitialMusic;
         InitializeNativeRetainedMemory();
+        NativeVibrationProcess = (NativeVibrationProcess ?? NativeVibrationProcessState.FromColdProcess()).StopAll();
         nativeActionPackets = nativeActionPackets.WithRoster(roster, aliases);
         InitializeNativePrimitiveDepth47CE10();
         InitializeNativeGraphicsProcessOwners();

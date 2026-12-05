@@ -41,6 +41,7 @@ internal sealed partial class RecreateGame
             return;
         }
         inputWasFocused = false;
+        controllerFeedback?.Stop();
         lightingEditor?.Poll(physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), false, GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
         keyboard.Read(default, default, false);
         movieSkipGesture.Reset();
@@ -78,7 +79,6 @@ internal sealed partial class RecreateGame
         SynchronizeFieldAudioPause();
         ff7Scene?.SetFocusPaused(TraceModalOpen || worldTransfer is not null || pause || updateSave.Paused);
         SynchronizeUiMoviePause();
-        controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
         if (!pause)
         {
             // Game.Tick may already have sampled its elapsed time before the activation event.

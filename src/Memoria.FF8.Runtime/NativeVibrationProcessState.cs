@@ -5,6 +5,9 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeVibrationBank([property: JsonRequired] string SourceHash, [property: JsonRequired] ImmutableArray<int> Offsets, [property: JsonRequired] ImmutableArray<byte> Bytes)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasIndependentBinding { get; init; }
+
     public void Validate()
     {
         if (string.IsNullOrEmpty(SourceHash) || SourceHash.Length != 64 || Offsets.IsDefaultOrEmpty || Bytes.IsDefaultOrEmpty || Offsets.Length * 4 > Bytes.Length)
@@ -85,7 +88,7 @@ public sealed record NativeVibrationPort([property: JsonRequired] byte Requested
 public sealed record NativeVibrationEnqueue(NativeVibrationProcessState State, int Handle);
 
 /// <summary>Single process-owned4A29A0/4A2C30 queue and the actual PC56D980 stub endpoint.</summary>
-public sealed record NativeVibrationProcessState
+public sealed partial record NativeVibrationProcessState
 {
     public const string CurrentRule = "ff8-en-vibration-4a2d30-4a29a0-4a2c30-pc56d980-v1";
     [JsonRequired]
@@ -160,7 +163,7 @@ public sealed record NativeVibrationProcessState
         {
             return new NativeVibrationEnqueue(this, 0);
         }
-        if (ResourcePointerAndMask is uint mask && mask != uint.MaxValue)
+        if (!bank.HasIndependentBinding && ResourcePointerAndMask is uint mask && mask != uint.MaxValue)
         {
             throw new NotSupportedException("The vibration resource pointer has an address transform whose result is not proved to retain the authenticated bank binding.");
         }
@@ -218,7 +221,7 @@ public sealed record NativeVibrationProcessState
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 1);
         return this with { Ports = Ports.SetItem(port, Ports[port] with { Pending = true }) };
     }
-    public NativeVibrationProcessState EndFieldCallback() => StopAll().ClearControllerRequests();
+    public NativeVibrationProcessState StopForSceneTransition() => StopAll().ClearControllerRequests();
 
     public NativeVibrationProcessState SampleCarStart(int entity, NativeVibrationBank bank)
     {

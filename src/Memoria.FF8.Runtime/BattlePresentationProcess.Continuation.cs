@@ -47,6 +47,7 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
     internal bool TerminalEntered { get; init; }
     internal bool TerminalFadePublished { get; init; }
     internal bool TerminalFinished { get; init; }
+    internal bool VibrationResumePending { get; init; }
     internal long TerminalSequence { get; init; }
     internal required NativeBattleScriptTasks TerminalScriptTasks { get; init; }
     internal ImmutableArray<EncounterArrivalState> Arrivals { get; init; }
@@ -104,6 +105,7 @@ public sealed partial class BattlePresentationProcess
             TerminalEntered = hostedTerminalEntered,
             TerminalFadePublished = hostedTerminalFadePublished,
             TerminalFinished = hostedTerminalFinished,
+            VibrationResumePending = battleVibrationResumePending,
             TerminalSequence = terminalSequence,
             TerminalScriptTasks = terminalScriptTasks,
             Arrivals = encounterArrivals,
@@ -192,6 +194,7 @@ public sealed partial class BattlePresentationProcess
         hostedTerminalEntered = snapshot.TerminalEntered;
         hostedTerminalFadePublished = snapshot.TerminalFadePublished;
         hostedTerminalFinished = snapshot.TerminalFinished;
+        battleVibrationResumePending = snapshot.VibrationResumePending;
         terminalSequence = snapshot.TerminalSequence;
         terminalScriptTasks = snapshot.TerminalScriptTasks;
         encounterArrivals = snapshot.Arrivals;

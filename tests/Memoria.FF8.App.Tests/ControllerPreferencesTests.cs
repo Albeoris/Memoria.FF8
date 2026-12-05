@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Memoria.FF8.GameUi;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
@@ -34,7 +35,7 @@ public sealed class ControllerPreferencesTests
     [Fact]
     public void Controller_settings_survive_remapping_and_roundtrip_but_reset_with_controller()
     {
-        ControlsProfile profile = ControlsProfile.CreateDefault().WithControllerSettings(0.35f, 0.1f, 0.65f, ControllerPresentation.PlayStation, false).WithBinding(ControlAction.QuickSave, ControlDevice.Controller, new([], [Buttons.LeftStick]));
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithControllerSettings(0.35f, 0.1f, 0.65f, ControllerPresentation.PlayStation, false, vibrationIntensityPercent: 35).WithBinding(ControlAction.QuickSave, ControlDevice.Controller, new([], [Buttons.LeftStick]));
         string directory = Path.Combine(Path.GetTempPath(), "memoria-pad-" + Guid.NewGuid().ToString("N"));
         string path = Path.Combine(directory, "controls.json");
         try
@@ -51,6 +52,14 @@ public sealed class ControllerPreferencesTests
             Assert.Throws<ArgumentException>(() => profile.WithControllerSettings(float.NaN, 0.2f, 0.5f));
             Assert.Throws<ArgumentException>(() => profile.WithControllerSettings(0.2f, 0.6f, 0.5f));
             Assert.Throws<ArgumentException>(() => profile.WithControllerSettings(0.2f, 0.2f, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => profile.WithControllerSettings(0.2f, 0.2f, 0.5f, vibrationIntensityPercent: -1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => profile.WithControllerSettings(0.2f, 0.2f, 0.5f, vibrationIntensityPercent: 101));
+
+            JsonObject oldProfile = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            Assert.True(oldProfile["Controller"]!.AsObject().Remove(nameof(ControllerSettings.VibrationIntensityPercent)));
+            File.WriteAllText(path, oldProfile.ToJsonString());
+            ControlsProfile legacy = ControlsProfile.Load(path);
+            Assert.Equal(profile.Controller with { VibrationIntensityPercent = 100 }, legacy.Controller);
         }
         finally
         {

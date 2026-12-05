@@ -30,8 +30,7 @@ public sealed partial class BattlePresentationProcess
                 graphics = graphics with { PendingContacts = pending };
                 return ImportNativeEffect324Frame(frame);
             case NativeBattleEffect324VibrationStart4A29A0 vibration when vibration.SourceAddress == VibrationAddress && vibration.DestinationAddress == VibrationGlobal:
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect324 requires its current vibration process.")).Enqueue(resources.VibrationBank, vibration.Kind, vibration.Strength);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(frame.Effect.Binding.Effect, resources.VibrationBank, vibration.Kind, vibration.Strength);
                 return frame with { State = frame.State.WriteDword(vibration.DestinationAddress, unchecked((uint)queued.Handle)) };
             case NativeBattleEffect324VibrationStop4A2940 stop:
                 NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect324 requires its current vibration process.")).Stop4A2940(stop.Handle);

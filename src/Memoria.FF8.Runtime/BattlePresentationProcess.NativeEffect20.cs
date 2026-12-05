@@ -71,8 +71,7 @@ public sealed partial class BattlePresentationProcess
                     graphics = graphics with { ActorModels = graphics.ActorModels.Set(clear.Actor, actor with { SequenceState = sequence with { MeshMask124 = sequence.MeshMask124 & ~2u } }) };
                     return current;
                 case NativeBattleEffect20VibrationEnqueue vibration:
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect20 requires its retained vibration process.")).Enqueue(resources.Vibration.Bank, 1, 128);
-                    NativeVibrationProcess = queued.State;
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration.Bank, 1, 128);
                     NativeBattleEffectHierarchy hierarchy = new(current.Effect.Pools);
                     hierarchy = hierarchy.Write(vibration.Address, hierarchy.Read(vibration.Address).WriteWord(0x74, unchecked((ushort)queued.Handle)));
                     return current with { Effect = current.Effect with { Pools = hierarchy.Pools } };

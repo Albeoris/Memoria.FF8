@@ -35,8 +35,7 @@ public sealed partial class BattlePresentationProcess
             case NativeBattleEffect227VibrationStart4A29A0 vibration when vibration.SourceAddress == VibrationAddress:
                 ImmutableArray<byte> bytes = resources.Vibration.Data;
                 NativeVibrationBank bank = new(Convert.ToHexString(SHA256.HashData(bytes.AsSpan())), [BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan()), BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan().Slice(4))], bytes);
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect227 requires its retained vibration process.")).Enqueue(bank, vibration.Kind, vibration.Strength);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(frame.Effect.Binding.Effect, bank, vibration.Kind, vibration.Strength);
                 return NativeBattleEffect227Controller.WriteBytes(frame, vibration.DestinationAddress, NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(queued.Handle)), 4);
             case NativeBattleEffect227VibrationStop4A2940 stop:
                 NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect227 requires its retained vibration process.")).Stop4A2940(stop.Handle);

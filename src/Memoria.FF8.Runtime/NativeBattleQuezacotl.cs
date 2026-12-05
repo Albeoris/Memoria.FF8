@@ -84,7 +84,7 @@ public static class NativeBattleQuezacotl
     }
 
     /// <summary>Complete the original early callbacks; prepare the exact private child prefix before stopping at unported6C3940.</summary>
-    public static NativeBattleQuezacotlPreparation Prepare6C3760(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, NativeVibrationProcessState? vibration, NativeBattleActionMatrix? view)
+    public static NativeBattleQuezacotlPreparation Prepare6C3760(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, NativeVibrationProcessState? vibration, NativeBattleActionMatrix? view, NativeVibrationBank? vibrationBank = null)
     {
         NativeBattleQuezacotlResources resources = RequireResources(effect);
         int pause = memory.QuezacotlPause ?? throw new NotSupportedException("Native6C3760 requires its retained DWORD25216DC pause owner.");
@@ -105,7 +105,7 @@ public static class NativeBattleQuezacotl
         ImmutableArray<NativeBattleEffectTaskPool> pools = effect.Pools;
         if (phase == 2 && pause == 0 && task.ReadByte(15) == 0)
         {
-            NativeVibrationEnqueue queued = (vibration ?? throw new NotSupportedException("Native6C3760 requires the actual retained4A29A0 vibration queue.")).Enqueue(resources.Vibration, 1, 128);
+            NativeVibrationEnqueue queued = (vibration ?? NativeVibrationProcessState.FromColdProcess()).Enqueue(vibrationBank ?? resources.Vibration, 1, 128);
             vibration = queued.State;
             NativeBattleEffectTaskPool child = NativeBattleEffectTaskPool.Initialize(0x2521738, 0x20DFAB8, 0x8D0, 1);
             (child, int index) = child.Append(0x6C3940);

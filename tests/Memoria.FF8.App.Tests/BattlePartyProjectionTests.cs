@@ -286,6 +286,63 @@ public sealed class BattlePartyProjectionTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(6)]
+    public void Installed_regular_gunblade_attack_publishes_the_original_samples_and_restores_midstream(byte character)
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using GameWorld world = CreateInstalledWorld(game, character);
+        BattleDefinition encounter = world.CreateEncounterBattle(512);
+        NativeLimitProgress limits = Assert.IsType<NativeLimitProgress>(encounter.LimitProgress);
+        encounter = encounter with { LimitProgress = limits with { Options978 = (ushort)(limits.Options978!.Value & ~1) } };
+        BattleCombatantDefinition caster = Assert.Single(encounter.Combatants, member => member.IsPlayer);
+        Assert.Equal(character, caster.ModelId);
+        BattleCombatantDefinition[] enemies = encounter.Combatants.Where(actor => !actor.IsPlayer).ToArray();
+        enemies[0] = enemies[0] with { MaximumHp = 1000, CurrentHp = 1000 };
+        BattleSession original = EnterInstalledBattle(game, world.BattleResources, encounter with { Combatants = [caster with { InitialAtb = BattleSession.AtbMaximum }, .. enemies] }, caster.Id);
+        original.SetGunbladeMode(BattleGunbladeMode.Manual);
+        BattleSession resumed = original.ForkForContinuation();
+        resumed.ResumeVibrationAfterPause();
+        resumed.ResumeVibrationAfterPause();
+        Assert.Equal(0, resumed.NativeVibrationProcess!.Ports[0].RequestedA);
+        BattleSession resumedFork = resumed.ForkForContinuation();
+        foreach (byte intensity in new byte[] { 224, 224, 0 })
+        {
+            resumed.Tick();
+            resumedFork.Tick();
+            Assert.Equal(intensity, resumed.NativeVibrationProcess!.Ports[0].RequestedA);
+            Assert.Equal(resumed.NativeVibrationProcess.Ports[0], resumedFork.NativeVibrationProcess!.Ports[0]);
+            Assert.Single(resumed.NativeVibrationProcess.Slots, slot => slot.Generation > 1);
+        }
+
+        original.QueueAttack(caster.Id, enemies[0].Id);
+        for (int callback = 0; callback < 300 && !original.GunbladeTriggerWindowOpen; callback++)
+        {
+            original.Tick();
+            Assert.Equal(0, original.NativeVibrationProcess!.Ports[0].RequestedA);
+        }
+        Assert.True(original.GunbladeTriggerWindowOpen);
+        BattleSession untouched = original.ForkForContinuation();
+        Assert.True(original.TriggerGunblade());
+        original.Tick();
+        untouched.Tick();
+        Assert.Equal(0, untouched.NativeVibrationProcess!.Ports[0].RequestedA);
+
+        byte[] large = [240, 240, 220, 200, 180, 160, 2, 0];
+        byte[] small = [192, 214, 214, 142, 70, 0, 0, 0];
+        Assert.Equal(new NativeVibrationPort(large[0], small[0], true), original.NativeVibrationProcess!.Ports[0]);
+        BattleSession restored = original.ForkForContinuation();
+        for (int index = 1; index < large.Length; index++)
+        {
+            original.Tick();
+            restored.Tick();
+            NativeVibrationPort sample = new(large[index], small[index], true);
+            Assert.Equal(sample, original.NativeVibrationProcess!.Ports[0]);
+            Assert.Equal(sample, restored.NativeVibrationProcess!.Ports[0]);
+        }
+    }
+
     private static BattleSession EnterInstalledBattle(GameAssets game, BattleAssets resources, BattleDefinition definition, string actorId)
     {
         NativeBattleMusicEntryPreparation music = NativeBattleMusicEntry.Prepare52CE30(checked((ushort)definition.EncounterId!.Value), definition.NativeFlags, new(1, null, null, null, 0, null), 5, -1, NativeGlobalSoundProcess.FromBufferlessColdProcess(), new NativeMusicCatalog(game.GameDirectory).ReadBattleEntryResources());
@@ -301,13 +358,20 @@ public sealed class BattlePartyProjectionTests
         return battle;
     }
 
-    private static GameWorld CreateInstalledWorld(GameAssets game)
+    private static GameWorld CreateInstalledWorld(GameAssets game, byte? character = null)
     {
+        NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals();
+        if (character is byte row)
+        {
+            NativeCharacterVital member = vitals.Records[row];
+            vitals.Records[row] = member with { MemberFlags = (ushort)(member.MemberFlags | 1) };
+            vitals = vitals.WithBattleParty([row], 3);
+        }
         GameState state = GameSession.CreateColdProcess().State with
         {
             Scene = SceneKind.Field,
             FieldId = 999,
-            CharacterVitals = game.ReadNewGameCharacterVitals(),
+            CharacterVitals = vitals,
             CharacterAppearance = game.ReadNewGameCharacterAppearance(),
             InputConfiguration = game.ReadNewGameInputConfiguration(),
             Economy = game.ReadNewGameEconomy(),

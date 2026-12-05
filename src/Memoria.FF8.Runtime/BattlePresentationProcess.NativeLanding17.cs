@@ -57,8 +57,7 @@ public sealed partial class BattlePresentationProcess
             if (director >= 0)
             {
                 NativeBattleModulePoolTask task = directors.Slots[director].ClearPayload(0x1F0);
-                NativeVibrationEnqueue vibration = (NativeVibrationProcess ?? throw new NotSupportedException("Native landing requires its actual vibration process.")).Enqueue(resources.Vibration, 1, 128);
-                NativeVibrationProcess = vibration.State;
+                NativeVibrationEnqueue vibration = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration, 1, 128);
                 task = task.WriteDword(16, unchecked((uint)vibration.Handle));
                 NativeBattleGfAnimationWorkspace workspace = NativeBattleGfAnimationWorkspace.Borrow(task, 12 + (8), 0x1E8);
                 task = PublishWorkspace(task, 20, workspace.Initialize7016B0(resources.Animation, 0x1E8));

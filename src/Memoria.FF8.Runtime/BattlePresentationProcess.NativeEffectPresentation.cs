@@ -36,7 +36,7 @@ public sealed partial class BattlePresentationProcess
     internal bool EffectPresentationExecutionComplete => presentationSelectedModulePhase is null || presentationSelectedModuleComplete;
 
     /// <summary>Binds the effect to the selected host scene, camera policy and original resources.</summary>
-    private BattlePresentationProcess(NativeBattleEffectPresentationInputs inputs, Func<ushort, NativeBattleEffectBinding>? resolveEffect = null)
+    private BattlePresentationProcess(NativeBattleEffectPresentationInputs inputs, Func<ushort, NativeBattleEffectBinding>? resolveEffect = null, NativeVibrationProcessState? sharedVibration = null)
     {
         ArgumentNullException.ThrowIfNull(inputs.Resources);
         _ = inputs.Resources.RequirePrimitiveExecution();
@@ -117,7 +117,7 @@ public sealed partial class BattlePresentationProcess
             NativeMusicPlaybackState playback = NativeGlobalSoundProcess.MusicPlayback ?? throw new NotSupportedException("The presentation music gain requires its current playback owner.");
             NativeGlobalSoundProcess = NativeGlobalSoundProcess with { MusicPlayback = playback.SetGain46BB40(0, musicGain) };
         }
-        NativeVibrationProcess = this.resources.InitialVibration ?? this.resources.InitialState?.VibrationProcess ?? NativeVibrationProcessState.FromColdProcess();
+        NativeVibrationProcess = sharedVibration ?? this.resources.InitialVibration ?? this.resources.InitialState?.VibrationProcess ?? NativeVibrationProcessState.FromColdProcess();
         NativeStage = inputs.Arena?.CreatePresentationStage() ?? NativeBattleStageState.FromColdProcess();
         if ((IsHostedGuardianFormCinematic || IsHostedGuardianSummon) && inputs.Arena is null)
         {

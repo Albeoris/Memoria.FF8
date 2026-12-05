@@ -83,7 +83,7 @@ Previously, all 26 action bindings for both devices appeared in Config / Control
 
 Instant victory and instant defeat are unbound player shortcuts; Debug Room and Battle Laboratory remain developer shortcuts. CameraLeft/Right retain their escape/camera roles; RotateRight retains gunblade/next-character behavior. Permanent Enter/Escape and F7 behavior remain outside editable profile fields.
 
-Controller settings has exactly five preferences: vibration, button labels, left stick deadzone, right stick deadzone and run threshold. Their defaults remain On, Automatic, 20%, 20% and 50%. Vibration is the registry row above, not another preference.
+The controller settings page includes the vibration toggle and its intensity slider alongside button labels, left and right stick deadzones, and run threshold. Vibration defaults to On at 100% intensity. The remaining defaults are Automatic, 20%, 20% and 50% respectively. The controls profile stores these preferences globally.
 
 Restore player bindings and Restore debug shortcuts affect only the selected owner and device. Restore controller settings affects only those five fields. Proposals retain whole-profile conflict validation; an explicitly accepted conflict replacement can remove an opposite-owner chord. Capture preserves cancellation, neutral/release detection, input draining, disconnection/focus-loss handling, chord limits and required controller Confirm/Cancel bindings.
 

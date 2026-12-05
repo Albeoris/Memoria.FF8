@@ -1050,7 +1050,8 @@ public sealed partial class BattlePresentationProcess
         }
         if (effect.Binding.Entry == 0x6C3550)
         {
-            NativeBattleQuezacotlPreparation prepared = NativeBattleQuezacotl.Prepare6C3760(NativeEffectMemory ?? throw new NotSupportedException("Native Quezacotl callbacks require retained effect memory."), effect, NativeVibrationProcess, NativeCamera?.Projection?.View);
+            NativeVibrationBank vibrationBank = ReadNativeBattleEffectVibrationBank(effect.Binding.Effect, effect.Binding.NativeQuezacotlResources?.Vibration);
+            NativeBattleQuezacotlPreparation prepared = NativeBattleQuezacotl.Prepare6C3760(NativeEffectMemory ?? throw new NotSupportedException("Native Quezacotl callbacks require retained effect memory."), effect, NativeVibrationProcess, NativeCamera?.Projection?.View, vibrationBank);
             NativeEffectMemory = prepared.Memory;
             NativeVibrationProcess = prepared.Vibration;
             graphics = graphics with { OriginalEffect = prepared.Effect };

@@ -156,8 +156,7 @@ public sealed partial class BattlePresentationProcess
                     {
                         throw new InvalidDataException("Effect65 selected an unsupported vibration source.");
                     }
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect65 requires its vibration process.")).Enqueue(resources.Vibration, vibration.Mode, vibration.Magnitude);
-                    NativeVibrationProcess = queued.State;
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration, vibration.Mode, vibration.Magnitude);
                     return NativeBattleEffect65Controller.WriteBytes(current, vibration.OutputAddress, NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(queued.Handle)), 4);
                 case NativeBattleEffect65StopVibration4A2940 stop:
                     NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect65 requires its vibration process.")).Stop4A2940(stop.Handle);

@@ -98,8 +98,7 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleChoco97VibrationStep StartVibration(NativeBattleChoco97Frame current)
         {
-            NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Choco requires its vibration process.")).Enqueue(resources.Vibration.Bank, 1, 128);
-            NativeVibrationProcess = queued.State;
+            NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration.Bank, 1, 128);
             return new(current, unchecked((short)queued.Handle));
         }
 

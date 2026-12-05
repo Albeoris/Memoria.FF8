@@ -12,10 +12,14 @@ public sealed class NativeRenzokukenRuleTests
         BattleNativeRenzokukenInputStep ignored = NativeBattleRenzokukenRules.AdvanceInput(timeline, early.State with { PoseClock = 28 }, true, true, false, null);
         BattleNativeRenzokukenInputStep first = NativeBattleRenzokukenRules.AdvanceInput(timeline, ignored.State with { PoseClock = 40 }, true, false, false, null);
 
+        Assert.Null(early.VibrationPattern);
+        Assert.Null(ignored.VibrationPattern);
         Assert.Equal((short)1, first.Contact!.TriggerTiming);
         Assert.Equal((byte)1, first.Contact.Index);
         BattleNativeRenzokukenInputStep second = NativeBattleRenzokukenRules.AdvanceInput(timeline, first.State with { PoseClock = 68 }, true, true, false, null);
         BattleNativeRenzokukenInputStep final = NativeBattleRenzokukenRules.AdvanceInput(timeline, second.State with { PoseClock = 80 }, true, false, false, null);
+        Assert.Equal((byte)3, second.VibrationPattern);
+        Assert.Null(final.VibrationPattern);
 
         Assert.Equal((short)22, final.Contact!.TriggerTiming);
         Assert.Equal((byte)2, final.Contact.Index);
@@ -23,17 +27,21 @@ public sealed class NativeRenzokukenRuleTests
         Assert.Null(final.Random);
     }
 
-    [Fact]
-    public void Automatic_trigger_uses_the_distinct_battle_UI_generator_once_at_distance_twenty_five()
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(100, 3)]
+    public void Automatic_trigger_uses_the_distinct_battle_UI_generator_once_at_distance_twenty_five(uint seed, byte pattern)
     {
         BattleNativeRenzokukenTimeline timeline = new([11], 24);
-        NativeBattleUiRandomState random = new(100);
+        NativeBattleUiRandomState random = new(seed);
         NativeBattleUiRandomState expected = random.Draw(out ushort roll);
 
         BattleNativeRenzokukenInputStep trigger = NativeBattleRenzokukenRules.AdvanceInput(timeline, new(6, 36), true, false, true, random);
         BattleNativeRenzokukenInputStep contact = NativeBattleRenzokukenRules.AdvanceInput(timeline, trigger.State, true, false, true, trigger.Random);
 
         Assert.Null(trigger.Contact);
+        Assert.Equal(pattern, trigger.VibrationPattern);
+        Assert.Null(contact.VibrationPattern);
         Assert.Equal(expected, contact.Random);
         Assert.Equal(roll <= 0x2000 ? (short)1 : (short)25, contact.Contact!.TriggerTiming);
         Assert.Throws<NotSupportedException>(() => NativeBattleRenzokukenRules.AdvanceInput(timeline, new(6, 36), true, false, true, null));

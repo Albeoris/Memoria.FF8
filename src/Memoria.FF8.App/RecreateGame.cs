@@ -185,6 +185,26 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     protected override void Update(GameTime gameTime)
     {
+        bool updated = false;
+        try
+        {
+            updated = UpdateHostFrame(gameTime);
+        }
+        finally
+        {
+            if (updated && physicalInput.CanRead && !userPaused && !capturingControls && !fieldFaulted && !fieldRenderFaulted && gameMenus?.IsOpen != true && !saveMenu.IsOpen && pendingCapture is null && battleEntryTransition is null && !playerLoadTransition.Active && worldTransfer is null)
+            {
+                controllerFeedback?.Update(session.State.VibrationProcess, keyboard.Profile.Controller);
+            }
+            else
+            {
+                controllerFeedback?.Stop();
+            }
+        }
+    }
+
+    private bool UpdateHostFrame(GameTime gameTime)
+    {
         sliderInputFrame++;
         SynchronizeAppearancePresets();
         if (displayedTutorial is null)
@@ -198,7 +218,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (fieldEditor is not null && UpdateFieldEditor(gameTime.ElapsedGameTime))
         {
             PauseChocoboJourneyInput();
-            return;
+            return false;
         }
         physicalInput.BeginFrame();
         WindowShortcut? shortcut = fieldEditor is null ? WindowHotkeys.Read(physicalInput, allowModeToggle: lightingEditor is null && lightingRebinding is null) : null;
@@ -208,18 +228,18 @@ internal sealed partial class RecreateGame : GamePresentationHost
             {
                 ExitGame();
             }
-            return;
+            return false;
         }
         if (windowCloseDecision is null && !playerLoadTransition.Active && UpdatePerformanceTraceUi())
         {
             PauseChocoboJourneyInput();
             PollModalRecoveryControls();
-            return;
+            return false;
         }
         if (worldTransferIncoming && UpdateWorldTransfer(gameTime))
         {
             PollModalRecoveryControls();
-            return;
+            return false;
         }
         presentationTiming.BeginPresentationFrame(ActiveBattle, CanAdvanceBattleRenderPhase);
         SynchronizationContext.SetSynchronizationContext(dialogContext);
@@ -238,7 +258,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             if (renderedAutoPlayLoad is not null)
             {
                 controls?.Poll(AllowsPendingRenderedAutoPlayObservation);
-                return;
+                return false;
             }
             controls?.FlushCompletedResponses();
         }
@@ -248,7 +268,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             controls?.Poll(AllowsPendingAutoPlayBattleControl);
             fieldAudio?.Update();
             base.Update(gameTime);
-            return;
+            return false;
         }
         desktopDialogs.PumpPendingEvents();
         localizationWorkbench.Poll();
@@ -259,7 +279,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (UpdateWorldTransfer(gameTime))
         {
             PollModalRecoveryControls();
-            return;
+            return false;
         }
         // Keep launcher handoff and recovery responsive during native pickers and exit confirmation.
         updateControls?.Poll();
@@ -267,21 +287,19 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (UpdatePlayerLoadTransition(gameTime.ElapsedGameTime))
         {
             PauseChocoboJourneyInput();
-            return;
+            return false;
         }
         if (UpdateWindowCloseConfirmation())
         {
             PauseChocoboJourneyInput();
             PollModalRecoveryControls();
-            controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
-            return;
+            return false;
         }
         if (authoringExitRequested && localizationWorkbench.Enabled && !dialogContext.IsBusy)
         {
             PollModalRecoveryControls();
             UpdateLocalizationAuthoring(gameTime.ElapsedGameTime);
-            controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
-            return;
+            return false;
         }
         if (dialogContext.IsBusy)
         {
@@ -289,8 +307,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             PollModalRecoveryControls();
             dialogInputBlocked = true;
             UpdateGameConfirmation();
-            controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
-            return;
+            return false;
         }
         if (dialogInputBlocked)
         {
@@ -304,7 +321,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (UpdateCrossover(gameTime))
         {
-            return;
+            return false;
         }
         if (!chocoboJourneyActive)
         {
@@ -316,20 +333,19 @@ internal sealed partial class RecreateGame : GamePresentationHost
             {
                 PumpModPublications();
             }
-            return;
+            return false;
         }
         if (UpdateChocoboJourney(gameTime))
         {
-            return;
+            return false;
         }
         if (PollScene3DShortcut() || UpdateLightingAuthoring(gameTime))
         {
-            return;
+            return false;
         }
         if (updateSave.Paused)
         {
-            controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
-            return;
+            return false;
         }
         autoPlayAdvancedThisFrame = false;
         if (!userPaused)
@@ -340,7 +356,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             resourceHost?.Pump(boundaryReason: GameResourceHost.BattlePublicationBoundary);
             UpdateBattleEntry(gameTime);
-            return;
+            return false;
         }
         ApplyDisplaySettings();
         try
@@ -374,19 +390,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
             UpdateModLibraryNotifications();
             UpdateDisplayFrame(gameTime);
             SynchronizeFieldVoices();
+            return true;
         }
         catch (Exception exception) when (autoPlay?.Running == true)
         {
             ReportAutoPlayHostFailure(exception);
             CaptureErrorIncident(exception, "game runtime");
             Console.Error.WriteLine(exception);
-        }
-        finally
-        {
-            if (battleEntryTransition is null)
-            {
-                controllerFeedback?.Update(session.State.VibrationProcess, physicalInput.CanRead && !userPaused && !capturingControls && !fieldFaulted && !fieldRenderFaulted && gameMenus?.IsOpen != true && !saveMenu.IsOpen, keyboard.Profile.Controller.VibrationEnabled);
-            }
+            return false;
         }
     }
 
@@ -497,6 +508,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
             else
             {
                 userPaused = !userPaused;
+                if (!userPaused && !InFf7)
+                {
+                    world?.ResumeVibrationAfterPause();
+                }
             }
             SynchronizeUiMoviePause();
         }
@@ -1400,6 +1415,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void ReplacePlayerSession(GameSession replacement, MovieClock? preparedClock = null, GameWorld? preparedWorld = null, bool menusPrepared = false)
     {
+        controllerFeedback?.Stop();
         ExitChocoboJourney();
         EndStartup();
         ClearBattlePresentation();
@@ -2186,6 +2202,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         if (disposing)
         {
+            controllerFeedback?.Stop();
             editorSurface?.Dispose();
             AbandonRenderedAutoPlayPreparation();
             WriteTerminalRenderedAutoPlayProfile(disposing: true);

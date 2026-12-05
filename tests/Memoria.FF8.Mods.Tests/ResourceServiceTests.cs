@@ -45,7 +45,8 @@ public sealed class ResourceServiceTests
         source.Set(key, [4, 5], "tim");
         ResourceContent second = Assert.IsType<ResourceContent>(source.Find(key));
         ResourceService service = new(source);
-        Assert.Equal(new byte[] { 4, 5 }, service.Read(key));
+        Assert.Equal(new byte[] { 4, 5 }, service.Read(key, out _, out bool encoded));
+        Assert.False(encoded);
         Assert.True(second.Revision > first.Revision);
         using Stream retained = first.OpenRead();
         Assert.Equal(1, retained.ReadByte());

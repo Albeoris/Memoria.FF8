@@ -4,6 +4,6 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class WorldAssets
 {
-    private NativeVibrationBank? vibrationBank;
-    public NativeVibrationBank VibrationBank => vibrationBank ??= NativeVibrationBankReader.ReadWorld(wmset);
+    private readonly VibrationProfileResource vibrationProfiles;
+    public NativeVibrationBank VibrationBank => vibrationProfiles.Read().World;
 }

@@ -92,6 +92,8 @@ public sealed class BattlePresentationResources
         return graphics;
     }
 
+    public VibrationProfileCatalog VibrationProfiles { get; init; } = VibrationProfileCatalog.BuiltIn;
+
     internal BattleSourceGrouping SourceGrouping { get; }
     internal Func<NativeBattleEffectBinding, NativeBattleCinematicModelOperands>? ReadCinematicModelOperands { get; }
     internal ImmutableArray<BattleGuardianFormResources> GuardianFormResources { get; }

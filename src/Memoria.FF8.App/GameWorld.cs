@@ -279,7 +279,7 @@ internal sealed partial class GameWorld : IDisposable
         Events.LoadSoundResource = _ => SoundResourceStatus.Muted;
         Events.ResolveGlobalSoundResource = ResolveGlobalSound;
         Events.PrepareWorldTransition = PrepareNativeWorldEntry;
-        Events.ReadNativeVibrationBank = assets.ReadNativeVibrationBank;
+        Events.ReadNativeVibrationBank = () => assets.ReadVibrationProfiles().Field;
         Events.ResolveNativeShopDefinitions = assets.ReadNativeShopDefinitions;
         Events.ResolveNativeWeaponShopDefinitions = assets.ReadNativeWeaponShopDefinitions;
         Events.ResolveNativeMagazinePage = (itemId, pageId) => FieldItemCatalog.MagazinePage(itemId, pageId);
@@ -337,7 +337,7 @@ internal sealed partial class GameWorld : IDisposable
 
     internal bool AdvanceMovieFrame(MoviePlaybackState playback, double seconds) => AdvanceMovieFrame(playback, seconds, 0, 0);
 
-    internal bool AdvanceMovieFrame(MoviePlaybackState playback, double seconds, float horizontal, float vertical)
+    internal bool AdvanceMovieFrame(MoviePlaybackState playback, double seconds, float horizontal, float vertical, int vibrationClockUnits = 4)
     {
         int field = session.State.FieldId;
         int movie = session.State.MovieIndex;
@@ -351,9 +351,21 @@ internal sealed partial class GameWorld : IDisposable
         if (playback.FrameIndex >= 2 && !alreadyExecuted)
         {
             RefreshSceneMods();
-            Events.StepMovieFrame(horizontal, vertical);
+            Events.StepMovieFrame(horizontal, vertical, vibrationClockUnits);
         }
         return session.IsMoviePlaying && session.State.MovieIndex == movie && session.State.FieldId == field && session.State.MovieSource == source;
+    }
+
+    internal void ResumeVibrationAfterPause()
+    {
+        if (battle is { } active)
+        {
+            active.ResumeVibrationAfterPause();
+        }
+        else
+        {
+            session.ResumeVibrationAfterPause(assets.ReadVibrationProfiles().System);
+        }
     }
     public FieldAssets? Field { get; private set; }
     private IDisposable? activeFieldLease;

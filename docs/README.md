@@ -36,6 +36,7 @@ Start with [installation and first launch](players/getting-started.md), then use
 | [Angel Wing rules](modding/angel-wing.md) | Status-conditioned spell sequences, targeting preferences and incoming status immunity. |
 | [GF ability payload](modding/gf-abilities.md) | Declarative gameplay patches, guards, ordering and producer dependencies. |
 | [GF form payload](modding/gf-forms.md) | Native model and action bindings, level progression, and form package compatibility. |
+| [Controller vibration profiles](modding/vibration-profiles.md) | Two-motor envelopes, bank selection, and package overrides for both PC editions. |
 | [Encounter documents](modding/encounters.md) | Atomic semantic encounter patches, stable identities, dependencies and runtime capability boundaries. |
 | [FFVII enemy extensions](modding/ff7-enemy-extensions.md) | ID-bound deltas for FFVII growth, English Scan prose, Draw and reward policies. |
 | [Field editor](modding/field-editor.md) | Edit an existing event, test a world profile and save incremental changes in a mod. |

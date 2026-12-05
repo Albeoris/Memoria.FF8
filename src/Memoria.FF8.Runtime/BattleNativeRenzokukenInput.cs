@@ -19,6 +19,7 @@ public sealed record BattleNativeRenzokukenContact(byte Index, byte Total, short
 public sealed record BattleNativeRenzokukenInputStep(BattleNativeRenzokukenInputState State, BattleNativeRenzokukenContact? Contact, NativeBattleUiRandomState? Random)
 {
     public bool PlayTriggerSound { get; init; }
+    public byte? VibrationPattern { get; init; }
 }
 
 public static partial class NativeBattleRenzokukenRules
@@ -57,6 +58,7 @@ public static partial class NativeBattleRenzokukenRules
         }
         BattleNativeRenzokukenContact? contact = null;
         bool playTriggerSound = false;
+        byte? vibrationPattern = null;
         int threshold = timeline.InputThresholds[state.ContactIndex];
         bool before = state.Phase == 4 && clock <= threshold;
         if (before)
@@ -76,14 +78,17 @@ public static partial class NativeBattleRenzokukenRules
                 random = (random ?? throw new NotSupportedException("Automatic Renzokuken requires its actual4A7080 battle UI random state.")).Draw(out ushort roll);
                 state = state with { TriggerTiming = roll <= 0x2000 ? (short)1 : (short)25 };
                 playTriggerSound = true;
+                vibrationPattern = roll <= 0x2000 ? (byte)2 : (byte)3;
             }
             else
             {
                 if (!automatic && triggerPressed && state.TriggerTiming == 0)
                 {
                     short timing = checked((short)(distance + 5));
-                    state = state with { TriggerTiming = NativeGunbladeAttack.TriggerSucceeded(timing) ? timing : (short)1 };
-                    playTriggerSound = NativeGunbladeAttack.TriggerSucceeded(timing);
+                    bool accepted = NativeGunbladeAttack.TriggerSucceeded(timing);
+                    state = state with { TriggerTiming = accepted ? timing : (short)1 };
+                    playTriggerSound = accepted;
+                    vibrationPattern = accepted ? (byte)3 : null;
                 }
                 if (distance >= 27)
                 {
@@ -94,6 +99,6 @@ public static partial class NativeBattleRenzokukenRules
             }
         }
         state = poseAdvanced ? state with { PoseClock = unchecked((short)(state.PoseClock + 4)), SubframeClock = 0 } : state with { SubframeClock = (short)Math.Min(3, state.SubframeClock + 1) };
-        return new(state, contact, random) { PlayTriggerSound = playTriggerSound };
+        return new(state, contact, random) { PlayTriggerSound = playTriggerSound, VibrationPattern = vibrationPattern };
     }
 }

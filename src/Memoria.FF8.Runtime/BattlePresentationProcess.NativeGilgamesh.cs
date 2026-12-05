@@ -171,9 +171,9 @@ public sealed partial class BattlePresentationProcess
                     }
                     return current with { Memory = current.Memory with { SummonStream = stream.Publish501860(source, number) } };
                 case NativeBattleGilgameshDirectorService.StartVibration:
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Gilgamesh requires its retained vibration process.")).Enqueue(resources.Director.Vibration, operation.First, operation.Second);
-                    NativeVibrationProcess = queued.State;
                     NativeBattleGilgameshProcess shared = current.Memory.Gilgamesh ?? throw new NotSupportedException("Native Gilgamesh requires its retained vibration handle owner.");
+                    int variant = shared.Variant ?? throw new NotSupportedException("Native Gilgamesh requires its initialized vibration bank selector.");
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Director.Vibration, operation.First, operation.Second, variant);
                     return current with { Memory = current.Memory with { Gilgamesh = shared with { VibrationHandle = queued.Handle } } };
                 case NativeBattleGilgameshDirectorService.StopVibrationIfActive:
                     int handle = current.Memory.Gilgamesh?.VibrationHandle ?? throw new NotSupportedException("Native Gilgamesh requires its actual retained vibration handle.");

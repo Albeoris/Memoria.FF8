@@ -271,6 +271,10 @@ public sealed partial class GameSession
     public void SetBattle(BattleSnapshot? snapshot)
     {
         BattleSnapshot? owned = snapshot is null ? null : BattleSession.Restore(snapshot).Capture();
+        if (owned is null && (State.Battle is not null || liveBattle is not null))
+        {
+            State = State with { VibrationProcess = State.VibrationProcess?.StopAll() };
+        }
         liveFieldMemory = null;
         liveBattle = null;
         SetOwnedBattle(owned);
@@ -284,6 +288,7 @@ public sealed partial class GameSession
             if (liveBattle is not null)
             {
                 State = CaptureLiveBattle(State);
+                State = State with { VibrationProcess = State.VibrationProcess?.StopAll() };
             }
             liveBattle = null;
             SetOwnedBattle(null);

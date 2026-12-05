@@ -23,6 +23,7 @@ public sealed partial class GameAssets : IDisposable
     private readonly IMusicCueResolver musicCueResolver;
     private readonly AssetTextureScope textureScope;
     private NativeVibrationBank? nativeVibrationBank;
+    private readonly VibrationProfileResource vibrationProfiles;
     private NativeShopDefinitions? nativeShopDefinitions;
     private NativeWeaponShopDefinitions? nativeWeaponShopDefinitions;
     private NativeDrawPointCatalog? nativeDrawPointCatalog;
@@ -42,6 +43,7 @@ public sealed partial class GameAssets : IDisposable
             resources = new ResourceService(ownedSource);
         }
         this.resources = resources;
+        vibrationProfiles = new VibrationProfileResource(resources);
         textureScope = new AssetTextureScope(resources);
         archiveSource = resources.GetSource<IGameArchiveSource>() ?? throw new NotSupportedException("The game resource source does not support archive enumeration.");
         try
@@ -82,6 +84,8 @@ public sealed partial class GameAssets : IDisposable
         return selected;
     }
     public NativeVibrationBank ReadNativeVibrationBank() => nativeVibrationBank ??= NativeVibrationBankReader.ReadTable(ReadResource(new ResourceKey("tables/vibration")), NativeExecutableHash);
+    public static ResourceKey VibrationProfilesKey => VibrationProfileResource.Key;
+    public VibrationProfileCatalog ReadVibrationProfiles() => vibrationProfiles.Read();
     public NativeShakeTables ReadNativeShakeTables()
     {
         return new NativeShakeTables(ReadResource(new ResourceKey("tables/field-random")), ReadResource(new ResourceKey("tables/cosine")));
@@ -425,11 +429,13 @@ public sealed partial class GameAssets : IDisposable
 
     private byte[] Read(IFlArchive archive, string basename) => Read(archive, basename, out _);
 
-    private byte[] Read(IFlArchive archive, string basename, out string? provenance)
+    private byte[] Read(IFlArchive archive, string basename, out string? provenance) => Read(archive, basename, out provenance, out _);
+
+    private byte[] Read(IFlArchive archive, string basename, out string? provenance, out bool usedReplacement)
     {
         NamedArchive named = (NamedArchive)archive;
         IFlArchiveEntry? entry = overrides is null ? null : GameArchiveCache.FindEntry(named, basename);
-        return ReadMember(named.Path, basename, entry?.RelativePath, out provenance);
+        return ReadMember(named.Path, basename, entry?.RelativePath, out provenance, out usedReplacement);
     }
 
     private sealed class NamedArchive(string path, IFlArchive archive) : IFlArchive
@@ -449,17 +455,18 @@ public sealed partial class GameAssets : IDisposable
     private byte[] Read(string archivePath, string basename, out string? provenance)
     {
         string? path = overrides is null ? null : FindOriginalMemberPath(archivePath, basename);
-        return ReadMember(archivePath, basename, path, out provenance);
+        return ReadMember(archivePath, basename, path, out provenance, out _);
     }
 
-    private byte[] ReadMember(string archivePath, string basename, string? originalPath, out string? provenance)
+    private byte[] ReadMember(string archivePath, string basename, string? originalPath, out string? provenance, out bool usedReplacement)
     {
         if (originalPath is not null && overrides?.TryRead(originalPath.Replace('\\', '/').TrimStart('/'), out byte[]? content) == true)
         {
             provenance = "explicit asset override";
+            usedReplacement = true;
             return content;
         }
-        return resources.Read(new ResourceKey(archivePath + "/" + basename), out provenance);
+        return resources.Read(new ResourceKey(archivePath + "/" + basename), out provenance, out usedReplacement);
     }
 
     private string? FindOriginalMemberPath(string archivePath, string basename)

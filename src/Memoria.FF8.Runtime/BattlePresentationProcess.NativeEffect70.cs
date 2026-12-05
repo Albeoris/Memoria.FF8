@@ -168,8 +168,7 @@ public sealed partial class BattlePresentationProcess
                     PublishNativeModuleSound(new(resources.Sounds[sound.Descriptor], sound.Flags, null) { Pan = sound.Pan });
                     return Import(current);
                 case NativeBattleEffect70StartVibration vibration:
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect70 requires its vibration process.")).Enqueue(vibration.Bank, 1, 128);
-                    NativeVibrationProcess = queued.State;
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, vibration.Bank, 1, 128);
                     return NativeBattleEffect70Controller.Write(current, vibration.TaskAddress, NativeBattleEffect70Controller.Read(current, vibration.TaskAddress).WriteDword(vibration.OutputOffset, unchecked((uint)queued.Handle)));
                 case NativeBattleEffect70StopVibration stop:
                     NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect70 requires its vibration process.")).Stop4A2940(stop.Handle);

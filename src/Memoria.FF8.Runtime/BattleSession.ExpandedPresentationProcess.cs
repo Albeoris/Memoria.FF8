@@ -29,6 +29,14 @@ public sealed partial class BattleSession
 
     public BattlePresentationProcess? Presentation => expandedPresentationProcess;
 
+    public void ResumeVibrationAfterPause()
+    {
+        if (Outcome == BattleOutcome.Active)
+        {
+            Presentation?.ScheduleBattleVibrationResume();
+        }
+    }
+
     public void AttachPresentation(BattlePresentationResources resources, Func<BattleSession, BattleModelOwner, BattleRosterSlot, NativeBattleGraphicsBinding>? prepareModelBinding = null)
     {
         ArgumentNullException.ThrowIfNull(resources);
@@ -43,6 +51,7 @@ public sealed partial class BattleSession
         BattlePresentationServices services = CreateBattlePresentationServices();
         BattlePresentationProcess process = new(resources, entry, services, nativeEffectResourceResolver);
         NativeMusicProcess = process.ReadEntryMusic(NativeMusicProcess);
+        NativeVibrationProcess = process.NativeVibrationProcess;
         this.preparePresentationModelBinding = prepareModelBinding;
         InitializeExpandedPartyPresentation();
         NativeExamTimer = definition.NativeExamTimerAtEntry;

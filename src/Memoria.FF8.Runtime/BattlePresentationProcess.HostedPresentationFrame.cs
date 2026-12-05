@@ -5,6 +5,7 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class BattlePresentationProcess
 {
     private NativeBattleModelLifecycleServices? hostedFrameServices;
+    private readonly List<byte> pendingTriggerVibrationPatterns = new(4);
 
     internal long AccumulateHostedPresentationElapsed(TimeSpan elapsed)
     {
@@ -66,7 +67,7 @@ public sealed partial class BattlePresentationProcess
         BeginNativeFrameStack();
         try
         {
-            BeginNativeHostPause();
+            bool resumed = BeginNativeHostPause();
             if (frameServices.GuardianForm is { Finishing: true } && NativeGraphics?.GuardianFormPresentation is { SkipRequested: true } && HostedGuardianBoost is { Phase: not 6 })
             {
                 SettleGuardianFormSkipBoost();
@@ -138,6 +139,7 @@ public sealed partial class BattlePresentationProcess
             AdvanceNativeScanText537A30();
             PublishNativeScanInputFrame();
             CompleteNativeHostPause();
+            PublishBattleVibration(resumed);
             NativeGraphics = SynchronizeLimitPresentationScopes(NativeGraphics!);
             PublishNativePcUiFrame();
             NativeExamTimerState.RequireSameClock(NativeExamTimer, clockPoll is null ? timerObservation : host.ReadTimer());
@@ -147,6 +149,7 @@ public sealed partial class BattlePresentationProcess
             hostedFrameServices = null;
             hostedRenzokukenUiFrame = null;
             hostedRenzokukenUiSteps = null;
+            pendingTriggerVibrationPatterns.Clear();
             EndNativeFrameStack();
         }
         return frameServices;

@@ -138,7 +138,6 @@ internal sealed partial class RecreateGame
         SynchronizeUiMoviePause();
         SynchronizeFieldAudioPause();
         ff7Scene?.SetFocusPaused(TraceModalOpen || focusPaused || updateSave.Paused || saveMenu.IsOpen || worldTransfer is not null);
-        controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
         presentationTiming.DiscardPendingTime();
         battleEntryCallbackStarted = Stopwatch.GetTimestamp();
         ResetElapsedTime();

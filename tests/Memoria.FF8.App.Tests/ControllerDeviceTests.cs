@@ -184,30 +184,122 @@ public sealed class ControllerDeviceTests
         }
     }
 
-    [Fact]
-    public void Native_feedback_reaches_virtual_rumble_and_focus_settings_and_disposal_stop_motors()
+    [Theory]
+    [InlineData("XboxOne")]
+    [InlineData("PS5")]
+    public void Native_feedback_reaches_virtual_rumble_and_focus_settings_and_disposal_stop_motors(string type)
     {
         using SdlSession session = new();
-        using VirtualGamepad pad = new("XboxOne");
+        using VirtualGamepad pad = new(type);
         using ControllerDevice device = new();
         Assert.True(device.Read().IsConnected);
         NativeVibrationProcessState cold = NativeVibrationProcessState.FromColdProcess();
         NativeVibrationProcessState process = cold with { Ports = cold.Ports.SetItem(0, new NativeVibrationPort(64, 192, true)) };
         ControllerFeedback feedback = new(device.SetVibration);
-        Assert.True(feedback.Update(process, true, true));
-        Assert.Equal((ushort)(64 * 257), pad.LastRumble.Left);
-        Assert.Equal((ushort)(192 * 257), pad.LastRumble.Right);
-        Assert.True(feedback.Update(process, false, true));
+        Assert.True(feedback.Update(process, new(VibrationIntensityPercent: 50)));
+        Assert.Equal(((ushort)8224, (ushort)32768), pad.LastRumble);
+        Assert.True(feedback.Stop());
         Assert.Equal(((ushort)0, (ushort)0), pad.LastRumble);
-        Assert.True(feedback.Update(process, true, true));
-        Assert.True(feedback.Update(process, true, false));
+        Assert.True(feedback.Update(process, new()));
+        Assert.True(feedback.Update(process, new(VibrationEnabled: false)));
         Assert.Equal(((ushort)0, (ushort)0), pad.LastRumble);
-        Assert.True(feedback.Update(process, true, true));
+        Assert.True(feedback.Update(process, new()));
+        Assert.True(feedback.Update(process, new(VibrationIntensityPercent: 0)));
+        Assert.Equal(((ushort)0, (ushort)0), pad.LastRumble);
+        Assert.True(feedback.Update(process, new()));
         device.Dispose();
         Assert.Equal(((ushort)0, (ushort)0), pad.LastRumble);
         Assert.False(device.SetVibration(1, 1));
         Assert.Equal((byte)64, process.Ports[0].RequestedA);
         Assert.Equal((byte)192, process.Ports[0].RequestedB);
+    }
+
+    [Fact]
+    public void Equal_rumble_values_renew_the_SDL_timeout()
+    {
+        using SdlSession session = new();
+        using VirtualGamepad pad = new("XboxOne");
+        using ControllerDevice device = new();
+        Assert.True(device.Read().IsConnected);
+        (ushort Low, ushort High) strengths = (16384, 32768);
+        Assert.True(device.SetVibration(strengths.Low, strengths.High));
+        ulong start = SDL.GetTicks();
+        do
+        {
+            SDL.Delay(20);
+            device.Read();
+            Assert.Equal(strengths, pad.LastRumble);
+            Assert.True(device.SetVibration(strengths.Low, strengths.High));
+        }
+        while (SDL.GetTicks() - start <= ControllerDevice.VibrationDurationMilliseconds);
+
+        SDL.Delay(ControllerDevice.VibrationDurationMilliseconds + 10);
+        device.Read();
+        Assert.Equal(((ushort)0, (ushort)0), pad.LastRumble);
+    }
+
+    [Fact]
+    public void Hotplug_rumble_targets_only_the_selected_controller()
+    {
+        using SdlSession session = new();
+        using ControllerDevice device = new();
+        using VirtualGamepad first = new("XboxOne");
+        Assert.True(device.Read().IsConnected);
+        using VirtualGamepad second = new("PS5");
+        Assert.True(device.Read().IsConnected);
+
+        Assert.True(device.SetVibration(16384, 32768));
+        Assert.Equal(((ushort)16384, (ushort)32768), first.LastRumble);
+        Assert.Equal(((ushort)0, (ushort)0), second.LastRumble);
+        first.Dispose();
+        Assert.False(device.SetVibration(16384, 32768));
+        Assert.True(device.Read().IsConnected);
+        Assert.Equal(((ushort)0, (ushort)0), second.LastRumble);
+
+        Assert.True(device.SetVibration(16384, 32768));
+        Assert.Equal(((ushort)16384, (ushort)32768), second.LastRumble);
+        Assert.True(device.SetVibration(0, 0));
+        Assert.Equal(((ushort)0, (ushort)0), second.LastRumble);
+    }
+
+    [Fact]
+    public void Controller_without_rumble_keeps_reporting_input()
+    {
+        using SdlSession session = new();
+        using VirtualGamepad pad = new("Standard", supportsRumble: false);
+        using ControllerDevice device = new();
+        Assert.True(device.Read().IsConnected);
+        Assert.False(device.SetVibration(16384, 32768));
+        pad.Button(SDL.GamepadButton.South, true);
+        Assert.True(device.Read().IsButtonDown(Buttons.A));
+    }
+
+    [Fact]
+    public void Unmapped_controller_rumbles_until_a_mapped_gamepad_is_selected()
+    {
+        using SdlSession session = new();
+        using VirtualGamepad wheel = new("Wheel", joystickType: SDL.JoystickType.Wheel);
+        using VirtualGamepad joystick = new("Generic", joystickType: SDL.JoystickType.Unknown);
+        using ControllerDevice device = new();
+        Assert.False(device.Read().IsConnected);
+
+        (ushort Low, ushort High) strengths = (16384, ushort.MaxValue);
+        Assert.True(device.SetVibration(strengths.Low, strengths.High));
+        Assert.Equal(strengths, joystick.LastRumble);
+        Assert.Equal(((ushort)0, (ushort)0), wheel.LastRumble);
+
+        using VirtualGamepad pad = new("PS5");
+        Assert.True(device.Read().IsConnected);
+        Assert.Equal(((ushort)0, (ushort)0), joystick.LastRumble);
+        Assert.True(device.SetVibration(strengths.Low, strengths.High));
+        Assert.Equal(strengths, pad.LastRumble);
+
+        pad.Dispose();
+        Assert.False(device.Read().IsConnected);
+        Assert.True(device.SetVibration(strengths.Low, strengths.High));
+        Assert.Equal(strengths, joystick.LastRumble);
+        device.Dispose();
+        Assert.Equal(((ushort)0, (ushort)0), joystick.LastRumble);
     }
 
     private sealed class SdlSession : IDisposable
@@ -234,7 +326,7 @@ public sealed class ControllerDeviceTests
         private readonly SDL.VirtualJoystickRumbleCallback rumble;
         private bool disposed;
 
-        public VirtualGamepad(string type)
+        public VirtualGamepad(string type, bool supportsRumble = true, SDL.JoystickType joystickType = SDL.JoystickType.Gamepad)
         {
             rumble = (_, left, right) =>
             {
@@ -244,7 +336,7 @@ public sealed class ControllerDeviceTests
             name = Marshal.StringToCoTaskMemUTF8($"FF8 virtual {type}");
             SDL.VirtualJoystickDesc descriptor = new();
             SDL.InitInterface(ref descriptor);
-            descriptor.Type = SDL.JoystickType.Gamepad;
+            descriptor.Type = joystickType;
             descriptor.VendorID = 0x1209;
             descriptor.ProductID = type switch
             {
@@ -259,14 +351,25 @@ public sealed class ControllerDeviceTests
             descriptor.NButtons = 15;
             descriptor.AxisMask = (1u << 6) - 1;
             descriptor.ButtonMask = (1u << 15) - 1;
-            descriptor.Ramble = rumble;
+            if (supportsRumble)
+            {
+                descriptor.Ramble = rumble;
+            }
             id = SDL.AttachVirtualJoystick(in descriptor);
             Assert.NotEqual(0u, id);
-            byte[] guidText = new byte[33];
-            SDL.GUIDToString(SDL.GetGamepadGUIDForID(id), guidText, guidText.Length);
-            string guid = Encoding.UTF8.GetString(guidText, 0, 32);
-            string mappingType = SDL.GetGamepadStringForType(Enum.Parse<SDL.GamepadType>(type)) ?? throw new InvalidOperationException($"Unknown SDL gamepad type {type}.");
-            Assert.True(SDL.AddGamepadMapping($"{guid},FF8 virtual {type},a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,type:{mappingType},") >= 0, SDL.GetError());
+            if (joystickType == SDL.JoystickType.Gamepad)
+            {
+                byte[] guidText = new byte[33];
+                SDL.GUIDToString(SDL.GetGamepadGUIDForID(id), guidText, guidText.Length);
+                string guid = Encoding.UTF8.GetString(guidText, 0, 32);
+                string mappingType = SDL.GetGamepadStringForType(Enum.Parse<SDL.GamepadType>(type)) ?? throw new InvalidOperationException($"Unknown SDL gamepad type {type}.");
+                Assert.True(SDL.AddGamepadMapping($"{guid},FF8 virtual {type},a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,type:{mappingType},") >= 0, SDL.GetError());
+            }
+            else
+            {
+                Assert.False(SDL.IsGamepad(id));
+            }
+
             joystick = SDL.OpenJoystick(id);
             Assert.NotEqual(0, joystick);
             Axis(SDL.GamepadAxis.LeftTrigger, short.MinValue);

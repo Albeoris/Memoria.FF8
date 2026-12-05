@@ -82,8 +82,7 @@ public sealed partial class BattlePresentationProcess
                 case NativeBattleEffect66Vibration4A29A0 vibration when vibration.SourceAddress == VibrationAddress:
                     ImmutableArray<byte> vibrationBytes = resources.Vibration.Data;
                     NativeVibrationBank vibrationBank = new(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(vibrationBytes.AsSpan())), [BinaryPrimitives.ReadInt32LittleEndian(vibrationBytes.AsSpan()), BinaryPrimitives.ReadInt32LittleEndian(vibrationBytes.AsSpan().Slice(4))], vibrationBytes);
-                    NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect66 requires its current vibration process.")).Enqueue(vibrationBank, vibration.Mode, vibration.Magnitude);
-                    NativeVibrationProcess = queued.State;
+                    NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, vibrationBank, vibration.Mode, vibration.Magnitude);
                     return NativeBattleEffect66Controller.WriteBytes(current, vibration.OutputAddress, NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(queued.Handle)), 4);
                 case NativeBattleEffect66UploadTim505E30 upload:
                     int length = upload.SourceAddress == EmbeddedTimAddress ? EmbeddedTimLength : upload.SourceAddress == current.State.ReadDword(InitializerGlobal) ? TextureLength : throw new NotSupportedException("Effect66 selected an unsupported current TIM source.");

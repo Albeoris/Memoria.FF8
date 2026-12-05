@@ -531,7 +531,6 @@ internal sealed partial class RecreateGame
             }
             presentationTiming.DiscardPendingTime();
             presentationPacer.WaitForNextFrame(appliedFrameLimit ?? 60);
-            controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
             fieldAudio?.Update();
             return true;
         }

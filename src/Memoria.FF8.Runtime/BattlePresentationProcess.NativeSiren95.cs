@@ -272,8 +272,7 @@ public sealed partial class BattlePresentationProcess
                 {
                     throw new NotSupportedException("Native Siren vibration address leaves its supplied bank.");
                 }
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Siren requires its vibration process.")).Enqueue(vibration.Bank, index, strength);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, vibration.Bank, index, strength);
                 return new(current, unchecked((short)queued.Handle));
             }
 

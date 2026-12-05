@@ -31,6 +31,9 @@ public sealed record NativeBattleCinematicResources([property: JsonRequired] uin
     [JsonPropertyName("RemasteredIfritWorkspace")]
     public bool RemasteredDoubledWorkOffsets { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UsesArchiveVibrationReplacement { get; init; }
+
     int INativeBattleScriptedTextureProfile.TextureCount => TextureProfile.Count;
     int INativeBattleScriptedTextureProfile.BindingEffect => NativeBattleCinematicProfile.ForInitializationAddress(TextureProfile.InitializationAddress).Effect;
     uint INativeBattleScriptedTextureProfile.InitializationAddress => TextureProfile.InitializationAddress;

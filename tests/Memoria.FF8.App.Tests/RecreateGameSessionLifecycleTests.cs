@@ -9,13 +9,25 @@ public sealed class RecreateGameSessionLifecycleTests
     [Fact]
     public void ReplacingPlayerSessionRebindsSessionOwnersWithoutMergingAbandonedReceipts()
     {
+        NativeVibrationProcessState idle = NativeVibrationProcessState.FromColdProcess();
+        NativeVibrationProcessState playing = idle with { Ports = idle.Ports.SetItem(0, new NativeVibrationPort(255, 255, true)) };
         GameSession abandoned = new(new GameState
         {
+            VibrationProcess = playing,
             PendingAchievementObservations = [new(new("kills/1"), new("battle-results/abandoned"), 1, BattleOutcome.Victory, BattleRewardPolicy.NativeCombat, 0)],
             PendingOriginalAchievementObservations = [OriginalAchievementObservedEvent.Create(new() { MaximumGil = true }, null)],
             PendingOriginalAchievementActions = [new(new("card-entry"), new("abandoned"), OriginalAchievementActionKind.CardPlayed)]
         });
         using RecreateGame game = new(new LaunchOptions { MuteAudio = true, AchievementsLocalOnly = true }, abandoned);
+        (ushort Low, ushort High) motors = (0, 0);
+        ControllerFeedback feedback = new((low, high) =>
+        {
+            motors = (low, high);
+            return true;
+        });
+        Set(game, "controllerFeedback", feedback);
+        Assert.True(feedback.Update(playing, new()));
+        Assert.Equal((ushort.MaxValue, ushort.MaxValue), motors);
         MovieClock previousMovieClock = Get<MovieClock>(game, "movieClock");
         previousMovieClock.AdvanceFrame = (_, _) => throw new InvalidOperationException("Abandoned callback must not be reused.");
         AchievementService achievements = Get<AchievementService>(game, "achievements");
@@ -30,6 +42,8 @@ public sealed class RecreateGameSessionLifecycleTests
 
         Replace(game, selected);
 
+        Assert.Equal(((ushort)0, (ushort)0), motors);
+        Assert.Same(playing, abandoned.State.VibrationProcess);
         Assert.Same(selected, Get<GameSession>(game, "session"));
         Assert.Same(selectedBeforeReplacement, selected.State);
         Assert.Empty(selected.State.PendingAchievementObservations);
@@ -57,7 +71,7 @@ public sealed class RecreateGameSessionLifecycleTests
         previousClock.ToggleSpeed();
         previousClock.Advance(TimeSpan.FromSeconds(2), SceneKind.Field);
         KeyboardInput previousKeyboard = Get<KeyboardInput>(game, "keyboard");
-        ControlsProfile controls = previousKeyboard.Profile.WithControllerSettings(0.35f, 0.3f, 0.7f, vibrationEnabled: false);
+        ControlsProfile controls = previousKeyboard.Profile.WithControllerSettings(0.35f, 0.3f, 0.7f, vibrationEnabled: false, vibrationIntensityPercent: 35);
         previousKeyboard.Profile = controls;
         previousKeyboard.ControllerGeneration = 7;
         UiPreferences preferences = Get<UiPreferences>(game, "uiPreferences") with { MusicVolume = 31, ShowFps = true };
@@ -82,7 +96,7 @@ public sealed class RecreateGameSessionLifecycleTests
 
     private static void Replace(RecreateGame game, GameSession replacement)
     {
-        typeof(RecreateGame).GetMethod("ReplacePlayerSession", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, [replacement]);
+        typeof(RecreateGame).GetMethod("ReplacePlayerSession", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, [replacement, null, null, false]);
     }
 
     private static T Get<T>(object owner, string name)

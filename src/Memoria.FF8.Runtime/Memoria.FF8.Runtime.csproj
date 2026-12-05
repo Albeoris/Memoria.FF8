@@ -18,5 +18,6 @@
     <InternalsVisibleTo Include="Memoria.FF8.BattleEffects.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.Assets.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.App.Tests" />
+    <EmbeddedResource Include="VibrationProfiles.json" LogicalName="Memoria.FF8.VibrationProfiles.json" />
   </ItemGroup>
 </Project>

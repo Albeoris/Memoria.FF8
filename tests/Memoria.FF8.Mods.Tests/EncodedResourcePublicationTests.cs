@@ -24,7 +24,9 @@ public sealed class EncodedResourcePublicationTests
         Assert.Equal(new byte[] { 4, 5 }, service.ReadPrefix(Model, 2).Bytes);
         Assert.Equal(3, service.ReadPrefix(Model, 2).Length);
         Assert.Empty(service.ReadPrefix(Model, 0).Bytes);
-        Assert.Equal(new byte[] { 4, 5, 6 }, service.Read(Model));
+        Assert.Equal(new byte[] { 4, 5, 6 }, service.Read(Model, out string? provenance, out bool encoded));
+        Assert.Equal("package-a", provenance);
+        Assert.True(encoded);
         Assert.Equal(0, source.PrefixReads);
         Assert.Equal(0, source.FullReads);
         ResourceContent content = service.Get(Model);

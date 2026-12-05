@@ -3,7 +3,7 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class BattlePresentationProcess
 {
 
-    private void BeginNativeHostPause()
+    private bool BeginNativeHostPause()
     {
         if (NativeGraphics?.UiServices is { } initial)
         {
@@ -20,7 +20,9 @@ public sealed partial class BattlePresentationProcess
             }
             NativeEffectMemory = memory with { PrimitiveProcess = process with { DisableTableReset = requestPause } };
             NativeGraphics = NativeGraphics with { UiServices = initial with { PauseDE9 = requestPause && initial.PauseDE9 } };
+            return !requestPause && wasPaused;
         }
+        return false;
     }
 
     private void CompleteNativeHostPause()
@@ -87,6 +89,14 @@ public sealed partial class BattlePresentationProcess
         bool assistance = hostedRenzokukenUiFrame is null && NativeBattleTriggerWidgetRules.ShouldAssist(widget, options, GunbladeMode);
         NativeBattleTriggerWidgetStep step = NativeBattleTriggerWidgetRules.Advance(widget, ui.Frame33 ?? throw new InvalidDataException("Native widget6 was invoked before its4A8E30 BYTE33 producer."), (options & 1) != 0, nativeBattleUiRandom, graphics.ActorModels.Roster, assistedPress: assistance);
         nativeBattleUiRandom = step.Random;
+        if (step.VibrationPattern is byte pattern)
+        {
+            if (pendingTriggerVibrationPatterns.Count >= 4)
+            {
+                throw new InvalidOperationException("The battle trigger queue exceeded its four pending bytes before publication.");
+            }
+            pendingTriggerVibrationPatterns.Add(pattern);
+        }
         NativeBattleTriggerReceipt? pending = graphics.PendingTrigger;
         if (step.Contact is { } contact)
         {

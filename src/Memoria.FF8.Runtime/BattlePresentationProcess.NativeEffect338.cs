@@ -68,8 +68,7 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleEffect338VibrationStep StartVibration(NativeBattleEffect338Frame current)
         {
-            NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect338 requires its actual vibration process.")).Enqueue(resources.Vibration, 1, 128);
-            NativeVibrationProcess = queued.State;
+            NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration, 1, 128);
             return new(current, queued.Handle);
         }
 

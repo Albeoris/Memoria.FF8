@@ -68,7 +68,7 @@ internal sealed partial class RecreateGame
         fieldAudio?.SetFocusPaused(true);
         ff7Scene?.SetFocusPaused(true);
         SynchronizeUiMoviePause();
-        controllerFeedback?.Update(session.State.VibrationProcess, false, keyboard.Profile.Controller.VibrationEnabled);
+        controllerFeedback?.Stop();
     }
 
     private bool UpdateWorldTransfer(GameTime time)

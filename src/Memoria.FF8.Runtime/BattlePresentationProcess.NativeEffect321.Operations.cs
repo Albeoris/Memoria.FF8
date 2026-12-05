@@ -26,8 +26,7 @@ public sealed partial class BattlePresentationProcess
             case NativeBattleEffect321PcRender47CF50 render:
                 return frame with { Memory = frame.Memory with { PcRenderRequest = (frame.Memory.PcRenderRequest ?? throw new NotSupportedException("Effect321 requires its current PC render request.")).Request47CF50(render.Kind, render.Red, render.Green, render.Blue, render.Duration) } };
             case NativeBattleEffect321VibrationStart4A29A0 vibration when vibration.SourceAddress == VibrationAddress:
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect321 requires its vibration process.")).Enqueue(resources.VibrationBank, vibration.Kind, vibration.Strength);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(frame.Effect.Binding.Effect, resources.VibrationBank, vibration.Kind, vibration.Strength);
                 return frame with { State = frame.State.WriteDword(vibration.DestinationAddress, unchecked((uint)queued.Handle)) };
             case NativeBattleEffect321VibrationStop4A2940 vibration:
                 NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect321 requires its vibration process.")).Stop4A2940(vibration.Handle);

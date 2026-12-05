@@ -161,6 +161,7 @@ public sealed partial class MenuController
         string label = entry.Id switch
         {
             "vibration" => SystemText("settings.controls.vibration", "Vibration"),
+            "vibration-intensity" => SystemText("settings.controls.vibration-intensity", "Vibration intensity"),
             "presentation" => SystemText("settings.controls.button-labels", "Button labels"),
             "left-deadzone" => SystemText("settings.controls.left-deadzone", "Left stick deadzone"),
             "right-deadzone" => SystemText("settings.controls.right-deadzone", "Right stick deadzone"),
@@ -198,18 +199,20 @@ public sealed partial class MenuController
         {
             float value = entry.Id switch
             {
-                "left-deadzone" => controller.LeftStickDeadZone,
-                "right-deadzone" => controller.RightStickDeadZone,
-                _ => controller.WalkRunThreshold
+                "left-deadzone" => controller.LeftStickDeadZone * 100,
+                "right-deadzone" => controller.RightStickDeadZone * 100,
+                "vibration-intensity" => controller.VibrationIntensityPercent,
+                _ => controller.WalkRunThreshold * 100
             };
             bool threshold = entry.Id == "run-threshold";
+            bool vibrationIntensity = entry.Id == "vibration-intensity";
             row = new UiNumericSlider
             {
                 Text = label,
-                Max = threshold ? 95 : 50,
+                Max = vibrationIntensity ? 100 : threshold ? 95 : 50,
                 Min = threshold ? 10 : 0,
                 Step = 5,
-                Value = value * 100,
+                Value = value,
                 ValueFormat = "0'%'",
                 ContentMeasured = true,
                 FontSize = 21 * TextScale,
@@ -218,7 +221,8 @@ public sealed partial class MenuController
                 ValueChanged = amount => WriteControls(() => CurrentControls.WithControllerSettings(
                     entry.Id == "left-deadzone" ? amount / 100 : controller.LeftStickDeadZone,
                     entry.Id == "right-deadzone" ? amount / 100 : controller.RightStickDeadZone,
-                    threshold ? amount / 100 : controller.WalkRunThreshold))
+                    threshold ? amount / 100 : controller.WalkRunThreshold,
+                    vibrationIntensityPercent: vibrationIntensity ? (int)MathF.Round(amount) : null))
             };
         }
         row.Id = entry.Id;

@@ -16,8 +16,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleDiablos325Inputs inputs = new(nativeActionPackets, current =>
             {
                 NativeVibrationBank bank = current.Effect.Binding.Diablos325Resources?.Vibration ?? throw new NotSupportedException("Native Diablos requires its original vibration bank.");
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Diablos requires its retained vibration process.")).Enqueue(bank, 1, 128);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(current.Effect.Binding.Effect, bank, 1, 128);
                 return new(current, queued.Handle);
             })
             {

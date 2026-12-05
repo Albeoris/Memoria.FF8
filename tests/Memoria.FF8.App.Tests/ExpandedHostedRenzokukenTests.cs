@@ -319,6 +319,8 @@ public sealed class ExpandedHostedRenzokukenTests
             (NativeBattleTriggerWidget Widget, HostedRenzokukenFrame Frame)? closing = null;
             int highestIndex = 0;
             int manualPresses = 0;
+            List<byte> triggerStarts = [];
+            NativeVibrationProcessState previousVibration = battle.NativeVibrationProcess!;
             bool replayedContact = false;
             bool approached = false;
             double initialDistance = verifyApproachAndPoison ? DistanceTo(process, owner, recipient) : 0;
@@ -330,6 +332,16 @@ public sealed class ExpandedHostedRenzokukenTests
             {
                 world.ApplyBattleInput(new(BattleInputKind.Tick));
                 Assert.Same(process, battle.Presentation);
+                NativeVibrationProcessState vibration = battle.NativeVibrationProcess!;
+                for (int index = 0; index < vibration.Slots.Length; index++)
+                {
+                    NativeVibrationSlot slot = vibration.Slots[index];
+                    if (slot.Priority == 255 && slot.Generation != previousVibration.Slots[index].Generation)
+                    {
+                        triggerStarts.Add(slot.A.Bytes[0]);
+                    }
+                }
+                previousVibration = vibration;
                 if (openingHeader is null && process.ActionPackets.ActiveHeader is { } active)
                 {
                     NativeBattleActionHeaderSlot header = process.ActionPackets.ReadHeader(active);
@@ -423,15 +435,19 @@ public sealed class ExpandedHostedRenzokukenTests
             if (automatic)
             {
                 NativeBattleUiRandomState expected = Assert.IsType<NativeBattleUiRandomState>(beforeUi);
+                List<byte> expectedStarts = [];
                 for (int i = 0; i < count; i++)
                 {
-                    expected = expected.Draw(out _);
+                    expected = expected.Draw(out ushort roll);
+                    expectedStarts.Add(roll <= 0x2000 ? (byte)64 : (byte)120);
                 }
                 Assert.Equal(expected, battle.Capture().NativeBattleUiRandom);
+                Assert.Equal(expectedStarts, triggerStarts);
             }
             else
             {
                 Assert.Equal(beforeUi, battle.Capture().NativeBattleUiRandom);
+                Assert.Equal(Enumerable.Repeat((byte)120, manualPresses), triggerStarts);
             }
             Assert.Equal(!automatic, manualPresses > 0);
             uint[] expectedCallbacks = verifyApproachAndPoison ? [0x47DE70, 0x47E120] : [0x47DE70];

@@ -14,6 +14,14 @@ public sealed partial class GameSession
         State = State with { VibrationProcess = vibration };
     }
 
+    public void ResumeVibrationAfterPause(NativeVibrationBank bank)
+    {
+        if (State.Scene is (SceneKind.Field or SceneKind.WorldMap) && VibrationProcess is { } vibration && vibration.Slots.All(slot => slot.Priority == 0))
+        {
+            SetVibrationProcess(vibration.Enqueue(bank, 1, 1).State);
+        }
+    }
+
     private static void ValidateVibrationCheckpoint(GameState state, JsonElement? currentVm)
     {
         state.VibrationProcess?.Validate();

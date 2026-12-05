@@ -302,8 +302,7 @@ public sealed partial class BattlePresentationProcess
                 {
                     throw new NotSupportedException("Native Tonberry vibration source leaves its selected bank.");
                 }
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Tonberry requires its vibration process.")).Enqueue(resources.Vibration.Bank, index, strength);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration.Bank, index, strength);
                 return new(current, unchecked((short)queued.Handle));
             }
 

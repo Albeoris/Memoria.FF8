@@ -4,49 +4,53 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class ControllerFeedbackTests
 {
-    [Fact]
-    public void Presentation_uses_both_native_motor_requests_without_mutating_game_state()
+    [Theory]
+    [InlineData(0, 0, 100, 0, 0)]
+    [InlineData(64, 127, 100, 16448, 0)]
+    [InlineData(64, 128, 100, 16448, 65535)]
+    [InlineData(64, 128, 50, 8224, 32768)]
+    [InlineData(255, 255, 100, 65535, 65535)]
+    public void Presentation_converts_native_motors_then_applies_intensity(byte large, byte small, int intensity, ushort low, ushort high)
     {
-        List<(float Low, float High)> requests = [];
+        List<(ushort Low, ushort High)> requests = [];
         ControllerFeedback feedback = new((low, high) =>
         {
             requests.Add((low, high));
             return true;
         });
         NativeVibrationProcessState cold = NativeVibrationProcessState.FromColdProcess();
-        NativeVibrationProcessState process = cold with { Ports = cold.Ports.SetItem(0, new NativeVibrationPort(64, 192, true)) };
-        Assert.True(feedback.Update(process, true, true));
-        Assert.Equal((64 / 255f, 192 / 255f), Assert.Single(requests));
-        Assert.True(process.Ports[0].Pending);
-        Assert.Equal((byte)64, process.Ports[0].RequestedA);
-        Assert.Equal((byte)192, process.Ports[0].RequestedB);
+        NativeVibrationPort nativePort = new(large, small, true);
+        NativeVibrationProcessState process = cold with { Ports = cold.Ports.SetItem(0, nativePort) };
+
+        Assert.True(feedback.Update(process, new(VibrationIntensityPercent: intensity)));
+        Assert.Equal((low, high), Assert.Single(requests));
+        Assert.Equal(nativePort, process.Ports[0]);
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public void Focus_pause_capture_and_preference_mute_motor_output(bool active, bool enabled)
+    [InlineData(false, 100)]
+    [InlineData(true, 0)]
+    public void Muted_preferences_stop_motor_output_without_changing_native_requests(bool enabled, int intensity)
     {
-        (float Low, float High) request = (-1, -1);
+        List<(ushort Low, ushort High)> requests = [];
         ControllerFeedback feedback = new((low, high) =>
         {
-            request = (low, high);
+            requests.Add((low, high));
             return true;
         });
         NativeVibrationProcessState cold = NativeVibrationProcessState.FromColdProcess();
-        NativeVibrationProcessState process = cold with { Ports = cold.Ports.SetItem(0, new NativeVibrationPort(255, 255, true)) };
-        Assert.True(feedback.Update(process, active, enabled));
-        Assert.Equal((0f, 0f), request);
-        Assert.Equal((byte)255, process.Ports[0].RequestedA);
-        Assert.True(feedback.Update(null, true, true));
-        Assert.Equal((0f, 0f), request);
+        NativeVibrationPort nativePort = new(255, 255, true);
+        NativeVibrationProcessState process = cold with { Ports = cold.Ports.SetItem(0, nativePort) };
+
+        Assert.True(feedback.Update(process, new(VibrationEnabled: enabled, VibrationIntensityPercent: intensity)));
+        Assert.Equal(((ushort)0, (ushort)0), Assert.Single(requests));
+        Assert.Equal(nativePort, process.Ports[0]);
     }
 
     [Fact]
     public void Unsupported_actuator_is_reported_without_changing_native_owners()
     {
         ControllerFeedback feedback = new((_, _) => false);
-        Assert.False(feedback.Update(NativeVibrationProcessState.FromColdProcess(), true, true));
+        Assert.False(feedback.Update(NativeVibrationProcessState.FromColdProcess(), new()));
     }
 }

@@ -25,6 +25,7 @@ public sealed partial class ModRuntime
             || path.Equals(CommandSelectionMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(GuardianForceRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(VibrationProfileMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || DrawPointMods.IsPath(path)
             || NativeTableMods.IsPath(path);
     }

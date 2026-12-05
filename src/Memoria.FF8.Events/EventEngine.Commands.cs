@@ -44,7 +44,7 @@ public sealed partial class EventEngine
                 args = ExecuteBackgroundAnimationFlag(fiber);
                 break;
             case Jsm.Opcode.STOPVIBRATE:
-                //51F670 is an empty PC handler returning2.
+                // The native handler returns 2 without changing the queue.
                 break;
             case Jsm.Opcode.KEYSIGHNCHANGE:
                 //51FBA0 discards one DWORD;46C040 is the constant-status PC stub.

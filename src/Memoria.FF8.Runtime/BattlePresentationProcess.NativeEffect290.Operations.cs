@@ -43,8 +43,7 @@ public sealed partial class BattlePresentationProcess
                 }
                 return frame;
             case NativeBattleEffect290VibrationStart4A29A0 vibration when vibration.SourceAddress == VibrationAddress:
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect290 requires its vibration process.")).Enqueue(resources.VibrationBank, vibration.Kind, vibration.Strength);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(frame.Effect.Binding.Effect, resources.VibrationBank, vibration.Kind, vibration.Strength);
                 return NativeBattleEffect290Controller.WriteBytes(frame, vibration.DestinationAddress, NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(queued.Handle)), 4);
             case NativeBattleEffect290VibrationStop4A2940 vibration:
                 NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect290 requires its vibration process.")).Stop4A2940(vibration.Handle);

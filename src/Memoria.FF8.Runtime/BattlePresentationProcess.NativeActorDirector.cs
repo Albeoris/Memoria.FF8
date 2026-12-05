@@ -71,8 +71,7 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleActorDirectorVibrationStep StartVibration(NativeBattleActorDirectorFrame current)
         {
-            NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("The actor director requires its retained vibration queue.")).Enqueue(resources.Vibration ?? throw new NotSupportedException("The actor director requires its original vibration resource."), 1, 128);
-            NativeVibrationProcess = queued.State;
+            NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration, 1, 128);
             return new(current, unchecked((short)queued.Handle));
         }
 

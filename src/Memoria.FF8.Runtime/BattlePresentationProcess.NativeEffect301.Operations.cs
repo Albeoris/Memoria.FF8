@@ -39,8 +39,7 @@ public sealed partial class BattlePresentationProcess
                 graphics = graphics with { ActorModels = graphics.ActorModels.Set(actor, ApplyNativeEffect301ModelBytes(graphics.ActorModels.Get(actor), write.Offset, write.Data, write.Length)) };
                 return frame;
             case NativeBattleEffect301VibrationStart4A29A0 vibration when vibration.SourceAddress == VibrationAddress:
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect301 requires its vibration process.")).Enqueue(resources.VibrationBank, vibration.Kind, vibration.Strength);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(frame.Effect.Binding.Effect, resources.VibrationBank, vibration.Kind, vibration.Strength);
                 return NativeBattleEffect301Controller.WriteBytes(frame, vibration.DestinationAddress, NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(queued.Handle)), 4);
             case NativeBattleEffect301VibrationStop4A2940 vibration:
                 NativeVibrationProcess = (NativeVibrationProcess ?? throw new NotSupportedException("Effect301 requires its vibration process.")).Stop4A2940(vibration.Handle);

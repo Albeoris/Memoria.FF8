@@ -224,8 +224,7 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleEffect315VibrationStep StartVibration(NativeBattleEffect315Frame current)
         {
-            NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Effect315 requires its vibration process.")).Enqueue(resources.Vibration, 1, 128);
-            NativeVibrationProcess = queued.State;
+            NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(effect.Binding.Effect, resources.Vibration, 1, 128);
             return new(current, queued.Handle);
         }
         NativeBattleEffect315Frame Deliver(NativeBattleEffect315Frame current, NativeBattleGfGeometryBatch batch, uint cursorGlobal = NativeBattleEffect315Profile.CursorGlobal, ushort flags = 0)

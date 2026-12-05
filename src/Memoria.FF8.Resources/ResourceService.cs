@@ -246,7 +246,9 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
 
     public string? ReadText(ResourceKey key, int index, string? original = null) => FindText(key)?.At(index) ?? original;
 
-    public ResourceContent Get(ResourceKey key)
+    public ResourceContent Get(ResourceKey key) => Get(key, out _);
+
+    private ResourceContent Get(ResourceKey key, out bool isEncodedReplacement)
     {
         lock (encodedGate)
         {
@@ -256,8 +258,9 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
             {
                 throw new FileNotFoundException($"Resource {key} is absent from its exclusive resource scope.");
             }
-            ResourceContent content = current.Encoded.GetValueOrDefault(key)?.Content ?? source.Find(key) ?? throw new FileNotFoundException($"Resource {key} is unavailable from {Source.Id}.");
-            return content;
+            EncodedResource? replacement = current.Encoded.GetValueOrDefault(key);
+            isEncodedReplacement = replacement is not null;
+            return replacement?.Content ?? source.Find(key) ?? throw new FileNotFoundException($"Resource {key} is unavailable from {Source.Id}.");
         }
     }
 
@@ -301,10 +304,12 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
 
     public byte[] Read(ResourceKey key) => Read(key, out _);
 
-    public byte[] Read(ResourceKey key, out string? provenance)
+    public byte[] Read(ResourceKey key, out string? provenance) => Read(key, out provenance, out _);
+
+    public byte[] Read(ResourceKey key, out string? provenance, out bool isEncodedReplacement)
     {
         provenance = null;
-        ResourceContent content = Get(key);
+        ResourceContent content = Get(key, out isEncodedReplacement);
         provenance = content.Provenance;
         return ReadBytes(content);
     }

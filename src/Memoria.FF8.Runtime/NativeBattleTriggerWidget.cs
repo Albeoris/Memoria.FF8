@@ -40,6 +40,7 @@ public sealed record NativeBattleTriggerWidget(BattleModelOwner Actor, [property
 public sealed record NativeBattleTriggerWidgetStep(NativeBattleTriggerWidget Widget, BattleNativeRenzokukenContact? Contact, NativeBattleUiRandomState? Random, bool BeginClose, bool Unregistered)
 {
     public bool PlayTriggerSound { get; init; }
+    public byte? VibrationPattern { get; init; }
 }
 public sealed record NativeBattleTriggerReceipt(BattleModelOwner Actor, [property: JsonRequired] short ContactIndex, [property: JsonRequired] short TotalContacts, [property: JsonRequired] short Timing, [property: JsonRequired] short WordD96)
 {
@@ -69,12 +70,14 @@ public static class NativeBattleTriggerWidgetRules
         bool beginClose = false;
         bool unregistered = false;
         bool playTriggerSound = false;
+        byte? vibrationPattern = null;
         if (widget.ClosingPhase == 0)
         {
             BattleNativeRenzokukenInputStep input = NativeBattleRenzokukenRules.AdvanceInput(widget.Block.Timeline, widget.Input, frame33, widget.PendingTrigger || assistedPress, automatic, random);
             random = input.Random;
             contact = input.Contact;
             playTriggerSound = input.PlayTriggerSound;
+            vibrationPattern = input.VibrationPattern;
             widget = widget with { Input = input.State, PendingTrigger = false, ClosingPhase = input.State.Phase == 8 ? (byte)8 : (byte)0 };
         }
         else if (widget.ClosingPhase == 8)
@@ -106,6 +109,6 @@ public static class NativeBattleTriggerWidgetRules
             widget = widget with { ClosingPhase = 13 };
             unregistered = true;
         }
-        return new(widget, contact, random, beginClose, unregistered) { PlayTriggerSound = playTriggerSound };
+        return new(widget, contact, random, beginClose, unregistered) { PlayTriggerSound = playTriggerSound, VibrationPattern = vibrationPattern };
     }
 }

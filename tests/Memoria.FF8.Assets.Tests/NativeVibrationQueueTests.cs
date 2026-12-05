@@ -99,7 +99,7 @@ public sealed class NativeVibrationQueueTests
         Assert.Equal((byte)0, sampled.Ports[0].RequestedA);
         Assert.Equal((ushort)2, sampled.Slots[0].Generation);
         Assert.False(sampled.IsPlaying(32));
-        NativeVibrationProcessState entered = issued.State.Advance(2).EndFieldCallback();
+        NativeVibrationProcessState entered = issued.State.Advance(2).StopForSceneTransition();
         Assert.Equal(2, entered.QuarterClockRemainder);
         Assert.Equal((short)-1, entered.Slots[0].A.Counter);
         Assert.Equal((ushort)2, entered.Slots[0].Generation);

@@ -449,13 +449,34 @@ public sealed class ControlsMenuTests
     [Fact]
     public void Controller_settings_adjust_in_both_directions_and_restore_only_preferences()
     {
-        ControlsProfile profile = ControlsProfile.CreateDefault().WithControllerSettings(0.5f, 0.1f, 0.65f, ControllerPresentation.Xbox, false).WithBinding(ControlAction.QuickSave, ControlDevice.Controller, new([], [Buttons.LeftStick]));
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithControllerSettings(0.5f, 0.1f, 0.65f, ControllerPresentation.Xbox, false, vibrationIntensityPercent: 95).WithBinding(ControlAction.QuickSave, ControlDevice.Controller, new([], [Buttons.LeftStick]));
         MenuController menus = Connected(() => profile, next => profile = next);
         menus.Open("config-controller-settings");
         menus.Navigate(MenuInput.Right);
         Assert.Equal(0.5f, profile.LeftStickDeadZone);
         menus.Navigate(MenuInput.Left);
         Assert.Equal(0.45f, profile.LeftStickDeadZone);
+        menus.SelectEntry("config-controller-settings", "vibration-intensity");
+        menus.Navigate(MenuInput.Right);
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal(100, profile.Controller.VibrationIntensityPercent);
+        for (int step = 0; step < 21; step++)
+        {
+            menus.Navigate(MenuInput.Left);
+        }
+        Assert.Equal(0, profile.Controller.VibrationIntensityPercent);
+        Assert.False(profile.VibrationEnabled);
+
+        menus.Navigate(MenuInput.Right);
+        UiView view = menus.BuildView();
+        UiNumericSlider slider = Assert.IsType<UiNumericSlider>(view.FocusedElement);
+        Assert.Equal("vibration-intensity", slider.Id);
+        Assert.Equal(0, slider.Min);
+        Assert.Equal(100, slider.Max);
+        Assert.Equal(5, slider.Value);
+        view.Pointer(slider.ValueBounds.X + 1, slider.Bounds.Y + slider.Bounds.Height / 2, pressed: true);
+        Assert.Equal(0, profile.Controller.VibrationIntensityPercent);
+
         menus.SelectEntry("config-controller-settings", "reset-settings");
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal(0.45f, profile.LeftStickDeadZone);

@@ -43,8 +43,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleCarbuncle278Vibration StartVibration(NativeBattleCarbuncle278Frame current)
             {
                 NativeVibrationBank bank = current.Effect.Binding.Carbuncle278Resources?.Vibration ?? throw new NotSupportedException("Native Carbuncle requires its original vibration bank.");
-                NativeVibrationEnqueue queued = (NativeVibrationProcess ?? throw new NotSupportedException("Native Carbuncle requires its retained vibration process.")).Enqueue(bank, 1, 128);
-                NativeVibrationProcess = queued.State;
+                NativeVibrationEnqueue queued = StartNativeBattleEffectVibration(current.Effect.Binding.Effect, bank, 1, 128);
                 return new(current, queued.Handle);
             }
 

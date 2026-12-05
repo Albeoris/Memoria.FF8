@@ -20,7 +20,7 @@ public enum ControllerPresentation
     Nintendo
 }
 
-public sealed record ControllerSettings(float LeftStickDeadZone = 0.2f, float RightStickDeadZone = 0.2f, float WalkRunThreshold = 0.5f, ControllerPresentation Presentation = ControllerPresentation.Automatic, bool VibrationEnabled = true);
+public sealed record ControllerSettings(float LeftStickDeadZone = 0.2f, float RightStickDeadZone = 0.2f, float WalkRunThreshold = 0.5f, ControllerPresentation Presentation = ControllerPresentation.Automatic, bool VibrationEnabled = true, int VibrationIntensityPercent = 100);
 
 public enum ControlAction
 {
@@ -233,7 +233,7 @@ public sealed class ControlsProfile
     public float WalkRunThreshold => Controller.WalkRunThreshold;
     public bool VibrationEnabled => Controller.VibrationEnabled;
 
-    public ControlsProfile WithControllerSettings(float leftStickDeadZone, float rightStickDeadZone, float walkRunThreshold, ControllerPresentation? presentation = null, bool? vibrationEnabled = null) => new(this, new ControllerSettings(leftStickDeadZone, rightStickDeadZone, walkRunThreshold, presentation ?? Controller.Presentation, vibrationEnabled ?? Controller.VibrationEnabled));
+    public ControlsProfile WithControllerSettings(float leftStickDeadZone, float rightStickDeadZone, float walkRunThreshold, ControllerPresentation? presentation = null, bool? vibrationEnabled = null, int? vibrationIntensityPercent = null) => new(this, new ControllerSettings(leftStickDeadZone, rightStickDeadZone, walkRunThreshold, presentation ?? Controller.Presentation, vibrationEnabled ?? Controller.VibrationEnabled, vibrationIntensityPercent ?? Controller.VibrationIntensityPercent));
 
     internal bool SharesBindingsWith(ControlsProfile other) => ReferenceEquals(bindings, other.bindings);
 
@@ -400,6 +400,11 @@ public sealed class ControlsProfile
         if (!float.IsFinite(LeftStickDeadZone) || LeftStickDeadZone < 0 || LeftStickDeadZone > 0.5f || !float.IsFinite(RightStickDeadZone) || RightStickDeadZone < 0 || RightStickDeadZone > 0.5f || !float.IsFinite(WalkRunThreshold) || WalkRunThreshold < 0.1f || WalkRunThreshold > 0.95f || !Enum.IsDefined(Controller.Presentation))
         {
             throw new ArgumentException("Stick deadzones must be between 0% and 50%; run threshold must be between 10% and 95%.");
+        }
+
+        if (Controller.VibrationIntensityPercent is < 0 or > 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(Controller.VibrationIntensityPercent), "Vibration intensity must be between 0% and 100%.");
         }
 
         foreach (Binding binding in bindings)
