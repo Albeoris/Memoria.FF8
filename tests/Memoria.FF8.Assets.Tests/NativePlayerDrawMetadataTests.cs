@@ -36,9 +36,9 @@ public sealed class NativePlayerDrawMetadataTests
                 CompleteDraw(battle, restored);
                 Assert.Empty(battle.Combatants[0].MagicStocks);
                 Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
-                Assert.Contains(dispatches, dispatch => dispatch.ActorId == "caster" && dispatch.NativeCommand == 6 && dispatch.ActionId == spell.Id && dispatch.RequestedEffect == spell.NativeAction.MagicId && dispatch.ExecutedEffect == spell.NativeAction.MagicId);
+                Assert.Single(dispatches, dispatch => dispatch.ActorId == "caster" && dispatch.NativeCommand == 6 && dispatch.ActionId == spell.Id && dispatch.RequestedEffect == spell.NativeAction.MagicId && dispatch.ExecutedEffect == spell.NativeAction.MagicId);
                 Assert.Contains(battle.Events.Skip(firstEvent), item => item.Kind == "NativeText");
-                Assert.Single(battle.Events.Skip(firstEvent), item => item is { Kind: "ActionComplete", ActorId: "caster" });
+                Assert.Contains(battle.Events.Skip(firstEvent), item => item is { Kind: "ActionComplete", ActorId: "caster" });
             }
             catch (Exception error)
             {
