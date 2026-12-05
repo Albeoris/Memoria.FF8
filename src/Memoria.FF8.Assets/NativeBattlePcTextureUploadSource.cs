@@ -6,7 +6,7 @@ using Memoria.FF8.Runtime;
 namespace Memoria.FF8.Assets;
 
 /// <summary>The original primary indexed PC texture upload, before renderer channel conversion or replacement.</summary>
-internal static class NativeBattlePcTextureUploadSource
+internal static partial class NativeBattlePcTextureUploadSource
 {
     private static readonly ConditionalWeakTable<NativeBattleEffectInitializerAsset, IReadOnlyList<TextureSourceUpload>> commonBattlePages = new();
 

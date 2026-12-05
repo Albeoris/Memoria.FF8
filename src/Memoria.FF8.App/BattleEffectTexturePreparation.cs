@@ -14,7 +14,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
 
     internal bool IsCurrent => Resources.CatalogGeneration == CatalogGeneration && ReferenceEquals(Resources.GetSource<INativeBattleGfAtlasSource>(), AtlasSource);
 
-    internal PreparedBattleEffectImages? Prepare(IReadOnlySet<int> effectIdentities, NativeBattleEffectInitializerAsset? commonTexture = null)
+    internal PreparedBattleEffectImages? Prepare(IReadOnlySet<int> effectIdentities, NativeBattleEffectInitializerAsset? commonTexture = null, GameAssets? game = null)
     {
         if (!IsCurrent)
         {
@@ -27,6 +27,10 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
         if (commonTexture is not null && Resolver.CanPrepareContentUploads(Resources.Source))
         {
             PrepareCommon(commonTexture);
+        }
+        if (game is not null && effectIdentities.Contains(NativeBattleEffectIdentity.IndexFromBindingEffect(NativeBattlePcTextureUploadSource.BahamutEffect)) && Resolver.CanPrepareContentUploads(Resources.Source))
+        {
+            PrepareBahamutOpening(game);
         }
         IReadOnlyList<TextureSourceAtlasAddress> addresses = effectIdentities.Count > 0 && AtlasSource is not null ? AtlasSource.GetGfAtlasPreparationAddresses(effectIdentities) : [];
         foreach (TextureSourceAtlasAddress address in addresses)
@@ -77,6 +81,30 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             {
                 images.Add(image);
                 remaining -= image.MipLevels.Sum(level => (long)level.Width * level.Height * 4);
+            }
+        }
+
+        void PrepareBahamutOpening(GameAssets selectedGame)
+        {
+            if (!IsCurrent || images.Count >= MaximumImages || remaining == 0)
+            {
+                return;
+            }
+            try
+            {
+                NativeBattleEffectBinding binding = selectedGame.ReadBattleEffectBinding(NativeBattlePcTextureUploadSource.BahamutEffect);
+                foreach (TextureSourceUpload upload in NativeBattlePcTextureUploadSource.BahamutOpeningPages(binding))
+                {
+                    if (!IsCurrent || images.Count >= MaximumImages || remaining == 0)
+                    {
+                        break;
+                    }
+                    Add(Resolver.PrepareContentUpload(Resources.Source, upload, remaining));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+            {
+                // Live texture resolution retains its ordinary validation and fallback.
             }
         }
     }

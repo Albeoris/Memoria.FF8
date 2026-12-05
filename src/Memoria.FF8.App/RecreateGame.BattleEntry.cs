@@ -83,7 +83,7 @@ internal sealed partial class RecreateGame
         IReadOnlySet<int> guardianEffects = InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
         BattleScenePresentation scene = new(assets, definition);
         IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu);
-        PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture);
+        PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets);
         BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, effectImages);
         publishTextures?.Invoke(textures);
         EnsureLiveMenuCatalog();
