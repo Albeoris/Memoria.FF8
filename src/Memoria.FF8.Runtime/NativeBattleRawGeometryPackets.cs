@@ -156,7 +156,7 @@ public static class NativeBattleRawGeometryPackets
                 if (modelResult is not null && !emission.HasValue)
                 {
                     NativeBattleSceneCapture? sceneCapture = NativeBattleSceneCapture.Current;
-                    emission = modelResult.BeginEmission(new(actorId, sceneCapture is null ? material : null, sceneCapture, pilotIdentity.GetValueOrDefault(), pilotContinuous, pilotScreenSpace) { ModelPose = modelPose });
+                    emission = modelResult.BeginEmission(new(actorId, sceneCapture is null ? material : null, sceneCapture, pilotIdentity.GetValueOrDefault(), pilotContinuous, pilotScreenSpace) { ModelPose = modelPose, ModelPoseMesh = pilotMesh });
                 }
                 NativeBattlePilotGeometryReference pilotGeometry = default;
                 // A raw packet can reference the complete posed mesh by authored polygon index.

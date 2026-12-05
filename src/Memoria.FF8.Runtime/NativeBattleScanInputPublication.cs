@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
@@ -59,7 +60,7 @@ public static class NativeBattleScanInputPublication
         for (int record = 0; record < 8; record++)
         {
             byte[] bytes = new byte[20];
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2), held);
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2), held);
             device = device.Write(0x1C + record * 20, bytes);
         }
         return SetDevice(state, selected, device);
@@ -83,6 +84,7 @@ public static class NativeBattleScanInputPublication
             NativeBattleScanByteOwner device = PublishStatus6(state.Input.Devices[physical].WriteByte(0x1A, 6));
             state = SetDevice(state, physical, device);
         }
+        Span<byte> prefix = stackalloc byte[8];
         for (int physical = 0; physical < 2; physical++)
         {
             NativeBattleScanByteOwner device = state.Input.Devices[physical];
@@ -134,12 +136,12 @@ public static class NativeBattleScanInputPublication
             }
             int cursor = (oldCursor + 1) & 7;
             int record = 0x1C + cursor * 20;
-            byte[] prefix = new byte[8];
             for (int index = 0; index < prefix.Length; index++)
             {
                 prefix[index] = raw.ReadByte(index);
             }
-            device = device.Write(record, prefix).WriteWord(record + 2, (ushort)newHeld).WriteWord(record + 0x10, (ushort)(newHeld & (newHeld ^ oldHeld))).WriteWord(record + 0x12, unchecked((ushort)((newHeld ^ oldHeld) & ~newHeld)));
+            BinaryPrimitives.WriteUInt16LittleEndian(prefix[2..], (ushort)newHeld);
+            device = device.Write(record, prefix).WriteWord(record + 0x10, (ushort)(newHeld & (newHeld ^ oldHeld))).WriteWord(record + 0x12, unchecked((ushort)((newHeld ^ oldHeld) & ~newHeld)));
             for (int group = 0; group < 4; group++)
             {
                 NativeBattleScanRepeatStep repeat = Repeat49EC90(device, state.Settings, (ushort)oldHeld, (ushort)newHeld, group);
@@ -215,7 +217,14 @@ public static class NativeBattleScanInputPublication
         return x * x + y * y < 1600;
     }
 
-    private static NativeBattleScanInputPublicationState SetDevice(NativeBattleScanInputPublicationState state, int index, NativeBattleScanByteOwner device) => state with { Input = state.Input with { Devices = state.Input.Devices.SetItem(index, device) } };
+    private static NativeBattleScanInputPublicationState SetDevice(NativeBattleScanInputPublicationState state, int index, NativeBattleScanByteOwner device)
+    {
+        if (ReferenceEquals(device, state.Input.Devices[index]))
+        {
+            return state;
+        }
+        return state with { Input = state.Input with { Devices = state.Input.Devices.SetItem(index, device) } };
+    }
 
     private static NativeBattleScanInputPublicationState WriteRawPointer(NativeBattleScanInputPublicationState state, uint address, byte value)
     {
@@ -224,7 +233,9 @@ public static class NativeBattleScanInputPublication
             uint start = checked(0x1D2B298u + (uint)(index * 36));
             if (address >= start && address < start + 36)
             {
-                return state with { RawSamples = state.RawSamples.SetItem(index, state.RawSamples[index].WriteByte((int)(address - start), value)) };
+                NativeBattleScanByteOwner sample = state.RawSamples[index];
+                NativeBattleScanByteOwner updated = sample.WriteByte((int)(address - start), value);
+                return ReferenceEquals(sample, updated) ? state : state with { RawSamples = state.RawSamples.SetItem(index, updated) };
             }
         }
         throw new NotSupportedException("Native PC polling pointer leaves its actual retained raw sample owners.");

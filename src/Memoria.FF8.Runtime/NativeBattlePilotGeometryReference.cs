@@ -35,6 +35,12 @@ public readonly struct NativeBattlePilotGeometryReference
     {
         return owner is NativeBattleModelPilotPage page ? ReferenceEquals(page.Emissions, emissions) : retainModelPose && Surface is { } surface && emissions.OwnsPose(emission, surface.ModelPose);
     }
+
+    internal bool TryGetEmissionPolygon(NativeBattleModelEmissionStorage emissions, int emission, out int polygon)
+    {
+        polygon = index;
+        return retainModelPose && Surface is { } surface && emissions.OwnsPoseMesh(emission, surface);
+    }
     internal NativeBattlePilotVisualGeometry? AuthoredGeometry => Rich;
     private NativeBattlePilotVisualGeometry? Rich => owner as NativeBattlePilotVisualGeometry;
     private NativeBattlePilotModelPose.Surface? Surface => owner as NativeBattlePilotModelPose.Surface;

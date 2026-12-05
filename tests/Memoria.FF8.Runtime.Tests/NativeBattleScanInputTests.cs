@@ -6,6 +6,21 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleScanInputTests
 {
     [Fact]
+    public void Rewriting_known_input_bytes_reuses_unchanged_storage_without_hiding_unknown_bytes()
+    {
+        NativeBattleScanByteOwner source = Unknown(4).WriteByte(1, 0x12);
+        Assert.Same(source, source.WriteByte(1, 0x12));
+        NativeBattleScanByteOwner initialized = source.WriteWord(1, 0x0012);
+        Assert.Equal(source.Bytes, initialized.Bytes);
+        Assert.False(source.Known[2]);
+        Assert.Equal((ushort)0x0012, initialized.ReadWord(1));
+        NativeBattleScanByteOwner updated = initialized.WriteWord(1, 0x3412);
+        Assert.Equal(initialized.Known, updated.Known);
+        Assert.Equal((ushort)0x0012, initialized.ReadWord(1));
+        Assert.Equal((ushort)0x3412, updated.ReadWord(1));
+    }
+
+    [Fact]
     public void Ui_edges_and_repeat_read_the_selected_history_lanes_without_status_or_held_reads()
     {
         NativeBattleScanByteOwner selector = Unknown(196).WriteByte(0xC2, 2);

@@ -23,6 +23,7 @@ public sealed class NativeBattleModelPrimitiveBatchTests
         NativeBattleRawMesh mesh = Mesh(quad, 130);
         ImmutableArray<NativeBattleGeometryPrimitive> expected = EmitObjects(mesh);
         NativeBattleModelPrimitiveBatch actual = EmitBatch(mesh);
+        Assert.False(System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<NativeBattleModelPrimitiveRow>());
         Assert.Equal(130, actual.Count);
         Assert.Equal(expected.Length, actual.Count);
         NativeBattlePilotModelPose expectedPose = Assert.IsType<NativeBattlePilotModelPose>(expected[0].PilotGeometry?.ModelPose);

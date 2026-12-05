@@ -45,7 +45,7 @@ public readonly ref struct NativeBattleLogicalCommandView
         ModelTextureOwner = emission.ModelTextureOwner;
         ScreenCoverage = null;
         SceneCapture = emission.SceneCapture;
-        Pilot = row.Pilot;
+        Pilot = placement.Batch.ReadRawPilot(in row, in emission);
 
         hasVertexPayload = true;
         vertexPayload = placement.Batch.ReadVertexPayload4(in row).AsSpan();

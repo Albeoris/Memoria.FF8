@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -36,14 +37,14 @@ public sealed record NativeBattleScanByteOwner([property: JsonRequired] Immutabl
 
     public NativeBattleScanByteOwner WriteWord(int offset, ushort value)
     {
-        byte[] bytes = new byte[2];
+        Span<byte> bytes = stackalloc byte[2];
         BinaryPrimitives.WriteUInt16LittleEndian(bytes, value);
         return Write(offset, bytes);
     }
 
     public NativeBattleScanByteOwner WriteDword(int offset, uint value)
     {
-        byte[] bytes = new byte[4];
+        Span<byte> bytes = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
         return Write(offset, bytes);
     }
@@ -54,14 +55,27 @@ public sealed record NativeBattleScanByteOwner([property: JsonRequired] Immutabl
         {
             throw new InvalidDataException("Native Scan write leaves its current physical byte owner.");
         }
-        ImmutableArray<byte>.Builder bytes = Bytes.ToBuilder();
-        ImmutableArray<bool>.Builder known = Known.ToBuilder();
-        for (int index = 0; index < values.Length; index++)
+        bool alreadyKnown = !Known.AsSpan(offset, values.Length).Contains(false);
+        bool sameValues = Bytes.AsSpan(offset, values.Length).SequenceEqual(values);
+        if (alreadyKnown && sameValues)
         {
-            bytes[offset + index] = values[index];
-            known[offset + index] = true;
+            return this;
         }
-        return new(bytes.ToImmutable(), known.ToImmutable());
+        ImmutableArray<byte> bytes = Bytes;
+        if (!sameValues)
+        {
+            byte[] updated = Bytes.ToArray();
+            values.CopyTo(updated.AsSpan(offset));
+            bytes = ImmutableCollectionsMarshal.AsImmutableArray(updated);
+        }
+        ImmutableArray<bool> known = Known;
+        if (!alreadyKnown)
+        {
+            bool[] updated = Known.ToArray();
+            updated.AsSpan(offset, values.Length).Fill(true);
+            known = ImmutableCollectionsMarshal.AsImmutableArray(updated);
+        }
+        return new(bytes, known);
     }
 
     private void RequireRange(int offset, int length)

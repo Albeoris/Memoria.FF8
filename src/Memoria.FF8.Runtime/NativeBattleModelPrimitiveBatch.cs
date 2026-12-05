@@ -30,11 +30,12 @@ internal readonly record struct NativeBattleModelPrimitive(int Bucket, NativeBat
     }
 }
 
-internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Emission, NativeBattleImmutableSliceAddress Words, NativeBattleImmutableSliceAddress VertexPayload4, NativeBattleImmutableSliceAddress ProjectedCoordinates, ImmutableArray<NativeBattleGfPacketByteState> PhysicalWriteMask, NativeBattlePilotGeometryReference Pilot);
+internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Emission, NativeBattleImmutableSliceAddress Words, NativeBattleImmutableSliceAddress VertexPayload4, NativeBattleImmutableSliceAddress ProjectedCoordinates, int PhysicalMaskIndex, int PilotIndex);
 
 internal readonly record struct NativeBattleModelEmission(string? PresentationActorId, NativeBattleModelTextureOwner? ModelTextureOwner, NativeBattleSceneCapture? SceneCapture, NativeBattlePilotVisualIdentity PilotIdentity, bool PilotContinuous, bool PilotScreenSpace)
 {
     internal NativeBattlePilotModelPose? ModelPose { get; init; }
+    internal int ModelPoseMesh { get; init; } = -1;
 }
 
 /// <summary>The builder publishes one immutable emission table shared by retained packet and pilot pages.</summary>
@@ -62,6 +63,16 @@ internal sealed class NativeBattleModelEmissionStorage
         return pending is not null && (uint)emission < pending.Count && ReferenceEquals(pending[emission].ModelPose, pose);
     }
 
+    internal bool OwnsPoseMesh(int emission, NativeBattlePilotModelPose.Surface surface)
+    {
+        if (pending is null || (uint)emission >= pending.Count)
+        {
+            return false;
+        }
+        NativeBattleModelEmission value = pending[emission];
+        return ReferenceEquals(value.ModelPose, surface.ModelPose) && (uint)value.ModelPoseMesh < surface.ModelPose.Surfaces.Length && ReferenceEquals(surface.ModelPose.Surfaces[value.ModelPoseMesh], surface);
+    }
+
     internal void Freeze()
     {
         if (!published.IsDefault)
@@ -82,15 +93,19 @@ internal sealed class NativeBattleModelPrimitiveBatch
     private readonly NativeBattleImmutableSlice<uint>.PageTable words;
     private readonly NativeBattleImmutableSlice<int>.PageTable depths;
     private readonly NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions;
+    private readonly ImmutableArray<ImmutableArray<NativeBattleGfPacketByteState>> physicalMasks;
+    private readonly ImmutableArray<NativeBattlePilotGeometryReference> externalPilots;
     private readonly ImmutableArray<NativeBattleGeometryPrimitive> objects;
 
-    private NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleModelPrimitiveRow[]> pages, int count, NativeBattleModelEmissionStorage emissions, NativeBattleImmutableSlice<uint>.PageTable words, NativeBattleImmutableSlice<int>.PageTable depths, NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions)
+    private NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleModelPrimitiveRow[]> pages, int count, NativeBattleModelEmissionStorage emissions, NativeBattleImmutableSlice<uint>.PageTable words, NativeBattleImmutableSlice<int>.PageTable depths, NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions, ImmutableArray<ImmutableArray<NativeBattleGfPacketByteState>> physicalMasks, ImmutableArray<NativeBattlePilotGeometryReference> externalPilots)
     {
         this.pages = pages;
         this.emissions = emissions;
         this.words = words;
         this.depths = depths;
         this.positions = positions;
+        this.physicalMasks = physicalMasks;
+        this.externalPilots = externalPilots;
         Count = count;
     }
 
@@ -117,9 +132,9 @@ internal sealed class NativeBattleModelPrimitiveBatch
             ref readonly NativeBattleModelEmission emission = ref emissions!.Read(row.Emission);
             return new(row.Bucket, ReadWords(in row), ReadVertexPayload4(in row))
             {
-                PhysicalWriteMask = row.PhysicalWriteMask,
+                PhysicalWriteMask = physicalMasks[row.PhysicalMaskIndex],
                 ProjectedCoordinates = ReadProjectedCoordinates(in row),
-                Pilot = row.Pilot,
+                Pilot = ReadRawPilot(in row, in emission),
                 PresentationActorId = emission.PresentationActorId,
                 ModelTextureOwner = emission.ModelTextureOwner,
                 SceneCapture = emission.SceneCapture
@@ -145,12 +160,31 @@ internal sealed class NativeBattleModelPrimitiveBatch
         }
         return ReadProjectedCoordinates(in ReadRow(index));
     }
-    internal NativeBattlePilotGeometryReference ReadPilot(int index) => UsesRawRows ? ReadRow(index).Pilot : (NativeBattlePilotGeometryReference)objects[index].PilotGeometry;
+    internal NativeBattlePilotGeometryReference ReadPilot(int index)
+    {
+        if (!UsesRawRows)
+        {
+            return objects[index].PilotGeometry;
+        }
+        ref readonly NativeBattleModelPrimitiveRow row = ref ReadRow(index);
+        return ReadRawPilot(in row, in ReadRawEmission(row.Emission));
+    }
+
+    internal NativeBattlePilotGeometryReference ReadRawPilot(in NativeBattleModelPrimitiveRow row, in NativeBattleModelEmission emission)
+    {
+        // Posed polygons share the mesh owner in their emission. Screen-space rows retain their separate page.
+        return row.PilotIndex switch
+        {
+            0 => default,
+            > 0 => emission.ModelPose!.RetainPolygon(emission.ModelPoseMesh, row.PilotIndex - 1),
+            _ => externalPilots[-row.PilotIndex - 1]
+        };
+    }
     internal string? ReadPresentationActorId(int index) => UsesRawRows ? ReadEmission(index).PresentationActorId : objects[index].PresentationActorId;
     internal NativeBattleModelTextureOwner? ReadModelTextureOwner(int index) => UsesRawRows ? ReadEmission(index).ModelTextureOwner : objects[index].ModelTextureOwner;
     internal NativeBattleScreenCoverage? ReadScreenCoverage(int index) => UsesRawRows ? null : objects[index].ScreenCoverage;
     internal NativeBattleSceneCapture? ReadSceneCapture(int index) => UsesRawRows ? ReadEmission(index).SceneCapture : objects[index].SceneCapture;
-    internal ImmutableArray<NativeBattleGfPacketByteState>? ReadPhysicalWriteMask(int index) => UsesRawRows ? ReadRow(index).PhysicalWriteMask : objects[index].PhysicalWriteMask;
+    internal ImmutableArray<NativeBattleGfPacketByteState>? ReadPhysicalWriteMask(int index) => UsesRawRows ? physicalMasks[ReadRow(index).PhysicalMaskIndex] : objects[index].PhysicalWriteMask;
 
     public static implicit operator NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleGeometryPrimitive> primitives)
     {
@@ -161,6 +195,8 @@ internal sealed class NativeBattleModelPrimitiveBatch
     {
         private readonly List<NativeBattleModelPrimitiveRow[]> pages = [];
         private readonly NativeBattleModelEmissionStorage emissions = new();
+        private readonly List<ImmutableArray<NativeBattleGfPacketByteState>> physicalMasks = [];
+        private List<NativeBattlePilotGeometryReference>? externalPilots;
         private int count;
         private bool frozen;
         private NativeBattleModelPilotPage? pilotPage;
@@ -174,15 +210,32 @@ internal sealed class NativeBattleModelPrimitiveBatch
             ImmutableArray<NativeBattleGfPacketByteState> mask, NativeBattlePilotGeometryReference geometry, int emission)
         {
             RequireOpen();
-            if (!geometry.IsEmpty && !geometry.HasModelEmission(emissions, emission))
+            int pilotIndex = 0;
+            if (geometry.TryGetEmissionPolygon(emissions, emission, out int polygon))
             {
-                throw new ArgumentException("Raw model rows require pilot geometry from the same emission storage.", nameof(geometry));
+                pilotIndex = checked(polygon + 1);
+            }
+            else if (!geometry.IsEmpty)
+            {
+                if (!geometry.HasModelEmission(emissions, emission))
+                {
+                    throw new ArgumentException("Raw model rows require pilot geometry from the same emission storage.", nameof(geometry));
+                }
+                externalPilots ??= [];
+                externalPilots.Add(geometry);
+                pilotIndex = -externalPilots.Count;
+            }
+            int maskIndex = physicalMasks.IndexOf(mask);
+            if (maskIndex < 0)
+            {
+                maskIndex = physicalMasks.Count;
+                physicalMasks.Add(mask);
             }
             if (count % PageSize == 0)
             {
                 pages.Add(new NativeBattleModelPrimitiveRow[PageSize]);
             }
-            pages[count / PageSize][count % PageSize] = new(bucket, emission, words.AppendAddress(packet), depths.AppendAddress(vertexDepths), positions.AppendAddress(coordinates), mask, geometry);
+            pages[count / PageSize][count % PageSize] = new(bucket, emission, words.AppendAddress(packet), depths.AppendAddress(vertexDepths), positions.AppendAddress(coordinates), maskIndex, pilotIndex);
             count++;
         }
 
@@ -209,7 +262,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
             RequireOpen();
             frozen = true;
             emissions.Freeze();
-            return new(pages.ToImmutableArray(), count, emissions, words.FreezePageTable(), depths.FreezePageTable(), positions.FreezePageTable());
+            return new(pages.ToImmutableArray(), count, emissions, words.FreezePageTable(), depths.FreezePageTable(), positions.FreezePageTable(), [.. physicalMasks], externalPilots is null ? [] : [.. externalPilots]);
         }
     }
 }
