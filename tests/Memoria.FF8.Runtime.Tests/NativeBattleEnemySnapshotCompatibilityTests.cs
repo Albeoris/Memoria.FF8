@@ -18,6 +18,18 @@ public sealed class NativeBattleEnemySnapshotCompatibilityTests
         DefaultJsonTypeInfoResolver resolver = new();
         resolver.Modifiers.Add(info =>
         {
+            if (info.Type == typeof(BattleSnapshot))
+            {
+                JsonPropertyInfo graphics = info.CreateJsonPropertyInfo(typeof(NativeBattleGraphicsState), "NativeGraphics");
+                graphics.Get = _ => OriginalGraphics([]);
+                info.Properties.Add(graphics);
+            }
+            if (info.Type == typeof(NativeBattleActionScratch))
+            {
+                JsonPropertyInfo completion = info.CreateJsonPropertyInfo(typeof(object), "ComponentCompletion");
+                completion.Get = _ => null;
+                info.Properties.Add(completion);
+            }
             if (info.Type == typeof(NativeBattleGraphicsState))
             {
                 JsonPropertyInfo? ignored = info.Properties.FirstOrDefault(property => property.Name == "Requests");
@@ -72,12 +84,6 @@ public sealed class NativeBattleEnemySnapshotCompatibilityTests
                 Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
             }, BattleAtbMode.Normal);
             BattleSnapshot snapshot = battle.Capture();
-            snapshot = snapshot.WithFixturePresentation(facts => facts with
-            {
-                NativePartyPresentation = new([null, null, null]),
-                NativeGraphics = OriginalGraphics([]),
-                NativeModelCpuResources = cpu
-            });
             historical = historical with { Battle = snapshot, NativeBattleMemory = NativeBattleRetainedMemory.Capture(snapshot, retained.ColdExecutableSha256) };
             using JsonDocument battleJson = JsonDocument.Parse(JsonSerializer.Serialize(snapshot, options));
             JsonElement current = battleJson.RootElement;
@@ -114,8 +120,11 @@ public sealed class NativeBattleEnemySnapshotCompatibilityTests
             Assert.Equal(new byte[] { 0xA1, 0xB2 }, NativeBattleModelEnemyHeap.Read(restored, loaded.NativeBattleMemory.FileStaging!, restored.Rows[0].Require(12), 2));
             if (idleBattle)
             {
-                Assert.Null(loaded.Battle!.ReadFixturePresentation().NativeModelCpuResources!.EnemyResources);
-                Assert.Null(loaded.Battle!.Definition.NativeRetainedMemory!.ModelCpuResources!.EnemyResources);
+                NativeBattleRetainedMemory definition = loaded.Battle!.Definition.NativeRetainedMemory!;
+                NativeBattleModelCpuResources battleCpu = definition.ModelCpuResources!;
+                Assert.Null(battleCpu.EnemyResources);
+                Assert.Equal(original, battleCpu.Rows[0].Require(12));
+                Assert.Equal(new byte[] { 0xA1, 0xB2 }, NativeBattleModelEnemyHeap.Read(battleCpu, definition.FileStaging!, battleCpu.Rows[0].Require(12), 2));
             }
             Assert.Equal(source, File.ReadAllBytes(path));
         }

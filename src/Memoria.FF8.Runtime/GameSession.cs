@@ -28,7 +28,46 @@ public sealed partial class GameSession : IEventServices
             }
         });
         resolver.Modifiers.Add(SnapshotOwnership.ConfigureSerialization);
+        resolver.Modifiers.Add(ConfigureBattleSnapshotSerialization);
         return new() { WriteIndented = true, TypeInfoResolver = resolver, Converters = { new JsonStringEnumConverter() } };
+    }
+
+    private static void ConfigureBattleSnapshotSerialization(JsonTypeInfo type)
+    {
+        if (type.Type != typeof(GameState))
+        {
+            return;
+        }
+        for (int index = 0; index < type.Properties.Count; index++)
+        {
+            JsonPropertyInfo member = type.Properties[index];
+            if (member.Name != nameof(GameState.Battle))
+            {
+                continue;
+            }
+            // An object property keeps null snapshots from resolving the entire battle contract.
+            JsonPropertyInfo deferred = type.CreateJsonPropertyInfo(typeof(object), member.Name);
+            deferred.AttributeProvider = member.AttributeProvider;
+            deferred.Get = member.Get;
+            deferred.Set = member.Set;
+            deferred.Order = member.Order;
+            deferred.IsRequired = member.IsRequired;
+            deferred.IsGetNullable = member.IsGetNullable;
+            deferred.IsSetNullable = member.IsSetNullable;
+            deferred.ShouldSerialize = member.ShouldSerialize;
+            deferred.CustomConverter = new BattleSnapshotPropertyConverter();
+            type.Properties[index] = deferred;
+            return;
+        }
+    }
+
+    private sealed class BattleSnapshotPropertyConverter : JsonConverter<object>
+    {
+        public override object? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => JsonSerializer.Deserialize<BattleSnapshot>(ref reader, options);
+
+        public override void Write(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+            => JsonSerializer.Serialize(writer, (BattleSnapshot)value, options);
     }
 
     public GameSession(GameState state)

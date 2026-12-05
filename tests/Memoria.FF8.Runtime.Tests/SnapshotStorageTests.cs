@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -87,6 +88,12 @@ public sealed class SnapshotStorageTests : IDisposable
         string packed = Path.Combine(directory, "packed.json");
         session.Save(json);
         session.Save(packed, compact: true);
+        foreach (string snapshot in new[] { json, packed })
+        {
+            JsonObject payload = GameSession.ReadSnapshotProjection<JsonObject>(snapshot);
+            Assert.True(payload.TryGetPropertyValue(nameof(GameState.Battle), out JsonNode? battle));
+            Assert.Null(battle);
+        }
         Assert.Null(GameSession.ReadSummary(json));
         SaveSummary summary = Assert.IsType<SaveSummary>(GameSession.ReadSummary(packed));
         Assert.Equal(180, summary.FieldId);
