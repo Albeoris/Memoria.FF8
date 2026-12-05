@@ -42,7 +42,7 @@ public sealed partial class BattlePresentationProcess
         //47CCB0 initial entry calls48D1F0; the physical arenas, pointer and independent gates survive it.
         nativeActionPackets = NativeBattleActionPacketsState.Create(emptyRoster, memory.ActionPackets, emptyAliases);
         NativeEffectIoResult = memory.EffectIoResult;
-        NativeEffectMemory = memory.EffectMemory;
+        NativeEffectMemory = memory.EffectMemory is { } effects ? resources.BindCommonPacketLayout(effects) : null;
         NativeStage = memory.Stage;
         NativeModelTextureCache = memory.ModelTextureCache;
         NativeModelLoader = memory.ModelLoader;

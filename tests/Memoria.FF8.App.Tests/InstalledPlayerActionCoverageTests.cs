@@ -64,11 +64,12 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
     {
         using PreparedBattle fixture = new(formation: 147, holdEnemyCommands: false);
         BattleSession battle = fixture.CreateReady("party-0");
+        bool remastered = battle.ReadDefinition().NativeRetainedMemory?.ColdExecutableSha256 == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+        Assert.Equal(remastered, battle.Presentation!.Memory.PrimitiveProcess!.UsesRemasteredCommonLayout);
         BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "party-0");
         BattleHudController hud = Hud(battle, caster.Id, BattleAbility.GuardianForce);
         Pick(hud, 11);
         ConfirmTarget(hud);
-        bool remastered = battle.Presentation!.Memory.PrimitiveProcess!.UsesRemasteredCommonLayout;
         for (int callback = 0; callback < 1600 && caster.IsBusy; callback++)
         {
             battle.Tick();
