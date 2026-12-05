@@ -5,6 +5,45 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleCommonPacketTransactionTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Single_packet_append_preserves_masked_slice_spill_and_ordering(bool linked)
+    {
+        const int offset = 0x1C000 - 4;
+        NativeBattlePrimitiveProcess source = (NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400() with { ByteCursor = offset }).ApplyCommonWrite(offset, [11, 12, 13, 14, 15, 16, 17, 18], Known(8));
+        NativeBattlePrimitiveProcess original = NativeBattleStorageSnapshots.Capture(source);
+        ImmutableArray<NativeBattleGfPacketByteState> mask = [NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Unknown, NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Known];
+        NativeBattleGeometryPrimitive? primitive = linked ? new(17, [0x01000000, 0xE1000220], []) : null;
+        NativeBattleGfGeometryAttempt attempt = new(0, [0, 0, 0, 1, 0x20, 0x02, 0, 0xE1], mask, primitive);
+        NativeBattleGfGeometryBatch batch = new([attempt], linked ? 8 : 0);
+        NativeBattleCommonPacketWrite expected = NativeBattleCommonPacketArena.Append(NativeBattleStorageSnapshots.Restore(original), NativeBattleLogicalOrdering.Clear(), batch);
+        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+        using NativeBattleCommonPacketTransaction transaction = new(source);
+        NativeBattleGfGeometryBatch invalid = batch with { Attempts = [attempt with { WriteMask = mask.SetItem(5, (NativeBattleGfPacketByteState)255) }] };
+        Assert.Throws<InvalidDataException>(() => NativeBattleCommonPacketArena.Append(transaction.View, ordering, invalid));
+        AssertPacket(original, transaction.View);
+        Assert.Empty(ordering.Packets);
+        transaction.BeginCheckpoint();
+        NativeBattleCommonPacketWrite actual = NativeBattleCommonPacketArena.Append(transaction.View, ordering, batch);
+        AssertPacket(expected.Process, actual.Process);
+        transaction.RollbackCheckpoint();
+        AssertPacket(original, transaction.View);
+        transaction.BeginCheckpoint();
+        actual = NativeBattleCommonPacketArena.Append(transaction.View, NativeBattleLogicalOrdering.Clear(), batch);
+        transaction.CommitCheckpoint();
+        Assert.Equal(SnapshotJson(expected.Process), SnapshotJson(transaction.Freeze(actual.Process)));
+        Assert.Equal(SnapshotJson(expected.Ordering), SnapshotJson(actual.Ordering));
+
+        static void AssertPacket(NativeBattlePrimitiveProcess expected, NativeBattlePrimitiveProcess actual)
+        {
+            var before = expected.ReadCommonPacketSnapshot(offset, 8);
+            var after = actual.ReadCommonPacketSnapshot(offset, 8);
+            Assert.Equal(before.Bytes, after.Bytes);
+            Assert.Equal(before.Known, after.Known);
+        }
+    }
+
     [Fact]
     public void Late_selected_existing_spill_banks_enlist_in_current_pass_before_public_overlays()
     {

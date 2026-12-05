@@ -26,10 +26,16 @@ public sealed partial class BattlePresentationProcess
             NativeBattleEffectMemory memory = RequireWaterMemory();
             NativeBattleScriptedGraphicsMemory controls = memory.ScriptedGraphics ?? throw new NotSupportedException("Native accelerated particles require retained projection controls.");
             NativeBattleScriptedColorRegisters registers = NativeBattleCinematicRibbonInput.Capture(current, current.TemporaryFrame.Address + 0xF0, memory.ScriptedColorRegisters ?? throw new NotSupportedException("Native accelerated particles require retained packed input registers."));
-            NativeBattleModuleDepthCueVertex projected = NativeBattleModuleProjection.ProjectWithCue45FAA0(basis ?? throw new InvalidOperationException("Native particle basis has not been prepared."), NativeBattleScriptedMeshPreparation.Vector(current.ReadTemporary(0xF0, 6)), NativeCamera?.Projection ?? throw new NotSupportedException("Native accelerated particles require the current camera projection."), controls.Dqa, controls.Dqb);
+            NativeBattleActionMatrix matrix = basis ?? throw new InvalidOperationException("Native particle basis has not been prepared.");
+            Span<byte> coordinates = stackalloc byte[6];
+            current.TemporaryFrame.Validate();
+            current.TemporaryFrame.ReadInto(0xF0, coordinates);
+            NativeBattleVector point = NativeBattleScriptedMeshPreparation.Vector(coordinates);
+            NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native accelerated particles require the current camera projection.");
+            NativeBattleModuleDepthCueVertex projected = NativeBattleModuleProjection.ProjectWithCue45FAA0(matrix, point, projection, controls.Dqa, controls.Dqb);
             current = current.WriteTemporaryDword(0xFC, projected.Projected.Flags);
             NativeEffectMemory = memory with { ScriptedColorRegisters = registers };
-            return new(current, projected.Projected.Screen, projected.Projected.Depth >> 2) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(basis!, NativeBattleScriptedMeshPreparation.Vector(current.ReadTemporary(0xF0, 6))), NativeCamera!.Projection!) };
+            return new(current, projected.Projected.Screen, projected.Projected.Depth >> 2) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, point), projection) };
         }, (current, output, ordering, batch) =>
         {
             var written = AppendNativeCinematicPackets(current, output, ordering, batch, graphics);

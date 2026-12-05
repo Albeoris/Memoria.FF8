@@ -152,12 +152,13 @@ public sealed partial class BattlePresentationProcess
     private (NativeBattleWaterExecutionFrame Frame, NativeBattleGraphicsState Graphics, NativeBattleEffectMemory Memory) AppendNativeCinematicPacketsUnpublished(NativeBattleWaterExecutionFrame current, uint output, uint? ordering, NativeBattleGfGeometryBatch batch, NativeBattleGraphicsState graphics, NativeBattleEffectMemory inputMemory, ushort flags20 = 0)
     {
         int? bucket = ordering is uint tableAddress ? OtBucket(tableAddress) : null;
-        NativeBattleEffectMemory memory = ReferenceEquals(inputMemory.Arena, current.Arena) && ReferenceEquals(inputMemory.ScriptedEffects, current.Core)
-            ? inputMemory
-            : inputMemory with { Arena = current.Arena, ScriptedEffects = current.Core };
+        NativeBattleEffectMemory memory;
         NativeBattlePrimitiveFrame primitiveFrame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic packets require their current ordering table.");
         if (output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= current.Arena.LogicalLength)
         {
+            memory = ReferenceEquals(inputMemory.Arena, current.Arena) && ReferenceEquals(inputMemory.ScriptedEffects, current.Core)
+                ? inputMemory
+                : inputMemory with { Arena = current.Arena, ScriptedEffects = current.Core };
             batch = PrepareNativeCinematicPacketGeometry(graphics, batch);
             int offset = checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress));
             graphics = RecordNativeCinematicPackets(graphics, "20DFAB8", 0, offset, batch);
@@ -170,9 +171,9 @@ public sealed partial class BattlePresentationProcess
         }
         else
         {
-            var written = AppendNativeCinematicCommonPackets(graphics, memory.PrimitiveProcess, output, bucket, batch, flags20);
+            var written = AppendNativeCinematicCommonPackets(graphics, inputMemory.PrimitiveProcess, output, bucket, batch, flags20);
             graphics = written.Graphics;
-            memory = memory with { PrimitiveProcess = written.Process };
+            memory = inputMemory with { Arena = current.Arena, ScriptedEffects = current.Core, PrimitiveProcess = written.Process };
         }
         if (!ReferenceEquals(current.Arena, memory.Arena) || !ReferenceEquals(current.Core, memory.ScriptedEffects))
         {
@@ -194,7 +195,7 @@ public sealed partial class BattlePresentationProcess
         batch = PrepareNativeCinematicPacketGeometry(graphics, batch);
         NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic packets require their current ordering table.");
         graphics = RecordNativeCinematicPackets(graphics, process.PacketBank!, process.PacketBuffer, process.ByteCursor!.Value, batch);
-        NativeBattleCommonPacketWrite written = NativeBattleCommonPacketArena.Append(process, frame.Pending, batch, flags20, null, bucket);
+        var written = NativeBattleCommonPacketArena.AppendCore(process, frame.Pending, batch, flags20, null, bucket);
         if (!ReferenceEquals(frame.Pending, written.Ordering))
         {
             graphics = graphics with { PrimitiveFrame = frame with { Pending = written.Ordering } };

@@ -9,6 +9,9 @@ public sealed record NativeBattleCinematicSpark53Services(Func<NativeBattleWater
 /// <summary>A retained ring of accelerated particles with Cartesian or cylindrical projection.</summary>
 public static class NativeBattleCinematicSpark53
 {
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> WriteMask = Enumerable.Range(0, 12).Select(index => index < 3 ? NativeBattleGfPacketByteState.Untouched : NativeBattleGfPacketByteState.Known).ToImmutableArray();
+    private static readonly ImmutableArray<System.Numerics.Vector2> ScreenOffsets = [new(0, 0), new(8, 0), new(0, 8), new(8, 8)];
+
     public static NativeBattleWaterExecutionFrame Draw(NativeBattleWaterExecutionFrame frame, NativeBattleCinematicSpark53Services services, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
         uint payload = SlotDword(0xB8);
@@ -67,6 +70,8 @@ public static class NativeBattleCinematicSpark53
         frame = services.PrepareBasis(frame);
         frame = frame.WriteTemporaryDword(0xE4, Dword(state + 4));
         uint output = CoreDword(frame, unchecked(CoreDword(frame, 0x27973EC) + 0x7C));
+        Span<byte> packet = stackalloc byte[12];
+        BinaryPrimitives.WriteUInt32LittleEndian(packet, 2u << 24);
         for (int index = 0; index < count; index++)
         {
             uint record = records + (uint)(index * 28);
@@ -100,52 +105,47 @@ public static class NativeBattleCinematicSpark53
             uint color = Dword(unchecked(frame.ReadTemporaryDword(0xE4) + (uint)(unchecked((sbyte)Byte(record + 24)) * 4))) | 0x6A000000;
             NativeBattleCinematicPointProjection projected = services.Project(frame);
             frame = projected.Frame;
-            byte[] packet = new byte[12];
-            packet[3] = 2;
-            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(4), color);
-            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(8), projected.Screen);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet[4..], color);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet[8..], projected.Screen);
             uint ordering = frame.ReadTemporaryDword(0x64);
             if (ordering == 0)
             {
                 ordering = unchecked(orderingBase + (uint)(projected.QuarterDepth & ~3));
             }
-            ImmutableArray<NativeBattleGfPacketByteState> mask = [NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Untouched, .. Enumerable.Repeat(NativeBattleGfPacketByteState.Known, 9)];
-            NativeBattleGeometryPrimitive primitive = new(0, [BinaryPrimitives.ReadUInt32LittleEndian(packet), color, projected.Screen], []) { PhysicalWriteMask = mask };
+            NativeBattlePilotVisualGeometry? geometry = null;
             if (pilotIdentity is { } identity && projected.PilotWorld is { } anchor)
             {
                 NativeBattlePilotVisualIdentity particleIdentity = NativeBattlePilotVisualLifetimes.Identity(identity.Effect, frame.Arena, records, index);
-                primitive = primitive with { PilotGeometry = new(particleIdentity, anchor, anchor, anchor, anchor, 4) { ScreenOffsets = [new(0, 0), new(8, 0), new(0, 8), new(8, 8)] } };
-                if (identity.Effect == 258)
-                {
-                    primitive = primitive with { PilotGeometry = primitive.PilotGeometry! with { UseSourceDepths = true, SourceDepths = System.Numerics.Vector4.Zero } };
-                }
+                bool useSourceDepths = identity.Effect == 258;
+                geometry = new(particleIdentity, anchor, anchor, anchor, anchor, 4) { ScreenOffsets = ScreenOffsets, UseSourceDepths = useSourceDepths, SourceDepths = useSourceDepths ? System.Numerics.Vector4.Zero : null };
             }
-            frame = services.Append(frame, output, ordering, new([new(0, packet.ToImmutableArray(), mask, primitive)], 12));
+            NativeBattleGeometryPrimitive primitive = new(0, [2u << 24, color, projected.Screen], []) { PhysicalWriteMask = WriteMask, PilotGeometry = geometry };
+            frame = services.Append(frame, output, ordering, new([new(0, ImmutableArray.Create((ReadOnlySpan<byte>)packet), WriteMask, primitive)], packet.Length));
             StoreByte(record + 24, unchecked((byte)(Byte(record + 24) - 1)));
             output = unchecked(output + 12);
         }
         return WriteCoreDword(frame, unchecked(CoreDword(frame, 0x27973EC) + 0x7C), output);
 
-        byte Byte(uint address) => frame.Arena.Read(ArenaOffset(address, 1), 1)[0];
-        ushort Word(uint address) => BinaryPrimitives.ReadUInt16LittleEndian(frame.Arena.Read(ArenaOffset(address, 2), 2));
+        byte Byte(uint address) => frame.Arena.ReadByte(ArenaOffset(address, 1));
+        ushort Word(uint address) => frame.Arena.ReadUInt16(ArenaOffset(address, 2));
         short SignedWord(uint address) => unchecked((short)Word(address));
-        uint Dword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(address, 4), 4));
-        uint SlotDword(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(ReadSlot(frame, offset, 4));
+        uint Dword(uint address) => frame.Arena.ReadUInt32(ArenaOffset(address, 4));
+        uint SlotDword(int offset) => frame.Arena.ReadUInt32(SlotOffset(frame, offset, 4));
         void StoreByte(uint address, byte value)
         {
-            frame = frame with { Arena = frame.Arena.Write(ArenaOffset(address, 1), [value]) };
+            frame.Arena.Write(ArenaOffset(address, 1), [value]);
         }
         void StoreWord(uint address, ushort value)
         {
-            byte[] raw = new byte[2];
+            Span<byte> raw = stackalloc byte[2];
             BinaryPrimitives.WriteUInt16LittleEndian(raw, value);
-            frame = frame with { Arena = frame.Arena.Write(ArenaOffset(address, 2), raw) };
+            frame.Arena.Write(ArenaOffset(address, 2), raw);
         }
         void StoreDword(uint address, uint value)
         {
-            byte[] raw = new byte[4];
+            Span<byte> raw = stackalloc byte[4];
             BinaryPrimitives.WriteUInt32LittleEndian(raw, value);
-            frame = frame with { Arena = frame.Arena.Write(ArenaOffset(address, 4), raw) };
+            frame.Arena.Write(ArenaOffset(address, 4), raw);
         }
         int Random(short operand)
         {

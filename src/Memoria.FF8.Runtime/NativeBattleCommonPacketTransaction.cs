@@ -42,38 +42,62 @@ internal sealed class NativeBattleCommonPacketTransaction : IDisposable
             {
                 throw new InvalidDataException("Native common packet batch requires matching data and original byte masks.");
             }
-            foreach (NativeBattleGfPacketByteState mask in store.Mask.AsSpan())
-            {
-                if (mask is not (NativeBattleGfPacketByteState.Known or NativeBattleGfPacketByteState.Unknown or NativeBattleGfPacketByteState.Untouched))
-                {
-                    throw new InvalidDataException("Native common packet batch requires matching data and original byte masks.");
-                }
-            }
+            ValidateMask(store.Mask.AsSpan());
             _ = process.CommonSlices(store.Offset, store.Data.Length);
         }
         foreach (NativeBattleCommonPacketStore store in stores)
         {
-            foreach (NativeBattlePrimitiveProcess.CommonSlice slice in process.CommonSlices(store.Offset, store.Data.Length))
+            Store(process.CommonSlices(store.Offset, store.Data.Length), store.Data.AsSpan(), store.Mask.AsSpan());
+        }
+    }
+
+    internal void AppendPacket(NativeBattlePrimitiveProcess process, int offset, ReadOnlySpan<byte> data, ReadOnlySpan<NativeBattleGfPacketByteState> mask, uint? linkedHeader)
+    {
+        RequireActive();
+        ValidateMask(mask);
+        NativeBattlePrimitiveProcess.CommonSliceRange packet = process.CommonSlices(offset, data.Length);
+        NativeBattlePrimitiveProcess.CommonSliceRange header = linkedHeader.HasValue ? process.CommonSlices(offset, 3) : default;
+        Store(packet, data, mask);
+        if (linkedHeader is uint link)
+        {
+            ReadOnlySpan<byte> bytes = [(byte)link, (byte)(link >> 8), (byte)(link >> 16)];
+            Store(header, bytes, NativeBattleCommonPacketArena.KnownLinkMask.AsSpan());
+        }
+    }
+
+    private static void ValidateMask(ReadOnlySpan<NativeBattleGfPacketByteState> masks)
+    {
+        foreach (NativeBattleGfPacketByteState mask in masks)
+        {
+            if (mask is not (NativeBattleGfPacketByteState.Known or NativeBattleGfPacketByteState.Unknown or NativeBattleGfPacketByteState.Untouched))
             {
-                int offset = 0;
-                while (offset < slice.Count)
+                throw new InvalidDataException("Native common packet batch requires matching data and original byte masks.");
+            }
+        }
+    }
+
+    private void Store(NativeBattlePrimitiveProcess.CommonSliceRange slices, ReadOnlySpan<byte> data, ReadOnlySpan<NativeBattleGfPacketByteState> masks)
+    {
+        foreach (NativeBattlePrimitiveProcess.CommonSlice slice in slices)
+        {
+            int offset = 0;
+            while (offset < slice.Count)
+            {
+                NativeBattleGfPacketByteState mask = masks[slice.SourceOffset + offset];
+                int end = offset + 1;
+                while (end < slice.Count && masks[slice.SourceOffset + end] == mask)
                 {
-                    NativeBattleGfPacketByteState mask = store.Mask[slice.SourceOffset + offset];
-                    int end = offset + 1;
-                    while (end < slice.Count && store.Mask[slice.SourceOffset + end] == mask)
-                    {
-                        end++;
-                    }
-                    if (mask == NativeBattleGfPacketByteState.Known)
-                    {
-                        Bank(slice.Bank).Write(slice.Offset + offset, store.Data.AsSpan().Slice(slice.SourceOffset + offset, end - offset));
-                    }
-                    else if (mask == NativeBattleGfPacketByteState.Unknown)
-                    {
-                        Bank(slice.Bank).MarkUnknown(slice.Offset + offset, end - offset);
-                    }
-                    offset = end;
+                    end++;
                 }
+                if (mask == NativeBattleGfPacketByteState.Known)
+                {
+                    Bank(slice.Bank).Write(slice.Offset + offset, data.Slice(slice.SourceOffset + offset, end - offset));
+                }
+                else if (mask == NativeBattleGfPacketByteState.Unknown)
+                {
+                    Bank(slice.Bank).MarkUnknown(slice.Offset + offset, end - offset);
+                }
+                offset = end;
             }
         }
     }

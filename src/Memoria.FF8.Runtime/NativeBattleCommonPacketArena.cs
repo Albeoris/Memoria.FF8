@@ -60,6 +60,12 @@ public static class NativeBattleCommonPacketArena
 
     internal static NativeBattleCommonPacketWrite Append(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20, int? moduleDraw, int? orderingBucket)
     {
+        var written = AppendCore(process, ordering, batch, flags20, moduleDraw, orderingBucket);
+        return new(written.Process, written.Ordering);
+    }
+
+    internal static (NativeBattlePrimitiveProcess Process, NativeBattleLogicalOrdering Ordering) AppendCore(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20, int? moduleDraw, int? orderingBucket)
+    {
         process.Validate();
         int start = process.ByteCursor ?? throw new NotSupportedException("Native common packet receipts require their allocated current cursor.");
         string bank = process.PacketBank ?? throw new NotSupportedException("Native common packet receipts require their allocated physical bank.");
@@ -70,7 +76,9 @@ public static class NativeBattleCommonPacketArena
         }
         int acceptedEnd = 0;
         using NativeBattleLogicalOrdering.Builder links = new(ordering);
-        ImmutableArray<NativeBattleCommonPacketStore>.Builder stores = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
+        NativeBattleCommonPacketTransaction? singlePacketTransaction = batch.Attempts.Length == 1 ? process.CommonTransaction : null;
+        ImmutableArray<NativeBattleCommonPacketStore>.Builder? stores = singlePacketTransaction is null ? ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>() : null;
+        uint? singleLink = null;
         foreach (NativeBattleGfGeometryAttempt attempt in batch.Attempts)
         {
             if (attempt is null || attempt.Data.IsDefaultOrEmpty || attempt.WriteMask.IsDefault || attempt.WriteMask.Length != attempt.Data.Length || attempt.ByteOffsetRelative < 0 || (attempt.ByteOffsetRelative & 3) != 0 || (attempt.PacketLength & 3) != 0)
@@ -92,7 +100,7 @@ public static class NativeBattleCommonPacketArena
                 }
                 offset = runEnd;
             }
-            stores.Add(new(address, attempt.Data, attempt.WriteMask));
+            stores?.Add(new(address, attempt.Data, attempt.WriteMask));
             if (attempt.Primitive is not { } primitive)
             {
                 continue;
@@ -106,7 +114,14 @@ public static class NativeBattleCommonPacketArena
             links.Prepend(orderingBucket ?? primitive.Bucket, new(bank, process.PacketBuffer, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, pilotGeometry: primitive.PilotGeometry, screenCoverage: primitive.ScreenCoverage, sceneCapture: primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
             if (linked)
             {
-                stores.Add(new(address, ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleLogicalOrdering.LinkBytes(links.LastHeaderLink)), KnownLinkMask));
+                if (stores is null)
+                {
+                    singleLink = links.LastHeaderLink;
+                }
+                else
+                {
+                    stores.Add(new(address, ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleLogicalOrdering.LinkBytes(links.LastHeaderLink)), KnownLinkMask));
+                }
             }
             acceptedEnd = Math.Max(acceptedEnd, end);
         }
@@ -114,6 +129,15 @@ public static class NativeBattleCommonPacketArena
         {
             throw new InvalidDataException("Native common packet accepted extent differs from its final physical cursor.");
         }
-        return new(process.ApplyCommonWrites(stores.ToImmutable()) with { ByteCursor = checked(start + batch.AllocationBytes) }, links.Commit());
+        if (singlePacketTransaction is not null)
+        {
+            NativeBattleGfGeometryAttempt attempt = batch.Attempts[0];
+            singlePacketTransaction.AppendPacket(process, checked(start + attempt.ByteOffsetRelative), attempt.Data.AsSpan(), attempt.WriteMask.AsSpan(), singleLink);
+        }
+        else
+        {
+            process = process.ApplyCommonWrites(stores!.ToImmutable());
+        }
+        return (process with { ByteCursor = checked(start + batch.AllocationBytes) }, links.Commit());
     }
 }
