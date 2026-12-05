@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Rendering;
+using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Memoria.FF8;
@@ -24,18 +26,26 @@ public sealed partial class GpuTriangleRenderer
         HashSet<PixelImage> retained = new(PresentedTextureImages, ReferenceEqualityComparer.Instance);
         retained.ExceptWith(retiredImages ?? []);
         retained.UnionWith(required);
-        if (retained.Count > maximumCachedTextures || retained.Sum(image => (long)image.Pixels.Length * 4) > maximumCachedTextureBytes)
+        if (retained.Count > maximumCachedTextures || retained.Sum(RgbaTextureBytes) > maximumCachedTextureBytes)
         {
             throw new InvalidDataException("The active texture update exceeds the graphics publication budget. Import a smaller coherent selection or reduce image resolution.");
         }
-        List<(PixelImage Image, Texture2D Texture)> prepared = [];
+        List<(PixelImage Image, Texture2D Texture, long Bytes, bool BlockCompressed)> prepared = [];
         try
         {
             foreach (PixelImage image in candidates)
             {
-                Texture2D texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
-                prepared.Add((image, texture));
-                texture.SetData(image.Pixels);
+                Bc7TextureLevel? source = TextureRegionUpdates.Find(image) is null ? Bc7TextureLevel.Find(image) : null;
+                if (source is not null && CreateBlockTexture(image, source) is { } compressed)
+                {
+                    prepared.Add((image, compressed, source.Blocks.Length, true));
+                }
+                else
+                {
+                    Texture2D texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
+                    prepared.Add((image, texture, RgbaTextureBytes(image), false));
+                    texture.SetData(image.Pixels);
+                }
             }
         }
         catch
@@ -48,10 +58,9 @@ public sealed partial class GpuTriangleRenderer
         }
         return new TexturePublication(() =>
         {
-            foreach ((PixelImage image, Texture2D texture) in prepared)
+            foreach ((PixelImage image, Texture2D texture, long bytes, bool blockCompressed) in prepared)
             {
-                long bytes = (long)image.Pixels.Length * 4;
-                textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), texture, bytes)));
+                textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), texture, bytes, BlockCompressed: blockCompressed)));
                 cachedTextureBytes += bytes;
             }
             for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null && (recentTextures.Count > maximumCachedTextures || cachedTextureBytes > maximumCachedTextureBytes);)

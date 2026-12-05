@@ -1,5 +1,6 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Memoria.FF8;
@@ -13,7 +14,7 @@ public sealed partial class GpuTriangleRenderer
     private int battlePreloadRows;
 
     internal bool HasBattleTexturePreload => battlePreloadIndex < battlePreloadImages.Count;
-    private long BattlePreloadPendingBytes => battlePreloadTexture is null ? 0 : (long)battlePreloadImages[battlePreloadIndex].Pixels.Length * 4;
+    private long BattlePreloadPendingBytes => battlePreloadTexture is null ? 0 : RgbaTextureBytes(battlePreloadImages[battlePreloadIndex]);
 
     internal void BeginBattleTexturePreload(IReadOnlyList<PixelImage> images)
     {
@@ -30,14 +31,34 @@ public sealed partial class GpuTriangleRenderer
         while (HasBattleTexturePreload)
         {
             PixelImage image = battlePreloadImages[battlePreloadIndex];
-            long bytes = (long)image.Pixels.Length * 4;
-            if (textures.TryGetValue(image, out _) || bytes > maximumCachedTextureBytes)
+            if (textures.TryGetValue(image, out _))
             {
                 SkipBattlePreloadImage();
                 continue;
             }
             try
             {
+                if (TextureRegionUpdates.Find(image) is null && Bc7TextureLevel.Find(image) is { } source)
+                {
+                    int encodedBytes = source.Blocks.Length;
+                    if (encodedBytes <= BattlePreloadUploadBytes && encodedBytes <= maximumCachedTextureBytes && CreateBlockTexture(image, source) is { } compressed)
+                    {
+                        MakeTextureCacheRoom(encodedBytes);
+                        textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), compressed, encodedBytes, BlockCompressed: true)));
+                        cachedTextureBytes += encodedBytes;
+                        SkipBattlePreloadImage();
+                        return;
+                    }
+                    // Keep the CPU fallback lazy when entry cannot import the encoded image within its budget.
+                    SkipBattlePreloadImage();
+                    continue;
+                }
+                long bytes = RgbaTextureBytes(image);
+                if (bytes > maximumCachedTextureBytes)
+                {
+                    SkipBattlePreloadImage();
+                    continue;
+                }
                 if (battlePreloadTexture is null)
                 {
                     MakeTextureCacheRoom(bytes);

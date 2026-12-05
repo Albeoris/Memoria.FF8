@@ -22,7 +22,7 @@ public sealed partial class DemasterTextureResolver
             return null;
         }
         ValidateExplicitTextureLayout(file);
-        DecodedModImage? decoded = ModImageDecoder.TryDecodeForPreload(file, byteBudget);
+        DecodedModImage? decoded = ModImageDecoder.TryDecodeForPreload(file, byteBudget, retainBc7: true);
         if (decoded is not null)
         {
             ValidateContentImageDimensions(file, upload, decoded);

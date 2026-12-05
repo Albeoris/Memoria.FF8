@@ -76,7 +76,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             if (image is not null && seen.Add(image.Image))
             {
                 images.Add(image);
-                remaining -= image.MipLevels.Sum(level => level.Pixels.LongLength * 4);
+                remaining -= image.MipLevels.Sum(level => (long)level.Width * level.Height * 4);
             }
         }
     }

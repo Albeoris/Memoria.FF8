@@ -45,6 +45,43 @@ public static class TextureImageDecoder
         }
     }
 
+    // The caller supplies its private, version-checked file buffer and transfers ownership on success.
+    internal static DecodedTextureImage? RetainBc7Levels(byte[] bytes, string path)
+    {
+        if (!Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase) || !IsDdsDx10Texture(bytes) || (Read(bytes, 80) & 4) == 0 || Read(bytes, 84) != 0x30315844 || Read(bytes, 128) is not (98 or 99))
+        {
+            return null;
+        }
+
+        (int width, int height, int mipCount) = ReadDdsDimensions(bytes);
+        int offset = 148;
+        List<PixelImage> levels = new(mipCount);
+        for (int mip = 0; mip < mipCount; mip++)
+        {
+            int pitch = BlockRowPitch(width, CompressionFormat.Bc7);
+            int length = checked(pitch * ((height + 3) / 4));
+            Require(bytes, offset, length);
+            ReadOnlyMemory<byte> blocks = bytes.AsMemory(offset, length);
+            for (int block = 0; block < length; block += 16)
+            {
+                if (blocks.Span[block] == 0)
+                {
+                    // Hardware and the CPU library need not choose the same color for an invalid BC7 mode.
+                    return null;
+                }
+            }
+            int mipWidth = width;
+            int mipHeight = height;
+            PixelImage image = PixelImage.FromDeferredPixels(width, height, () => DecodeBlocks(new BcDecoder(), blocks.Span, mipWidth, mipHeight, CompressionFormat.Bc7));
+            new Bc7TextureLevel(blocks, pitch).Register(image);
+            levels.Add(image);
+            offset += length;
+            width = Math.Max(1, width / 2);
+            height = Math.Max(1, height / 2);
+        }
+        return new(levels[0], levels.AsReadOnly());
+    }
+
     private static DecodedTextureImage DecodeCore(byte[] bytes, string path)
     {
         if (Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase))
@@ -180,7 +217,7 @@ public static class TextureImageDecoder
             };
             if (fourCc == 0x30315844)
             {
-                if (bytes.Length < 148 || Read(bytes, 132) != 3 || Read(bytes, 140) != 1 || (Read(bytes, 136) & 4) != 0)
+                if (!IsDdsDx10Texture(bytes))
                 {
                     throw new NotSupportedException("DDS DX10 texture must be one two-dimensional image.");
                 }
@@ -216,14 +253,9 @@ public static class TextureImageDecoder
             Rgba32[] pixels;
             if (compression is CompressionFormat format)
             {
-                int length = checked(Math.Max(1, (width + 3) / 4) * Math.Max(1, (height + 3) / 4) * (format == CompressionFormat.Bc1 ? 8 : 16));
+                int length = checked(BlockRowPitch(width, format) * ((height + 3) / 4));
                 Require(bytes, offset, length);
-                ColorRgba32[] decoded = decoder.DecodeRaw(bytes.AsSpan(offset, length).ToArray(), width, height, format);
-                pixels = new Rgba32[decoded.Length];
-                for (int i = 0; i < pixels.Length; i++)
-                {
-                    pixels[i] = new Rgba32(decoded[i].r, decoded[i].g, decoded[i].b, decoded[i].a);
-                }
+                pixels = DecodeBlocks(decoder, bytes.AsSpan(offset, length), width, height, format);
                 offset += length;
             }
             else
@@ -250,6 +282,21 @@ public static class TextureImageDecoder
             height = Math.Max(1, height / 2);
         }
         return new(levels[0], levels.AsReadOnly());
+    }
+
+    private static bool IsDdsDx10Texture(ReadOnlySpan<byte> bytes) => bytes.Length >= 148 && Read(bytes, 132) == 3 && Read(bytes, 140) == 1 && (Read(bytes, 136) & 4) == 0;
+
+    private static int BlockRowPitch(int width, CompressionFormat format) => ((width + 3) / 4) * (format == CompressionFormat.Bc1 ? 8 : 16);
+
+    private static Rgba32[] DecodeBlocks(BcDecoder decoder, ReadOnlySpan<byte> blocks, int width, int height, CompressionFormat format)
+    {
+        ColorRgba32[] decoded = decoder.DecodeRaw(blocks.ToArray(), width, height, format);
+        Rgba32[] pixels = new Rgba32[decoded.Length];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = new Rgba32(decoded[i].r, decoded[i].g, decoded[i].b, decoded[i].a);
+        }
+        return pixels;
     }
 
     private static uint Read(ReadOnlySpan<byte> bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset, 4));

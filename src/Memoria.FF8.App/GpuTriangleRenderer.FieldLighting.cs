@@ -227,6 +227,7 @@ public sealed partial class GpuTriangleRenderer
 
     private void ResetFieldShadowTarget(object? sender, EventArgs args)
     {
+        ResetBlockTextureImports();
         ReleaseFieldShadowTarget();
         InvalidatePresentation();
     }

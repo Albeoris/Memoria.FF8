@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Mods;
 
@@ -17,9 +18,14 @@ public static class ModImageDecoder
         return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null)!;
     }
 
-    internal static DecodedModImage? TryDecodeForPreload(ModFile file, long byteBudget)
+    internal static DecodedModImage DecodeWholeContent(ModFile file)
     {
-        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, byteBudget);
+        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null, retainBc7: true)!;
+    }
+
+    internal static DecodedModImage? TryDecodeForPreload(ModFile file, long byteBudget, bool retainBc7 = false)
+    {
+        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, byteBudget, retainBc7);
     }
 
     private sealed class DecodedFileCache
@@ -27,7 +33,7 @@ public static class ModImageDecoder
         private readonly object sync = new();
         private WeakReference<PixelImage>[]? levels;
 
-        public DecodedModImage? Get(ModFile file, long? byteBudget)
+        public DecodedModImage? Get(ModFile file, long? byteBudget, bool retainBc7 = false)
         {
             lock (sync)
             {
@@ -46,10 +52,10 @@ public static class ModImageDecoder
                     }
                     if (complete)
                     {
-                        return byteBudget is long limit && living.Sum(image => image.Pixels.LongLength * 4) > limit ? null : new DecodedModImage(living[0], Array.AsReadOnly(living));
+                        return byteBudget is long limit && living.Sum(image => (long)image.Width * image.Height * 4) > limit ? null : new DecodedModImage(living[0], Array.AsReadOnly(living));
                     }
                 }
-                DecodedModImage? decoded = DecodeFile(file, byteBudget);
+                DecodedModImage? decoded = DecodeFile(file, byteBudget, retainBc7);
                 if (decoded is null)
                 {
                     return null;
@@ -60,7 +66,7 @@ public static class ModImageDecoder
         }
     }
 
-    private static DecodedModImage? DecodeFile(ModFile file, long? byteBudget)
+    private static DecodedModImage? DecodeFile(ModFile file, long? byteBudget, bool retainBc7)
     {
         try
         {
@@ -68,10 +74,24 @@ public static class ModImageDecoder
             {
                 return null;
             }
-            byte[] bytes = file.ReadBytes();
-            if (byteBudget is long budget && (bytes.LongLength > budget || Memoria.FF8.Resources.TextureImageDecoder.EstimateDecodedBytes(bytes, file.RelativePath) > budget))
+            byte[] bytes;
+            if (retainBc7 && file.OpenTextureVersion is { } open)
+            {
+                using FileStream input = open();
+                bytes = GC.AllocateUninitializedArray<byte>(checked((int)input.Length));
+                input.ReadExactly(bytes);
+            }
+            else
+            {
+                bytes = file.ReadBytes();
+            }
+            if (byteBudget is long budget && (bytes.LongLength > budget || TextureImageDecoder.EstimateDecodedBytes(bytes, file.RelativePath) > budget))
             {
                 return null;
+            }
+            if (retainBc7 && TextureImageDecoder.RetainBc7Levels(bytes, file.RelativePath) is { } source)
+            {
+                return new(source.Image, source.MipLevels);
             }
             return Decode(bytes, file.RelativePath);
         }
@@ -94,12 +114,12 @@ public static class ModImageDecoder
         }
         Span<byte> header = stackalloc byte[128];
         int read = stream.ReadAtLeast(header, header.Length, false);
-        return Memoria.FF8.Resources.TextureImageDecoder.EstimateDecodedBytes(header[..read], file.RelativePath) <= byteBudget;
+        return TextureImageDecoder.EstimateDecodedBytes(header[..read], file.RelativePath) <= byteBudget;
     }
 
     public static DecodedModImage Decode(byte[] bytes, string path)
     {
-        Memoria.FF8.Resources.DecodedTextureImage decoded = Memoria.FF8.Resources.TextureImageDecoder.Decode(bytes, path);
+        DecodedTextureImage decoded = TextureImageDecoder.Decode(bytes, path);
         return new DecodedModImage(decoded.Image, decoded.MipLevels);
     }
 }

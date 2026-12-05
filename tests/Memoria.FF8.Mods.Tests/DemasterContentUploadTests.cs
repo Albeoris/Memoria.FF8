@@ -11,6 +11,59 @@ public sealed class DemasterContentUploadTests
 {
     private static readonly ResourceSourceDescriptor Source = new("test", GameDataEdition.Remastered, ["demaster-content-upload"]);
 
+    [Theory]
+    [InlineData(98U)]
+    [InlineData(99U)]
+    public void WholeBc7ContentKeepsOriginalBlocksUntilPixelsAreExposed(uint format)
+    {
+        TextureBuildContext context = Context();
+        string path = Target(context) + ".dds";
+        byte[] bytes = Bc7Dds(format);
+        ModFile file = new("Demaster/Test", ModFormat.Demaster, path, 1, () => bytes);
+        DemasterTextureResolver resolver = Resolver(file);
+        TextureReplacement whole = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
+        Assert.Same(whole.Image, resolver.Resolve(Context())!.Image);
+        Assert.Equal(new[] { (32, 16), (16, 8), (8, 4) }, whole.MipLevels!.Select(level => (level.Width, level.Height)));
+        DecodedTextureImage reference = TextureImageDecoder.Decode(bytes, path);
+        for (int level = 0; level < whole.MipLevels.Count; level++)
+        {
+            PixelImage image = whole.MipLevels[level];
+            Assert.False(image.HasExposedPixels);
+            Bc7TextureLevel retained = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(image));
+            Assert.Equal(image.Width * 4, retained.RowPitch);
+            Assert.Equal(image.Width * image.Height, retained.Blocks.Length);
+            Assert.Equal(reference.MipLevels[level].Pixels, image.Pixels);
+            Assert.Null(Bc7TextureLevel.Find(image));
+        }
+        Rgba32 replacementColor = new(7, 11, 13, 17);
+        whole.Image.Pixels[0] = replacementColor;
+        Assert.Equal(replacementColor, resolver.Resolve(Context())!.Image[0, 0]);
+        Assert.Null(Bc7TextureLevel.Find(whole.Image));
+    }
+
+    [Fact]
+    public void PartialBc7ContentUsesExactWritableCropOfEveryRepresentableLevel()
+    {
+        TextureBuildContext wholeContext = Context();
+        TextureBuildContext cropContext = Context(x: 2, y: 2, regionWidth: 4, regionHeight: 4);
+        byte[] bytes = Bc7Dds(99);
+        ModFile file = new("Demaster/Test", ModFormat.Demaster, Target(wholeContext) + ".dds", 1, () => bytes);
+        DemasterTextureResolver resolver = Resolver(file);
+        TextureReplacement whole = Assert.IsType<TextureReplacement>(resolver.Resolve(wholeContext));
+        Assert.False(whole.Image.HasExposedPixels);
+        TextureReplacement crop = Assert.IsType<TextureReplacement>(resolver.Resolve(cropContext));
+        Assert.Equal(new[] { 8, 4, 2 }, crop.MipLevels!.Select(level => level.Width));
+        DecodedTextureImage reference = TextureImageDecoder.Decode(bytes, file.RelativePath);
+        for (int level = 0; level < crop.MipLevels.Count; level++)
+        {
+            PixelImage image = crop.MipLevels[level];
+            Assert.Equal(reference.MipLevels[level][4 >> level, 4 >> level], image[0, 0]);
+            Assert.Null(Bc7TextureLevel.Find(image));
+        }
+        Assert.True(whole.Image.HasExposedPixels);
+        Assert.Null(Bc7TextureLevel.Find(whole.Image));
+    }
+
     [Fact]
     public void CompleteUploadSharesDecodedPixelsAndMipsAcrossResolverGenerations()
     {
@@ -251,5 +304,21 @@ public sealed class DemasterContentUploadTests
         {
             BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(offset, 4), value);
         }
+    }
+
+    private static byte[] Bc7Dds(uint format)
+    {
+        byte[] bytes = new byte[148 + 512 + 128 + 32];
+        foreach ((int offset, uint value) in new (int, uint)[] { (0, 0x20534444), (4, 124), (12, 16), (16, 32), (28, 3), (76, 32), (80, 4), (84, 0x30315844), (128, format), (132, 3), (140, 1) })
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
+        }
+        for (int block = 148; block < bytes.Length; block += 16)
+        {
+            bytes[block] = 0x40;
+            bytes[block + 3] = unchecked((byte)block);
+            bytes[block + 8] = 0x73;
+        }
+        return bytes;
     }
 }
