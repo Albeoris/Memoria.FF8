@@ -114,6 +114,6 @@ public static class NativeBattleCommonPacketArena
         {
             throw new InvalidDataException("Native common packet accepted extent differs from its final physical cursor.");
         }
-        return new(process.ApplyCommonWrites(stores.ToImmutable()) with { ByteCursor = checked(start + batch.AllocationBytes) }, links.ToImmutable());
+        return new(process.ApplyCommonWrites(stores.ToImmutable()) with { ByteCursor = checked(start + batch.AllocationBytes) }, links.Commit());
     }
 }

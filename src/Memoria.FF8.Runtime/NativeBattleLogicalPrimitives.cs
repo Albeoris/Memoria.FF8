@@ -472,6 +472,13 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             storage.Publish(boundary, callbacks);
             return source.Transaction?.View ?? storage.Root;
         }
+        internal NativeBattleLogicalOrdering Commit()
+        {
+            RequireActive();
+            storage.CommitMark(boundary);
+            disposed = true;
+            return source.Transaction?.View ?? storage.Root;
+        }
         internal NativeBattleLogicalOrdering PublishRoot()
         {
             ToImmutable();
@@ -950,12 +957,14 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             PhysicalPacketAddress identity = PhysicalPacketAddress.From(reference);
             InvalidatePacketRangeCore(identity, words.Length * 4);
             lastHeaderLink = previousAddress;
-            bool existing = bank.Indices.TryGetValue(identity, out int index);
+            OrderingPages<PacketSlot> packetRows = Packets;
+            ref int rowIndex = ref CollectionsMarshal.GetValueRefOrAddDefault(bank.Indices, identity, out bool existing);
+            int index = rowIndex;
             if (existing)
             {
                 if (HasMarks)
                 {
-                    packetUndo.Add((Packets, index, Packets.Slot(index)));
+                    packetUndo.Add((packetRows, index, packetRows.Slot(index)));
                 }
             }
             else
@@ -964,10 +973,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 {
                     indexUndo.Add((bank.Indices, identity));
                 }
-                index = Packets.Count;
-                bank.Indices.Add(identity, index);
+                index = packetRows.Count;
+                rowIndex = index;
             }
-            ref PacketSlot packet = ref (existing ? ref Packets.Slot(index) : ref Packets.AppendSlot());
+            ref PacketSlot packet = ref (existing ? ref packetRows.Slot(index) : ref packetRows.AppendSlot());
             // Populate the retained row in place. Copying this reference-rich struct into a page
             // otherwise issues a bulk GC write barrier for every polygon in the model.
             packet.Reference = reference;
