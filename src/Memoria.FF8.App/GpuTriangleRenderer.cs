@@ -77,6 +77,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private Viewport previousViewport;
     private RenderTarget2D? target;
     private RenderTarget2D? workingTarget;
+    private int targetSampleRequest;
+    private int workingTargetSampleRequest;
     private bool active;
     private int width;
     private int height;
@@ -114,7 +116,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         using MemoryStream bytes = new();
         stream.CopyTo(bytes);
         effect = new Effect(device, bytes.ToArray());
-        device.DeviceReset += ResetFieldShadowTarget;
+        device.DeviceReset += ResetDeviceResources;
         device.DeviceResetting += ResetNativePcTail;
     }
 
@@ -131,6 +133,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal long CachedTextureBytes => cachedTextureBytes;
     internal long TextureCacheBudget => maximumCachedTextureBytes;
     internal int? RequestedMsaaSamples { get; set; }
+    internal int TargetSampleRequest => target is null ? 0 : targetSampleRequest;
     internal bool ReuseResolvedTarget { get; init; }
 #if MEMORIA_NATIVE
     public bool SupportsNativePointAlternatePalette => false;
@@ -160,12 +163,16 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             // The caller has submitted its previous presentation before drawing the next one.
             (workingTarget, target) = (target, null);
+            workingTargetSampleRequest = targetSampleRequest;
         }
-        if (workingTarget is null || workingTarget.Width != width || workingTarget.Height != height || workingTarget.MultiSampleCount != multiSampleCount)
+        // Native Direct3D 12 can allocate eight samples while MonoGame's wrapper reports four.
+        // Reuse a target by the sample count passed to its constructor.
+        if (workingTarget is null || workingTarget.Width != width || workingTarget.Height != height || workingTargetSampleRequest != multiSampleCount)
         {
             InvalidateFieldShadow();
             workingTarget?.Dispose();
             workingTarget = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color, DepthFormat.Depth24, multiSampleCount, RenderTargetUsage.PreserveContents);
+            workingTargetSampleRequest = multiSampleCount;
         }
         if (this.width != width || this.height != height)
         {
@@ -806,6 +813,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             RestoreDevice();
         }
         (target, workingTarget) = (workingTarget, target);
+        (targetSampleRequest, workingTargetSampleRequest) = (workingTargetSampleRequest, targetSampleRequest);
         PresentationVersion++;
         for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null;)
         {
@@ -1151,8 +1159,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         DrainDiscardedPublicationTextures();
         Abort();
         DisposeNativePcTail();
-        target?.Dispose();
-        workingTarget?.Dispose();
+        ReleaseRenderTargets();
         centreCaptureTarget?.Dispose();
         centreCaptureEffect?.Dispose();
         centreCaptureBatch?.Dispose();
@@ -1166,7 +1173,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         DisposeColorGrade();
         effect.Dispose();
-        device.DeviceReset -= ResetFieldShadowTarget;
+        device.DeviceReset -= ResetDeviceResources;
         device.DeviceResetting -= ResetNativePcTail;
         ReleaseFieldShadowTarget();
         foreach (BlendState blend in blends.Values)

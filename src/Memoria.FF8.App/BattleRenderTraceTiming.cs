@@ -30,6 +30,7 @@ internal struct BattleRenderTraceFrame
     internal int Width;
     internal int Height;
     internal int Samples;
+    internal int SampleRequest;
     internal BattleRenderTracePath Path;
     internal long Preparation;
     internal long Resources;

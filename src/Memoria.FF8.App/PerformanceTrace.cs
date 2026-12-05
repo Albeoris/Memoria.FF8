@@ -13,7 +13,7 @@ internal sealed class PerformanceTrace
         "battle_callbacks,battle_setup_ms,battle_requests_effects_ms,battle_packets_contacts_status_ms,battle_models_ms,battle_stage_commit_ms,battle_camera_sound_ms,battle_ordering_ms,battle_render_tail_ms,battle_scene_replay_ms,battle_completion_ms," +
         "battle_render_path,battle_stage_id,battle_target_width,battle_target_height,battle_target_msaa,battle_render_prepare_ms,battle_render_resources_ms,battle_render_replay_ms,battle_raster_begin_ms,battle_raster_submit_ms,battle_raster_texture_upload_ms,battle_raster_readback_ms,battle_raster_end_ms," +
         "battle_gpu_draws,battle_gpu_vertices,battle_vertex_uploads,battle_vertex_upload_bytes,battle_texture_uploads,battle_texture_upload_bytes,battle_readbacks,battle_readback_bytes,battle_draws_texture_capacity,battle_draws_material_change,battle_draws_primitive_change,battle_draws_vertex_capacity,battle_draws_capture,battle_draws_end,battle_draws_other," +
-        "battle_gpu_source_frame,battle_gpu_ms,battle_gpu_timing_status,battle_gpu_samples_skipped,battle_render_thread_cycles,battle_texture_decode_ms,battle_texture_decodes,battle_texture_decoded_pixels,battle_model_replace_ms,battle_model_replace_calls,battle_model_replace_images,battle_model_replace_pixels,battle_effect_replace_ms,battle_texture_cache_bytes,battle_texture_cache_budget_bytes";
+        "battle_gpu_source_frame,battle_gpu_ms,battle_gpu_timing_status,battle_gpu_samples_skipped,battle_render_thread_cycles,battle_texture_decode_ms,battle_texture_decodes,battle_texture_decoded_pixels,battle_model_replace_ms,battle_model_replace_calls,battle_model_replace_images,battle_model_replace_pixels,battle_effect_replace_ms,battle_texture_cache_bytes,battle_texture_cache_budget_bytes,battle_target_msaa_requested";
     private readonly StringBuilder row = new(512);
     private StreamWriter? writer;
     private long previousPresent;
@@ -102,7 +102,7 @@ internal sealed class PerformanceTrace
                 row.Append(CultureInfo.InvariantCulture, $",{gpuSample?.Frame},{gpuSample?.Milliseconds:F3},{gpuStatus},{gpuSkipped}");
                 BattleTextureTrace textures = BattleRender.Textures;
                 row.Append(CultureInfo.InvariantCulture, $",{render.RenderThreadCycles},{Ms(textures.DecodeTicks):F3},{textures.Decodes},{textures.DecodedPixels},{Ms(textures.ModelReplacementTicks):F3},{textures.ModelReplacementCalls},{textures.ModelReplacementImages},{textures.ModelReplacementPixels},{Ms(textures.EffectReplacementTicks):F3}");
-                row.Append(CultureInfo.InvariantCulture, $",{render.TextureCacheBytes},{render.TextureCacheBudget}");
+                row.Append(CultureInfo.InvariantCulture, $",{render.TextureCacheBytes},{render.TextureCacheBudget},{render.SampleRequest}");
                 writer.WriteLine(row);
                 if (presentEnd >= nextFlush)
                 {

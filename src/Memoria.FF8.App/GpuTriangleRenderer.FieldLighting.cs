@@ -225,12 +225,21 @@ public sealed partial class GpuTriangleRenderer
         previousShadowLight = null;
     }
 
-    private void ResetFieldShadowTarget(object? sender, EventArgs args)
+    private void ResetDeviceResources(object? sender, EventArgs args)
     {
         ResetBlockTextureImports();
         ClearNativePageUploads();
+        ReleaseRenderTargets();
         ReleaseFieldShadowTarget();
         InvalidatePresentation();
+    }
+
+    private void ReleaseRenderTargets()
+    {
+        target?.Dispose();
+        target = null;
+        workingTarget?.Dispose();
+        workingTarget = null;
     }
 
     private void ReleaseFieldShadowTarget()

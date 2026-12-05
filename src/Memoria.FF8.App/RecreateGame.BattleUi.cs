@@ -738,6 +738,7 @@ internal sealed partial class RecreateGame
                 trace.Frame.Width = size.Width;
                 trace.Frame.Height = size.Height;
                 trace.Frame.Samples = tracedGpu?.Target.MultiSampleCount ?? 0;
+                trace.Frame.SampleRequest = tracedGpu?.TargetSampleRequest ?? 0;
                 trace.Frame.TextureCacheBytes = tracedGpu?.CachedTextureBytes ?? 0;
                 trace.Frame.TextureCacheBudget = tracedGpu?.TextureCacheBudget ?? 0;
             }
