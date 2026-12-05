@@ -405,21 +405,41 @@ public sealed partial class BattleRenderer
         }
     }
 
-    private readonly record struct NativeBattlePilotPrimitiveSample(bool IsActive, NativeBattlePilotGeometryReference Earlier, NativeBattlePilotCornerSampler Corners, ushort Flags, float? BucketDepth, bool Perspective, float VertexWeight, float BucketMix, float CoordinateScale, bool ScreenSpace, ushort? FocalOverride);
+    private struct NativeBattlePilotPrimitiveSample
+    {
+        internal bool IsActive;
+        internal NativeBattlePilotGeometryReference Earlier;
+        internal NativeBattlePilotCornerSampler Corners;
+        internal ushort Flags;
+        internal float? BucketDepth;
+        internal bool Perspective;
+        internal float VertexWeight;
+        internal float BucketMix;
+        internal float CoordinateScale;
+        internal bool ScreenSpace;
+        internal ushort? FocalOverride;
+    }
 
-    private NativeBattlePilotPrimitiveSample PreparePilotPrimitiveSample(in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDepthState depthState, bool perspective, int commandIndex = -1)
+    private void PreparePilotPrimitiveSample(in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDepthState depthState, bool perspective, ref NativeBattlePilotPrimitiveSample sample, int commandIndex = -1)
     {
         if (activePilotInterval is not { } interval || command.Pilot is not { IsEmpty: false } earlier)
         {
-            return default;
+            sample.IsActive = false;
+            return;
         }
-        NativeBattlePilotCornerSampler corners = interval.PrepareCorners(earlier, pilotAlpha, commandIndex);
-        float vertexWeight = perspective ? (float)((depthState.RemainingWeight < 0.99999999 ? depthState.RemainingWeight : (double)depthState.RemainingWeight - NativeBattlePrimitiveDepthState.DepthBias) / 65536) : 0;
-        ushort flags = command.Flags20;
-        float coordinateScale = (flags & 1) != 0 ? 0.125f : 1;
+
+        sample.Earlier = earlier;
+        sample.Corners = interval.PrepareCorners(earlier, pilotAlpha, commandIndex);
+        sample.Perspective = perspective;
+        sample.VertexWeight = perspective ? (float)((depthState.RemainingWeight < 0.99999999 ? depthState.RemainingWeight : (double)depthState.RemainingWeight - NativeBattlePrimitiveDepthState.DepthBias) / 65536) : 0;
+        sample.Flags = command.Flags20;
+        sample.CoordinateScale = (sample.Flags & 1) != 0 ? 0.125f : 1;
         float step = Math.Max((float)(0.9985 / (2 * NativeBattlePrimitiveOrdering.BattleTableLength)), 1f / 65536);
-        float? bucketDepth = command.OrderingBucket is int bucket ? bucket * step : null;
-        return new(true, earlier, corners, flags, bucketDepth, perspective, vertexWeight, depthState.BucketMix, coordinateScale, earlier.ScreenSpace, earlier.FocalLengthOverride);
+        sample.BucketDepth = command.OrderingBucket is int bucket ? bucket * step : null;
+        sample.BucketMix = depthState.BucketMix;
+        sample.ScreenSpace = earlier.ScreenSpace;
+        sample.FocalOverride = earlier.FocalLengthOverride;
+        sample.IsActive = true;
     }
 
     private bool TrySamplePilotCorner(in NativeBattlePilotPrimitiveSample sample, in NativeBattlePrimitiveViewportProjector viewport, int corner, out Vector2 position, out NativeBattlePrimitiveDepthVertex depthVertex)

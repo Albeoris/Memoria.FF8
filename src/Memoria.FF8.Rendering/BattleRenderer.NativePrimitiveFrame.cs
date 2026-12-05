@@ -314,6 +314,8 @@ public sealed partial class BattleRenderer
         // Each selection still uses its ordered texture window and UV coverage as the lookup key.
         BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
         NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage);
+        NativeBattleLogicalCommandView command = default;
+        NativeBattlePilotPrimitiveSample pilot = default;
         while (commands.MoveNext())
         {
             ref readonly NativeBattleLogicalResolvedCommand resolved = ref commands.Current;
@@ -322,7 +324,7 @@ public sealed partial class BattleRenderer
             {
                 continue;
             }
-            NativeBattleLogicalCommandView command = resolved.Command.Resolve();
+            resolved.Command.Resolve(ref command);
             NativeBattlePrimitiveDrawMode drawMode = resolved.DrawMode;
             NativeBattleSamplerState sampledStageSampler = samplerState;
             if (TextureFiltering && command.Pilot.ForeignSurface is null)
@@ -479,7 +481,14 @@ public sealed partial class BattleRenderer
                     }
                 }
             }
-            NativeBattlePilotPrimitiveSample pilot = commandIndex < 0 || command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image ? default : PreparePilotPrimitiveSample(command, state, perspective, commandIndex);
+            if (commandIndex < 0 || command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image)
+            {
+                pilot.IsActive = false;
+            }
+            else
+            {
+                PreparePilotPrimitiveSample(command, state, perspective, ref pilot, commandIndex);
+            }
             NativeBattlePrimitiveViewportProjector viewport = default;
             PrimitiveVertex At(in NativeBattleLogicalCommandView command, in NativeBattlePilotPrimitiveSample pilot, int corner, NativeBattlePrimitiveDepthVertex selectedDepth, ReadOnlySpan<uint> words, ReadOnlySpan<BattleSceneScreenPoint> points)
             {
@@ -1205,7 +1214,11 @@ public sealed partial class BattleRenderer
         int y = unchecked((short)(command.WordSpan[1] >> 16));
         int width = point ? (command.Flags20 & 1) != 0 ? 1 : 8 : (ushort)command.WordSpan[2];
         int height = point ? width : (ushort)(command.WordSpan[2] >> 16);
-        NativeBattlePilotPrimitiveSample pilot = command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image ? default : PreparePilotPrimitiveSample(command, frame.LastDepthState!, perspective);
+        NativeBattlePilotPrimitiveSample pilot = default;
+        if (command.SceneCapture?.Kind != NativeBattleSceneCaptureKind.Image)
+        {
+            PreparePilotPrimitiveSample(command, frame.LastDepthState!, perspective, ref pilot);
+        }
         NativeBattlePrimitiveViewportProjector viewport = default;
         PrimitiveVertex At(in NativeBattleLogicalCommandView command, in NativeBattlePilotPrimitiveSample pilot, int px, int py, int corner)
         {

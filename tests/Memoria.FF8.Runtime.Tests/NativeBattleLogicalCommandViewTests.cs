@@ -38,6 +38,18 @@ public sealed class NativeBattleLogicalCommandViewTests
         Assert.Equal(60, view.VertexPayloadSpan[1]);
         Assert.Equal(new BattleSceneScreenPoint(0, 8), view.ProjectedCoordinateSpan[2]);
         Assert.Equal("party-10", view.PresentationActorId);
+
+        NativeBattleLogicalCommandView retained = view;
+        NativeBattleLogicalCommandReference literal = new NativeBattleLogicalCommand(new("other", 1, 44), 1, 0x20, [0x200000FF, 0, 8, 8 << 16], 1, [], null) { OrderingBucket = 17 };
+        literal.Resolve(ref view);
+        AssertMatches(literal, view);
+        Assert.True(view.Pilot.IsEmpty);
+        Assert.Null(view.SceneCapture);
+        Assert.False(view.HasProjectedCoordinates);
+        AssertMatches(reference, retained);
+
+        reference.Resolve(ref view);
+        AssertMatches(reference, view);
     }
 
     [Fact]
@@ -88,9 +100,10 @@ public sealed class NativeBattleLogicalCommandViewTests
     private static uint ResolveMany(NativeBattleLogicalCommandReference raw, NativeBattleLogicalCommandReference authored)
     {
         uint result = 0;
+        NativeBattleLogicalCommandView view = default;
         for (int index = 0; index < 2048; index++)
         {
-            NativeBattleLogicalCommandView view = ((index & 1) == 0 ? raw : authored).Resolve();
+            ((index & 1) == 0 ? raw : authored).Resolve(ref view);
             result += view.WordSpan[index & 3] + (uint)view.VertexPayloadSpan[0] + view.Opcode;
         }
         return result;

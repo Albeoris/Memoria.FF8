@@ -67,12 +67,25 @@ public readonly record struct NativeBattleLogicalCommandReference
 
     public NativeBattleLogicalCommandView Resolve()
     {
-        return owner switch
+        NativeBattleLogicalCommandView view = default;
+        Resolve(ref view);
+        return view;
+    }
+
+    /// <summary>Reads this command into the caller's existing local view.</summary>
+    public void Resolve(scoped ref NativeBattleLogicalCommandView view)
+    {
+        switch (owner)
         {
-            NativeBattlePlacedModelPrimitives placement => new(placement, row, bucket),
-            NativeBattleLogicalCommand command => new(command),
-            _ => throw new InvalidOperationException("Native command reference has no authored backing.")
-        };
+            case NativeBattlePlacedModelPrimitives placement:
+                view.Read(placement, row, bucket);
+                break;
+            case NativeBattleLogicalCommand command:
+                view.Read(command);
+                break;
+            default:
+                throw new InvalidOperationException("Native command reference has no authored backing.");
+        }
     }
 
     private NativeBattleImmutableSlice<uint> ReadModelCommandWords(NativeBattlePlacedModelPrimitives model)

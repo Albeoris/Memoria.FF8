@@ -1,12 +1,12 @@
 namespace Memoria.FF8.Runtime;
 
 /// <summary>Drawing data from one immutable command backing, resolved at the point of consumption.</summary>
-public readonly ref struct NativeBattleLogicalCommandView
+public ref struct NativeBattleLogicalCommandView
 {
-    private readonly ReadOnlySpan<int> vertexPayload;
-    private readonly bool hasVertexPayload;
+    private ReadOnlySpan<int> vertexPayload;
+    private bool hasVertexPayload;
 
-    internal NativeBattleLogicalCommandView(NativeBattleLogicalCommand command)
+    internal void Read(NativeBattleLogicalCommand command)
     {
         Packet = command.Packet;
         WordOffset = command.WordOffset;
@@ -29,7 +29,7 @@ public readonly ref struct NativeBattleLogicalCommandView
         ProjectedCoordinateSpan = command.ProjectedCoordinateSpan;
     }
 
-    internal NativeBattleLogicalCommandView(NativeBattlePlacedModelPrimitives placement, int index, int bucket)
+    internal void Read(NativeBattlePlacedModelPrimitives placement, int index, int bucket)
     {
         ref readonly NativeBattleModelPrimitiveRow row = ref placement.Batch.ReadRow(index);
         ref readonly NativeBattleModelEmission emission = ref placement.Batch.ReadRawEmission(row.Emission);
@@ -54,20 +54,20 @@ public readonly ref struct NativeBattleLogicalCommandView
         ProjectedCoordinateSpan = coordinates.GetValueOrDefault().AsSpan();
     }
 
-    public NativeBattlePrimitiveReference Packet { get; }
-    public int WordOffset { get; }
-    public byte Opcode { get; }
-    public ushort Flags20 { get; }
-    public int? ModuleDraw { get; }
-    public int? OrderingBucket { get; }
-    public string? TextureSourceOwner { get; }
-    public string? PresentationActorId { get; }
-    public NativeBattleModelTextureOwner? ModelTextureOwner { get; }
-    public NativeBattleScreenCoverage? ScreenCoverage { get; }
-    public NativeBattleSceneCapture? SceneCapture { get; }
-    public NativeBattlePilotGeometryReference Pilot { get; }
-    public ReadOnlySpan<uint> WordSpan { get; }
-    public ReadOnlySpan<int> VertexPayloadSpan => hasVertexPayload ? vertexPayload : throw new InvalidDataException("Native command has no original proxy depth fields.");
-    public ReadOnlySpan<BattleSceneScreenPoint> ProjectedCoordinateSpan { get; }
-    public bool HasProjectedCoordinates { get; }
+    public NativeBattlePrimitiveReference Packet { readonly get; private set; }
+    public int WordOffset { readonly get; private set; }
+    public byte Opcode { readonly get; private set; }
+    public ushort Flags20 { readonly get; private set; }
+    public int? ModuleDraw { readonly get; private set; }
+    public int? OrderingBucket { readonly get; private set; }
+    public string? TextureSourceOwner { readonly get; private set; }
+    public string? PresentationActorId { readonly get; private set; }
+    public NativeBattleModelTextureOwner? ModelTextureOwner { readonly get; private set; }
+    public NativeBattleScreenCoverage? ScreenCoverage { readonly get; private set; }
+    public NativeBattleSceneCapture? SceneCapture { readonly get; private set; }
+    public NativeBattlePilotGeometryReference Pilot { readonly get; private set; }
+    public ReadOnlySpan<uint> WordSpan { readonly get; private set; }
+    public readonly ReadOnlySpan<int> VertexPayloadSpan => hasVertexPayload ? vertexPayload : throw new InvalidDataException("Native command has no original proxy depth fields.");
+    public ReadOnlySpan<BattleSceneScreenPoint> ProjectedCoordinateSpan { readonly get; private set; }
+    public bool HasProjectedCoordinates { readonly get; private set; }
 }

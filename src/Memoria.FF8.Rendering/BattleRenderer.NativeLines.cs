@@ -24,7 +24,8 @@ public sealed partial class BattleRenderer
         depthState.Project461220(command.OrderingBucket ?? throw new InvalidDataException("Native LINE2 lacks its original OT bucket."), perspective, command.Flags20, depths, projected);
         int blendMode = drawMode.BlendMode ?? throw new NotSupportedException("Native LINE2 requires its executed ABR.");
         NativeBattlePrimitiveColorState colorState = frame.LastColorState ?? throw new NotSupportedException("Native LINE2 requires its retained diffuse color owner.");
-        NativeBattlePilotPrimitiveSample pilot = PreparePilotPrimitiveSample(command, depthState, perspective);
+        NativeBattlePilotPrimitiveSample pilot = default;
+        PreparePilotPrimitiveSample(command, depthState, perspective, ref pilot);
         NativeBattlePrimitiveViewportProjector viewport = default;
         PrimitiveVertex a = Vertex(command, pilot, 0, projected[0]);
         PrimitiveVertex b = Vertex(command, pilot, 1, projected[1]);
