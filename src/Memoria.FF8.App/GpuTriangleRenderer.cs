@@ -17,7 +17,7 @@ internal readonly record struct GpuTriangleBatchMetrics(long Draws, long Vertice
 }
 
 /// <summary>Ordered hardware triangle rasterizer; scene decoding remains in the shared rendering library.</summary>
-public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRenderer, IFramebufferCaptureRenderer, IBattlePcFramebufferCaptureRenderer, IWorldTerrainRenderer, IFieldLightingRenderer, IDisposable
+public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRenderer, IFramebufferCaptureRenderer, IBattlePcFramebufferCaptureRenderer, IBattlePcFramebufferTailRenderer, IWorldTerrainRenderer, IFieldLightingRenderer, IDisposable
 {
     internal enum FlushReason { Other, TextureCapacity, MaterialChange, PrimitiveKindChange, Capacity, Capture, End }
 
@@ -109,6 +109,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         stream.CopyTo(bytes);
         effect = new Effect(device, bytes.ToArray());
         device.DeviceReset += ResetFieldShadowTarget;
+        device.DeviceResetting += ResetNativePcTail;
     }
 
     public RenderTarget2D Target => target ?? throw new InvalidOperationException("No scene has been rendered.");
@@ -327,6 +328,42 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private bool TryCaptureCentreColors(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, out Color[] colors)
     {
+        ValidateCentreCapture(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight);
+        int outputWidth = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationWidth;
+        int outputHeight = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationHeight;
+        PrepareCentreCapture(outputWidth, outputHeight);
+        if (!TryRenderCentreCapture(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight, nativeSampling, centreCaptureTarget!))
+        {
+            colors = [];
+            return false;
+        }
+        try
+        {
+            using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
+            colors = ReadCentreCapture(centreCaptureTarget!);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            colors = [];
+            return false;
+        }
+    }
+
+    private Color[] ReadCentreCapture(RenderTarget2D captureTarget)
+    {
+        int pixelCount = checked(captureTarget.Width * captureTarget.Height);
+        if (captureColors.Length != pixelCount)
+        {
+            captureColors = new Color[pixelCount];
+        }
+        captureTarget.GetData(captureColors);
+        RecordReadback(pixelCount);
+        return captureColors;
+    }
+
+    private void ValidateCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight)
+    {
         if (!active || workingTarget is null)
         {
             throw new InvalidOperationException("Active framebuffer capture requires a current triangle scene.");
@@ -336,18 +373,14 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             throw new InvalidDataException("Framebuffer centre capture dimensions must identify the active raster target.");
         }
+    }
+
+    private bool TryRenderCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, RenderTarget2D captureTarget)
+    {
         Flush(FlushReason.Capture);
-        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
         UnbindTerrain();
-        int outputWidth = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationWidth;
-        int outputHeight = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationHeight;
-        PrepareCentreCapture(outputWidth, outputHeight);
-        int pixelCount = checked(outputWidth * outputHeight);
-        if (captureColors.Length != pixelCount)
-        {
-            captureColors = new Color[pixelCount];
-        }
-        colors = captureColors;
+        int outputWidth = captureTarget.Width;
+        int outputHeight = captureTarget.Height;
         RenderTargetBinding[] savedTargets = device.GetRenderTargets();
         Viewport savedViewport = device.Viewport;
         Rectangle savedScissor = device.ScissorRectangle;
@@ -364,7 +397,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             // Unbinding resolves the same MSAA surface used by the full-size capture.
             device.SetRenderTarget(null);
-            device.SetRenderTarget(centreCaptureTarget);
+            device.SetRenderTarget(captureTarget);
             device.Viewport = new(0, 0, outputWidth, outputHeight);
             device.ScissorRectangle = new(0, 0, outputWidth, outputHeight);
             centreCaptureEffect!.CurrentTechnique = centreCaptureEffect.Techniques[nativeSampling.HasValue ? "NativePcCapture" : "CentreCapture"];
@@ -379,7 +412,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             centreCaptureBatch!.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone, centreCaptureEffect);
             try
             {
-                centreCaptureBatch.Draw(workingTarget, new Rectangle(0, 0, outputWidth, outputHeight), Color.White);
+                centreCaptureBatch.Draw(workingTarget!, new Rectangle(0, 0, outputWidth, outputHeight), Color.White);
             }
             finally
             {
@@ -388,12 +421,9 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             device.Textures[0] = null;
             centreCaptureEffect.Parameters["CurrentTexture"].SetValue((Texture2D?)null);
             device.SetRenderTarget(null);
-            centreCaptureTarget!.GetData(colors);
-            RecordReadback(colors.Length);
         }
         catch (InvalidOperationException)
         {
-            colors = [];
             return false;
         }
         finally
@@ -426,6 +456,16 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private void PrepareCentreCapture(int width, int height)
     {
+        PrepareCentreCaptureEffect();
+        if (centreCaptureTarget is null || centreCaptureTarget.Width != width || centreCaptureTarget.Height != height)
+        {
+            centreCaptureTarget?.Dispose();
+            centreCaptureTarget = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        }
+    }
+
+    private void PrepareCentreCaptureEffect()
+    {
         if (centreCaptureEffect is null)
         {
             using Stream stream = typeof(GpuTriangleRenderer).Assembly.GetManifestResourceStream("Memoria.FF8.Shaders.FrameDifference.mgfxo") ?? throw new InvalidOperationException("The framebuffer centre capture effect resource is missing.");
@@ -435,11 +475,6 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             centreCaptureEffect.CurrentTechnique = centreCaptureEffect.Techniques["CentreCapture"];
         }
         centreCaptureBatch ??= new SpriteBatch(device);
-        if (centreCaptureTarget is null || centreCaptureTarget.Width != width || centreCaptureTarget.Height != height)
-        {
-            centreCaptureTarget?.Dispose();
-            centreCaptureTarget = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
-        }
     }
 
     private static uint[] ConvertCaptureArgb(Color[] colors)
@@ -518,7 +553,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private void SubmitStream()
+    private void SubmitStream(GpuPcTailTexture? pcTail = null)
     {
         if (vertexCount == 0)
         {
@@ -555,7 +590,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             device.SetVertexBuffer(buffer);
             for (int index = 0; index < batchCount; index++)
             {
-                SubmitBatch(batches[index], compact);
+                SubmitBatch(batches[index], compact, pcTail);
             }
         }
         finally
@@ -565,12 +600,19 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private void SubmitBatch(in GpuTriangleBatch batch, bool compact)
+    private void SubmitBatch(in GpuTriangleBatch batch, bool compact, GpuPcTailTexture? pcTail)
     {
         try
         {
-            effect.CurrentTechnique = effect.Techniques[fieldShadowPass ? "FieldShadowTechnique" : batch.Material.FieldLighting != FieldLightingPass.None ? "FieldLightingTechnique" : compact ? "ScreenTriangleTechnique" : "TriangleTechnique"];
-            SamplerState sampler = ApplyMaterialState(batch.Material);
+            effect.CurrentTechnique = effect.Techniques[pcTail.HasValue ? compact ? "ScreenNativePcTailTechnique" : "NativePcTailTechnique" : fieldShadowPass ? "FieldShadowTechnique" : batch.Material.FieldLighting != FieldLightingPass.None ? "FieldLightingTechnique" : compact ? "ScreenTriangleTechnique" : "TriangleTechnique"];
+            SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue);
+            if (pcTail is { } captured)
+            {
+                effect.Parameters["NativePcCaptureMaximum"].SetValue(captured.ChannelMaximum);
+                effect.Parameters["NativePcCaptureDiffuse"].SetValue(captured.Diffuse);
+                effect.Parameters[TextureNames[0]].SetValue(captured.Texture);
+                effect.Parameters[TextureSizeNames[0]].SetValue(new Vector2(captured.Texture.Width, captured.Texture.Height));
+            }
             for (int slot = 0; slot < batch.BindingCount; slot++)
             {
                 BindTexture(slot, bindings[batch.BindingStart + slot]!, batch.Material.DynamicTexture);
@@ -686,7 +728,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         effect.Parameters[TextureSizeNames[slot]].SetValue(new Vector2(image.Width, image.Height));
     }
 
-    private SamplerState ApplyMaterialState(in TriangleMaterial material)
+    private SamplerState ApplyMaterialState(in TriangleMaterial material, bool hasDeviceTexture = false)
     {
         ApplyColorGradeState(material.ColorGrade);
         effect.Parameters["SceneSun"].SetValue(new Vector4(material.SceneSun.Direction.X, material.SceneSun.Direction.Y, material.SceneSun.Direction.Z, material.SceneSun.Strength));
@@ -702,7 +744,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             _ => throw new NotSupportedException("Unsupported triangle sampler.")
         };
         float multiplier = material.Blend == TriangleBlend.HalfAdd ? -1f : material.Blend == TriangleBlend.QuarterAdd ? 0.25f : 1;
-        effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is null ? 0 : 1, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
+        effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is not null || hasDeviceTexture ? 1 : 0, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
         effect.Parameters["ActorOpacityParameters"].SetValue(new Vector2(material.ActorOpacity, material.ActorOpacityReplacesAlpha ? 1 : 0));
         effect.Parameters["AlphaParameters"].SetValue(new Vector4(material.MinimumAlpha, material.MaximumAlpha, material.MinimumReciprocalW, multiplier));
         float textureFilter = material.Sampler switch
@@ -1050,6 +1092,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         CancelBattleTexturePreload();
         DrainDiscardedPublicationTextures();
         Abort();
+        DisposeNativePcTail();
         target?.Dispose();
         workingTarget?.Dispose();
         centreCaptureTarget?.Dispose();
@@ -1066,6 +1109,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         DisposeColorGrade();
         effect.Dispose();
         device.DeviceReset -= ResetFieldShadowTarget;
+        device.DeviceResetting -= ResetNativePcTail;
         ReleaseFieldShadowTarget();
         foreach (BlendState blend in blends.Values)
         {

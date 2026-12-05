@@ -14,8 +14,19 @@ public sealed partial class BattleRenderer
     private NativeBattlePcFramebufferCaptureState? displayedPcCapture;
     private NativeBattlePcFramebufferCaptureMaterial? displayedPcMaterial;
     private uint displayedPcColor;
+    private INativeBattlePcFramebufferCaptureSource? pcCaptureSource;
 
-    public NativeBattlePcFramebufferCaptureState PcFramebufferCapture => pcCapture;
+    public NativeBattlePcFramebufferCaptureState PcFramebufferCapture
+    {
+        get
+        {
+            if (pcCaptureSource is { } source)
+            {
+                pcCapture = source.ReadPixels(pcCapture);
+            }
+            return pcCapture;
+        }
+    }
 
     private void DrawNativePcRenderTail(NativeBattlePcRenderTailReceipt? receipt, NativeBattlePrimitiveCapabilities? capabilities)
     {
@@ -45,6 +56,22 @@ public sealed partial class BattleRenderer
             throw new NotSupportedException("A retained PC capture texture cannot change device channel masks without an explicit resource recreation.");
         }
         pcCaptureFormat = profile.Format;
+        ImmutableArray<NativeBattlePcRenderVertex> native = receipt.QuadVertices56D5F0();
+        Span<TriangleVertex> vertices = stackalloc TriangleVertex[4];
+        for (int index = 0; index < native.Length; index++)
+        {
+            NativeBattlePcRenderVertex vertex = native[index];
+            vertices[index] = new(new((float)(((double)vertex.X + 0.5) * Width / profile.SurfaceWidth), (float)(((double)vertex.Y + 0.5) * Height / profile.SurfaceHeight)), vertex.Z, vertex.ReciprocalW, new(vertex.U, vertex.V), Vector4.One);
+        }
+        if (TriangleRenderer is IBattlePcFramebufferTailRenderer tail && tail.TryDrawBattlePcFramebufferTail(pcCaptureSource, profile, receipt.Viewport, vertices, selectedBlend, receipt.ColorArgb) is { } directCapture)
+        {
+            pcCaptureSource = directCapture;
+            DrawnTriangles += 2;
+            return;
+        }
+
+        _ = PcFramebufferCapture;
+        pcCaptureSource = null;
         PixelImage image;
         if (TriangleRenderer is IBattlePcFramebufferCaptureRenderer nativeCapture)
         {
@@ -70,8 +97,6 @@ public sealed partial class BattleRenderer
             image = new(NativeBattlePcFramebufferCaptureState.Size, NativeBattlePcFramebufferCaptureState.Size);
             WritePcCaptureImage(image, profile, material, receipt.ColorArgb);
         }
-        ImmutableArray<NativeBattlePcRenderVertex> native = receipt.QuadVertices56D5F0();
-        TriangleVertex[] vertices = native.Select(vertex => new TriangleVertex(new((float)(((double)vertex.X + 0.5) * Width / profile.SurfaceWidth), (float)(((double)vertex.Y + 0.5) * Height / profile.SurfaceHeight)), vertex.Z, vertex.ReciprocalW, new(vertex.U, vertex.V), Vector4.One)).ToArray();
         if (TriangleRenderer is { } renderer)
         {
             TriangleMaterial triangleMaterial = new(image, selectedBlend, TriangleDepthComparison.LessEqual, false, 0, TriangleSampler.PointClamp);
@@ -124,7 +149,7 @@ public sealed partial class BattleRenderer
         }
     }
 
-    private void RasterPcRenderTail(TriangleVertex[] vertices, PixelImage image, NativeBattlePcFramebufferBlend blend)
+    private void RasterPcRenderTail(ReadOnlySpan<TriangleVertex> vertices, PixelImage image, NativeBattlePcFramebufferBlend blend)
     {
         float left = vertices[0].Position.X;
         float top = vertices[0].Position.Y;

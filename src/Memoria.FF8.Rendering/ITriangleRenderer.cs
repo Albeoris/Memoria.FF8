@@ -110,6 +110,18 @@ public interface IBattlePcFramebufferCaptureRenderer
     NativeBattlePcFramebufferCaptureState CaptureBattlePcFramebuffer(NativeBattlePcFramebufferCaptureState previous, NativeBattlePcFramebufferCaptureProfile profile, NativeBattlePcRenderViewport viewport);
 }
 
+/// <summary>Retained PC capture pixels that can be materialized for CPU inspection.</summary>
+public interface INativeBattlePcFramebufferCaptureSource
+{
+    NativeBattlePcFramebufferCaptureState ReadPixels(NativeBattlePcFramebufferCaptureState previous);
+}
+
+/// <summary>Optional presentation of the PC framebuffer feedback quad on the raster device.</summary>
+public interface IBattlePcFramebufferTailRenderer
+{
+    INativeBattlePcFramebufferCaptureSource? TryDrawBattlePcFramebufferTail(INativeBattlePcFramebufferCaptureSource? previous, NativeBattlePcFramebufferCaptureProfile profile, NativeBattlePcRenderViewport viewport, ReadOnlySpan<TriangleVertex> vertices, TriangleBlend blend, uint diffuseArgb);
+}
+
 /// <summary>Optional readback of the active scene after pending triangles have been submitted.</summary>
 public interface IFramebufferCaptureRenderer
 {

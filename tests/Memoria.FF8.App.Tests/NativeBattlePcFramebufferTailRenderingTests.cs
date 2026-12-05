@@ -115,20 +115,28 @@ public sealed class NativeBattlePcFramebufferTailRenderingTests
         }
     }
 
-    [Fact]
-    public void GPU_feedback_fuses_both_point_samples_and_keeps_old_words_and_current_texture_separate()
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 8)]
+    public void GPU_feedback_fuses_both_point_samples_and_keeps_old_words_and_current_texture_separate(bool compact, int msaaSamples)
     {
         const int width = 383, height = 237;
         using GpuTestDevice device = new();
-        using GpuTriangleRenderer gpu = new(device.Device);
+        BattleRenderTraceTiming trace = new();
+        using GpuTriangleRenderer gpu = compact ? GpuTriangleRenderer.CreateBattleRenderer(device.Device) : new(device.Device);
+        gpu.BattleTrace = trace;
+        gpu.RequestedMsaaSamples = msaaSamples;
         BattleRenderer hardware = new(width, height) { TriangleRenderer = gpu };
         BattleRenderer portable = new(width, height) { TriangleRenderer = new PortableCaptureBackend(gpu) };
         NativeBattlePcFramebufferCaptureProfile profile = NativeBattlePcFramebufferCaptureProfile.PrimaryRgba8() with { SurfaceWidth = 317, SurfaceHeight = 229 };
         NativeBattlePrimitiveCapabilities capabilities = NativeBattlePrimitiveCapabilities.PrimaryRgba8() with { PcFramebufferCaptureProfile = profile };
         NativeBattlePrimitiveFrame frame = Frame(true) with { LastPcRenderTail = new(2, new(13, 19, 289, 197)) };
         hardware.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
+        Assert.Equal(0, trace.Frame.ReadbackCount);
+        Assert.Equal(0, gpu.FrameTextureUploadBytes);
         var first = GpuTestDevice.Read(gpu.Target);
         NativeBattlePcFramebufferCaptureState oldWords = hardware.PcFramebufferCapture;
+        Assert.Equal(1, trace.Frame.ReadbackCount);
         portable.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
         Assert.Equal(portable.PcFramebufferCapture.RequirePixels().ToArray(), oldWords.RequirePixels().ToArray());
         Assert.Equal(GpuTestDevice.Read(gpu.Target), first);
@@ -137,10 +145,13 @@ public sealed class NativeBattlePcFramebufferTailRenderingTests
         Assert.Same(oldWords, hardware.PcFramebufferCapture);
         Assert.Equal(0, gpu.FrameTextureUploadBytes);
         var changed = frame with { LastPcRenderTail = new(2, new(7, 11, 280, 203)) };
+        trace.CompleteFrame();
         hardware.RenderNativePrimitiveFrame(changed, null, capabilities: capabilities);
+        Assert.Equal(0, trace.Frame.ReadbackCount);
+        Assert.Equal(0, gpu.FrameTextureUploadBytes);
         Assert.NotSame(oldWords, hardware.PcFramebufferCapture);
-        Assert.Equal(256 * 256 * 4, gpu.FrameTextureUploadBytes);
         NativeBattlePcFramebufferCaptureState newWords = hardware.PcFramebufferCapture;
+        Assert.Equal(1, trace.Frame.ReadbackCount);
         var current = GpuTestDevice.Read(gpu.Target);
         portable.RenderNativePrimitiveFrame(changed, null, capabilities: capabilities);
         Assert.Equal(portable.PcFramebufferCapture.RequirePixels().ToArray(), newWords.RequirePixels().ToArray());
@@ -153,6 +164,17 @@ public sealed class NativeBattlePcFramebufferTailRenderingTests
         portable.RenderNativePrimitiveFrame(reversed, null, capabilities: capabilities);
         Assert.Equal(portable.PcFramebufferCapture.RequirePixels().ToArray(), hardware.PcFramebufferCapture.RequirePixels().ToArray());
         Assert.Equal(GpuTestDevice.Read(gpu.Target), reversePixels);
+
+        hardware.RenderNativePrimitiveFrame(changed, null, capabilities: capabilities);
+        BattleRenderer resized = new(width + 8, height + 4) { TriangleRenderer = gpu };
+        resized.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
+        Assert.Equal(newWords.RequirePixels().ToArray(), hardware.PcFramebufferCapture.RequirePixels().ToArray());
+        var resizedPixels = GpuTestDevice.Read(gpu.Target);
+        device.Device.Reset(device.Device.PresentationParameters);
+        NativeBattlePcFramebufferCaptureState beforeReset = resized.PcFramebufferCapture;
+        resized.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
+        Assert.Equal(beforeReset.RequirePixels().ToArray(), resized.PcFramebufferCapture.RequirePixels().ToArray());
+        Assert.Equal(resizedPixels, GpuTestDevice.Read(gpu.Target));
 
         ushort[] ComputeFirstAgain()
         {

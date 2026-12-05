@@ -12,6 +12,8 @@ float2 ViewportSize;
 float4 MaterialParameters; // texture present, selects alpha, alpha multiplier, positive depth mapping
 float2 ActorOpacityParameters; // opacity, replace native alpha after coverage test
 float4 AlphaParameters; // minimum, maximum, minimum reciprocal W, source RGB multiplier
+float4 NativePcCaptureMaximum;
+float4 NativePcCaptureDiffuse;
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
 float4 SceneSampler; // wrap S, wrap T, min filter, mag filter (glTF enums)
 float4 FogParameters; // start, end, perspective depth, texture filter
@@ -555,7 +557,22 @@ float4 FieldShadowPixel(FieldShadowOutput input) : SV_TARGET0
 }
 
 struct PSOutput { float4 Color : SV_TARGET0; float Depth : SV_DEPTH; };
-PSOutput PixelMainCore(VSOutput input, bool fieldLighting)
+float4 NativePcCaptureColor(float4 sampled)
+{
+    uint4 source = (uint4)round(sampled * 255);
+    uint4 maximum = (uint4)NativePcCaptureMaximum;
+    uint4 diffuse = (uint4)NativePcCaptureDiffuse;
+    uint3 encoded = (source.rgb * maximum.rgb + 127) / 255;
+    uint3 decoded = encoded * 255 / maximum.rgb;
+    uint alpha = diffuse.a;
+    if (maximum.a != 0)
+    {
+        alpha = (source.a * maximum.a / 255) * 255 / maximum.a;
+    }
+    return float4(decoded * diffuse.rgb / 255, alpha) / 255;
+}
+
+PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
 {
     clip(input.Position.x - ClipRectangle.x);
     clip(input.Position.y - ClipRectangle.y);
@@ -592,6 +609,10 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting)
             uv = (input.TextureTexelRectangle.xy + pixel + 0.5) / textureSize;
         }
         float4 texel = SampleSourceTexture(input.TextureSlot, uv);
+        if (nativePcTail)
+        {
+            texel = NativePcCaptureColor(texel);
+        }
         if (FogParameters.w > 2.5)
         {
             // Legacy GL_CLAMP clamps UV first. At the edge the linear footprint still includes the zero border.
@@ -684,11 +705,16 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting)
 }
 PSOutput PixelMain(VSOutput input)
 {
-    return PixelMainCore(input, false);
+    return PixelMainCore(input, false, false);
 }
 PSOutput FieldPixelMain(VSOutput input)
 {
-    return PixelMainCore(input, true);
+    return PixelMainCore(input, true, false);
+}
+
+PSOutput NativePcTailPixelMain(VSOutput input)
+{
+    return PixelMainCore(input, false, true);
 }
 technique TriangleTechnique
 {
@@ -705,6 +731,24 @@ technique ScreenTriangleTechnique
     {
         VertexShader = compile VS_PROFILE ScreenVertexMain();
         PixelShader = compile PS_PROFILE PixelMain();
+    }
+}
+
+technique NativePcTailTechnique
+{
+    pass P0
+    {
+        VertexShader = compile VS_PROFILE VertexMain();
+        PixelShader = compile PS_PROFILE NativePcTailPixelMain();
+    }
+}
+
+technique ScreenNativePcTailTechnique
+{
+    pass P0
+    {
+        VertexShader = compile VS_PROFILE ScreenVertexMain();
+        PixelShader = compile PS_PROFILE NativePcTailPixelMain();
     }
 }
 
