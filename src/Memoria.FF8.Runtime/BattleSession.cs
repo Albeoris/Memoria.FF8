@@ -1325,7 +1325,6 @@ public sealed partial class BattleSession
     private void RestoreValidated(BattleSnapshot snapshot, HostedBattleTerminal? preparedTerminal, NativeBattleTriggerReceipt? preparedRenzokukenTrigger)
     {
         DiagnosticRestoreCount++;
-        ResetDiagnosticCounterOwners();
         if (snapshot.Version != 1 || snapshot.Frame < 0 || !Enum.IsDefined(snapshot.Difficulty) || !Enum.IsDefined(snapshot.Outcome) || snapshot.Combatants is null || snapshot.Combatants.Length != combatants.Count || snapshot.QueuedActions is null || snapshot.Events is null)
         {
             throw new InvalidDataException("Invalid battle snapshot envelope.");

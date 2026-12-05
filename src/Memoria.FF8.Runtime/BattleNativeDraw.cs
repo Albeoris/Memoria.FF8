@@ -8,7 +8,7 @@ public sealed partial class BattleCombatant
     private readonly NativeBattleDrawSlot[] nativeDrawSlots = Enumerable.Repeat(new NativeBattleDrawSlot(0, 0), 4).ToArray();
     public IReadOnlyList<NativeBattleDrawSlot> NativeDrawSlots => Array.AsReadOnly(nativeDrawSlots);
     private readonly HashSet<byte> drawnMagicIds = [];
-    public IReadOnlyCollection<byte> DrawnMagicIds => drawnMagicIds.Order().ToArray();
+    public IReadOnlyCollection<byte> DrawnMagicIds => drawnMagicIds.Count == 0 ? Array.Empty<byte>() : drawnMagicIds.Order().ToArray();
 
     internal void RestoreDrawnMagic(byte[] ids)
     {

@@ -166,14 +166,14 @@ public sealed partial class BattleSession
         {
             return;
         }
-        if (string.IsNullOrWhiteSpace(magicVitals.MagicSystem.EncounterId))
+        MagicSystemState current = magicVitals.MagicSystem;
+        if (string.IsNullOrWhiteSpace(current.EncounterId))
         {
             throw new InvalidDataException("A saved battle magic ledger requires its genuine encounter identity.");
         }
         if (definition.MagicVitals is { } initial)
         {
             MagicSystemState before = initial.MagicSystem;
-            MagicSystemState current = magicVitals.MagicSystem;
             if (before.SharedMagicStock != current.SharedMagicStock || before.InfiniteMagic != current.InfiniteMagic || before.UnlimitedMagic != current.UnlimitedMagic || before.HistoriesInitialized != current.HistoriesInitialized || !before.AttackModes.SequenceEqual(current.AttackModes) || !before.SharedFieldMasks.SequenceEqual(current.SharedFieldMasks) || !before.PersonalFieldMasks.Zip(current.PersonalFieldMasks).All(pair => pair.First.SequenceEqual(pair.Second)))
             {
                 throw new InvalidDataException("A battle checkpoint cannot change its saved magic rules or field histories.");
@@ -183,57 +183,97 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("A saved magic bank cannot change the current caster identity or profile.");
             }
         }
-        bool NeedsReservation(string actorId, BattleAbility ability, BattleNativeAction? native, bool free, BattleGuardianFormAction? formAction)
-        {
-            bool innate = formAction is { } binding && GetGuardianForm(actorId) is { EntryCompleted: true } form && ReadGuardianFormBinding(form, binding).Cost == BattleGuardianFormActionCost.Innate;
-            if (free && !(innate && ability == BattleAbility.Magic && native?.Command == 2 || ability == BattleAbility.Magic && native?.Command == 247 || ability == BattleAbility.EnemyAbility && native?.Command == 2 && (NativeBattleStatusBits(GetActor(actorId)) & 0x2000000) != 0))
-            {
-                throw new InvalidDataException("A saved free spell requires its original reflected or Angel Wing source.");
-            }
-            return !free && ability != BattleAbility.Draw && GetActor(actorId).MagicRecordId is not null && (ability == BattleAbility.Magic || native?.Command == 2);
-        }
-        List<(string? Identity, string Actor, int Spell, bool Required)> commands = actions.Select(command => (command.MagicReservationId, command.ActorId, (int)(command.NativeAction?.ActionId ?? command.ActionId), NeedsReservation(command.ActorId, command.Ability, command.NativeAction, command.FreeNativeMagic, command.GuardianFormAction))).ToList();
-        if (hostedReservation is not null && magicVitals.MagicSystem.Reservations.Any(reservation => reservation.ActionId == hostedReservation))
+        if (hostedReservation is not null && FindReservation(hostedReservation) is not null)
         {
             throw new InvalidDataException("A hosted completion cannot carry an unsettled magic reservation.");
         }
-        if (ActiveAction is { } active)
+        List<(string Identity, string Actor, int Spell)>? references = null;
+        foreach (BattleAttackCommand command in actions)
         {
-            bool required = NeedsReservation(active.ActorId, active.Ability, active.NativeAction, active.FreeNativeMagic, active.GuardianFormAction);
-            bool settled = hostedReservation is not null && ReferenceEquals(active, settledHostedRecovery) && active is { Phase: BattleActionPhase.Recovery, MagicReservationId: null };
-            commands.Add((active.MagicReservationId, active.ActorId, active.NativeAction?.ActionId ?? active.ActionId, required && !settled));
-        }
-        if (nativeTimedAction is { } timed)
-        {
-            BattleActionPresentation action = timed.Command;
-            commands.Add((action.MagicReservationId, action.ActorId, action.NativeAction?.ActionId ?? action.ActionId, NeedsReservation(action.ActorId, action.Ability, action.NativeAction, action.FreeNativeMagic, action.GuardianFormAction)));
-        }
-        if (commands.Any(command => command.Required && command.Identity is null))
-        {
-            throw new InvalidDataException("A saved ordinary spell requires its original cast reservation identity.");
-        }
-        foreach (BattleAttackCommand command in actions.Where(command => command.MagicReservationId is not null))
-        {
-            MagicCastReservation? reservation = magicVitals.MagicSystem.Reservations.FirstOrDefault(candidate => candidate.ActionId == command.MagicReservationId);
-            int cost = Math.Min(MagicCost(GetActor(command.ActorId), command), GetAvailableMagicCasts(command.ActorId, command.ActionId, command.MagicReservationId));
-            if (reservation is null || reservation.Count != cost || reservation.PreservesStock != (!magicVitals.MagicSystem.InfiniteMagic && !magicVitals.MagicSystem.UnlimitedMagic && HasStockPreservingAbility(GetActor(command.ActorId))))
+            CheckReference(command.MagicReservationId, command.ActorId, command.Ability, command.ActionId, command.NativeAction, command.FreeNativeMagic, command.GuardianFormAction, settled: false);
+            if (command.MagicReservationId is not string identity)
+            {
+                continue;
+            }
+            BattleCombatant caster = GetActor(command.ActorId);
+            MagicCastReservation? reservation = FindReservation(identity);
+            int cost = Math.Min(MagicCost(caster, command), GetAvailableMagicCasts(command.ActorId, command.ActionId, identity));
+            if (reservation is null || reservation.Count != cost || reservation.PreservesStock != (!current.InfiniteMagic && !current.UnlimitedMagic && HasStockPreservingAbility(caster)))
             {
                 throw new InvalidDataException("A saved repeated spell requires its complete quoted cast reservation.");
             }
         }
-        foreach (MagicCastReservation reservation in magicVitals.MagicSystem.Reservations)
+        if (ActiveAction is { } active)
         {
-            if (reservation.Context != MagicCastContext.Battle || !commands.Any(command => command.Identity == reservation.ActionId && command.Spell == reservation.SpellId && GetActor(command.Actor).MagicRecordId == reservation.ActorRow))
+            bool settled = hostedReservation is not null && ReferenceEquals(active, settledHostedRecovery) && active is { Phase: BattleActionPhase.Recovery, MagicReservationId: null };
+            CheckReference(active.MagicReservationId, active.ActorId, active.Ability, active.ActionId, active.NativeAction, active.FreeNativeMagic, active.GuardianFormAction, settled);
+        }
+        if (nativeTimedAction is { } timed)
+        {
+            BattleActionPresentation action = timed.Command;
+            CheckReference(action.MagicReservationId, action.ActorId, action.Ability, action.ActionId, action.NativeAction, action.FreeNativeMagic, action.GuardianFormAction, settled: false);
+        }
+        foreach (MagicCastReservation reservation in current.Reservations)
+        {
+            if (reservation.Context != MagicCastContext.Battle || !HasReservationOwner(reservation))
             {
                 throw new InvalidDataException("A saved battle reservation lacks its exact queued spell and physical actor record.");
             }
         }
-        foreach (var command in commands.Where(command => command.Identity is not null))
+        if (references is not null)
         {
-            if (!magicVitals.MagicSystem.Reservations.Any(reservation => reservation.ActionId == command.Identity) && !magicVitals.MagicSystem.CommittedActionIds.Contains(command.Identity!, StringComparer.Ordinal))
+            foreach (var reference in references)
             {
-                throw new InvalidDataException("A queued spell lost its saved resource identity.");
+                if (FindReservation(reference.Identity) is null && Array.IndexOf(current.CommittedActionIds, reference.Identity) < 0)
+                {
+                    throw new InvalidDataException("A queued spell lost its saved resource identity.");
+                }
             }
+        }
+
+        void CheckReference(string? identity, string actor, BattleAbility ability, int actionId, BattleNativeAction? native, bool free, BattleGuardianFormAction? formAction, bool settled)
+        {
+            bool innate = formAction is { } binding && GetGuardianForm(actor) is { EntryCompleted: true } form && ReadGuardianFormBinding(form, binding).Cost == BattleGuardianFormActionCost.Innate;
+            if (free && !(innate && ability == BattleAbility.Magic && native?.Command == 2 || ability == BattleAbility.Magic && native?.Command == 247 || ability == BattleAbility.EnemyAbility && native?.Command == 2 && (NativeBattleStatusBits(GetActor(actor)) & 0x2000000) != 0))
+            {
+                throw new InvalidDataException("A saved free spell requires its original reflected or Angel Wing source.");
+            }
+            bool required = !free && ability != BattleAbility.Draw && GetActor(actor).MagicRecordId is not null && (ability == BattleAbility.Magic || native?.Command == 2);
+            if (identity is not null)
+            {
+                (references ??= []).Add((identity, actor, native?.ActionId ?? actionId));
+            }
+            else if (required && !settled)
+            {
+                throw new InvalidDataException("A saved ordinary spell requires its original cast reservation identity.");
+            }
+        }
+
+        MagicCastReservation? FindReservation(string identity)
+        {
+            foreach (MagicCastReservation reservation in current.Reservations)
+            {
+                if (reservation.ActionId == identity)
+                {
+                    return reservation;
+                }
+            }
+            return null;
+        }
+
+        bool HasReservationOwner(MagicCastReservation reservation)
+        {
+            if (references is not null)
+            {
+                foreach (var reference in references)
+                {
+                    if (reference.Identity == reservation.ActionId && reference.Spell == reservation.SpellId && GetActor(reference.Actor).MagicRecordId == reservation.ActorRow)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 
