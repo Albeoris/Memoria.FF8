@@ -24,6 +24,8 @@ public sealed class NativeBattlePilotModelPose
         }).ToImmutableArray());
     }
 
+    internal ImmutableArray<Surface> Surfaces => surfaces;
+
     public IEnumerable<NativeBattlePilotGeometryReference> Geometry()
     {
         foreach (Surface surface in surfaces)

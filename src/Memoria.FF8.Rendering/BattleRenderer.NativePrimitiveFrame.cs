@@ -298,19 +298,33 @@ public sealed partial class BattleRenderer
         Span<NativeBattlePrimitiveDepthVertex> projected = stackalloc NativeBattlePrimitiveDepthVertex[4];
         INativeBattleViewportRenderer? viewportRenderer = TriangleRenderer as INativeBattleViewportRenderer;
         NativeBattleSamplerState samplerState = default;
-        int commandIndex = -1;
-        foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in frame.LastCommands)
+        NativeBattlePilotStageCommands? stage = activePilotInterval is { } interval && ReferenceEquals(frame, interval.Earlier.Primitives) ? interval.SampledStage : null;
+        NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage);
+        while (commands.MoveNext())
         {
-            commandIndex++;
+            ref readonly NativeBattleLogicalResolvedCommand resolved = ref commands.Current;
+            int commandIndex = commands.SourceIndex;
             if (resolved.Pass == 0)
             {
                 continue;
             }
             NativeBattleLogicalCommandView command = resolved.Command.Resolve();
             NativeBattlePrimitiveDrawMode drawMode = resolved.DrawMode;
+            NativeBattleSamplerState sampledStageSampler = samplerState;
             if (TextureFiltering && command.Pilot.ForeignSurface is null)
             {
-                samplerState.ApplyDraw(resolved.Pass, command.Opcode, drawMode);
+                if (commandIndex < 0)
+                {
+                    sampledStageSampler.ApplyDraw(resolved.Pass, command.Opcode, drawMode);
+                }
+                else
+                {
+                    samplerState.ApplyDraw(resolved.Pass, command.Opcode, drawMode);
+                }
+            }
+            if (commands.ExcludeStagePolygon(resolved.Command))
+            {
+                continue;
             }
             if (command.Opcode is >= 0xE1 and <= 0xE6 || command.SceneCapture is { Kind: NativeBattleSceneCaptureKind.Source } capture && (capture.X >= 320 || capture.Y >= 216))
             {
@@ -429,7 +443,7 @@ public sealed partial class BattleRenderer
                     affine &= projected[corner].ReciprocalW == 1;
                 }
                 texture = drawMode.SceneCaptureSample is null
-                    ? ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, samplerState, quad ? 4 : 3, affine, out textureSampling)
+                    ? ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, commandIndex < 0 ? null : textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, commandIndex < 0 ? sampledStageSampler : samplerState, quad ? 4 : 3, affine, out textureSampling)
                     : ResolveSceneCaptureTexture(frame, drawMode, capabilities, colorState);
                 if (drawMode.SceneCaptureSample is null && command.PresentationActorId is { } actorId && frame.PetrifiedEnemyActors?.Contains(actorId) == true)
                 {

@@ -7,6 +7,8 @@ public sealed partial class BattlePresentationProcess
 {
     // Submit the representable eighth-pixel canvas so resizing can reveal existing scene geometry.
     private static readonly NativeBattleGeometryViewport SceneGeometryViewport = new(short.MinValue / 8, short.MinValue / 8, ushort.MaxValue / 8, ushort.MaxValue / 8);
+    private ImmutableArray<NativeBattlePilotStageGroup> nativePilotStageGroups = [];
+    private NativeBattlePrimitiveDrawMode? nativePilotStageDrawMode;
 
     private void InitializeNativePrimitiveDepth47CE10()
     {
@@ -19,6 +21,8 @@ public sealed partial class BattlePresentationProcess
 
     private NativeBattleGraphicsState InitializeNativeGraphicsFrame500400(NativeBattleGraphicsState graphics)
     {
+        nativePilotStageGroups = [];
+        nativePilotStageDrawMode = null;
         graphics = graphics with { ModuleEffects = graphics.ModuleEffects.InitializeRinoaPhysicalHitStorage(graphics.Effects.StorageContract) };
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native500400 requires its retained process primitive owner.");
         NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Native500400 requires observed retained texture-page/buffer state; migrate the named standalone snapshot explicitly.");
@@ -89,6 +93,7 @@ public sealed partial class BattlePresentationProcess
     {
         ImmutableArray<NativeBattleRawMesh> geometry = RequireNativeStageGeometry();
         NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native500FD0 packet submission requires its prior camera/register owner.");
+        ImmutableArray<NativeBattlePilotStageGroup>.Builder? stageGroups = null;
         int[] bases = [4126, 4122, NativeBattleGeometryPackets.MainSceneTableBase, 4382];
         byte[] shifts = [8, 14, NativeBattleGeometryPackets.MainSceneDepthShift, 16];
         for (int index = 0; index < 4; index++)
@@ -103,9 +108,17 @@ public sealed partial class BattlePresentationProcess
                 continue;
             }
             ImmutableArray<NativeBattleRawMesh> meshes = geometry.Where(mesh => mesh.StageGroup == index).ToImmutableArray();
-            NativeBattleModelPrimitiveBatch primitives = NativeBattleRawGeometryPackets.EmitModel5099D0(meshes, group.Matrices, projection, group.ColorFlags, uint.MaxValue, group.ColorDepth, bases[index], shifts[index], null, this.resources.NativeGraphics!.Rules.SummonColors, viewport: SceneGeometryViewport, pilotIdentity: NativePilotSceneIdentity(0x500FD0, index));
+            NativeBattlePilotVisualIdentity? identity = NativePilotSceneIdentity(NativeBattlePilotStageGroup.StageRenderer, index);
+            NativeBattlePilotModelPose? pose = null;
+            if (identity is { } visual && !meshes.IsEmpty && (graphics.Flags & 4) != 0 && stage.ResourceStageId.HasValue && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection))
+            {
+                pose = NativeBattlePilotModelPose.Capture(meshes, group.Matrices, projection, visual, 257, true, true);
+                (stageGroups ??= ImmutableArray.CreateBuilder<NativeBattlePilotStageGroup>()).Add(new(index, pose, group.ColorFlags, group.ColorDepth, bases[index], shifts[index], this.resources.NativeGraphics!.Rules.SummonColors));
+            }
+            NativeBattleModelPrimitiveBatch primitives = NativeBattleRawGeometryPackets.EmitModel5099D0(meshes, group.Matrices, projection, group.ColorFlags, uint.MaxValue, group.ColorDepth, bases[index], shifts[index], null, this.resources.NativeGraphics!.Rules.SummonColors, viewport: SceneGeometryViewport, pilotIdentity: identity, capturedPose: pose);
             graphics = AppendNativeModelRendererPackets(graphics, primitives, !meshes.IsEmpty, stage.ResourceStageId is int stageId ? $"battle/a0stg{stageId:000}.x" : null);
         }
+        nativePilotStageGroups = stageGroups?.ToImmutable() ?? [];
         return graphics;
     }
 
@@ -315,7 +328,12 @@ public sealed partial class BattlePresentationProcess
             bool hardware = installed.PrimitiveCapabilities!.HardwareEnabled!.Value;
             NativeBattleSoftwarePrimitiveExecution execution = new(software, memory.Textures ?? throw new NotSupportedException("Native500900 requires its retained shared VRAM image."), softwareTable, hardware, cache);
             execution.ApplyEnvironment45B660(buffer ^ 1);
-            var pass = NativeBattleLogicalPasses.ExecuteAdmitted(pending, tables, new(process.TexturePage) { TextureWindowBits = process.TextureWindowBits }, 0, execution.Cache, execution, ReadNativePhysicalPrimitive);
+            NativeBattlePrimitiveDrawMode mode = new(process.TexturePage) { TextureWindowBits = process.TextureWindowBits };
+            if (hardware && !nativePilotStageGroups.IsDefaultOrEmpty && execution.State.ViewportInputs is { } stageViewport)
+            {
+                nativePilotStageDrawMode = mode with { NormalViewport = NativeSoftwareNormalViewport.Calculate45B6F0(execution.State.Environment, stageViewport), ViewportInputs = stageViewport };
+            }
+            var pass = NativeBattleLogicalPasses.ExecuteAdmitted(pending, tables, mode, 0, execution.Cache, execution, ReadNativePhysicalPrimitive);
             commands = pass.Commands;
             textureSnapshots = execution.TextureSnapshots;
             process = process with { PublicationState03A = process.PublicationState03A is byte state ? state <= 16 ? (byte)0 : (byte)(state - 16) : null, TexturePage = pass.Final.TexturePage, TextureWindowBits = pass.Final.TextureWindowBits, TextureWindowCache = pass.Cache, Software = execution.State };

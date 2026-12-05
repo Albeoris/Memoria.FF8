@@ -100,10 +100,26 @@ public sealed partial class BattleRenderer
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
         private NativeBattlePilotCornerSampler[] polygonSamplers = [];
         private bool geometryPrepared;
+        private NativeBattlePilotStageCommands? stage;
+        internal NativeBattlePilotStageCommands? SampledStage { get; private set; }
         internal NativeBattlePreparedPresentation Earlier { get; } = earlier;
         internal NativeBattlePreparedPresentation Later { get; } = later;
         internal string? FallbackReason { get; } = fallbackReason;
         internal int FallbackCount { get; } = fallbackCount;
+
+        internal void SampleStage(float alpha, NativeBattlePilotProjector projector, ushort focalLength)
+        {
+            SampledStage = null;
+            if (Earlier.PilotStageGroups.IsDefaultOrEmpty)
+            {
+                return;
+            }
+            stage ??= new(Earlier);
+            if (stage.Sample(Earlier, Later, alpha, projector, focalLength))
+            {
+                SampledStage = stage;
+            }
+        }
 
         internal void PrepareLaterGeometry()
         {
@@ -241,6 +257,14 @@ public sealed partial class BattleRenderer
             fallbackCount++;
             fallbackReason = "The completed interval contains a noninvertible native camera view.";
         }
+        if (earlier.StageResourceId != later.StageResourceId
+            || earlier.StageTextureAnimationStartCallback != later.StageTextureAnimationStartCallback
+            || earlier.PilotStageGroups.Length != later.PilotStageGroups.Length
+            || earlier.PilotStageGroups.Where((group, index) => !group.CanSample(later.PilotStageGroups[index])).Any())
+        {
+            fallbackCount++;
+            fallbackReason = "The completed interval changes its stage surfaces.";
+        }
         return new(earlier, later, fallbackReason, fallbackCount);
 
         void Check(NativeBattlePreparedPrimitiveFrame frame)
@@ -302,6 +326,7 @@ public sealed partial class BattleRenderer
             pilotProjector = NativeBattlePilotVisualGeometry.PrepareProjector(projection);
             NativeBattlePilotInterval interval = pilotInterval!;
             interval.PrepareLaterGeometry();
+            interval.SampleStage(pilotAlpha, pilotProjector, projection.FocalLength!.Value);
             activePilotInterval = interval;
             return RenderNativePrimitiveFrame(earlier.Primitives, earlier.Textures, overlayCamera, capabilities, earlier.TextureWindows, replacements, earlier.UiFrame, uiTexture, effectTextureSource);
         }

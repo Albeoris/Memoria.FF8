@@ -109,6 +109,10 @@ public sealed record NativeBattlePreparedPresentation(long Version, long Callbac
     public NativeBattlePrimitiveCapabilities? PrimitiveCapabilities { get; init; }
     public bool SceneMotion { get; init; }
     public ImmutableArray<NativeBattleConcurrentEffectVisual> ConcurrentEffects { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImmutableArray<NativeBattlePilotStageGroup> PilotStageGroups { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NativeBattlePrimitiveDrawMode? PilotStageDrawMode { get; init; }
     public bool CanInterpolateMotion => ConcurrentEffects.IsDefaultOrEmpty && (SceneMotion || NativeBattleSmoothPresentation.Supports(PilotEffect));
     public ushort? PilotEffect { get; init; }
     public long PilotGeneration { get; init; }

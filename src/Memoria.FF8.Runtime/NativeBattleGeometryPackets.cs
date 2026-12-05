@@ -56,7 +56,7 @@ public static class NativeBattleGeometryPackets
         return CaptureRawPacket(bucket, quad, words, depths, projectedCoordinates is null ? default : coordinates);
     }
 
-    internal static bool TryBuildRaw50FDF0(ReadOnlySpan<byte> polygon, IReadOnlyList<NativeBattleProjectedVertex> vertices, bool quad, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleSummonColors? colorRules, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates, Span<uint> words, Span<int> depths, Span<BattleSceneScreenPoint> coordinates, out int bucket)
+    internal static bool TryBuildRaw50FDF0(ReadOnlySpan<byte> polygon, IReadOnlyList<NativeBattleProjectedVertex> vertices, bool quad, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleSummonColors? colorRules, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates, Span<uint> words, Span<int> depths, Span<BattleSceneScreenPoint> coordinates, out int bucket, BattleSceneVisibleArea? sampledStageArea = null)
     {
         bucket = 0;
         int baseLength = quad ? 20 : 16;
@@ -95,8 +95,8 @@ public static class NativeBattleGeometryPackets
             minDepth = Math.Min(minDepth, vertex.Depth);
         }
         // Expanded scene coordinates retain their full precision; native packed-word consumers keep their original arithmetic.
-        BattleSceneVisibleArea visibleArea = BattleSceneVisibleArea.Current;
-        bool sceneViewport = visibleArea != BattleSceneVisibleArea.Native;
+        BattleSceneVisibleArea visibleArea = sampledStageArea ?? BattleSceneVisibleArea.Current;
+        bool sceneViewport = sampledStageArea.HasValue || visibleArea != BattleSceneVisibleArea.Native;
         uint screenMask = sceneViewport ? 0 : projectedCoordinates is null ? 0x3F00000u : 0xF00000u;
         if ((anyClip & 0x60000) != 0 || (sharedClip & screenMask) != 0)
         {
@@ -121,7 +121,7 @@ public static class NativeBattleGeometryPackets
                 }
             }
         }
-        else if (!AcceptExpanded(coordinates[0], coordinates[1], coordinates[2]) || visibleArea.RejectPolygon(coordinates, nativeClip: true))
+        else if (!AcceptExpanded(coordinates[0], coordinates[1], coordinates[2]) || visibleArea.RejectPolygon(coordinates, nativeClip: !sampledStageArea.HasValue))
         {
             return false;
         }
