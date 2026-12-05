@@ -32,6 +32,12 @@ public sealed record NativeBattleDiablos325Frame(NativeBattleEffectMemory Memory
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeCrtRandomState? Random { get; init; }
+
+    internal uint WorkspaceAddress(uint offset)
+    {
+        NativeBattleDiablos325State state = NativeBattleDiablos325Entry.RequireState(Memory);
+        return checked(state.ModelBuffer5208 + (Effect.Binding.Diablos325Resources?.RelocateWorkspaceOffset(offset) ?? offset));
+    }
 }
 
 public sealed partial record NativeBattleEffectMemory

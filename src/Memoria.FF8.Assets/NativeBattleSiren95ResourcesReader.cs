@@ -36,7 +36,7 @@ public static class NativeBattleSiren95ResourcesReader
                 throw new InvalidDataException("Native Siren archive data differs from its original file directory.");
             }
         }
-        NativeBattleSiren95Resources result = new(NativeBattleEffectStaticResourcesReader.Read(memory, 0x1533850, 0x180), files);
+        NativeBattleSiren95Resources result = new(NativeBattleEffectStaticResourcesReader.Read(memory, 0x1533850, 0x180), files) { RemasteredWorkspace = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash };
         ImmutableArray<byte> vibration = NativeBattleEffectStaticResourcesReader.Read(memory, 0x16A3FB0, 0x13A);
         result = result with { Vibration = new(0x16A3FB0, new(memory.SourceHash, [0, 0x100], vibration)), SoundDescriptors = new("FF8_EN:1533014", NativeBattleEffectStaticResourcesReader.Read(memory, 0x1533014, 0x10)), CameraPrograms = new("FF8_EN:1533A98", NativeBattleEffectStaticResourcesReader.Read(memory, 0x1533A98, 0x358)), PhaseOneSource = new(0x16A5380, NativeBattleEffectStaticResourcesReader.Read(memory, 0x16A5380, 0x5A00)) };
         result = result with { PhaseOneSprites = new("FF8_EN:1533024", NativeBattleEffectStaticResourcesReader.Read(memory, 0x1533024, 0x1AC)) };

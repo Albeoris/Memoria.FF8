@@ -12,18 +12,22 @@ public static class NativeBattleSiren95Io
 {
     public const uint ScriptAddress = 0x1533850;
     private static readonly NativeBattleIoProfile Profile = new(ScriptAddress, 0x180, 0x73A380, 0x73A580, 0x73A5E0, 0x73A5F0, 0x19D1018, true, 0x73A600, 0x73A610, false, 0x73A5B0);
+    private static readonly NativeBattleIoProfile RemasteredProfile = Profile with { DefaultDirectory = NativeBattleProfiledIoCore.ArenaAddress + 0xA0000 };
+    private static readonly (int Offset, uint Address)[] ClassicDirectory = [(0x108, 0x19DFCC4), (0x10C, 0x19F1018), (0x128, 0x19F1018), (0x12C, 0x19E10F8), (0x130, 0x19EBF30), (0x134, 0x19ED200), (0x138, 0x19EE4D0), (0x13C, 0x19F19BC), (0x144, 0x19E0F58), (0x148, 0x19E1028)];
+    private static readonly (int Offset, uint RelativeAddress)[] RemasteredDirectory = [(0x108, 0x24000), (0x10C, 0x20000), (0x128, 0x20000), (0x12C, 0x27000), (0x130, 0x37000), (0x134, 0x39000), (0x138, 0x3B000), (0x13C, 0x3D000), (0x144, 0x26000), (0x148, 0x26100)];
 
     public static NativeBattleSiren95Frame Initialize73A270(NativeBattleSiren95Frame frame, ImmutableArray<byte> retainedScript)
     {
         NativeBattleSiren95State shared = Shared(frame);
         ImmutableArray<byte> script = shared.Io?.Script ?? retainedScript;
         uint next = shared.ReadDword(0x258FB74);
-        NativeBattleProfiledIoState state = NativeBattleProfiledIoCore.Initialize(Profile, script, next);
+        bool remastered = Remastered(frame.Memory);
+        NativeBattleProfiledIoState state = NativeBattleProfiledIoCore.Initialize(remastered ? RemasteredProfile : Profile, script, next);
         shared = shared.WriteDword(0x258BFA8, ScriptAddress).WriteDword(0x258EAA0, 0x258FB88).WriteDword(0x258FB74, unchecked(next + NativeBattleProfiledIoCore.BufferLength));
         byte[] control = state.Control.ToArray();
-        foreach ((int offset, uint address) in new (int, uint)[] { (0x108, 0x19DFCC4), (0x10C, 0x19F1018), (0x128, 0x19F1018), (0x12C, 0x19E10F8), (0x130, 0x19EBF30), (0x134, 0x19ED200), (0x138, 0x19EE4D0), (0x13C, 0x19F19BC), (0x144, 0x19E0F58), (0x148, 0x19E1028) })
+        foreach ((int offset, uint address) in remastered ? RemasteredDirectory : ClassicDirectory)
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(control.AsSpan(offset), address);
+            BinaryPrimitives.WriteUInt32LittleEndian(control.AsSpan(offset), remastered ? NativeBattleProfiledIoCore.ArenaAddress + address : address);
         }
         state = state with { Control = control.ToImmutableArray() };
         shared = shared.Write(0x258FB88, state.Control.AsSpan()) with { Io = new(state.Script) };
@@ -45,6 +49,17 @@ public static class NativeBattleSiren95Io
 
     public static NativeBattleSiren95IoQueued CopyAndQueueFile(NativeBattleSiren95Frame frame, NativeBattleFileIoState fileIo, NativeBattleEffectFileAsset file)
     {
+        if (Remastered(frame.Memory))
+        {
+            NativeBattleEffectArena? copied = null;
+            var result = NativeBattleProfiledIoCore.CopyAndQueue(RemasteredProfile, Core(frame), frame.Memory, fileIo, file, (request, bytes) =>
+            {
+                NativeBattleEffectArena arena = frame.Memory.Arena!;
+                int offset = checked((int)(request.DestinationAddress - NativeBattleProfiledIoCore.ArenaAddress));
+                copied = arena.Write(offset, bytes.AsSpan());
+            });
+            return new(frame with { Memory = copied is null ? result.Memory : result.Memory with { Arena = copied } }, result.FileIo);
+        }
         NativeBattleChoco97IoBanks banks = NativeBattleProcessFileBanks.Read(frame.Memory);
         var queued = NativeBattleProfiledIoCore.CopyAndQueue(Profile, Core(frame), frame.Memory, fileIo, file, (request, bytes) => banks = banks.Write(request.DestinationAddress, bytes));
         NativeBattleEffectMemory memory = NativeBattleProcessFileBanks.Write(queued.Memory, banks);
@@ -53,14 +68,33 @@ public static class NativeBattleSiren95Io
 
     public static NativeBattleGfAnimationSource ReadProgrammeSource(NativeBattleEffectMemory memory, uint address)
     {
+        if (Remastered(memory))
+        {
+            NativeBattleEffectArena arena = memory.Arena!;
+            long offset = (long)address - NativeBattleProfiledIoCore.ArenaAddress;
+            foreach (NativeBattleEffectStorageRange range in arena.EnumerateDataRanges())
+            {
+                int end = range.Offset + range.Length;
+                if (offset >= range.Offset && offset < end)
+                {
+                    return NativeBattleGfAnimationSource.Borrow(address, arena, checked((int)offset), checked(end - (int)offset));
+                }
+            }
+            throw new NotSupportedException("Native Siren programme requires its loaded Remastered file bytes.");
+        }
         NativeBattleChoco97IoBanks banks = NativeBattleProcessFileBanks.Read(memory);
-        long offset = (long)address - banks.BaseAddress;
-        if (offset < 0 || offset >= banks.Length)
+        return ReadSource(banks.Bytes, banks.BaseAddress, address);
+    }
+
+    private static NativeBattleGfAnimationSource ReadSource(NativeBattleEffectArena arena, uint baseAddress, uint address)
+    {
+        long offset = (long)address - baseAddress;
+        if (offset < 0 || offset >= arena.LogicalLength)
         {
             throw new NotSupportedException("Native Siren programme leaves its current physical file bank.");
         }
-        int end = banks.Length;
-        foreach (NativeBattleEffectStorageRange unknown in banks.Bytes.EnumerateUnknownRanges())
+        int end = arena.LogicalLength;
+        foreach (NativeBattleEffectStorageRange unknown in arena.EnumerateUnknownRanges())
         {
             if ((long)unknown.Offset + unknown.Length <= offset)
             {
@@ -73,7 +107,7 @@ public static class NativeBattleSiren95Io
         {
             throw new NotSupportedException("Native Siren programme starts in unknown current file bytes.");
         }
-        return NativeBattleGfAnimationSource.Borrow(address, banks.Bytes, checked((int)offset), checked(end - (int)offset));
+        return NativeBattleGfAnimationSource.Borrow(address, arena, checked((int)offset), checked(end - (int)offset));
     }
 
     public static NativeBattleSiren95Frame Complete(NativeBattleSiren95Frame frame, uint callback)
@@ -115,4 +149,6 @@ public static class NativeBattleSiren95Io
         state.Validate();
         return state;
     }
+
+    private static bool Remastered(NativeBattleEffectMemory memory) => memory.Arena?.LogicalLength == NativeBattleEffectArena.RemasteredLength;
 }

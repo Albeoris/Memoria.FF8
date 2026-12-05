@@ -58,6 +58,10 @@ public static class NativeBattleSiren95Model
         {
             return frame;
         }
+        if (frame.Memory.Arena is { LogicalLength: NativeBattleEffectArena.RemasteredLength } arena)
+        {
+            return frame with { Memory = frame.Memory with { Arena = arena.Write(0xC0000, bytes.AsSpan().Slice(0, length)) } };
+        }
         return frame with { Memory = frame.Memory with { Siren95 = State(frame).Write(ProjectedAddress746C10, bytes.AsSpan().Slice(0, length)) } };
     }
 

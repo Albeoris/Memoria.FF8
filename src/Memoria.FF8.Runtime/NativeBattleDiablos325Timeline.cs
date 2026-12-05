@@ -31,7 +31,7 @@ public static class NativeBattleDiablos325Timeline
                 memory = NativeBattleEffectIo.Queue5341D0(memory, 727, checked(state.ModelBuffer5208 + 0x1685C), 3);
                 memory = NativeBattleEffectIo.Queue5341D0(memory, 728, checked(state.ModelBuffer5208 + 0x1685C), 2);
                 memory = NativeBattleEffectIo.Queue5341D0(memory, 729, checked(state.ModelBuffer5208 + 0x2185C), 5);
-                memory = NativeBattleEffectIo.Queue5341D0(memory, 730, checked(state.ModelBuffer5208 + 0x3505C), 5);
+                memory = NativeBattleEffectIo.Queue5341D0(memory, 730, frame.WorkspaceAddress(0x3505C), 5);
                 memory = NativeBattleEffectIo.Queue5341D0(memory, 731, checked(state.ModelBuffer5208 + 0x1685C), 5);
             }
             else
@@ -174,7 +174,7 @@ public static class NativeBattleDiablos325Timeline
             {
                 if (counter == 298)
                 {
-                    NativeBattleDiablos325BodyStep initialized = NativeBattleDiablos325Body.InitializeSecondary6552FC(memory, task, checked(current.BankAddress + (uint)(index * current.Stride)));
+                    NativeBattleDiablos325BodyStep initialized = NativeBattleDiablos325Body.InitializeSecondary6552FC(frame with { Memory = memory }, task, checked(current.BankAddress + (uint)(index * current.Stride)));
                     memory = initialized.Memory;
                     task = initialized.Task;
                 }
@@ -262,7 +262,7 @@ public static class NativeBattleDiablos325Timeline
             if (counter == 203)
             {
                 frame = NativeBattleDiablos325LateReset.ClearParticleLinks655567(frame with { Memory = memory });
-                memory = NativeBattleEffectIo.Queue5341D0(frame.Memory, 734, checked(state.ModelBuffer5208 + 0x3505C), 5);
+                memory = NativeBattleEffectIo.Queue5341D0(frame.Memory, 734, frame.WorkspaceAddress(0x3505C), 5);
             }
             if (counter == 214)
             {
@@ -308,7 +308,7 @@ public static class NativeBattleDiablos325Timeline
             }
             if (counter == 327)
             {
-                memory = NativeBattleEffectIo.Queue5341D0(memory, 735, checked(state.ModelBuffer5208 + 0x3505C), 5);
+                memory = NativeBattleEffectIo.Queue5341D0(memory, 735, frame.WorkspaceAddress(0x3505C), 5);
             }
             if (counter == 359)
             {
@@ -323,7 +323,7 @@ public static class NativeBattleDiablos325Timeline
                     frame = frame with { Memory = frame.Memory with { Arena = NativeBattleDiablos325Construction.MirrorTimelinePayload(frame.Memory.Arena!, task) } };
                     return new(current.WriteSlot(index, task), 0);
                 }
-                frame = (inputs.UploadLateTexture ?? throw new NotSupportedException("Native Diablos requires its current original texture upload service."))(frame, checked(state.ModelBuffer5208 + 0x42E54));
+                frame = (inputs.UploadLateTexture ?? throw new NotSupportedException("Native Diablos requires its current original texture upload service."))(frame, frame.WorkspaceAddress(0x42E54));
                 memory = NativeBattleEffectIo.Queue5341D0(frame.Memory, 736, checked(state.ModelBuffer5208 + 0x1685C), 3);
             }
             if (counter == 436)

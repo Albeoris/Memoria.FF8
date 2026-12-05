@@ -26,6 +26,7 @@ public static partial class NativeBattleDiablos325Programme
         int geometry = Int(reader, checked(8 + index * 4));
         int count = Int(reader, checked(geometry + 4));
         int selected = 0;
+        int scratch = NativeBattleDiablos325Entry.VertexScratchOffset(memory);
         ImmutableArray<NativeBattleVector> morph = [];
         bool morphed = false;
         if (node.Word40 == node.Word42 || node.Scalar38 is 0 or 4096)
@@ -44,7 +45,7 @@ public static partial class NativeBattleDiablos325Programme
                 BinaryPrimitives.WriteInt16LittleEndian(xyz, morph[vertex].X);
                 BinaryPrimitives.WriteInt16LittleEndian(xyz.AsSpan(2), morph[vertex].Y);
                 BinaryPrimitives.WriteInt16LittleEndian(xyz.AsSpan(4), morph[vertex].Z);
-                writer.Write(checked(0xD94 + vertex * 8), xyz);
+                writer.Write(checked(scratch + vertex * 8), xyz);
             }
             memory = memory with { Arena = writer.Freeze() };
         }
@@ -84,7 +85,7 @@ public static partial class NativeBattleDiablos325Programme
         NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Native Diablos programme requires its current far-color controls.");
         NativeBattleModelRendererRegisters registers = process.ModelRendererRegisters ?? new(null, null, null, null, null);
         registers = far is uint rgb ? registers.PublishModelColor(rgb) : registers with { FarRed = null, FarGreen = null, FarBlue = null };
-        uint selectedAddress = morphed ? checked(NativeBattleDiablos325Entry.RequireState(memory).ModelBuffer5208 + 0xD94) : checked(source.Address + (uint)selected);
+        uint selectedAddress = morphed ? checked(NativeBattleDiablos325Entry.RequireState(memory).ModelBuffer5208 + (uint)scratch) : checked(source.Address + (uint)selected);
         memory = memory with { PrimitiveProcess = process with { ModelRendererRegisters = registers, Temporary5082B0Word4 = selectedAddress } };
         return new(memory, batch);
 

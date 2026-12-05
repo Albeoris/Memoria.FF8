@@ -21,9 +21,9 @@ public static class NativeBattleDiablos325Wings
         {
             foreach (int offset in new[] { 0x14, 0x54 })
             {
-                task = task.WriteDword(offset, checked(state.ModelBuffer5208 + 0x3505C));
-                task = task.WriteDword(offset + 4, checked(state.ModelBuffer5208 + 0x3704C));
-                task = task.WriteDword(offset + 8, checked(state.ModelBuffer5208 + 0x3505C));
+                task = task.WriteDword(offset, frame.WorkspaceAddress(0x3505C));
+                task = task.WriteDword(offset + 4, frame.WorkspaceAddress(0x3704C));
+                task = task.WriteDword(offset + 8, frame.WorkspaceAddress(0x3505C));
             }
         }
         int ratio = (counter - 91) * 4096 / 12;
@@ -33,8 +33,8 @@ public static class NativeBattleDiablos325Wings
         NativeBattleEffectArena source = frame.Memory.Arena ?? throw new NotSupportedException("Native Diablos paired wings require their current arena.");
         using NativeBattleEffectArenaTransaction? owned = source.Transaction is null ? new(source) : null;
         NativeBattleEffectArena arena = owned?.View ?? source;
-        uint vertices = checked(state.ModelBuffer5208 + 0xD94);
-        uint geometry = checked(state.ModelBuffer5208 + 0x4C244);
+        uint vertices = checked(state.ModelBuffer5208 + (uint)NativeBattleDiablos325Entry.VertexScratchOffset(frame.Memory));
+        uint geometry = frame.WorkspaceAddress(0x4C244);
         arena = NativeBattleDiablos325WingMorph.Vertices6590E0(arena, task.ReadDword(0x14 + index * 4), task.ReadDword(0x18 + index * 4), fraction, vertices);
         arena = NativeBattleDiablos325WingMorph.Polygons659200(arena, task.ReadDword(0x54 + index * 4), task.ReadDword(0x58 + index * 4), fraction, geometry);
         ImmutableArray<byte> data = ReadGeometry(arena, geometry);

@@ -164,6 +164,8 @@ public static class NativeBattleOriginalEffects
         }
         bool remasteredArena = selected.Binding is { Effect: 185, Entry: 0x5C0D50, ShivaResources.RemasteredWorkspace: true } or
             { Effect: 201, Entry: 0xB25780, CinematicResources.RemasteredIfritWorkspace: true } or
+            { Effect: 95, Siren95Resources.RemasteredWorkspace: true } or
+            { Effect: 325, Diablos325Resources.UsesRemasteredWorkspace: true } or
             { Effect: 83, Entry: NativeBattleEffect83Profile.Entry, Effect83Resources.RemasteredWorkspace: true } or
             { Effect: 301, Entry: 0x66D8E0, Effect301Resources.RemasteredWorkspace: true };
         memory = memory.BeginLoad(selected.SelectedIndex, remasteredArena);

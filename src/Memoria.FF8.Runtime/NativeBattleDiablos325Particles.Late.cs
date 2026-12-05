@@ -15,7 +15,7 @@ public static partial class NativeBattleDiablos325Particles
         NativeBattleDiablos325State state = NativeBattleDiablos325Entry.RequireState(frame.Memory);
         if (counter == 470)
         {
-            uint bank = checked(state.ModelBuffer5208 + 0x3505C);
+            uint bank = frame.WorkspaceAddress(0x3505C);
             NativeBattleEffectTaskPool initialized = NativeBattleEffectTaskPool.Initialize(Descriptor, bank, Stride, Capacity);
             NativeBattleEffectArena arena = (frame.Memory.Arena ?? throw new NotSupportedException("Native Diablos late particle initialization requires its current arena.")).Write(NativeBattleWaterExecutionFields.ArenaOffset(bank, Stride * Capacity), new byte[Stride * Capacity]);
             frame = Replace(frame with { Memory = frame.Memory with { Arena = arena } }, initialized);

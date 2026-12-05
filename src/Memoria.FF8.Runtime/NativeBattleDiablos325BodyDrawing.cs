@@ -31,7 +31,7 @@ public static class NativeBattleDiablos325BodyDrawing
         uint geometry = task.ReadDword(0x248);
         ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read((offset, length) => arena.Read(NativeBattleWaterExecutionFields.ArenaOffset(unchecked(geometry + (uint)offset), length), length), count);
         uint mask = task.ReadDword(0x188);
-        int scratch = NativeBattleWaterExecutionFields.ArenaOffset(checked(NativeBattleDiablos325Entry.RequireState(memory).ModelBuffer5208 + 0xD94), 0);
+        int scratch = NativeBattleDiablos325Entry.VertexScratchOffset(memory);
         uint color = task.ReadDword(0x134);
         NativeBattleScriptedGraphicsMemory registers = memory.ScriptedGraphics ?? throw new NotSupportedException("Native Diablos body requires its current average-depth scale controls.");
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
@@ -71,7 +71,7 @@ public static class NativeBattleDiablos325BodyDrawing
         NativeBattleDecodedPose pose = NativeBattleArenaPose.ReadCurrentPose(arena, skeleton, count);
         arena = NativeBattleArenaPose.RestoreBoneMatrices(arena, skeleton, pose);
         NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Native Diablos body drawing requires its current temporary memory owner.");
-        process = process with { Temporary5082B0Word4 = checked(NativeBattleDiablos325Entry.RequireState(memory).ModelBuffer5208 + 0xD94) };
+        process = process with { Temporary5082B0Word4 = checked(NativeBattleDiablos325Entry.RequireState(memory).ModelBuffer5208 + (uint)scratch) };
         return new(memory with { Arena = owned?.Freeze() ?? arena, PrimitiveProcess = process }, new(attempts.ToImmutable(), allocated));
 
         NativeBattleProjectedVertex ReadVertex(int index)

@@ -22,15 +22,15 @@ public static class NativeBattleDiablos325Body
         return Select6574D0(memory, task, 0);
     }
 
-    public static NativeBattleDiablos325BodyStep InitializeSecondary6552FC(NativeBattleEffectMemory memory, NativeBattleModulePoolTask task, uint taskAddress)
+    public static NativeBattleDiablos325BodyStep InitializeSecondary6552FC(NativeBattleDiablos325Frame frame, NativeBattleModulePoolTask task, uint taskAddress)
     {
-        NativeBattleDiablos325State state = NativeBattleDiablos325Entry.RequireState(memory);
+        NativeBattleEffectMemory memory = frame.Memory;
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native Diablos secondary body requires its current model arena.");
         for (int offset = 0; offset < 32; offset += 4)
         {
             task = task.WriteDword(0x1E8 + offset, task.ReadDword(0x14C + offset));
         }
-        uint resource = checked(state.ModelBuffer5208 + 0x31B5C);
+        uint resource = frame.WorkspaceAddress(0x31B5C);
         task = task.WriteWord(0x1A8, 2).WriteDword(0x224, uint.MaxValue).WriteDword(0x234, 0).WriteDword(0x220, 0).WriteByte(0x209, 0).WriteByte(0x208, 0).WriteDword(0x210, checked(taskAddress + 0x254)).WriteDword(0x20C, checked(taskAddress + 0x254)).WriteByte(0x215, 0).WriteDword(0x1D0, 0x808080);
         for (int index = 0; index < 4; index++)
         {

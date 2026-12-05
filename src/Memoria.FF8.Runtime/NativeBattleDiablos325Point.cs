@@ -16,7 +16,7 @@ public static class NativeBattleDiablos325Point
         NativeBattleVector point = Sample6F0CC0(frame.Memory, task, resources.OpeningProgramme.Data.AsSpan().Slice(offset, 8));
         random = random.Draw(out ushort programme);
         int kind = programme * 3 >> 15;
-        uint address = checked(NativeBattleDiablos325Entry.RequireState(frame.Memory).ModelBuffer5208 + (kind == 0 ? 0x4AFACu : kind == 1 ? 0x4B558u : 0x4BBC4u));
+        uint address = frame.WorkspaceAddress(kind == 0 ? 0x4AFACu : kind == 1 ? 0x4B558u : 0x4BBC4u);
         return new(random, point, address);
     }
 

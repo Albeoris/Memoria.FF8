@@ -4,6 +4,9 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleSiren95Resources(ImmutableArray<byte> IoScript, ImmutableArray<NativeBattleEffectFileAsset> Files)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RemasteredWorkspace { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleMoogle96VibrationResource? Vibration { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

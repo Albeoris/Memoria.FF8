@@ -48,6 +48,8 @@ public static class NativeBattleDiablos325Entry
 
     internal static NativeBattleDiablos325State RequireState(NativeBattleEffectMemory memory) => memory.Diablos325 ?? throw new NotSupportedException("Native Diablos requires its retained module owner; warm state is not reconstructed.");
 
+    internal static int VertexScratchOffset(NativeBattleEffectMemory memory) => memory.Arena?.LogicalLength == NativeBattleEffectArena.RemasteredLength ? 0x80D94 : 0xD94;
+
     internal static void RequireBinding(NativeBattleOriginalEffectState effect)
     {
         if (effect.Binding is not { Effect: 325, Entry: 0x6541E0, Initializer: 0x6541F0 })

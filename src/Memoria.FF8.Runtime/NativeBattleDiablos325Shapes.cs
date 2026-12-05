@@ -23,7 +23,7 @@ public static class NativeBattleDiablos325Shapes
             uint[] offsets = [0x3903C, 0x3B02C, 0x3D01C, 0x3F00C, 0x40FFC, 0x42FEC, 0x44FDC, 0x46FCC, 0x48FBC];
             for (int index = 0; index < offsets.Length; index++)
             {
-                task = task.WriteDword(0x14 + index * 4, checked(state.ModelBuffer5208 + offsets[index]));
+                task = task.WriteDword(0x14 + index * 4, frame.WorkspaceAddress(offsets[index]));
             }
         }
         int selected = counter < 173 ? (counter - 103) % 9 : 0;
@@ -42,7 +42,7 @@ public static class NativeBattleDiablos325Shapes
         {
             for (int index = 0; index < 13; index++)
             {
-                task = task.WriteDword(0x14 + index * 4, checked(state.ModelBuffer5208 + 0x3505Cu + (uint)index * 0x1FF0));
+                task = task.WriteDword(0x14 + index * 4, frame.WorkspaceAddress(checked(0x3505Cu + (uint)index * 0x1FF0)));
             }
         }
         int selected = (counter - 238) % 13;

@@ -97,10 +97,9 @@ public static class NativeBattleDiablos325LateProgramme
 
     internal static NativeBattleGfAnimationSource ReadSource(NativeBattleDiablos325Frame frame, short fileId, uint offset)
     {
-        NativeBattleDiablos325State state = NativeBattleDiablos325Entry.RequireState(frame.Memory);
         NativeBattleEffectFileAsset file = frame.Effect.Binding.Diablos325Resources?.Files.SingleOrDefault(item => item.FileId == fileId) ?? throw new NotSupportedException("Native Diablos programme requires its original streamed resource owner.");
-        uint address = checked(state.ModelBuffer5208 + offset);
-        uint end = checked(state.ModelBuffer5208 + 0x3505C + (uint)file.Data.Length);
+        uint address = frame.WorkspaceAddress(offset);
+        uint end = checked(frame.WorkspaceAddress(0x3505C) + (uint)file.Data.Length);
         if (address >= end)
         {
             throw new InvalidDataException("Native Diablos programme leaves its current original streamed file.");

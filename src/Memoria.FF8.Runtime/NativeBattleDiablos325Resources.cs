@@ -12,6 +12,19 @@ public sealed record NativeBattleDiablos325Resources(NativeBattleGfAnimationSour
     public ImmutableArray<byte> PrimitiveKinds { get; init; } = [];
     public ImmutableArray<byte> TextureKinds { get; init; } = [];
 
+    [JsonIgnore]
+    internal bool UsesRemasteredWorkspace => Vibration.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+
+    internal uint RelocateWorkspaceOffset(uint classicOffset)
+    {
+        if (!UsesRemasteredWorkspace)
+        {
+            return classicOffset;
+        }
+        NativeBattleEffectFileAsset body = Files.Single(file => file.FileId == 729);
+        return checked((uint)(classicOffset + body.Data.Length - 0x130B8));
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<byte>? ParticlePrimitiveKinds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

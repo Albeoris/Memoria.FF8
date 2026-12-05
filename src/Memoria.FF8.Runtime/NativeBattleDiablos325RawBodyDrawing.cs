@@ -37,7 +37,7 @@ public static class NativeBattleDiablos325RawBodyDrawing
             int length = checked((int)(task.ReadDword(directoryBase + 8) - geometry));
             ImmutableArray<byte> bytes = arena.Read(NativeBattleWaterExecutionFields.ArenaOffset(geometry, length), length).ToImmutableArray();
             NativeBattleQuezacotlPathModelBatch batch = NativeBattleQuezacotlPathModelPackets.Emit6A79B0(bytes, selector => NativeBattleArenaPose.ReadMatrix(arena, checked(skeleton + 32 + selector * 48)), projection, rgb, mask, NativeBattlePilotVisualLifetimes.Identity(325, task, modelBase));
-            int scratch = NativeBattleWaterExecutionFields.ArenaOffset(checked(NativeBattleDiablos325Entry.RequireState(memory).ModelBuffer5208 + 0xD94), 0);
+            int scratch = NativeBattleDiablos325Entry.VertexScratchOffset(memory);
             foreach (NativeBattleGfGeometryAttempt write in batch.VertexScratchWrites)
             {
                 arena = arena.Write(checked(scratch + write.ByteOffsetRelative), write.Data.AsSpan());

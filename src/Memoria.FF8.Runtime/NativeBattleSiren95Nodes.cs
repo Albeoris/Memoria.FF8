@@ -43,9 +43,9 @@ public static class NativeBattleSiren95Nodes
             }
             else
             {
-                NativeBattleChoco97IoBanks banks = NativeBattleProcessFileBanks.Read(frame.Memory);
-                int length = task.Callback == 0x73F900 ? NativeBattleSiren95Io.ReadProgrammeSource(frame.Memory, sourceAddress).Length : 0x1294;
-                data = NativeBattleEffectNodeBank.BorrowSource(banks, sourceAddress, length);
+                NativeBattleGfAnimationSource source = NativeBattleSiren95Io.ReadProgrammeSource(frame.Memory, sourceAddress);
+                int length = task.Callback == 0x73F900 ? source.Length : 0x1294;
+                data = NativeBattleNodeSource.Borrow(source.Arena!, source.Offset, length);
             }
             NativeBattleEffectNodeCallerPolicy policy = new(sourceAddress, data.Length, task.Callback, 40, 74, false, AllowMode3: true);
             int first = ArenaOffset(state.ReadDword(0x258EC54));
@@ -71,8 +71,8 @@ public static class NativeBattleSiren95Nodes
             }
             else
             {
-                NativeBattleChoco97IoBanks banks = NativeBattleProcessFileBanks.Read(memory);
-                (current.State.Data ?? throw new InvalidDataException("Native Siren lost its current source authority.")).RequireStorage(banks.Bytes, checked((int)(sourceAddress - banks.BaseAddress)));
+                NativeBattleGfAnimationSource source = NativeBattleSiren95Io.ReadProgrammeSource(memory, sourceAddress);
+                (current.State.Data ?? throw new InvalidDataException("Native Siren lost its current source authority.")).RequireStorage(source.Arena!, source.Offset);
             }
             if (far is uint rgb)
             {

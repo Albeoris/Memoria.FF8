@@ -13,7 +13,7 @@ public static partial class NativeBattleDiablos325Particles
     public static NativeBattleDiablos325Frame Initialize6548B9(NativeBattleDiablos325Frame frame)
     {
         NativeBattleDiablos325State state = NativeBattleDiablos325Entry.RequireState(frame.Memory);
-        uint bank = checked(state.ModelBuffer5208 + 0x3505C);
+        uint bank = frame.WorkspaceAddress(0x3505C);
         NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(Descriptor, bank, Stride, Capacity);
         NativeBattleEffectArena arena = (frame.Memory.Arena ?? throw new NotSupportedException("Native Diablos particles require their current arena.")).Write(NativeBattleWaterExecutionFields.ArenaOffset(bank, Stride * Capacity), new byte[Stride * Capacity]);
         frame = Replace(frame with { Memory = frame.Memory with { Arena = arena } }, pool);
@@ -21,7 +21,7 @@ public static partial class NativeBattleDiablos325Particles
         uint[] sources = [0x4AFAC, 0x4BBC4, 0x4B558, 0x4BBC4, 0x4AFAC];
         for (int index = 0; index < x.Length; index++)
         {
-            frame = Spawn659900(frame, new(x[index], -8492, unchecked((short)state.FarZ51DC)), -128, checked(state.ModelBuffer5208 + sources[index]));
+            frame = Spawn659900(frame, new(x[index], -8492, unchecked((short)state.FarZ51DC)), -128, frame.WorkspaceAddress(sources[index]));
         }
         return frame;
     }
@@ -86,9 +86,8 @@ public static partial class NativeBattleDiablos325Particles
 
     private static NativeBattleGfAnimationSource ReadSource(NativeBattleDiablos325Frame frame, uint address)
     {
-        NativeBattleDiablos325State state = NativeBattleDiablos325Entry.RequireState(frame.Memory);
         NativeBattleEffectFileAsset file = frame.Effect.Binding.Diablos325Resources?.Files.SingleOrDefault(item => item.FileId == 730) ?? throw new NotSupportedException("Native Diablos particle programme requires its original streamed resource owner.");
-        uint start = checked(state.ModelBuffer5208 + 0x3505C);
+        uint start = frame.WorkspaceAddress(0x3505C);
         uint end = checked(start + (uint)file.Data.Length);
         if (address < start || address >= end)
         {
