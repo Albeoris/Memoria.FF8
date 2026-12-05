@@ -59,6 +59,36 @@ public sealed class GameSessionLiveBattleTests
     }
 
     [Fact]
+    public void LiveObservationRepublishesSameCallbackCommandsAndDetachesExternalArrays()
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Stock(MagicSystemFixture.Create(), 0, 1, 5);
+        BattleSession battle = CreateBattle(vitals, NativeCardInventory.CreateNewGame());
+        GameSession session = GameSession.CreateColdProcess();
+        session.SetLiveBattle(battle);
+        long? before = battle.NativeHostCallbacks;
+
+        Assert.Equal(3, battle.Combatants[0].AddMagic(1, 3));
+        battle.SetMode(BattleAtbMode.TurnBased);
+        BattleLiveObservation previous = session.LiveBattle!;
+        Assert.Equal(5, previous.Vitals!.GetMagicCount(0, 1));
+        previous.Vitals.Records[0].MagicInventory[0] = new(1, 2);
+        byte originalCard = previous.Cards!.Cards[0];
+        previous.Cards.Cards[0] = (byte)(originalCard ^ 1);
+        Assert.Same(previous, session.LiveBattle);
+        Assert.Equal(8, battle.MagicVitals!.GetMagicCount(0, 1));
+        Assert.Equal(originalCard, battle.ObserveLiveState().Cards!.Cards[0]);
+
+        session.SetLiveBattle(battle);
+        BattleLiveObservation current = session.LiveBattle!;
+        Assert.Equal(before, battle.NativeHostCallbacks);
+        Assert.NotSame(previous, current);
+        Assert.Equal(8, current.Vitals!.GetMagicCount(0, 1));
+        Assert.Equal(2, previous.Vitals.GetMagicCount(0, 1));
+        Assert.Equal(originalCard, current.Cards!.Cards[0]);
+        Assert.Equal(BattleAtbMode.TurnBased, session.PrepareSnapshot().Battle!.Mode);
+    }
+
+    [Fact]
     public void SnapshotPublicationStillRejectsInvalidExternalState()
     {
         GameSession session = GameSession.CreateColdProcess();
@@ -129,7 +159,7 @@ public sealed class GameSessionLiveBattleTests
         Assert.Null(first.NativeRetainedMemory?.EffectMemory?.Arena);
     }
 
-    private static BattleSession CreateBattle()
+    private static BattleSession CreateBattle(NativeCharacterVitals? vitals = null, NativeCardInventory? cards = null)
     {
         BattleDefinition definition = new()
         {
@@ -143,9 +173,11 @@ public sealed class GameSessionLiveBattleTests
             NativeMusicProcess = new(new(1, null, null, null, 0, null), 0, null),
             NativeGlobalSoundProcess = NativeGlobalSoundProcess.FromBufferlessColdProcess(),
             NativeGlobalRandom = new(123),
+            MagicVitals = vitals,
+            NativeCards = cards,
             Combatants =
             [
-                new() { Id = "party", IsPlayer = true, Name = "Party", MaximumHp = 1000, CurrentHp = 1000 },
+                new() { Id = "party", IsPlayer = true, Name = "Party", MaximumHp = 1000, CurrentHp = 1000, MagicRecordId = vitals is null ? null : 0 },
                 new() { Id = "enemy", Name = "Enemy", MaximumHp = 1000, CurrentHp = 1000, SceneSlot = 0, Information246 = 0 }
             ]
         };

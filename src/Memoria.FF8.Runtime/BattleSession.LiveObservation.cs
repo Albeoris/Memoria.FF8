@@ -22,6 +22,11 @@ public sealed record BattleLiveObservation
     public ImmutableArray<BattleGuardianForceVital> GuardianForces { get; init; } = [];
     public bool OmegaProof { get; init; }
 
+    internal BattleLiveObservation DetachInventory()
+    {
+        return this with { Vitals = Vitals?.DeepCopy(), Cards = Cards?.DeepCopy() };
+    }
+
     internal static BattleLiveObservation FromSnapshot(BattleSnapshot snapshot)
     {
         int recordCount = snapshot.Definition.MagicVitals?.Records.Length ?? NativeCharacterVitals.NativeRecordCount;
@@ -71,7 +76,12 @@ public sealed record BattleLiveMaximumHp(string Id, int? MagicRecordId, bool Max
 public sealed partial class BattleSession
 {
     /// <summary>Observes bounded host facts without capturing effect, task, staging or render storage.</summary>
-    public BattleLiveObservation ObserveLiveState()
+    public BattleLiveObservation ObserveLiveState() => ReadLiveState(detachInventory: true);
+
+    // The battle owns these inventory versions. Mutations publish new versions, as in its private battle forks.
+    internal BattleLiveObservation ObserveLiveStateForPublication() => ReadLiveState(detachInventory: false);
+
+    private BattleLiveObservation ReadLiveState(bool detachInventory)
     {
         return new()
         {
@@ -86,8 +96,8 @@ public sealed partial class BattleSession
             EnemyDefeats = [.. enemyDefeats],
             StockDraws = [.. originalStockDrawOperations],
             MaximumHitPoints = [.. combatants.Select(ObserveMaximumHitPoints)],
-            Vitals = magicVitals?.DeepCopy(),
-            Cards = nativeCards?.DeepCopy(),
+            Vitals = detachInventory ? magicVitals?.DeepCopy() : magicVitals,
+            Cards = detachInventory ? nativeCards?.DeepCopy() : nativeCards,
             Items = [.. nativeItems],
             GuardianForces = [.. GuardianForces],
             OmegaProof = nativeScriptState.UnlockedTutorials.Contains(127)

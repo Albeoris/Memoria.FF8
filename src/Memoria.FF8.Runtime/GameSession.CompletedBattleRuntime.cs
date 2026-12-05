@@ -61,6 +61,6 @@ public sealed partial class GameSession
         State = candidate;
         liveFieldMemory = null;
         preparedFieldMemory = null;
-        acceptedBattleObservation = null;
+        AcceptBattleObservation(null);
     }
 }

@@ -114,7 +114,7 @@ public sealed partial class GameSession : IEventServices
         {
             State = PrepareSnapshot();
             liveBattle = null;
-            acceptedBattleObservation = null;
+            AcceptBattleObservation(null);
             liveFieldMemory = null;
         }
         finally
@@ -132,7 +132,7 @@ public sealed partial class GameSession : IEventServices
             return;
         }
         liveBattle = null;
-        acceptedBattleObservation = null;
+            AcceptBattleObservation(null);
         liveFieldMemory = null;
         binding.Dispose();
     }
@@ -205,7 +205,7 @@ public sealed partial class GameSession : IEventServices
         liveFieldMemory = null;
         preparedFieldMemory = null;
         liveBattle = null;
-        acceptedBattleObservation = null;
+            AcceptBattleObservation(null);
         Dialog = null;
         movieReturnScene = SceneKind.Field;
         acceleratingMovie = false;

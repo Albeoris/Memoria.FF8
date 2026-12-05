@@ -37,7 +37,7 @@ public sealed partial class GameSession
         }
         State = CaptureLiveBattle(State);
         liveBattle = null;
-        acceptedBattleObservation = null;
+        AcceptBattleObservation(null);
         GameState candidate = PrepareFieldRequest(75, 0) with
         {
             FieldLoadContext = NativeFieldLoadContext.FromBattleDefeat(abandoned.Branch),

@@ -231,9 +231,18 @@ public sealed partial class GameSession
 
     private BattleSession? liveBattle;
     private BattleLiveObservation? acceptedBattleObservation;
+    private BattleLiveObservation? exposedBattleObservation;
 
     public bool HasActiveBattle => liveBattle is not null || State.Battle is not null;
-    public BattleLiveObservation? LiveBattle => acceptedBattleObservation;
+    public BattleLiveObservation? LiveBattle => acceptedBattleObservation is { } accepted
+        ? exposedBattleObservation ??= accepted.DetachInventory()
+        : null;
+
+    private void AcceptBattleObservation(BattleLiveObservation? observation)
+    {
+        acceptedBattleObservation = observation;
+        exposedBattleObservation = null;
+    }
 
     private GameState CaptureLiveBattle(GameState source)
     {
@@ -278,7 +287,7 @@ public sealed partial class GameSession
         liveFieldMemory = null;
         liveBattle = null;
         SetOwnedBattle(owned);
-        acceptedBattleObservation = owned is null ? null : BattleLiveObservation.FromSnapshot(owned);
+        AcceptBattleObservation(owned is null ? null : BattleLiveObservation.FromSnapshot(owned));
     }
 
     public void SetLiveBattle(BattleSession? active)
@@ -292,10 +301,10 @@ public sealed partial class GameSession
             }
             liveBattle = null;
             SetOwnedBattle(null);
-            acceptedBattleObservation = null;
+            AcceptBattleObservation(null);
             return;
         }
-        BattleLiveObservation observation = active.ObserveLiveState();
+        BattleLiveObservation observation = active.ObserveLiveStateForPublication();
         GameState candidate = AdvanceNativePlaytime(State with { Battle = null, ExamTimer = observation.Timer ?? State.ExamTimer, VibrationProcess = observation.Vibration ?? State.VibrationProcess, GlobalSoundProcess = observation.Sound ?? State.GlobalSoundProcess });
         if (candidate.AchievementCursor is null && State.PendingBattleEncounter is not null)
         {
@@ -306,7 +315,7 @@ public sealed partial class GameSession
         State = candidate;
         liveFieldMemory = null;
         liveBattle = active;
-        acceptedBattleObservation = observation;
+        AcceptBattleObservation(observation);
     }
 
     private void SetOwnedBattle(BattleSnapshot? owned)
