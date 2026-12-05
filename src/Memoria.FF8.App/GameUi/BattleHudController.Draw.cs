@@ -10,8 +10,8 @@ public sealed partial class BattleHudController
 
     public bool ShowingDrawList => SelectedCommand == BattleAbility.Draw && SelectingAction && !SelectingTarget;
     public bool SelectingDrawCastRecipient => SelectedCommand == BattleAbility.Draw && SelectingTarget;
-    public bool DrawStockAvailable => DrawChoices(false).Count > 0;
-    public bool DrawCastAvailable => DrawChoices(true).Count > 0;
+    public bool DrawStockAvailable => HasDrawChoice(false);
+    public bool DrawCastAvailable => HasDrawChoice(true);
     public bool DrawAvailable => MagicAvailable && (DrawStockAvailable || DrawCastAvailable);
     private bool CastSelectedDraw => DrawCast && SelectedAction?.Id < 64;
 
@@ -31,7 +31,9 @@ public sealed partial class BattleHudController
         return session.GetMagicStockCapacity(actor.Id, id);
     }
 
-    private int DrawSourceScore(BattleCombatant source, int id, bool cast)
+    private bool HasDrawChoice(bool cast) => ReadDrawDonors(cast, rank: false).Any(static candidate => candidate.Score > 0);
+
+    private int DrawSourceScore(BattleCombatant source, int id, bool cast, bool rank)
     {
         if (id >= 64)
         {
@@ -42,9 +44,14 @@ public sealed partial class BattleHudController
             return 0;
         }
         int capacity = cast ? 100 : DrawStockCapacity(id);
-        if (capacity == 0 || cast && (!session.SupportsExpandedAction(spell) || !session.Combatants.Any(target => BattleSession.IsValidSelectedActionTarget(actor, spell, target))))
+        if (capacity <= 0 || cast && (!session.SupportsExpandedAction(spell) || !session.Combatants.Any(target => BattleSession.IsValidSelectedActionTarget(actor, spell, target))))
         {
             return 0;
+        }
+        if (!rank)
+        {
+            // The validated quantity rule is nondecreasing across the original 32 rolls.
+            return session.PreviewDrawQuantity(actor, source, id, 31) > 0 ? 1 : 0;
         }
         return NativeBattleDrawRules.SourceScore(capacity, cast, random => session.PreviewDrawQuantity(actor, source, id, random));
     }
@@ -60,7 +67,7 @@ public sealed partial class BattleHudController
             .Select(choice => choice.Spell >= 64 ? new BattleActionDefinition(BattleAbility.Draw, choice.Spell, "????", BattleActionEffect.Native, 0, false) : DrawMagicChoice(choice.Spell)).ToArray();
     }
 
-    private IEnumerable<BattleDrawChoice<BattleCombatant>> ReadDrawDonors(bool cast, int? spell = null)
+    private IEnumerable<BattleDrawChoice<BattleCombatant>> ReadDrawDonors(bool cast, int? spell = null, bool rank = true)
     {
         foreach (BattleCombatant source in session.Combatants.Where(IsDrawSource))
         {
@@ -68,7 +75,7 @@ public sealed partial class BattleHudController
             {
                 if ((spell is null || id == spell) && BattleDrawMenu.IsDrawable(id, cast))
                 {
-                    yield return new(id, source, DrawSourceScore(source, id, cast));
+                    yield return new(id, source, DrawSourceScore(source, id, cast, rank));
                 }
             }
         }

@@ -333,6 +333,32 @@ public sealed class BattleHudDrawTests
         Assert.True(hud.DrawCast);
     }
 
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
+    public void AvailabilityMatchesTheLastPossibleRollAndLeavesTheBattleRandomStateUntouched(byte resistance, bool available)
+    {
+        BattleDefinition definition = Create(false).Capture().Definition;
+        definition.Combatants[0] = definition.Combatants[0] with { Level = 10, Magic = 3 };
+        definition.Combatants[3] = definition.Combatants[3] with { Level = 10, NativeDrawSlots = [new(0, 0), new(2, resistance), new(0, 0), new(0, 0)] };
+        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleCombatant caster = battle.Combatants[0];
+        BattleCombatant source = battle.Combatants[3];
+        Assert.All(Enumerable.Range(0, 31), roll => Assert.Equal(0, battle.PreviewDrawQuantity(caster, source, 2, roll)));
+        Assert.Equal(available ? 1 : 0, battle.PreviewDrawQuantity(caster, source, 2, 31));
+        var random = battle.Capture().Random;
+        BattleHudController hud = CreateHud(battle);
+
+        Assert.Equal(available, hud.DrawStockAvailable);
+        Assert.Equal(available, hud.DrawCastAvailable);
+        Assert.Equal(available, hud.DrawAvailable);
+        Assert.Equal(random, battle.Capture().Random);
+        hud.Choose(0);
+        Assert.Equal(available, hud.ShowingDrawList);
+        Assert.Equal(available, hud.ActionChoices.Count == 1);
+        Assert.Equal(random, battle.Capture().Random);
+    }
+
     [Fact]
     public void ColumnNavigationMovesWithinBalancedLayoutBeforeChangingPage()
     {

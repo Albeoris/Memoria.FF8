@@ -27,7 +27,7 @@ public sealed class BattleHudNativeCureAdmissionTests
             NativeKnownMagic = new(NativeInputConfiguration.OriginalInitHash, [0, 0])
         }, BattleAtbMode.TurnBased);
         BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, execute: input =>
-            battle.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, drawCastTargetId: input.DrawCastTargetId));
+            battle.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, drawCastTargetId: input.DrawCastTargetId), readPresentationUi: BattleHudTestPresentation.Visible);
 
         hud.SelectParty("caster");
         BattleAbility ability = drawCast ? BattleAbility.Draw : BattleAbility.Magic;
