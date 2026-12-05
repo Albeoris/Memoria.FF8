@@ -180,6 +180,8 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
         sampling = null;
         noReplacement = false;
         bool originalRequested = false;
+        // A replacement query only needs the binding. The alpha-palette image is needed when drawing it.
+        byte? replacementShift = original is null ? null : alternatePaletteShift;
         int depth = (page >> 7) & 3;
         if (depth == 3 || width <= 0 || height <= 0)
         {
@@ -218,7 +220,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
                 if (atlasValue.IsReplacement)
                 {
                     sampling = atlasValue.NativeBattleSampling is { } atlasSampling ? atlasSampling with { DescriptorPage = page & 31 } : null;
-                    return alternatePaletteShift is byte atlasShift ? Alternate(atlasValue.Image, atlasShift) : atlasValue.Image;
+                    return replacementShift is byte atlasShift ? Alternate(atlasValue.Image, atlasShift) : atlasValue.Image;
                 }
             }
         }
@@ -244,7 +246,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
                 if (uploadValue.IsReplacement)
                 {
                     sampling = uploadValue.NativeBattleSampling;
-                    return alternatePaletteShift is byte uploadShift ? Alternate(uploadValue.Image, uploadShift) : uploadValue.Image;
+                    return replacementShift is byte uploadShift ? Alternate(uploadValue.Image, uploadShift) : uploadValue.Image;
                 }
             }
         }
@@ -313,7 +315,7 @@ public sealed class NativeBattleEffectTextureSource(ResourceService resources) :
             if (value.IsReplacement)
             {
                 sampling = replacements.Count == 0 && localX == 0 && localY == 0 && cropWidth == width && cropHeight == height ? value.NativeBattleSampling : null;
-                replacements.Add((alternatePaletteShift is byte shift ? Alternate(value.Image, shift) : value.Image, localX, localY, cropWidth, cropHeight));
+                replacements.Add((replacementShift is byte shift ? Alternate(value.Image, shift) : value.Image, localX, localY, cropWidth, cropHeight));
             }
         }
         noReplacement = replacements.Count == 0 && !originalRequested;

@@ -48,6 +48,34 @@ public sealed class NativeBattleEffectTextureSourceTests
         Assert.Equal(0, resources.ResidentTextureCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AlternatePaletteProbeLeavesAnAuthoredImageDeferredUntilItIsDrawn(bool contentUpload)
+    {
+        using InMemoryResourceSource source = new(new("fixture", GameDataEdition.Remastered, contentUpload ? ["demaster-content-upload"] : []));
+        ResourceService resources = new(source);
+        int reads = 0;
+        PixelImage authored = PixelImage.FromDeferredPixels(8, 2, () =>
+        {
+            reads++;
+            return Enumerable.Repeat(new Rgba32(131, 61, 27, 255), 16).ToArray();
+        });
+        resources.Prepare(new RecordingResolver(context => new TextureReplacement(authored, "fixture:alternate", context.LogicalWidth, context.LogicalHeight))).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+        NativeBattleEffectTextureState state = PixelState(new("fixture.tim", 0, NativeBattleTextureRole.Pixels, 4, 1, 1));
+        const byte shift = 1;
+
+        Assert.False(textures.TryProveNoReplacement(state, 0, 0, 0, 0, 4, 1, alternatePaletteShift: shift));
+        Assert.Equal(0, reads);
+        Assert.False(authored.HasExposedPixels);
+
+        PixelImage shifted = textures.Apply(new(4, 1), state, 0, 0, 0, 0, 4, 1, alternatePaletteShift: shift);
+        uint expected = NativeBattlePcPalette.Decode467470(16 | (7 << 5) | (3 << 10), shift);
+        Assert.Equal(1, reads);
+        Assert.All(shifted.Pixels, pixel => Assert.Equal(new Rgba32(0, 0, 0, (byte)(expected >> 24)), pixel));
+    }
+
     [Fact]
     public void A_resolver_reading_original_pixels_cannot_prove_the_prefix_path_even_when_it_returns_no_replacement()
     {
