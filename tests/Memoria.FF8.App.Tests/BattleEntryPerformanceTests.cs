@@ -189,7 +189,7 @@ public sealed class BattleEntryPerformanceTests
             if (fullMagicStock)
             {
                 BattleScenePresentation scene = new(world.BattleResources, definition);
-                _ = scene.PrepareEntryTextures(definition.StageId!.Value, filtering: false, useGpu: false);
+                _ = scene.PrepareEntryTextures(definition.StageId!.Value, filtering: false, useGpu: false, out _);
             }
             return (prepared, enqueued);
         });
