@@ -13,10 +13,13 @@ public sealed class NativeBattleModelMaterialRenderingTests
     private const ushort Clut = 0x4000;
 
     [Theory]
-    [InlineData(18, true)]
-    [InlineData(26, false)]
-    [InlineData(0, false)]
-    public void StagePolygonUsesTheSameAuthoredPixelsWithoutCopyingUnseenNativeArea(byte u, bool insideReplacement)
+    [InlineData(18, true, true)]
+    [InlineData(18, false, true)]
+    [InlineData(26, true, false)]
+    [InlineData(26, false, false)]
+    [InlineData(0, true, false)]
+    [InlineData(0, false, false)]
+    public void StagePolygonUsesTheSameAuthoredPixelsWithoutCopyingUnseenNativeArea(byte u, bool retained, bool insideReplacement)
     {
         const string owner = "battle/stage";
         PixelImage authored = new(512, 512);
@@ -35,12 +38,13 @@ public sealed class NativeBattleModelMaterialRenderingTests
             ImageCanvasHeight = 256
         };
         NativeBattleEffectTextureState textures = Texture(0x001F);
-        NativeBattlePrimitiveDrawMode mode = FullWindowMode() with { TexturePixelSnapshot = 0 };
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode() with { TexturePixelSnapshot = retained ? 0 : null };
         NativeBattleLogicalResolvedCommand quad = Quad(10, null, mode, u);
-        NativeBattlePrimitiveFrame frame = Frame([quad with { Command = quad.Command.ToCommand() with { TextureSourceOwner = owner } }]) with
+        NativeBattlePrimitiveFrame frame = Frame([quad with { Command = quad.Command.ToCommand() with { TextureSourceOwner = owner } }]);
+        if (retained)
         {
-            LastTextureSnapshots = [NativeBattlePcTextureWindowPixels.Capture(mode.TextureSelection!.Row, new(0, 0, 256, 256), textures)]
-        };
+            frame = frame with { LastTextureSnapshots = [NativeBattlePcTextureWindowPixels.Capture(mode.TextureSelection!.Row, new(0, 0, 256, 256), textures)] };
+        }
         BattleTextureTrace trace = new();
         BattleRenderer renderer = new(320, 216) { TextureTrace = trace };
         byte[] optimized = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [replacement]);
@@ -48,6 +52,30 @@ public sealed class NativeBattleModelMaterialRenderingTests
 
         Assert.Equal(composed, optimized);
         Assert.Equal(insideReplacement ? 0 : 1, trace.ModelReplacementCalls);
+    }
+
+    [Fact]
+    public void LiveStagePageStillRequiresTheNativeVramReadTail()
+    {
+        const ushort page = 0x9F;
+        const string owner = "battle/stage";
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode(page);
+        NativeBattleLogicalResolvedCommand quad = Quad(10, null, mode);
+        NativeBattlePrimitiveFrame frame = Frame([quad with { Command = quad.Command.ToCommand() with { TextureSourceOwner = owner } }]);
+        NativeBattleTextureReplacement replacement = new(page, Clut, 0, 0, 16, 256, new(512, 512), 8, [], [])
+        {
+            SourceOwner = owner,
+            ImageCanvasWidth = 256,
+            ImageCanvasHeight = 256
+        };
+        BattleRenderer renderer = new(320, 216) { TextureTrace = new() };
+        NativeBattleEffectTextureState textures = Texture(0x001F);
+
+        Assert.Throws<NotSupportedException>(() => renderer.RenderNativePrimitiveFrame(frame, textures with { VramReadTail = null }, replacements: [replacement]));
+        Assert.Throws<InvalidDataException>(() => renderer.RenderNativePrimitiveFrame(frame, textures with { VramReadTail = ImmutableArray<byte>.Empty }, replacements: [replacement]));
+        renderer.TextureTrace.Reset();
+        renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [replacement]);
+        Assert.Equal(0, renderer.TextureTrace.ModelReplacementCalls);
     }
 
     [Theory]

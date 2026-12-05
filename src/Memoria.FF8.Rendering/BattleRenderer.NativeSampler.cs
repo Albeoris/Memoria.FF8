@@ -111,12 +111,26 @@ public sealed partial class BattleRenderer
     private PixelImage? SelectCoveredStagePage(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners, TriangleSampler sampler)
     {
         int depth = (key.Page >> 7) & 3;
-        if (corners == 0 || key.Pixels is null || key.TextureSourceOwner is not { } owner || stagePageSource is not { Count: > 0 } ||
+        if (corners == 0 || key.TextureSourceOwner is not { } owner || stagePageSource is not { Count: > 0 } ||
             depth == 3 || depth == 2 && capabilities?.DirectTextureFormat is not (NativeBattlePcDirectTextureFormat.Rgb555 or NativeBattlePcDirectTextureFormat.Rgb565) ||
             depth < 2 && ((key.Clut & 0x7FFF) >> 6) * 1024 + (key.Clut & 63) * 16 > 1024 * 512 - (depth == 0 ? 16 : 256) ||
             window is not { X: 0, Y: 0, Width: 256, Height: 256, ScaleU: 1f / 256, ScaleV: 1f / 256 })
         {
             return null;
+        }
+        if (key.Pixels is null)
+        {
+            // A sampled stage face can use the current publication without a retained window.
+            // Preserve the live read contract for ordered copies and pages that extend beyond VRAM.
+            int pageWordX = (key.Page & 15) * 64;
+            int lastRow = (key.Page & 16) * 16 + 255;
+            int pageEnd = 2 * (lastRow * 1024 + pageWordX + (64 << depth));
+            int tailBytes = textures.VramReadTail.HasValue ? NativeBattleEffectTextureState.PcPageReadTailLength : 0;
+            if (textures.SceneCopies is not null || pageEnd > NativeBattleEffectArena.Length + tailBytes ||
+                textures.VramReadTail is { } tail && (tail.IsDefault || tail.Length != tailBytes))
+            {
+                return null;
+            }
         }
         var index = (Page: key.Page & 0x19F, Clut: key.Clut & 0x7FFF, Owner: owner);
         if (!nativeStagePageCandidates.TryGetValue(index, out NativeBattleTextureReplacement? selected))

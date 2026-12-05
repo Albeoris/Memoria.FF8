@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Rendering;
@@ -115,6 +116,21 @@ public sealed class BattleStageCameraCoverageTests
         byte[] midpoint = renderer.RenderNativePilotPrimitiveFrame(earlier, later, 0.5f);
         const int sample = (98 * 320 + 150) * 4;
         Assert.True(midpoint[sample] > 200 && midpoint[sample + 1] == 0 && midpoint[sample + 2] == 0);
+
+        PixelImage authored = new(512, 512);
+        Array.Fill(authored.Pixels, new Rgba32(12, 72, 196, 255));
+        NativeBattleTextureReplacement page = new(0, 64, 0, 0, 192, 256, authored, 48, [], [])
+        {
+            SourceOwner = "battle/a0stg001.x",
+            ImageCanvasWidth = 256,
+            ImageCanvasHeight = 256
+        };
+        BattleTextureTrace trace = new();
+        BattleRenderer modded = new(320, 216) { TextureTrace = trace };
+        byte[] replacementPixels = modded.RenderNativePilotPrimitiveFrame(earlier, later, 0.5f, replacements: [page]);
+        Assert.Equal(new byte[] { 12, 72, 196 }, replacementPixels.AsSpan(sample, 3).ToArray());
+        Assert.Equal(0, trace.ModelReplacementCalls);
+
         foreach (NativeBattlePreparedPresentation replacement in new[] { later with { StageResourceId = 2 }, later with { PilotStageGroups = [] } })
         {
             Assert.False(renderer.CanSampleNativePilotInterval(earlier, replacement));
