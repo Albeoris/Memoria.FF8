@@ -9,7 +9,7 @@ public sealed class NativeBattleTheEnd85ResourcesTests
     public void Original_sources_authenticate_the_complete_module_BSS_script_files_and_static_model_banks()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeExecutableMemory image = new(game.ReadNativeExecutable());
+        IGameNativeMemorySource image = game.ReadNativeMemory();
         NativeBattleTheEnd85Resources resources = game.ReadNativeTheEnd85Resources();
         NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([85])[84];
         Assert.Equal(0x7844A0u, binding.Entry);

@@ -10,7 +10,7 @@ public sealed class NativeBattleWall189ResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleWall189Resources resources = game.ReadNativeWall189Resources();
-        NativeExecutableMemory image = new(game.ReadNativeExecutable());
+        IGameNativeMemorySource image = game.ReadNativeMemory();
         NativeBattleWall189State cold = NativeBattleWall189State.FromColdProcess();
         Assert.Equal(image.ReadLoader(0x2294DB0, 150 * 24), cold.Sprites.ToArray());
         Assert.Equal(image.ReadLoader(0x2293F90, 100 * 24), cold.Meshes.ToArray());

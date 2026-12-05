@@ -10,7 +10,12 @@ public static class NativeBattleTheEnd85ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
         return Enumerable.Range(402, 3).Select(index =>
         {
             uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)index * 4), 4));
@@ -26,8 +31,12 @@ public static class NativeBattleTheEnd85ResourcesReader
 
     public static NativeBattleTheEnd85Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    public static NativeBattleTheEnd85Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != names.Length)
         {
             throw new InvalidDataException("Native The End requires its three original archive files.");
@@ -56,10 +65,10 @@ public sealed partial class GameAssets
     {
         if (nativeTheEnd85Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleTheEnd85ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeTheEnd85Resources = NativeBattleTheEnd85ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleTheEnd85ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeTheEnd85Resources = NativeBattleTheEnd85ResourcesReader.Read(memory, files);
         }
         return nativeTheEnd85Resources;
     }
