@@ -54,6 +54,7 @@ public sealed partial class BattlePresentationProcess
                 phaseTiming.Advance(NativeBattleTimedPhase.Models);
                 graphics = AdvanceNativeLoadedModels(graphics, flags, services);
                 graphics = DrawBrothersCompanion(graphics);
+                nativeBodyPacketCycles?.RetireUndrawnActors(graphics.Callback);
                 phaseTiming.Advance(NativeBattleTimedPhase.StageAndProducerCommit);
                 graphics = AdvanceNativeStage506C30(graphics);
                 graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = ordering.Freeze() } };

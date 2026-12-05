@@ -9,6 +9,7 @@ public sealed partial class BattlePresentationProcess
     private static readonly NativeBattleGeometryViewport SceneGeometryViewport = new(short.MinValue / 8, short.MinValue / 8, ushort.MaxValue / 8, ushort.MaxValue / 8);
     private ImmutableArray<NativeBattlePilotStageGroup> nativePilotStageGroups = [];
     private NativeBattlePrimitiveDrawMode? nativePilotStageDrawMode;
+    private NativeBattleBodyPacketCycles? nativeBodyPacketCycles;
 
     private void InitializeNativePrimitiveDepth47CE10()
     {
@@ -23,6 +24,7 @@ public sealed partial class BattlePresentationProcess
     {
         nativePilotStageGroups = [];
         nativePilotStageDrawMode = null;
+        nativeBodyPacketCycles = null;
         graphics = graphics with { ModuleEffects = graphics.ModuleEffects.InitializeRinoaPhysicalHitStorage(graphics.Effects.StorageContract) };
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native500400 requires its retained process primitive owner.");
         NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Native500400 requires observed retained texture-page/buffer state; migrate the named standalone snapshot explicitly.");
@@ -143,35 +145,17 @@ public sealed partial class BattlePresentationProcess
         graphics = graphics with { ActorModels = graphics.ActorModels.Set(owner, model) };
         ImmutableArray<NativeBattleActionMatrix> matrices = NativeBattleBodyBoneMatrices.Require(model, source);
         ImmutableArray<NativeBattleRawMesh> linked = resource.LinkedGeometry ?? throw new NotSupportedException("Native502D40 requires its observed linked geometry presence.");
-        NativeBattleModelPrimitiveBatch bodyPrimitives = ImmutableArray<NativeBattleGeometryPrimitive>.Empty;
         bool shared = !linked.IsEmpty && (resource.LinkedGeometryUsesBodySkeleton ?? throw new NotSupportedException("Native linked geometry requires its original507BF0/507E20 resource shape."));
         bool bodyDraw = ResetAndEnterNativeModelRenderer5099D0(color);
-        if (bodyDraw && shared)
+        if (bodyDraw)
         {
-            int weaponObject = resource.SharedWeaponBodyObjectIndex ?? 1;
-            if ((uint)weaponObject >= geometry.Length || linked.Length != 1)
+            int weaponObject = shared ? resource.SharedWeaponBodyObjectIndex ?? 1 : -1;
+            if (shared && ((uint)weaponObject >= geometry.Length || linked.Length != 1))
             {
                 throw new NotSupportedException("Native507E20 shared-skeleton geometry requires its original single weapon object and body directory slot1.");
             }
-            NativeBattleModelPrimitiveBatch.Builder primitives = new();
-            for (int index = 0; index < geometry.Length; index++)
-            {
-                if ((mask & (1u << (index & 31))) == 0)
-                {
-                    continue;
-                }
-                NativeBattleRawMesh mesh = index == weaponObject ? linked[0] : geometry[index];
-                NativeBattleModelTextureBinding selectedBinding = index == weaponObject ? model.LinkedTextureSlots ?? throw new NotSupportedException("Native507E20 requires its executed weapon texture relocation.") : binding;
-                NativeBattleRawGeometryPackets.AppendModel5099D0(primitives, [mesh], matrices, projection, color, 1, null, 17, 4, selectedBinding, publishProjectedScratch: PublishActorProjectionScratch, viewport: SceneGeometryViewport, pilotIdentity: NativePilotModelIdentity(0x502D40, owner, index), actorId: actorId, material: material);
-            }
-            bodyPrimitives = primitives.Freeze();
-        }
-        else if (bodyDraw)
-        {
-            bodyPrimitives = NativeBattleRawGeometryPackets.EmitModel5099D0(geometry, matrices, projection, color, mask, null, 17, 4, resource.GeometryRelocated507550 ? null : binding, publishProjectedScratch: PublishActorProjectionScratch, viewport: SceneGeometryViewport, pilotIdentity: NativePilotModelIdentity(0x502D40, owner), actorId: actorId, material: material);
-        }
-        if (bodyDraw)
-        {
+            NativeBattleBodyPacketCycles.BodySource body = new(geometry, shared ? linked : [], shared || !resource.GeometryRelocated507550 ? binding : null, shared ? model.LinkedTextureSlots : null, weaponObject, color, mask, NativePilotModelIdentity(0x502D40, owner), material, actorId);
+            NativeBattleModelPrimitiveBatch bodyPrimitives = PrepareNativeBodyPackets(owner, model.SequenceState!, body, matrices, projection, graphics.Callback);
             bool selected = Enumerable.Range(0, geometry.Length).Any(index => (mask & (1u << (index & 31))) != 0);
             graphics = AppendNativeModelRendererPackets(graphics, bodyPrimitives, selected, measureModelPlacement: true);
         }
@@ -194,6 +178,64 @@ public sealed partial class BattlePresentationProcess
             }
         }
         return graphics;
+    }
+
+    private NativeBattleModelPrimitiveBatch PrepareNativeBodyPackets(BattleModelOwner owner, NativeBattleSequenceState sequence, NativeBattleBodyPacketCycles.BodySource source, ImmutableArray<NativeBattleActionMatrix> matrices, NativeBattleCameraProjection projection, long callback)
+    {
+        if (owner is not (BattlePartyActorModel or BattleEnemyActorModel) || sequence.Pose is null || sequence.PoseFrame114 is not byte frame || sequence.PoseLimit115 is not byte last || frame > last || NativeBattleSceneCapture.Current is not null)
+        {
+            return Emit(PublishActorProjectionScratch);
+        }
+        NativeBattleBodyPacketCycles cycles = nativeBodyPacketCycles ??= new();
+        if (cycles.Find(owner, source, projection, sequence, matrices, callback, out bool mayRetain) is { } retained)
+        {
+            foreach (ImmutableArray<NativeBattleProjectedVertex> scratch in retained.Scratch)
+            {
+                PublishActorProjectionScratch(scratch.AsSpan());
+            }
+            return retained.Packets;
+        }
+        if (!mayRetain)
+        {
+            return Emit(PublishActorProjectionScratch);
+        }
+
+        ImmutableArray<ImmutableArray<NativeBattleProjectedVertex>>.Builder captures = ImmutableArray.CreateBuilder<ImmutableArray<NativeBattleProjectedVertex>>();
+        long scratchBytes = 0;
+        NativeBattleModelPrimitiveBatch packets = Emit(vertices =>
+        {
+            PublishActorProjectionScratch(vertices);
+            captures.Add(ImmutableArray.Create(vertices));
+            scratchBytes += 24L + 8L * vertices.Length;
+        });
+        // Include packet rows and payload pages, allocator padding, posed vertices, and captured scratch owners.
+        long worldVertices = source.Geometry.Sum(mesh => (long)mesh.Vertices.Length) + source.Linked.Sum(mesh => (long)mesh.Vertices.Length);
+        long bytes = 16 * 1024 + 144L * packets.Count + 12 * worldVertices + scratchBytes + 128L * matrices.Length;
+        cycles.Remember(owner, frame, new(matrices, packets, captures.ToImmutable(), bytes));
+        return packets;
+
+        NativeBattleModelPrimitiveBatch Emit(NativeBattleProjectedScratchWriter publish)
+        {
+            if (source.WeaponObject < 0)
+            {
+                return NativeBattleRawGeometryPackets.EmitModel5099D0(source.Geometry, matrices, projection, source.Color, source.Mask, null, 17, 4, source.Binding, publishProjectedScratch: publish, viewport: SceneGeometryViewport, pilotIdentity: source.Pilot, actorId: source.ActorId, material: source.Material);
+            }
+
+            NativeBattleModelPrimitiveBatch.Builder primitives = new();
+            for (int index = 0; index < source.Geometry.Length; index++)
+            {
+                if ((source.Mask & (1u << (index & 31))) == 0)
+                {
+                    continue;
+                }
+                bool weapon = index == source.WeaponObject;
+                NativeBattleRawMesh mesh = weapon ? source.Linked[0] : source.Geometry[index];
+                NativeBattleModelTextureBinding? selectedBinding = weapon ? source.LinkedBinding ?? throw new NotSupportedException("Native507E20 requires its executed weapon texture relocation.") : source.Binding;
+                NativeBattlePilotVisualIdentity? pilot = source.Pilot is { } identity ? identity with { Primitive = index } : null;
+                NativeBattleRawGeometryPackets.AppendModel5099D0(primitives, [mesh], matrices, projection, source.Color, 1, null, 17, 4, selectedBinding, publishProjectedScratch: publish, viewport: SceneGeometryViewport, pilotIdentity: pilot, actorId: source.ActorId, material: source.Material);
+            }
+            return primitives.Freeze();
+        }
     }
 
     private NativeBattleCameraProjection? nativePilotSourceProjection;
