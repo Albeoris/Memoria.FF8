@@ -2,36 +2,36 @@
   "schemaVersion": 1,
   "channels": {
     "release": {
-      "tag": "v0.10.0",
-      "buildId": "df17588293319acccad05fcb4da674f8bdd88d1a",
+      "publishedAt": "2026-12-05T22:22:45.0000000+00:00",
       "artifacts": {
         "win-x64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.0/Memoria-FF8-win-x64.zip",
-          "sha256": "9b6c632d262433733a8f7e7ee6c9cf017f769f6c8bf18c3d9343e68c10d02cbd",
-          "size": 723968285
+          "sha256": "a051f95cab599c2d9df75505bd1583ec8235c6e06795c5f44bd94a9f81cae2fa",
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.2/Memoria-FF8-win-x64.zip",
+          "size": 563168980
         },
         "linux-x64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.0/Memoria-FF8-linux-x64.tar.gz",
-          "sha256": "5e1b3bdf5624914998621844286549a18c72eb45919d042ba4945652053027f2",
-          "size": 410644820
+          "sha256": "20f2cc5f285bc3c5cbf4d192bbc1302847e1128f5de041c0d34bd73591a847ca",
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.2/Memoria-FF8-linux-x64.tar.gz",
+          "size": 410731721
         },
         "osx-x64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.0/Memoria-FF8-osx-x64.tar.gz",
-          "sha256": "1cb9a8bbaa5f86dba2e48ee0c78f881f553d93fa86c2eec65a49d5b421c21744",
-          "size": 412585115
+          "sha256": "77ed6422938d5683ff270829cb51a4528a717831367f996419dc3b2962e24c5c",
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.2/Memoria-FF8-osx-x64.tar.gz",
+          "size": 412685522
         },
         "osx-arm64": {
-          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.0/Memoria-FF8-osx-arm64.tar.gz",
-          "sha256": "292a0c35aafa0c8d9c80d65707ced4eeb983466aa42fd32575f018f48d100073",
-          "size": 385765040
+          "sha256": "338dc26c1a822952874d92cc1d55a4810a05156a2030072f86eaa9c0388a80cc",
+          "url": "https://github.com/Albeoris/Memoria.FF8/releases/download/v0.10.2/Memoria-FF8-osx-arm64.tar.gz",
+          "size": 385847322
         }
       },
-      "engineCompatibilityVersion": "0.9.39",
-      "name": "v0.10.0",
-      "publishedAt": "2026-12-05T19:52:17+00:00"
+      "name": "v0.10.2",
+      "tag": "v0.10.2",
+      "buildId": "9ac60d08df97f4d06dd345af213cb4e33f35823e",
+      "engineCompatibilityVersion": "0.9.39"
     },
     "nightly": {
-      "publishedAt": "2026-12-05T22:19:45.0000000+00:00",
+      "publishedAt": "2026-12-05T22:19:45+00:00",
       "engineCompatibilityVersion": "0.9.39",
       "artifacts": {
         "win-x64": {
