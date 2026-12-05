@@ -25,7 +25,6 @@ public sealed record NativeBattlePcTextureWindowPixels([property: JsonRequired] 
         private readonly object gate = new();
         private readonly ConcurrentDictionary<(int Row, NativeBattlePrimitiveTextureWindow Rectangle), CaptureEntry> captures = new();
         private readonly ConditionalWeakTable<object, CaptureProvenance> publications = new();
-        private CaptureProvenance? currentProvenance;
         private int bytes;
 
         private sealed class CaptureEntry(NativeBattlePcTextureWindowPixels pixels, CaptureProvenance provenance)
@@ -36,6 +35,7 @@ public sealed record NativeBattlePcTextureWindowPixels([property: JsonRequired] 
 
         private sealed class CaptureProvenance(NativeBattleEffectTextureState textures)
         {
+            private readonly WeakReference<NativeBattleVramVersion> publication = new((NativeBattleVramVersion)textures.VramPublicationIdentity);
             private readonly ImmutableArray<NativeBattleTextureSourceRegion>? sources = textures.LiveTextureSources;
             private readonly ImmutableArray<NativeBattleTextureRegistration>? registrations = textures.TextureRegistrations;
             private readonly ImmutableArray<byte>? tail = textures.VramReadTail;
@@ -46,36 +46,88 @@ public sealed record NativeBattlePcTextureWindowPixels([property: JsonRequired] 
                 return SameArray(sources, source.LiveTextureSources) && SameArray(registrations, source.TextureRegistrations) && SameArray(tail, source.VramReadTail) && SameArray(sceneCopies, source.SceneCopies);
             }
 
+            internal bool HasSamePixels(NativeBattlePcTextureWindowPixels pixels, NativeBattleEffectTextureState source, NativeBattleVramVersion current)
+            {
+                if (!publication.TryGetTarget(out NativeBattleVramVersion? previous) ||
+                    (2 * ((pixels.Y + pixels.Height - 1) * 1024 + pixels.X + pixels.Width) > NativeBattleEffectArena.Length && !SameArray(tail, source.VramReadTail)))
+                {
+                    return HasSameWords(pixels, source);
+                }
+                if (ReferenceEquals(previous, current))
+                {
+                    return true;
+                }
+
+                int rowLength = 2 * pixels.Width;
+                for (int line = 0; line < pixels.Height; line++)
+                {
+                    int address = 2 * ((pixels.Y + line) * 1024 + pixels.X);
+                    int length = Math.Clamp(NativeBattleEffectArena.Length - address, 0, rowLength);
+                    if (length > 0 && !previous.HasSameSpan(current, address, length))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            internal NativeBattlePcTextureWindowPixels BindProvenance(NativeBattlePcTextureWindowPixels pixels, NativeBattleEffectTextureState source)
+            {
+                bool sameScenes = SameArray(sceneCopies, source.SceneCopies);
+                ImmutableArray<NativeBattleSceneCopyRegion>? visibleCopies = sameScenes ? pixels.SceneCopies : NativeBattleSceneCopyProvenance.Intersect(source.SceneCopies, pixels.X, pixels.Y, pixels.Width, pixels.Height);
+                bool sameVisibleCopies = visibleCopies is { } after ? pixels.SceneCopies is { } before && after.AsSpan().SequenceEqual(before.AsSpan()) : pixels.SceneCopies is null;
+                if (SameArray(sources, source.LiveTextureSources) && SameArray(registrations, source.TextureRegistrations) && sameVisibleCopies)
+                {
+                    return pixels;
+                }
+
+                NativeBattlePcTextureWindowPixels result = pixels with { LiveTextureSources = source.LiveTextureSources, TextureRegistrations = source.TextureRegistrations, SceneCopies = visibleCopies };
+                result.Validate();
+                return result;
+            }
+
             private static bool SameArray<T>(ImmutableArray<T>? first, ImmutableArray<T>? second) => first.HasValue == second.HasValue && (!first.HasValue || first.GetValueOrDefault().Equals(second.GetValueOrDefault()));
         }
 
         internal NativeBattlePcTextureWindowPixels Capture(int row, NativeBattlePrimitiveTextureWindow rectangle, NativeBattleEffectTextureState textures)
         {
-            object publication = textures.VramPublicationIdentity;
+            NativeBattleVramVersion publication = (NativeBattleVramVersion)textures.VramPublicationIdentity;
             var key = (row, rectangle);
-            // The proof contains no publication reference. Cached captures do not hold historical VRAM versions alive.
+            // The proof only holds its publication weakly. Captures do not pin historical VRAM versions.
             if (publications.TryGetValue(publication, out CaptureProvenance? proof) && proof.Matches(textures) && captures.TryGetValue(key, out CaptureEntry? exact) && ReferenceEquals(Volatile.Read(ref exact.Provenance), proof))
             {
                 return exact.Pixels;
             }
             lock (gate)
             {
-                if (currentProvenance is null || !currentProvenance.Matches(textures))
-                {
-                    captures.Clear();
-                    bytes = 0;
-                }
                 if (!publications.TryGetValue(publication, out proof) || !proof.Matches(textures))
                 {
                     proof = new(textures);
                     publications.AddOrUpdate(publication, proof);
                 }
-                currentProvenance = proof;
                 bool found = captures.TryGetValue(key, out CaptureEntry? cached);
-                if (cached is not null && (ReferenceEquals(cached.Provenance, proof) || HasSameWords(cached.Pixels, textures)))
+                if (cached is not null)
                 {
-                    Volatile.Write(ref cached.Provenance, proof);
-                    return cached.Pixels;
+                    CaptureProvenance before = cached.Provenance;
+                    if (ReferenceEquals(before, proof))
+                    {
+                        return cached.Pixels;
+                    }
+                    // Provenance may change on each ordered scene copy even when the indexed
+                    // words are unchanged. Keep those bytes and publish the exact new receipt.
+                    if (before.HasSamePixels(cached.Pixels, textures, publication))
+                    {
+                        NativeBattlePcTextureWindowPixels rebound = before.BindProvenance(cached.Pixels, textures);
+                        if (ReferenceEquals(rebound, cached.Pixels))
+                        {
+                            Volatile.Write(ref cached.Provenance, proof);
+                        }
+                        else
+                        {
+                            captures[key] = new(rebound, proof);
+                        }
+                        return rebound;
+                    }
                 }
                 NativeBattlePcTextureWindowPixels result = CaptureUncached(row, rectangle, textures);
                 int replacedBytes = cached?.Pixels.Data.Length ?? 0;

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -264,6 +265,51 @@ public sealed class NativeBattlePcTextureWindowPixelsTests
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(131072, captured.Data.Length);
         Assert.InRange(allocated, captured.Data.Length, captured.Data.Length + 32768L);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangedSceneCopyProvenancePreservesImmutableWindowWords(bool advanceVram)
+    {
+        const int callbacks = 320;
+        NativeBattleEffectTextureState owner = NativeBattleEffectTextureState.FromColdProcess().Upload45BD30(0, 0, 1, 1, [0x34, 0x12]);
+        NativeBattlePrimitiveTextureWindow window = new(0, 0, 256, 256);
+        NativeBattleSceneCapture scene = new(BattleSceneVisibleArea.Native, NativeBattleSceneCaptureKind.Copy) { ReplaySourceId = 1 };
+        NativeBattleEffectTextureState[] frames = new NativeBattleEffectTextureState[callbacks];
+        NativeBattleEffectTextureState textureState = owner;
+        for (int index = 0; index < frames.Length; index++)
+        {
+            if (advanceVram)
+            {
+                textureState = textureState.Upload45BD30(512, 384, 1, 1, [(byte)index, 0]);
+            }
+            frames[index] = textureState with { SceneCopies = [new(scene with { ReplaySourceId = index + 1 }, 0, 0, 16, 16, 10, 12)] };
+        }
+        _ = NativeBattlePcTextureWindowPixels.Capture(63, window, owner);
+        long start = Stopwatch.GetTimestamp();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattlePcTextureWindowPixels first = NativeBattlePcTextureWindowPixels.Capture(64, window, frames[0]);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Cold {GC.GetAllocatedBytesForCurrentThread() - allocated} bytes, {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3} ms.");
+        NativeBattlePcTextureWindowPixels current = first;
+        start = Stopwatch.GetTimestamp();
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 1; index < frames.Length; index++)
+        {
+            current = NativeBattlePcTextureWindowPixels.Capture(64, window, frames[index]);
+        }
+        long warm = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        TestContext.Current.TestOutputHelper?.WriteLine($"Warm {warm} bytes across {callbacks - 1} ordered captures, {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3} ms.");
+
+        Assert.NotSame(first, current);
+        Assert.True(first.Data == current.Data);
+        Assert.InRange(warm, 0, callbacks * 8192L);
+        Assert.Equal(1, Assert.Single(first.SceneCopies!.Value).Capture.ReplaySourceId);
+        Assert.Equal(callbacks, Assert.Single(current.SceneCopies!.Value).Capture.ReplaySourceId);
+        NativeBattleEffectTextureState changed = frames[^1].Upload45BD30(0, 0, 1, 1, [0xCD, 0xAB]);
+        NativeBattlePcTextureWindowPixels edited = NativeBattlePcTextureWindowPixels.Capture(64, window, changed);
+        Assert.Equal((ushort)0x1234, current.ReadWord(0, 0));
+        Assert.Equal((ushort)0xABCD, edited.ReadWord(0, 0));
     }
 
     [Fact]

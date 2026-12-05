@@ -425,8 +425,15 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
 
     private static bool SameTexturePixels(NativeBattlePcTextureWindowPixels first, NativeBattlePcTextureWindowPixels second)
     {
-        return first.Data.AsSpan().SequenceEqual(second.Data.AsSpan()) &&
-            (first.SceneCopies is { } copies ? second.SceneCopies is { } other && copies.SequenceEqual(other) : second.SceneCopies is null);
+        return (first.Data == second.Data || first.Data.AsSpan().SequenceEqual(second.Data.AsSpan())) &&
+            SameProvenance(first.LiveTextureSources, second.LiveTextureSources) &&
+            SameProvenance(first.TextureRegistrations, second.TextureRegistrations) &&
+            SameProvenance(first.SceneCopies, second.SceneCopies);
+
+        static bool SameProvenance<T>(ImmutableArray<T>? first, ImmutableArray<T>? second) where T : IEquatable<T>
+        {
+            return first == second || first is { } before && second is { } after && before.AsSpan().SequenceEqual(after.AsSpan());
+        }
     }
 
     private NativeBattleSceneCaptureSample RetainSceneCapture(NativeBattleSceneCapture capture, NativeBattleLogicalCommandReference command, ushort? texturePage)

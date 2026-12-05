@@ -104,6 +104,28 @@ public sealed class NativeBattleLogicalMaterialCacheTests
     }
 
     [Fact]
+    public void IdenticalRetainedWordsDoNotMergeDifferentOriginalTextureSources()
+    {
+        NativeBattlePcTextureWindowCache cache = ResetCache(1).Preprocess462F90(0, 0).Prepare464BD0().Cache;
+        NativeBattleTextureOrigin origin = new("sample.tex", 1, NativeBattleTextureRole.Pixels, 4, 8, 8);
+        NativeBattleEffectTextureState firstSource = NativeBattleEffectTextureState.FromColdProcess() with { LiveTextureSources = [new(origin, 0, 0, 8, 8)] };
+        NativeBattleEffectTextureState secondSource = NativeBattleEffectTextureState.FromColdProcess() with { LiveTextureSources = [new(origin with { Member = 2 }, 0, 0, 8, 8)] };
+        NativeBattleEffectTextureState textures = NativeBattleEffectTextureState.FromColdProcess().WithPresentationTexture("ally", new(firstSource, cache)).WithPresentationTexture("other", new(secondSource, cache));
+        NativeBattleSoftwarePrimitiveExecution execution = CreateExecution(textures, cache);
+        NativeBattleLogicalCommand first = Assert.Single(Ordering(Owner).Traverse(Tables().WordLengths));
+        NativeBattleLogicalCommand second = first with { ModelTextureOwner = new("other") };
+        NativeBattlePrimitiveDrawMode mode = new(0) { TextureWindowBits = 0 };
+        NativeBattlePcTextureWindowSelection selection = cache.Resolve465CE0(0, 0, 0).Selection;
+
+        execution.BeginOrdering();
+        NativeBattleLogicalResolvedCommand a = execution.RetainTexturePixels(first, mode, 1, selection);
+        NativeBattleLogicalResolvedCommand b = execution.RetainTexturePixels(second, mode, 1, selection);
+        Assert.NotEqual(a.DrawMode.TexturePixelSnapshot, b.DrawMode.TexturePixelSnapshot);
+        Assert.Equal(1, Assert.Single(execution.TextureSnapshots[a.DrawMode.TexturePixelSnapshot!.Value].LiveTextureSources!.Value).Origin.Member);
+        Assert.Equal(2, Assert.Single(execution.TextureSnapshots[b.DrawMode.TexturePixelSnapshot!.Value].LiveTextureSources!.Value).Origin.Member);
+    }
+
+    [Fact]
     public void Executor_keeps_global_uv_controls_when_an_interleaved_model_uses_full_page_fallback()
     {
         NativeBattlePcTextureWindowCache full = ResetCache(1).Preprocess462F90(0, 0).Prepare464BD0().Cache;
