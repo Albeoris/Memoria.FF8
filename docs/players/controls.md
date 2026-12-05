@@ -12,6 +12,8 @@ Open **Settings → Interface & Language → Interface style → Custom** to cho
 
 In **Custom**, set **Junction layout** to **Classic** for the step-by-step Junction menus. **Dashboard** is the default layout for Custom and the layout used by Vector. Your Custom choice is saved separately from appearance presets and is restored when you switch back to Custom.
 
+In **Custom**, set **Save/Load layout** to **Classic** for the folder chooser and three-block pages. Up and Down select a folder or block. Left and Right turn pages. Back returns from the blocks to the folder chooser. Quick saves are available from the Load folder chooser. **List** is the default for Custom and the layout used by Vector. Save/Load and Junction remember their choices independently.
+
 Language and text scale are also under **Interface & Language**. **UI font** changes the current style only. Vector defaults to Georgia and Custom to Arial. Both remember their own font choice. Dialogue font has a separate setting.
 
 ## Keyboard and controller

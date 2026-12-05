@@ -742,6 +742,16 @@ public static partial class SystemTextCatalog
         defaults["save.view.quick-save"] = "Quick Save";
         defaults["save.view.save"] = "Save";
         defaults["save.view.transfer"] = "Transfer";
+        defaults["save.classic.folders"] = "Save folders";
+        defaults["save.classic.notice"] = "Notice";
+        defaults["save.classic.overwrite"] = "Overwrite this block?";
+        defaults["save.classic.choose-folder"] = "Choose a save folder.";
+        defaults["save.classic.checking"] = "Checking save folder…";
+        defaults["save.classic.writing"] = "Writing save…";
+        defaults["save.classic.saved"] = "Save complete";
+        defaults["save.classic.disc"] = "Disc {0}";
+        defaults["save.classic.playtime"] = "Play {0}";
+        defaults["save.classic.gil"] = "{0} G";
         defaults["screen.ability-call-shop.help"] = "Choose a shop to call.";
         defaults["screen.ability-call-shop.title"] = "Call Shop";
         defaults["screen.ability-card-mod.help"] = "Select a card to inspect its refinement result.";

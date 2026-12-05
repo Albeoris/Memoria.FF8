@@ -57,16 +57,7 @@ internal sealed partial class PlayerSaveView : UiElement
         info.Children.Add(pageLabel);
         header.Children.Add(info);
         UiPanel title = new() { GridColumn = 1, Padding = new UiThickness(8, 0) };
-        string name = menu.Mode switch
-        {
-            PlayerSaveMenuMode.QuickLoad => menu.SystemText("save.view.quick-load", "Quick Load"),
-            PlayerSaveMenuMode.QuickSave => menu.SystemText("save.view.quick-save", "Quick Save"),
-            PlayerSaveMenuMode.CompletedSource => menu.SystemText("ngplus.title", "New Game+"),
-            PlayerSaveMenuMode.SaveCompleted => menu.SystemText("ngplus.save", "Save Completed Game"),
-            PlayerSaveMenuMode.Load => menu.SystemText("save.view.load", "Load"),
-            _ => menu.SystemText("save.view.save", "Save")
-        };
-        title.Children.Add(new UiLabel { Text = menu.IsTransferring ? menu.SystemText("save.view.transfer", "Transfer") : name, FontSize = (menu.Mode == PlayerSaveMenuMode.SaveCompleted ? 20 : 25) * textScale, TextFlow = UiTextFlow.SingleLine, VerticalTextAlignment = UiAlignment.Center });
+        title.Children.Add(new UiLabel { Text = menu.ViewTitle, FontSize = (menu.Mode == PlayerSaveMenuMode.SaveCompleted ? 20 : 25) * textScale, TextFlow = UiTextFlow.SingleLine, VerticalTextAlignment = UiAlignment.Center });
         header.Children.Add(title);
         information.Children.Add(header);
         string instruction = menu.IsTransferring ? menu.ConfirmOverwrite ? menu.SystemText("save.view.confirm-transfer-overwrite", "Confirm transfer overwrite") : menu.SystemText("save.view.choose-destination-block", "Choose destination block") : menu.ConfirmOverwrite ? menu.SystemText("save.view.confirm-overwrite", "Confirm overwrite") : menu.IsSaving ? menu.SystemText("save.view.choose-block-to-save", "Choose block to save") : menu.SystemText("save.view.choose-block-to-load", "Choose block to load");

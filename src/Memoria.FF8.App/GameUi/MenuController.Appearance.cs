@@ -44,6 +44,7 @@ public sealed partial class MenuController
             new("Appearance spacing", AppearanceText("spacing", "Row spacing"), ""),
             new("Appearance navigation", AppearanceText("navigation", "Navigation side"), ""),
             new(UiPreferences.JunctionLayoutSetting, AppearanceText("junction-layout", "Junction layout"), ""),
+            new(UiPreferences.SaveLoadLayoutSetting, AppearanceText("save-load-layout", "Save/Load layout"), ""),
             new("appearance-save", AppearanceText("save-as", "Save as new preset…"), "", Action: new("appearance-name"))
         ];
     }
@@ -155,6 +156,7 @@ public sealed partial class MenuController
                     "Appearance spacing" => AppearanceChoice(entry, index, [("Compact", AppearanceText("compact", "Compact")), ("Comfortable", AppearanceText("comfortable", "Comfortable"))], style.ComfortableRows ? "Comfortable" : "Compact"),
                     "Appearance navigation" => AppearanceChoice(entry, index, [("Left", AppearanceText("left", "Left")), ("Right", AppearanceText("right", "Right"))], style.NavigationLeft ? "Left" : "Right"),
                     UiPreferences.JunctionLayoutSetting => AppearanceChoice(entry, index, [("Dashboard", AppearanceText("junction-dashboard", "Dashboard")), ("Classic", AppearanceText("junction-classic", "Classic"))], preferences.CustomJunctionLayout.ToString()),
+                    UiPreferences.SaveLoadLayoutSetting => AppearanceChoice(entry, index, [("List", AppearanceText("save-load-list", "List")), ("Classic", AppearanceText("junction-classic", "Classic"))], preferences.CustomSaveLoadLayout.ToString()),
                     "Appearance window color" => AppearanceSwatch(entry, index, style.WindowColor),
                     "Appearance focus color" => AppearanceSwatch(entry, index, style.FocusColor),
                     _ => BuildSettingsActionRow(entry, index, "›")

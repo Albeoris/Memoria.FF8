@@ -22,7 +22,7 @@ internal sealed partial class RecreateGame
             return;
         }
 
-        Task firstFrame = playerLoadTransition.Begin();
+        Task firstFrame = playerLoadTransition.Begin(saveMenu.UsesClassicLayout);
         GameResourceHost live = resourceHost!;
         GameResourceHost? candidate = null;
         bool succeeded = false;
@@ -206,7 +206,14 @@ internal sealed partial class RecreateGame
         uiCanvas!.BeginFrame(time.TotalGameTime);
         text.BeginFrame();
         batch.Begin(samplerState: SamplerState.LinearClamp);
-        PlayerLoadView.Draw(uiCanvas, new UiRect(bounds.X, bounds.Y, bounds.Width, bounds.Height), playerLoadTransition.Progress, LocalizeAuthored("save.operation.loading", "Loading game…"), uiPreferences.UiFontFamily, WindowTextScale);
+        if (playerLoadTransition.UsesClassicLayout)
+        {
+            DrawClassicPlayerSavesUi(bounds, playerLoadTransition.Progress);
+        }
+        else
+        {
+            PlayerLoadView.Draw(uiCanvas, new UiRect(bounds.X, bounds.Y, bounds.Width, bounds.Height), playerLoadTransition.Progress, LocalizeAuthored("save.operation.loading", "Loading game…"), uiPreferences.UiFontFamily, WindowTextScale);
+        }
         batch.End();
         visualFrameRate?.CompleteFrame();
         CapturePresentedFrame(time);

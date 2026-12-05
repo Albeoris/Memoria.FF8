@@ -6,6 +6,7 @@ internal sealed class PlayerLoadTransition
     private const float FadeSeconds = 0.22f;
     private const float CompleteSeconds = 0.12f;
     private const float ProgressPerSecond = 3.2f;
+    private const float ClassicProgressPerSecond = 51f * 60 / 4096;
 
     private enum Phase
     {
@@ -22,24 +23,29 @@ internal sealed class PlayerLoadTransition
     private TaskCompletionSource? framePresented;
     private bool completionPresented;
 
+    public bool UsesClassicLayout { get; private set; }
+    private float FadeDuration => UsesClassicLayout ? PlayerSaveMenu.ClassicFadeFrames / 60f : FadeSeconds;
+    private float ProgressRate => UsesClassicLayout ? ClassicProgressPerSecond : ProgressPerSecond;
+
     public bool Active => phase != Phase.Idle;
     public bool ShowProgress => phase is Phase.Loading or Phase.Complete;
     public float Progress { get; private set; }
     public float BlackOpacity => phase switch
     {
-        Phase.FadeOut => SmoothStep(elapsedSeconds / FadeSeconds),
+        Phase.FadeOut => SmoothStep(elapsedSeconds / FadeDuration),
         Phase.Loading or Phase.Complete => 1,
-        Phase.FadeIn => 1 - SmoothStep(elapsedSeconds / FadeSeconds),
+        Phase.FadeIn => 1 - SmoothStep(elapsedSeconds / FadeDuration),
         _ => 0
     };
 
-    public Task Begin()
+    public Task Begin(bool classic = false)
     {
         if (Active)
         {
             throw new InvalidOperationException("A save is already loading.");
         }
-        phase = Phase.FadeOut;
+        UsesClassicLayout = classic;
+        phase = classic ? Phase.Loading : Phase.FadeOut;
         elapsedSeconds = 0;
         Progress = 0;
         return PresentProgressAsync(0.06f);
@@ -67,22 +73,22 @@ internal sealed class PlayerLoadTransition
         elapsedSeconds += delta;
         switch (phase)
         {
-            case Phase.FadeOut when elapsedSeconds >= FadeSeconds:
+            case Phase.FadeOut when elapsedSeconds >= FadeDuration:
                 phase = Phase.Loading;
                 Progress = targetProgress;
                 break;
             case Phase.Loading:
-                Progress = Math.Min(targetProgress, Progress + ProgressPerSecond * delta);
+                Progress = Math.Min(targetProgress, Progress + ProgressRate * delta);
                 break;
             case Phase.Complete:
-                Progress = Math.Min(1, Progress + ProgressPerSecond * delta);
+                Progress = Math.Min(1, Progress + ProgressRate * delta);
                 if (completionPresented && elapsedSeconds >= CompleteSeconds)
                 {
                     phase = Phase.FadeIn;
                     elapsedSeconds = 0;
                 }
                 break;
-            case Phase.FadeIn when elapsedSeconds >= FadeSeconds:
+            case Phase.FadeIn when elapsedSeconds >= FadeDuration:
                 phase = Phase.Idle;
                 break;
         }

@@ -188,7 +188,13 @@ internal sealed partial class PlayerSaveStore
         int pose = block[worldStart + 105] switch { 48 => 36, 50 => 24, _ => 0 };
         int? worldX = world ? BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(worldStart + pose)) : null;
         int? worldZ = world ? BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(worldStart + pose + 4)) : null;
-        return new SaveSummary(world ? SceneKind.WorldMap : SceneKind.Field, fieldId, "", new NativePlaytimeState(seconds, 0, 0), block.AsSpan(405, 3).ToArray().Where(id => id != 255).Select(id => (int)id).ToArray(), place, worldX, worldZ);
+        uint gil = BinaryPrimitives.ReadUInt32LittleEndian(block.AsSpan(396));
+        int? level = block[404] == 0 ? null : block[404];
+        byte? disc = block[456] < 4 ? (byte)(block[456] + 1) : null;
+        return new SaveSummary(world ? SceneKind.WorldMap : SceneKind.Field, fieldId, "", new NativePlaytimeState(seconds, 0, 0), block.AsSpan(405, 3).ToArray().Where(id => id != 255).Select(id => (int)id).ToArray(), place, worldX, worldZ)
+        {
+            ClassicPreview = new(null, null, level, GameplayLevelRules.DefaultMaximumLevel, disc, gil, BinaryPrimitives.ReadUInt32LittleEndian(block.AsSpan(460)))
+        };
     }
 
     private static bool IsInDirectory(string path, string parent)

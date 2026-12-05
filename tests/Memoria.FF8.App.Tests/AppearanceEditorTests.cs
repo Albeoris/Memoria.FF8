@@ -95,6 +95,38 @@ public sealed class AppearanceEditorTests
         Assert.False(menu.UsesClassicJunctionLayout);
     }
 
+    [Fact]
+    public void Save_load_layout_is_independent_and_restores_after_returning_to_Custom()
+    {
+        UiPreferences preferences = new();
+        MenuController menu = CreateMenu(() => preferences, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
+        menu.Navigate(MenuInput.Right);
+        menu.SelectEntry(menu.ScreenId, UiPreferences.SaveLoadLayoutSetting);
+        Assert.Equal(0, Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement).SelectedIndex);
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal(SaveLoadMenuLayout.Classic, preferences.SaveLoadLayout);
+        Assert.Equal(JunctionMenuLayout.Dashboard, preferences.CustomJunctionLayout);
+        menu.Navigate(MenuInput.Cancel);
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal(SaveLoadMenuLayout.List, preferences.SaveLoadLayout);
+        string path = Path.GetTempFileName();
+        try
+        {
+            preferences.Save(path);
+            preferences = UiPreferences.Load(path);
+            Assert.Equal(SaveLoadMenuLayout.List, preferences.SaveLoadLayout);
+            Assert.Equal(SaveLoadMenuLayout.Classic, preferences.CustomSaveLoadLayout);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal(SaveLoadMenuLayout.Classic, preferences.SaveLoadLayout);
+        menu.SelectEntry(menu.ScreenId, UiPreferences.SaveLoadLayoutSetting);
+        Assert.Equal(1, Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement).SelectedIndex);
+    }
+
     private static bool PreviewRailIsOnLeft(MenuController menu)
     {
         UiElement root = menu.BuildView().Root;

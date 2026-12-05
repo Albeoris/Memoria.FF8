@@ -742,6 +742,7 @@ internal sealed partial class RecreateGame
                 MenuPresentation = uiPreferences.MenuPresentation,
                 SelectedAppearancePresetId = uiPreferences.SelectedAppearancePresetId,
                 CustomJunctionLayout = uiPreferences.CustomJunctionLayout,
+                CustomSaveLoadLayout = uiPreferences.CustomSaveLoadLayout,
                 AppearanceLibrary = uiPreferences.AppearanceLibrary,
                 PackageAppearancePresets = uiPreferences.PackageAppearancePresets,
                 AppearanceDraft = uiPreferences.AppearanceDraft
@@ -1217,6 +1218,10 @@ internal sealed partial class RecreateGame
         if (gameMenus is not null)
         {
             gameMenus.Presentation = uiPreferences.MenuPresentation;
+        }
+        if (saveMenu.SwitchLayout(uiPreferences.SaveLoadLayout))
+        {
+            savesWindowUi = null;
         }
     }
 

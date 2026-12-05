@@ -191,6 +191,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             gameMenus?.AdvanceClassicJunctionTransition(gameTime.ElapsedGameTime);
         }
+        saveMenu.AdvanceClassicPresentation(gameTime.ElapsedGameTime);
         diagnosticHostPhaseTiming.CaptureEnabled = performanceTrace.IsRecording || frameCosts is not null;
         BeginPresentationUpdate();
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
@@ -641,7 +642,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                     }
                     else
                     {
-                        saveMenu.Open(PlayerSaveMenuMode.CompletedSource);
+                        saveMenu.Open(PlayerSaveMenuMode.CompletedSource, uiPreferences.SaveLoadLayout);
                     }
                 }
                 else if (titleActions[titleSelection].Action == TitleAction.NewGame)
@@ -1265,7 +1266,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
             movieIndex = -1;
         }
         saveMenu.SetStore(playerSaves);
-        saveMenu.Open(mode);
+        savesWindowUi = null;
+        saveMenu.Open(mode, uiPreferences.SaveLoadLayout);
     }
 
     private bool PlayerSaveFaulted => fieldFaulted || fieldRenderFaulted || events?.LastFault is not null;

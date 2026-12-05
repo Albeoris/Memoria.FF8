@@ -32,3 +32,5 @@ appearance.draft-help	Working copy. Choosing a preset replaces these edits. Save
 appearance.name	Preset name	Nom du préréglage	Name der Vorlage	Nome preimpostazione	Nombre del preajuste	プリセット名	Название предустановки
 appearance.name-help	Choose a new name for this preset.	Choisissez un nouveau nom pour ce préréglage.	Wähle einen neuen Namen für diese Vorlage.	Scegli un nuovo nome per questa preimpostazione.	Elige un nombre nuevo para este preajuste.	このプリセットに新しい名前を付けてください。	Введите новое название предустановки.
 appearance.name-limit	Enter a unique preset name of 1–{0} characters.	Saisissez un nom inédit de 1 à {0} caractères.	Gib einen eindeutigen Namen mit 1–{0} Zeichen ein.	Inserisci un nome univoco da 1 a {0} caratteri.	Introduce un nombre único de 1 a {0} caracteres.	1～{0}文字で、ほかと異なる名前を入力してください。	Введите уникальное название длиной от 1 до {0} символов.
+appearance.save-load-layout	Save/Load layout	Présentation de la sauvegarde et du chargement	Speicher-/Lademenü-Layout	Layout Salva/Carica	Diseño de Guardar/Cargar	セーブ・ロード画面	Вид меню сохранения и загрузки
+appearance.save-load-list	List	Liste	Liste	Elenco	Lista	リスト	Список

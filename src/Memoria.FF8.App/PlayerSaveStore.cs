@@ -23,6 +23,7 @@ internal sealed record PlayerSaveEntry(int Slot, string Label, DateTime? SavedAt
     public DateTimeOffset? SavedLocalAt { get; init; }
     public TimeSpan? PlayTime { get; init; }
     public IReadOnlyList<int> PartyPortraits { get; init; } = [];
+    public SaveBlockPreview? ClassicPreview { get; init; }
     public string SavedAtText => (SavedLocalAt?.DateTime ?? SavedAt)?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
     public string PlayTimeText => PlayTime is { } time ? FormattableString.Invariant($"{(long)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}") : "--:--:--";
 }
@@ -400,7 +401,8 @@ internal sealed partial class PlayerSaveStore
                     }
                     GameState locationState = summary?.ToLocationState() ?? new GameState { Scene = state.Scene, FieldId = state.FieldId, FieldName = state.FieldName, EventState = state.EventState, World = state.World is { } world ? new WorldState { X = world.X, Z = world.Z } : null };
                     string location = locationName?.Invoke(locationState) ?? "Unavailable";
-                    NativePlaytimeState? playtime = summary?.Playtime ?? state.Playtime;
+                    SaveSummary display = summary ?? SaveSummary.Capture(state);
+                    NativePlaytimeState? playtime = display.Playtime;
                     entry = new PlayerSaveEntry(slot, label, savedAt, Game == SessionGame.Ff7 ? "FFVIII · " + location : location, Game == SessionGame.Ff8)
                     {
                         ActiveGame = SessionGame.Ff8,
@@ -412,7 +414,8 @@ internal sealed partial class PlayerSaveStore
                         SavedAtUtc = savedAtUtc,
                         SavedLocalAt = summary?.SavedLocalAt,
                         PlayTime = playtime is not null ? TimeSpan.FromSeconds(playtime.Seconds) : null,
-                        PartyPortraits = summary?.PartyPortraits ?? SaveSummary.CapturePartyPortraits(state),
+                        PartyPortraits = display.PartyPortraits,
+                        ClassicPreview = display.ClassicPreview,
                         IsCompletedGame = summary?.IsCompletedGame ?? state.CompletedGame is not null
                     };
                 }

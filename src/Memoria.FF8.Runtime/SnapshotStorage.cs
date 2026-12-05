@@ -4,14 +4,20 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
+
+public sealed record SaveBlockPreview(string? Name, uint? Experience, int? Level, int MaximumLevel, byte? Disc, uint? Gil, uint? NativeSerial = null);
 
 /// <summary>Small display data; loading a selected save still validates its complete state.</summary>
 public sealed record SaveSummary(SceneKind Scene, int FieldId, string FieldName, NativePlaytimeState? Playtime, int[] PartyPortraits, int? PlaceId, int? WorldX, int? WorldZ)
 {
     public DateTimeOffset? SavedLocalAt { get; init; }
     public bool IsCompletedGame { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SaveBlockPreview? ClassicPreview { get; init; }
 
     public GameState ToLocationState()
     {
@@ -25,14 +31,23 @@ public sealed record SaveSummary(SceneKind Scene, int FieldId, string FieldName,
         };
     }
 
-    internal static SaveSummary Capture(GameState state)
+    public static SaveSummary Capture(GameState state)
     {
         int? placeId = null;
         if (state.EventState is { } vm && vm.TryGetProperty("Scene", out JsonElement scene) && scene.TryGetProperty("PlaceId", out JsonElement place) && place.TryGetInt32(out int id))
         {
             placeId = id;
         }
-        return new(state.Scene, state.FieldId, state.FieldName, state.Playtime, CapturePartyPortraits(state), placeId, state.World?.X, state.World?.Z) { IsCompletedGame = state.CompletedGame is not null };
+        int[] portraits = CapturePartyPortraits(state);
+        SaveBlockPreview? preview = null;
+        if (state.CharacterVitals is { } vitals && portraits.Length > 0 && vitals.Records.FirstOrDefault(record => record.CharacterId == portraits[0]) is { } lead)
+        {
+            int subject = GameNames.CharacterSubject(lead.CharacterId);
+            string? name = state.GameplaySceneFacts?.Names.GetValueOrDefault(subject) ?? state.OriginalSave?.Names.GetValueOrDefault(subject);
+            uint? gil = vitals.DreamEnabled ? state.Economy?.PastGil : state.Economy?.Gil;
+            preview = new(name, lead.Experience, vitals.CharacterLevel(lead), vitals.MaximumCharacterLevel, state.DiscProcess?.SavedDisc204, gil);
+        }
+        return new(state.Scene, state.FieldId, state.FieldName, state.Playtime, portraits, placeId, state.World?.X, state.World?.Z) { IsCompletedGame = state.CompletedGame is not null, ClassicPreview = preview };
     }
 
     public static int[] CapturePartyPortraits(GameState state)

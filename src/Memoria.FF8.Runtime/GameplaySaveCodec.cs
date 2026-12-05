@@ -66,7 +66,15 @@ public static class GameplaySaveCodec
             variables = NativeWorldEntryMemory.ProjectVariables(bytes, variables);
         }
         int[] portraits = SaveSummary.CapturePartyPortraits(characters.Records, characters.CombatParty, characters.AdditionalCombatParty, characters.AdditionalCombatPartyMinimumCapacities, characters.ExtendedRosterEnabled, characters.DreamEnabled, progression.Rules.Preferences.BattleAllyCount, story.Controls?.EventFlags ?? 0, variables);
-        return new(document.Resume.Kind == GameplaySaveResumeKind.World ? SceneKind.WorldMap : SceneKind.Field, document.Resume.FieldId, "", progression.Clocks.Playtime, portraits, progression.SceneFacts?.PlaceId, document.Resume.World?.X, document.Resume.World?.Z) { SavedLocalAt = document.SavedLocalAt };
+        SaveBlockPreview? preview = null;
+        if (portraits.Length > 0 && characters.Records.FirstOrDefault(record => record.CharacterId == portraits[0]) is { } lead)
+        {
+            string? name = progression.SceneFacts?.Names.GetValueOrDefault(GameNames.CharacterSubject(lead.CharacterId));
+            int maximum = (document.NewGamePlus?.LevelRules ?? GameplayLevelRules.ForDifficulty(progression.Rules.Preferences.Difficulty)).MaximumCharacterLevel;
+            uint gil = characters.DreamEnabled ? document.Economy.PastGil : document.Economy.Gil;
+            preview = new(name, lead.Experience, null, maximum, progression.Story.Disc, gil);
+        }
+        return new(document.Resume.Kind == GameplaySaveResumeKind.World ? SceneKind.WorldMap : SceneKind.Field, document.Resume.FieldId, "", progression.Clocks.Playtime, portraits, progression.SceneFacts?.PlaceId, document.Resume.World?.X, document.Resume.World?.Z) { SavedLocalAt = document.SavedLocalAt, ClassicPreview = preview };
     }
 
     public static void Write(Stream destination, GameplaySaveComponentDocument document)

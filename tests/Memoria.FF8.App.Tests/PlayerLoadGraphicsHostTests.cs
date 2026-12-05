@@ -15,9 +15,11 @@ namespace Memoria.FF8.App.Tests;
 public sealed class PlayerLoadGraphicsHostTests
 {
     [Theory]
-    [InlineData(GameDataEdition.Classic)]
-    [InlineData(GameDataEdition.Remastered)]
-    public void ContinueAndQuickLoadFadeAndManualSaveHasNoProgressWindow(GameDataEdition edition)
+    [InlineData(GameDataEdition.Classic, false)]
+    [InlineData(GameDataEdition.Remastered, false)]
+    [InlineData(GameDataEdition.Classic, true)]
+    [InlineData(GameDataEdition.Remastered, true)]
+    public void ContinueManualSaveAndQuickLoadUseTheSelectedPresentation(GameDataEdition edition, bool classic)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "An installed-game graphics host is required.");
         string gameDirectory = PlayerLoadPresentationTests.InstalledDirectory(edition);
@@ -63,7 +65,13 @@ public sealed class PlayerLoadGraphicsHostTests
                 ControlExclusive = true,
                 ControlStep = true
             };
-            new UiPreferences { VSync = false, ShowFps = true }.Save(new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory).UiPreferencesPath);
+            new UiPreferences
+            {
+                VSync = false,
+                ShowFps = true,
+                MenuPresentation = classic ? MenuPresentation.Classic : MenuPresentation.Vector,
+                CustomSaveLoadLayout = classic ? SaveLoadMenuLayout.Classic : SaveLoadMenuLayout.List
+            }.Save(new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory).UiPreferencesPath);
             KeyboardState keys = default;
             HostPhysicalInput input = new(true, () => true, () => keys, () => default, () => default);
             GameSession title = GameWorld.CreateColdProcess(options);
@@ -89,11 +97,27 @@ public sealed class PlayerLoadGraphicsHostTests
             List<MenuSound> sounds = [];
             menu.SoundRequested += sounds.Add;
 
+            void EnterFolder()
+            {
+                Assert.Equal(classic, menu.UsesClassicLayout);
+                if (!classic)
+                {
+                    return;
+                }
+                Assert.Equal(ClassicSaveStage.Folders, menu.ClassicStage);
+                WaitFor(() => menu.ClassicInputReady);
+                Frame();
+                Frame(Keys.X);
+                Assert.Equal(ClassicSaveStage.Checking, menu.ClassicStage);
+                WaitFor(() => menu.ClassicStage == ClassicSaveStage.Blocks);
+            }
+
             Frame(Keys.Down);
             Frame();
             Frame(Keys.X);
             Assert.True(menu.IsOpen);
             Assert.Equal(PlayerSaveMenuMode.Load, menu.Mode);
+            EnterFolder();
             menu.SelectSlot(2);
             Assert.Contains(menu.Entries, entry => entry.Slot == 2 && entry.CanLoad);
             File.Delete(missingSlot);
@@ -117,12 +141,19 @@ public sealed class PlayerLoadGraphicsHostTests
             string capture = Path.Combine(directory.FullName, "loading.png");
             Field("pendingCapture").SetValue(game, capture);
             Frame();
-            AssertBlackOutsideProgressWindow(capture);
+            if (classic)
+            {
+                AssertClassicProgress(capture);
+            }
+            else
+            {
+                AssertBlackOutsideProgressWindow(capture);
+            }
             string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_PLAYER_LOAD_CAPTURE");
             if (!string.IsNullOrWhiteSpace(output))
             {
                 Directory.CreateDirectory(output);
-                File.Copy(capture, Path.Combine(output, $"load-{edition}.png"), overwrite: true);
+                File.Copy(capture, Path.Combine(output, $"load-{edition}-{(classic ? "classic" : "list")}.png"), overwrite: true);
             }
             WaitFor(() => transition.ShowProgress && transition.Progress == 1f);
             Assert.False(menu.IsOpen);
@@ -142,12 +173,24 @@ public sealed class PlayerLoadGraphicsHostTests
             Frame(Keys.F6);
             Assert.True(menu.IsOpen);
             Assert.Equal(PlayerSaveMenuMode.Save, menu.Mode);
+            EnterFolder();
             menu.SelectSlot(3);
             sounds.Clear();
             Frame();
             Frame(Keys.X);
+            if (classic)
+            {
+                WaitFor(() => menu.ClassicSavedFrame > 0);
+                Assert.True(menu.IsOpen);
+                Assert.Equal(3, menu.SelectedSlot);
+                Assert.Equal(new[] { MenuSound.Confirm, MenuSound.SaveLoadComplete }, sounds);
+                Frame(Keys.C);
+                Assert.Equal(ClassicSaveStage.Folders, menu.ClassicStage);
+                Frame();
+                Frame(Keys.C);
+            }
             WaitFor(() => !menu.IsOpen);
-            Assert.Equal(MenuSound.SaveLoadComplete, Assert.Single(sounds));
+            Assert.Equal(MenuSound.SaveLoadComplete, sounds.Where(sound => sound == MenuSound.SaveLoadComplete).Single());
             Assert.False(transition.Active);
             Assert.True(File.Exists(Path.Combine(saves, "slot-03.json")));
 
@@ -159,6 +202,11 @@ public sealed class PlayerLoadGraphicsHostTests
             Frame(Keys.F9);
             Assert.Equal(PlayerSaveMenuMode.QuickLoad, menu.Mode);
             Assert.True(menu.IsOpen);
+            if (classic)
+            {
+                WaitFor(() => menu.ClassicInputReady);
+                Assert.Equal(ClassicSaveStage.Blocks, menu.ClassicStage);
+            }
             sounds.Clear();
             Frame();
             Frame(Keys.X);
@@ -177,6 +225,19 @@ public sealed class PlayerLoadGraphicsHostTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private static void AssertClassicProgress(string path)
+    {
+        using SKBitmap frame = SKBitmap.Decode(path);
+        float scale = Math.Min(frame.Width / 960f, frame.Height / 720f);
+        float left = (frame.Width - 960 * scale) / 2;
+        float top = (frame.Height - 720 * scale) / 2;
+        SKColor Pixel(float x, float y) => frame.GetPixel((int)(left + x * scale), (int)(top + y * scale));
+        Assert.Equal(SKColors.Black, Pixel(35, 360));
+        Assert.Equal(SKColors.Black, Pixel(480, 515));
+        Assert.NotEqual(SKColors.Black, Pixel(66, 65));
+        Assert.NotEqual(SKColors.Black, Pixel(480, 369));
     }
 
     private static void AssertBlackOutsideProgressWindow(string path)

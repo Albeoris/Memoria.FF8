@@ -1,4 +1,6 @@
+using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -9,6 +11,8 @@ internal sealed partial class RecreateGame
 {
     private UiView? savesWindowUi;
     private string? savesWindowKey;
+    private GameResourceHost? classicSaveStatsHost;
+    private NativeStatDefinitions? classicSaveStats;
     private UiView? nativePartyWindowUi;
     private string? nativePartyWindowKey;
     private UiView? bottomNoticeWindowUi;
@@ -43,9 +47,14 @@ internal sealed partial class RecreateGame
     private void DrawPlayerSavesUi(Rectangle bounds)
     {
         batch.Draw(pixel, bounds, Color.Black);
+        if (saveMenu.UsesClassicLayout)
+        {
+            DrawClassicPlayerSavesUi(bounds);
+            return;
+        }
         PlayerSaveView.ConfigureTextScale(saveMenu, WindowTextScale);
         IEnumerable<PlayerSaveEntry> displayedEntries = saveMenu.VisibleEntries;
-        string key = string.Join("|", WindowTextScale, uiPreferences.UiFontFamily, saveMenu.Mode, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.TransferSource, saveMenu.Message, string.Join(";", displayedEntries.Select(entry => $"{entry}:{string.Join(",", entry.PartyPortraits)}")), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice);
+        string key = string.Join("|", saveMenu.Layout, WindowTextScale, uiPreferences.UiFontFamily, saveMenu.Mode, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.TransferSource, saveMenu.Message, string.Join(";", displayedEntries.Select(entry => $"{entry}:{string.Join(",", entry.PartyPortraits)}")), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice);
         if (savesWindowUi is null || savesWindowKey != key)
         {
             string transferHint = $"{keyboard.BindingPrompt(ControlAction.Card)}: Transfer";
@@ -54,6 +63,60 @@ internal sealed partial class RecreateGame
             savesWindowKey = key;
         }
         DrawWindowView(savesWindowUi, bounds);
+    }
+
+    private void DrawClassicPlayerSavesUi(Rectangle bounds, float? loadProgress = null)
+    {
+        if (uiCanvas is null)
+        {
+            return;
+        }
+        string? key = loadProgress.HasValue ? null : string.Join("|", saveMenu.Layout, WindowTextScale, uiPreferences.UiFontFamily, saveMenu.Mode, saveMenu.ClassicStage, saveMenu.ClassicFadeFrame, saveMenu.ClassicPageDirection, saveMenu.ClassicPageFrame, saveMenu.ClassicCheckFrame, saveMenu.ClassicWriteFrame, saveMenu.ClassicWriting, saveMenu.ClassicSavedFrame > 0, saveMenu.ClassicBankSelection, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.ClassicOverwriteYes, saveMenu.TransferSource, saveMenu.Message, saveMenu.EntriesRevision);
+        UiView view;
+        if (loadProgress.HasValue)
+        {
+            view = ClassicPlayerSaveView.Build(saveMenu, WindowTextScale, loadProgress);
+        }
+        else
+        {
+            if (savesWindowUi is null || savesWindowKey != key)
+            {
+                savesWindowUi = ClassicPlayerSaveView.Build(saveMenu, WindowTextScale, resolveLevel: ResolveClassicSaveLevel, resolveName: ResolveClassicSaveName);
+                savesWindowKey = key;
+            }
+            view = savesWindowUi;
+        }
+        bool nativeFonts = uiCanvas.UseNativeFonts;
+        try
+        {
+            uiCanvas.UseNativeFonts = false;
+            DrawWindowView(view, bounds);
+        }
+        finally
+        {
+            uiCanvas.UseNativeFonts = nativeFonts;
+        }
+    }
+
+    private int? ResolveClassicSaveLevel(byte identity, uint experience, int maximum)
+    {
+        if (resourceHost is null)
+        {
+            return null;
+        }
+        if (classicSaveStats is null || classicSaveStatsHost != resourceHost)
+        {
+            using GameAssets assets = new(options.GameDirectory, resources: resourceHost.Resources);
+            classicSaveStats = assets.ReadNewGameCharacterVitals().Definitions;
+            classicSaveStatsHost = resourceHost;
+        }
+        return identity < classicSaveStats.Characters.Length ? NativeStatDefinitions.Level(experience, classicSaveStats.Characters[identity], maximum) : null;
+    }
+
+    private string? ResolveClassicSaveName(byte identity)
+    {
+        EnsureLiveMenuCatalog();
+        return liveMenuCatalog?.CharacterName(identity);
     }
 
     private void DrawNativePartyUi(Rectangle bounds)

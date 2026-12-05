@@ -13,7 +13,7 @@ internal enum PlayerSaveMenuMode
     SaveCompleted
 }
 
-internal sealed class PlayerSaveMenu
+internal sealed partial class PlayerSaveMenu
 {
     internal Func<string, string, string>? LocalizeText { get; set; }
 
@@ -46,6 +46,7 @@ internal sealed class PlayerSaveMenu
     public int PageCapacity { get; private set; } = EntriesPerPage;
     internal (float TextScale, bool TwoPortraitRows)? ConfiguredSlotLayout { get; set; }
     internal int LargestPortraitCount { get; private set; }
+    internal int EntriesRevision { get; private set; }
 
     internal void SetPageCapacity(int capacity)
     {
@@ -156,13 +157,14 @@ internal sealed class PlayerSaveMenu
         };
     }
 
-    public void Open(PlayerSaveMenuMode mode)
+    public void Open(PlayerSaveMenuMode mode, SaveLoadMenuLayout layout = SaveLoadMenuLayout.List)
     {
         if (IsOpen)
         {
             RememberCursor();
         }
         Mode = mode;
+        ResetLayout(layout);
         transferSource = null;
         ConfirmOverwrite = false;
         Message = null;
@@ -170,6 +172,14 @@ internal sealed class PlayerSaveMenu
         cancelRequested = false;
         Bank = IsQuick || IsCompletedMode ? 0 : rememberedBanks.GetValueOrDefault(mode);
         Page = 0;
+        if (UsesClassicLayout && ClassicStage == ClassicSaveStage.Folders)
+        {
+            SetEntries([]);
+            Selection = 0;
+            ClassicBankSelection = Bank;
+            IsOpen = true;
+            return;
+        }
         RefreshEntries();
         if (IsQuick)
         {
@@ -186,6 +196,7 @@ internal sealed class PlayerSaveMenu
             SetSystemMessage(() => SystemText("ngplus.no-sources", "No compatible Completed Game saves are available."));
         }
         IsOpen = true;
+        ClassicBankSelection = Bank;
     }
 
     public void Close()
@@ -203,6 +214,10 @@ internal sealed class PlayerSaveMenu
 
     public bool SelectBank(int bank)
     {
+        if (UsesClassicLayout && ClassicStage == ClassicSaveStage.Folders)
+        {
+            return ChooseClassicFolder(bank);
+        }
         if (!IsOpen || IsQuick || IsCompletedMode || bank == Bank)
         {
             return false;
@@ -251,7 +266,7 @@ internal sealed class PlayerSaveMenu
 
     public void RequestPage(int direction)
     {
-        if (IsOpen)
+        if (IsOpen && (!UsesClassicLayout || ClassicCanPage))
         {
             Navigate(new InputFrame(0, 0, false, false, false, false, MenuPage: Math.Sign(direction)));
         }
@@ -302,7 +317,7 @@ internal sealed class PlayerSaveMenu
 
     public async Task UpdateAsync(InputFrame input, Func<int, Task> save, Func<int, Task> load, Func<int, int, Task>? transfer = null)
     {
-        if (!IsOpen)
+        if (!IsOpen || classicOperationPending)
         {
             return;
         }
@@ -310,6 +325,22 @@ internal sealed class PlayerSaveMenu
         bool cancel = input.Cancel || cancelRequested;
         confirmRequested = false;
         cancelRequested = false;
+        bool preparedClassicWrite = classicWrite >= 0;
+        if (preparedClassicWrite)
+        {
+            if (ClassicWriteFrame < ClassicWriteFrames)
+            {
+                return;
+            }
+            classicWrite = -1;
+            input = default;
+            confirm = true;
+            cancel = false;
+        }
+        else if (UsesClassicLayout && HandleClassicInput(ref input, ref confirm, ref cancel))
+        {
+            return;
+        }
         if (IsTransferring && input.Save && !input.QuickLoad)
         {
             SetSystemMessage(() => SystemText("save.update.finish.or.cancel.copying.before.quick.saving", "Finish or cancel copying before quick saving."));
@@ -323,7 +354,14 @@ internal sealed class PlayerSaveMenu
             {
                 if (input.QuickLoad)
                 {
-                    Open(PlayerSaveMenuMode.QuickLoad);
+                    if (UsesClassicLayout && !IsQuick)
+                    {
+                        OpenClassicQuickLoad();
+                    }
+                    else
+                    {
+                        Open(PlayerSaveMenuMode.QuickLoad, Layout);
+                    }
                 }
                 else
                 {
@@ -369,7 +407,7 @@ internal sealed class PlayerSaveMenu
         {
             Navigate(input);
         }
-        if (!confirm)
+        if (!confirm || UsesClassicLayout && ClassicPageMoving)
         {
             return;
         }
@@ -390,11 +428,19 @@ internal sealed class PlayerSaveMenu
             if ((IsTransferring || IsSaving && !IsQuick) && File.Exists(store.GetPath(entry.Slot)) && !ConfirmOverwrite)
             {
                 ConfirmOverwrite = true;
+                ClassicOverwriteYes = false;
                 SetSystemMessage(() => FormatSystemText("save.update.overwrite", "Overwrite {0}?", EntryLabel(entry)));
                 SoundRequested?.Invoke(MenuSound.Confirm);
                 return;
             }
             bool transferring = IsTransferring;
+            if (!preparedClassicWrite && UsesClassicLayout && Mode == PlayerSaveMenuMode.Save && !transferring)
+            {
+                classicWrite = 0;
+                SoundRequested?.Invoke(MenuSound.Confirm);
+                return;
+            }
+            classicOperationPending = UsesClassicLayout;
             if (transferring)
             {
                 int source = TransferSource!.Value;
@@ -419,7 +465,14 @@ internal sealed class PlayerSaveMenu
                 {
                     await load(entry.Slot);
                 }
-                Close();
+                if (UsesClassicLayout && Mode == PlayerSaveMenuMode.Save && IsOpen)
+                {
+                    ShowClassicSaveComplete(entry.Slot);
+                }
+                else
+                {
+                    Close();
+                }
             }
             SoundRequested?.Invoke(transferring || IsFf7 ? MenuSound.Confirm : MenuSound.SaveLoadComplete);
         }
@@ -441,10 +494,19 @@ internal sealed class PlayerSaveMenu
                 Console.Error.WriteLine(refreshError);
             }
         }
+        finally
+        {
+            classicOperationPending = false;
+        }
     }
 
     private void Navigate(InputFrame input)
     {
+        if (UsesClassicLayout)
+        {
+            NavigateClassicSlots(input);
+            return;
+        }
         if (!IsQuick && input.MenuHorizontal != 0)
         {
             ConfirmOverwrite = false;
@@ -495,7 +557,7 @@ internal sealed class PlayerSaveMenu
         SoundRequested?.Invoke(MenuSound.Confirm);
     }
 
-    private bool ChangeBank(int bank)
+    private bool ChangeBank(int bank, bool classicFolder = false)
     {
         try
         {
@@ -507,8 +569,9 @@ internal sealed class PlayerSaveMenu
             }
             int row = Selection % PageCapacity;
             int page = Math.Min(Page, (store.BankSize(bank) - 1) / PageCapacity);
-            int slot = rememberedSlots.GetValueOrDefault((Mode, bank), store.FirstSlot(bank) + page * PageCapacity + row);
-            IReadOnlyList<PlayerSaveEntry> nextEntries = store.ReadEntries(bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring);
+            IReadOnlyList<PlayerSaveEntry> nextEntries = store.ReadEntries(bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring && !UsesClassicLayout);
+            int fallback = classicFolder ? ClassicInitialSlot(nextEntries, bank) : store.FirstSlot(bank) + page * PageCapacity + row;
+            int slot = classicFolder && Entries.Count > 0 && bank == Bank ? SelectedSlot : rememberedSlots.GetValueOrDefault((Mode, bank), fallback);
             RememberCursor();
             Bank = bank;
             SetEntries(nextEntries);
@@ -541,7 +604,7 @@ internal sealed class PlayerSaveMenu
     private void RejectSource(PlayerSaveEntry entry)
     {
         SetSystemMessage(() => entry.DetailsSystemId == "save.slot.empty" ? SystemText("save.rejectsource.this.slot.is.empty", "This slot is empty.") : LocalizeEntry(entry).Details);
-        SoundRequested?.Invoke(MenuSound.Cancel);
+        SoundRequested?.Invoke(UsesClassicLayout ? MenuSound.Error : MenuSound.Cancel);
     }
 
     private string ModeLabel() => Mode switch
@@ -571,7 +634,7 @@ internal sealed class PlayerSaveMenu
             PlayerSaveMenuMode.SaveCompleted => store.ReadEntries(0, false),
             PlayerSaveMenuMode.QuickLoad => store.ReadRecentEntries(),
             PlayerSaveMenuMode.QuickSave => [new PlayerSaveEntry(0, "New Quick Save", null, "Create a rotating quick save.", false) { DetailsSystemId = "save.slot.create-quick" }],
-            _ => store.ReadEntries(Bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring)
+            _ => store.ReadEntries(Bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring && !UsesClassicLayout)
         });
         Selection = Math.Clamp(Selection, 0, Math.Max(0, Entries.Count - 1));
         Page = Selection / PageCapacity;
@@ -580,6 +643,7 @@ internal sealed class PlayerSaveMenu
     private void SetEntries(IReadOnlyList<PlayerSaveEntry> entries)
     {
         Entries = entries;
+        EntriesRevision++;
         LargestPortraitCount = entries.Select(entry => entry.PartyPortraits.Count).DefaultIfEmpty(0).Max();
     }
 
@@ -599,7 +663,7 @@ internal sealed class PlayerSaveMenu
 
     private void RememberCursor()
     {
-        if (!IsQuick && !IsTransferring)
+        if (!IsQuick && !IsTransferring && (!UsesClassicLayout || Entries.Count > 0))
         {
             rememberedSlots[(Mode, Bank)] = SelectedSlot;
             rememberedBanks[Mode] = Bank;

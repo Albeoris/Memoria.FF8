@@ -189,7 +189,7 @@ internal sealed partial class RecreateGame
             completedTransfer = CompletedGameData.Capture(session.State);
             keyboard.SuppressHeldUiInput();
             saveMenu.SetStore(playerSaves);
-            saveMenu.Open(PlayerSaveMenuMode.SaveCompleted);
+            saveMenu.Open(PlayerSaveMenuMode.SaveCompleted, uiPreferences.SaveLoadLayout);
         }
         else if (saveMenu.IsOpen)
         {

@@ -10,6 +10,12 @@ internal enum JunctionMenuLayout
     Classic
 }
 
+internal enum SaveLoadMenuLayout
+{
+    List,
+    Classic
+}
+
 internal sealed record UiAppearancePreset(string Id, string Name, UiAppearanceStyle Style);
 
 internal sealed record UiAppearanceLibrary(UiAppearancePreset[] Presets)
@@ -31,6 +37,7 @@ internal sealed partial record UiPreferences
 {
     internal const string GraphiteId = "graphite";
     internal const string JunctionLayoutSetting = "Appearance Junction layout";
+    internal const string SaveLoadLayoutSetting = "Appearance Save/Load layout";
     internal const int MaximumAppearanceNameLength = 48;
     private static readonly UiAppearancePreset[] BuiltInAppearancePresets = [new(GraphiteId, "Graphite", UiAppearanceStyle.Graphite), new("midnight", "Midnight", UiAppearanceStyle.Midnight), new("slate-blue", "Slate Blue", UiAppearanceStyle.SlateBlue)];
 
@@ -38,6 +45,10 @@ internal sealed partial record UiPreferences
     public UiAppearanceLibrary AppearanceLibrary { get; init; } = new([]);
     public UiAppearanceStyle? AppearanceDraft { get; init; }
     public JunctionMenuLayout CustomJunctionLayout { get; init; } = JunctionMenuLayout.Dashboard;
+    public SaveLoadMenuLayout CustomSaveLoadLayout { get; init; } = SaveLoadMenuLayout.List;
+
+    [JsonIgnore]
+    public SaveLoadMenuLayout SaveLoadLayout => MenuPresentation == MenuPresentation.Vector ? SaveLoadMenuLayout.List : CustomSaveLoadLayout;
 
     [JsonIgnore]
     internal UiAppearancePreset[] SavedAppearancePresets => AppearanceLibrary.Presets;
@@ -90,6 +101,15 @@ internal sealed partial record UiPreferences
                 _ => throw new ArgumentException("Junction layout requires Dashboard or Classic.")
             };
         }
+        if (key == SaveLoadLayoutSetting)
+        {
+            return value switch
+            {
+                "List" => this with { CustomSaveLoadLayout = SaveLoadMenuLayout.List },
+                "Classic" => this with { CustomSaveLoadLayout = SaveLoadMenuLayout.Classic },
+                _ => throw new ArgumentException("Save/Load layout requires List or Classic.")
+            };
+        }
         if (key == "Appearance preset")
         {
             UiAppearancePreset preset = FindAppearancePreset(value) ?? throw new ArgumentException("The selected appearance preset is unavailable.");
@@ -126,7 +146,7 @@ internal sealed partial record UiPreferences
 
     private void ValidateAppearance()
     {
-        if (!Enum.IsDefined(CustomJunctionLayout) || string.IsNullOrWhiteSpace(SelectedAppearancePresetId) || AppearanceLibrary?.Presets is null || AppearanceDraft is not null && !ValidAppearanceStyle(AppearanceDraft))
+        if (!Enum.IsDefined(CustomJunctionLayout) || !Enum.IsDefined(CustomSaveLoadLayout) || string.IsNullOrWhiteSpace(SelectedAppearancePresetId) || AppearanceLibrary?.Presets is null || AppearanceDraft is not null && !ValidAppearanceStyle(AppearanceDraft))
         {
             throw new InvalidDataException("Invalid custom appearance preferences.");
         }
