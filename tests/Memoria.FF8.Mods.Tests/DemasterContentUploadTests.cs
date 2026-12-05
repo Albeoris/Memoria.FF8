@@ -103,6 +103,26 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void BoundedUploadWriterRecognizesTheSameNativeBytesAsOwnedMemory()
+    {
+        byte[] source = Enumerable.Range(0, 480).Select(index => (byte)(13 * index)).ToArray();
+        TextureSourceUpload owned = new(15, 8, 4, 7, () => source);
+        int writes = 0;
+        TextureSourceUpload writable = new(15, 8, 4, 7, destination =>
+        {
+            Assert.Equal(480, destination.Length);
+            source.CopyTo(destination);
+            writes++;
+        });
+        TextureBuildContext context = Context(upload: writable);
+        DemasterTextureResolver resolver = Resolver(Png(Target(Context(upload: owned)) + ".png", 30, 16));
+
+        Assert.Equal(30, resolver.Resolve(context)!.Image.Width);
+        Assert.Equal(30, resolver.Resolve(context)!.Image.Width);
+        Assert.Equal(1, writes);
+    }
+
+    [Fact]
     public void EmptyOrMalformedContentCatalogDoesNotReadNativePixels()
     {
         TextureBuildContext context = Context(upload: new(16, 8, 4, 0, () => throw new InvalidOperationException("No content targets are enabled.")));

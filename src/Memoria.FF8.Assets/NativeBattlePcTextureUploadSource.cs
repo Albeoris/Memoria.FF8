@@ -14,10 +14,10 @@ internal static class NativeBattlePcTextureUploadSource
         {
             return null;
         }
-        return new(width, height, 4, 7, () => Read(state, page, clut, u, v, width, height, retainedPixels));
+        return new(width, height, 4, 7, pixels => Read(state, page, clut, u, v, width, height, retainedPixels, pixels));
     }
 
-    private static ReadOnlyMemory<byte> Read(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels)
+    private static void Read(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, Span<byte> pixels)
     {
         state.Validate();
         retainedPixels?.Validate();
@@ -33,25 +33,51 @@ internal static class NativeBattlePcTextureUploadSource
         {
             throw new InvalidDataException("Native indexed upload requires its bounded live CLUT.");
         }
-        uint[] palette = new uint[paletteLength];
+        Span<byte> paletteWords = stackalloc byte[paletteLength * 2];
+        state.ReadVramInto(2 * paletteStart, paletteWords);
+        Span<uint> palette = stackalloc uint[paletteLength];
         for (int index = 0; index < palette.Length; index++)
         {
-            int word = paletteStart + index;
-            palette[index] = NativeBattlePcPalette.Decode467370(state.ReadVramWord(word % 1024, word / 1024));
+            palette[index] = NativeBattlePcPalette.Decode467370(BinaryPrimitives.ReadUInt16LittleEndian(paletteWords[(2 * index)..]));
         }
-        byte[] pixels = new byte[checked(width * height * 4)];
+
+        int firstWordX = pageX + u / pixelsPerWord;
+        int firstWordPixel = u % pixelsPerWord;
+        int wordCount = (firstWordPixel + width + pixelsPerWord - 1) / pixelsPerWord;
+        int bits = 4 << depth;
+        int mask = (1 << bits) - 1;
+        Span<byte> rowWords = stackalloc byte[wordCount * 2];
         for (int row = 0; row < height; row++)
         {
-            for (int column = 0; column < width; column++)
+            int wordY = pageY + v + row;
+            scoped ReadOnlySpan<byte> words;
+            if (retainedPixels is null)
             {
-                int x = u + column;
-                int wordX = pageX + x / pixelsPerWord;
-                int wordY = pageY + v + row;
-                ushort word = retainedPixels is null ? NativeBattlePcTextureWindowPixels.ReadSourceWord(state, wordX, wordY) : retainedPixels.ReadWord(wordX, wordY);
-                int index = depth == 0 ? word >> (4 * (x & 3)) & 15 : word >> (8 * (x & 1)) & 255;
-                BinaryPrimitives.WriteUInt32LittleEndian(pixels.AsSpan(4 * (row * width + column), 4), palette[index]);
+                NativeBattlePcTextureWindowPixels.ReadSourceRow(state, 2 * (1024 * wordY + firstWordX), rowWords);
+                words = rowWords;
+            }
+            else
+            {
+                int x = firstWordX - retainedPixels.X;
+                int y = wordY - retainedPixels.Y;
+                if (x < 0 || x + wordCount > retainedPixels.Width || y < 0 || y >= retainedPixels.Height)
+                {
+                    throw new InvalidDataException("Native cached texture sample leaves its retained pixel-word rectangle.");
+                }
+                words = retainedPixels.Data.AsSpan(2 * (y * retainedPixels.Width + x), wordCount * 2);
+            }
+            Span<byte> output = pixels.Slice(4 * row * width, 4 * width);
+            int column = 0;
+            for (int wordIndex = 0; wordIndex < wordCount; wordIndex++)
+            {
+                int word = BinaryPrimitives.ReadUInt16LittleEndian(words[(2 * wordIndex)..]);
+                int firstPixel = wordIndex == 0 ? firstWordPixel : 0;
+                for (int pixel = firstPixel; pixel < pixelsPerWord && column < width; pixel++, column++)
+                {
+                    int index = (word >> (bits * pixel)) & mask;
+                    BinaryPrimitives.WriteUInt32LittleEndian(output[(4 * column)..], palette[index]);
+                }
             }
         }
-        return pixels;
     }
 }

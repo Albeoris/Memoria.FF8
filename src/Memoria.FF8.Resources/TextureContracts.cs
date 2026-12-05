@@ -1,4 +1,5 @@
 using Albeoris.Games.FF8.Imaging;
+using System.Buffers;
 using System.Collections.Immutable;
 
 namespace Memoria.FF8.Resources;
@@ -31,7 +32,11 @@ public sealed record TextureSourcePageAddress(int Page, int X, int Y, int Width,
 /// <summary>Source-proved native upload bytes and the region consumed by a logical texture. The byte order is preserved verbatim.</summary>
 public sealed class TextureSourceUpload
 {
+    public delegate void PixelWriter(Span<byte> destination);
+    public delegate TResult PixelReader<TResult>(ReadOnlySpan<byte> source);
+
     private readonly Lazy<ReadOnlyMemory<byte>> pixels;
+    private readonly PixelWriter? writePixels;
 
     public TextureSourceUpload(int width, int height, int bytesPerPixel, int nativeMode, Func<ReadOnlyMemory<byte>> pixels, int x = 0, int y = 0, int? regionWidth = null, int? regionHeight = null)
     {
@@ -44,6 +49,40 @@ public sealed class TextureSourceUpload
         Y = y;
         RegionWidth = regionWidth ?? width;
         RegionHeight = regionHeight ?? height;
+    }
+
+    /// <summary>The writer fills the exact upload canvas from an immutable source.</summary>
+    public TextureSourceUpload(int width, int height, int bytesPerPixel, int nativeMode, PixelWriter writePixels, int x = 0, int y = 0, int? regionWidth = null, int? regionHeight = null)
+        : this(width, height, bytesPerPixel, nativeMode, () =>
+        {
+            byte[] data = new byte[checked(width * height * bytesPerPixel)];
+            writePixels(data);
+            return data;
+        }, x, y, regionWidth, regionHeight)
+    {
+        this.writePixels = writePixels;
+    }
+
+    /// <summary>Reads the exact upload bytes without retaining a separately materialized copy.</summary>
+    public TResult ReadPixels<TResult>(PixelReader<TResult> readPixels)
+    {
+        if (writePixels is null || pixels.IsValueCreated)
+        {
+            return readPixels(pixels.Value.Span);
+        }
+
+        int length = checked(Width * Height * BytesPerPixel);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            Span<byte> data = buffer.AsSpan(0, length);
+            writePixels(data);
+            return readPixels(data);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     public int Width { get; }

@@ -46,6 +46,28 @@ public sealed class NativeBattlePcTextureUploadSourceTests
         Assert.Equal(Enumerable.Repeat(new byte[] { 255, 0, 0, 127 }, 4).SelectMany(value => value).ToArray(), upload.Pixels.ToArray());
     }
 
+    [Theory]
+    [InlineData(0, 0x3210, 0)]
+    [InlineData(1, 0x0100, 0x0302)]
+    public void CroppedUploadReadsUnalignedIndicesInNativeOrder(int depth, ushort first, ushort second)
+    {
+        using InMemoryResourceSource source = Source();
+        ResourceService resources = new(source);
+        RecordingResolver resolver = new();
+        resources.Prepare(resolver).Commit();
+        using NativeBattleEffectTextureSource textures = new(resources);
+        NativeBattleEffectTextureState state = State(first, second);
+        ushort page = (ushort)(17 | depth << 7);
+        NativeBattlePcTextureWindowPixels retained = NativeBattlePcTextureWindowPixels.Capture(17 + depth * 32, new(1, 0, 3, 1), state);
+
+        textures.Apply(new(3, 1), state, page, 32 * 64, 1, 0, 3, 1, retained);
+
+        TextureSourceUpload upload = Assert.Single(resolver.Contexts).NativeUpload!;
+        byte[] expected = [0, 0, 255, 127, 8, 0, 0, 127, 0, 255, 0, 127];
+        Assert.Equal(expected, upload.ReadPixels(static bytes => bytes.ToArray()));
+        Assert.Equal(expected, upload.Pixels.ToArray());
+    }
+
     [Fact]
     public void Indexed_upload_keeps_the_original_linear_palette_pointer_across_a_physical_row()
     {

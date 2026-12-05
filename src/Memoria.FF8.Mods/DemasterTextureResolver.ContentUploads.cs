@@ -81,7 +81,7 @@ public sealed partial class DemasterTextureResolver
 
     private static ContentUploadRecognition RecognizeContentUpload(TextureSourceUpload upload)
     {
-        return new(DemasterTextureFingerprint.TryCalculate(upload.Pixels.Span, upload.Width, upload.Height, upload.BytesPerPixel, upload.NativeMode, out DemasterTextureFingerprint fingerprint) ? fingerprint : null);
+        return new(upload.ReadPixels<DemasterTextureFingerprint?>(pixels => DemasterTextureFingerprint.TryCalculate(pixels, upload.Width, upload.Height, upload.BytesPerPixel, upload.NativeMode, out DemasterTextureFingerprint fingerprint) ? fingerprint : null));
     }
 
     private static bool IsContentUploadRegion(TextureSourceUpload upload)
