@@ -79,6 +79,7 @@ internal sealed record CrossoverNativeMagicPresentationState(CrossoverNativeCast
 internal sealed record CrossoverNativeMagicPresentationStep(CrossoverNativeMagicPresentationState State, bool Contact, ImmutableArray<NativeBattleModuleDraw> Sounds)
 {
     public bool OperationContact { get; init; }
+    public NativeVibrationProcessState? VibrationProcess { get; init; }
     public ImmutableArray<int> ContactTargets { get; init; } = [];
     public ImmutableArray<int> ContactOrdinals { get; init; } = [];
     public ImmutableArray<NativeBattleModuleSound> EffectSounds { get; init; } = [];
@@ -305,12 +306,12 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         }
     }
 
-    public CrossoverNativeMagicPresentationStep Advance(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection? projection = null, Func<CrossoverNativeForeignTarget>? readForeign = null, Func<int, CrossoverNativeForeignTarget>? readGroupForeign = null)
+    public CrossoverNativeMagicPresentationStep Advance(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection? projection = null, Func<CrossoverNativeForeignTarget>? readForeign = null, Func<int, CrossoverNativeForeignTarget>? readGroupForeign = null, NativeVibrationProcessState? hostVibration = null, VibrationProfileCatalog? vibrationProfiles = null)
     {
-        return Advance(source, readTargetAnchor, readTargetTransform, projection, readForeign, readGroupForeign, null);
+        return Advance(source, readTargetAnchor, readTargetTransform, projection, readForeign, readGroupForeign, null, hostVibration, vibrationProfiles);
     }
 
-    private CrossoverNativeMagicPresentationStep Advance(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection? projection, Func<CrossoverNativeForeignTarget>? readForeign, Func<int, CrossoverNativeForeignTarget>? readGroupForeign, CrossoverNativePreflightParticipants? participants)
+    private CrossoverNativeMagicPresentationStep Advance(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection? projection, Func<CrossoverNativeForeignTarget>? readForeign, Func<int, CrossoverNativeForeignTarget>? readGroupForeign, CrossoverNativePreflightParticipants? participants, NativeVibrationProcessState? hostVibration = null, VibrationProfileCatalog? vibrationProfiles = null)
     {
         using IDisposable? nativeDrawArea = source.InitialHostCamera is not null ? BattleSceneVisibleArea.BeginNativeDrawArea() : null;
         if (source.Complete)
@@ -336,6 +337,10 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         NativeCrtRandomState random = source.Random;
         ImmutableArray<byte> motion = source.TextureAnimations;
         NativeBattleEffectPresentation? effect = source.Effect;
+        if (hostVibration is not null && effect is not null)
+        {
+            effect.BindHostVibration(hostVibration);
+        }
         CrossoverGuestGuardianBoost? boost = source.GuardianBoost;
         for (int pollIndex = 1; pollIndex < BattlePresentationTiming.NativeUiServicePollsPerCallback && boost?.Widget is not null; pollIndex++)
         {
@@ -462,7 +467,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             CollectNativeStep(effect.CompleteInvocation(), false);
         }
         textures = textures.Drain505D20().State;
-        return new(source with { RenderCamera = renderCamera, RenderProjection = renderProjection, Cast = cast, Auxiliary = auxiliary, Modules = modules, Textures = textures, TextureAnimations = motion, Random = random, GlobalRandom = effect?.GlobalRandom ?? source.GlobalRandom, Effect = effect, BodyTextures = cast.Model.BodyTextureSlots ?? source.BodyTextures, Draws = draws, PublishedContacts = source.PublishedContacts + contactOrdinals.Count, PublishedContactOrdinals = previousOrdinals.AddRange(contactOrdinals), ReinvokePending = false, GuardianBoost = boost }, contact, shared.Draws.Where(draw => draw.Kind == NativeBattleModuleDrawKind.Sound).ToImmutableArray()) { EffectSounds = effectSounds, ContactTargets = contactTargets.ToImmutable(), ContactOrdinals = contactOrdinals.ToImmutable(), Sequences = sequences, OperationContact = operationContact };
+        return new(source with { RenderCamera = renderCamera, RenderProjection = renderProjection, Cast = cast, Auxiliary = auxiliary, Modules = modules, Textures = textures, TextureAnimations = motion, Random = random, GlobalRandom = effect?.GlobalRandom ?? source.GlobalRandom, Effect = effect, BodyTextures = cast.Model.BodyTextureSlots ?? source.BodyTextures, Draws = draws, PublishedContacts = source.PublishedContacts + contactOrdinals.Count, PublishedContactOrdinals = previousOrdinals.AddRange(contactOrdinals), ReinvokePending = false, GuardianBoost = boost }, contact, shared.Draws.Where(draw => draw.Kind == NativeBattleModuleDrawKind.Sound).ToImmutableArray()) { EffectSounds = effectSounds, ContactTargets = contactTargets.ToImmutable(), ContactOrdinals = contactOrdinals.ToImmutable(), Sequences = sequences, OperationContact = operationContact, VibrationProcess = hostVibration is not null && !ReferenceEquals(hostVibration, effect?.VibrationProcess) ? effect?.VibrationProcess : null };
 
         void CollectNativeStep(NativeBattleEffectPresentationStep next, bool advanceSource = true)
         {
@@ -514,13 +519,13 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             }
             NativeBattleGraphicsDefinition graphics = new(ReadGraphicsRules(), [new("source", checked((byte)cast.Model.ModelId4!.Value), selectedResource)], []) { PrimitiveTables = readPrimitiveTables(), SoftwarePrimitiveTable = readSoftwareTable(), PrimitiveCapabilities = NativeBattlePrimitiveCapabilities.PrimaryRgba8() };
             NativeBattleColdPresentationTemplate? coldTemplate = sharedPreparationCache?.ReadColdTemplate(game);
-            BattleDefinition definition = new() { NativeEffectMeshes = source.InitialHostCamera is null ? [] : game.ReadNativeEffectMeshes(), NativeDefensiveResources = source.InitialHostCamera is null ? [] : game.ReadNativeBattleDefensiveResources(), NativeModuleResources = sprites, NativeEffectCatalog = sharedPreparationCache?.ReadEffectCatalog(game, action.MagicId) ?? game.ReadNativeEffectCatalogForEffects([action.MagicId]), NativeCommonEffectTexture = game.ReadNativeCommonEffectTexture(), NativeCommandSequences = ReadSequences(), NativeGlobalRandom = source.GlobalRandom, NativeRetainedMemory = coldTemplate is null ? game.ReadColdProcessNativeBattleMemory() : null, NativeRenzokukenResources = sourcePrograms.IsDefault ? [] : sourcePrograms };
+            BattleDefinition definition = new() { NativeEffectMeshes = source.InitialHostCamera is null ? [] : game.ReadNativeEffectMeshes(), NativeDefensiveResources = source.InitialHostCamera is null ? [] : game.ReadNativeBattleDefensiveResources(), NativeModuleResources = sprites, NativeEffectCatalog = sharedPreparationCache?.ReadEffectCatalog(game, action.MagicId) ?? game.ReadNativeEffectCatalogForEffects([action.MagicId]), NativeCommonEffectTexture = game.ReadNativeCommonEffectTexture(), NativeCommandSequences = ReadSequences(), NativeGlobalRandom = source.GlobalRandom, NativeRetainedMemory = coldTemplate is null ? game.ReadColdProcessNativeBattleMemory() : null, NativeRenzokukenResources = sourcePrograms.IsDefault ? [] : sourcePrograms, NativeVibrationProcess = hostVibration };
             if (source.HostedScan)
             {
                 NativeInputConfiguration input = game.ReadNewGameInputConfiguration();
                 definition = definition with { NativeSavedOptions = input.Options, NativeInputButtonMap = input.ButtonMap };
             }
-            BattlePresentationResources resources = new(definition, graphics, coldTemplate: coldTemplate);
+            BattlePresentationResources resources = new(definition, graphics, coldTemplate: coldTemplate) { VibrationProfiles = vibrationProfiles ?? VibrationProfileCatalog.BuiltIn };
             effect = new(new(resources, cast.Model, selectedResource, new NativeBattleEffectInvocation.Combat(packets, parameters), action.MagicId, textures, random, projection ?? throw new NotSupportedException("Native effects require the current host camera."), ForeignActors())
             {
                 GuardianSummon = CrossoverBattleCamera.IsSummon(action),

@@ -636,11 +636,15 @@ internal sealed partial class Ff7Scene
         if (mixedCombat?.ActiveGuest?.RenzokukenTrigger is { } trigger)
         {
             message ??= "Renzokuken";
-            if (trigger.Widget is { Visible: true, ClosingPhase: 0, Input.Phase: not 8 } widget)
+            if (trigger.Gauge is { } gauge && trigger.Widget is { ClosingPhase: 0, Input.Phase: not 8 })
             {
-                string binding = sharedInput.BindingHint(ControlAction.RotateRight);
-                message = $"Renzokuken  {widget.Input.ContactIndex + 1}/{widget.Block.Timeline.InputThresholds.Length}  {binding} Trigger";
-                messageColor = trigger.TriggerWindowOpen ? highlight : theme.Foreground;
+                message = $"Renzokuken  {gauge.ContactIndex}/{gauge.TotalContacts}";
+                if (gauge.TriggerWindowOpen)
+                {
+                    string binding = sharedInput.BindingHint(ControlAction.RotateRight);
+                    message = $"{message}  {binding} Trigger";
+                    messageColor = highlight;
+                }
             }
         }
         float fontSize = 20 * layout.Scale * textScale;

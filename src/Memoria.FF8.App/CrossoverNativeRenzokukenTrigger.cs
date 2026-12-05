@@ -9,8 +9,9 @@ internal sealed record CrossoverNativeRenzokukenTrigger(NativeBattleUiServices U
     public int Consumed { get; init; }
     public bool PendingSound { get; init; }
     public BattleGunbladeMode GunbladeMode { get; init; }
-    public bool TriggerWindowOpen => (Options & 1) == 0 && Widget is { ClosingPhase: 0, Input: { TriggerTiming: 0, Phase: 4 or 6 } input } widget
-        && NativeGunbladeAttack.TriggerSucceeded(checked((short)(input.PoseClock + input.SubframeClock - widget.Block.Timeline.InputThresholds[input.ContactIndex] + 5)));
+    public bool TriggerWindowOpen => AcceptsManualTrigger && Widget is { } widget && NativeBattleTriggerWidgetRules.IsTriggerWindowOpen(widget);
+    public BattleNativeRenzokukenGauge? Gauge => NativeBattleTriggerWidgetRules.ReadGauge(Widget, AcceptsManualTrigger);
+    private bool AcceptsManualTrigger => GunbladeMode == BattleGunbladeMode.Manual && (Options & 1) == 0;
 
     public CrossoverNativeRenzokukenTrigger Register(BattleModelOwner owner, BattleModelRoster roster, NativeBattleGraphicsModel source, NativeBattleSequenceCue cue)
     {
@@ -25,15 +26,15 @@ internal sealed record CrossoverNativeRenzokukenTrigger(NativeBattleUiServices U
 
     public CrossoverNativeRenzokukenTrigger Press()
     {
-        return GunbladeMode == BattleGunbladeMode.Manual && (Options & 1) == 0 && Widget is { ClosingPhase: 0, Input.TriggerTiming: 0 } widget ? this with { Widget = widget with { PendingTrigger = true } } : this;
+        return AcceptsManualTrigger && Widget is { ClosingPhase: 0, Input.TriggerTiming: 0 } widget ? this with { Widget = widget with { PendingTrigger = true } } : this;
     }
 
-    public (CrossoverNativeRenzokukenTrigger State, NativeBattleTriggerReceipt? Receipt) BeforeGraphics(BattleModelRoster roster)
+    public (CrossoverNativeRenzokukenTrigger State, NativeBattleTriggerReceipt? Receipt) BeforeGraphics(BattleModelRoster roster, Action<byte>? requestVibration = null)
     {
         CrossoverNativeRenzokukenTrigger state = this;
         for (int service = 0; service < 3; service++)
         {
-            state = state.AdvanceUi(roster);
+            state = state.AdvanceUi(roster, requestVibration);
         }
         if (state.Pending is not { } timing)
         {
@@ -47,12 +48,12 @@ internal sealed record CrossoverNativeRenzokukenTrigger(NativeBattleUiServices U
         return (state with { Pending = null, Consumed = state.Consumed + 1 }, timing);
     }
 
-    public (CrossoverNativeRenzokukenTrigger State, bool Sound) AfterGraphics(BattleModelRoster roster, uint duration)
+    public (CrossoverNativeRenzokukenTrigger State, bool Sound) AfterGraphics(BattleModelRoster roster, uint duration, Action<byte>? requestVibration = null)
     {
-        return ((this with { Ui = Ui.QueuePublication(duration), PendingSound = false }).AdvanceUi(roster), PendingSound);
+        return ((this with { Ui = Ui.QueuePublication(duration), PendingSound = false }).AdvanceUi(roster, requestVibration), PendingSound);
     }
 
-    private CrossoverNativeRenzokukenTrigger AdvanceUi(BattleModelRoster roster)
+    private CrossoverNativeRenzokukenTrigger AdvanceUi(BattleModelRoster roster, Action<byte>? requestVibration)
     {
         NativeBattleUiServices ui = Ui.AdvancePublication();
         if (Widget is not { } active)
@@ -60,6 +61,10 @@ internal sealed record CrossoverNativeRenzokukenTrigger(NativeBattleUiServices U
             return this with { Ui = ui };
         }
         NativeBattleTriggerWidgetStep step = NativeBattleTriggerWidgetRules.Advance(active, ui.Frame33 == true, (Options & 1) != 0, Random, roster, assistedPress: NativeBattleTriggerWidgetRules.ShouldAssist(active, Options, GunbladeMode));
+        if (step.VibrationPattern is byte pattern)
+        {
+            requestVibration?.Invoke(pattern);
+        }
         NativeBattleTriggerReceipt? pending = Pending;
         if (step.Contact is { } contact)
         {

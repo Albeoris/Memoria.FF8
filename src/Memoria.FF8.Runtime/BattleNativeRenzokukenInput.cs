@@ -24,6 +24,11 @@ public sealed record BattleNativeRenzokukenInputStep(BattleNativeRenzokukenInput
 
 public static partial class NativeBattleRenzokukenRules
 {
+    internal static short ManualTriggerTiming(int distance)
+    {
+        return checked((short)(distance + 5));
+    }
+
     /// <summary>One4BA6C0 input callback; poseAdvanced is the original widgetBYTE33 clock edge.</summary>
     public static BattleNativeRenzokukenInputStep AdvanceInput(BattleNativeRenzokukenTimeline timeline, BattleNativeRenzokukenInputState state, bool poseAdvanced, bool triggerPressed, bool automatic, NativeBattleUiRandomState? random)
     {
@@ -84,7 +89,7 @@ public static partial class NativeBattleRenzokukenRules
             {
                 if (!automatic && triggerPressed && state.TriggerTiming == 0)
                 {
-                    short timing = checked((short)(distance + 5));
+                    short timing = ManualTriggerTiming(distance);
                     bool accepted = NativeGunbladeAttack.TriggerSucceeded(timing);
                     state = state with { TriggerTiming = accepted ? timing : (short)1 };
                     playTriggerSound = accepted;

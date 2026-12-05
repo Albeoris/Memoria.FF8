@@ -185,10 +185,9 @@ public sealed partial class BattleHudController
         {
             SetSystemMessage(() => session.GetNativeDuel(duelist.Id)!.Phase == BattleNativeDuelPhase.Ready ? SystemText("battle.ui.presentnativeshot.duel.enter.a.button.sequence", "Duel · Enter a button sequence") : SystemText("battle.ui.presentnativeshot.duel", "Duel"));
         }
-        else if (NativeRenzokukenActor is { } gunblade)
+        else if (NativeRenzokukenActor is not null)
         {
-            BattleNativeRenzokukenState state = session.GetNativeRenzokuken(gunblade.Id)!;
-            SetSystemMessage(() => session.NativeRenzokukenBarVisible && session.CanTriggerNativeRenzokuken ? FormatSystemText("battle.ui.presentnativeshot.renzokuken.trigger.hit", "Renzokuken \u00B7 {0}: Trigger \u00B7 Hit {1}", GunbladeBindingHint, state.Input.ContactIndex + 1) : SystemText("battle.ui.presentnativeshot.renzokuken", "Renzokuken"));
+            SetSystemMessage(() => SystemText("battle.ui.presentnativeshot.renzokuken", "Renzokuken"));
         }
     }
 

@@ -221,6 +221,11 @@ public sealed partial class BattlePresentationProcess
 
     internal static BattlePresentationProcess CreateEffectPresentation(NativeBattleEffectPresentationInputs inputs) => new(inputs);
 
+    internal void BindEffectPresentationVibration(NativeVibrationProcessState vibration)
+    {
+        NativeVibrationProcess = vibration;
+    }
+
     internal void ReplaceHostedEffectContacts(IEnumerable<NativeBattleContactPacket> packets)
     {
         if (presentationForeignActors is null || presentationInvocationHeader is not { } header)

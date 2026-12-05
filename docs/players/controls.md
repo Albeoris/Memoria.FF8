@@ -55,6 +55,10 @@ On the world map, press **Select** (default **J**, controller **Back / View / Sh
 
 In supported battle contexts, Rotate right is also the gunblade / Shot trigger, and Card is the GF Boost input. Menu detail and character paging use these shared actions too.
 
+To time Squall's Renzokuken, open **Status → Squall → Renzokuken**, turn **Auto** off and **Indicator** on. Press **R1** on PlayStation, **RB** on Xbox, or **G** on the default keyboard layout when each bar enters the highlighted zone. Release the button between hits. If you have rebound **Rotate right**, use its new binding. Each successful manual pull plays the original gunblade vibration pulse, including the last timed hit.
+
+With **Auto** on, the game times each trigger using its original battle roll and hides the indicator. Turning Auto off restores your previous Indicator choice. **Gunblade trigger** under **Settings → Game & Battle → Battle rules** controls assistance for ordinary gunblade attacks. In an FFVII-hosted mixed battle, it also applies to a guest's Renzokuken. Choose **Manual** there to time the guest's hits yourself.
+
 To escape a battle, hold both escape actions together (D + F by default, or both controller triggers). Characters run while you hold them; escape attempts repeat every two seconds, so keep holding until the party escapes. Releasing either action stops the attempt. Some battles prevent escape even while the running animation plays.
 
 In TurnBased mode, holding both escape actions also lets ATB fill at its ordinary real-time pace, including enemy gauges. Releasing either action restores turn-based waiting. The selected battle mode stays unchanged, and ordinary battle pauses still apply.

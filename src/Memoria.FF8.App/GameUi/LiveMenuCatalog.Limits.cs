@@ -138,12 +138,12 @@ public sealed partial class LiveMenuCatalog
         {
             return;
         }
-        if (progress?.Options978 is ushort options)
+        if (progress?.ReadRenzokukenOption(NativeRenzokukenOption.Auto) is bool automatic && progress.ReadRenzokukenOption(NativeRenzokukenOption.Indicator) is bool indicator)
         {
-            character.LimitSettings["Auto"] = (options & 1) != 0 ? "On" : "Off";
-            character.LimitToggles["Auto"] = (options & 1) != 0;
-            character.LimitSettings["Indicator"] = (options & 0x8000) == 0 ? "On" : "Off";
-            character.LimitToggles["Indicator"] = (options & 0x8000) == 0;
+            character.LimitSettings["Auto"] = automatic ? "On" : "Off";
+            character.LimitToggles["Auto"] = automatic;
+            character.LimitSettings["Indicator"] = indicator ? "On" : "Off";
+            character.LimitToggles["Indicator"] = indicator;
         }
         if ((uint)weaponId >= kernel.Weapons.Count)
         {

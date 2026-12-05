@@ -48,6 +48,8 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleGil? MiniMogGil { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeVibrationProcessState? VibrationProcess { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverNativeRenzokukenSelection? LimitSelection { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestRenzokukenHostState? Limit { get; init; }
@@ -60,7 +62,7 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverAngelWingTurn? AngelWingTurn { get; init; }
 
-    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic, DrawPolicy = DrawPolicy, GuardianProgress = GuardianProgress, GuardianCharge = GuardianCharge, MiniMogGil = MiniMogGil };
+    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic, DrawPolicy = DrawPolicy, GuardianProgress = GuardianProgress, GuardianCharge = GuardianCharge, MiniMogGil = MiniMogGil, VibrationProcess = VibrationProcess };
     public CrossoverGuestActorSnapshot ActorState() => new(Fire, LimitSelection, Limit, LimitUiRandom) { Fallback = Fallback, AngelWingActive = AngelWingActive, AngelWingTurn = AngelWingTurn };
 }
 
@@ -106,6 +108,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis, encounter.DrawPolicy.Rules, encounter.GuardianDamageLimits));
         graphicsRules = game.ReadNativeBattleGraphicsRules();
         this.attack = attack;
+        attack.RequestTriggerVibration = encounter.QueueTriggerVibration;
         this.host = host;
         // Older source saves without input settings use the selected installation's default speed.
         NativeBattleStatusRules sourceStatusRules = assets.ReadNativeStatusRules(encounter.OriginBattleSpeed ?? game.ReadNewGameInputConfiguration().NativeBattleSpeedByte ?? throw new InvalidDataException("Source status timing requires a saved or installed default battle-speed byte."));
@@ -405,6 +408,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             GuardianProgress = shared.GuardianProgress,
             GuardianCharge = shared.GuardianCharge,
             MiniMogGil = shared.MiniMogGil,
+            VibrationProcess = shared.VibrationProcess,
             LimitSelection = actor.LimitSelection,
             Limit = actor.Limit,
             LimitUiRandom = actor.LimitUiRandom,
@@ -697,7 +701,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                     short scale = checked((short)NativePrecision53.RoundInteger(current.TargetRadius / CrossoverGunbladeHostPlacement.OriginToHostScale * 4096 / 2000));
                     return new(point, point, 0, 0, scale);
                 }, CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, current.Placement.Matrix), readForeignGeometry is null && encounter.GuestAt(presentationTarget) is null ? null : () => ReadAbilityForeign(current.Placement, presentationTarget, deferMesh: true),
-                    readGroupForeign: readForeignGeometry is null && current.Presentation.BoundTargets.Any(target => encounter.GuestAt(target.HostSlot) is null) ? null : slot => ReadAbilityForeign(current.Placement, slot, deferMesh: true));
+                    readGroupForeign: readForeignGeometry is null && current.Presentation.BoundTargets.Any(target => encounter.GuestAt(target.HostSlot) is null) ? null : slot => ReadAbilityForeign(current.Placement, slot, deferMesh: true),
+                    hostVibration: encounter.ReadVibrationProcess(), vibrationProfiles: encounter.VibrationProfiles);
             }
             catch (NotSupportedException error) when (current.Presentation.Action is { } action && CanOmitPresentation(action, error))
             {
@@ -715,6 +720,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 fire = null;
                 return FinishWithoutPresentation(current.Invocation, action, current.Prepared, hostTick);
             }
+            encounter.AdoptEffectVibration(next.VibrationProcess);
             if (!sourceInvoked && next.State.Effect?.Invoked == true && !next.State.ReinvokePending)
             {
                 AcknowledgeProcessInvocation();
@@ -852,6 +858,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             CompleteCancelledAutoPotion(autoPotion.ItemId);
         }
         attack.CancelAtTerminal();
+        encounter.StopVibration();
     }
 
     private static long HostTime(long tick) => checked(tick * TimeSpan.TicksPerSecond) / Ff7BattleSession.LogicUpdatesPerSecond;

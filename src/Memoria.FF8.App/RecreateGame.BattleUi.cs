@@ -174,6 +174,12 @@ internal sealed partial class RecreateGame
             active.PublishNativeScanMappedButtons(slotsOwned || duelOwned ? (ushort)0 : ReadDiagnosticScanMappedButtons(active, scanButtons));
             active.PublishNativeGuardianBoostMappedButtons(slotsOwned || duelOwned || scanOwnsInput ? (ushort)0 : keyboard.HeldFieldButtons);
         }
+        bool gunbladeInput = !slotsOwned && !duelOwned && !scanOwnsInput && keyboard.GunbladeTriggerRequested && active.CanTriggerGunblade;
+        if (gunbladeInput)
+        {
+            // The input edge belongs to the widget the player saw before this callback advances it.
+            ApplyBattleCommand(new BattleInput(BattleInputKind.GunbladeTrigger));
+        }
         AdvanceMeasuredBattlePresentation(active, elapsed, presentationElapsed);
         battlePresentationUpdated = true;
         presentationTiming.ObservePresentationSource(active, active.PreparedPresentation, presentationElapsed.Ticks > 0 ? elapsed.Ticks / (double)presentationElapsed.Ticks : 1);
@@ -207,15 +213,10 @@ internal sealed partial class RecreateGame
         ObserveDiagnosticDuelUi(active);
         SynchronizeBattleAudio();
         BattleCombatant? shotActor = active.Combatants.FirstOrDefault(actor => active.GetNativeShot(actor.Id) is not null);
-        bool shotInput = !slotsOwned && !duelOwned && keyboard.GunbladeTriggerRequested && shotActor is not null;
+        bool shotInput = !slotsOwned && !duelOwned && !gunbladeInput && keyboard.GunbladeTriggerRequested && shotActor is not null;
         if (shotInput)
         {
             ApplyBattleCommand(new BattleInput(BattleInputKind.ShotTrigger, ActorId: shotActor!.Id));
-        }
-        bool gunbladeInput = !slotsOwned && !duelOwned && !shotInput && keyboard.GunbladeTriggerRequested && active.CanTriggerGunblade;
-        if (gunbladeInput)
-        {
-            ApplyBattleCommand(new BattleInput(BattleInputKind.GunbladeTrigger));
         }
         if (!slotsOwned && !duelOwned && (keyboard.BattleInstantVictoryRequested || keyboard.BattleInstantDefeatRequested) && CanCompleteInstantOutcome)
         {

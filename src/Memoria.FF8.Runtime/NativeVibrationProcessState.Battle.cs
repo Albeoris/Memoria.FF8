@@ -2,7 +2,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial record NativeVibrationProcessState
 {
-    internal NativeVibrationProcessState PublishBattle(VibrationProfileCatalog profiles, IReadOnlyList<byte> pendingTriggerPatterns, bool paused, bool resumed)
+    public NativeVibrationProcessState PublishBattle(VibrationProfileCatalog profiles, IReadOnlyList<byte> pendingTriggerPatterns, bool paused, bool resumed)
     {
         NativeVibrationProcessState next = this;
         // The battle publication drains the pending bytes newest first, before the pause check.

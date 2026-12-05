@@ -25,6 +25,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
     private readonly KeyboardInput keyboard = new();
     private readonly GameplayClock gameplayClock = new();
     private ControllerDevice? controller;
+    private ControllerFeedback? controllerFeedback;
     private readonly HostPhysicalInput physicalInput;
     private int updateFrames;
     private bool frameCaptured;
@@ -72,6 +73,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
         scene.ConfigureSharedDialogueDefaults(batch, launchOptions?.GameDirectory ?? throw new InvalidOperationException("FFVII shared presentation requires its primary game installation."), launchOptions?.SettingsDirectory);
         keyboard.Profile = ControlsProfile.Load(new GlobalSettingsPaths(isolatedDirectory: launchOptions?.SettingsDirectory).ControlsPreferencesPath);
         controller = new ControllerDevice();
+        controllerFeedback = launchOptions?.AcceptsPhysicalInput != false ? new ControllerFeedback(controller.SetVibration) : null;
         scene.ConfigureSharedControls(keyboard, gameplayClock, profile => profile.Save(new GlobalSettingsPaths(isolatedDirectory: launchOptions?.SettingsDirectory).ControlsPreferencesPath));
         scene.InterpolatePresentation = launchOptions?.ControlStep != true;
         scene.ConfigureAutoPlayCheckpoint(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(savePath))!, "autoplay", "ff7", "current.ffsave"));
@@ -118,6 +120,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
     protected override void OnDeactivated(object sender, EventArgs args)
     {
         physicalInput.LoseFocus();
+        controllerFeedback?.Stop();
         keyboard.Read(default, default, false);
         base.OnDeactivated(sender, args);
     }
@@ -134,6 +137,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
         }
         if (worldTransfer is not null)
         {
+            controllerFeedback?.Stop();
             try
             {
                 worldTransfer.Update(gameTime.ElapsedGameTime);
@@ -178,6 +182,14 @@ internal sealed partial class Ff7Game : GamePresentationHost
             {
                 scene.Update(gameTime, keys, pad, mouse, inputActive);
             }
+        }
+        if (physicalInput.CanRead && !saveMenu.IsOpen && mappingMenu is null && !updateSave.Paused && launchOptions?.ControlStep != true && worldTransfer is null)
+        {
+            controllerFeedback?.Update(scene.VibrationProcess, keyboard.Profile.Controller);
+        }
+        else
+        {
+            controllerFeedback?.Stop();
         }
         UiPreferences preferences = scene.PresentationPreferences;
         int frameLimit = scene.GetPresentationFrameLimit(preferences, mappingMenu is not null || saveMenu.IsOpen);
@@ -231,6 +243,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
         DisposePlatform();
         worldTransfer?.Dispose();
         transferPixel?.Dispose();
+        controllerFeedback?.Stop();
         controller?.Dispose();
         mappingMenu?.Dispose();
         scene?.Dispose();

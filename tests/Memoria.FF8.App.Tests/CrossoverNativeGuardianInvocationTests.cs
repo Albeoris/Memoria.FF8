@@ -22,7 +22,14 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
     [InlineData("Bahamut", (ushort)76)]
     [InlineData("Cactuar", (ushort)77)]
     [InlineData("Eden", (ushort)79)]
-    public void Original_guardian_invocation_hides_source_dispatches_contacts_and_reloads_source(string name, ushort ability)
+    public void Original_guardian_invocation_hides_source_dispatches_contacts_and_reloads_source(string name, ushort ability) => RunGuardianInvocation(name, ability, withVibration: false);
+
+    [Theory]
+    [InlineData("Shiva", (ushort)65)]
+    [InlineData("Ifrit", (ushort)66)]
+    public void Guest_guardian_sends_native_vibration_through_the_shared_host_queue(string name, ushort ability) => RunGuardianInvocation(name, ability, withVibration: true);
+
+    private void RunGuardianInvocation(string name, ushort ability, bool withVibration)
     {
         string? hostRoot = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(hostRoot), "Select the original host game installation.");
@@ -43,6 +50,13 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
         int visualCallbacks = 0;
         int matchedCameraCallbacks = 0;
         int callback = 0;
+        VibrationProfileCatalog profiles = game.ReadVibrationProfiles();
+        NativeVibrationProcessState? vibration = withVibration ? NativeVibrationProcessState.FromColdProcess() : null;
+        NativeVibrationSlot? expectedSlot = withVibration ? vibration!.Enqueue(Assert.IsType<NativeVibrationBank>(profiles.GetBattleEffect(action.MagicId)), 1, 128).State.Slots[0] : null;
+        int? effectHandle = null;
+        int? independentHandle = null;
+        bool independentAdvanced = false;
+        bool sawNativeSample = false;
         for (; callback < 4096 && !state.Complete; callback++)
         {
             NativeBattleCameraPose? packetCamera = null;
@@ -52,8 +66,34 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
                 packetCamera = running.CinematicCamera ?? running.InitialHostCameraPose;
                 packetProjection = running.Projection;
             }
-            CrossoverNativeMagicPresentationStep step = presentation.Advance(state, () => foreign.ToActor(OriginalOwner(3)).Anchor, () => foreign.Transform, camera, () => foreign);
+            CrossoverNativeMagicPresentationStep step = presentation.Advance(state, () => foreign.ToActor(OriginalOwner(3)).Anchor, () => foreign.Transform, camera, () => foreign, hostVibration: vibration, vibrationProfiles: profiles);
             state = step.State;
+            if (vibration is not null)
+            {
+                if (independentHandle is int retained && !independentAdvanced)
+                {
+                    Assert.True((step.VibrationProcess ?? vibration).IsPlaying(retained));
+                    independentAdvanced = true;
+                }
+                if (effectHandle is null && step.VibrationProcess is { } updated)
+                {
+                    int slot = Enumerable.Range(0, updated.Slots.Length).Single(index => updated.Slots[index].Priority == 128);
+                    NativeVibrationSlot sourceSlot = updated.Slots[slot];
+                    Assert.Equal(expectedSlot!.A.Bytes.ToArray(), sourceSlot.A.Bytes.ToArray());
+                    Assert.Equal(expectedSlot.B.Bytes.ToArray(), sourceSlot.B.Bytes.ToArray());
+                    effectHandle = (sourceSlot.Generation << 4) | slot;
+                    Assert.True(updated.IsPlaying(effectHandle.Value));
+                    NativeVibrationEnqueue independent = updated.Enqueue(profiles.System, 1, 1);
+                    vibration = independent.State.PublishBattle(profiles, [], paused: false, resumed: false);
+                    independentHandle = independent.Handle;
+                }
+                else
+                {
+                    vibration = (step.VibrationProcess ?? vibration).PublishBattle(profiles, [], paused: false, resumed: false);
+                    sawNativeSample |= independentAdvanced && independentHandle is int independent && !vibration.IsPlaying(independent)
+                        && effectHandle is int handle && vibration.IsPlaying(handle) && vibration.Ports[0].RequestedA != 0;
+                }
+            }
             if (packetCamera is not null && packetProjection is not null)
             {
                 Assert.Equal(packetCamera, state.RenderCamera);
@@ -74,6 +114,12 @@ public sealed class CrossoverNativeGuardianInvocationTests(ITestOutputHelper out
         }
         Assert.True(state.Complete, $"{name}: phase {state.Cast.Phase}; sequence {state.Cast.Model.Sequence}; service {state.Cast.Model.Kind5}/{state.Cast.Model.Phase6}; source flags {state.Cast.Model.Flags0:X4}; resource flags {state.Cast.Model.ResourceFlags44:X4}; invoked {state.Effect?.Invoked}; effect complete {state.Effect?.Complete}.");
         Assert.True(prepared && invoked && hidden);
+        if (vibration is not null)
+        {
+            Assert.True(independentAdvanced && sawNativeSample);
+            Assert.False(vibration.IsPlaying(effectHandle!.Value));
+            Assert.Equal(new NativeVibrationPort(0, 0, true), vibration.Ports[0]);
+        }
         Assert.Equal(1, contacts);
         Assert.Equal(1, state.PublishedContacts);
         Assert.True(visualCallbacks > 0);

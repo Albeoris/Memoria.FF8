@@ -199,6 +199,10 @@ internal sealed partial class RecreateGame
                 menuState = menuState with { GameplayPreferences = menuState.GameplayPreferences with { BattleAllyCount = currentWorld.ConfiguredBattleAllyCount } };
             }
             data = LiveMenuData.Build(menuState, events?.Scene.Names, liveMenuCatalog!, placeId: events?.Scene.PlaceId);
+            if (CanEditRenzokukenOptions)
+            {
+                data.SupportedActions.Add("limit-setting");
+            }
             NativeShopMenuProjection.AugmentAbilities(data, menuState, liveMenuCatalog!, resourceHost?.GameplayPolicy.MenuRules);
             if (session.State.CharacterVitals is not null && session.State.Economy is not null)
             {
@@ -415,6 +419,8 @@ internal sealed partial class RecreateGame
         return targets;
     }
 
+    private bool CanEditRenzokukenOptions => !InFf7 && session.State.Scene is SceneKind.Field or SceneKind.WorldMap && session.LimitProgress?.Options978 is not null && ActiveBattle is null && !session.HasActiveBattle && session.State.PendingBattleEncounter is null;
+
     private void ApplyLiveMenuAction(MenuAction action)
     {
         try
@@ -484,6 +490,21 @@ internal sealed partial class RecreateGame
         }
         if (ApplyMagicRulesMenuAction(action))
         {
+            return;
+        }
+        if (action.Kind == "limit-setting")
+        {
+            if (!CanEditRenzokukenOptions || action.Value is not ("On" or "Off"))
+            {
+                throw new InvalidOperationException("Renzokuken options require a saved game between battles.");
+            }
+            NativeRenzokukenOption option = action.SubjectId switch
+            {
+                "Auto" => NativeRenzokukenOption.Auto,
+                "Indicator" => NativeRenzokukenOption.Indicator,
+                _ => throw new InvalidDataException("Invalid Renzokuken option.")
+            };
+            session.SetRenzokukenOption(option, action.Value == "On");
             return;
         }
         if (action.Kind == "angelo-learn")
@@ -963,6 +984,10 @@ internal sealed partial class RecreateGame
             else if (session.State.Scene == SceneKind.Title || session.State.Scene == SceneKind.WorldMap && session.State.World?.DrawPoint is null || session.State.Scene == SceneKind.Field && events?.CanOpenFieldMenu == true)
             {
                 gameMenus.Open("main", false);
+                if (!hostOnly && session.State.Scene == SceneKind.Field && session.VibrationProcess is { } vibration)
+                {
+                    session.SetVibrationProcess(vibration.StopForSceneTransition());
+                }
             }
         }
         if (menuWasOpen && !gameMenus.IsOpen)

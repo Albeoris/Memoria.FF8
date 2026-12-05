@@ -99,6 +99,11 @@ internal sealed partial class BattleHudElement : UiElement
             DrawNativeDuel(canvas, theme, duel);
             return;
         }
+        if (session.NativeRenzokukenGauge is { } renzokuken)
+        {
+            DrawNativeRenzokuken(canvas, theme, renzokuken);
+            return;
+        }
         if (controller.BattleMessageVisible && controller.BattleMessageDocument is { } battleMessage && session.Outcome == BattleOutcome.Active)
         {
             drewBattleMessage = true;

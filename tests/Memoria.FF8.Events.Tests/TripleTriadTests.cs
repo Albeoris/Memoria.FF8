@@ -36,14 +36,19 @@ internal static partial class Program
             engine.Step();
             return (session, engine);
         }
+        NativeVibrationEnqueue vibration = NativeVibrationProcessState.FromColdProcess().Enqueue(VibrationProfileCatalog.BuiltIn.Field, 1, 1);
+        NativeVibrationProcessState active = vibration.State.Advance(4);
+        Require(active.IsPlaying(vibration.Handle) && active.Ports[0].RequestedA != 0, "The card transition control needs an already-running motor profile.");
         foreach (int nativeResult in new[] { -1, 0, 1, 2 })
         {
             (GameSession session, EventEngine engine) = Create(cards, true);
+            session.SetVibrationProcess(active);
             Require(engine.TalkTo(0, true), "Native card challenge did not queue talk slot7.");
             engine.Step();
             NativeTripleTriadRequest request = engine.PendingTripleTriad ?? throw new InvalidOperationException("CARDGAME did not suspend for its installed host.");
             Require(session.State.Variables[900] == 1 && request.RawOperands.SequenceEqual(raw) && request.OpponentOwner == 121 && request.NativeRuleMask == 0xDF && request.TradeRule == 1 && request.RareChance == 50 && request.Argument4 == 7 && request.Argument5 == 4 && request.CommonLevelMask == 127 && request.AvailableCards == 5, "CARDGAME changed source operand ordering, cast widths, challenge R0 or deck count.");
             Require(request.Rules.HasFlag(TripleTriadRules.Random | TripleTriadRules.SuddenDeath | TripleTriadRules.Elemental), "Native CARDGAME flags were confused with the pure match enum.");
+            Require(!session.VibrationProcess!.IsPlaying(vibration.Handle) && session.VibrationProcess.Ports[0] == new NativeVibrationPort(0, 0, true), "Accepted CARDGAME did not stop the field motors on controller exit.");
             long frame = engine.Frame;
             engine.Step();
             Require(engine.Frame == frame && engine.NextTrigger.Kind == PlayerTriggerKind.TripleTriad && !engine.Apply(new PlayerAction(PlayerActionKind.Wait)).Accepted, "CARDGAME did not pause the field clock and ordinary input.");
@@ -66,6 +71,7 @@ internal static partial class Program
             restored.ReturnFromTripleTriad(nativeResult, () => published++);
             Require(published == 1 && restored.PendingTripleTriad is null && restored.Scene.TripleTriadRequest is null, "CARDGAME did not return exactly once.");
             Require(restoredSession.State.Variables[904] == 5 && restoredSession.State.Variables[908] == nativeResult, "CARDGAME completion lost native R0=count or R1=win/loss/draw/cancel.");
+            Require(!restoredSession.VibrationProcess!.IsPlaying(vibration.Handle) && restoredSession.VibrationProcess.Ports[0] == new NativeVibrationPort(0, 0, true), "Returning from the card controller replayed the prior field pulse.");
             Require(restored.Capture().GetProperty("EventMemory").ValueKind != JsonValueKind.Null, "CARDGAME lost canonical event memory.");
         }
         (GameSession _, EventEngine largeBoard) = Create(cards, true, boardSize: 5);
@@ -100,9 +106,11 @@ internal static partial class Program
         Require(ordinarySession.State.Variables[900] == 0, "Ordinary talk inherited the card challenge result bit.");
         ordinary.ReturnFromTripleTriad(-1);
         (GameSession insufficientSession, EventEngine insufficient) = Create(cards.Transfer(0, 121, out _), false);
+        insufficientSession.SetVibrationProcess(active);
         Require(insufficient.TalkTo(0, true), "Insufficient deck did not enter the original talk request.");
         insufficient.Step();
         Require(insufficient.PendingTripleTriad is null && insufficientSession.State.Variables[904] == 4 && insufficientSession.State.Variables[908] == 0, "Native fewer-than-five path did not return R0=count/R1=0 without a host.");
+        Require(insufficientSession.VibrationProcess!.IsPlaying(vibration.Handle), "A rejected card challenge acquired the card controller's vibration-stop authority.");
         (GameSession _, EventEngine missing) = Create(cards, false);
         Require(missing.TalkTo(0, true), "Missing-host fixture did not queue talk.");
         try

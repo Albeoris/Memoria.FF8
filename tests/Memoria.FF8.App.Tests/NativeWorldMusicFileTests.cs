@@ -104,6 +104,29 @@ public sealed class NativeWorldMusicFileTests
     }
 
     [Fact]
+    public void ActualRagnarokDepartureSamplesWorldVibrationAtThreeVblanks()
+    {
+        GameSession session = new(GameSession.Load(TestResources.FixturePath("App.Tests.NativeWorldMusicFileTests.1")));
+        using GameWorld world = new(session, TestResources.GameDirectory, validateWorldPresentation: false);
+        world.EnsureField();
+        Assert.True(world.Apply(new(PlayerActionKind.Wait, Frames: 60)).Accepted);
+        Assert.Equal(SceneKind.WorldMap, session.State.Scene);
+        Assert.NotNull(session.State.World!.NativeRagnarokRuntime);
+        Assert.Null(session.State.World.NativeFootRuntime);
+        Assert.NotEqual(12, session.State.World.EventUi!.ScriptMode);
+
+        NativeVibrationProcessState vibration = NativeVibrationProcessState.FromColdProcess().Enqueue(VibrationProfileCatalog.BuiltIn.System, 1, 1).State;
+        session.SetVibrationProcess(vibration);
+        for (int callback = 0; callback < 4; callback++)
+        {
+            Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
+            vibration = vibration.Advance(3);
+            Assert.Equal(vibration.QuarterClockRemainder, session.VibrationProcess!.QuarterClockRemainder);
+            Assert.Equal(vibration.Ports[0], session.VibrationProcess.Ports[0]);
+        }
+    }
+
+    [Fact]
     public void CurrentOrphanageFootSaveDerivesNativeSkipWithoutSerializedMigration()
     {
         string source = TestResources.FixturePath("App.Tests.NativeWorldMusicFileTests.2");

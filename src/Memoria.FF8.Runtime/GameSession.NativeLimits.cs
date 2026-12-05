@@ -15,6 +15,21 @@ public sealed partial class GameSession
         }
         State = State with { LimitProgress = progress with { TrainingCounters = progress.TrainingCounters.ToImmutableArray() } };
     }
+
+    public void SetRenzokukenOption(NativeRenzokukenOption option, bool enabled)
+    {
+        NativeLimitProgress progress = LimitProgress ?? throw new NotSupportedException("Renzokuken options require saved Limit progression.");
+        ushort options = progress.Options978 ?? throw new NotSupportedException("Renzokuken options require the saved native options word.");
+        ushort updated = option switch
+        {
+            NativeRenzokukenOption.Auto => enabled ? (ushort)(options | NativeLimitProgress.RenzokukenAutoMask) : (ushort)(options & ~NativeLimitProgress.RenzokukenAutoMask),
+            NativeRenzokukenOption.Indicator when (options & NativeLimitProgress.RenzokukenAutoMask) != 0 => throw new InvalidOperationException("Turn off Renzokuken Auto to change the indicator."),
+            NativeRenzokukenOption.Indicator => enabled ? (ushort)(options & ~NativeLimitProgress.RenzokukenIndicatorHiddenMask) : (ushort)(options | NativeLimitProgress.RenzokukenIndicatorHiddenMask),
+            _ => throw new ArgumentOutOfRangeException(nameof(option))
+        };
+        SetLimitProgress(progress with { Options978 = updated });
+    }
+
     public void SelectAngeloLearning(int index)
     {
         if ((uint)index >= 8)

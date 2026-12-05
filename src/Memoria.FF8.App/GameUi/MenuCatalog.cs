@@ -485,17 +485,21 @@ public static class MenuCatalog
     private static IReadOnlyList<MenuEntry> RenzokukenEntries(MenuController c)
     {
         var owner = LimitCharacter(c, "Renzokuken");
-        if (!c.IsDemo)
-        {
-            return (owner?.LimitMoves ?? []).Select(move => new MenuEntry(move.Id, move.Name, move.Description)).ToArray();
-        }
         List<MenuEntry> entries = [];
-        foreach (string setting in new[] { "Auto", "Indicator" })
+        if (c.IsDemo || c.Data.SupportedActions.Contains("limit-setting") && owner?.LimitToggles.ContainsKey("Auto") == true)
         {
-            string value = owner?.LimitSettings.GetValueOrDefault(setting, "Unavailable") ?? "Unavailable";
-            entries.Add(Action(c, setting, c.FormatSystemText("limit.setting.summary", "{0}   {1}", c.LimitSettingLabel(setting), c.LimitToggleText(owner, setting)), c.SystemText("ui.renzokukenentries.entry.help.toggle.the.isolated.fixture.option", "Toggle the isolated fixture option."), "limit-setting", setting, owner?.Id ?? "", value == "On" ? "Off" : "On"));
+            foreach (string setting in new[] { "Auto", "Indicator" })
+            {
+                bool enabled = owner?.LimitToggles.GetValueOrDefault(setting) == true;
+                bool editable = c.IsDemo || setting == "Auto" || owner?.LimitToggles.GetValueOrDefault("Auto") != true;
+                string help = c.IsDemo ? c.SystemText("ui.renzokukenentries.entry.help.toggle.the.isolated.fixture.option", "Toggle the isolated fixture option.") : setting == "Auto"
+                    ? c.SystemText("limit.setting.auto.help", "Automatically time Renzokuken inputs. This also hides the indicator.")
+                    : c.SystemText("limit.setting.indicator.help", "Show the Renzokuken timing gauge during manual input.");
+                MenuAction action = new("limit-setting", setting, owner?.Id ?? "", enabled ? "Off" : "On");
+                entries.Add(new MenuEntry(setting, c.FormatSystemText("limit.setting.summary", "{0}   {1}", c.LimitSettingLabel(setting), c.LimitToggleText(owner, setting)), help, Action: action, Enabled: editable));
+            }
         }
-        entries.AddRange(LimitEntries(c, "Renzokuken"));
+        entries.AddRange(c.IsDemo ? LimitEntries(c, "Renzokuken") : (owner?.LimitMoves ?? []).Select(move => new MenuEntry(move.Id, move.Name, move.Description)));
         return entries;
     }
 
@@ -545,6 +549,10 @@ public static class MenuCatalog
         var move = owner?.LimitMoves.FirstOrDefault(m => m.Id == c.SelectedEntry?.Id) ?? owner?.LimitMoves.FirstOrDefault();
         if (!c.IsDemo)
         {
+            if (family == "Renzokuken" && c.SelectedEntry is { Action.Kind: "limit-setting" } option)
+            {
+                return [option.Help];
+            }
             if (move is null)
             {
                 return LimitOverview(c);
@@ -554,7 +562,7 @@ public static class MenuCatalog
             {
                 details.Add(c.FormatSystemText("ui.limitdetails.details.ammo.stock", "Ammo stock: {0}", stock));
             }
-            if (family == "Renzokuken")
+            if (family == "Renzokuken" && !c.Data.SupportedActions.Contains("limit-setting"))
             {
                 foreach (string setting in new[] { "Auto", "Indicator" })
                 {

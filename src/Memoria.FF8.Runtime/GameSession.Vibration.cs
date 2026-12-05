@@ -14,9 +14,9 @@ public sealed partial class GameSession
         State = State with { VibrationProcess = vibration };
     }
 
-    public void ResumeVibrationAfterPause(NativeVibrationBank bank)
+    public void ResumeVibrationAfterPause(NativeVibrationBank bank, bool vibrationEnabled = true)
     {
-        if (State.Scene is (SceneKind.Field or SceneKind.WorldMap) && VibrationProcess is { } vibration && vibration.Slots.All(slot => slot.Priority == 0))
+        if (vibrationEnabled && State.Scene is (SceneKind.Field or SceneKind.WorldMap) && VibrationProcess is { } vibration && vibration.Slots.All(slot => slot.Priority == 0))
         {
             SetVibrationProcess(vibration.Enqueue(bank, 1, 1).State);
         }

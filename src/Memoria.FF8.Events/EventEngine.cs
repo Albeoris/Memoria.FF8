@@ -555,6 +555,10 @@ public sealed partial class EventEngine
         StepNativeBars(movieUi);
         NativeSalaryPresentation? salaryUi = services.SalaryPresentation?.Advance(movieUi ? 4 : 2);
         NativeVibrationProcessState? vibrationUi = services.VibrationProcess?.Advance(movieUi ? movieVibrationClockUnits : 2);
+        if (PendingTripleTriad is not null)
+        {
+            vibrationUi = vibrationUi?.StopForSceneTransition();
+        }
         //4767B0 calls47B980 once after physical/model drawing; movie callbacks skip it.
         NativeFieldFadeState? fadeUi = movieUi ? services.FieldFade : services.FieldFade?.AdvanceCallback();
         if (vibrationUi is not null || fadeUi is not null)

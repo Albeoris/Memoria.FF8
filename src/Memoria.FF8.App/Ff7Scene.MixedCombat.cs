@@ -23,6 +23,9 @@ internal sealed partial class Ff7Scene
     internal GameResourceHost? OriginGameplayResources => originGameplayProfile?.Resources;
     public event Action<CombinedSessionSave>? MixedCombatSettled;
     public event Action<CombinedSessionSave>? MixedOriginResumeRequested;
+    internal NativeVibrationProcessState? VibrationProcess =>
+        !userPaused && !focusPaused && !debugMenu && error is null && displayedEnemyScan is null && unavailableBattleCommand is null && !IsBattleEntryTransitionActive &&
+        mixedCombat is { Host: { Outcome: Ff7BattleOutcome.Fighting } host } mixed && ReferenceEquals(Session?.Battle, host) ? mixed.VibrationProcess : null;
     internal bool MixedCombatEnabled => envelope.GetMixedCombatBindings().Count > 0;
     internal bool MixedTriggerWindowOpen => mixedCombat?.ActiveGuest is { } guest && (guest.RenzokukenTrigger?.TriggerWindowOpen ?? guest.Attack.TriggerWindowOpen);
     internal bool CanResumeMixedOrigin => IsTitle && CrossoverSaveAdapter.HasSettledFf7GameOver(envelope) && suspendedGuests.HasPayload;

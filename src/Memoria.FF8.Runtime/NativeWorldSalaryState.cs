@@ -154,7 +154,7 @@ public sealed partial record NativeWorldSalaryState
         return ui;
     }
 
-    public NativeWorldSalaryState Advance(NativeSalaryResult? result, NativeSalaryPresentation? presentation, NativeGlobalSoundProcess? soundProcess, uint movementUnits, int uiTicks)
+    public NativeWorldSalaryState Advance(NativeSalaryResult? result, NativeSalaryPresentation? presentation, NativeGlobalSoundProcess? soundProcess, uint movementUnits, int uiTicks, int? vibrationClockUnits = null)
     {
         result?.SeeD.Validate();
         result?.Economy?.Validate();
@@ -162,7 +162,7 @@ public sealed partial record NativeWorldSalaryState
         soundProcess?.Validate();
         EventRandom?.Validate();
         RandomEncounters?.Validate();
-        NativeVibrationProcessState? vibration = VibrationProcess?.Advance(uiTicks);
+        NativeVibrationProcessState? vibration = VibrationProcess?.Advance(vibrationClockUnits ?? uiTicks);
         if (movementUnits > 5792 || Presentation is not null && presentation is null || SoundProcess is not null && soundProcess is null || Economy is not null && result is not null && result.Economy is null)
         {
             throw new InvalidDataException("World callback lost a current salary process owner or its native movement bound.");

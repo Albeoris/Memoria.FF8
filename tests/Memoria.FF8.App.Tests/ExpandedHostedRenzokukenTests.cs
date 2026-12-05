@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -286,12 +288,12 @@ public sealed class ExpandedHostedRenzokukenTests
     }
 
     [Theory]
-    [InlineData(false, -1, true)]
-    [InlineData(true, 0, false)]
-    [InlineData(false, 1, false)]
-    [InlineData(false, 2, false)]
-    [InlineData(true, 3, false)]
-    public void Installed_Renzokuken_uses_its_attached_widget_and_retires_every_trigger_once(bool automatic, int finisherIndex, bool verifyApproachAndPoison)
+    [InlineData(false, -1, true, true)]
+    [InlineData(true, 0, false, true)]
+    [InlineData(false, 1, false, true)]
+    [InlineData(false, 2, false, false)]
+    [InlineData(true, 3, false, true)]
+    public void Installed_Renzokuken_uses_its_attached_widget_and_retires_every_trigger_once(bool automatic, int finisherIndex, bool verifyApproachAndPoison, bool indicator)
     {
         byte? requiredFinisher = finisherIndex < 0 ? null : checked((byte)finisherIndex);
         RunWorld(automatic, 4, (world, battle, process, caster, target) =>
@@ -319,6 +321,12 @@ public sealed class ExpandedHostedRenzokukenTests
             (NativeBattleTriggerWidget Widget, HostedRenzokukenFrame Frame)? closing = null;
             int highestIndex = 0;
             int manualPresses = 0;
+            bool earlyPress = false;
+            bool drewBeforeWindow = false;
+            bool drewOpenWindow = false;
+            bool drewSuccess = false;
+            bool checkedHidden = false;
+            long? finisherCallback = null;
             List<byte> triggerStarts = [];
             NativeVibrationProcessState previousVibration = battle.NativeVibrationProcess!;
             bool replayedContact = false;
@@ -336,9 +344,13 @@ public sealed class ExpandedHostedRenzokukenTests
                 for (int index = 0; index < vibration.Slots.Length; index++)
                 {
                     NativeVibrationSlot slot = vibration.Slots[index];
-                    if (slot.Priority == 255 && slot.Generation != previousVibration.Slots[index].Generation)
+                    if (slot.Generation != previousVibration.Slots[index].Generation)
                     {
-                        triggerStarts.Add(slot.A.Bytes[0]);
+                        Assert.Null(finisherCallback);
+                        if (slot.Priority == 255)
+                        {
+                            triggerStarts.Add(slot.A.Bytes[0]);
+                        }
                     }
                 }
                 previousVibration = vibration;
@@ -354,6 +366,11 @@ public sealed class ExpandedHostedRenzokukenTests
                 if (observedFrames.Add(process.Graphics.Callback) && frame is not null)
                 {
                     ordered.AddRange(frame.ReadOrderedReceipts());
+                    if (frame.ReadOrderedReceipts().Any(receipt => receipt is NativeBattleRenzokukenFinisherReached))
+                    {
+                        finisherCallback = process.Graphics.Callback;
+                        Assert.Null(battle.NativeRenzokukenGauge);
+                    }
                     if (frame.ReadOrderedReceipts().OfType<NativeBattlePresentationContactReceived>().FirstOrDefault(receipt => receipt.Renzokuken is not null) is { } trigger)
                     {
                         if (verifyApproachAndPoison && !replayedContact)
@@ -382,6 +399,38 @@ public sealed class ExpandedHostedRenzokukenTests
                         Assert.Equal(expectedMagic, widgetMagic);
                         Assert.Equal(widget.Input, current.Input);
                         Assert.Equal(widget.PendingTrigger, current.PendingTrigger);
+                        if (widget.Input.Phase is 4 or 6)
+                        {
+                            int distance = widget.Input.PoseClock + widget.Input.SubframeClock - widget.Block.Timeline.InputThresholds[widget.Input.ContactIndex];
+                            bool open = !automatic && widget.Input.TriggerTiming == 0 && distance is >= 15 and <= 27;
+                            Assert.Equal(open, battle.NativeRenzokukenTriggerWindowOpen);
+                            Assert.Equal(indicator && !automatic, widget.Visible);
+                            if (widget.Visible)
+                            {
+                                BattleNativeRenzokukenGauge gauge = Assert.IsType<BattleNativeRenzokukenGauge>(battle.NativeRenzokukenGauge);
+                                Assert.Equal(open, gauge.TriggerWindowOpen);
+                                if (open && !drewOpenWindow || !open && distance is >= 7 and < 15 && !drewBeforeWindow || gauge.TriggerFlashRemaining > 0 && !drewSuccess)
+                                {
+                                    AssertGaugeDraw(battle, gauge);
+                                    drewOpenWindow |= open;
+                                    drewBeforeWindow |= !open && distance is >= 7 and < 15;
+                                    drewSuccess |= gauge.TriggerFlashRemaining > 0;
+                                }
+                            }
+                            else if (!checkedHidden)
+                            {
+                                Assert.Null(battle.NativeRenzokukenGauge);
+                                AssertGaugeDraw(battle, null);
+                                checkedHidden = true;
+                            }
+                            if (verifyApproachAndPoison && !earlyPress && distance is >= 7 and < 15)
+                            {
+                                Assert.True(battle.CanTriggerNativeRenzokuken);
+                                Assert.Equal(0, world.ApplyBattleInput(new(BattleInputKind.GunbladeTrigger)));
+                                Assert.True(process.TriggerWidget!.PendingTrigger);
+                                earlyPress = true;
+                            }
+                        }
                         if (verifyApproachAndPoison && widget.ClosingPhase is 10 or 12 && process.ActiveActionToken is long token &&
                             ordered.OfType<NativeBattlePresentationContactReceived>().LastOrDefault(receipt => receipt.Renzokuken is not null)?.Renzokuken is { } hit)
                         {
@@ -389,8 +438,12 @@ public sealed class ExpandedHostedRenzokukenTests
                         }
                         if (!automatic && battle.NativeRenzokukenTriggerWindowOpen)
                         {
-                            Assert.True(battle.TriggerNativeRenzokuken());
-                            Assert.False(battle.TriggerNativeRenzokuken());
+                            Assert.Equal(0, world.ApplyBattleInput(new(BattleInputKind.GunbladeTrigger)));
+                            NativeBattleTriggerWidget pressed = Assert.IsType<NativeBattleTriggerWidget>(process.TriggerWidget);
+                            Assert.True(pressed.PendingTrigger);
+                            Assert.False(battle.NativeRenzokukenTriggerWindowOpen);
+                            Assert.Equal(0, world.ApplyBattleInput(new(BattleInputKind.GunbladeTrigger)));
+                            Assert.Same(pressed, process.TriggerWidget);
                             manualPresses++;
                         }
                     }
@@ -431,6 +484,7 @@ public sealed class ExpandedHostedRenzokukenTests
             Assert.Equal((byte)5, openingHeader.Command);
             Assert.Equal((byte)21, openingHeader.Sequence);
             Assert.Equal(requiredFinisher.HasValue ? (ushort)65534 : (ushort)65533, openingHeader.Action);
+            Assert.Equal(requiredFinisher.HasValue, finisherCallback.HasValue);
             AssertFinisher(battle, process, ordered, triggers[^1], requiredFinisher, recipient, livingEnemies);
             if (automatic)
             {
@@ -448,8 +502,14 @@ public sealed class ExpandedHostedRenzokukenTests
             {
                 Assert.Equal(beforeUi, battle.Capture().NativeBattleUiRandom);
                 Assert.Equal(Enumerable.Repeat((byte)120, manualPresses), triggerStarts);
+                Assert.Equal(count - (verifyApproachAndPoison ? 1 : 0), manualPresses);
             }
             Assert.Equal(!automatic, manualPresses > 0);
+            Assert.Equal(verifyApproachAndPoison, earlyPress);
+            Assert.Equal(!indicator || automatic, checkedHidden);
+            Assert.Equal(indicator && !automatic, drewBeforeWindow);
+            Assert.Equal(indicator && !automatic, drewOpenWindow);
+            Assert.Equal(indicator && !automatic, drewSuccess);
             uint[] expectedCallbacks = verifyApproachAndPoison ? [0x47DE70, 0x47E120] : [0x47DE70];
             Assert.Equal(expectedCallbacks, ordered.OfType<NativeBattlePresentationCompletionRequested>().Where(receipt => receipt.ActorId == Squall).Select(receipt => receipt.Callback));
             if (verifyApproachAndPoison)
@@ -489,7 +549,7 @@ public sealed class ExpandedHostedRenzokukenTests
                 }
                 Assert.Equal(BattleOutcome.Victory, battle.Outcome);
             }
-        }, requiredFinisher);
+        }, requiredFinisher, indicator: indicator);
     }
 
     [Fact]
@@ -570,6 +630,40 @@ public sealed class ExpandedHostedRenzokukenTests
             }
         }
         throw new InvalidDataException($"The installed weapon {caster.WeaponId} did not select resource {requiredMagic?.ToString() ?? "any"} with finisher {requiredFinisher?.ToString() ?? "none"} within {CrisisSelectionBudget} native Limit selections.");
+    }
+
+    private static void AssertGaugeDraw(BattleSession battle, BattleNativeRenzokukenGauge? gauge)
+    {
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { });
+        hud.GunbladeBindingHint = "R2";
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        BattleUiTests.TestCanvas canvas = new();
+        UiTheme theme = new();
+        view.Draw(canvas, theme);
+
+        UiColor track = new(12, 16, 24, 220);
+        if (gauge is null)
+        {
+            Assert.DoesNotContain(canvas.Fills, fill => fill.Color == track);
+            Assert.DoesNotContain(canvas.TextDraws, draw => draw.Text.Contains("Trigger", StringComparison.Ordinal));
+            return;
+        }
+
+        Assert.Equal(new UiRect(45, 546, 870, 66), Assert.Single(canvas.Fills, fill => fill.Color == track).Bounds);
+        Assert.Contains(new UiRect(45, 546, 870, 66), canvas.Clips);
+        Assert.Equal(0, canvas.ClipDepth);
+        UiColor cue = gauge.TriggerWindowOpen ? new UiColor(255, 235, 140) : theme.Muted;
+        Assert.Contains(canvas.Fills, fill => fill.Bounds == new UiRect(132, 546, 5, 66) && fill.Color == cue);
+        Assert.Equal(gauge.TriggerWindowOpen, canvas.TextDraws.Any(draw => draw.Text.Contains("Trigger", StringComparison.Ordinal)));
+        foreach (BattleNativeRenzokukenGaugeBar bar in gauge.Bars)
+        {
+            Assert.Contains(canvas.Fills, fill => fill.Bounds == new UiRect(3 * bar.X, 546, 192, 66));
+        }
+        if (gauge.TriggerFlashRemaining > 0)
+        {
+            Assert.Contains(canvas.Fills, fill => fill.Bounds == new UiRect(132, 546, 156, 66) && fill.Color == new UiColor(245, 220, 95, (byte)(7 * gauge.TriggerFlashRemaining)));
+        }
     }
 
     private static void AssertFinisher(BattleSession battle, BattlePresentationProcess process, List<NativeBattlePresentationReceipt> ordered,
@@ -759,7 +853,7 @@ public sealed class ExpandedHostedRenzokukenTests
     }
 
     private static void RunWorld(bool automatic, byte seed, Action<GameWorld, BattleSession, BattlePresentationProcess, BattleCombatant, BattleCombatant> run, byte? finisher = null,
-        ushort formation = ExpandedBattleInstalledEntry.Formation, int? targetModel = null, bool startInCrisis = true)
+        ushort formation = ExpandedBattleInstalledEntry.Formation, int? targetModel = null, bool startInCrisis = true, bool indicator = true)
     {
         string directory = TestResources.GameDirectory;
         using GameAssets game = new(directory);
@@ -794,7 +888,7 @@ public sealed class ExpandedHostedRenzokukenTests
                 current.SetCharacterVitals(startInCrisis ? party : party.Rest());
                 NativeLimitProgress limits = current.State.LimitProgress!;
                 ushort options = Assert.IsType<ushort>(limits.Options978);
-                current.SetLimitProgress(limits with { Options978 = (ushort)((options & ~0x8001) | (automatic ? 1 : 0)) });
+                current.SetLimitProgress(limits with { Options978 = (ushort)((options & ~0x8001) | (automatic ? 1 : 0) | (indicator ? 0 : 0x8000)) });
             }, formation: formation, additionalEnemies: targetModel is null ? 4 : 1);
             world.ConfigureGameplayPreferences(session.State.GameplayPreferences with { LimitOncePerTurn = false });
             world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: seed));

@@ -166,7 +166,7 @@ internal sealed partial class CrossoverGuestHostActions
             }
             CrossoverNativeLimitCamera camera = current.Camera ?? throw new InvalidDataException("The active guest Limit has no source camera lease.");
             (NativeBattleCameraProjection projection, short roll) = camera.ForEffects(host.RenderCameraOutput, current.Placement);
-            CrossoverNativeRenzokukenProgramStep next = limitProgram.Advance(program, projection, roll);
+            CrossoverNativeRenzokukenProgramStep next = limitProgram.Advance(program, projection, roll, encounter.QueueTriggerVibration);
             program = next.State;
             limitUiRandom = program.Trigger.Random;
             encounter.CrtRandom = program.Effect.Frame.Random;

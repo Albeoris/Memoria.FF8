@@ -289,6 +289,8 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             origin.Records[originRow] = saved with { Weapon = characterId == 0 ? (byte)2 : saved.Weapon, Junction = saved.Junction with { MagicJunctions = junctions } };
         }
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, false) with { Characters = GameplaySaveCharacters.Capture(origin) };
+        GameplaySaveProgression progression = document.Progression!;
+        document = document with { Progression = progression with { Rules = progression.Rules with { Preferences = progression.Rules.Preferences with { GunbladeMode = BattleGunbladeMode.Manual } } } };
         if (useLimit)
         {
             document = document with { Limits = document.Limits with { Options = (ushort)((document.Limits.Options ?? 0) & ~0x8001) } };
@@ -406,6 +408,15 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         session = scene.Session!;
         bool submitted = false;
         bool triggered = false;
+        (ushort Large, ushort Small) deliveredVibration = default;
+        bool sawNativePulse = false;
+        bool checkedMute = false;
+        NativeVibrationSlot manualTrigger = NativeVibrationProcessState.FromColdProcess().Enqueue(VibrationProfileCatalog.BuiltIn.BattleTrigger, 3, 255).State.Slots[0];
+        ControllerFeedback feedback = new((large, small) =>
+        {
+            deliveredVibration = (large, small);
+            return true;
+        });
         bool observedLimit = false;
         bool observedFinisher = false;
         int presentedContacts = 0;
@@ -457,11 +468,30 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
                     expectedContacts = (limit.Plan.Variant == 160 ? 4 : NativeBattleRenzokukenVariantProfile.ForEffect(limit.Plan.Variant).Contacts) + 1;
                     observedLimit = true;
                 }
-                Press(Keys.G);
+                Press(Keys.N);
                 triggered = true;
             }
             scene.Update(new(TimeSpan.FromSeconds((frame + 1) / 60d), TimeSpan.FromSeconds(1d / 60)), new KeyboardState());
             Assert.Null(scene.Error);
+            feedback.Update(scene.VibrationProcess, new());
+            if (!sawNativePulse && scene.VibrationProcess?.Slots.Any(slot => slot.Priority == 255 && slot.A.Bytes.SequenceEqual(manualTrigger.A.Bytes) && slot.B.Bytes.SequenceEqual(manualTrigger.B.Bytes)) == true)
+            {
+                Assert.True(triggered);
+                Assert.True(deliveredVibration.Large >= 240 * 257);
+                Assert.Equal(ushort.MaxValue, deliveredVibration.Small);
+                (ushort Large, ushort Small) activeOutput = deliveredVibration;
+                sawNativePulse = true;
+                feedback.Update(scene.VibrationProcess, new(VibrationEnabled: false));
+                Assert.Equal(default, deliveredVibration);
+                scene.SetFocusPaused(true);
+                Assert.Null(scene.VibrationProcess);
+                feedback.Update(scene.VibrationProcess, new());
+                Assert.Equal(default, deliveredVibration);
+                scene.SetFocusPaused(false);
+                feedback.Update(scene.VibrationProcess, new());
+                Assert.Equal(activeOutput, deliveredVibration);
+                checkedMute = true;
+            }
             Ff7BattleActionState? activeAction = scene.Session!.Battle!.Action;
             int completedContacts = activeAction?.GuestContinuation is { } parent ? parent.CompletedContacts + (activeAction.GuestComposite?.NextContact ?? 0) : activeAction?.GuestLimit?.PresentedContacts ?? 0;
             presentedContacts = Math.Max(presentedContacts, completedContacts);
@@ -470,7 +500,9 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
                 Draw();
             }
         }
-        Assert.True(submitted && triggered);
+        Assert.True(submitted && triggered && sawNativePulse && checkedMute);
+        Assert.Null(scene.VibrationProcess);
+        Assert.Equal(default, deliveredVibration);
         if (useLimit)
         {
             Assert.True(observedLimit && observedFinisher);

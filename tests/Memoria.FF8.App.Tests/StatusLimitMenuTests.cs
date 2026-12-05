@@ -1,5 +1,7 @@
+using System.Reflection;
 using System.Text.Json;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
@@ -10,7 +12,7 @@ public sealed class StatusLimitMenuTests
 {
     [Theory]
     [InlineData(0, "Off", "On")]
-    [InlineData(1, "On", "On")]
+    [InlineData(1, "On", "Off")]
     [InlineData(32768, "Off", "Off")]
     [InlineData(32769, "On", "Off")]
     public void LiveSquallProjectsWeaponFinishersAndSavedOptions(int options, string auto, string indicator)
@@ -55,6 +57,76 @@ public sealed class StatusLimitMenuTests
         Assert.Contains(Descendants(menus.BuildView().Root).OfType<UiList>().SelectMany(list => list.Items), line => line == $"Auto: {auto}");
         Assert.All(menus.Entries, entry => Assert.Null(entry.Action));
         Assert.Equal(original, JsonSerializer.Serialize(state));
+    }
+
+    [Fact]
+    public void LiveRenzokukenOptionsPreserveIndicatorPreferenceAndSurviveGameplaySave()
+    {
+        string game = TestResources.GameDirectory;
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("memoria-renzokuken-status-");
+        try
+        {
+            using GameAssets assets = new(game);
+            LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
+            GameplaySaveComponentDocument initial = GameplaySaveFieldPartyResumeTests.ThreePartyDocument(assets);
+            GameSession session = new(GameplaySaveSessionLoader.Restore(initial, game, assets));
+            using GameWorld world = new(session, game, sharedAssets: assets);
+            world.EnsureField();
+            Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
+            const ushort unrelated = 0x0422;
+            NativeLimitProgress original = session.LimitProgress! with { Options978 = unrelated };
+            session.SetLimitProgress(original);
+            LaunchOptions options = new() { GameDirectory = game, MuteAudio = true, AchievementsLocalOnly = true, SettingsDirectory = directory.FullName, SavePath = Path.Combine(directory.FullName, "slot.sav") };
+            using RecreateGame host = new(options, session);
+            MethodInfo apply = typeof(RecreateGame).GetMethod("ApplyLiveMenuAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MenuController OpenSettings(GameSession source, Action<MenuAction>? edit = null)
+            {
+                MenuController menu = new(() =>
+                {
+                    MenuData data = LiveMenuData.Build(source.State, catalog: catalog);
+                    data.SupportedActions.Add("limit-setting");
+                    return data;
+                }, edit);
+                menu.Open("status-renzokuken");
+                return menu;
+            }
+            MenuController menu = OpenSettings(session, action => apply.Invoke(host, [action]));
+            static void Confirm(MenuController opened, string option)
+            {
+                opened.SelectEntry("status-renzokuken", option, allowDisabled: true);
+                opened.Navigate(MenuInput.Confirm);
+            }
+
+            Assert.Equal(new[] { "Auto", "Indicator", "finisher-0", "finisher-1", "finisher-2", "finisher-3" }, menu.Entries.Select(entry => entry.Id));
+            bool?[] finishers = menu.Character!.LimitMoves.Select(move => move.Learned).ToArray();
+            Assert.True(menu.Character.LimitToggles["Indicator"]);
+            Confirm(menu, "Auto");
+            Assert.Equal((ushort)(unrelated | 1), session.LimitProgress!.Options978);
+            Assert.False(menu.Character.LimitToggles["Indicator"]);
+            Assert.False(Assert.Single(menu.Entries, entry => entry.Id == "Indicator").Enabled);
+            Confirm(menu, "Indicator");
+            Assert.Equal((ushort)(unrelated | 1), session.LimitProgress!.Options978);
+            Confirm(menu, "Auto");
+            Assert.True(menu.Character.LimitToggles["Indicator"]);
+            Confirm(menu, "Indicator");
+            Assert.Equal((ushort)(unrelated | 0x8000), session.LimitProgress!.Options978);
+            Confirm(menu, "Auto");
+            Assert.Equal(JsonSerializer.Serialize(original with { Options978 = unrelated | 0x8001 }), JsonSerializer.Serialize(session.LimitProgress));
+
+            GameSession restored = new(world.WriteGameplaySave(options.SavePath));
+            Assert.Equal(JsonSerializer.Serialize(session.LimitProgress), JsonSerializer.Serialize(restored.LimitProgress));
+            MenuController reopened = OpenSettings(restored);
+            Assert.True(reopened.Character!.LimitToggles["Auto"]);
+            Assert.False(reopened.Character.LimitToggles["Indicator"]);
+            Assert.Equal(finishers, reopened.Character.LimitMoves.Select(move => move.Learned));
+            Assert.Throws<InvalidOperationException>(() => restored.SetRenzokukenOption(NativeRenzokukenOption.Indicator, true));
+            restored.SetRenzokukenOption(NativeRenzokukenOption.Auto, false);
+            Assert.Equal((ushort)(unrelated | 0x8000), restored.LimitProgress!.Options978);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Theory]

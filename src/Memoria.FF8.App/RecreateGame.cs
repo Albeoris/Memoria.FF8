@@ -196,7 +196,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             if (updated && physicalInput.CanRead && !userPaused && !capturingControls && !fieldFaulted && !fieldRenderFaulted && gameMenus?.IsOpen != true && !saveMenu.IsOpen && pendingCapture is null && battleEntryTransition is null && !playerLoadTransition.Active && worldTransfer is null)
             {
-                controllerFeedback?.Update(session.State.VibrationProcess, keyboard.Profile.Controller);
+                NativeVibrationProcessState? vibration = InFf7 ? ff7Scene?.VibrationProcess : debugBattle is null ? session.State.VibrationProcess : debugBattle.NativeVibrationProcess;
+                controllerFeedback?.Update(vibration, keyboard.Profile.Controller);
             }
             else
             {
@@ -323,7 +324,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (UpdateCrossover(gameTime))
         {
-            return false;
+            return InFf7 && crossoverSetup is null && !focusPaused && !updateSave.Paused;
         }
         if (!chocoboJourneyActive)
         {
@@ -512,7 +513,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 userPaused = !userPaused;
                 if (!userPaused && !InFf7)
                 {
-                    world?.ResumeVibrationAfterPause();
+                    if (ActiveBattle is { } battle)
+                    {
+                        battle.ResumeVibrationAfterPause();
+                    }
+                    else
+                    {
+                        world?.ResumeVibrationAfterPause(keyboard.Profile.Controller.VibrationEnabled);
+                    }
                 }
             }
             SynchronizeUiMoviePause();

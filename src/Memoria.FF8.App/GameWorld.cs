@@ -356,7 +356,7 @@ internal sealed partial class GameWorld : IDisposable
         return session.IsMoviePlaying && session.State.MovieIndex == movie && session.State.FieldId == field && session.State.MovieSource == source;
     }
 
-    internal void ResumeVibrationAfterPause()
+    internal void ResumeVibrationAfterPause(bool vibrationEnabled)
     {
         if (battle is { } active)
         {
@@ -364,7 +364,7 @@ internal sealed partial class GameWorld : IDisposable
         }
         else
         {
-            session.ResumeVibrationAfterPause(assets.ReadVibrationProfiles().System);
+            session.ResumeVibrationAfterPause(assets.ReadVibrationProfiles().System, vibrationEnabled);
         }
     }
     public FieldAssets? Field { get; private set; }

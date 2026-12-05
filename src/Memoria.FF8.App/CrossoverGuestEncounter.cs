@@ -38,6 +38,8 @@ internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnaps
     public CrossoverGuestGuardianCharge? GuardianCharge { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleGil? MiniMogGil { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeVibrationProcessState? VibrationProcess { get; init; }
 }
 
 /// <summary>Owns the suspended FFVIII state shared by all mapped combatants in one host encounter.</summary>
@@ -46,6 +48,62 @@ internal sealed class CrossoverGuestEncounter
     private readonly CrossoverBattleRoster roster;
     private readonly List<CrossoverGuestHostActions> guests = [];
     private readonly NativeCharacterVital[] originalRecords;
+    private readonly List<byte> pendingTriggerVibrationPatterns = new(4);
+    private static readonly NativeVibrationProcessState ColdVibrationProcess = NativeVibrationProcessState.FromColdProcess();
+
+    public VibrationProfileCatalog VibrationProfiles { get; init; } = VibrationProfileCatalog.BuiltIn;
+    public NativeVibrationProcessState? VibrationProcess { get; private set; }
+
+    internal NativeVibrationProcessState ReadVibrationProcess() => VibrationProcess ?? ColdVibrationProcess;
+
+    internal void AdoptEffectVibration(NativeVibrationProcessState? vibration)
+    {
+        if (vibration is not null)
+        {
+            VibrationProcess = vibration;
+        }
+    }
+
+    internal void QueueTriggerVibration(byte pattern)
+    {
+        if (pendingTriggerVibrationPatterns.Count >= 4)
+        {
+            throw new InvalidDataException("The guest trigger vibration buffer holds at most four requests per source callback.");
+        }
+        pendingTriggerVibrationPatterns.Add(pattern);
+    }
+
+    internal void PublishVibration(long previousTick, Ff7BattleSession host)
+    {
+        if (host.Outcome != Ff7BattleOutcome.Fighting)
+        {
+            StopVibration();
+            return;
+        }
+        if (VibrationProcess is null && pendingTriggerVibrationPatterns.Count == 0)
+        {
+            return;
+        }
+        long callbacks = SourceCallbacks(host.Tick) - SourceCallbacks(previousTick);
+        for (long callback = 0; callback < callbacks; callback++)
+        {
+            NativeVibrationProcessState vibration = ReadVibrationProcess();
+            VibrationProcess = vibration.PublishBattle(VibrationProfiles, pendingTriggerVibrationPatterns, paused: false, resumed: false);
+            pendingTriggerVibrationPatterns.Clear();
+        }
+
+        static long SourceCallbacks(long tick)
+        {
+            long time = checked(tick * TimeSpan.TicksPerSecond) / Ff7BattleSession.LogicUpdatesPerSecond;
+            return BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(time)).Callbacks;
+        }
+    }
+
+    internal void StopVibration()
+    {
+        pendingTriggerVibrationPatterns.Clear();
+        VibrationProcess = null;
+    }
 
     public NativeCharacterVitals Working { get; set; }
     public NativeBattleGil? OriginalGil { get; }
@@ -121,6 +179,8 @@ internal sealed class CrossoverGuestEncounter
         NextOrdinal = saved?.NextOrdinal ?? 1;
         Audio = saved?.Audio ?? CrossoverGuestAudioState.Create();
         Audio.Validate(roster.EncounterId, host.Tick);
+        VibrationProcess = host.Outcome == Ff7BattleOutcome.Fighting ? saved?.VibrationProcess : null;
+        VibrationProcess?.Validate();
         ItemOrder = economy?.ItemOrder?.ToArray();
         OriginalChocoboRewards = chocoboRewards ?? new();
         Items = economy is null ? null : saved?.Items?.Restore(economy, host.RequestId, slots, host.Tick, OriginalChocoboRewards) ?? CrossoverGuestItemInventory.Begin(economy);
@@ -230,7 +290,8 @@ internal sealed class CrossoverGuestEncounter
         DrawPolicy = DrawPolicy,
         GuardianProgress = GuardianProgress.HasChanges ? GuardianProgress : null,
         GuardianCharge = GuardianCharge,
-        MiniMogGil = CurrentGil != OriginalGil ? CurrentGil : null
+        MiniMogGil = CurrentGil != OriginalGil ? CurrentGil : null,
+        VibrationProcess = VibrationProcess
     };
 
     private NativeCharacterVitals StockWithoutMealGrowth()

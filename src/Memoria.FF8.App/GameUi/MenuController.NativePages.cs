@@ -112,7 +112,8 @@ public sealed partial class MenuController
             return BuildNativeAngeloStatus();
         }
         bool primary = ScreenId is "status" or "status-stats" or "status-info";
-        var page = NativeCollectionPage(SystemText("ui.buildnativestatus.nativecollectionpage.status", "Status"), Entries.Count > 0 ? NativePageCommands(true, 34, ScreenId == "status-renzokuken" && !IsDemo ? 20 : 23) : null);
+        bool editableRenzokuken = ScreenId == "status-renzokuken" && !IsDemo && Entries.Any(entry => entry.Action?.Kind == "limit-setting");
+        var page = NativeCollectionPage(SystemText("ui.buildnativestatus.nativecollectionpage.status", "Status"), Entries.Count > 0 && !editableRenzokuken ? NativePageCommands(true, 34, ScreenId == "status-renzokuken" && !IsDemo ? 20 : 23) : null);
         var body = Grid([2.6f, 1.05f, 2.4f], [1.1f, 0.9f], 3);
         var identity = Grid([1], [1, 2.3f], 12);
         Place(identity, Portrait(Character), 0, 0);
@@ -139,7 +140,15 @@ public sealed partial class MenuController
         }
         else
         {
-            Place(body, Panel(Character?.LimitBreak ?? SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break"), Details()), 2, 0, 1, 2);
+            UiElement limitDetails = Details();
+            if (editableRenzokuken)
+            {
+                var limits = Grid([1], [1.5f, 1], 6);
+                Place(limits, NativePageCommands(false, 37, 22), 0, 0);
+                Place(limits, limitDetails, 0, 1);
+                limitDetails = limits;
+            }
+            Place(body, Panel(Character?.LimitBreak ?? SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break"), limitDetails), 2, 0, 1, 2);
         }
         Place(page, body, 2);
         return page;

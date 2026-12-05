@@ -72,6 +72,23 @@ public sealed class VibrationProfileCatalogTests
         Assert.Same(catalog.GetBattleEffect(330), catalog.GetBattleEffect(327, 3));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void FieldResumeCueStaysSilentWhileVibrationIsDisabledOrPictureMovieIsPlaying(bool vibrationEnabled, bool moviePlaying)
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        session.StartNewGame();
+        if (moviePlaying)
+        {
+            session.RequestMovie(30);
+        }
+        NativeVibrationProcessState before = session.VibrationProcess!;
+        session.ResumeVibrationAfterPause(VibrationProfileCatalog.BuiltIn.System, vibrationEnabled);
+        Assert.Same(before, session.VibrationProcess);
+        Assert.All(before.Slots, slot => Assert.Equal(0, slot.Priority));
+    }
+
     [Fact]
     public void AuthoredBanksAreIndependentOfTheClassicPhysicalPointerAlias()
     {

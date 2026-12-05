@@ -12,7 +12,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class SdlControllerCollection;
 
 [Collection("SDL virtual controllers")]
-public sealed class ControllerDeviceTests
+public sealed partial class ControllerDeviceTests
 {
     [Theory]
     [InlineData(SDL.GamepadAxis.LeftTrigger, Buttons.LeftTrigger, ControlAction.CameraLeft)]

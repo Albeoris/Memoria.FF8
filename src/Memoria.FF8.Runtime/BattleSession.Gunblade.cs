@@ -4,7 +4,7 @@ public sealed partial class BattleSession
 {
     public BattleGunbladeMode GunbladeMode { get; private set; }
     public bool CanTriggerGunblade => Presentation is { } process && CanTriggerExpandedGunblade(process);
-    public bool GunbladeTriggerWindowOpen => CanTriggerGunblade && IsNativeTriggerWindowOpen(Presentation!.TriggerWidget!);
+    public bool GunbladeTriggerWindowOpen => CanTriggerGunblade && NativeBattleTriggerWidgetRules.IsTriggerWindowOpen(Presentation!.TriggerWidget!);
 
     public void SetGunbladeMode(BattleGunbladeMode mode)
     {
@@ -22,14 +22,9 @@ public sealed partial class BattleSession
             return false;
         }
         NativeBattleTriggerWidget widget = process.TriggerWidget!;
-        bool succeeded = IsNativeTriggerWindowOpen(widget);
+        bool succeeded = NativeBattleTriggerWidgetRules.IsTriggerWindowOpen(widget);
         process.PressGunblade(expandedHostedActionToken!.Value, widget.Actor, widget);
         return succeeded;
-    }
-
-    private static bool IsNativeTriggerWindowOpen(NativeBattleTriggerWidget widget)
-    {
-        return widget.Input.Phase is 4 or 6 && NativeGunbladeAttack.TriggerSucceeded(checked((short)(widget.Input.PoseClock + widget.Input.SubframeClock - widget.Block.Timeline.InputThresholds[widget.Input.ContactIndex] + 5)));
     }
 
     private static bool IsGunbladeAttack(BattleCombatant actor, BattleAbility ability)

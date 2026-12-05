@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -8,11 +9,13 @@ public sealed record NativeBattleTriggerWidget(BattleModelOwner Actor, [property
     public byte? SourceSequence { get; init; }
     public int? SourceAbOffset { get; init; }
     public ushort? SourceMagicId { get; init; }
+    public byte TriggerFlashRemaining { get; init; }
+    public ushort TriggeredContacts { get; init; }
 
     public void Validate(BattleModelRoster roster)
     {
         ArgumentNullException.ThrowIfNull(roster);
-        if (Actor is null || !roster.Contains(Actor) || Block is null || Block.Timeline is null || Block.Segments.IsDefaultOrEmpty || Input is null || Block.Timeline.InputThresholds.IsDefaultOrEmpty || Input.ContactIndex > Block.Timeline.InputThresholds.Length || Input.SubframeClock is < 0 or > 3 || Input.PoseClock < 0 || Input.PoseClock % 4 != 0 || Input.Phase is not (0 or 1 or 2 or 3 or 4 or 6 or 8) || ClosingPhase is not (0 or 8 or 10 or 12 or 13) || ClosingRemaining is < 0 or > 23 || (ClosingPhase == 0) == (Input.Phase == 8) || (SourceSequence is null) != (SourceAbOffset is null) || SourceAbOffset < 0)
+        if (Actor is null || !roster.Contains(Actor) || Block is null || Block.Timeline is null || Block.Segments.IsDefaultOrEmpty || Input is null || Block.Timeline.InputThresholds.IsDefaultOrEmpty || Input.ContactIndex > Block.Timeline.InputThresholds.Length || Input.SubframeClock is < 0 or > 3 || Input.PoseClock < 0 || Input.PoseClock % 4 != 0 || Input.Phase is not (0 or 1 or 2 or 3 or 4 or 6 or 8) || ClosingPhase is not (0 or 8 or 10 or 12 or 13) || ClosingRemaining is < 0 or > 23 || TriggerFlashRemaining > 31 || (ClosingPhase == 0) == (Input.Phase == 8) || (SourceSequence is null) != (SourceAbOffset is null) || SourceAbOffset < 0)
         {
             throw new InvalidDataException("Native trigger widget lacks its parsed AB timeline or retained callback state.");
         }
@@ -54,18 +57,65 @@ public sealed record NativeBattleTriggerReceipt(BattleModelOwner Actor, [propert
     }
 }
 
+public readonly record struct BattleNativeRenzokukenGaugeBar(int X, bool NearTriggerZone);
+
+public sealed record BattleNativeRenzokukenGauge(int ContactIndex, int TotalContacts, bool TriggerWindowOpen, byte TriggerFlashRemaining, ImmutableArray<BattleNativeRenzokukenGaugeBar> Bars);
+
 public static class NativeBattleTriggerWidgetRules
 {
+    public static bool IsTriggerWindowOpen(NativeBattleTriggerWidget widget)
+    {
+        BattleNativeRenzokukenInputState input = widget.Input;
+        return widget.ClosingPhase == 0 && !widget.PendingTrigger && input.TriggerTiming == 0 && input.Phase is 3 or 4 or 6 &&
+            NativeGunbladeAttack.TriggerSucceeded(NativeBattleRenzokukenRules.ManualTriggerTiming(TriggerOffset(widget)));
+    }
+
+    public static BattleNativeRenzokukenGauge? ReadGauge(NativeBattleTriggerWidget? widget, bool canPress)
+    {
+        if (widget is not { Visible: true, Input.Phase: >= 2 })
+        {
+            return null;
+        }
+
+        BattleNativeRenzokukenInputState input = widget.Input;
+        ImmutableArray<short> thresholds = widget.Block.Timeline.InputThresholds;
+        var bars = ImmutableArray.CreateBuilder<BattleNativeRenzokukenGaugeBar>();
+        for (int index = 0; index < thresholds.Length; index++)
+        {
+            if ((widget.TriggeredContacts & (1 << index)) != 0 || index == input.ContactIndex && NativeGunbladeAttack.TriggerSucceeded(input.TriggerTiming))
+            {
+                continue;
+            }
+            int distance = input.PoseClock + input.SubframeClock - thresholds[index];
+            // The authored strip advances four pixels per UI clock and changes color before the manual window opens.
+            int x = 88 + 4 * (16 - distance);
+            if (x + 64 > 15 && x < 305)
+            {
+                bars.Add(new(x, distance > 8));
+            }
+        }
+        return new(Math.Min(input.ContactIndex + 1, thresholds.Length), thresholds.Length, canPress && IsTriggerWindowOpen(widget), widget.TriggerFlashRemaining, bars.ToImmutable());
+    }
+
     public static bool ShouldAssist(NativeBattleTriggerWidget widget, ushort options, BattleGunbladeMode mode)
     {
-        return mode == BattleGunbladeMode.Automatic && (options & 1) == 0 && widget is { ClosingPhase: 0, Input: { TriggerTiming: 0, Phase: 4 or 6 } input } &&
-            input.PoseClock + input.SubframeClock - widget.Block.Timeline.InputThresholds[input.ContactIndex] == 20;
+        return mode == BattleGunbladeMode.Automatic && (options & 1) == 0 && widget is { ClosingPhase: 0, Input: { TriggerTiming: 0, Phase: 4 or 6 } } &&
+            TriggerOffset(widget) == 20;
+    }
+
+    private static int TriggerOffset(NativeBattleTriggerWidget widget)
+    {
+        return widget.Input.PoseClock + widget.Input.SubframeClock - widget.Block.Timeline.InputThresholds[widget.Input.ContactIndex];
     }
 
     /// <summary>One actual4B9C80 service invocation, with BYTE33 supplied by4A8E30 rather than an elapsed-time adapter.</summary>
     public static NativeBattleTriggerWidgetStep Advance(NativeBattleTriggerWidget widget, bool frame33, bool automatic, NativeBattleUiRandomState? random, BattleModelRoster roster, bool assistedPress = false)
     {
         widget.Validate(roster);
+        if (widget.TriggerFlashRemaining > 0)
+        {
+            widget = widget with { TriggerFlashRemaining = (byte)(widget.TriggerFlashRemaining - 1) };
+        }
         BattleNativeRenzokukenContact? contact = null;
         bool beginClose = false;
         bool unregistered = false;
@@ -78,7 +128,16 @@ public static class NativeBattleTriggerWidgetRules
             contact = input.Contact;
             playTriggerSound = input.PlayTriggerSound;
             vibrationPattern = input.VibrationPattern;
-            widget = widget with { Input = input.State, PendingTrigger = false, ClosingPhase = input.State.Phase == 8 ? (byte)8 : (byte)0 };
+            ushort triggeredContacts = widget.TriggeredContacts;
+            if (NativeGunbladeAttack.TriggerSucceeded(contact?.TriggerTiming ?? input.State.TriggerTiming))
+            {
+                triggeredContacts = (ushort)(triggeredContacts | (1 << widget.Input.ContactIndex));
+            }
+            widget = widget with { Input = input.State, PendingTrigger = false, ClosingPhase = input.State.Phase == 8 ? (byte)8 : (byte)0, TriggeredContacts = triggeredContacts };
+            if (!automatic && input.PlayTriggerSound)
+            {
+                widget = widget with { TriggerFlashRemaining = 31 };
+            }
         }
         else if (widget.ClosingPhase == 8)
         {

@@ -117,6 +117,13 @@ public sealed class NativeBattleEffectPresentation : IDisposable
 
     public NativeBattleGraphicsState Graphics => owner.NativeGraphics!;
     public NativeBattleEffectMemory Memory => owner.NativeEffectMemory!;
+    public NativeVibrationProcessState VibrationProcess => owner.NativeVibrationProcess!;
+
+    public void BindHostVibration(NativeVibrationProcessState vibration)
+    {
+        ArgumentNullException.ThrowIfNull(vibration);
+        owner.BindEffectPresentationVibration(vibration);
+    }
     public NativeCrtRandomState Random => owner.ReadEffectPresentationRandom();
     public NativeGlobalRandomState? GlobalRandom => owner.ReadEffectPresentationGlobalRandom();
     public NativeBattleGraphicsModel Source => owner.ReadEffectPresentationSource();

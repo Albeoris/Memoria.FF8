@@ -287,6 +287,7 @@ internal sealed partial class Ff7Scene
             bool selectingTarget = selectedBattleCommand is not null || SelectingGuestScanTargets;
             battle.SetCameraMenuPhase(selectingTarget ? (short)0 : (short)-1);
             using IDisposable? sceneDraw = RetainCompletedBattleDraw(battle);
+            long previousTick = battle.Tick;
             session.AdvanceTick(advanceClock: false, waitForBattleCommand: CurrentGuestBattleInteraction != BattleWaitInteraction.Commands, confirmBattleLimit: pendingLimitConfirm, escapeBattleHeld: escapeHeld, turnBasedBattle: turnBased);
             pendingLimitConfirm = false;
             if (!ReferenceEquals(session.Battle, battle))
@@ -298,6 +299,7 @@ internal sealed partial class Ff7Scene
                 }
                 break;
             }
+            mixedCombat?.PublishVibration(previousTick);
             if (mixedCombat?.ActiveGuest?.ScanOwnsPresentation != true && UpdateEnemyScan(battle, 0) ||
                 battle.GuestAbilityFailure is { } failure && !ReferenceEquals(failure, presentedGuestAbilityFailure))
             {

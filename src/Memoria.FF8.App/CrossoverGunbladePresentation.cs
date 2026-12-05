@@ -13,8 +13,7 @@ internal sealed record CrossoverGunbladePresentationState(NativeBattleGraphicsMo
     public bool PendingTriggerSound { get; init; }
     public bool Complete => ReturnedToStanding && Widget is null;
 
-    public bool TriggerWindowOpen => Widget is { ClosingPhase: 0, Input: { TriggerTiming: 0, Phase: 4 or 6 } input } widget
-        && NativeGunbladeAttack.TriggerSucceeded(checked((short)(input.PoseClock + input.SubframeClock - widget.Block.Timeline.InputThresholds[input.ContactIndex] + 5)));
+    public bool TriggerWindowOpen => Widget is { } widget && NativeBattleTriggerWidgetRules.IsTriggerWindowOpen(widget);
 }
 
 internal sealed record CrossoverGunbladePresentationStep(CrossoverGunbladePresentationState State, NativeBattleTriggerReceipt? Contact, ImmutableArray<NativeBattleSequenceCue> Cues, bool TriggerSound);
@@ -32,7 +31,7 @@ internal static class CrossoverGunbladePresentation
         return new(NativeBattleGraphicsModels.SelectSequence(model, commandSequences[1]), NativeBattleUiServices.Initialize(), random);
     }
 
-    public static CrossoverGunbladePresentationStep Advance(CrossoverGunbladePresentationState state, BattlePartyModelOwner sourceOwner, BattleModelRoster roster, NativeBattleGraphicsResource weapon, NativeBattleSequenceInputs services, ushort savedOptions, uint publicationDuration, bool triggerPressed, Action<NativeBattleTriggerReceipt> prepareContact, BattleGunbladeMode mode = BattleGunbladeMode.Manual)
+    public static CrossoverGunbladePresentationStep Advance(CrossoverGunbladePresentationState state, BattlePartyModelOwner sourceOwner, BattleModelRoster roster, NativeBattleGraphicsResource weapon, NativeBattleSequenceInputs services, ushort savedOptions, uint publicationDuration, bool triggerPressed, Action<NativeBattleTriggerReceipt> prepareContact, BattleGunbladeMode mode = BattleGunbladeMode.Manual, Action<byte>? requestVibration = null)
     {
         if (state.Complete)
         {
@@ -112,6 +111,10 @@ internal static class CrossoverGunbladePresentation
             }
             NativeBattleTriggerWidgetStep next = NativeBattleTriggerWidgetRules.Advance(active, ui.Frame33 == true, (savedOptions & 1) != 0, state.UiRandom, roster, assistedPress: NativeBattleTriggerWidgetRules.ShouldAssist(active, savedOptions, mode));
             state = state with { Widget = next.Unregistered ? null : next.Widget, UiRandom = next.Random, PendingTriggerSound = state.PendingTriggerSound || next.PlayTriggerSound };
+            if (next.VibrationPattern is byte pattern)
+            {
+                requestVibration?.Invoke(pattern);
+            }
             if (next.Contact is { } receipt)
             {
                 if (state.PendingTrigger is not null)

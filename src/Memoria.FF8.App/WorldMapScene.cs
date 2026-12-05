@@ -633,7 +633,8 @@ internal sealed partial class WorldMapScene : IDisposable
                     effects = effects with { SoundProcess = learned.Process, Requests = [.. effects.Requests, learned.Request] };
                 }
                 //53FAC0 calls49A970 after ordinary body update; its already-requested departure fade returns before that call.
-                salary = salary.Advance(salaryResult, effects.Presentation?.Advance(advanceUi ? 2 : 0), effects.SoundProcess, movementUnits, advanceUi ? 2 : 0);
+                int vibrationClockUnits = advanceUi ? NativeWorldTextureAnimationState.CallbackClockUnits(animationEntityType, animationScriptMode) : 0;
+                salary = salary.Advance(salaryResult, effects.Presentation?.Advance(advanceUi ? 2 : 0), effects.SoundProcess, movementUnits, advanceUi ? 2 : 0, vibrationClockUnits);
                 salary = salary.AdvanceWorldEventChoice(eventChoice && index == 0 ? action.Value : null);
                 salaryRequests.AddRange(effects.Requests);
                 advanced++;

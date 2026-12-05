@@ -25,6 +25,12 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private bool ownsCapabilityPreparation;
 
     public Ff7BattleSession Host { get; }
+    internal NativeVibrationProcessState? VibrationProcess => encounter.VibrationProcess;
+
+    internal void PublishVibration(long previousTick)
+    {
+        encounter.PublishVibration(previousTick, Host);
+    }
     internal CrossoverGuestScanWindow? GuestScan { get; private set; }
     public IReadOnlyList<CrossoverGuestHostActions> Guests { get; }
     public CrossoverGuestHostActions Actions => Guests.Single();
@@ -160,6 +166,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             CrossoverGuestDrawPolicy? openingDrawPolicy = openingGuests is null ? null : new(sourcePolicy?.DrawPolicy, rewardTuning.DrawBonus);
             encounter = new(roster, origin, host, currentRandom, document.Progression?.Clocks.CrtRandom, document.Economy, shared, document.Progression?.Rules.Preferences, openingDrawPolicy, document.Progression?.Collections.ChocoboRewards)
             {
+                VibrationProfiles = modelResources?.Resources.ReadOptionalEncoded(GameAssets.VibrationProfilesKey) is { } vibration ? VibrationProfileCatalog.Read(vibration) : game.ReadVibrationProfiles(),
                 OriginBattleSpeed = document.Progression?.Rules.Input?.BattleSpeed,
                 OriginCards = document.Progression?.Collections.Cards,
                 WeaponRecipeBits = document.Progression?.Collections.Recipes?.Discovered,
@@ -398,6 +405,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     public void Dispose()
     {
+        encounter.StopVibration();
         try
         {
             foreach (CrossoverGuestHostActions guest in Guests)

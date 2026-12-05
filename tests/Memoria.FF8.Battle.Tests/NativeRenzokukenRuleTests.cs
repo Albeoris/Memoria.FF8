@@ -4,6 +4,40 @@ namespace Memoria.FF8.Battle.Tests;
 
 public sealed class NativeRenzokukenRuleTests
 {
+    [Theory]
+    [InlineData(7, 124, false, false)]
+    [InlineData(9, 116, true, false)]
+    [InlineData(14, 96, true, false)]
+    [InlineData(15, 92, true, true)]
+    [InlineData(27, 44, true, true)]
+    public void Gauge_and_manual_press_use_the_same_quarter_frame_clock(int offset, int x, bool near, bool accepted)
+    {
+        BattlePartyActorModel owner = new(new BattlePartyActorReference("squall"));
+        BattleModelRoster roster = new([owner]);
+        BattleNativeRenzokukenTimeline timeline = NativeBattleRenzokukenRules.Timeline([20, 10]);
+        BattleNativeRenzokukenBlock block = new(1, [20, 10], timeline);
+        int clock = timeline.InputThresholds[0] + offset;
+        NativeBattleTriggerWidget widget = NativeBattleTriggerWidget.Register(owner, block, 0, NativeBattleUiServices.Initialize(), roster) with
+        {
+            Input = new(6, (short)(clock - clock % 4), (short)(clock % 4))
+        };
+
+        BattleNativeRenzokukenGauge gauge = Assert.IsType<BattleNativeRenzokukenGauge>(NativeBattleTriggerWidgetRules.ReadGauge(widget, canPress: true));
+        Assert.Equal(accepted, gauge.TriggerWindowOpen);
+        Assert.Equal(new BattleNativeRenzokukenGaugeBar(x, near), Assert.Single(gauge.Bars));
+        Assert.False(NativeBattleTriggerWidgetRules.ReadGauge(widget, canPress: false)!.TriggerWindowOpen);
+        Assert.Null(NativeBattleTriggerWidgetRules.ReadGauge(widget with { Visible = false }, canPress: true));
+
+        NativeBattleTriggerWidgetStep pressed = NativeBattleTriggerWidgetRules.Advance(widget with { PendingTrigger = true }, false, false, null, roster);
+        Assert.Equal(accepted ? (byte)3 : null, pressed.VibrationPattern);
+        Assert.Equal(accepted ? (byte)31 : (byte)0, pressed.Widget.TriggerFlashRemaining);
+        Assert.False(NativeBattleTriggerWidgetRules.IsTriggerWindowOpen(pressed.Widget));
+        if (offset == 27)
+        {
+            Assert.Equal((short)32, pressed.Contact!.TriggerTiming);
+        }
+    }
+
     [Fact]
     public void Early_trigger_locks_that_contact_while_a_later_contact_can_accept_its_own_window()
     {

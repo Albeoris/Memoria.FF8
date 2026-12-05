@@ -176,8 +176,9 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     public Ff7BattleGuestInvocation? Invocation => state.Invocation;
     public long HostTick => state.HostTick;
     public bool ContactPublished => Invocation is not null && state.Presentation?.ContactPublished == true;
-    public bool TriggerWindowOpen => Invocation is not null && state.Presentation?.TriggerWindowOpen == true;
+    public bool TriggerWindowOpen => GunbladeMode == BattleGunbladeMode.Manual && Invocation is not null && state.Presentation?.TriggerWindowOpen == true;
     public BattleGunbladeMode GunbladeMode { get; init; }
+    internal Action<byte>? RequestTriggerVibration { get; set; }
     public CrossoverFf8BattleActorVisual? Visual => state.Placement is { } placement && state.Presentation is { } presentation ? new(body, weapon, PresentModel(presentation.Model), placement.ActorMatrix) { BodyTextures = state.IdleTextures is null ? null : presentation.Model.BodyTextureSlots, Textures = state.IdleTextures, DetachedWeapon = state.PhysicalEffects?.WeaponMatrix, ShadowSource = graphicsRules.ShadowSource } : null;
 
     private NativeBattleGraphicsModel PresentModel(NativeBattleGraphicsModel model)
@@ -572,7 +573,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
                 return (current, particle.NextOffset);
             }
         };
-        CrossoverGunbladePresentationStep? step = presentation.Complete ? null : CrossoverGunbladePresentation.Advance(presentation, sourceOwner, sourceRoster, resource, inputs, 0, publicationDuration, state.PendingPress, receipt => prepared = receipt, GunbladeMode);
+        CrossoverGunbladePresentationStep? step = presentation.Complete ? null : CrossoverGunbladePresentation.Advance(presentation, sourceOwner, sourceRoster, resource, inputs, 0, publicationDuration, state.PendingPress, receipt => prepared = receipt, GunbladeMode, RequestTriggerVibration);
         presentation = step?.State ?? presentation;
         bool complete = presentation.Complete && (effects is null or { Complete: true });
         state = next with { Invocation = complete ? null : next.Invocation, PendingPress = false, Presentation = presentation, GlobalRandom = random, Auxiliary = auxiliary, Sine = sine, Cosine = cosine, PhysicalEffects = complete ? null : effects, EffectTarget = complete ? null : next.EffectTarget, PreviousParticleBone = previousParticleBone };

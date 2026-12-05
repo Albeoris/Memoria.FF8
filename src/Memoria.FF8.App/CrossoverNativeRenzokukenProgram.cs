@@ -42,7 +42,7 @@ internal sealed partial class CrossoverNativeRenzokukenProgram(GameAssets game, 
         return new(effect, new(NativeBattleUiServices.Initialize(), options, uiRandom), opening.Model, approachDistance, 0, false, null) { Opening = opening, OpeningAuxiliary = NativeBattleAuxiliaryState.Clear(), OpeningModules = NativeBattleModuleState.Clear(), OpeningMotion = original.TextureAnimations ?? throw new InvalidDataException("Renzokuken lacks its original texture animation table.") };
     }
 
-    public CrossoverNativeRenzokukenProgramStep Advance(CrossoverNativeRenzokukenProgramState source, NativeBattleCameraProjection projection, short roll)
+    public CrossoverNativeRenzokukenProgramStep Advance(CrossoverNativeRenzokukenProgramState source, NativeBattleCameraProjection projection, short roll, Action<byte>? requestVibration = null)
     {
         if (source.Complete)
         {
@@ -57,7 +57,7 @@ internal sealed partial class CrossoverNativeRenzokukenProgram(GameAssets game, 
             }
             source = source with { Model = opening.State.Model, Opening = null, OpeningAuxiliary = null, OpeningModules = null, OpeningMotion = [], OpeningDraws = [] };
         }
-        (CrossoverNativeRenzokukenTrigger trigger, NativeBattleTriggerReceipt? timingReceipt) = source.Trigger.BeforeGraphics(source.Effect.Packets.Roster);
+        (CrossoverNativeRenzokukenTrigger trigger, NativeBattleTriggerReceipt? timingReceipt) = source.Trigger.BeforeGraphics(source.Effect.Packets.Roster, requestVibration);
         if (source.PreparedContact is not null && timingReceipt is not null)
         {
             throw new InvalidDataException("Renzokuken prepared a second timing before the prior B7 publication.");
@@ -166,7 +166,7 @@ internal sealed partial class CrossoverNativeRenzokukenProgram(GameAssets game, 
         model = pose.Model with { Flags2 = (ushort)(pose.Model.Flags2!.Value & ~4) };
         model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, (model.ResourceMagicId is null ? original : resource).PoseSource!) };
         effect = effect with { Frame = effect.Frame with { Memory = memory } };
-        (trigger, bool triggerSound) = trigger.AfterGraphics(effect.Packets.Roster, rules.UiPublicationDuration ?? throw new InvalidDataException("Renzokuken lacks its original UI pulse period."));
+        (trigger, bool triggerSound) = trigger.AfterGraphics(effect.Packets.Roster, rules.UiPublicationDuration ?? throw new InvalidDataException("Renzokuken lacks its original UI pulse period."), requestVibration);
         return new(source with { Effect = effect, Model = model, Trigger = trigger, PublishedContacts = source.PublishedContacts + (contact is null ? 0 : 1), Returned = returned, FinisherHandoff = handoff, SharedModules = shared, FinisherReleasePhase = releasePhase, OpeningDraws = moduleDraws.Where(draw => draw.Kind != NativeBattleModuleDrawKind.Sound).ToImmutableArray(), PreparedContact = contact is null ? prepared : null, TargetSequence = targetSequence }, timingReceipt, contact, targetCue, sounds.ToImmutable(), triggerSound);
 
         NativeBattleGraphicsModel SelectTarget(NativeBattleGraphicsModel current, byte opcode, byte selector, byte sequence)

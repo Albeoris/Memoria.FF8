@@ -21,7 +21,8 @@ public sealed partial class BattleSession
     public bool CanTriggerNativeRenzokuken => Presentation is { } process && CanTriggerExpandedHostedRenzokuken(process);
     public bool NativeRenzokukenBarVisible => Presentation is { } process && CaptureExpandedHostedRenzokukenFrame() is { } frame &&
         process.TriggerWidget is { Visible: true } widget && widget.Actor == frame.Owner.Actor && widget.SourceMagicId == frame.Owner.MagicId;
-    public bool NativeRenzokukenTriggerWindowOpen => CanTriggerNativeRenzokuken && IsNativeTriggerWindowOpen(Presentation!.TriggerWidget!);
+    public bool NativeRenzokukenTriggerWindowOpen => CanTriggerNativeRenzokuken && NativeBattleTriggerWidgetRules.IsTriggerWindowOpen(Presentation!.TriggerWidget!);
+    public BattleNativeRenzokukenGauge? NativeRenzokukenGauge => NativeRenzokukenBarVisible ? NativeBattleTriggerWidgetRules.ReadGauge(Presentation!.TriggerWidget, CanTriggerNativeRenzokuken) : null;
 
     private ushort RequireNativeRenzokukenOptions()
     {
