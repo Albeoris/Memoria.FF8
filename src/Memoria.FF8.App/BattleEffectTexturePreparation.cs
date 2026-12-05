@@ -13,6 +13,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
     private const int MaximumImages = 16;
     private const long MaximumOpeningEncodedBytes = 8L * 1024 * 1024;
     private const long MaximumEdenOpeningEncodedBytes = 24L * 1024 * 1024;
+    private const long MaximumEdenFirstScrollEncodedBytes = 32L * 1024 * 1024;
     private const long MaximumOpeningMaterializationBytes = 24L * 1024 * 1024;
     private const int MaximumGilgameshOpeningImages = 2;
     private const long MaximumGilgameshOpeningBytes = 32L * 1024 * 1024;
@@ -34,8 +35,20 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
         }
         try
         {
-            long remaining = MaximumEdenOpeningEncodedBytes;
-            foreach (TextureSourceUpload upload in NativeBattlePcTextureUploadSource.EdenOpeningPages(binding, edge))
+            PrepareUploads(NativeBattlePcTextureUploadSource.EdenOpeningPages(binding, edge), MaximumEdenOpeningEncodedBytes);
+            if (HasCurrentCatalog && retention.IsActive)
+            {
+                PrepareUploads(NativeBattlePcTextureUploadSource.EdenFirstScrollPages(binding), MaximumEdenFirstScrollEncodedBytes);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentOutOfRangeException or OverflowException)
+        {
+            // A missing file or an unsupported opening can still use the ordinary live source.
+        }
+
+        void PrepareUploads(IEnumerable<TextureSourceUpload> uploads, long remaining)
+        {
+            foreach (TextureSourceUpload upload in uploads)
             {
                 if (!HasCurrentCatalog || !retention.IsActive || remaining == 0)
                 {
@@ -43,10 +56,6 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
                 }
                 remaining -= retention.PrepareUpload(Resources.Source, upload, remaining);
             }
-        }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentOutOfRangeException or OverflowException)
-        {
-            // A missing file or an unsupported opening can still use the ordinary live source.
         }
     }
 
