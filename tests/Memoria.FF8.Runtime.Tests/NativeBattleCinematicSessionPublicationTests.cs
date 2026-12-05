@@ -9,10 +9,12 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleCinematicSessionPublicationTests
 {
     [Theory]
-    [InlineData(false, 24, false)]
-    [InlineData(true, 104, false)]
-    [InlineData(true, 52, true)]
-    public void Actual_session_wrappers_publish_owned_packet_prefix_before_memory_setter(bool grid, int expectedBytes, bool rejectLast)
+    [InlineData(false, 24, false, false)]
+    [InlineData(true, 104, false, false)]
+    [InlineData(true, 52, true, false)]
+    [InlineData(true, 104, false, true)]
+    [InlineData(true, 52, true, true)]
+    public void Actual_session_wrappers_publish_the_accepted_packet_prefix(bool grid, int expectedBytes, bool rejectLast, bool hosted)
     {
         NativeBattleWaterExecutionFrame frame = WaterSchedulerFixture.Create().WriteTemporaryDword(0x14C, 0x1000);
         uint Address(int offset) => NativeBattleEffectNodeMemory.ArenaAddress + (uint)offset;
@@ -70,13 +72,22 @@ public sealed class NativeBattleCinematicSessionPublicationTests
         }
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = frame.Arena, ScriptedEffects = frame.Core, PrimitiveProcess = process, ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0() };
         BattlePresentationProcess session = (BattlePresentationProcess)RuntimeHelpers.GetUninitializedObject(typeof(BattlePresentationProcess));
-        typeof(BattlePresentationProcess).GetField("nativeEffectMemory", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(session, memory);
+        PropertyInfo nativeMemory = typeof(BattlePresentationProcess).GetProperty(nameof(BattlePresentationProcess.NativeEffectMemory))!;
+        nativeMemory.SetValue(session, memory);
         NativeBattleActionMatrix view = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096);
         typeof(BattlePresentationProcess).GetProperty(nameof(BattlePresentationProcess.NativeCamera))!.SetValue(session, NativeBattleCameraState.Initialize() with { Projection = new(view, 216, 160, 108) });
         NativeBattleOriginalEffectState effect = new(202, 201, new(202, 1, 0), null, null);
         NativeBattleGraphicsState graphics = new(new BattleActorModels([]), NativeBattleModelBoundary.FromRetainedMemory(null), 0, 0, Memoria.FF8.Tests.NativeBattleTypedFixture.OriginalEffects()) { PrimitiveFrame = NativeBattlePrimitiveFrame.Clear(), OriginalEffect = effect };
         using (NativeBattleTaskOperation operation = new(memory, effect))
         {
+            using NativeBattleCommonPacketTransaction? common = hosted ? new(process) : null;
+            using NativeBattleLogicalOrderingTransaction? ordering = hosted ? new(graphics.PrimitiveFrame!.Pending) : null;
+            if (common is not null && ordering is not null)
+            {
+                // The live draw-slots pass supplies the owners that this wrapper must leave open.
+                nativeMemory.SetValue(session, memory with { PrimitiveProcess = common.View });
+                graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = ordering.View } };
+            }
             string method = grid ? "DrawNativeCinematicGrid28" : "DrawNativeCinematicPointCloud27";
             object?[] args = grid ? [frame, 0x2000, resources, graphics, null] : [frame, 0x2000, graphics];
             MethodInfo draw = typeof(BattlePresentationProcess).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -89,6 +100,15 @@ public sealed class NativeBattleCinematicSessionPublicationTests
             {
                 var result = ((NativeBattleWaterExecutionFrame Frame, NativeBattleGraphicsState Graphics))draw.Invoke(session, args)!;
                 Assert.Equal(2, result.Graphics.PrimitiveFrame!.Pending.Packets.Length);
+            }
+            if (common is not null && ordering is not null)
+            {
+                Assert.Same(common, session.Memory.PrimitiveProcess!.CommonTransaction);
+                NativeBattlePrimitiveProcess published = common.Freeze(session.Memory.PrimitiveProcess);
+                nativeMemory.SetValue(session, session.Memory with { PrimitiveProcess = published });
+                NativeBattleLogicalOrdering linked = ordering.Freeze();
+                Assert.Equal(rejectLast ? 1 : 2, linked.Packets.Length);
+                Assert.Equal(start, linked.Packets[0].Reference.ByteOffset);
             }
             Assert.Equal(start + expectedBytes, session.Memory.PrimitiveProcess!.ByteCursor);
             Assert.Null(session.Memory.PrimitiveProcess.CommonTransaction);
