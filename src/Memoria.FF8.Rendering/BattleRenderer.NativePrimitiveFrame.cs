@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
@@ -71,12 +73,12 @@ public sealed partial class BattleRenderer
         internal readonly int Width;
         internal readonly int Height;
         internal readonly ImmutableArray<byte> Data;
+        internal readonly int WordHash;
         internal readonly NativeBattlePcPaletteReceipt? Palette;
-        internal readonly NativeBattleTextureUploadSlot? UploadSlot;
         internal readonly int Bytes;
         internal long LastRender;
 
-        internal NativeRawTextureCandidate(NativeRawTextureKey key, PixelImage image, NativeBattlePcTextureWindowPixels pixels, NativeBattlePcPaletteReceipt? palette, NativeBattleTextureUploadSlot? uploadSlot, int bytes, long render)
+        internal NativeRawTextureCandidate(NativeRawTextureKey key, PixelImage image, NativeBattlePcTextureWindowPixels pixels, int wordHash, NativeBattlePcPaletteReceipt? palette, int bytes, long render)
         {
             Key = key;
             Image = image;
@@ -85,14 +87,23 @@ public sealed partial class BattleRenderer
             Width = pixels.Width;
             Height = pixels.Height;
             Data = pixels.Data;
+            WordHash = wordHash;
             Palette = palette;
-            UploadSlot = uploadSlot;
             Bytes = bytes;
             LastRender = render;
         }
     }
-    private readonly Dictionary<NativeRawTextureKey, LinkedListNode<NativeRawTextureCandidate>> nativeRawTexturePages = [];
+
+    private sealed class NativeRawTextureVariants
+    {
+        internal readonly List<LinkedListNode<NativeRawTextureCandidate>> Candidates = [];
+        internal NativeBattleTextureUploadSlot? UploadSlot;
+    }
+
+    private sealed record NativeRawTextureWordHash(int Value);
+    private readonly Dictionary<NativeRawTextureKey, NativeRawTextureVariants> nativeRawTexturePages = [];
     private readonly LinkedList<NativeRawTextureCandidate> nativeRawTextureRecent = [];
+    private readonly ConditionalWeakTable<byte[], NativeRawTextureWordHash> nativeRawTextureWordHashes = new();
     private object nativeTextureUploadOwner = new();
     private int nativeRawTextureBytes;
     private long textureDiagnosticRender;
@@ -114,7 +125,7 @@ public sealed partial class BattleRenderer
     private long textureDiagnosticPrefixCroppedPixels;
     private long textureDiagnosticPrefixBlocked;
     private NativeBattleTexturePrefixBlockers textureDiagnosticPrefixBlockers;
-    public NativeBattleTextureDecodingObservation? TextureDecoding => PilotDiagnosticsEnabled ? new NativeBattleTextureDecodingObservation(textureDiagnosticRender, textureDiagnosticFinalCurrent, textureDiagnosticFinalPrevious, textureDiagnosticRawCurrent, textureDiagnosticRawPrevious, textureDiagnosticPromotions, textureDiagnosticDecodes, textureDiagnosticPixels, textureDiagnosticNoCandidate, textureDiagnosticWordMismatch, textureDiagnosticPaletteMismatch, textureDiagnosticBudgetSkip, nativeRawTexturePages.Count, nativeRawTextureBytes) { RawEvictions = textureDiagnosticEvictions, PrefixEligibleCommands = textureDiagnosticPrefixEligible, PrefixDecodedImages = textureDiagnosticPrefixImages, PrefixFullPixels = textureDiagnosticPrefixFullPixels, PrefixCroppedPixels = textureDiagnosticPrefixCroppedPixels, PrefixBlockedCommands = textureDiagnosticPrefixBlocked, PrefixBlockers = textureDiagnosticPrefixBlockers } : null;
+    public NativeBattleTextureDecodingObservation? TextureDecoding => PilotDiagnosticsEnabled ? new NativeBattleTextureDecodingObservation(textureDiagnosticRender, textureDiagnosticFinalCurrent, textureDiagnosticFinalPrevious, textureDiagnosticRawCurrent, textureDiagnosticRawPrevious, textureDiagnosticPromotions, textureDiagnosticDecodes, textureDiagnosticPixels, textureDiagnosticNoCandidate, textureDiagnosticWordMismatch, textureDiagnosticPaletteMismatch, textureDiagnosticBudgetSkip, nativeRawTextureRecent.Count, nativeRawTextureBytes) { RawEvictions = textureDiagnosticEvictions, PrefixEligibleCommands = textureDiagnosticPrefixEligible, PrefixDecodedImages = textureDiagnosticPrefixImages, PrefixFullPixels = textureDiagnosticPrefixFullPixels, PrefixCroppedPixels = textureDiagnosticPrefixCroppedPixels, PrefixBlockedCommands = textureDiagnosticPrefixBlocked, PrefixBlockers = textureDiagnosticPrefixBlockers } : null;
     private NativeBattleEffectTextureState? nativeTextureOwner;
     private NativeBattlePcDirectTextureFormat? nativeDirectTextureFormat;
     private IReadOnlyList<NativeBattleTextureReplacement>? nativeModelReplacements;
@@ -1004,7 +1015,7 @@ public sealed partial class BattleRenderer
     private bool TryReuseNativeRawTexture(NativeRawTextureKey key, NativeBattlePcTextureWindowPixels? pixels, NativeBattleEffectTextureState textures, [NotNullWhen(true)] out PixelImage? image, bool promotion = false)
     {
         image = null;
-        if (pixels is null || !nativeRawTexturePages.TryGetValue(key, out LinkedListNode<NativeRawTextureCandidate>? node))
+        if (pixels is null || !nativeRawTexturePages.TryGetValue(key, out NativeRawTextureVariants? variants))
         {
             if (PilotDiagnosticsEnabled && !promotion)
             {
@@ -1013,50 +1024,62 @@ public sealed partial class BattleRenderer
             return false;
         }
         pixels.Validate();
-        NativeRawTextureCandidate candidate = node.Value;
-        if (candidate.X != pixels.X || candidate.Y != pixels.Y || candidate.Width != pixels.Width || candidate.Height != pixels.Height || !candidate.Data.AsSpan().SequenceEqual(pixels.Data.AsSpan()))
+        int wordHash = RawTextureWordHash(pixels.Data);
+        bool matchingWords = false;
+        for (int index = variants.Candidates.Count - 1; index >= 0; index--)
         {
-            if (PilotDiagnosticsEnabled && !promotion)
+            LinkedListNode<NativeRawTextureCandidate> node = variants.Candidates[index];
+            NativeRawTextureCandidate candidate = node.Value;
+            if (candidate.WordHash != wordHash || candidate.X != pixels.X || candidate.Y != pixels.Y || candidate.Width != pixels.Width || candidate.Height != pixels.Height ||
+                candidate.Data != pixels.Data && !candidate.Data.AsSpan().SequenceEqual(pixels.Data.AsSpan()))
             {
-                textureDiagnosticWordMismatch++;
+                continue;
             }
-            return false;
-        }
-        if (candidate.Palette is { } palette)
-        {
-            if (!palette.Matches(textures))
+            matchingWords = true;
+            if (candidate.Palette is { } palette)
             {
-                if (PilotDiagnosticsEnabled && !promotion)
+                if (!palette.Matches(textures))
                 {
-                    textureDiagnosticPaletteMismatch++;
+                    continue;
                 }
-                return false;
-            }
-        }
-        else
-        {
-            textures.Validate();
-        }
-        if (PilotDiagnosticsEnabled)
-        {
-            if (promotion)
-            {
-                textureDiagnosticPromotions++;
-            }
-            else if (candidate.LastRender == textureDiagnosticRender)
-            {
-                textureDiagnosticRawCurrent++;
             }
             else
             {
-                textureDiagnosticRawPrevious++;
+                textures.Validate();
+            }
+            if (PilotDiagnosticsEnabled)
+            {
+                if (promotion)
+                {
+                    textureDiagnosticPromotions++;
+                }
+                else if (candidate.LastRender == textureDiagnosticRender)
+                {
+                    textureDiagnosticRawCurrent++;
+                }
+                else
+                {
+                    textureDiagnosticRawPrevious++;
+                }
+            }
+            candidate.LastRender = textureDiagnosticRender;
+            nativeRawTextureRecent.Remove(node);
+            nativeRawTextureRecent.AddLast(node);
+            image = candidate.Image;
+            return true;
+        }
+        if (PilotDiagnosticsEnabled && !promotion)
+        {
+            if (matchingWords)
+            {
+                textureDiagnosticPaletteMismatch++;
+            }
+            else
+            {
+                textureDiagnosticWordMismatch++;
             }
         }
-        candidate.LastRender = textureDiagnosticRender;
-        nativeRawTextureRecent.Remove(node);
-        nativeRawTextureRecent.AddLast(node);
-        image = candidate.Image;
-        return true;
+        return false;
     }
 
     private void RetainNativeRawTexture(NativeRawTextureKey key, PixelImage image, NativeBattlePcTextureWindowPixels? pixels, NativeBattlePcPaletteReceipt? palette)
@@ -1069,7 +1092,7 @@ public sealed partial class BattleRenderer
         {
             throw new InvalidDataException("An indexed native image cache entry requires its decoder's exact CLUT receipt.");
         }
-        int bytes = checked(image.Pixels.Length * 4 + pixels.Data.Length + (palette?.RetainedBytes ?? 0));
+        int bytes = checked(image.Width * image.Height * 4 + pixels.Data.Length + (palette?.RetainedBytes ?? 0));
         if (bytes > MaximumRawTextureBytes)
         {
             if (PilotDiagnosticsEnabled)
@@ -1078,37 +1101,53 @@ public sealed partial class BattleRenderer
             }
             return;
         }
-        if (nativeRawTexturePages.Remove(key, out LinkedListNode<NativeRawTextureCandidate>? previous))
-        {
-            nativeRawTextureRecent.Remove(previous);
-            nativeRawTextureBytes -= previous.Value.Bytes;
-        }
-        while (nativeRawTexturePages.Count >= MaximumRawTextureCandidates || nativeRawTextureBytes > MaximumRawTextureBytes - bytes)
+        nativeRawTexturePages.TryGetValue(key, out NativeRawTextureVariants? variants);
+        while (nativeRawTextureRecent.Count >= MaximumRawTextureCandidates || nativeRawTextureBytes > MaximumRawTextureBytes - bytes)
         {
             LinkedListNode<NativeRawTextureCandidate> oldest = nativeRawTextureRecent.First!;
             nativeRawTextureRecent.RemoveFirst();
-            nativeRawTexturePages.Remove(oldest.Value.Key);
+            NativeRawTextureVariants owner = nativeRawTexturePages[oldest.Value.Key];
+            owner.Candidates.Remove(oldest);
+            if (owner.Candidates.Count == 0)
+            {
+                nativeRawTexturePages.Remove(oldest.Value.Key);
+            }
             nativeRawTextureBytes -= oldest.Value.Bytes;
             if (PilotDiagnosticsEnabled)
             {
                 textureDiagnosticEvictions++;
             }
         }
-        NativeBattleTextureUploadSlot? uploadSlot = null;
+        if (variants is null || variants.Candidates.Count == 0)
+        {
+            nativeRawTexturePages.Add(key, variants ??= new());
+        }
         if (image.Width == NativeBattleTextureUploadSlot.PageSize && image.Height == NativeBattleTextureUploadSlot.PageSize)
         {
-            uploadSlot = previous?.Value.UploadSlot ?? new(nativeTextureUploadOwner);
-            uploadSlot.Register(image);
+            variants.UploadSlot ??= new(nativeTextureUploadOwner);
+            variants.UploadSlot.Register(image);
         }
-        NativeRawTextureCandidate candidate = new(key, image, pixels, palette, uploadSlot, bytes, textureDiagnosticRender);
-        nativeRawTexturePages.Add(key, nativeRawTextureRecent.AddLast(candidate));
+        NativeRawTextureCandidate candidate = new(key, image, pixels, RawTextureWordHash(pixels.Data), palette, bytes, textureDiagnosticRender);
+        variants.Candidates.Add(nativeRawTextureRecent.AddLast(candidate));
         nativeRawTextureBytes += bytes;
+    }
+
+    private int RawTextureWordHash(ImmutableArray<byte> data)
+    {
+        // A hash only filters candidates. The original words and used palette still determine equality.
+        return nativeRawTextureWordHashes.GetValue(ImmutableCollectionsMarshal.AsArray(data)!, static bytes =>
+        {
+            HashCode hash = new();
+            hash.AddBytes(bytes);
+            return new(hash.ToHashCode());
+        }).Value;
     }
 
     public void ClearNativeRawTextureCache()
     {
         nativeRawTexturePages.Clear();
         nativeRawTextureRecent.Clear();
+        nativeRawTextureWordHashes.Clear();
         nativeTextureUploadOwner = new();
         nativeRawTextureBytes = 0;
         sceneReplayRootRenderer = null;

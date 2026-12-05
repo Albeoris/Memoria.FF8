@@ -374,6 +374,8 @@ public sealed class NativeBattlePrimitiveFrameRenderingTests
         Assert.Equal(1, renderer.TextureDecoding!.Value.RawWordMismatches);
         Assert.Equal(0, renderer.TextureDecoding!.Value.RawPaletteMismatches);
         renderer.RenderNativePrimitiveFrame(frame, state, effectTextureSource: source);
+        Assert.Same(source.NativeImages[0], source.NativeImages[2]);
+        Assert.Equal(0, renderer.TextureDecoding!.Value.DecodeCount);
 
         NativeBattleEffectTextureState palette = state.PublishVramSpan(2 * (256 * 1024 + 1), new byte[] { 0, 0x7C });
         renderer.RenderNativePrimitiveFrame(frame, palette, effectTextureSource: source);
@@ -382,6 +384,9 @@ public sealed class NativeBattlePrimitiveFrameRenderingTests
         Assert.NotEqual(source.NativeImages[0][0, 0], source.NativeImages[3][0, 0]);
         Assert.Equal(1, renderer.TextureDecoding!.Value.RawPaletteMismatches);
         Assert.Equal(0, renderer.TextureDecoding!.Value.RawWordMismatches);
+        renderer.RenderNativePrimitiveFrame(frame, state, effectTextureSource: source);
+        Assert.Same(source.NativeImages[0], source.NativeImages[4]);
+        Assert.Equal(0, renderer.TextureDecoding!.Value.DecodeCount);
         Assert.Throws<InvalidDataException>(() => renderer.RenderNativePrimitiveFrame(frame with { LastTextureSnapshots = [first with { Data = [] }] }, palette, effectTextureSource: source));
     }
 

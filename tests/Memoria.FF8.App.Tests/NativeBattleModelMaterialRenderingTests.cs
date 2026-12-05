@@ -63,13 +63,15 @@ public sealed class NativeBattleModelMaterialRenderingTests
     }
 
     [Theory]
-    [InlineData(18, true, true)]
-    [InlineData(18, false, true)]
-    [InlineData(26, true, false)]
-    [InlineData(26, false, false)]
-    [InlineData(0, true, false)]
-    [InlineData(0, false, false)]
-    public void StagePolygonUsesTheSameAuthoredPixelsWithoutCopyingUnseenNativeArea(byte u, bool retained, bool insideReplacement)
+    [InlineData(18, true, true, false)]
+    [InlineData(18, false, true, false)]
+    [InlineData(26, true, false, false)]
+    [InlineData(26, false, false, false)]
+    [InlineData(0, true, false, false)]
+    [InlineData(0, false, false, false)]
+    [InlineData(0, true, true, true)]
+    [InlineData(0, false, true, true)]
+    public void StagePolygonUsesTheSameAuthoredPixelsWithoutCopyingUnseenNativeArea(byte u, bool retained, bool insideReplacement, bool completePage)
     {
         const string owner = "battle/stage";
         PixelImage authored = new(512, 512);
@@ -80,10 +82,12 @@ public sealed class NativeBattleModelMaterialRenderingTests
                 authored[x, y] = new((byte)x, (byte)y, 0, 255);
             }
         }
-        NativeBattleTextureReplacement replacement = new(0, Clut, 16, 0, 16, 256, authored, 4, [], [])
+        int left = completePage ? 0 : 16;
+        int width = completePage ? 256 : 16;
+        NativeBattleTextureReplacement replacement = new(0, Clut, left, 0, width, 256, authored, 4, [], [])
         {
             SourceOwner = owner,
-            ImageSourceX = 16,
+            ImageSourceX = left,
             ImageCanvasWidth = 256,
             ImageCanvasHeight = 256
         };
@@ -237,7 +241,7 @@ public sealed class NativeBattleModelMaterialRenderingTests
         }
     }
 
-    private sealed class StageTextureSource : INativeBattleEffectTextureSource
+    private sealed class StageTextureSource(bool capture = true) : INativeBattleEffectTextureSource
     {
         public long Generation => 0;
         public Dictionary<(ushort Clut, int Sample), PixelImage> Draws { get; } = [];
@@ -251,7 +255,10 @@ public sealed class NativeBattleModelMaterialRenderingTests
 
         public PixelImage Apply(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, TexturePrimitiveSample sample)
         {
-            Draws.Add((clut, GetPrimitiveSampleKey(sample)), original);
+            if (capture)
+            {
+                Draws.Add((clut, GetPrimitiveSampleKey(sample)), original);
+            }
             return original;
         }
     }
@@ -445,8 +452,10 @@ public sealed class NativeBattleModelMaterialRenderingTests
         }
     }
 
-    [Fact]
-    public void AnimatedStagePageOnlyRebuildsItsOwnMaterial()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnimatedStagePageOnlyRebuildsItsOwnMaterial(bool forceComposition)
     {
         const string owner = "battle/stage";
         ushort[] pages = [0x90, 0x92, 0x94];
@@ -463,22 +472,31 @@ public sealed class NativeBattleModelMaterialRenderingTests
         NativeBattleTextureReplacement animated = first with { Page = pages[2], Image = Image(new(0, 0, 255)) };
         NativeBattleTextureReplacement advanced = animated with { Image = Image(new(255, 255, 0)) };
         BattleTextureTrace trace = new();
+        StageTextureSource? effects = forceComposition ? new(capture: false) : null;
         BattleRenderer renderer = new(320, 216) { PilotDiagnosticsEnabled = true, TextureTrace = trace };
 
-        byte[] initial = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, animated]).ToArray();
+        byte[] initial = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, animated], effectTextureSource: effects).ToArray();
         AssertPixel(initial, 20, 255, 0, 0);
         AssertPixel(initial, 50, 0, 255, 0);
         AssertPixel(initial, 80, 0, 0, 255);
-        Assert.Equal(3, trace.ModelReplacementImages);
+        Assert.Equal(forceComposition ? 3 : 0, trace.ModelReplacementImages);
+        if (!forceComposition)
+        {
+            Assert.Equal(0, trace.Decodes);
+        }
         trace.Reset();
 
-        byte[] next = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, advanced]);
+        byte[] next = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, advanced], effectTextureSource: effects);
         byte[] independentlyRendered = new BattleRenderer(320, 216).RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, advanced]);
         Assert.Equal(independentlyRendered, next);
         AssertPixel(next, 80, 255, 255, 0);
-        Assert.Equal(2, renderer.TextureDecoding!.Value.FullFinalPreviousHits);
-        Assert.Equal(1, trace.ModelReplacementImages);
-        Assert.Equal(2048L * 2048, trace.ModelReplacementPixels);
+        Assert.Equal(forceComposition ? 2 : 0, renderer.TextureDecoding!.Value.FullFinalPreviousHits);
+        Assert.Equal(forceComposition ? 1 : 0, trace.ModelReplacementImages);
+        Assert.Equal(forceComposition ? 2048L * 2048 : 0, trace.ModelReplacementPixels);
+        if (!forceComposition)
+        {
+            Assert.Equal(0, trace.Decodes);
+        }
 
         static PixelImage Image(Rgba32 color)
         {

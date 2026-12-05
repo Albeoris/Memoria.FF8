@@ -155,7 +155,7 @@ public sealed partial class BattleRenderer
                 nativeStagePageCandidates.Add(index, selected);
             }
         }
-        if (selected is null || selected is { U: 0, V: 0, Width: 256, Height: 256 } || ModelTextureCoverage(command, window, corners) is not { } covered)
+        if (selected is null || ModelTextureCoverage(command, window, corners) is not { } covered)
         {
             return null;
         }
