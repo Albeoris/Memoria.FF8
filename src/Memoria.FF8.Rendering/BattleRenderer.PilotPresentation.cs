@@ -101,21 +101,27 @@ public sealed partial class BattleRenderer
         private NativeBattlePilotCornerSampler[] polygonSamplers = [];
         private bool geometryPrepared;
         private NativeBattlePilotStageCommands? stage;
+        private bool stagePrepared;
         internal NativeBattlePilotStageCommands? SampledStage { get; private set; }
         internal NativeBattlePreparedPresentation Earlier { get; } = earlier;
         internal NativeBattlePreparedPresentation Later { get; } = later;
         internal string? FallbackReason { get; } = fallbackReason;
         internal int FallbackCount { get; } = fallbackCount;
 
-        internal void SampleStage(float alpha, NativeBattlePilotProjector projector, ushort focalLength)
+        internal void SampleStage(float alpha, NativeBattleCameraProjection projection, NativeBattlePilotProjector projector)
         {
             SampledStage = null;
             if (Earlier.PilotStageGroups.IsDefaultOrEmpty)
             {
                 return;
             }
-            stage ??= new(Earlier);
-            if (stage.Sample(Earlier, Later, alpha, projector, focalLength))
+            stage ??= new();
+            if (!stagePrepared)
+            {
+                stage.Prepare(Earlier, Later);
+                stagePrepared = true;
+            }
+            if (stage.Sample(Earlier, Later, alpha, projection, projector))
             {
                 SampledStage = stage;
             }
@@ -159,6 +165,9 @@ public sealed partial class BattleRenderer
             geometry = retired.ReleaseLaterGeometry();
             polygonSamplers = retired.polygonSamplers;
             retired.polygonSamplers = [];
+            stage = retired.stage;
+            retired.stage = null;
+            retired.SampledStage = null;
         }
 
         internal Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? ReleaseLaterGeometry()
@@ -326,7 +335,7 @@ public sealed partial class BattleRenderer
             pilotProjector = NativeBattlePilotVisualGeometry.PrepareProjector(projection);
             NativeBattlePilotInterval interval = pilotInterval!;
             interval.PrepareLaterGeometry();
-            interval.SampleStage(pilotAlpha, pilotProjector, projection.FocalLength!.Value);
+            interval.SampleStage(pilotAlpha, projection, pilotProjector);
             activePilotInterval = interval;
             return RenderNativePrimitiveFrame(earlier.Primitives, earlier.Textures, overlayCamera, capabilities, earlier.TextureWindows, replacements, earlier.UiFrame, uiTexture, effectTextureSource);
         }

@@ -180,6 +180,17 @@ VSOutput VertexMain(VSInput input)
     output.LinearTint = input.LinearTint;
     return output;
 }
+struct ScreenVSInput { float3 Position : POSITION0; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float TextureSlot : TEXCOORD7; float4 LinearTint : TEXCOORD8; };
+VSOutput ScreenVertexMain(ScreenVSInput input)
+{
+    VSInput expanded = (VSInput)0;
+    expanded.Position = input.Position;
+    expanded.Color = input.Color;
+    expanded.Uv = input.Uv;
+    expanded.TextureSlot = input.TextureSlot;
+    expanded.LinearTint = input.LinearTint;
+    return VertexMain(expanded);
+}
 struct WorldVSInput
 {
     float3 Position : POSITION0;
@@ -684,6 +695,15 @@ technique TriangleTechnique
     pass P0
     {
         VertexShader = compile VS_PROFILE VertexMain();
+        PixelShader = compile PS_PROFILE PixelMain();
+    }
+}
+
+technique ScreenTriangleTechnique
+{
+    pass P0
+    {
+        VertexShader = compile VS_PROFILE ScreenVertexMain();
         PixelShader = compile PS_PROFILE PixelMain();
     }
 }

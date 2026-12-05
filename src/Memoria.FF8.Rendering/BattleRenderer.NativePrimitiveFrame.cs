@@ -452,7 +452,7 @@ public sealed partial class BattleRenderer
                     texture = PetrifiedActorTextures.GetValue(texture, CreatePetrifiedActorTexture);
                 }
             }
-            NativeBattlePilotPrimitiveSample pilot = command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image ? default : PreparePilotPrimitiveSample(command, state, perspective, commandIndex);
+            NativeBattlePilotPrimitiveSample pilot = commandIndex < 0 || command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image ? default : PreparePilotPrimitiveSample(command, state, perspective, commandIndex);
             NativeBattlePrimitiveViewportProjector viewport = default;
             PrimitiveVertex At(in NativeBattleLogicalCommandView command, in NativeBattlePilotPrimitiveSample pilot, int corner, NativeBattlePrimitiveDepthVertex selectedDepth, ReadOnlySpan<uint> words, ReadOnlySpan<BattleSceneScreenPoint> points)
             {

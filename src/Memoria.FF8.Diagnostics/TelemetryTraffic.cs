@@ -24,7 +24,7 @@ public sealed record TelemetryCoverageManifest(string InstrumentationVersion, IR
         ArgumentOutOfRangeException.ThrowIfZero(expectedEffect);
         List<TelemetryCoverageSite> sites = NativeBattleTelemetry.Sites.Select(site => new TelemetryCoverageSite(site.SiteId, site.Subsystem, site.Api, true, true, null)).ToList();
         sites.AddRange([
-            new(2001, "renderer", "DrawUserPrimitives managed vertex payload", true, true, null),
+            new(2001, "renderer", "DynamicVertexBuffer.SetData vertex payload", true, true, null),
             new(2002, "renderer", "Texture2D.SetData pixel payload", true, true, null),
             new(2003, "renderer", "Framebuffer GetData pixel payload", true, true, null),
             new(2004, "renderer", "Framebuffer ARGB conversion payload", true, true, null),

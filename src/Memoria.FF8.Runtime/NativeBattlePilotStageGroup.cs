@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Numerics;
 
@@ -48,6 +49,22 @@ public sealed class NativeBattlePilotStageGroup
         return true;
     }
 
+    public bool HasSamePositions(NativeBattlePilotStageGroup next)
+    {
+        if (pose.Surfaces.Length != next.pose.Surfaces.Length)
+        {
+            return false;
+        }
+        for (int mesh = 0; mesh < pose.Surfaces.Length; mesh++)
+        {
+            if (!pose.Surfaces[mesh].Positions.AsSpan().SequenceEqual(next.pose.Surfaces[mesh].Positions.AsSpan()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public void Sample(NativeBattlePilotStageGroup next, float alpha, NativeBattlePilotProjector projector, ushort focalLength, BattleSceneVisibleArea visibleArea, string textureSourceOwner, IReadOnlySet<NativeBattlePilotVisualIdentity> retained, HashSet<NativeBattlePilotVisualIdentity> visible, List<NativeBattleLogicalCommandReference> additional)
     {
         Span<uint> words = stackalloc uint[10];
@@ -69,7 +86,7 @@ public sealed class NativeBattlePilotStageGroup
                 int count = earlier.Positions.Length;
                 for (int vertex = 0; vertex < count; vertex++)
                 {
-                    Vector3 world = Vector3.Lerp(earlier.Positions[vertex], later[vertex], alpha);
+                    Vector3 world = alpha == 0 ? earlier.Positions[vertex] : Vector3.Lerp(earlier.Positions[vertex], later[vertex], alpha);
                     Vector3 screen = projector.Project(world);
                     int depth = NativeBattlePoseMatrices.RoundNative(screen.Z);
                     int x = NativeBattlePoseMatrices.RoundNative(screen.X);
@@ -95,12 +112,19 @@ public sealed class NativeBattlePilotStageGroup
                     }
                     int corners = polygon.Quad ? 4 : 3;
                     byte opcode = (byte)(words[1] >> 24);
+                    Vector3 Corner(int corner)
+                    {
+                        ushort selector = BinaryPrimitives.ReadUInt16LittleEndian(polygon.Bytes.AsSpan()[(corner * 2)..]);
+                        int vertex = corner == 0 ? selector & 0xFFF : selector;
+                        return alpha == 0 ? earlier.Positions[vertex] : Vector3.Lerp(earlier.Positions[vertex], later[vertex], alpha);
+                    }
                     // The presentation-only reference retains the authored order for equal depth buckets.
                     additional.Add(new NativeBattleLogicalCommand(new("stage", 0, identity.Primitive * sizeof(uint)), 1, opcode, ImmutableArray.Create(words.Slice(1, polygon.Quad ? 9 : 7)), 0, ImmutableArray.Create(depths), null)
                     {
                         OrderingBucket = bucket,
                         ProjectedCoordinates = ImmutableArray.Create(coordinates[..corners]),
-                        TextureSourceOwner = textureSourceOwner
+                        TextureSourceOwner = textureSourceOwner,
+                        PilotGeometry = new(identity, Corner(0), Corner(1), Corner(2), polygon.Quad ? Corner(3) : default, (byte)corners, false)
                     });
                 }
             }

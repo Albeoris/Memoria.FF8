@@ -7,23 +7,44 @@ public sealed partial class BattleRenderer
 {
     private sealed class NativeBattlePilotStageCommands
     {
-        private readonly NativeBattleResolvedCommandList source;
-        private readonly string textureOwner;
-        private readonly NativeBattlePrimitiveDrawMode? fallbackMode;
+        private string textureOwner = "";
+        private int? stageId;
+        private NativeBattlePrimitiveDrawMode? fallbackMode;
+        private bool stationary;
+        private BattleSceneVisibleArea sampledArea;
+        private NativeBattleCameraProjection? sampledProjection;
         private readonly HashSet<NativeBattlePilotVisualIdentity> retained = [];
-        private readonly bool hasSceneCopies;
+        private bool hasSceneCopies;
         private readonly Dictionary<(byte Pass, ushort Page, ushort? Clut), NativeBattlePrimitiveDrawMode?> modes = [];
         private readonly HashSet<NativeBattlePilotVisualIdentity> visible = [];
         private readonly List<NativeBattleLogicalCommandReference> additional = [];
         private readonly List<NativeBattleLogicalResolvedCommand> resolved = [];
 
-        internal NativeBattlePilotStageCommands(NativeBattlePreparedPresentation earlier)
+        internal void Prepare(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later)
         {
-            source = earlier.Primitives.LastCommands;
+            if (stageId != earlier.StageResourceId)
+            {
+                stageId = earlier.StageResourceId;
+                textureOwner = FormattableString.Invariant($"battle/a0stg{stageId:000}.x");
+            }
             fallbackMode = earlier.PilotStageDrawMode;
             hasSceneCopies = earlier.Textures?.SceneCopies is not null;
-            textureOwner = FormattableString.Invariant($"battle/a0stg{earlier.StageResourceId:000}.x");
-            foreach (ref readonly NativeBattleLogicalResolvedCommand command in source)
+            retained.Clear();
+            modes.Clear();
+            sampledProjection = null;
+            stationary = earlier.PilotCamera == later.PilotCamera && SameProjection(earlier.PilotProjection, later.PilotProjection);
+            if (stationary)
+            {
+                for (int group = 0; group < earlier.PilotStageGroups.Length; group++)
+                {
+                    if (!earlier.PilotStageGroups[group].HasSamePositions(later.PilotStageGroups[group]))
+                    {
+                        stationary = false;
+                        break;
+                    }
+                }
+            }
+            foreach (ref readonly NativeBattleLogicalResolvedCommand command in earlier.Primitives.LastCommands)
             {
                 if (command.Pass == 0)
                 {
@@ -44,18 +65,25 @@ public sealed partial class BattleRenderer
             }
         }
 
-        internal bool Sample(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, float alpha, NativeBattlePilotProjector projector, ushort focalLength)
+        internal bool Sample(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, float alpha, NativeBattleCameraProjection projection, NativeBattlePilotProjector projector)
         {
             if ((retained.Count == 0 && fallbackMode is null) || earlier.TextureWindows is not { } cache)
             {
                 return false;
             }
+            BattleSceneVisibleArea area = BattleSceneVisibleArea.Current;
+            if (stationary && sampledArea == area && SameProjection(sampledProjection, projection))
+            {
+                return true;
+            }
             visible.Clear();
             additional.Clear();
             resolved.Clear();
+            ushort focalLength = projection.FocalLength!.Value;
+            float stagePhase = stationary ? 0 : alpha;
             for (int group = 0; group < earlier.PilotStageGroups.Length; group++)
             {
-                earlier.PilotStageGroups[group].Sample(later.PilotStageGroups[group], alpha, projector, focalLength, BattleSceneVisibleArea.Current, textureOwner, retained, visible, additional);
+                earlier.PilotStageGroups[group].Sample(later.PilotStageGroups[group], stagePhase, projector, focalLength, area, textureOwner, retained, visible, additional);
             }
             foreach (NativeBattleLogicalCommandReference command in additional)
             {
@@ -99,7 +127,17 @@ public sealed partial class BattleRenderer
                 int order = CompareOrdering(a, b);
                 return order != 0 ? order : b.Command.Packet.ByteOffset.CompareTo(a.Command.Packet.ByteOffset);
             });
+            sampledArea = area;
+            sampledProjection = projection;
             return true;
+        }
+
+        private static bool SameProjection(NativeBattleCameraProjection? a, NativeBattleCameraProjection? b)
+        {
+            return a?.View is { } first && b?.View is { } second
+                && a.FocalLength == b.FocalLength && a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY
+                && first.X == second.X && first.Y == second.Y && first.Z == second.Z
+                && first.Rotation.AsSpan().SequenceEqual(second.Rotation.AsSpan());
         }
 
         private static int CompareOrdering(in NativeBattleLogicalResolvedCommand a, in NativeBattleLogicalResolvedCommand b)
