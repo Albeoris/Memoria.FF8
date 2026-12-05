@@ -235,11 +235,15 @@ public sealed class NativeBattleModelMaterialRenderingTests
         Assert.Throws<InvalidDataException>(() => renderer.RenderNativePrimitiveFrame(frame, missing, textureWindowCache: cache));
     }
 
-    [Fact]
-    public void RepeatingActorPageReusesItsImageUntilAnyPaletteWordChanges()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RepeatingActorPageReusesItsImageUntilAnyPaletteWordChanges(bool retained)
     {
         NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null).Preprocess462F90(0, Clut).Prepare464BD0().Cache;
-        NativeBattlePrimitiveDrawMode mode = FullWindowMode() with { TexturePixelSnapshot = 0 };
+        var resolved = cache.Resolve465CE0(0, Clut, 0);
+        cache = resolved.Cache;
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode() with { TextureSelection = resolved.Selection with { UsesRetainedPixelWords = retained }, TexturePixelSnapshot = retained ? 0 : null };
         NativeBattlePrimitiveFrame frame = Frame([Quad(10, new("actor"), mode)]);
         NativeBattleEffectTextureState original = Texture(0x001F);
         PixelImage skin = new(16, 16);
@@ -270,10 +274,10 @@ public sealed class NativeBattleModelMaterialRenderingTests
             {
                 actor = actor.Upload45BD30(15, 256, 1, 1, [1, 0]);
             }
-            NativeBattlePcTextureWindowPixels held = NativeBattlePcTextureWindowPixels.Capture(mode.TextureSelection!.Row, new(0, 0, 256, 256), actor);
-            held = held with { TextureRegistrations = [registration with { CurrentFrame = copyFrame }] };
+            actor = actor with { TextureRegistrations = [registration with { CurrentFrame = copyFrame }] };
             NativeBattleEffectTextureState textures = original.WithPresentationTexture("actor", new(actor, cache));
-            return renderer.RenderNativePrimitiveFrame(frame with { LastTextureSnapshots = [held] }, textures, replacements: [replacement]);
+            NativeBattlePrimitiveFrame published = retained ? frame with { LastTextureSnapshots = [NativeBattlePcTextureWindowPixels.Capture(mode.TextureSelection!.Row, new(0, 0, 256, 256), actor)] } : frame;
+            return renderer.RenderNativePrimitiveFrame(published, textures, replacements: [replacement]);
         }
     }
 

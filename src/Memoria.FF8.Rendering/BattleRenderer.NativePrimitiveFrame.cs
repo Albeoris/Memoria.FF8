@@ -749,11 +749,19 @@ public sealed partial class BattleRenderer
             if (!reusable)
             {
                 NativeBattleEffectTextureState textureState = textures ?? throw new NotSupportedException("Native polygon texture sampling requires its retained VRAM owner.");
+                NativeBattlePcTextureWindowPixels? cachePixels = retainedPixels;
+                if (cachePixels is null && modelTextureActorId is not null && depth < 2 && window.Row == (page & 31) + depth * 32 &&
+                    window.X + decodeWidth <= 256 && window.Y + decodeHeight <= 256)
+                {
+                    // A current-pixel selection has no retained snapshot. Capture only the
+                    // bounded words it reads so the same exact caches can compare its variants.
+                    cachePixels = NativeBattlePcTextureWindowPixels.Capture(window.Row, new(window.X, window.Y, decodeWidth, decodeHeight), textureState);
+                }
                 NativeTextureKey modelKey = key with { Page = rawKey.Page, Clut = rawKey.Clut, Pixels = null, SampleKey = 0 };
                 Span<byte> modelPalette = stackalloc byte[512];
                 int paletteByteOffset = 2 * ((((clut & 0x7FFF) >> 6) * 1024) + (clut & 63) * 16);
                 int paletteBytes = depth == 0 ? 32 : 512;
-                bool cacheModel = !primaryOnly && modelTextureActorId is not null && retainedPixels is not null && alternateShift is null && !prefix && depth < 2 &&
+                bool cacheModel = !primaryOnly && modelTextureActorId is not null && cachePixels is not null && alternateShift is null && !prefix && depth < 2 &&
                     paletteByteOffset + paletteBytes <= 2 * 1024 * 512 && replacements is not null &&
                     NativeBattleEffectTextureReader.HasModelReplacementCandidate(page, clut, window.X, window.Y, decodeWidth, decodeHeight, replacements, command.TextureSourceOwner);
                 NativeModelTextureVariant? modelVariant = null;
@@ -763,20 +771,20 @@ public sealed partial class BattleRenderer
                     // Replacement matching can inspect palette words absent from the decoded image.
                     modelPalette = modelPalette[..paletteBytes];
                     textureState.ReadVramInto(paletteByteOffset, modelPalette);
-                    TryReuseNativeModelTexture(modelKey, retainedPixels!, modelPalette, out modelVariant);
+                    TryReuseNativeModelTexture(modelKey, cachePixels!, modelPalette, out modelVariant);
                 }
                 if (modelVariant is not null)
                 {
                     texture = modelVariant.Native;
                 }
-                else if (!TryReuseNativeRawTexture(rawKey, retainedPixels, textureState, out texture))
+                else if (!TryReuseNativeRawTexture(rawKey, cachePixels, textureState, out texture))
                 {
                     NativeBattlePcPaletteReceipt? palette = null;
                     BattleTextureTrace? trace = TextureTrace;
                     long started = trace is null ? 0 : Stopwatch.GetTimestamp();
-                    texture = retainedPixels is null
+                    texture = cachePixels is null
                         ? NativeBattleEffectTextureReader.DecodePcRegion(textureState, page, clut, window.X, window.Y, decodeWidth, decodeHeight, alternateShift, capabilities?.DirectTextureFormat)
-                        : NativeBattleEffectTextureReader.DecodePcRegion(textureState, page, clut, window.X, window.Y, decodeWidth, decodeHeight, out palette, alternateShift, capabilities?.DirectTextureFormat, retainedPixels);
+                        : NativeBattleEffectTextureReader.DecodePcRegion(textureState, page, clut, window.X, window.Y, decodeWidth, decodeHeight, out palette, alternateShift, capabilities?.DirectTextureFormat, cachePixels);
                     if (PilotDiagnosticsEnabled)
                     {
                         textureDiagnosticDecodes++;
@@ -788,7 +796,7 @@ public sealed partial class BattleRenderer
                             textureDiagnosticPrefixCroppedPixels += decodeWidth * decodeHeight;
                         }
                     }
-                    RetainNativeRawTexture(rawKey, texture, retainedPixels, palette);
+                    RetainNativeRawTexture(rawKey, texture, cachePixels, palette);
                     if (trace is not null)
                     {
                         trace.DecodeTicks += Stopwatch.GetTimestamp() - started;
@@ -821,7 +829,7 @@ public sealed partial class BattleRenderer
                 }
                 if (cacheModel && modelVariant is null)
                 {
-                    RetainNativeModelTexture(modelKey, retainedPixels!, modelPalette, raw, texture);
+                    RetainNativeModelTexture(modelKey, cachePixels!, modelPalette, raw, texture);
                 }
                 if (!primaryOnly && nativeEffectTextureSource is not null && !prefix)
                 {
