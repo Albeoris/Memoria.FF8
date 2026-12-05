@@ -98,6 +98,29 @@ public sealed class NativeBattleDrawStock15ControllerTests
         Assert.Null(frame.Effect.Pools[4].Head);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Target_bounds_use_the_current_physical_bones_with_or_without_a_selected_animation(bool animated)
+    {
+        var fixture = Fixture();
+        BattleModelOwner donor = OriginalOwner(3);
+        NativeBattleGraphicsModel target = fixture.Inputs.ReadModel(donor);
+        NativeBattleBodyBoneMatrices current = target.CurrentBodyBoneMatrices!;
+        NativeBattleActionMatrix matrix = current.Matrices[0] with { X = 37, Y = -53, Z = 211 };
+        target = target with { CurrentBodyBoneMatrices = current with { Matrices = [matrix] }, SequenceState = animated ? target.SequenceState : new() };
+        NativeBattleDrawStock15Inputs inputs = fixture.Inputs with { ReadModel = owner => owner == donor ? target : fixture.Inputs.ReadModel(owner) };
+        NativeBattleDrawStock15Frame frame = fixture.Frame;
+        for (int callback = 1; callback <= 4; callback++)
+        {
+            frame = NativeBattleDrawStock15Controller.Advance(frame, fixture.Resources, inputs);
+        }
+        NativeBattleModulePoolTask child = Assert.Single(frame.Effect.Pools[1].Slots, task => task.Callback == 0x8B0C70);
+        ushort[] expected = [37, unchecked((ushort)-53), 211];
+        Assert.Equal(expected, new[] { child.ReadWord(0x48), child.ReadWord(0x4A), child.ReadWord(0x4C) });
+        Assert.Equal(expected, new[] { child.ReadWord(0x50), child.ReadWord(0x52), child.ReadWord(0x54) });
+    }
+
     [Fact]
     public void Entry_uses_signed_group_and_relative_contact_preserving_unwritten_suffix_words()
     {
@@ -192,7 +215,8 @@ public sealed class NativeBattleDrawStock15ControllerTests
         BinaryPrimitives.WriteInt16LittleEndian(skeleton.AsSpan(16), -1);
         NativeBattlePoseSource source = new(skeleton.ToImmutableArray(), [1, 0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0]);
         NativeBattleActionMatrix camera = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 30000, 4096);
-        NativeBattleDrawStock15Inputs inputs = new(packets, camera, index => new(0) { SequenceState = new() { Pose = 0, PoseFrame114 = 1 } }, _ => source, _ => new(0, 0, 0, unchecked((short)0xABCD)), (current, _) => current);
+        NativeBattleGraphicsModel model = NativeBattleBodyBoneMatrices.Publish508C90(new(0) { SequenceState = new() { Pose = 0, PoseFrame114 = 1 } }, source);
+        NativeBattleDrawStock15Inputs inputs = new(packets, camera, _ => model, _ => source, _ => new(0, 0, 0, unchecked((short)0xABCD)), (current, _) => current);
         return (frame, resources, inputs);
     }
 
