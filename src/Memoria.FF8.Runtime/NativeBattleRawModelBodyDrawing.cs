@@ -46,18 +46,8 @@ public static class NativeBattleRawModelBodyDrawing
         ImmutableArray<NativeBattleGeometryPrimitive> body = [];
         if ((objectMask & 1) != 0)
         {
-            mesh.Validate();
-            NativeBattleProjectedVertex[] vertices = mesh.Vertices.Select(vertex => NativeBattleGeometryProjection.Project50F900(vertex.Bone < bones.Length ? bones[vertex.Bone] : throw new InvalidDataException("Native raw body lacks its selected bone matrix."), vertex.Position, projection, viewport ?? new(0, 0, 320, 216))).ToArray();
-            bytesWritten = checked(vertices.Length * 8);
-            if (bytesWritten > scratch.Length)
-            {
-                throw new InvalidDataException("Native raw body projection leaves its supplied scratch allocation.");
-            }
-            for (int index = 0; index < vertices.Length; index++)
-            {
-                BinaryPrimitives.WriteUInt32LittleEndian(scratch.AsSpan(index * 8), vertices[index].Screen);
-                BinaryPrimitives.WriteUInt32LittleEndian(scratch.AsSpan(index * 8 + 4), vertices[index].DepthAndClip);
-            }
+            NativeBattleProjectedVertex[] vertices = ProjectBody(mesh, bones, projection, viewport ?? new(0, 0, 320, 216));
+            bytesWritten = WriteProjectedScratch(vertices, scratch);
             System.Numerics.Vector3[]? world = null;
             if (pilotIdentity is { } identity && !pilotScreenSpace && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection))
             {
@@ -79,5 +69,49 @@ public static class NativeBattleRawModelBodyDrawing
             allocated += data.Length;
         }
         return new(scratch.ToImmutableArray(), bytesWritten, new(attempts.ToImmutable(), allocated));
+    }
+
+    internal static NativeBattleModelPrimitiveBatch DrawCinematicBody(NativeBattleRawMesh mesh, ImmutableArray<NativeBattleActionMatrix> bones, NativeBattleCameraProjection projection, uint color, Span<byte> scratch, NativeBattleSummonColors colors, NativeBattleGeometryViewport viewport, int tableBaseBucket, short cue, NativeBattlePilotVisualIdentity? pilotIdentity)
+    {
+        NativeBattleProjectedVertex[] vertices = ProjectBody(mesh, bones, projection, viewport);
+        if (WriteProjectedScratch(vertices, scratch) != scratch.Length)
+        {
+            throw new InvalidDataException("Native cinematic embedded projection did not publish its complete output records.");
+        }
+        NativeBattlePilotModelPose? pose = pilotIdentity is { } identity && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection)
+            ? NativeBattlePilotModelPose.Capture([mesh], bones, projection, identity, 1, false, true)
+            : null;
+        return NativeBattleRawGeometryPackets.EmitCinematicBodyPackets(mesh.Polygons, vertices, color, tableBaseBucket, cue, colors, pose);
+    }
+
+    private static NativeBattleProjectedVertex[] ProjectBody(NativeBattleRawMesh mesh, ImmutableArray<NativeBattleActionMatrix> bones, NativeBattleCameraProjection projection, NativeBattleGeometryViewport viewport)
+    {
+        mesh.Validate();
+        NativeBattleProjectedVertex[] vertices = new NativeBattleProjectedVertex[mesh.Vertices.Length];
+        for (int index = 0; index < vertices.Length; index++)
+        {
+            NativeBattleRawVertex vertex = mesh.Vertices[index];
+            if (vertex.Bone >= bones.Length)
+            {
+                throw new InvalidDataException("Native raw body lacks its selected bone matrix.");
+            }
+            vertices[index] = NativeBattleGeometryProjection.Project50F900(bones[vertex.Bone], vertex.Position, projection, viewport);
+        }
+        return vertices;
+    }
+
+    private static int WriteProjectedScratch(ReadOnlySpan<NativeBattleProjectedVertex> vertices, Span<byte> scratch)
+    {
+        int bytesWritten = checked(vertices.Length * 8);
+        if (bytesWritten > scratch.Length)
+        {
+            throw new InvalidDataException("Native raw body projection leaves its supplied scratch allocation.");
+        }
+        for (int index = 0; index < vertices.Length; index++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(scratch[(index * 8)..], vertices[index].Screen);
+            BinaryPrimitives.WriteUInt32LittleEndian(scratch[(index * 8 + 4)..], vertices[index].DepthAndClip);
+        }
+        return bytesWritten;
     }
 }

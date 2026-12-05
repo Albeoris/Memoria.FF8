@@ -7,6 +7,8 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleCinematicModelDraw(NativeBattleWaterExecutionFrame Frame, int ProjectedBytesWritten, NativeBattleGfGeometryBatch Packets)
 {
     public uint? SourceCursor { get; init; }
+    internal NativeBattleModelPrimitiveBatch? CommonPackets { get; init; }
+    internal int CommonPacketBytes { get; init; }
 }
 
 public static partial class NativeBattleCinematicModel
@@ -26,7 +28,7 @@ public static partial class NativeBattleCinematicModel
         return Render(frame, model, projection, colors, resolveOrderingTable, pilotIdentity, null);
     }
 
-    internal static NativeBattleCinematicModelDraw Render(NativeBattleWaterExecutionFrame frame, uint model, NativeBattleCameraProjection projection, NativeBattleSummonColors colors, Func<uint, int> resolveOrderingTable, NativeBattlePilotVisualIdentity? pilotIdentity, ReadOnlyMemory<byte>? selectedBody, NativeBattleCinematicGeometryCache? geometryCache = null)
+    internal static NativeBattleCinematicModelDraw Render(NativeBattleWaterExecutionFrame frame, uint model, NativeBattleCameraProjection projection, NativeBattleSummonColors colors, Func<uint, int> resolveOrderingTable, NativeBattlePilotVisualIdentity? pilotIdentity, ReadOnlyMemory<byte>? selectedBody, NativeBattleCinematicGeometryCache? geometryCache = null, bool prepareCommonPackets = false)
     {
         uint table = Dword(unchecked(model + 0x14));
         uint skeleton = Dword(table);
@@ -65,22 +67,57 @@ public static partial class NativeBattleCinematicModel
         uint color = Dword(unchecked(model + 0x5C));
         short cue = Word(unchecked(model + 0x64));
         uint orderingTable = frame.ReadTemporaryDword(0x14C);
-        NativeBattleRawModelBodyDraw draw = NativeBattleRawModelBodyDrawing.Draw5099D0(mesh, bones.MoveToImmutable(), projection, color, 1, new byte[length].ToImmutableArray(), colors, 4, viewport, resolveOrderingTable(orderingTable), cue, pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + (int)geometry) } : null);
-        if (draw.ProjectedBytesWritten != length)
+        NativeBattlePilotVisualIdentity? bodyIdentity = pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + (int)geometry) } : null;
+        int orderingBucket = resolveOrderingTable(orderingTable);
+        ImmutableArray<NativeBattleActionMatrix> matrices = bones.MoveToImmutable();
+        NativeBattleModelPrimitiveBatch? commonPackets = null;
+        NativeBattleGfGeometryBatch packets = new([], 0);
+        int commonBytes = 0;
+        NativeBattleEffectArena arena;
+        if (prepareCommonPackets && CanPrepareCommonPackets())
         {
-            throw new InvalidDataException("Native cinematic embedded projection did not publish its complete output records.");
+            byte[] scratch = new byte[length];
+            commonPackets = NativeBattleRawModelBodyDrawing.DrawCinematicBody(mesh, matrices, projection, color, scratch, colors, viewport, orderingBucket, cue, bodyIdentity);
+            for (int index = 0; index < commonPackets.Count; index++)
+            {
+                commonBytes = checked(commonBytes + commonPackets.ReadWords(index).Length * sizeof(uint));
+            }
+            arena = frame.Arena.Write(workOffset, scratch);
         }
-        NativeBattleEffectArena arena = frame.Arena.Write(workOffset, draw.ProjectedScratch.AsSpan());
-        byte[] header = new byte[8];
+        else
+        {
+            NativeBattleRawModelBodyDraw draw = NativeBattleRawModelBodyDrawing.Draw5099D0(mesh, matrices, projection, color, 1, new byte[length].ToImmutableArray(), colors, 4, viewport, orderingBucket, cue, bodyIdentity);
+            if (draw.ProjectedBytesWritten != length)
+            {
+                throw new InvalidDataException("Native cinematic embedded projection did not publish its complete output records.");
+            }
+            packets = draw.Packets;
+            arena = frame.Arena.Write(workOffset, draw.ProjectedScratch.AsSpan());
+        }
+        Span<byte> header = stackalloc byte[8];
         for (int index = 0; index < 4; index++)
         {
-            BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(index * 2), decoded.Counts[index]);
+            BinaryPrimitives.WriteUInt16LittleEndian(header[(index * 2)..], decoded.Counts[index]);
         }
         arena = arena.Write(ArenaOffset(unchecked(model + 0x48), 8), header).Write(ArenaOffset(unchecked(model + 0x40), 4), BitConverter.GetBytes(unchecked(geometry + (uint)decoded.Faces)));
-        return new(frame with { Arena = arena }, length, draw.Packets) { SourceCursor = unchecked(geometry + (uint)sourceEnd) };
+        return new(frame with { Arena = arena }, length, packets) { SourceCursor = unchecked(geometry + (uint)sourceEnd), CommonPackets = commonPackets, CommonPacketBytes = commonBytes };
 
         uint Dword(uint address) => frame.Arena.ReadUInt32(ArenaOffset(address, 4));
         short Word(uint address) => frame.Arena.ReadInt16(ArenaOffset(address, 2));
+
+        bool CanPrepareCommonPackets()
+        {
+            int flagsOffset = SlotOffset(frame, 0x4C, 1);
+            uint flagsAddress = unchecked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)flagsOffset);
+            if (Overlaps(work, length, flagsAddress, 1) || Overlaps(model, 0x80, flagsAddress, 1))
+            {
+                return false;
+            }
+            Span<byte> flags = stackalloc byte[1];
+            Span<bool> known = stackalloc bool[1];
+            frame.Arena.ReadWithKnownness(flagsOffset, flags, known);
+            return known[0] && (flags[0] & 1) == 0;
+        }
 
         void ReadGeometry(int offset, Span<byte> destination)
         {

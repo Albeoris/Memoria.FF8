@@ -130,6 +130,14 @@ public static class NativeBattleRawGeometryPackets
         return result.ToImmutable();
     }
 
+    internal static NativeBattleModelPrimitiveBatch EmitCinematicBodyPackets(ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint color, int tableBaseBucket, short cue, NativeBattleSummonColors colors, NativeBattlePilotModelPose? pose)
+    {
+        NativeBattleModelPrimitiveBatch.Builder batch = new();
+        NativeBattlePilotVisualIdentity? identity = pose is null ? null : pose.Surfaces[0].Identity;
+        AppendProjected5099D0(null, polygons, projected, color, tableBaseBucket, 4, cue, null, colors, null, null, identity, false, true, modelResult: batch, modelPose: pose, pilotMesh: 0);
+        return batch.Freeze();
+    }
+
     private static void AppendProjected5099D0(ImmutableArray<NativeBattleGeometryPrimitive>.Builder? result, ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices, NativeBattlePilotVisualIdentity? pilotIdentity, bool pilotScreenSpace, bool pilotContinuous, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattleModelPrimitiveBatch.Builder? modelResult = null, NativeBattlePilotModelPose? modelPose = null, int pilotMesh = -1)
     {
         if (polygons.IsDefault)

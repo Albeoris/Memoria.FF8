@@ -118,4 +118,93 @@ public sealed class NativeBattleRawModelBodyDrawingTests
         Assert.Equal(original.Words, actual.Words);
         Assert.Equal(old.ProjectedScratch, embedded.ProjectedScratch);
     }
+
+    [Fact]
+    public void Embedded_common_rows_preserve_physical_masks_pose_links_and_snapshot_forks()
+    {
+        NativeBattleRawMesh mesh = new(
+            [new(new(-22, -10, 1000), 0), new(new(16, -24, 1000), 0), new(new(-4, 20, 1000), 0), new(new(28, 16, 1000), 0)],
+            [MakePolygon(false), MakePolygon(true)]);
+        NativeBattleCameraProjection projection = new(Identity, 1000, 160, 108);
+        NativeBattleGeometryViewport viewport = new(0, 0, 320, 208);
+        NativeBattlePilotVisualIdentity identity = new(206, 0x20DFAB8, 2, 39, 78);
+        byte[] scratch = new byte[32];
+        NativeBattleRawModelBodyDraw native = NativeBattleRawModelBodyDrawing.Draw5099D0(mesh, [Identity], projection, 0xA08050, 1, scratch.ToImmutableArray(), Colors, 4, viewport, 17, -17, identity);
+        NativeBattleModelPrimitiveBatch packed = NativeBattleRawModelBodyDrawing.DrawCinematicBody(mesh, [Identity], projection, 0xA08050, scratch, Colors, viewport, 17, -17, identity);
+        Assert.Equal(2, native.Packets.Attempts.Length);
+        Assert.Equal(2, packed.Count);
+        Assert.Equal(native.ProjectedScratch.ToArray(), scratch);
+        for (int index = 0; index < packed.Count; index++)
+        {
+            NativeBattleGeometryPrimitive original = native.Packets.Attempts[index].Primitive!;
+            NativeBattleModelPrimitive current = packed[index];
+            Assert.Equal(original.Words, current.Words.ToImmutableArray());
+            Assert.Equal(original.VertexPayload4, current.VertexPayload4.ToImmutableArray());
+            Assert.Equal(original.PhysicalWriteMask, current.PhysicalWriteMask);
+            Assert.Equal(original.Bucket, current.Bucket);
+            var oldPose = Assert.IsType<NativeBattlePilotVisualGeometry>(original.PilotGeometry);
+            var newPose = Assert.IsType<NativeBattlePilotVisualGeometry>(current.PilotGeometry);
+            Assert.Equal(oldPose with { ModelPose = null }, newPose with { ModelPose = null });
+            Assert.Equal(oldPose.ModelPose!.Positions(0), newPose.ModelPose!.Positions(0));
+        }
+
+        const int boundary = 0x1BFFC;
+        int length = native.Packets.AllocationBytes;
+        ImmutableArray<byte> bytes = Enumerable.Repeat((byte)0xA5, length).ToImmutableArray();
+        ImmutableArray<NativeBattleGfPacketByteState> mask = Enumerable.Repeat(NativeBattleGfPacketByteState.Known, length).ToImmutableArray().SetItem(31, NativeBattleGfPacketByteState.Unknown);
+        NativeBattlePrimitiveProcess source = (NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400() with { ByteCursor = boundary }).ApplyCommonWrite(boundary, bytes, mask);
+        NativeBattlePrimitiveProcess snapshot = NativeBattleStorageSnapshots.Capture(source);
+        NativeBattleCommonPacketWrite baseline = NativeBattleCommonPacketArena.Append(NativeBattleStorageSnapshots.Restore(snapshot), NativeBattleLogicalOrdering.Clear(), native.Packets);
+        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+        using NativeBattleCommonPacketTransaction memory = new(source);
+        Assert.Throws<InvalidDataException>(() => NativeBattleCommonPacketArena.AppendCinematicModel(memory.View, ordering, packed, length + 4));
+        AssertPacket(snapshot, memory.View);
+        Assert.Empty(ordering.Packets);
+
+        NativeBattleModelPrimitiveBatch.Builder malformed = new();
+        int emission = malformed.BeginEmission(new(null, null, null, default, false, false));
+        for (int index = 0; index < packed.Count; index++)
+        {
+            NativeBattleModelPrimitive row = packed[index];
+            malformed.AddRaw(index == 0 ? row.Bucket : int.MaxValue, row.Words.AsSpan(), row.VertexPayload4.AsSpan(), default, row.PhysicalWriteMask!.Value, default, emission);
+        }
+        NativeBattleModelPrimitiveBatch invalidOrdering = malformed.Freeze();
+        Assert.Throws<InvalidDataException>(() => NativeBattleCommonPacketArena.AppendCinematicModel(memory.View, ordering, invalidOrdering, length));
+        AssertPacket(snapshot, memory.View);
+        Assert.Empty(ordering.Packets);
+
+        memory.BeginCheckpoint();
+        var produced = NativeBattleCommonPacketArena.AppendCinematicModel(memory.View, ordering, packed, length);
+        AssertPacket(baseline.Process, produced.Process);
+        memory.RollbackCheckpoint();
+        AssertPacket(snapshot, memory.View);
+
+        memory.BeginCheckpoint();
+        produced = NativeBattleCommonPacketArena.AppendCinematicModel(memory.View, NativeBattleLogicalOrdering.Clear(), packed, length);
+        memory.CommitCheckpoint();
+        NativeBattlePrimitiveProcess frozen = memory.Freeze(produced.Process);
+        Assert.Equal(NativeBattleTestSnapshots.Json(baseline.Process), NativeBattleTestSnapshots.Json(frozen));
+        Assert.Equal(NativeBattleTestSnapshots.Json(baseline.Ordering), NativeBattleTestSnapshots.Json(produced.Ordering));
+
+        void AssertPacket(NativeBattlePrimitiveProcess expected, NativeBattlePrimitiveProcess actual)
+        {
+            var original = expected.ReadCommonPacketSnapshot(boundary, length);
+            var packet = actual.ReadCommonPacketSnapshot(boundary, length);
+            Assert.Equal(original.Bytes, packet.Bytes);
+            Assert.Equal(original.Known, packet.Known);
+        }
+
+        static NativeBattleRawPolygon MakePolygon(bool quad)
+        {
+            byte[] data = new byte[quad ? 20 : 16];
+            BinaryPrimitives.WriteUInt16LittleEndian(data, 0x8000);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(2), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(4), 2);
+            if (quad)
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(6), 3);
+            }
+            return new(quad, data.ToImmutableArray());
+        }
+    }
 }

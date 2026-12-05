@@ -7,7 +7,7 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleCommonPacketWrite(NativeBattlePrimitiveProcess Process, NativeBattleLogicalOrdering Ordering);
 
 /// <summary>Apply exact ordered common-heap stores, rejected attempts and accepted native OT links.</summary>
-public static class NativeBattleCommonPacketArena
+public static partial class NativeBattleCommonPacketArena
 {
     internal static readonly ImmutableArray<NativeBattleGfPacketByteState> KnownLinkMask = [NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known];
     private static readonly ImmutableArray<NativeBattleGfPacketByteState> UnknownLinkMask = [NativeBattleGfPacketByteState.Unknown, NativeBattleGfPacketByteState.Unknown, NativeBattleGfPacketByteState.Unknown];
@@ -86,20 +86,7 @@ public static class NativeBattleCommonPacketArena
                 throw new InvalidDataException("Native common packet receipt lacks its original aligned stores and mask.");
             }
             int address = checked(start + attempt.ByteOffsetRelative);
-            for (int offset = 0; offset < attempt.PacketLength;)
-            {
-                NativeBattleGfPacketByteState state = attempt.WriteMask[offset];
-                int runEnd = offset + 1;
-                while (runEnd < attempt.PacketLength && attempt.WriteMask[runEnd] == state)
-                {
-                    runEnd++;
-                }
-                if (state != NativeBattleGfPacketByteState.Untouched)
-                {
-                    links.InvalidatePacketRange(bank, process.PacketBuffer, checked(address + offset), runEnd - offset);
-                }
-                offset = runEnd;
-            }
+            InvalidatePacketStores(links, bank, process.PacketBuffer, address, attempt.WriteMask.AsSpan());
             stores?.Add(new(address, attempt.Data, attempt.WriteMask));
             if (attempt.Primitive is not { } primitive)
             {
@@ -139,5 +126,23 @@ public static class NativeBattleCommonPacketArena
             process = process.ApplyCommonWrites(stores!.ToImmutable());
         }
         return (process with { ByteCursor = checked(start + batch.AllocationBytes) }, links.Commit());
+    }
+
+    private static void InvalidatePacketStores(NativeBattleLogicalOrdering.Builder links, string bank, byte buffer, int address, ReadOnlySpan<NativeBattleGfPacketByteState> mask)
+    {
+        for (int offset = 0; offset < mask.Length;)
+        {
+            NativeBattleGfPacketByteState state = mask[offset];
+            int runEnd = offset + 1;
+            while (runEnd < mask.Length && mask[runEnd] == state)
+            {
+                runEnd++;
+            }
+            if (state != NativeBattleGfPacketByteState.Untouched)
+            {
+                links.InvalidatePacketRange(bank, buffer, checked(address + offset), runEnd - offset);
+            }
+            offset = runEnd;
+        }
     }
 }

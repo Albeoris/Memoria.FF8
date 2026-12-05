@@ -41,11 +41,15 @@ public sealed partial class BattlePresentationProcess
         uint color = BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(unchecked(model + 0x5C), 4), 4));
         NativeBattleModelRendererRegisters renderer = (common.ModelRendererRegisters ?? new(null, null, null, null, null)).PublishModelColor(color);
         NativeBattleSummonColors colors = this.resources.NativeGraphics!.Rules.SummonColors ?? throw new NotSupportedException("Native cinematic model requires its original color arithmetic tables.");
-        NativeBattleCinematicModelDraw drawn = NativeBattleCinematicModel.Render(frame, model, projection, colors, OtBucket, NativeBattleCinematicVisualIdentity.SelectedResource(NativeBattleCinematicVisualIdentity.Identity(graphics.OriginalEffect!.Binding.Effect, frame, bank, index) with { ResourceGeneration = graphics.OriginalEffect.Binding.Effect is 18 or 208 or 211 ? model : 0 }, model), selectedBody, cinematicGeometry ??= new());
+        NativeBattleOriginalEffectState effect = graphics.OriginalEffect!;
+        ushort effectId = effect.Binding.Effect;
+        bool publishPacketHistory = effectId is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || NativeBattleCinematic30Presentation.Owns(effectId) || NativeBattleCinematic31Presentation.Owns(effectId) || NativeBattleCinematic33Presentation.Owns(effectId);
+        bool prepareCommonPackets = common.CommonTransaction is not null && BitConverter.IsLittleEndian && !publishPacketHistory && effectId != 331;
+        NativeBattleCinematicModelDraw drawn = NativeBattleCinematicModel.Render(frame, model, projection, colors, OtBucket, NativeBattleCinematicVisualIdentity.SelectedResource(NativeBattleCinematicVisualIdentity.Identity(effectId, frame, bank, index) with { ResourceGeneration = effectId is 18 or 208 or 211 ? model : 0 }, model), selectedBody, cinematicGeometry ??= new(), prepareCommonPackets);
         frame = drawn.Frame;
         uint manager = CoreDword(frame, 0x27973EC);
         uint start = CoreDword(frame, unchecked(manager + 0x7C));
-        uint end = unchecked(start + (uint)drawn.Packets.AllocationBytes);
+        uint end = unchecked(start + (uint)(drawn.CommonPackets is not null ? drawn.CommonPacketBytes : drawn.Packets.AllocationBytes));
         frame = WriteCoreDword(frame, unchecked(manager + 0x7C), end);
         if (drawn.SourceCursor is uint sourceCursor)
         {
@@ -53,18 +57,29 @@ public sealed partial class BattlePresentationProcess
         }
         common = common with { ModelRendererRegisters = renderer };
         memory = memory with { Arena = frame.Arena, ScriptedEffects = frame.Core, PrimitiveProcess = common };
-        if (graphics.OriginalEffect is { Binding.Effect: 331 })
+        if (effectId == 331)
         {
             drawn = drawn with { Packets = NativeBattleCinematic33Presentation.Depths(drawn.Packets) };
         }
-        if (!drawn.Packets.Attempts.IsEmpty)
+        if (drawn.CommonPackets is { IsEmpty: false } commonPackets)
+        {
+            NativeBattlePrimitiveFrame primitive = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic model requires its current ordering table.");
+            if (start != common.ByteCursor)
+            {
+                throw new InvalidDataException("Native cinematic model COMMON cursor disagrees with its physical packet owner.");
+            }
+            var written = NativeBattleCommonPacketArena.AppendCinematicModel(common, primitive.Pending, commonPackets, drawn.CommonPacketBytes);
+            memory = memory with { PrimitiveProcess = written.Process };
+            graphics = graphics with { PrimitiveFrame = primitive with { Pending = written.Ordering } };
+        }
+        else if (!drawn.Packets.Attempts.IsEmpty)
         {
             NativeBattlePrimitiveFrame primitive = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic model requires its current ordering table.");
             if ((ReadSlot(frame, 0x4C, 1)[0] & 1) != 0)
             {
-                if (graphics.OriginalEffect is { } selected && (selected.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(selected.Binding.Effect))))
+                if (publishPacketHistory)
                 {
-                    graphics = graphics with { OriginalEffect = selected with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(selected.PresentationPackets, "20DFAB8", 0, ArenaOffset(start, 0), drawn.Packets) } };
+                    graphics = graphics with { OriginalEffect = effect with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(effect.PresentationPackets, "20DFAB8", 0, ArenaOffset(start, 0), drawn.Packets) } };
                 }
                 NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(memory, ArenaOffset(start, 0), primitive.Pending, drawn.Packets);
                 memory = written.Memory;
@@ -76,9 +91,9 @@ public sealed partial class BattlePresentationProcess
                 {
                     throw new InvalidDataException("Native cinematic model COMMON cursor disagrees with its current physical owner.");
                 }
-                if (graphics.OriginalEffect is { } selected && (selected.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(selected.Binding.Effect))))
+                if (publishPacketHistory)
                 {
-                    graphics = graphics with { OriginalEffect = selected with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(selected.PresentationPackets, common.PacketBank!, common.PacketBuffer, common.ByteCursor!.Value, drawn.Packets) } };
+                    graphics = graphics with { OriginalEffect = effect with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(effect.PresentationPackets, common.PacketBank!, common.PacketBuffer, common.ByteCursor!.Value, drawn.Packets) } };
                 }
                 NativeBattleCommonPacketWrite written = NativeBattleCommonPacketArena.Append(common, primitive.Pending, drawn.Packets);
                 memory = memory with { PrimitiveProcess = written.Process };
