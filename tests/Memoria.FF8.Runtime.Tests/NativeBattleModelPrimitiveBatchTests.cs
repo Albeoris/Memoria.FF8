@@ -11,6 +11,116 @@ public sealed class NativeBattleModelPrimitiveBatchTests
     private static readonly NativeBattleGeometryViewport Viewport = new(-100, -100, 420, 316);
     private static readonly NativeBattlePilotVisualIdentity Pilot = new(0, 0x502D40, 11, 7, 0);
     private static readonly NativeBattleModelTextureOwner Material = new("party-10");
+    private static readonly NativeBattleStageModelPackets.Inputs StageInputs = new([Identity], Projection, 0x808080, 0, 17, 4, new(0, 0, 1, 0), Viewport, Pilot, true);
+
+    [Fact]
+    public void StationaryStageReusesPublishedRowsAndPoseWhileKeepingGroupsAndResourceVersionsSeparate()
+    {
+        NativeBattleRawMesh mesh = Mesh(false, 70) with { StageGroup = 1 };
+        ImmutableArray<NativeBattleRawMesh> geometry = [mesh, Mesh(true, 66) with { StageGroup = 2 }];
+        NativeBattleStageModelPackets cache = new(101, geometry);
+        var first = cache.Sample(1, StageInputs);
+        NativeBattleActionMatrix equalMatrix = Identity with { Rotation = Identity.Rotation.ToArray().ToImmutableArray() };
+        var sameInput = StageInputs with { Matrices = [equalMatrix], Projection = Projection with { View = equalMatrix } };
+        var prepared = cache.Sample(1, sameInput);
+        var repeated = cache.Sample(1, StageInputs);
+        Assert.NotSame(first.Packets, prepared.Packets);
+        Assert.Same(prepared.Packets, repeated.Packets);
+        Assert.Same(prepared.Pose, repeated.Pose);
+        AssertStagePacketsEqual(first.Packets, repeated.Packets);
+        Assert.Equal(66, cache.Sample(2, StageInputs).Packets.Count);
+        Assert.Same(prepared.Packets, cache.Sample(1, StageInputs).Packets);
+
+        ImmutableArray<NativeBattleRawMesh> reloaded = [mesh with { Vertices = mesh.Vertices.SetItem(0, new(new(-20, -10, 1000), 0)) }];
+        Assert.True(cache.Owns(101, geometry));
+        Assert.False(cache.Owns(101, reloaded));
+        Assert.False(cache.Owns(102, geometry));
+        var replacement = new NativeBattleStageModelPackets(101, reloaded).Sample(1, StageInputs);
+        AssertStagePacketsEqual(NativeBattleStageModelPackets.Emit(reloaded, StageInputs).Packets, replacement.Packets);
+        Assert.False(replacement.Packets.ReadWords(0).AsSpan().SequenceEqual(first.Packets.ReadWords(0).AsSpan()));
+        AssertStagePacketsEqual(NativeBattleStageModelPackets.Emit([mesh], StageInputs).Packets, first.Packets);
+    }
+
+    [Fact]
+    public void StagePacketsUseCurrentPoseCameraTintVisibilityAndCapture()
+    {
+        NativeBattleRawMesh mesh = Mesh(true, 2) with { StageGroup = 1 };
+        NativeBattleStageModelPackets cache = new(101, [mesh]);
+        cache.Sample(1, StageInputs);
+        var prior = cache.Sample(1, StageInputs);
+        var variations = new[]
+        {
+            StageInputs with { Matrices = [Identity with { X = 15 }] },
+            StageInputs with { Projection = Projection with { OffsetX = 162 } },
+            StageInputs with { Projection = Projection with { View = Identity with { Y = 4 } } },
+            StageInputs with { Color = 0x5050A0 },
+            StageInputs with { Colors = StageInputs.Colors! with { FixedScale = 0.5f } },
+            StageInputs with { Viewport = new(180, 90, 15, 15) },
+            StageInputs with { PilotIdentity = Pilot with { Generation = 3 } },
+            StageInputs with { CapturePose = false }
+        };
+        foreach (var inputs in variations)
+        {
+            Assert.Same(prior.Packets, cache.Sample(1, StageInputs).Packets);
+            var actual = cache.Sample(1, inputs);
+            Assert.NotSame(prior.Packets, actual.Packets);
+            AssertStagePacketsEqual(NativeBattleStageModelPackets.Emit([mesh], inputs).Packets, actual.Packets);
+            cache.Sample(1, StageInputs);
+            prior = cache.Sample(1, StageInputs);
+        }
+        using (BattleSceneVisibleArea.Begin(new(0, 0, 20, 20)))
+        {
+            Assert.True(cache.Sample(1, StageInputs).Packets.IsEmpty);
+        }
+        using (NativeBattleSceneCapture.Begin(NativeBattleSceneCaptureKind.Source))
+        {
+            var sample = cache.Sample(1, StageInputs);
+            Assert.Same(NativeBattleSceneCapture.Current, sample.Packets[0].SceneCapture);
+            Assert.NotSame(sample.Packets, cache.Sample(1, StageInputs).Packets);
+        }
+        AssertStagePacketsEqual(prior.Packets, cache.Sample(1, StageInputs).Packets);
+    }
+
+    [Fact]
+    public void ContinuouslyMovingStageDoesNotRetainPacketPages()
+    {
+        NativeBattleStageModelPackets cache = new(101, [Mesh(false, 70) with { StageGroup = 1 }]);
+        WeakReference[] published = EmitMovingStagePackets(cache);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.All(published, page => Assert.False(page.IsAlive));
+        GC.KeepAlive(cache);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference[] EmitMovingStagePackets(NativeBattleStageModelPackets cache)
+    {
+        WeakReference[] published = new WeakReference[10];
+        for (int step = 0; step < published.Length; step++)
+        {
+            var inputs = StageInputs with { Projection = Projection with { OffsetX = checked((short)(160 + step)) } };
+            published[step] = new(cache.Sample(1, inputs).Packets);
+        }
+        return published;
+    }
+
+    private static void AssertStagePacketsEqual(NativeBattleModelPrimitiveBatch expected, NativeBattleModelPrimitiveBatch actual)
+    {
+        Assert.Equal(expected.Count, actual.Count);
+        for (int index = 0; index < expected.Count; index++)
+        {
+            NativeBattleModelPrimitive before = expected[index];
+            NativeBattleModelPrimitive after = actual[index];
+            Assert.Equal(before.Bucket, after.Bucket);
+            Assert.Equal(before.PhysicalWriteMask, after.PhysicalWriteMask);
+            Assert.True(before.Words.AsSpan().SequenceEqual(after.Words.AsSpan()));
+            Assert.True(before.VertexPayload4.AsSpan().SequenceEqual(after.VertexPayload4.AsSpan()));
+            Assert.True(before.ProjectedCoordinates!.Value.AsSpan().SequenceEqual(after.ProjectedCoordinates!.Value.AsSpan()));
+            Assert.Equal(before.PilotGeometry is { } left ? left with { ModelPose = null } : null, after.PilotGeometry is { } right ? right with { ModelPose = null } : null);
+            Assert.Same(before.SceneCapture, after.SceneCapture);
+        }
+    }
 
     [Theory]
     [InlineData(false, false)]

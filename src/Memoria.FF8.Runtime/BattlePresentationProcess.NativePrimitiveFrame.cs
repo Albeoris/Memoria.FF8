@@ -10,6 +10,7 @@ public sealed partial class BattlePresentationProcess
     private ImmutableArray<NativeBattlePilotStageGroup> nativePilotStageGroups = [];
     private NativeBattlePrimitiveDrawMode? nativePilotStageDrawMode;
     private NativeBattleBodyPacketCycles? nativeBodyPacketCycles;
+    private NativeBattleStageModelPackets? nativeStageModelPackets;
 
     private void InitializeNativePrimitiveDepth47CE10()
     {
@@ -95,6 +96,18 @@ public sealed partial class BattlePresentationProcess
     {
         ImmutableArray<NativeBattleRawMesh> geometry = RequireNativeStageGeometry();
         NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native500FD0 packet submission requires its prior camera/register owner.");
+        bool publishWorldPose = (graphics.Flags & 4) != 0 && stage.ResourceStageId.HasValue;
+        if (stage.ResourceStageId is int stageId && stage.MutableGeometry is null && NativeStage?.MutableGeometry is null && NativeBattleSceneCapture.Current is null)
+        {
+            if (nativeStageModelPackets is null || !nativeStageModelPackets.Owns(stageId, geometry))
+            {
+                nativeStageModelPackets = new(stageId, geometry);
+            }
+        }
+        else
+        {
+            nativeStageModelPackets = null;
+        }
         ImmutableArray<NativeBattlePilotStageGroup>.Builder? stageGroups = null;
         int[] bases = [4126, 4122, NativeBattleGeometryPackets.MainSceneTableBase, 4382];
         byte[] shifts = [8, 14, NativeBattleGeometryPackets.MainSceneDepthShift, 16];
@@ -103,22 +116,31 @@ public sealed partial class BattlePresentationProcess
             NativeBattleStageGroup group = stage.Groups[index];
             if ((group.Flags & 3) != 3)
             {
+                nativeStageModelPackets?.ClearSample(index);
                 continue;
             }
             if (!ResetAndEnterNativeModelRenderer5099D0(group.ColorFlags))
             {
+                nativeStageModelPackets?.ClearSample(index);
                 continue;
             }
-            ImmutableArray<NativeBattleRawMesh> meshes = geometry.Where(mesh => mesh.StageGroup == index).ToImmutableArray();
+            ImmutableArray<NativeBattleRawMesh> meshes = nativeStageModelPackets?.Meshes(index) ?? geometry.Where(mesh => mesh.StageGroup == index).ToImmutableArray();
             NativeBattlePilotVisualIdentity? identity = NativePilotSceneIdentity(NativeBattlePilotStageGroup.StageRenderer, index);
-            NativeBattlePilotModelPose? pose = null;
-            if (identity is { } visual && !meshes.IsEmpty && (graphics.Flags & 4) != 0 && stage.ResourceStageId.HasValue && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection))
+            bool capturePose = identity.HasValue && !meshes.IsEmpty && publishWorldPose && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection);
+            NativeBattleSummonColors? colors = this.resources.NativeGraphics!.Rules.SummonColors;
+            NativeBattleStageModelPackets.Inputs inputs = new(group.Matrices, projection, group.ColorFlags, group.ColorDepth, bases[index], shifts[index], colors, SceneGeometryViewport, identity, capturePose);
+            NativeBattleStageModelPackets.SampledPackets sample = nativeStageModelPackets is { } cached && capturePose
+                ? cached.Sample(index, inputs)
+                : NativeBattleStageModelPackets.Emit(meshes, inputs);
+            if (!capturePose)
             {
-                pose = NativeBattlePilotModelPose.Capture(meshes, group.Matrices, projection, visual, 257, true, true);
-                (stageGroups ??= ImmutableArray.CreateBuilder<NativeBattlePilotStageGroup>()).Add(new(index, pose, group.ColorFlags, group.ColorDepth, bases[index], shifts[index], this.resources.NativeGraphics!.Rules.SummonColors));
+                nativeStageModelPackets?.ClearSample(index);
             }
-            NativeBattleModelPrimitiveBatch primitives = NativeBattleRawGeometryPackets.EmitModel5099D0(meshes, group.Matrices, projection, group.ColorFlags, uint.MaxValue, group.ColorDepth, bases[index], shifts[index], null, this.resources.NativeGraphics!.Rules.SummonColors, viewport: SceneGeometryViewport, pilotIdentity: identity, capturedPose: pose);
-            graphics = AppendNativeModelRendererPackets(graphics, primitives, !meshes.IsEmpty, stage.ResourceStageId is int stageId ? $"battle/a0stg{stageId:000}.x" : null);
+            if (sample.Pose is { } pose)
+            {
+                (stageGroups ??= ImmutableArray.CreateBuilder<NativeBattlePilotStageGroup>()).Add(new(index, pose, group.ColorFlags, group.ColorDepth, bases[index], shifts[index], colors));
+            }
+            graphics = AppendNativeModelRendererPackets(graphics, sample.Packets, !meshes.IsEmpty, stage.ResourceStageId is int textureStageId ? $"battle/a0stg{textureStageId:000}.x" : null);
         }
         nativePilotStageGroups = stageGroups?.ToImmutable() ?? [];
         return graphics;
