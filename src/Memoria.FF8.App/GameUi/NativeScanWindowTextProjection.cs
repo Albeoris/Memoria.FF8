@@ -39,15 +39,15 @@ internal static class NativeScanWindowTextProjection
             (NativeBattleScanByteOwner clipped, bool visible) = NativeBattleScanDrawRectangles.ClipForPresentation4B6400(backend, drawArea);
             windows = windows with { BackendRows = windows.BackendRows.SetItem(index, clipped.WriteByte(0x35, visible ? (byte)1 : (byte)0)) };
         }
-        return Project(frame with { Windows = windows }, services, language);
+        return Project(ReferenceEquals(windows, frame.Windows) ? frame : frame with { Windows = windows }, services, language);
     }
 
     public static IReadOnlyList<NativeScanWindowText> Project(NativeBattleScanTextFrame frame, NativeBattleScanTextExpansionServices services, string language)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(services);
-        List<NativeScanWindowText> windows = [];
-        FF8Encoding encoding = Memoria.FF8.Assets.NativeTextEncoding.Create(language);
+        List<NativeScanWindowText>? windows = null;
+        FF8Encoding? encoding = null;
         for (int index = 0; index < 8; index++)
         {
             NativeBattleScanByteOwner row = frame.Windows.Row(index);
@@ -73,6 +73,7 @@ internal static class NativeScanWindowTextProjection
             }
             while (source != 0)
             {
+                encoding ??= Memoria.FF8.Assets.NativeTextEncoding.Create(language);
                 int maximum = lineIndex < row.ReadByte(0x22) ? -1 : row.ReadByte(0x20);
                 working = NativeBattleScanTextExpansion.Expand4B8B30(working, source, maximum, services);
                 NativeBattleScanTextLineStep next = NativeBattleScanTextExpansion.AdvanceLine4B8AC0(working with { Formatting1D7660C = (byte)style }, source, services.ReadOriginalByte);
@@ -134,13 +135,13 @@ internal static class NativeScanWindowTextProjection
                 lineIndex++;
                 y += 16;
             }
-            windows.Add(new(index, Rect(backend, 0x18), Rect(backend, 0x24), row.ReadWord(0x1C), row.ReadWord(0x1A), backend.ReadByte(0x37), lines)
+            (windows ??= []).Add(new(index, Rect(backend, 0x18), Rect(backend, 0x24), row.ReadWord(0x1C), row.ReadWord(0x1A), backend.ReadByte(0x37), lines)
             {
                 OriginalRectangle = Rect(row, 0),
                 BackendFlags38 = backend.ReadByte(0x38)
             });
         }
-        return windows;
+        return windows is null ? [] : windows;
     }
 
     private static bool CanDraw(NativeBattleScanByteOwner backend) => backend.ReadByte(0x34) != 0 && backend.ReadByte(0x35) != 0 && backend.ReadByte(0x36) == 0;
