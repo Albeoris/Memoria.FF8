@@ -8,8 +8,13 @@ public sealed partial class DemasterTextureResolver
 {
     private const string ContentUploadLayout = "demaster-content-upload";
     private const string ContentUploadPrefix = "hashOutput/";
+    private const int MaximumContentImages = 32;
+    private const long MaximumContentImageBytes = 64L * 1024 * 1024;
     private readonly ConditionalWeakTable<TextureBuildContext, ContentUploadRecognition> contentUploads = new();
     private readonly Dictionary<ulong, ulong> contentUploadHashes = [];
+    private readonly Dictionary<ModFile, LinkedListNode<ContentImage>> contentImages = [];
+    private readonly LinkedList<ContentImage> recentContentImages = [];
+    private long retainedContentImageBytes;
     private bool? hasContentUploadTargets;
 
     private TextureReplacement? ResolveContentUpload(TextureBuildContext context)
@@ -39,7 +44,7 @@ public sealed partial class DemasterTextureResolver
                 }
                 contentUploadHashes[fingerprint.High64] = fingerprint.Low64;
             }
-            DecodedModImage decoded = ModImageDecoder.Decode(file);
+            DecodedModImage decoded = ReadContentImage(file);
             if (decoded.Image.Width <= 0 || decoded.Image.Height <= 0 || decoded.Image.Width % upload.Width != 0 || decoded.Image.Height % upload.Height != 0 || decoded.Image.Width / upload.Width != decoded.Image.Height / upload.Height)
             {
                 throw ContentUploadFailure(file, "Demaster content texture requires equal positive integral scaling of the native upload canvas.");
@@ -77,6 +82,46 @@ public sealed partial class DemasterTextureResolver
             return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly());
         }
         return null;
+    }
+
+    private DecodedModImage ReadContentImage(ModFile file)
+    {
+        lock (contentImages)
+        {
+            if (contentImages.TryGetValue(file, out LinkedListNode<ContentImage>? cached))
+            {
+                recentContentImages.Remove(cached);
+                recentContentImages.AddFirst(cached);
+                return cached.Value.Decoded;
+            }
+        }
+
+        DecodedModImage decoded = ModImageDecoder.Decode(file);
+        long bytes = decoded.MipLevels.Sum(image => image.Pixels.LongLength * 4);
+        if (bytes > MaximumContentImageBytes)
+        {
+            return decoded;
+        }
+
+        lock (contentImages)
+        {
+            if (contentImages.TryGetValue(file, out LinkedListNode<ContentImage>? existing))
+            {
+                recentContentImages.Remove(existing);
+                recentContentImages.AddFirst(existing);
+                return existing.Value.Decoded;
+            }
+            // Ordered upload contexts can retire between uses of the same installed image.
+            while (recentContentImages.Last is { } oldest && (contentImages.Count >= MaximumContentImages || retainedContentImageBytes > MaximumContentImageBytes - bytes))
+            {
+                retainedContentImageBytes -= oldest.Value.Bytes;
+                contentImages.Remove(oldest.Value.File);
+                recentContentImages.RemoveLast();
+            }
+            contentImages.Add(file, recentContentImages.AddFirst(new ContentImage(file, decoded, bytes)));
+            retainedContentImageBytes += bytes;
+            return decoded;
+        }
     }
 
     private static ContentUploadRecognition RecognizeContentUpload(TextureSourceUpload upload)
@@ -117,4 +162,5 @@ public sealed partial class DemasterTextureResolver
     }
 
     private sealed record ContentUploadRecognition(DemasterTextureFingerprint? Fingerprint);
+    private sealed record ContentImage(ModFile File, DecodedModImage Decoded, long Bytes);
 }

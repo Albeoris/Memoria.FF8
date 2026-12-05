@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Albeoris.Games.FF8.Imaging;
 using ImageMagick;
 using Memoria.FF8.Resources;
@@ -27,6 +28,33 @@ public sealed class DemasterContentUploadTests
             Assert.Same(decoded.MipLevels[level], first.MipLevels[level]);
             Assert.Same(first.MipLevels[level], second.MipLevels[level]);
         }
+    }
+
+    [Fact]
+    public void SelectedUploadRetainsItsDecodedMipChainAcrossRetiredContexts()
+    {
+        string stem = Target(Context());
+        DemasterTextureResolver resolver = Resolver(Dds(stem + ".dds", 32, 16));
+        WeakReference<PixelImage>[] previous = ResolveMipReferences(resolver);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        TextureReplacement next = Assert.IsType<TextureReplacement>(resolver.Resolve(Context()));
+        for (int level = 0; level < previous.Length; level++)
+        {
+            Assert.True(previous[level].TryGetTarget(out PixelImage? image));
+            Assert.Same(image, next.MipLevels![level]);
+        }
+
+        TextureReplacement updated = Assert.IsType<TextureReplacement>(Resolver(Dds(stem + ".dds", 48, 24)).Resolve(Context()));
+        Assert.NotSame(next.Image, updated.Image);
+        Assert.Equal(48, updated.Image.Width);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<PixelImage>[] ResolveMipReferences(DemasterTextureResolver resolver)
+    {
+        TextureReplacement replacement = Assert.IsType<TextureReplacement>(resolver.Resolve(Context()));
+        return replacement.MipLevels!.Select(image => new WeakReference<PixelImage>(image)).ToArray();
     }
 
     [Fact]
