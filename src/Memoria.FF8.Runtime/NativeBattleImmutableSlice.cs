@@ -3,6 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
+internal readonly record struct NativeBattleImmutableSliceAddress(int Page, ushort Start, ushort Count)
+{
+    internal bool IsEmpty => Page == 0;
+}
+
 /// <summary>A value span retained on an owned immutable packet page.</summary>
 internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
 {
@@ -43,10 +48,26 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
         return new(values, 0, values.IsDefault ? 0 : values.Length);
     }
 
+    internal readonly struct PageTable(ImmutableArray<T[]> pages)
+    {
+        internal NativeBattleImmutableSlice<T> Read(NativeBattleImmutableSliceAddress address)
+        {
+            if (address.IsEmpty)
+            {
+                return ImmutableArray<T>.Empty;
+            }
+            T[] page = pages[address.Page - 1];
+            // An oversized slice has an exact page of its own.
+            int count = address.Count == 0 ? page.Length : address.Count;
+            return new(ImmutableCollectionsMarshal.AsImmutableArray(page), address.Start, count);
+        }
+    }
+
     /// <summary>Appends disjoint slices. A batch never publishes its slices before freezing all its builders.</summary>
-    internal sealed class Builder
+    internal sealed class Builder(bool indexPages = false)
     {
         private const int PageLength = 512;
+        private readonly List<T[]>? pages = indexPages ? [] : null;
         private T[]? active;
         private int length;
         private bool frozen;
@@ -64,12 +85,29 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
             if (active is null || active.Length - length < values.Length)
             {
                 active = new T[Math.Max(PageLength, values.Length)];
+                pages?.Add(active);
                 length = 0;
             }
             values.CopyTo(active.AsSpan(length));
             NativeBattleImmutableSlice<T> result = new(ImmutableCollectionsMarshal.AsImmutableArray(active), length, values.Length);
             length += values.Length;
             return result;
+        }
+
+        internal NativeBattleImmutableSliceAddress AppendAddress(ReadOnlySpan<T> values)
+        {
+            List<T[]> indexed = pages ?? throw new InvalidOperationException("Packet slice addresses require their page table owner.");
+            NativeBattleImmutableSlice<T> slice = Append(values);
+            return slice.IsEmpty ? default : new(indexed.Count, checked((ushort)slice.start), slice.Length > ushort.MaxValue ? (ushort)0 : (ushort)slice.Length);
+        }
+
+        internal PageTable FreezePageTable()
+        {
+            List<T[]> indexed = pages ?? throw new InvalidOperationException("Packet slice addresses require their page table owner.");
+            ImmutableArray<T[]> retained = [.. indexed];
+            indexed.Clear();
+            Freeze();
+            return new(retained);
         }
 
         internal void Freeze()

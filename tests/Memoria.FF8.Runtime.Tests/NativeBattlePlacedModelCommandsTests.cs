@@ -69,6 +69,9 @@ public sealed class NativeBattlePlacedModelCommandsTests
         Assert.True(Unsafe.AreSame(ref Unsafe.AsRef(in frame.LastCommands[256]), ref Unsafe.AsRef(in fork.LastCommands[256])));
         NativeBattleLogicalCommandReference retained = fork.LastCommands[256].Command;
         working.ResetAfterDraw45D080();
+        var next = NativeBattleLogicalPasses.Execute(Insert(Placement(523, 23)), Tables, Mode, 1);
+        Assert.Equal(1046, next.Commands.Length);
+        Assert.Equal(authoredJson, JsonSerializer.Serialize(fork.LastCommands));
         Assert.True(retained.HasModelPlacement);
         Assert.True(retained.HasSameOwner(actual.Commands[256].Command));
         Assert.Equal(0x20000003u, retained.WordSpan[0]);

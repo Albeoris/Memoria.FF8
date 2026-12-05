@@ -30,7 +30,7 @@ internal readonly record struct NativeBattleModelPrimitive(int Bucket, NativeBat
     }
 }
 
-internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Emission, NativeBattleImmutableSlice<uint> Words, NativeBattleImmutableSlice<int> VertexPayload4, NativeBattleImmutableSlice<BattleSceneScreenPoint> ProjectedCoordinates, ImmutableArray<NativeBattleGfPacketByteState> PhysicalWriteMask, NativeBattlePilotGeometryReference Pilot);
+internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Emission, NativeBattleImmutableSliceAddress Words, NativeBattleImmutableSliceAddress VertexPayload4, NativeBattleImmutableSliceAddress ProjectedCoordinates, ImmutableArray<NativeBattleGfPacketByteState> PhysicalWriteMask, NativeBattlePilotGeometryReference Pilot);
 
 internal readonly record struct NativeBattleModelEmission(string? PresentationActorId, NativeBattleModelTextureOwner? ModelTextureOwner, NativeBattleSceneCapture? SceneCapture, NativeBattlePilotVisualIdentity PilotIdentity, bool PilotContinuous, bool PilotScreenSpace)
 {
@@ -79,12 +79,18 @@ internal sealed class NativeBattleModelPrimitiveBatch
     private const int PageSize = 64;
     private readonly ImmutableArray<NativeBattleModelPrimitiveRow[]> pages;
     private readonly NativeBattleModelEmissionStorage? emissions;
+    private readonly NativeBattleImmutableSlice<uint>.PageTable words;
+    private readonly NativeBattleImmutableSlice<int>.PageTable depths;
+    private readonly NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions;
     private readonly ImmutableArray<NativeBattleGeometryPrimitive> objects;
 
-    private NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleModelPrimitiveRow[]> pages, int count, NativeBattleModelEmissionStorage emissions)
+    private NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleModelPrimitiveRow[]> pages, int count, NativeBattleModelEmissionStorage emissions, NativeBattleImmutableSlice<uint>.PageTable words, NativeBattleImmutableSlice<int>.PageTable depths, NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions)
     {
         this.pages = pages;
         this.emissions = emissions;
+        this.words = words;
+        this.depths = depths;
+        this.positions = positions;
         Count = count;
     }
 
@@ -109,10 +115,10 @@ internal sealed class NativeBattleModelPrimitiveBatch
             }
             ref readonly NativeBattleModelPrimitiveRow row = ref ReadRow(index);
             ref readonly NativeBattleModelEmission emission = ref emissions!.Read(row.Emission);
-            return new(row.Bucket, row.Words, row.VertexPayload4)
+            return new(row.Bucket, ReadWords(in row), ReadVertexPayload4(in row))
             {
                 PhysicalWriteMask = row.PhysicalWriteMask,
-                ProjectedCoordinates = ReadProjectedCoordinates(index),
+                ProjectedCoordinates = ReadProjectedCoordinates(in row),
                 Pilot = row.Pilot,
                 PresentationActorId = emission.PresentationActorId,
                 ModelTextureOwner = emission.ModelTextureOwner,
@@ -126,16 +132,18 @@ internal sealed class NativeBattleModelPrimitiveBatch
     private ref readonly NativeBattleModelEmission ReadEmission(int index) => ref ReadRawEmission(ReadRow(index).Emission);
 
     internal int ReadBucket(int index) => UsesRawRows ? ReadRow(index).Bucket : objects[index].Bucket;
-    internal NativeBattleImmutableSlice<uint> ReadWords(int index) => UsesRawRows ? ReadRow(index).Words : (NativeBattleImmutableSlice<uint>)objects[index].Words;
-    internal NativeBattleImmutableSlice<int> ReadVertexPayload4(int index) => UsesRawRows ? ReadRow(index).VertexPayload4 : (NativeBattleImmutableSlice<int>)objects[index].VertexPayload4;
+    internal NativeBattleImmutableSlice<uint> ReadWords(int index) => UsesRawRows ? ReadWords(in ReadRow(index)) : (NativeBattleImmutableSlice<uint>)objects[index].Words;
+    internal NativeBattleImmutableSlice<int> ReadVertexPayload4(int index) => UsesRawRows ? ReadVertexPayload4(in ReadRow(index)) : (NativeBattleImmutableSlice<int>)objects[index].VertexPayload4;
+    internal NativeBattleImmutableSlice<uint> ReadWords(in NativeBattleModelPrimitiveRow row) => words.Read(row.Words);
+    internal NativeBattleImmutableSlice<int> ReadVertexPayload4(in NativeBattleModelPrimitiveRow row) => depths.Read(row.VertexPayload4);
+    internal NativeBattleImmutableSlice<BattleSceneScreenPoint>? ReadProjectedCoordinates(in NativeBattleModelPrimitiveRow row) => row.ProjectedCoordinates.IsEmpty ? null : positions.Read(row.ProjectedCoordinates);
     internal NativeBattleImmutableSlice<BattleSceneScreenPoint>? ReadProjectedCoordinates(int index)
     {
         if (!UsesRawRows)
         {
             return objects[index].ProjectedCoordinates;
         }
-        NativeBattleImmutableSlice<BattleSceneScreenPoint> coordinates = ReadRow(index).ProjectedCoordinates;
-        return coordinates.IsDefault ? null : coordinates;
+        return ReadProjectedCoordinates(in ReadRow(index));
     }
     internal NativeBattlePilotGeometryReference ReadPilot(int index) => UsesRawRows ? ReadRow(index).Pilot : (NativeBattlePilotGeometryReference)objects[index].PilotGeometry;
     internal string? ReadPresentationActorId(int index) => UsesRawRows ? ReadEmission(index).PresentationActorId : objects[index].PresentationActorId;
@@ -156,9 +164,9 @@ internal sealed class NativeBattleModelPrimitiveBatch
         private int count;
         private bool frozen;
         private NativeBattleModelPilotPage? pilotPage;
-        private readonly NativeBattleImmutableSlice<uint>.Builder words = new();
-        private readonly NativeBattleImmutableSlice<int>.Builder depths = new();
-        private readonly NativeBattleImmutableSlice<BattleSceneScreenPoint>.Builder positions = new();
+        private readonly NativeBattleImmutableSlice<uint>.Builder words = new(indexPages: true);
+        private readonly NativeBattleImmutableSlice<int>.Builder depths = new(indexPages: true);
+        private readonly NativeBattleImmutableSlice<BattleSceneScreenPoint>.Builder positions = new(indexPages: true);
 
         internal int BeginEmission(in NativeBattleModelEmission emission) => emissions.Add(emission);
 
@@ -174,7 +182,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
             {
                 pages.Add(new NativeBattleModelPrimitiveRow[PageSize]);
             }
-            pages[count / PageSize][count % PageSize] = new(bucket, emission, words.Append(packet), depths.Append(vertexDepths), coordinates.IsEmpty ? default : positions.Append(coordinates), mask, geometry);
+            pages[count / PageSize][count % PageSize] = new(bucket, emission, words.AppendAddress(packet), depths.AppendAddress(vertexDepths), positions.AppendAddress(coordinates), mask, geometry);
             count++;
         }
 
@@ -201,10 +209,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
             RequireOpen();
             frozen = true;
             emissions.Freeze();
-            words.Freeze();
-            depths.Freeze();
-            positions.Freeze();
-            return new(pages.ToImmutableArray(), count, emissions);
+            return new(pages.ToImmutableArray(), count, emissions, words.FreezePageTable(), depths.FreezePageTable(), positions.FreezePageTable());
         }
     }
 }

@@ -35,7 +35,7 @@ public readonly ref struct NativeBattleLogicalCommandView
         ref readonly NativeBattleModelEmission emission = ref placement.Batch.ReadRawEmission(row.Emission);
         Packet = placement.ReadPacket(index);
         WordOffset = 1;
-        WordSpan = row.Words.AsSpan()[1..];
+        WordSpan = placement.Batch.ReadWords(in row).AsSpan()[1..];
         Opcode = (byte)(WordSpan[0] >> 24);
         Flags20 = row.VertexPayload4.IsEmpty ? (ushort)1 : (ushort)0;
         ModuleDraw = placement.ModuleDraw;
@@ -48,9 +48,10 @@ public readonly ref struct NativeBattleLogicalCommandView
         Pilot = row.Pilot;
 
         hasVertexPayload = true;
-        vertexPayload = row.VertexPayload4.AsSpan();
-        HasProjectedCoordinates = !row.ProjectedCoordinates.IsDefault;
-        ProjectedCoordinateSpan = row.ProjectedCoordinates.AsSpan();
+        vertexPayload = placement.Batch.ReadVertexPayload4(in row).AsSpan();
+        NativeBattleImmutableSlice<BattleSceneScreenPoint>? coordinates = placement.Batch.ReadProjectedCoordinates(in row);
+        HasProjectedCoordinates = coordinates.HasValue;
+        ProjectedCoordinateSpan = coordinates.GetValueOrDefault().AsSpan();
     }
 
     public NativeBattlePrimitiveReference Packet { get; }

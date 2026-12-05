@@ -1,4 +1,7 @@
-﻿namespace Memoria.FF8.Runtime;
+﻿using System.Buffers;
+using System.Runtime.CompilerServices;
+
+namespace Memoria.FF8.Runtime;
 
 /// <summary>Owned fixed pages shared by the ordering traversal and published command deliveries.</summary>
 internal readonly record struct NativeBattleCommandPages<T> where T : struct
@@ -69,7 +72,7 @@ internal readonly record struct NativeBattleCommandPages<T> where T : struct
         internal void Reset() => index = -1;
     }
 
-    internal sealed class Builder
+    internal sealed class Builder(bool rentPages = false) : IDisposable
     {
         private List<T[]>? pages;
         private int length;
@@ -81,7 +84,16 @@ internal readonly record struct NativeBattleCommandPages<T> where T : struct
             int offset = length % PageSize;
             if (offset == 0)
             {
-                (pages ??= []).Add(new T[PageSize]);
+                List<T[]> active = pages ??= [];
+                if (rentPages)
+                {
+                    active.EnsureCapacity(active.Count + 1);
+                    active.Add(ArrayPool<T>.Shared.Rent(PageSize));
+                }
+                else
+                {
+                    active.Add(new T[PageSize]);
+                }
             }
             pages![^1][offset] = command;
             length++;
@@ -90,10 +102,63 @@ internal readonly record struct NativeBattleCommandPages<T> where T : struct
         internal NativeBattleCommandPages<T> Freeze()
         {
             RequireOpen();
+            if (rentPages)
+            {
+                throw new InvalidOperationException("Rented command pages cannot be published.");
+            }
             frozen = true;
             NativeBattleCommandPages<T> result = pages is null ? Empty : new(pages.ToArray(), length);
             pages = null;
             return result;
+        }
+
+        internal ReadOnlyRows Borrow()
+        {
+            RequireOpen();
+            if (!rentPages)
+            {
+                throw new InvalidOperationException("Only temporary command pages may be borrowed.");
+            }
+            frozen = true;
+            return new(this, length);
+        }
+
+        public void Dispose()
+        {
+            if (rentPages && pages is not null)
+            {
+                foreach (T[] page in pages)
+                {
+                    ArrayPool<T>.Shared.Return(page, clearArray: RuntimeHelpers.IsReferenceOrContainsReferences<T>());
+                }
+                pages = null;
+            }
+            frozen = true;
+        }
+
+        internal ref struct ReadOnlyRows(Builder builder, int length)
+        {
+            private int index = -1;
+
+            public readonly ReadOnlyRows GetEnumerator() => this;
+
+            public bool MoveNext()
+            {
+                if (index < length)
+                {
+                    index++;
+                }
+                return index < length;
+            }
+
+            public readonly ref readonly T Current
+            {
+                get
+                {
+                    List<T[]> active = builder.pages ?? throw new ObjectDisposedException(nameof(Builder));
+                    return ref active[index / PageSize][index % PageSize];
+                }
+            }
         }
 
         private void RequireOpen()

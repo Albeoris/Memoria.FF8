@@ -114,6 +114,30 @@ public sealed class NativeBattleModelPrimitiveBatchTests
     }
 
     [Fact]
+    public void IndexedPayloadsPreserveEmptyPagesAndSeparatelyOwnedLargeSlices()
+    {
+        NativeBattleImmutableSlice<uint>.Builder builder = new(indexPages: true);
+        NativeBattleImmutableSliceAddress first = builder.AppendAddress([7, 11]);
+        NativeBattleImmutableSliceAddress empty = builder.AppendAddress([]);
+        uint[] full = new uint[ushort.MaxValue + 1];
+        full[0] = 88;
+        full[^1] = 99;
+        NativeBattleImmutableSliceAddress large = builder.AppendAddress(full);
+        NativeBattleImmutableSliceAddress last = builder.AppendAddress([53]);
+        NativeBattleImmutableSlice<uint>.PageTable pages = builder.FreezePageTable();
+        full[^1] = 0;
+
+        Assert.True(pages.Read(first).AsSpan().SequenceEqual([7u, 11u]));
+        Assert.False(pages.Read(empty).IsDefault);
+        Assert.True(pages.Read(empty).IsEmpty);
+        Assert.Equal(full.Length, pages.Read(large).Length);
+        Assert.Equal(88u, pages.Read(large)[0]);
+        Assert.Equal(99u, pages.Read(large)[full.Length - 1]);
+        Assert.Equal(53u, pages.Read(last)[0]);
+        Assert.Throws<InvalidOperationException>(() => builder.AppendAddress([1]));
+    }
+
+    [Fact]
     public void Model_emission_reduces_allocated_bytes_without_dropping_pilot_geometry()
     {
         NativeBattleRawMesh mesh = Mesh(false, 2048);

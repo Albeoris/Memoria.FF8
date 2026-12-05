@@ -1545,6 +1545,13 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
 
     internal NativeBattleCommandPages<NativeBattleLogicalCommandReference> TraverseReferences(ImmutableArray<byte> wordLengths, Func<NativeBattlePrimitiveReference, int, byte[]>? readPhysical = null, uint? initialOrderingAddress = null, Func<uint, NativeBattleAddressedOrderingRoot>? readAddressedRoot = null)
     {
+        NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder commands = new();
+        TraverseReferences(commands, wordLengths, readPhysical, initialOrderingAddress, readAddressedRoot);
+        return commands.Freeze();
+    }
+
+    internal void TraverseReferences(NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder commands, ImmutableArray<byte> wordLengths, Func<NativeBattlePrimitiveReference, int, byte[]>? readPhysical = null, uint? initialOrderingAddress = null, Func<uint, NativeBattleAddressedOrderingRoot>? readAddressedRoot = null)
+    {
         if (Table.IsDefault || Table.Length != NativeBattlePrimitiveOrdering.BattleTableLength || Proxies.IsDefault || Packets.IsDefault || wordLengths.IsDefault || wordLengths.Length != 256)
         {
             throw new InvalidDataException("Native logical OT requires its original4386 roots, proxy bank and command length table.");
@@ -1560,7 +1567,6 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         Span<ulong> visited = stackalloc ulong[(boundedVisits + 63) / 64];
         visited.Clear();
         HashSet<(byte Bank, bool Proxy, int Index)>? otherVisited = null;
-        NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder commands = new();
         NativeBattlePrimitiveLink cursor = new(false, initialOrderingAddress is null ? Table.Length - 1 : -1);
         uint? addressedRoot = initialOrderingAddress;
         int bucket = Table.Length - 1;
@@ -1686,8 +1692,6 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             }
             Follow(nextAddress);
         }
-        return commands.Freeze();
-
         void Follow(uint nextAddress)
         {
             if ((nextAddress & 0xFFFFFFu) == 0xFFFFFFu)
@@ -1800,11 +1804,12 @@ public static class NativeBattleLogicalPasses
             }
         }
         context?.BeginOrdering();
-        NativeBattleCommandPages<NativeBattleLogicalCommandReference> commands;
+        using NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder traversal = new(rentPages: true);
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingTraversal))
         {
-            commands = ordering.TraverseReferences(tables.WordLengths, readPhysical);
+            ordering.TraverseReferences(traversal, tables.WordLengths, readPhysical);
         }
+        var commands = traversal.Borrow();
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingOwnerValidation))
         {
             foreach (ref readonly NativeBattleLogicalCommandReference command in commands)
