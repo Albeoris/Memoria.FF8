@@ -34,8 +34,15 @@ public static class NativeBattleSupportPolicy
 
     public static byte? RollGilgamesh(byte flags, bool hasGuardianLevel, bool summonOccupied, bool alreadyUsed, bool entry, Func<int> nextRandomByte)
     {
-        return hasGuardianLevel && (flags & 8) != 0 && !summonOccupied && !alreadyUsed && nextRandomByte() <= (entry ? 8 : 12)
+        return HasGilgameshUnlock(flags, hasGuardianLevel) && !summonOccupied && !alreadyUsed && nextRandomByte() <= (entry ? 8 : 12)
             ? checked((byte)(nextRandomByte() / 64 + 7)) : null;
+    }
+
+    internal const byte GilgameshUnlock = 8;
+
+    internal static bool HasGilgameshUnlock(byte flags, bool hasGuardianLevel)
+    {
+        return hasGuardianLevel && (flags & GilgameshUnlock) != 0;
     }
 
     public static bool RollPhoenix(bool enabled, bool excludedEncounter, bool summonOccupied, bool eligibleParty, bool eligibleEnemy, Func<int> nextRandomByte)

@@ -19,6 +19,10 @@ public sealed partial class BattleSession
 {
     private NativeBattleSupportState? nativeSupport;
 
+    public bool HasNativeGilgameshSupport => nativeSupport is not null &&
+        (definition.NativeSavedBattleFlagsKnownMask & NativeBattleSupportPolicy.GilgameshUnlock) != 0 &&
+        NativeBattleSupportPolicy.HasGilgameshUnlock(CurrentNativeSavedBattleFlags(), HasAcquiredGuardianForce);
+
     private void InitializeNativeSupportState()
     {
         nativeSupport = definition.NativeSupportRules is null ? null : new(false, 0, 0);

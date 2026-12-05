@@ -7,6 +7,49 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledBattleCommonTexturePreparationTests
 {
     [Fact]
+    public async Task PreparedGilgameshOpeningUsesTheLivePagesOnlyWhenUnlocked()
+    {
+        string? mods = Environment.GetEnvironmentVariable("MEMORIA_FF8_PRELOAD_MODS_DIRECTORY");
+        Assert.SkipUnless(mods is not null && Directory.Exists(mods), "Select an installed content-replacement package for Gilgamesh's opening pages.");
+        using GameResourceHost host = new(TestResources.GameDirectory, watch: false, modsDirectory: mods);
+        using GameAssets game = new(TestResources.GameDirectory, resources: host.Resources);
+        BattleEffectTexturePreparationSource? published = null;
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            host.Pump(force: true);
+            published = host.CaptureBattleEffectTexturePreparation();
+            return published?.Resolver.CanPrepareContentUploads(host.Resources.Source) == true;
+        }, TimeSpan.FromSeconds(15)));
+
+        BattleEffectTexturePreparationSource source = Assert.IsType<BattleEffectTexturePreparationSource>(published);
+        IReadOnlyList<TextureSourceUpload> uploads = NativeBattlePcTextureUploadSource.GilgameshOpeningPages(game);
+        Assert.Equal(2, uploads.Count);
+        HashSet<int> noSelectedEffects = [];
+        int contextCount = host.Resources.CaptureTextureContextsForPreparation().Count;
+        Assert.Null(source.Prepare(noSelectedEffects, game: game));
+        PreparedBattleEffectImages? result = await Task.Run(() => source.Prepare(noSelectedEffects, game: game, hasNativeGilgameshSupport: true));
+        Assert.Equal(contextCount, host.Resources.CaptureTextureContextsForPreparation().Count);
+
+        for (int index = 0; index < uploads.Count; index++)
+        {
+            TextureSourceUpload upload = uploads[index];
+            TextureKey key = new(new("battle/native-pc-texture"), $"prepared-gilgamesh-opening/{index}");
+            TextureBuildContext context = new(key, host.Resources.Source, host.Resources.CatalogGeneration, "native-pc-texture-upload", upload.Width, upload.Height, static () => throw new InvalidOperationException("The selected fixture supplies replacement pixels.")) { NativeUpload = upload };
+            AssetHandle<TextureValue>? live = host.Resources.GetTextureReplacement(context);
+            Assert.SkipUnless(live is not null, "The selected package fixture does not replace both original opening pages.");
+            Assert.Contains(Assert.IsType<PreparedBattleEffectImages>(result).Images, candidate => ReferenceEquals(candidate.Image, live!.Value.Image));
+            host.Resources.Release([key]);
+        }
+
+        PreparedBattleEffectImages prepared = Assert.IsType<PreparedBattleEffectImages>(result);
+        Assert.Equal(2, prepared.Images.Length);
+        Assert.InRange(prepared.GilgameshOpeningBytes, 1, 32L * 1024 * 1024);
+        host.Resources.Prepare(null).Commit();
+        Assert.False(source.IsCurrent);
+        Assert.Null(source.Prepare(noSelectedEffects, game: game, hasNativeGilgameshSupport: true));
+    }
+
+    [Fact]
     public async Task PreparedBahamutOpeningUsesTheTwoCompleteLivePages()
     {
         string? mods = Environment.GetEnvironmentVariable("MEMORIA_FF8_PRELOAD_MODS_DIRECTORY");

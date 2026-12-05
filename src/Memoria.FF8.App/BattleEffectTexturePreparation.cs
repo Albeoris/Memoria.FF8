@@ -13,10 +13,12 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
     private const int MaximumImages = 16;
     private const long MaximumOpeningEncodedBytes = 8L * 1024 * 1024;
     private const long MaximumOpeningMaterializationBytes = 24L * 1024 * 1024;
+    private const int MaximumGilgameshOpeningImages = 2;
+    private const long MaximumGilgameshOpeningBytes = 32L * 1024 * 1024;
 
     internal bool IsCurrent => Resources.CatalogGeneration == CatalogGeneration && ReferenceEquals(Resources.GetSource<INativeBattleGfAtlasSource>(), AtlasSource);
 
-    internal PreparedBattleEffectImages? Prepare(IReadOnlySet<int> effectIdentities, NativeBattleEffectInitializerAsset? commonTexture = null, GameAssets? game = null)
+    internal PreparedBattleEffectImages? Prepare(IReadOnlySet<int> effectIdentities, NativeBattleEffectInitializerAsset? commonTexture = null, GameAssets? game = null, bool hasNativeGilgameshSupport = false)
     {
         if (!IsCurrent)
         {
@@ -26,6 +28,8 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
         ImmutableArray<DecodedModImage>.Builder images = ImmutableArray.CreateBuilder<DecodedModImage>();
         HashSet<PixelImage> seen = new(ReferenceEqualityComparer.Instance);
         long remaining = MaximumDecodedBytes;
+        long gilgameshBytes = 0;
+        int gilgameshImages = 0;
         if (commonTexture is not null && Resolver.CanPrepareContentUploads(Resources.Source))
         {
             PrepareCommon(commonTexture);
@@ -56,7 +60,11 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
         {
             PrepareCompressedOpening(game);
         }
-        return images.Count == 0 || !IsCurrent ? null : new(this, images.ToImmutable());
+        if (hasNativeGilgameshSupport && game is not null && Resolver.CanPrepareContentUploads(Resources.Source))
+        {
+            PrepareGilgameshOpening(game);
+        }
+        return images.Count == 0 || !IsCurrent ? null : new(this, images.ToImmutable(), gilgameshBytes, gilgameshImages);
 
         void PrepareCommon(NativeBattleEffectInitializerAsset texture)
         {
@@ -83,6 +91,31 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             {
                 images.Add(image);
                 remaining -= image.MipLevels.Sum(level => (long)level.Width * level.Height * 4);
+            }
+        }
+
+        void PrepareGilgameshOpening(GameAssets selectedGame)
+        {
+            try
+            {
+                foreach (TextureSourceUpload upload in NativeBattlePcTextureUploadSource.GilgameshOpeningPages(selectedGame))
+                {
+                    if (!IsCurrent || gilgameshImages == MaximumGilgameshOpeningImages || gilgameshBytes >= MaximumGilgameshOpeningBytes)
+                    {
+                        break;
+                    }
+                    DecodedModImage? image = Resolver.PrepareContentUpload(Resources.Source, upload, MaximumGilgameshOpeningBytes - gilgameshBytes);
+                    if (image is not null && seen.Add(image.Image))
+                    {
+                        images.Add(image);
+                        gilgameshBytes += image.MipLevels.Sum(level => (long)level.Width * level.Height * 4);
+                        gilgameshImages++;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+            {
+                // Live texture resolution retains its ordinary validation and fallback.
             }
         }
 
@@ -120,12 +153,16 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
     }
 }
 
-internal sealed record PreparedBattleEffectImages(BattleEffectTexturePreparationSource Source, ImmutableArray<DecodedModImage> Images);
+internal sealed record PreparedBattleEffectImages(BattleEffectTexturePreparationSource Source, ImmutableArray<DecodedModImage> Images, long GilgameshOpeningBytes, int GilgameshOpeningImageCount)
+{
+    // Gilgamesh can start from the native entry callback before any player command.
+    internal IEnumerable<PixelImage> PreloadOrder => Images.TakeLast(GilgameshOpeningImageCount).Concat(Images.SkipLast(GilgameshOpeningImageCount)).Select(image => image.Image);
+}
 
 internal sealed record PreparedBc7Upload(Bc7TextureLevel Source, Rgba32[] Pixels)
 {
 #if MEMORIA_DX12
-    private const long MaximumDecodedBytes = 32L * 1024 * 1024;
+    internal const long MaximumDecodedBytes = 32L * 1024 * 1024;
 
     internal static Dictionary<PixelImage, PreparedBc7Upload>? Prepare(IEnumerable<PixelImage> images, long byteBudget = MaximumDecodedBytes)
     {

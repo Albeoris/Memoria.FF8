@@ -83,12 +83,12 @@ internal sealed partial class RecreateGame
         IReadOnlySet<int> guardianEffects = InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
         BattleScenePresentation scene = new(assets, definition);
         IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu, out int stageImageCount);
-        PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets);
+        PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets, entry.Battle.HasNativeGilgameshSupport);
         Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null;
 #if MEMORIA_DX12
         if (effectImages is not null)
         {
-            decodedUploads = PreparedBc7Upload.Prepare(effectImages.Images.Select(decoded => decoded.Image).Where(image => !GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)));
+            decodedUploads = PreparedBc7Upload.Prepare(effectImages.PreloadOrder.Where(image => !GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)), PreparedBc7Upload.MaximumDecodedBytes + effectImages.GilgameshOpeningBytes);
         }
 #endif
         BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, stageImageCount, effectImages, decodedUploads);
@@ -262,7 +262,7 @@ internal sealed partial class RecreateGame
         }
         PreparedBattleEffectImages? effectImages = prepared.EffectImages?.Source.IsCurrent == true ? prepared.EffectImages : null;
         IReadOnlyList<PixelImage> images = effectImages is null ? prepared.Images :
-            [.. prepared.Images.Take(prepared.StageImageCount), .. effectImages.Images.Select(decoded => decoded.Image), .. prepared.Images.Skip(prepared.StageImageCount)];
+            [.. prepared.Images.Take(prepared.StageImageCount), .. effectImages.PreloadOrder, .. prepared.Images.Skip(prepared.StageImageCount)];
         if (images.Count == 0)
         {
             return;
