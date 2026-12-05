@@ -6,6 +6,34 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleLogicalOrderingTransactionTests
 {
     [Fact]
+    public void OutOfOrderRangeRetainsItsExactInvalidationAcrossSuspendAndReplay()
+    {
+        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+        ImmutableArray<uint> words = [0x04000000, 0x20010203, 1, 2, 3];
+        NativeBattlePrimitiveReference first = new("20DFAB8", 0, 0);
+        NativeBattlePrimitiveReference last = first with { ByteOffset = 40 };
+        NativeBattlePrimitiveReference middle = first with { ByteOffset = 20 };
+        ordering.Prepend(20, first, words, 0, []);
+        ordering.Prepend(21, last, words, 0, []);
+        using NativeBattleLogicalOrderingTransaction transaction = new(ordering);
+        transaction.BeginCheckpoint();
+        using (NativeBattleLogicalOrdering.Builder producer = new(transaction.View))
+        {
+            producer.Prepend(22, middle, words, 0, []);
+            producer.InvalidatePacketRange(middle with { ByteOffset = 28 }, 4);
+            producer.ToImmutable();
+        }
+        Assert.Equal(middle, Assert.Single(transaction.View.Packets, packet => packet.RequiresPhysicalRead).Reference);
+
+        NativeBattleLogicalOrdering.Delta suspended = transaction.SuspendCheckpointDelta();
+        Assert.Equal(new[] { first, last }, transaction.View.Packets.Select(packet => packet.Reference));
+        Assert.All(transaction.View.Packets, packet => Assert.False(packet.RequiresPhysicalRead));
+
+        transaction.ResumeDelta(suspended);
+        Assert.Equal(middle, Assert.Single(transaction.Freeze().Packets, packet => packet.RequiresPhysicalRead).Reference);
+    }
+
+    [Fact]
     public void ModelProducerBatchesShareOneIndexAndCaptureIndependentSerializablePackets()
     {
         NativeBattleLogicalOrdering source = NativeBattleLogicalOrdering.Clear();

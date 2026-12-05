@@ -16,7 +16,9 @@ public sealed partial record NativeBattleLogicalOrdering
             public int Height = 1;
         }
 
+        private readonly List<(int Offset, int Index)> ordered = [];
         private readonly OrderingPages<Node> nodes = new();
+        private bool indexed;
         private int root = NoSlot;
         private int freeHead = NoSlot;
         private int rightmost = NoSlot;
@@ -31,16 +33,37 @@ public sealed partial record NativeBattleLogicalOrdering
 
         public void Clear()
         {
-            nodes.Clear();
-            root = NoSlot;
-            rightmost = NoSlot;
-            freeHead = NoSlot;
+            ordered.Clear();
+            ClearTree();
             MaximumEnd = 0;
         }
 
-        public (int Offset, int Index) ReadKey(int slot) => nodes.Slot(slot).Key;
+        private void ClearTree()
+        {
+            nodes.Clear();
+            indexed = false;
+            root = NoSlot;
+            rightmost = NoSlot;
+            freeHead = NoSlot;
+        }
+
+        public (int Offset, int Index) ReadKey(int slot) => indexed ? nodes.Slot(slot).Key : ordered[slot];
 
         public int FirstAtOrAfter((int Offset, int Index) key)
+        {
+            if (indexed)
+            {
+                return FirstInTreeAtOrAfter(key);
+            }
+            int position = ordered.BinarySearch(key);
+            if (position < 0)
+            {
+                position = ~position;
+            }
+            return position == ordered.Count ? NoSlot : position;
+        }
+
+        private int FirstInTreeAtOrAfter((int Offset, int Index) key)
         {
             int current = root;
             int first = NoSlot;
@@ -62,6 +85,11 @@ public sealed partial record NativeBattleLogicalOrdering
 
         public int Next(int current)
         {
+            if (!indexed)
+            {
+                int next = current + 1;
+                return next < ordered.Count ? next : NoSlot;
+            }
             int right = nodes.Slot(current).Right;
             if (right != NoSlot)
             {
@@ -88,10 +116,48 @@ public sealed partial record NativeBattleLogicalOrdering
 
         public bool Add((int Offset, int Index) key)
         {
+            if (!indexed)
+            {
+                if (ordered.Count == 0 || ordered[^1].CompareTo(key) < 0)
+                {
+                    ordered.Add(key);
+                    return true;
+                }
+                if (ordered.BinarySearch(key) >= 0)
+                {
+                    return false;
+                }
+                IndexOutOfOrderRanges();
+            }
+            return AddToTree(key);
+        }
+
+        private void IndexOutOfOrderRanges()
+        {
+            // Hosted model packet addresses normally follow the write cursor. Index them as a tree
+            // only if an actual out-of-order insertion or removal requires it.
+            try
+            {
+                foreach ((int Offset, int Index) key in ordered)
+                {
+                    AddToTree(key);
+                }
+            }
+            catch
+            {
+                ClearTree();
+                throw;
+            }
+            indexed = true;
+            ordered.Clear();
+        }
+
+        private bool AddToTree((int Offset, int Index) key)
+        {
             int current = root;
             int parent = NoSlot;
             int comparison = 0;
-            if (rightmost != NoSlot && key.CompareTo(ReadKey(rightmost)) > 0)
+            if (rightmost != NoSlot && key.CompareTo(nodes.Slot(rightmost).Key) > 0)
             {
                 // Model packets normally advance a single bank cursor.
                 parent = rightmost;
@@ -133,7 +199,20 @@ public sealed partial record NativeBattleLogicalOrdering
 
         public bool Remove((int Offset, int Index) key)
         {
-            int current = FirstAtOrAfter(key);
+            if (!indexed)
+            {
+                if (ordered.Count != 0 && ordered[^1] == key)
+                {
+                    ordered.RemoveAt(ordered.Count - 1);
+                    return true;
+                }
+                if (ordered.BinarySearch(key) < 0)
+                {
+                    return false;
+                }
+                IndexOutOfOrderRanges();
+            }
+            int current = FirstInTreeAtOrAfter(key);
             if (current == NoSlot || ReadKey(current) != key)
             {
                 return false;
