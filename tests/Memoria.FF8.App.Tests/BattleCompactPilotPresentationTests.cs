@@ -113,6 +113,53 @@ public sealed class BattleCompactPilotPresentationTests
         Assert.Equal(64 * 3, renderer.PilotSubmission.CoveredContinuousCorners);
     }
 
+    [Fact]
+    public void Interpolated_texture_material_keeps_its_ordered_words_and_reselects_a_changed_device_format()
+    {
+        NativeBattlePreparedPresentation earlier = TexturedFrame(1, 0, 0x03E0);
+        NativeBattlePreparedPresentation later = TexturedFrame(2, 10, 0x001F);
+        Capture capture = new();
+        BattleRenderer renderer = new(320, 216) { TriangleRenderer = capture };
+        NativeBattlePrimitiveCapabilities rgb555 = NativeBattlePrimitiveCapabilities.PrimaryRgba8();
+        NativeBattlePrimitiveCapabilities rgb565 = rgb555 with { DirectTextureFormat = NativeBattlePcDirectTextureFormat.Rgb565 };
+
+        renderer.RenderNativePilotPrimitiveFrame(earlier, later, 0.25f, capabilities: rgb555);
+        var firstImage = capture.LastMaterial.Texture!;
+        var firstColor = firstImage[0, 0];
+        TriangleVertex firstVertex = capture.Vertices[0];
+        renderer.RenderNativePilotPrimitiveFrame(earlier, later, 0.75f, capabilities: rgb555);
+        Assert.Same(firstImage, capture.LastMaterial.Texture);
+        Assert.Equal(firstColor, capture.LastMaterial.Texture![0, 0]);
+        Assert.NotEqual(firstVertex.Position, capture.Vertices[0].Position);
+
+        renderer.RenderNativePilotPrimitiveFrame(earlier, later, 0.75f, capabilities: rgb565);
+        var changed = capture.LastMaterial.Texture!;
+        Assert.NotEqual(firstColor, changed[0, 0]);
+        Capture cold = new();
+        new BattleRenderer(320, 216) { TriangleRenderer = cold }.RenderNativePilotPrimitiveFrame(earlier, later, 0.75f, capabilities: rgb565);
+        Assert.Equal(changed.Pixels, cold.LastMaterial.Texture!.Pixels);
+        Assert.Equal(capture.Vertices.ToArray(), cold.Vertices.ToArray());
+
+        renderer.RenderNativePilotPrimitiveFrame(earlier, later, 1, capabilities: rgb555);
+        Assert.NotEqual(firstColor, capture.LastMaterial.Texture![0, 0]);
+
+        static NativeBattlePreparedPresentation TexturedFrame(long callback, float x, ushort word)
+        {
+            NativeBattlePreparedPresentation frame = Frame(callback, x, true, true, false, false);
+            NativeBattleLogicalResolvedCommand resolved = frame.Primitives.LastCommands[0];
+            NativeBattleLogicalCommand command = resolved.Command.ToCommand() with { Opcode = 0x24, Words = [0x24808080, Point((int)(160 + x), 108), 0, Point((int)(170 + x), 108), 0x01000007, Point((int)(160 + x), 118), 7u << 8] };
+            NativeBattlePrimitiveDrawMode mode = new(0x100) { TextureWindowBits = 0, TextureSelection = new(64, 0, 0, 0, 8, 8, 0.125f, 0.125f, false, false), TexturePixelSnapshot = 0 };
+            byte[] data = new byte[8 * 8 * 2];
+            for (int offset = 0; offset < data.Length; offset += 2)
+            {
+                data[offset] = (byte)word;
+                data[offset + 1] = (byte)(word >> 8);
+            }
+            NativeBattlePreparedPrimitiveFrame primitives = frame.Primitives with { LastCommands = [new(command, mode, 1)], LastTextureSnapshots = [new(0, 0, 8, 8, data.ToImmutableArray())] };
+            return frame with { SceneMotion = true, PilotEffect = null, PilotGeneration = 0, Primitives = primitives, Textures = NativeBattleEffectTextureState.FromColdProcess() };
+        }
+    }
+
     private static long Measure(Func<byte[]> render)
     {
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -168,14 +215,17 @@ public sealed class BattleCompactPilotPresentationTests
     private sealed class Capture : ITriangleRenderer
     {
         internal List<TriangleVertex> Vertices { get; } = new(256);
+        internal TriangleMaterial LastMaterial { get; private set; }
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
             Vertices.Clear();
+            LastMaterial = default;
         }
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
+            LastMaterial = material;
             Vertices.Add(a);
             Vertices.Add(b);
             Vertices.Add(c);

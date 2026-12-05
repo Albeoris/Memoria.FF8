@@ -95,10 +95,19 @@ public sealed partial class BattleRenderer
     private static ulong PilotHash(ulong hash, float value) => PilotHash(hash, BitConverter.SingleToUInt32Bits(value));
     private static ulong PilotHash(ulong hash, ulong value) => unchecked((hash ^ value) * 1099511628211UL);
 
+    private readonly record struct NativeBattlePilotTextureMaterial(PixelImage? Image, NativeTextureSampling Sampling);
+
     private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount)
     {
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
         private NativeBattlePilotCornerSampler[] polygonSamplers = [];
+        private NativeBattlePilotTextureMaterial[] polygonMaterials = [];
+        private IReadOnlyList<NativeBattleTextureReplacement>? materialReplacements;
+        private NativeBattlePrimitiveCapabilities? materialCapabilities;
+        private INativeBattleEffectTextureSource? materialSource;
+        private long materialGeneration;
+        private bool materialFiltering;
+        private bool materialsPrepared;
         private bool geometryPrepared;
         private NativeBattlePilotStageCommands? stage;
         private bool stagePrepared;
@@ -165,6 +174,8 @@ public sealed partial class BattleRenderer
             geometry = retired.ReleaseLaterGeometry();
             polygonSamplers = retired.polygonSamplers;
             retired.polygonSamplers = [];
+            polygonMaterials = retired.polygonMaterials;
+            retired.polygonMaterials = [];
             stage = retired.stage;
             retired.stage = null;
             retired.SampledStage = null;
@@ -177,7 +188,48 @@ public sealed partial class BattleRenderer
             geometryPrepared = false;
             retired?.Clear();
             Array.Clear(polygonSamplers);
+            ClearMaterials();
             return retired;
+        }
+
+        internal void ClearMaterials()
+        {
+            Array.Clear(polygonMaterials);
+            materialsPrepared = false;
+            materialReplacements = null;
+            materialSource = null;
+        }
+
+        internal NativeBattlePilotTextureMaterial[]? PrepareMaterials(NativeBattlePrimitiveCapabilities? capabilities, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? source, bool sameModels, bool filtering, bool diagnostics)
+        {
+            if (!Earlier.SceneMotion || Earlier.Textures?.SceneCopies is not null || source is not (null or NativeBattleEffectTextureSource) || diagnostics)
+            {
+                if (materialsPrepared)
+                {
+                    ClearMaterials();
+                }
+                return null;
+            }
+            long generation = source?.Generation ?? 0;
+            if (!materialsPrepared || !sameModels || !ReferenceEquals(materialReplacements, replacements) || materialCapabilities != capabilities || !ReferenceEquals(materialSource, source) || materialGeneration != generation || materialFiltering != filtering)
+            {
+                // The pair retains the same earlier ordered words and UVs at every interior phase.
+                // Resource generation and filtering still determine which image and sampler those words select.
+                Array.Clear(polygonMaterials);
+                materialReplacements = replacements;
+                materialCapabilities = capabilities;
+                materialSource = source;
+                materialGeneration = generation;
+                materialFiltering = filtering;
+                materialsPrepared = true;
+            }
+            const int maximumCachedCommands = 16384;
+            int capacity = Math.Min(maximumCachedCommands, Earlier.Primitives.LastCommands.Length);
+            if (capacity > polygonMaterials.Length)
+            {
+                Array.Resize(ref polygonMaterials, (capacity + 255) & ~255);
+            }
+            return polygonMaterials;
         }
 
         internal bool TryGetLaterGeometry(NativeBattlePilotVisualIdentity identity, out NativeBattlePilotGeometryReference pilot) => geometry!.TryGetValue(identity, out pilot);
