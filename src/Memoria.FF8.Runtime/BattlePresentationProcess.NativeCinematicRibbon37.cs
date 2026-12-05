@@ -50,6 +50,10 @@ public sealed partial class BattlePresentationProcess
             Span<byte> packed = stackalloc byte[8];
             Span<bool> known = stackalloc bool[8];
             NativeBattleCinematicRibbonInput.Read(current, address, packed, known);
+            if (NativeBattleTaskOperation.IsActive && !NativeBattleTaskCallerOperation.IsActive)
+            {
+                NativeBattleTaskOperation.AcceptPublishedMemory(memory);
+            }
             packed.CopyTo(lastProjectedInput);
             known.CopyTo(lastProjectedKnown);
             capturedProjectedInput = true;
@@ -75,12 +79,12 @@ public sealed partial class BattlePresentationProcess
         }
         finally
         {
-            // Projection and packet append do not consume V0. Retain the last accepted input even when a later operation fails.
+            // Projection accepted the physical prefix at each original V0 write. Publish only its retained register value here.
             if (capturedProjectedInput)
             {
                 NativeBattleEffectMemory memory = RequireWaterMemory();
                 NativeBattleScriptedColorRegisters registers = memory.ScriptedColorRegisters!;
-                NativeEffectMemory = memory with { ScriptedColorRegisters = NativeBattleCinematicRibbonInput.Publish(registers, lastProjectedInput, lastProjectedKnown) };
+                nativeEffectMemory = memory with { ScriptedColorRegisters = NativeBattleCinematicRibbonInput.Publish(registers, lastProjectedInput, lastProjectedKnown) };
             }
         }
         if (orderingTransaction is not null)
