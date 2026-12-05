@@ -330,7 +330,7 @@ internal abstract class NativeBattleStorageContext
     {
         Array result = (Array)source.Clone();
         Type elementType = source.GetType().GetElementType()!;
-        if (IsLeaf(elementType))
+        if (source.Length == 0 || IsLeaf(elementType) || CanShareImmutableValues && IsImmutableValue(elementType))
         {
             return result;
         }

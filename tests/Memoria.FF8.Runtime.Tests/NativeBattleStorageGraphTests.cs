@@ -12,8 +12,8 @@ public sealed class NativeBattleStorageGraphTests
     {
         BattleSession live = Session();
         BattleSnapshot captured = live.CaptureForContinuation() with { StorageGraph = null };
-        BattleSession first = BattleSession.Restore(captured);
-        BattleSession second = BattleSession.Restore(captured);
+        BattleSession first = NativeBattleLogicalHostFixture.RestoreHosted(captured);
+        BattleSession second = NativeBattleLogicalHostFixture.RestoreHosted(captured);
         NativeBattleEffectArena main = first.Presentation!.Memory.Arena!;
         NativeBattleNodeSource source = first.Presentation!.Memory.Recover93!.Nodes.Data!;
         Assert.Same(main.Working, source.Arena.Working);
@@ -126,8 +126,8 @@ public sealed class NativeBattleStorageGraphTests
     {
         BattleSession live = SessionWithStaging();
         BattleSnapshot captured = live.CaptureForContinuation() with { StorageGraph = null };
-        BattleSession first = BattleSession.Restore(captured);
-        BattleSession second = BattleSession.Restore(captured);
+        BattleSession first = NativeBattleLogicalHostFixture.RestoreHosted(captured);
+        BattleSession second = NativeBattleLogicalHostFixture.RestoreHosted(captured);
         NativeBattleNodeSource source = first.Presentation!.Memory.Rinoa88!.NodeData!;
         Assert.True(source.IsStaging);
         uint address = NativeBattleRinoa88NodeResources.Address;
@@ -156,7 +156,7 @@ public sealed class NativeBattleStorageGraphTests
 
     private static JsonObject CaptureRetainedJson(BattleSession session)
     {
-        return JsonSerializer.SerializeToNode(NativeBattleRetainedMemory.Capture(session.Capture(), null))!.AsObject();
+        return JsonSerializer.SerializeToNode(session.CaptureRetainedBattleMemory(session.Capture(), null))!.AsObject();
     }
 
     private static NativeBattleRetainedMemory RestoreRetained(JsonObject saved)
@@ -196,7 +196,7 @@ public sealed class NativeBattleStorageGraphTests
 
     private static BattleSession Session()
     {
-        BattleSession session = new(new BattleDefinition
+        BattleSession session = NativeBattleLogicalHostFixture.CreateHosted(new BattleDefinition
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]

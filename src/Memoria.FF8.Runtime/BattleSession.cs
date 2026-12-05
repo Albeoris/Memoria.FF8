@@ -78,7 +78,11 @@ public sealed partial class BattleSession
         nativeCrtRandom = this.definition.NativeCrtRandom;
         nativeBattleUiRandom = this.definition.NativeBattleUiRandom;
         nativeGlobalRandom = this.definition.NativeGlobalRandom;
-        ValidateDefinition(this.definition);
+        // The private candidate shares the definition already admitted by this encounter.
+        if (ownedDefinition is null)
+        {
+            ValidateDefinition(this.definition);
+        }
         NativeGlobalSoundProcess = this.definition.NativeGlobalSoundProcess;
         NativeMusicProcess = this.definition.NativeMusicProcess;
         NativeVibrationProcess = this.definition.NativeVibrationProcess ?? this.definition.NativeRetainedMemory?.VibrationProcess;
@@ -92,7 +96,10 @@ public sealed partial class BattleSession
         }
         Combatants = combatants.AsReadOnly();
         byId = combatants.ToDictionary(actor => actor.Id, StringComparer.Ordinal);
-        InitializeBattleMagic(this.definition.MagicVitals, initializeNativeAi);
+        if (initializeNativeAi || ownedDefinition is null)
+        {
+            InitializeBattleMagic(this.definition.MagicVitals, initializeNativeAi);
+        }
         RestoreNativeItems(this.definition.NativeItemInventory ?? ExpandItemStocks(this.definition.Items));
         foreach (BattleGuardianForceVital gf in this.definition.GuardianForces)
         {
@@ -1732,12 +1739,12 @@ public sealed partial class BattleSession
         candidate = RestoreSnapshot(candidateSnapshot, hostedProof);
         DiagnosticResetCount++;
         ResetDiagnosticCounterOwners();
-        CopyCandidateState(candidate, candidateSnapshot);
+        CopyCandidateState(candidate);
         commitGraphics?.Invoke();
         RefreshPreparedPresentation();
     }
 
-    private void CopyCandidateState(BattleSession candidate, BattleSnapshot candidateSnapshot, bool preparedExpandedAction = false)
+    private void CopyCandidateState(BattleSession candidate, bool preparedExpandedAction = false)
     {
         magicVitals = candidate.magicVitals?.DeepCopy();
         foreach (BattleCombatant actor in allies)
@@ -1847,7 +1854,7 @@ public sealed partial class BattleSession
         nativeGlobalRandom = candidate.nativeGlobalRandom;
         nativeGlobalRandomCalls = candidate.nativeGlobalRandomCalls;
         pendingSlotsDeal = candidate.pendingSlotsDeal;
-        RestoreGuardianForces(candidateSnapshot);
+        RestoreGuardianForces(candidate.GuardianForces, candidate.GuardianForceCasts, candidate.summonedGuardianForceMask, candidate.nativeScriptState, candidate.Outcome);
         RestoreGuardianForms(candidate.CaptureGuardianForms(), candidate.Outcome);
         RestoreNativeSupport(candidate.nativeSupport);
         RestoreExpandedEnemyDraw(candidate.pendingEnemyDraw);

@@ -12,6 +12,52 @@ public sealed class ExpandedActionPreparationTests
     private static readonly MethodInfo AdvanceExpandedAction = typeof(BattleSession).GetMethod("AdvanceExpandedAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     [Theory]
+    [InlineData(BattleAbility.Attack, false)]
+    [InlineData(BattleAbility.Magic, false)]
+    [InlineData(BattleAbility.Draw, false)]
+    [InlineData(BattleAbility.Draw, true)]
+    public void AttachedOrdinaryAdmissionPreservesCommittedEventsAndActorOwners(BattleAbility ability, bool cast)
+    {
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        MethodInfo admit = typeof(BattleSession).GetMethod("PrepareAndPublishExpandedAction", privateInstance)!;
+        BattleSession owner = Create(gunblade: ability == BattleAbility.Attack, secondEnemy: true);
+        if (ability == BattleAbility.Attack)
+        {
+            owner.QueueAttack("caster", "enemy");
+        }
+        else
+        {
+            owner.QueueAction("caster", "enemy", ability, 1, cast, drawCastTargetId: cast ? "enemy" : null);
+        }
+        ReachCommit(owner);
+        var (roster, aliases) = owner.ReadBattlePresentationPacketBindings();
+        byte casterModel = (byte)owner.Combatants[0].ModelId;
+        NativeBattleGraphicsDefinition resources = NativeBattleHostedTestFixture.CreateGraphicsDefinition(
+            new NativeBattleGraphicsBinding("caster", casterModel, new([0, 0])),
+            new NativeBattleGraphicsBinding("enemy", 16, new([0, 0])),
+            new NativeBattleGraphicsBinding("other-enemy", 16, new([0, 0])));
+        NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, aliases, model =>
+            NativeBattleGraphicsModels.ClearUnloadedModel(null, null, null, null, null) with { ModelId4 = model is BattlePartyModelOwner ? casterModel : (byte)16 });
+        NativeBattleHostedTestFixture.BindProcess(owner, graphics with { EntryReady = true }, resources);
+        BattleEvent[] oldEvents = owner.Events.ToArray();
+        Assert.NotEmpty(oldEvents);
+        BattleCombatant[] actors = owner.Combatants.ToArray();
+        List<BattleEvent> published = [];
+        owner.DiagnosticEventPublished += published.Add;
+
+        admit.Invoke(owner, [owner.ActiveAction!]);
+
+        AssertActorIdentity(actors, owner);
+        Assert.Equal(BattleActionPhase.Recovery, owner.ActiveAction?.Phase);
+        Assert.NotNull(owner.Presentation!.HostedActiveActionToken);
+        for (int index = 0; index < oldEvents.Length; index++)
+        {
+            Assert.Same(oldEvents[index], owner.Events[index]);
+        }
+        Assert.Equal(owner.Events.Skip(oldEvents.Length), published);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Hosted_candidate_retains_successful_draw_context_and_header(bool cast)

@@ -224,34 +224,39 @@ public sealed partial class BattleSession
 
     private void RestoreGuardianForces(BattleSnapshot saved)
     {
-        if (saved.GuardianForces is null || saved.GuardianForceCasts is null || !saved.GuardianForces.Select(gf => gf.Id).Order().SequenceEqual(definition.GuardianForces.Select(gf => gf.Id).Order()))
+        RestoreGuardianForces(saved.GuardianForces, saved.GuardianForceCasts, saved.SummonedGuardianForceMask, saved.NativeScriptState, saved.Outcome);
+    }
+
+    private void RestoreGuardianForces(IReadOnlyList<BattleGuardianForceVital>? savedForces, IReadOnlyList<BattleGuardianForceCast>? savedCasts, ushort summonedMask, NativeBattleScriptState script, BattleOutcome outcome)
+    {
+        if (savedForces is null || savedCasts is null || !savedForces.Select(gf => gf.Id).Order().SequenceEqual(definition.GuardianForces.Select(gf => gf.Id).Order()))
         {
             throw new InvalidDataException("Saved GF state differs from its battle entry owners.");
         }
         guardianForces.Clear();
-        foreach (BattleGuardianForceVital gf in saved.GuardianForces)
+        foreach (BattleGuardianForceVital gf in savedForces)
         {
             BattleGuardianForceVital initial = definition.GuardianForces.Single(entry => entry.Id == gf.Id);
-            bool acquired = initial.Acquired || saved.NativeScriptState.AcquiredGuardianForces.Contains((byte)gf.Id);
+            bool acquired = initial.Acquired || script.AcquiredGuardianForces.Contains((byte)gf.Id);
             if ((gf.KillCount is null) != (initial.KillCount is null) || (gf.DeathCount is null) != (initial.DeathCount is null) || gf.MaximumHitPoints != initial.MaximumHitPoints || gf.Acquired != acquired || gf.HitPoints > Math.Max(initial.HitPoints, initial.MaximumHitPoints) || !guardianForces.TryAdd(gf.Id, gf))
             {
                 throw new InvalidDataException("Invalid saved GF HP state.");
             }
         }
-        summonedGuardianForceMask = saved.SummonedGuardianForceMask;
+        summonedGuardianForceMask = summonedMask;
         int acquiredMask = guardianForces.Values.Where(gf => gf.Acquired).Aggregate(0, (mask, gf) => mask | 1 << gf.Id);
         if (!definition.GuardianForceOncePerBattle && summonedGuardianForceMask != 0 || (summonedGuardianForceMask & ~acquiredMask) != 0)
         {
             throw new InvalidDataException("Saved GF summon history differs from the battle policy or acquired GF owners.");
         }
         guardianForceCasts.Clear();
-        foreach (BattleGuardianForceCast cast in saved.GuardianForceCasts)
+        foreach (BattleGuardianForceCast cast in savedCasts)
         {
             BattleCombatant actor = GetActor(cast.ActorId);
             //4842B0 decrements the GF charge WORD separately from growing the participant's ATB DWORD.
             //RestoreNativeAtb already checked the raw gauge and its HUD projection. Clockless components retain their zero-gauge invariant.
             bool retainedRawGauge = actor.NativeAtb is not null;
-            if (saved.Outcome != BattleOutcome.Active || cast.Command.ActorId != actor.Id || cast.Command.Ability != BattleAbility.GuardianForce || !guardianForces.ContainsKey(cast.Command.ActionId) || !actor.EquipmentIds.Contains(cast.Command.ActionId) || HasUsedGuardianForceSummon(cast.Command.ActionId) || cast.RemainingTicks > cast.InitialTicks || !guardianForceCasts.TryAdd(actor.Id, cast) || !retainedRawGauge && actor.Atb != 0)
+            if (outcome != BattleOutcome.Active || cast.Command.ActorId != actor.Id || cast.Command.Ability != BattleAbility.GuardianForce || !guardianForces.ContainsKey(cast.Command.ActionId) || !actor.EquipmentIds.Contains(cast.Command.ActionId) || HasUsedGuardianForceSummon(cast.Command.ActionId) || cast.RemainingTicks > cast.InitialTicks || !guardianForceCasts.TryAdd(actor.Id, cast) || !retainedRawGauge && actor.Atb != 0)
             {
                 throw new InvalidDataException("Invalid saved GF cast owner.");
             }

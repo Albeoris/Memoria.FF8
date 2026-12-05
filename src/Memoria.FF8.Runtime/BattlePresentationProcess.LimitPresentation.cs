@@ -49,12 +49,13 @@ public sealed partial class BattlePresentationProcess
         NativeBattleGraphicsModel model = graphics.ActorModels.Get(owner);
         if (binding?.Family == previous?.Family)
         {
-            model = model with { EquipmentPresentationRole = binding?.Resource.EquipmentPresentationRole ?? NativeBattleEquipmentPresentationRole.Equipped };
-            if (previous?.SuppressEquipment == true)
+            NativeBattleEquipmentPresentationRole role = binding?.Resource.EquipmentPresentationRole ?? NativeBattleEquipmentPresentationRole.Equipped;
+            ushort flags = previous?.SuppressEquipment == true ? (ushort)(model.Flags0 | 0x200) : model.Flags0;
+            if (model.EquipmentPresentationRole == role && model.Flags0 == flags)
             {
-                model = model with { Flags0 = (ushort)(model.Flags0 | 0x200) };
+                return graphics;
             }
-            return graphics with { ActorModels = graphics.ActorModels.Set(owner, model) };
+            return graphics with { ActorModels = graphics.ActorModels.Set(owner, model with { EquipmentPresentationRole = role, Flags0 = flags }) };
         }
         if (previous?.SuppressEquipment == true)
         {

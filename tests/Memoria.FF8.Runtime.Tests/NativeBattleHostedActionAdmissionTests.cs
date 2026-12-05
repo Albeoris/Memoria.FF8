@@ -248,7 +248,7 @@ public sealed class NativeBattleHostedActionAdmissionTests
 
     private static NativeBattleContactPacket Contact(BattleModelOwner owner) => new(new(owner, 0, 1, 0, 0, 0, 0), null);
 
-    private static void Observe(BattlePresentationProcess session, int slot, NativeBattleDescriptorPacket packet) => ObserveRemoval.Invoke(session, [slot, packet]);
+    private static void Observe(BattlePresentationProcess session, int slot, NativeBattleDescriptorPacket packet) => ObserveRemoval.Invoke(session, [session.Graphics, slot, packet]);
 
     private static void SetGraphics(BattlePresentationProcess session, NativeBattleGraphicsState graphics) => typeof(BattlePresentationProcess).GetProperty(nameof(BattlePresentationProcess.NativeGraphics))!.SetValue(session, graphics);
 

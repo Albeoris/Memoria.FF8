@@ -474,7 +474,7 @@ public sealed partial class BattleSession
                 NativeVibrationProcess = NativeVibrationProcess,
                 EncounterPolicies = rollback.EncounterPolicies is { } policies ? policies with { PendingSummon = null } : null
             };
-            CopyCandidateState(Restore(rollback), rollback);
+            CopyCandidateState(Restore(rollback));
             ReleaseExpandedHostedFence();
             if (presentationRolledBack)
             {

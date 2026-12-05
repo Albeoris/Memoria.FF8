@@ -32,6 +32,10 @@ internal static class NativeBattleHostedTestFixture
         SetField(process, "presentationActivations", new List<NativeBattleEffectActivation>());
         SetField(process, "enemyGeometryViews", new Dictionary<int, NativeBattleEnemyGeometryCache>());
         SetField(process, "enemyResourceViews", new Dictionary<NativeBattleGraphicsResource, Dictionary<int, NativeBattleGraphicsResource>>(ReferenceEqualityComparer.Instance));
+        var limits = typeof(BattlePresentationProcess).GetField("limitPresentationScopes", PrivateInstance)!;
+        limits.SetValue(process, Activator.CreateInstance(limits.FieldType));
+        var effects = typeof(BattlePresentationProcess).GetField("concurrentEffects", PrivateInstance)!;
+        effects.SetValue(process, effects.FieldType.GetField("Empty")!.GetValue(null));
         SetProperty(process, nameof(BattlePresentationProcess.NativeGraphics), graphics.PrimitiveFrame is null ? graphics with { PrimitiveFrame = NativeBattlePrimitiveFrame.Clear() } : graphics);
         return process;
     }

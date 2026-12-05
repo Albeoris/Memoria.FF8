@@ -18,7 +18,6 @@ public sealed partial class BattleSession
     {
         private readonly BattleSession owner;
         private readonly BattleSession candidate;
-        private readonly BattleSnapshot state;
         private readonly long frame;
         private readonly BattleActionPresentation? action;
         private readonly ExpandedHostedEvent? hostedEvent;
@@ -28,30 +27,35 @@ public sealed partial class BattleSession
         private bool published;
         private bool observationsPublished;
 
-        internal PreparedActionPublication(BattleSession owner, BattleSession candidate, BattleSession preflight, OwnedBattleDefinition? ownedDefinition = null)
+        internal PreparedActionPublication(BattleSession owner, BattleSession candidate, BattleSession preflight)
         {
             this.owner = owner;
             this.candidate = candidate;
             frame = owner.Frame;
             action = owner.ActiveAction;
             hostedEvent = owner.expandedHostedEvent;
-            state = candidate.CaptureState(ownedDefinition);
+            candidate.RequireEncounterDamagePublicationBoundary();
             previousEventCount = owner.events.Count;
             previousLastEvent = previousEventCount == 0 ? null : owner.events[^1];
-            if (preflight.events.Count != previousEventCount || state.Events.Length < previousEventCount)
+            if (preflight.events.Count != previousEventCount || candidate.events.Count < previousEventCount)
             {
                 throw new InvalidOperationException("A prepared action cannot replace its event history.");
             }
             for (int index = 0; index < previousEventCount; index++)
             {
-                if (state.Events[index] != preflight.events[index])
+                if (candidate.events[index] != preflight.events[index])
                 {
                     throw new InvalidOperationException("A prepared action changed a previously committed event.");
                 }
             }
-            committedEvents = state.Events.AsSpan(previousEventCount).ToArray();
+            int committedEventCount = candidate.events.Count - previousEventCount;
+            committedEvents = committedEventCount == 0 ? [] : new BattleEvent[committedEventCount];
+            if (committedEventCount != 0)
+            {
+                candidate.events.CopyTo(previousEventCount, committedEvents, 0, committedEventCount);
+            }
             preflight.expandedPartyPresentation = owner.expandedPartyPresentation;
-            preflight.CopyCandidateState(candidate, state, preparedExpandedAction: true);
+            preflight.CopyCandidateState(candidate, preparedExpandedAction: true);
         }
 
         internal void Publish()
@@ -61,7 +65,7 @@ public sealed partial class BattleSession
             {
                 throw new InvalidOperationException("The prepared action was already published or its logical owner changed.");
             }
-            owner.CopyCandidateState(candidate, state, preparedExpandedAction: true);
+            owner.CopyCandidateState(candidate, preparedExpandedAction: true);
             published = true;
         }
 
@@ -163,7 +167,7 @@ public sealed partial class BattleSession
                 candidate.RecordStrategicActionUse(hostedEvent.ActivePresentation);
             }
         }
-        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, null, ownedDefinition), ownedDefinition);
+        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, null, ownedDefinition));
         if (admission is not null)
         {
             process.ValidatePreparedDispatch(admission);

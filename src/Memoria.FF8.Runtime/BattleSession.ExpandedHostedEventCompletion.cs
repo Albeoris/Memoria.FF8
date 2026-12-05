@@ -109,7 +109,7 @@ public sealed partial class BattleSession
         candidate.BindExpandedHostedPrefix(prefix, dispatch.Packets.Roster);
         nextEvent = nextEvent with { CompletionToken = dispatch.Completion?.Request.Token };
 
-        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(seed.Snapshot, proof, seed.Definition), seed.Definition);
+        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(seed.Snapshot, proof, seed.Definition));
         process.ValidatePreparedDispatch(dispatch);
         HostedEncounterLoadCheckpoint? encounterLoad = process.PrepareEncounterLoad(candidate.EncounterAllocation, dispatch);
         publication.Publish();
