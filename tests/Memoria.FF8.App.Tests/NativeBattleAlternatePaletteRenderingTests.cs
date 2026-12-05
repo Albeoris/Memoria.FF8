@@ -4,12 +4,14 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace Memoria.FF8.App.Tests;
 
 [Collection("GPU rendering")]
 public sealed class NativeBattleAlternatePaletteRenderingTests
 {
+#if !MEMORIA_NATIVE
     [Theory]
     [InlineData(0, 0, false)]
     [InlineData(1, 0, false)]
@@ -22,7 +24,54 @@ public sealed class NativeBattleAlternatePaletteRenderingTests
     public void Point_sampled_device_palette_matches_live_CPU_conversion(byte shift, int msaa, bool compressed)
     {
         using GpuTestDevice device = new();
-        using GpuTriangleRenderer gpu = GpuTriangleRenderer.CreateBattleRenderer(device.Device);
+        VerifyPalette(device.Device, shift, msaa, compressed);
+    }
+#endif
+
+#if MEMORIA_DX12
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 0)]
+    [InlineData(0, 8)]
+    [InlineData(1, 8)]
+    public void Direct3D12_point_palette_matches_live_CPU_conversion(byte shift, int msaa)
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "Set MEMORIA_FF8_GRAPHICS_HOST_TEST=1 to run this Direct3D 12 graphics host check.");
+        using NativePaletteGame game = new(shift, msaa);
+        game.Run();
+        Assert.True(game.CheckedPalette);
+    }
+
+    private sealed class NativePaletteGame : Microsoft.Xna.Framework.Game
+    {
+        private readonly Microsoft.Xna.Framework.GraphicsDeviceManager manager;
+        private readonly byte shift;
+        private readonly int msaa;
+
+        internal NativePaletteGame(byte shift, int msaa)
+        {
+            this.shift = shift;
+            this.msaa = msaa;
+            manager = new(this) { PreferredBackBufferWidth = 160, PreferredBackBufferHeight = 120, GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
+            IsFixedTimeStep = false;
+            InactiveSleepTime = TimeSpan.Zero;
+        }
+
+        internal bool CheckedPalette { get; private set; }
+
+        protected override void Draw(Microsoft.Xna.Framework.GameTime gameTime)
+        {
+            VerifyPalette(GraphicsDevice, shift, msaa, compressed: false);
+            GraphicsDevice.Clear(Microsoft.Xna.Framework.Color.Black);
+            CheckedPalette = true;
+            Exit();
+        }
+    }
+#endif
+
+    private static void VerifyPalette(GraphicsDevice device, byte shift, int msaa, bool compressed)
+    {
+        using GpuTriangleRenderer gpu = GpuTriangleRenderer.CreateBattleRenderer(device);
         gpu.RequestedMsaaSamples = msaa;
         (PixelImage authored, PixelImage original) = CreateImages(compressed);
         var fixture = Frame(shift);
@@ -43,6 +92,10 @@ public sealed class NativeBattleAlternatePaletteRenderingTests
             Assert.False(authored.HasExposedPixels);
             Assert.NotNull(Bc7TextureLevel.Find(authored));
             Assert.True(deviceBytes < gpu.FrameTextureUploadBytes);
+        }
+        else
+        {
+            Assert.Equal(4L * authored.Width * authored.Height, deviceBytes);
         }
 
         hardware.RenderNativePrimitiveFrame(fixture.Frame, fixture.Textures, effectTextureSource: deviceSource);
