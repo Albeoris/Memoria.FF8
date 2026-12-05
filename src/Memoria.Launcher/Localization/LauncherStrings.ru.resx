@@ -441,7 +441,7 @@ Memoria запишет текущую игру в отдельное сохра�
     <value>Выбранная папка</value>
   </data>
   <data name="Core.SetUpFfmpeg" xml:space="preserve">
-    <value>Настроить FFmpeg</value>
+    <value>Установить FFmpeg</value>
   </data>
   <data name="Core.Settings" xml:space="preserve">
     <value>Настройки</value>
