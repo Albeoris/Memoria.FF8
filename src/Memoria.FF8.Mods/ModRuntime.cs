@@ -1251,14 +1251,23 @@ public sealed partial class ModRuntime : IModService, IDisposable
                         if (!fileEntries.TryGetValue(key, out FileEntry? previous) || previous.Stamp != stamp || previous.LocalizationEpoch != localizationEpoch || previous.TextureLayoutIdentity != textureLayouts.Identity || forceRevalidate)
                         {
                             long revision = ++fileRevision;
-                            Action<Stream>? copyTo = format == ModFormat.Memoria && MoviePackagePaths.IsNativeMovieVideo(relative) ? destination => CopyFileVersion(packageRoot, physical, stamp, destination) : null;
-                            previous = new(stamp, new ModFile(id, format, relative, revision, () => ReadVersion(packageRoot, physical, stamp), copyTo)
+                            ModFileReadOptions readOptions = ModFileReadOptions.None;
+                            if (format == ModFormat.Memoria && MoviePackagePaths.IsNativeMovieVideo(relative))
+                            {
+                                readOptions |= ModFileReadOptions.StreamCopy;
+                            }
+                            if (format == ModFormat.Demaster && relative.StartsWith("data/", StringComparison.OrdinalIgnoreCase))
+                            {
+                                readOptions |= ModFileReadOptions.OpenPhysicalVersion;
+                            }
+                            if (format == ModFormat.Demaster && (DemasterTextureResolver.IsGfAtlasImageFile(relative) || DemasterTextureResolver.IsContentUploadImageFile(relative)))
+                            {
+                                readOptions |= ModFileReadOptions.OpenTextureVersion;
+                            }
+                            previous = new(stamp, new ModFile(id, format, relative, revision, packageRoot, physical, stamp, readOptions)
                             {
                                 ContentStamp = localizationManifest ? (localizationEpoch, 0) : (stamp.Length, stamp.LastWriteTicks),
-                                TextureLayout = textureLayout,
-                                AbsolutePath = Path.GetFullPath(physical),
-                                OpenPhysicalVersion = format == ModFormat.Demaster && relative.StartsWith("data/", StringComparison.OrdinalIgnoreCase) ? () => OpenFileVersion(packageRoot, physical, stamp) : null,
-                                OpenTextureVersion = format == ModFormat.Demaster && (DemasterTextureResolver.IsGfAtlasImageFile(relative) || DemasterTextureResolver.IsContentUploadImageFile(relative)) ? () => OpenFileVersion(packageRoot, physical, stamp) : null
+                                TextureLayout = textureLayout
                             }, localizationEpoch, textureLayouts.Identity);
                             fileEntries[key] = previous;
                         }
@@ -1378,7 +1387,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         return Path.GetFullPath(path).StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static byte[] ReadVersion(string packageRoot, string path, FileStamp expected)
+    internal static byte[] ReadVersion(string packageRoot, string path, FileStamp expected)
     {
         ValidateContentPath(packageRoot, path);
         ValidateFileVersion(path, expected);
@@ -1387,7 +1396,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         return bytes;
     }
 
-    private static FileStream OpenFileVersion(string packageRoot, string path, FileStamp expected)
+    internal static FileStream OpenFileVersion(string packageRoot, string path, FileStamp expected)
     {
         ValidateContentPath(packageRoot, path);
         FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -1407,7 +1416,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
     }
 
-    private static void CopyFileVersion(string packageRoot, string path, FileStamp expected, Stream destination)
+    internal static void CopyFileVersion(string packageRoot, string path, FileStamp expected, Stream destination)
     {
         ValidateContentPath(packageRoot, path);
         ValidateFileVersion(path, expected);
@@ -1665,7 +1674,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
     }
 
     private sealed record FileEntry(FileStamp Stamp, ModFile File, long LocalizationEpoch = 0, string? TextureLayoutIdentity = null);
-    private readonly record struct FileStamp(long Length, long LastWriteTicks);
+    internal readonly record struct FileStamp(long Length, long LastWriteTicks);
 
     private sealed class Subscription(ModRuntime owner, Action<ModCatalogSnapshot> callback) : IDisposable
     {

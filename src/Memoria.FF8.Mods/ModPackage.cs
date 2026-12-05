@@ -61,11 +61,27 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
 /// <summary>A seekable, uncompressed payload inside a physical file.</summary>
 public sealed record ModFileSegment(string Path, long Offset, long Length);
 
+[Flags]
+internal enum ModFileReadOptions
+{
+    None = 0,
+    StreamCopy = 1,
+    OpenPhysicalVersion = 2,
+    OpenTextureVersion = 4
+}
+
 public sealed class ModFile
 {
-    private readonly Func<byte[]> readContent;
+    private readonly Func<byte[]>? readBytes;
     private readonly Action<Stream>? copyTo;
     private readonly Func<ModFileSegment?>? resolveFileSegment;
+    private readonly bool cacheContent;
+    private readonly string? packageRoot;
+    private readonly ModRuntime.FileStamp physicalStamp;
+    private readonly ModFileReadOptions readOptions;
+    private Lazy<byte[]>? content;
+    private Func<FileStream>? openPhysicalVersion;
+    private Func<FileStream>? openTextureVersion;
 
     public ModFile(string packageId, ModFormat format, string relativePath, long revision, Func<byte[]> readBytes, Action<Stream>? copyTo = null, Func<ModFileSegment?>? resolveFileSegment = null)
         : this(packageId, format, relativePath, revision, readBytes, true, copyTo, resolveFileSegment)
@@ -73,22 +89,29 @@ public sealed class ModFile
     }
 
     internal ModFile(string packageId, ModFormat format, string relativePath, long revision, Func<byte[]> readBytes, bool cacheContent, Action<Stream>? copyTo = null, Func<ModFileSegment?>? resolveFileSegment = null)
+        : this(packageId, format, relativePath, revision, cacheContent)
+    {
+        this.readBytes = readBytes;
+        this.copyTo = copyTo;
+        this.resolveFileSegment = resolveFileSegment;
+    }
+
+    internal ModFile(string packageId, ModFormat format, string relativePath, long revision, string packageRoot, string physicalPath, ModRuntime.FileStamp stamp, ModFileReadOptions readOptions)
+        : this(packageId, format, relativePath, revision, cacheContent: true)
+    {
+        this.packageRoot = packageRoot;
+        this.readOptions = readOptions;
+        physicalStamp = stamp;
+        AbsolutePath = Path.GetFullPath(physicalPath);
+    }
+
+    private ModFile(string packageId, ModFormat format, string relativePath, long revision, bool cacheContent)
     {
         PackageId = packageId;
         Format = format;
         RelativePath = ModCatalogSnapshot.NormalizePath(relativePath);
         Revision = revision;
-        if (cacheContent)
-        {
-            Lazy<byte[]> content = new(() => readBytes().ToArray(), LazyThreadSafetyMode.ExecutionAndPublication);
-            readContent = () => content.Value;
-        }
-        else
-        {
-            readContent = readBytes;
-        }
-        this.copyTo = copyTo;
-        this.resolveFileSegment = resolveFileSegment;
+        this.cacheContent = cacheContent;
     }
 
     public string PackageId { get; }
@@ -99,8 +122,16 @@ public sealed class ModFile
     internal string? CompatibilityContract { get; init; }
     public TextureLayoutMetadata? TextureLayout { get; init; }
     public string? AbsolutePath { get; init; }
-    public Func<FileStream>? OpenPhysicalVersion { get; init; }
-    internal Func<FileStream>? OpenTextureVersion { get; init; }
+    public Func<FileStream>? OpenPhysicalVersion
+    {
+        get => GetVersionOpener(ref openPhysicalVersion, ModFileReadOptions.OpenPhysicalVersion);
+        init => openPhysicalVersion = value;
+    }
+    internal Func<FileStream>? OpenTextureVersion
+    {
+        get => GetVersionOpener(ref openTextureVersion, ModFileReadOptions.OpenTextureVersion);
+        init => openTextureVersion = value;
+    }
     /// <summary>Physical metadata version, retained when an explicit retry changes the read revision.</summary>
     public (long Length, long Modified)? ContentStamp { get; init; }
 
@@ -111,7 +142,7 @@ public sealed class ModFile
 
     public byte[] ReadBytes()
     {
-        return readContent().ToArray();
+        return ReadContent().ToArray();
     }
 
     public void CopyTo(Stream destination)
@@ -121,9 +152,45 @@ public sealed class ModFile
         {
             copyTo(destination);
         }
+        else if ((readOptions & ModFileReadOptions.StreamCopy) != 0)
+        {
+            ModRuntime.CopyFileVersion(packageRoot!, AbsolutePath!, physicalStamp, destination);
+        }
         else
         {
-            destination.Write(readContent());
+            destination.Write(ReadContent());
         }
+    }
+
+    private byte[] ReadContent()
+    {
+        if (!cacheContent)
+        {
+            return readBytes!();
+        }
+        Lazy<byte[]>? cached = Volatile.Read(ref content);
+        if (cached is null)
+        {
+            var unread = new Lazy<byte[]>(ReadOwnedContent, LazyThreadSafetyMode.ExecutionAndPublication);
+            cached = Interlocked.CompareExchange(ref content, unread, null) ?? unread;
+        }
+        return cached.Value;
+    }
+
+    private byte[] ReadOwnedContent()
+    {
+        // A callback can retain its original array. A physical read returns an exclusively owned buffer.
+        return packageRoot is null ? readBytes!().ToArray() : ModRuntime.ReadVersion(packageRoot, AbsolutePath!, physicalStamp);
+    }
+
+    private Func<FileStream>? GetVersionOpener(ref Func<FileStream>? opener, ModFileReadOptions option)
+    {
+        Func<FileStream>? current = Volatile.Read(ref opener);
+        if (current is not null || (readOptions & option) == 0)
+        {
+            return current;
+        }
+        Func<FileStream> open = () => ModRuntime.OpenFileVersion(packageRoot!, AbsolutePath!, physicalStamp);
+        return Interlocked.CompareExchange(ref opener, open, null) ?? open;
     }
 }

@@ -7,6 +7,80 @@ public sealed class ModRuntimeTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-mod-runtime-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task CachedCallbackContentIsReadOnceAndDetachedFromProducerAndCallers()
+    {
+        byte[] source = [12, 34, 56];
+        int reads = 0;
+        ModFile file = new("sample", ModFormat.Memoria, "sample.dat", 1, () =>
+        {
+            Interlocked.Increment(ref reads);
+            return source;
+        });
+        byte[][] data = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(file.ReadBytes)));
+        Assert.Equal(1, reads);
+        source[0] = 90;
+        data[0][1] = 90;
+        Assert.All(data.Skip(1), bytes => Assert.Equal(new byte[] { 12, 34, 56 }, bytes));
+        using MemoryStream copied = new();
+        file.CopyTo(copied);
+        Assert.Equal(new byte[] { 12, 34, 56 }, copied.ToArray());
+    }
+
+    [Theory]
+    [InlineData("data/en/sample.dat", false)]
+    [InlineData("hashoutput/0000000000000000_HD.dds", true)]
+    public void MountedVersionSeparatesCachedReadsFromValidatedStreaming(string file, bool texture)
+    {
+        string relative = $"Demaster/Package/{file}";
+        Write("mods.ini", "auto_enable_new_mods = 0\n");
+        Write("Demaster/Package/mod.ini", "enabled = 1\n");
+        Write(relative, "initial bytes");
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+        ModFile initial = Assert.Single(runtime.Catalog.Files);
+        Func<FileStream> openInitial = Assert.IsType<Func<FileStream>>(texture ? initial.OpenTextureVersion : initial.OpenPhysicalVersion);
+        Assert.Same(openInitial, texture ? initial.OpenTextureVersion : initial.OpenPhysicalVersion);
+        using (FileStream opened = openInitial())
+        {
+            Assert.Equal(13, opened.Length);
+        }
+        byte[] mutable = initial.ReadBytes();
+        mutable[0] = 0;
+
+        Write(relative, "updated physical bytes");
+        Assert.Throws<IOException>(() => openInitial());
+        using MemoryStream oldCopy = new();
+        initial.CopyTo(oldCopy);
+        Assert.Equal("initial bytes", System.Text.Encoding.UTF8.GetString(oldCopy.ToArray()));
+        runtime.RequestRefresh();
+        Publish(runtime);
+        ModFile current = Assert.Single(runtime.Catalog.Files);
+        Assert.NotSame(initial, current);
+        Assert.NotEqual(initial.ContentStamp, current.ContentStamp);
+        Assert.Equal("updated physical bytes", System.Text.Encoding.UTF8.GetString(current.ReadBytes()));
+    }
+
+    [Fact]
+    public void MountedMovieCopyRetainsItsVersionEvenWithCachedBytes()
+    {
+        const string movie = "Memoria/Package/movies/disc00_00h.avi";
+        Write("mods.ini", "auto_enable_new_mods = 0\n");
+        Write("Memoria/Package/mod.ini", "enabled = 1\n");
+        Write(movie, "first movie payload");
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+        ModFile initial = Assert.Single(runtime.Catalog.Files);
+        byte[] first = initial.ReadBytes();
+        using MemoryStream copied = new();
+        initial.CopyTo(copied);
+        Assert.Equal(first, copied.ToArray());
+
+        Write(movie, "updated movie payload");
+        Assert.Throws<IOException>(() => initial.CopyTo(Stream.Null));
+        Assert.Equal(first, initial.ReadBytes());
+    }
+
+    [Fact]
     public void ChangingInstallRootKeepsPreferencesAndLoadsTheExistingPackage()
     {
         string legacy = Path.Combine(root, "Mods");
