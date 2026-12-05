@@ -42,7 +42,7 @@ internal static class NativeBattleEffectNodeCaller
         return frame with { State = frame.State with { PassEmitterCount = 0, PassGeometryCount = 0, CopiedCamera = copiedCamera, PrivateDrawCursor = privateDrawCursor } };
     }
 
-    public static NativeBattleRecover93NodeFrame Initialize74EC00(NativeBattleEffectNodeCallerPolicy profile, NativeBattleRecover93NodeFrame frame, uint taskAddress, NativeBattleRecover93NodeResource resource, NativeBattleActionPacketsState packets, Func<BattleModelOwner, NativeBattleGraphicsModel> readModel, Func<BattleModelOwner, NativeBattlePoseSource> readPoseSource, NativeBattleEffectNodeDogOrigins? dogOrigins = null)
+    public static NativeBattleRecover93NodeFrame Initialize74EC00(NativeBattleEffectNodeCallerPolicy profile, NativeBattleRecover93NodeFrame frame, uint taskAddress, NativeBattleRecover93NodeResource resource, NativeBattleActionPacketsState packets, Func<BattleModelOwner, NativeBattleGraphicsModel> readModel, Func<BattleModelOwner, NativeBattlePoseSource> readPoseSource, NativeBattleEffectNodeDogOrigins? dogOrigins = null, Func<BattleModelOwner, byte, NativeBattleVector?>? readForeignBone = null)
     {
         using NativeBattleTaskOperation? operation = NativeBattleTaskOperation.BeginStandalone(frame.Memory, frame.Effect);
         frame.State.Validate(profile.SourceLength, profile.EmitterBytes, profile.GeometryBytes);
@@ -69,7 +69,7 @@ internal static class NativeBattleEffectNodeCaller
             NativeBattleEffectNodeBankFixups.Relocate(bank, profile.SourceAddress);
             bank.WriteUInt32(0, 1);
         }
-        task = NativeBattleEffectNodeContext.Initialize(task, hierarchy.Read(task.ReadDword(0x10)), frame.Effect.Parameters ?? throw new NotSupportedException("Native Recover requires its actual action parameters."), packets, readModel, readPoseSource, profile.SourceAddress, dogOrigins: dogOrigins);
+        task = NativeBattleEffectNodeContext.Initialize(task, hierarchy.Read(task.ReadDword(0x10)), frame.Effect.Parameters ?? throw new NotSupportedException("Native Recover requires its actual action parameters."), packets, readModel, readPoseSource, profile.SourceAddress, readForeignBone: readForeignBone, dogOrigins: dogOrigins);
         hierarchy = hierarchy.Write(taskAddress, task);
         bank.Publish(false);
         NativeBattleTaskOperation.AdmitCurrentRetainedMemoryStorage(source);

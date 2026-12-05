@@ -7,6 +7,9 @@ public interface IFf7BattleGuestOrdinaryCommands
     bool UsesWeaponAttack(ushort ability);
     bool PreservesOriginDefend(ushort ability);
     int ProjectTargetLevel(int currentLevel, byte power, int maximumLevel);
+    string? ReadOrdinaryInvocationFailure(ushort ability);
+    void ApplyOrdinaryContact(ushort ability, int targetSlot);
+    string? ReadOrdinaryCompletionMessage(ushort ability);
     Ff7BattleGuestCompletionCost CompletionCost(ushort ability, int currentHp, int maximumHp);
 }
 
@@ -57,6 +60,10 @@ public sealed partial class Ff7BattleSession
         if (command.CommandId != (byte)Ff7BattleCommand.Magic || GetGuestAttack(command.ActorSlot) is not IFf7BattleGuestOrdinaryCommands ordinary)
         {
             return;
+        }
+        if (ordinary.ReadOrdinaryCompletionMessage(command.GuestAbility) is { } message)
+        {
+            state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
         }
         Ff7BattleActorState actor = Actor(command.ActorSlot);
         if (!IsAlive(actor))

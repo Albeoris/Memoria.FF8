@@ -239,6 +239,13 @@ public sealed partial class Ff7BattleSession
             FinishTurn(command.ActorSlot);
             return true;
         }
+        if (command.CommandId == (byte)Ff7BattleCommand.Magic && guest is IFf7BattleGuestOrdinaryCommands invocationRules &&
+            invocationRules.ReadOrdinaryInvocationFailure(command.GuestAbility) is { } ordinaryFailure)
+        {
+            state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, ordinaryFailure) };
+            FinishTurn(command.ActorSlot);
+            return true;
+        }
         if (command.GuestPresentationConfirmed)
         {
             DispatchConfirmedGuestMagic(command, guest, invocation);
@@ -559,6 +566,10 @@ public sealed partial class Ff7BattleSession
             if (!PublishHit(command, target, attack, receipt, runCounters: !continuation))
             {
                 return;
+            }
+            if (!receipt.Damage.Missed && GetGuestAttack(command.ActorSlot) is IFf7BattleGuestOrdinaryCommands ordinary)
+            {
+                ordinary.ApplyOrdinaryContact(command.GuestAbility, targetSlot);
             }
             if (continuation)
             {

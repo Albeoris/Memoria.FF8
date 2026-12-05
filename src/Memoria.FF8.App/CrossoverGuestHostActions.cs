@@ -42,6 +42,8 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestGuardianCharge? GuardianCharge { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleGil? MiniMogGil { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverNativeRenzokukenSelection? LimitSelection { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestRenzokukenHostState? Limit { get; init; }
@@ -54,7 +56,7 @@ internal sealed record CrossoverGuestHostActionsSnapshot(CrossoverBattleStockSna
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverAngelWingTurn? AngelWingTurn { get; init; }
 
-    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic, DrawPolicy = DrawPolicy, GuardianProgress = GuardianProgress, GuardianCharge = GuardianCharge };
+    public CrossoverGuestEncounterSnapshot EncounterState() => new(Stock, OriginCrtRandom, CrtRandom, NextOrdinal, CommittedSpells, LegacyBattleMaskContinuation, Audio, Items) { ConsumedDrawSources = ConsumedDrawSources, LimitLearning = LimitLearning, KnownDrawMagic = KnownDrawMagic, DrawPolicy = DrawPolicy, GuardianProgress = GuardianProgress, GuardianCharge = GuardianCharge, MiniMogGil = MiniMogGil };
     public CrossoverGuestActorSnapshot ActorState() => new(Fire, LimitSelection, Limit, LimitUiRandom) { Fallback = Fallback, AngelWingActive = AngelWingActive, AngelWingTurn = AngelWingTurn };
 }
 
@@ -208,7 +210,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         if (action.Command != 2)
         {
-            return stockAction is null && itemCost is null;
+            return stockAction is null && itemCost is null && (action.Command != 38 || encounter.CurrentGil is not null && encounter.CurrentGil != encounter.OriginalGil);
         }
         if (angelWingCast && processAction is { } wing && ProcessKey(wing) == invocation.GuestAbility)
         {
@@ -376,6 +378,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             DrawPolicy = shared.DrawPolicy,
             GuardianProgress = shared.GuardianProgress,
             GuardianCharge = shared.GuardianCharge,
+            MiniMogGil = shared.MiniMogGil,
             LimitSelection = actor.LimitSelection,
             Limit = actor.Limit,
             LimitUiRandom = actor.LimitUiRandom,
@@ -493,6 +496,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         NativeBattleGraphicsModel model = attack.Visual?.Model ?? throw new InvalidDataException("The mixed spell has no loaded native caster.");
         CrossoverNativeMagicPresentationState? program;
+        NativeBattleGil? previousGil = encounter.CurrentGil;
+        if (original.Command == 38)
+        {
+            SpendMiniMogGil();
+        }
         try
         {
             if (!preparedComposite.IsEmpty)
@@ -512,6 +520,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         catch
         {
+            if (original.Command == 38)
+            {
+                encounter.CurrentGil = previousGil;
+            }
             if (stockAction is not null)
             {
                 encounter.Working = CrossoverBattleBridge.ReleaseStock(roster, reserved, stockAction);

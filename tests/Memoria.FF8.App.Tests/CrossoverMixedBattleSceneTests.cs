@@ -448,7 +448,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
                     Assert.NotNull(battle.Action!.GuestLimit);
                     CrossoverGuestRenzokukenHostState limit = CurrentLimit();
                     Assert.Equal((byte)0, limit.Plan.Finisher);
-                    expectedContacts = limit.Plan.Variant == 141 ? 6 : 5;
+                    expectedContacts = (limit.Plan.Variant == 160 ? 4 : NativeBattleRenzokukenVariantProfile.ForEffect(limit.Plan.Variant).Contacts) + 1;
                     observedLimit = true;
                 }
                 Press(Keys.G);
@@ -475,7 +475,15 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Assert.Equal(Ff7BattleOutcome.Victory, scene.Session!.Battle!.Outcome);
         CombinedSessionSave? committed = null;
         scene.MixedCombatSettled += result => committed = result;
-        Press(Keys.Enter);
+        for (int page = 0; page < 8 && scene.Session?.Battle is not null && scene.BattleResultsExitAlpha == 0; page++)
+        {
+            Press(Keys.Enter);
+        }
+        for (int frame = 1; frame <= 60 && committed is null; frame++)
+        {
+            scene.Update(new(frame * frameDuration, frameDuration), default);
+            Assert.Null(scene.Error);
+        }
         Assert.NotNull(committed);
         Assert.Null(scene.Session!.Battle);
         Assert.NotNull(committed.GuestBattleSettlements);

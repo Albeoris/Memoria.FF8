@@ -59,13 +59,22 @@ internal static class CrossoverGuestAbilityCatalog
         foreach (byte command in kit.Commands.Distinct().Where(command => command is not (0 or 1 or 2 or 3 or 4 or 12)))
         {
             BattleNativeCommandBinding binding = readCommand(command);
-            BattleNativeAction? action = command == 28
-                ? kit.Attack with { Command = command, DispatchCommand = command, ActionId = 0, TargetFlags = binding.TargetFlags, Name = binding.Name }
-                : nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null);
+            BattleNativeAction? action = command switch
+            {
+                28 => kit.Attack with { Command = command, DispatchCommand = command, ActionId = 0, TargetFlags = binding.TargetFlags, Name = binding.Name },
+                38 => nativeActions.SingleOrDefault(action => action is { Command: 240, ActionId: 6, KernelSection: 9, KernelIndex: 6, MagicId: 96, AttackType: 24, HitCount: 1 }) is { } dance
+                    ? dance with { Command = command, DispatchCommand = command, ActionId = binding.ActionId, TargetFlags = binding.TargetFlags, Name = binding.Name, PresentationInvocation = new(command, dance.ActionId) }
+                    : null,
+                _ => nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null)
+            };
             string category = command == 6 ? "Draw" : binding.Name;
-            string missing = command == 38 ? "MiniMog requires the source pocket companion and battle economy." : "This command requires its native selection process.";
-            string? requiredData = command is 7 or 29 ? "This enemy has no FFVIII card or Devour record." : null;
-            choices.Add(action is null ? Invocation(binding, category, missing) : Choice(action, category, 1) with { Name = binding.Name, RuleUnsupportedReason = requiredData });
+            string? requiredData = command switch
+            {
+                7 => "This encounter has no FFVIII enemy Devour data.",
+                29 => "This encounter has no FFVIII enemy Card conversion data.",
+                _ => null
+            };
+            choices.Add(action is null ? Invocation(binding, category, "This command requires its native selection process.") : Choice(action, category, 1) with { Name = binding.Name, RuleUnsupportedReason = requiredData });
         }
         if (crisisLevel != 0)
         {

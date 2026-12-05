@@ -32,7 +32,8 @@ internal sealed partial class Ff7Scene
 
     private static bool GuestLimitAvailable(BattleMenuView menu)
     {
-        return menu.LimitFamilies.Any(family => family.Options.Any(option => option.UnsupportedReason is null && (option.ValidTargets != 0 || option.CapabilityPending)));
+        return menu.Groups.FirstOrDefault().Category.Command == Ff7BattleCommand.Attack &&
+            menu.LimitFamilies.Any(family => family.Options.Any(option => option.UnsupportedReason is null && (option.ValidTargets != 0 || option.CapabilityPending)));
     }
 
     private static string GuestLimitLabel(BattleMenuView menu)
@@ -103,8 +104,7 @@ internal sealed partial class Ff7Scene
             return false;
         }
 
-        if (semanticInput.Cancel && selectedBattleCommand is { } direct && direct.Command == Ff7BattleCommand.Limit ||
-            semanticInput.Cancel && selectedBattleCommand is not null && guestLimitFamily == BattleLimitFamily.Duel)
+        if (semanticInput.Cancel && selectedBattleCommand is { } direct && (direct.Command == Ff7BattleCommand.Limit || guestLimitFamily == BattleLimitFamily.Duel))
         {
             deferredBattleConfirmation = null;
             selectedBattleCommand = null;

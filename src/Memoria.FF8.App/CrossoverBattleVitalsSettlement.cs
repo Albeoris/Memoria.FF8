@@ -120,7 +120,7 @@ internal static class CrossoverBattleVitalsSettlement
     public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null)
         => PrepareResult(source, installation, game, presentation is null ? [] : [presentation], completed, magic, items, crt, limits);
 
-    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, CrossoverMixedBattleProfile? profile = null, CrossoverGuestGuardianProgress? guardians = null)
+    public static CrossoverBattleVitalsSettlementResult PrepareResult(CombinedSessionSave source, Ff7Installation installation, GameAssets game, IReadOnlyList<CrossoverGunbladeHostSnapshot> presentations, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGuestMagicSettlement? magic = null, CrossoverGuestItemSettlement? items = null, CrossoverGuestCrtSettlement? crt = null, CrossoverGuestLimitLearningSettlement? limits = null, CrossoverBattleSettlementHost? live = null, ImmutableArray<byte> knownDrawMagic = default, CrossoverMixedBattleProfile? profile = null, CrossoverGuestGuardianProgress? guardians = null, NativeBattleGil? miniMogGil = null)
     {
         source.Validate();
         if (source is not { ActiveGame: SessionGame.Ff7, Ff7: { } host, Ff8Payload: { Length: > 0 } payload })
@@ -195,7 +195,14 @@ internal static class CrossoverBattleVitalsSettlement
             {
                 throw new InvalidDataException("Guest settlement requires consistent HP and supported battle statuses for every admitted slot.");
             }
-            rows[row] = rows[row] with { HitPoints = new(hp, hp), Status = Ff7BattleSession.ProjectOriginSavedStatuses(actor, binding.OriginStatuses) };
+            NativeCharacterVital character = rows[row];
+            rows[row] = character with
+            {
+                HitPoints = new(hp, hp),
+                Status = Ff7BattleSession.ProjectOriginSavedStatuses(actor, binding.OriginStatuses),
+                KillCount = unchecked((ushort)(character.KillCount + slot.KillsObserved)),
+                DeathCount = character.DeathCount is ushort deaths ? unchecked((ushort)(deaths + slot.DeathsObserved)) : null
+            };
             Ff7CharacterState storyCharacter = host.Progress.Characters.Single(character => character.Id == binding.StoryCharacter);
             string dormantHash = ExpectedCharacterHash(storyCharacter, projected, publishHostVitals: battle.Outcome != Ff7BattleOutcome.Defeat || battle.RequestMode != 0);
             guests.Add(new(binding.StoryCharacter, row, hp, dormantHash));
@@ -217,6 +224,15 @@ internal static class CrossoverBattleVitalsSettlement
                 throw new InvalidDataException("Guest item settlement requires every reservation to be spent or refunded.");
             }
             updated = updated with { Economy = document.Economy with { Items = inventory.Slots }, Progression = updated.Progression! with { Clocks = updated.Progression!.Clocks with { CrtRandom = items.CrtRandom } } };
+        }
+        if (miniMogGil is { } gil)
+        {
+            GameplaySaveEconomy entry = document.Economy;
+            if (gil.Gil > entry.Gil || gil.PastGil > entry.PastGil || (original.DreamEnabled ? gil.Gil != entry.Gil : gil.PastGil != entry.PastGil))
+            {
+                throw new InvalidDataException("Guest MiniMog cannot publish a debit to a different story wallet.");
+            }
+            updated = updated with { Economy = updated.Economy with { Gil = gil.Gil, PastGil = gil.PastGil } };
         }
         if (presentations.Count > 0)
         {

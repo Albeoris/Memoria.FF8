@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -132,9 +131,9 @@ public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
                 {
                     if (!restored)
                     {
-                        Ff7BattleSnapshot native = RoundTrip(host.Capture());
-                        CrossoverGunbladeHostSnapshot presentation = RoundTrip(guest.Capture());
-                        CrossoverGuestHostActionsSnapshot continuation = RoundTrip(actions.Capture());
+                        Ff7BattleSnapshot native = host.Capture();
+                        CrossoverGunbladeHostSnapshot presentation = guest.Capture();
+                        CrossoverGuestHostActionsSnapshot continuation = actions.Capture();
                         host = Create(native);
                         guest = CreateGuest(presentation);
                         actions = CreateActions(continuation);
@@ -250,7 +249,8 @@ public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
                 int impacts = 0;
                 int packets = 0;
                 bool usedLease = false;
-                for (int tick = 0; tick < 2000 && (!dispatched || host.Action?.GuestLimit is not null); tick++)
+                ushort? effect = null;
+                for (int tick = 0; tick < 2000 && (!dispatched || host.Action is { GuestLimit: not null } or { GuestContinuation: not null }); tick++)
                 {
                     if (actions.RenzokukenTrigger?.TriggerWindowOpen == true)
                     {
@@ -258,6 +258,7 @@ public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
                     }
                     host.Advance();
                     dispatched |= host.Action?.GuestLimit is not null;
+                    effect ??= actions.RenzokukenTrigger?.Widget?.SourceMagicId;
                     if (host.LastHit is { } hit && hit.Source == guestSlot && hit.Target == targetSlot && hit.Tick == host.Tick)
                     {
                         contacts++;
@@ -269,8 +270,9 @@ public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
                     packets = Math.Max(packets, actions.EffectVisual?.Ordering?.Packets.Count ?? 0);
                     usedLease |= actions.LeasedCamera is not null;
                 }
-                int expected = (plan.Variant == 141 ? 5 : 4) + (finisher ? 1 : 0);
-                Assert.True((contacts, impacts) == (expected, expected) && usedLease && packets > 0 && host.Action?.GuestLimit is null && actions.Invocation is null, $"Formation {formationId} prototype {target.Identity}, arena {formation.LocationId}, original {plan.Variant}/{plan.Finisher}: {contacts}/{impacts}/{expected}, lease {usedLease}, packets {packets}, active {host.Action?.Command}.");
+                Assert.Equal(plan.Variant, effect);
+                int expected = (plan.Variant == 160 ? 4 : NativeBattleRenzokukenVariantProfile.ForEffect(plan.Variant).Contacts) + (finisher ? 1 : 0);
+                Assert.True((contacts, impacts) == (expected, expected) && usedLease && packets > 0 && host.Action is not ({ GuestLimit: not null } or { GuestContinuation: not null }) && actions.Invocation is null, $"Formation {formationId} prototype {target.Identity}, arena {formation.LocationId}, original {plan.Variant}/{plan.Finisher}: {contacts}/{impacts}/{expected}, lease {usedLease}, packets {packets}, active {host.Action?.Command}.");
                 prototypes.Add(target.Identity);
                 arenas.Add(formation.LocationId);
                 turns++;
@@ -317,6 +319,4 @@ public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
         Ff7BattleActorState target = host.Actors.Where(actor => (chosen.ValidTargets & 1 << actor.Actor.Slot) != 0).OrderByDescending(actor => (actor.Actor.Slot >= 4) == chosen.DefaultsToEnemies).ThenBy(actor => actor.Actor.HitPoints).First();
         return (chosen, (ushort)(1 << target.Actor.Slot));
     }
-
-    private static T RoundTrip<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!;
 }

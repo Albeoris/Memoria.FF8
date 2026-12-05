@@ -207,6 +207,8 @@ internal sealed partial class Ff7Scene
         battleCommandPage = null;
         ResetGuestScanCommand();
         ResetGuestLimitMenu();
+        battleMagicCastCount = 1;
+        battleMagicCastCountSelected = false;
         selectedBattleCommand = null;
         deferredBattleConfirmation = null;
     }
@@ -301,13 +303,13 @@ internal sealed partial class Ff7Scene
 
     private void ReadBattleCommand(Ff7BattleSession battle, int owner, bool mouseClicked)
     {
-        bool drawHovered = battleCommandPage == GuestDrawCategory && selectedBattleCommand is null && battlePointerPosition != pointerState.Position;
+        bool spellListHovered = (battleCommandPage == GuestDrawCategory || battleCommandPage == GuestMagicCategory) && selectedBattleCommand is null && battlePointerPosition != pointerState.Position;
         battlePointerPosition = pointerState.Position;
-        var pointed = mouseClicked || drawHovered ? battlePointerRows.FirstOrDefault(row => row.Owner == owner && row.Bounds.Contains(pointerState.X, pointerState.Y)) : default;
+        var pointed = mouseClicked || spellListHovered ? battlePointerRows.FirstOrDefault(row => row.Owner == owner && row.Bounds.Contains(pointerState.X, pointerState.Y)) : default;
         var clicked = mouseClicked ? pointed : default;
         if (ReadGuestScanCommand(battle, owner, clicked.Category == GuestScanCategory, clicked.Argument, clicked.Target) ||
             ReadGuestDrawSelection(battle, owner, pointed.Category == GuestDrawCategory ? pointed.Argument : null, mouseClicked) ||
-            ReadGuestMagicSelection(battle, owner, clicked.Category == GuestMagicCategory && clicked.Target is null ? clicked.Argument : null) ||
+            ReadGuestMagicSelection(battle, owner, pointed.Category == GuestMagicCategory && pointed.Target is null && (pointed.Argument >= 0 || mouseClicked) ? pointed.Argument : null, mouseClicked) ||
             ReadGuestLimitSelection(battle, owner, clicked.Category, clicked.Argument, clicked.Target))
         {
             return;
@@ -1035,6 +1037,9 @@ internal sealed partial class Ff7Scene
         battleTargetRows = [];
         pendingLimitConfirm = false;
         battleCommandPage = null;
+        battleMagicCastCount = 1;
+        battleMagicCastCountSelected = false;
+        guestMagicSection = default;
         ResetGuestScanCommand();
         ResetGuestLimitMenu();
         unavailableBattleCommand = null;

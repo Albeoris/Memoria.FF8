@@ -397,7 +397,7 @@ public sealed class NativeOrdinaryCommandTests
         Assert.Empty(battle.GetNativePlayerActionChoices(caster.Id, limits: false, command: 29));
         Assert.Throws<NotSupportedException>(() => battle.QueueNativePlayerCommand(caster.Id, enemies[^1].Id, 29, assets.ReadNativeCommand(29).ActionId));
         battle.QueueAction(caster.Id, targetId, BattleAbility.NativeCommand, action.Id);
-        BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
+        BattleAttackCommand queued = Assert.Single(battle.QueuedActions, queuedAction => queuedAction.ActorId == caster.Id);
         Assert.Equal(targetId, queued.TargetId);
         Assert.Null(queued.TargetRequest.OriginalProjection);
         Assert.Equal(command, queued.NativeQueuedCommand);

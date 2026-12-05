@@ -49,6 +49,7 @@ public interface IFf7BattleGuestGuardian
     bool IsGuardianForceAbility(ushort ability);
     bool StartGuardianForceCharge(ushort ability, ushort targets, bool group);
     bool AbsorbGuardianForceDamage(int damage);
+    void CreditGuardianForceKill(ushort ability);
 }
 
 public sealed partial class Ff7BattleSession

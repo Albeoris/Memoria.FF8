@@ -96,7 +96,7 @@ public static class NativeBattleRush91Controller
             int baseOffset = TextureOffset(frame.Effect);
             bool odd = (task.ReadWord(0x5C) & 1) != 0;
             frame = frame with { Effect = frame.Effect with { DrawArenaOffset = baseOffset + (odd ? 0 : 0x8000) }, Memory = frame.Memory with { Rush91 = Shared() with { ViewCopy = MatrixBytes(inputs.View), PrivateAuxiliaryOffset = baseOffset + (odd ? 0x8000 : 0x10000) } } };
-            task = NativeBattleEffectModelHelpers.UpdateCaster8DC740(task, parameters, inputs.ReadModel, inputs.ReadPoseSource);
+            task = NativeBattleEffectModelHelpers.UpdateCaster8DC740(task, parameters, inputs.ReadModel, inputs.ReadPoseSource, readForeign: inputs.ReadForeign);
             Store(address, task);
             switch (Stage(task))
             {
@@ -212,19 +212,27 @@ public static class NativeBattleRush91Controller
         void Target(uint address)
         {
             NativeBattleModulePoolTask task = state.Read(address);
-            task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
             BattleModelOwner actor = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
-            NativeBattleGraphicsModel model = inputs.ReadModel(actor);
-            NativeBattlePoseSource source = inputs.ReadPoseSource(actor);
-            NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native Rush91 target bounds require the actual pose owner.");
-            NativeBattleDecodedPose pose = sequence.DecodedPose ?? source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Rush91 target bounds require its pose selector."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Rush91 target bounds require its frame."), sequence.PoseFlags109);
-            task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, pose);
+            NativeBattleEffectActorGeometry? foreign = inputs.ReadForeign?.Invoke(actor);
+            if (foreign is not null)
+            {
+                task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, foreign);
+            }
+            else
+            {
+                task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, inputs.ReadModel, inputs.ReadPoseSource);
+                NativeBattleGraphicsModel model = inputs.ReadModel(actor);
+                NativeBattlePoseSource source = inputs.ReadPoseSource(actor);
+                NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native Rush91 target bounds require the actual pose owner.");
+                NativeBattleDecodedPose pose = sequence.DecodedPose ?? source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Rush91 target bounds require its pose selector."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Rush91 target bounds require its frame."), sequence.PoseFlags109);
+                task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, pose);
+            }
             Store(address, task);
             switch (Stage(task))
             {
                 case 0:
                     byte[] dog = new byte[84];
-                    NativeBattleVector target = Bone(actor, 241);
+                    NativeBattleVector target = foreign?.Anchor241 ?? NativeBattlePoseMatrices.ReadBone(inputs.ReadModel(actor), inputs.ReadPoseSource(actor), 241, 0);
                     BinaryPrimitives.WriteInt16LittleEndian(dog.AsSpan(8), target.X);
                     BinaryPrimitives.WriteInt16LittleEndian(dog.AsSpan(10), Math.Min(target.Y, (short)-768));
                     BinaryPrimitives.WriteInt16LittleEndian(dog.AsSpan(12), target.Z);
@@ -500,7 +508,8 @@ public static class NativeBattleRush91Controller
             if (phase == 0 && Word(task, 0x24) >= Word(task, 0x298))
             {
                 Sync();
-                NativeBattleRecover93NodeFrame initialized = NativeBattleRush91Nodes.InitializeContext(new(frame.Memory, frame.Effect, Shared().Nodes, frame.Random), address, new(resources.Nodes.Data), inputs.Packets, inputs.ReadModel, inputs.ReadPoseSource);
+                NativeBattleRecover93NodeFrame initialized = NativeBattleRush91Nodes.InitializeContext(new(frame.Memory, frame.Effect, Shared().Nodes, frame.Random), address, new(resources.Nodes.Data), inputs.Packets, inputs.ReadModel, inputs.ReadPoseSource,
+                    (actor, selector) => NativeBattleEffectModelHelpers.ReadSemanticAnchor(inputs.ReadForeign?.Invoke(actor), selector));
                 frame = frame with { Memory = initialized.Memory with { Rush91 = Shared() with { Nodes = initialized.State } }, Effect = initialized.Effect, Random = initialized.Random };
                 state = new(frame.Effect.Pools);
                 task = Next(state.Read(address));
@@ -640,7 +649,6 @@ public static class NativeBattleRush91Controller
             Store(address, task);
         }
 
-        NativeBattleVector Bone(BattleModelOwner actor, byte selector) => NativeBattlePoseMatrices.ReadBone(inputs.ReadModel(actor), inputs.ReadPoseSource(actor), selector, 0);
         bool RequestMode(short requested)
         {
             if (DogWord(0x44) != DogWord(0x40) || DogWord(0x40) != requested - 1)

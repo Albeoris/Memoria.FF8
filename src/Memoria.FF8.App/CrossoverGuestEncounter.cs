@@ -36,6 +36,8 @@ internal sealed record CrossoverGuestEncounterSnapshot(CrossoverBattleStockSnaps
     public CrossoverGuestGuardianProgress? GuardianProgress { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverGuestGuardianCharge? GuardianCharge { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleGil? MiniMogGil { get; init; }
 }
 
 /// <summary>Owns the suspended FFVIII state shared by all mapped combatants in one host encounter.</summary>
@@ -45,6 +47,10 @@ internal sealed class CrossoverGuestEncounter
     private readonly List<CrossoverGuestHostActions> guests = [];
 
     public NativeCharacterVitals Working { get; set; }
+    public NativeBattleGil? OriginalGil { get; }
+    public NativeBattleGil? CurrentGil { get; set; }
+    public NativePocketStationState? PocketStation { get; init; }
+    public ChocoboRewardLedger ChocoboRewards { get; init; } = new();
     public NativeGlobalRandomState GlobalRandom { get; set; }
     public NativeCrtRandomState? OriginCrtRandom { get; }
     public NativeCrtRandomState CrtRandom { get; set; }
@@ -74,6 +80,13 @@ internal sealed class CrossoverGuestEncounter
     public CrossoverGuestEncounter(CrossoverBattleRoster roster, NativeCharacterVitals origin, Ff7BattleSession host, NativeGlobalRandomState globalRandom, NativeCrtRandomState? crt, GameplaySaveEconomy? economy, CrossoverGuestEncounterSnapshot? saved, GameplayPreferences? preferences = null, CrossoverGuestDrawPolicy? openingDrawPolicy = null)
     {
         this.roster = roster;
+        OriginalGil = economy is null ? null : new(economy.Gil, economy.PastGil);
+        CurrentGil = saved?.MiniMogGil ?? OriginalGil;
+        if (CurrentGil is { } current && (OriginalGil is not { } entry || current.Gil > entry.Gil || current.PastGil > entry.PastGil ||
+            (origin.DreamEnabled ? current.Gil != entry.Gil : current.PastGil != entry.PastGil)))
+        {
+            throw new InvalidDataException("Guest MiniMog Gil disagrees with its original story wallet.");
+        }
         Preferences = preferences ?? new();
         Tuning = Preferences.Tuning;
         DrawPolicy = saved?.DrawPolicy ?? (saved is null ? openingDrawPolicy : null) ?? new(null, Preferences.Tuning.DrawBonus);
@@ -194,6 +207,7 @@ internal sealed class CrossoverGuestEncounter
         KnownDrawMagic = KnownDrawMagic.IsEmpty ? default : KnownDrawMagic,
         DrawPolicy = DrawPolicy,
         GuardianProgress = GuardianProgress.HasChanges ? GuardianProgress : null,
-        GuardianCharge = GuardianCharge
+        GuardianCharge = GuardianCharge,
+        MiniMogGil = CurrentGil != OriginalGil ? CurrentGil : null
     };
 }

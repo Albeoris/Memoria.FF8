@@ -1,7 +1,11 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -86,7 +90,26 @@ public sealed class Ff7GuestAbilityAdmissionTests
         Assert.All(rejected.Queue.Slots, command => Assert.Null(command));
         Assert.All(rejected.Actors.Where(actor => actor.Actor.Slot >= 4), actor => Assert.Equal(0x400u, actor.Actor.Statuses));
 
+        Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
+        using Ff7SoundChannels sounds = new();
+        typeof(Ff7Scene).GetProperty(nameof(Ff7Scene.Session))!.SetValue(scene, original);
+        SetSceneField("envelope", new CombinedSessionSave { ActiveGame = SessionGame.Ff7 });
+        SetSceneField("sharedClock", new GameplayClock());
+        SetSceneField("soundChannels", sounds);
+        Assert.Equal(true, InvokeScene("ShowGuestAbilityFailure", battle));
+        Assert.Equal(AdmissionProbe.Reason, scene.BattleCommandRejectionReason);
+        SetSceneField("semanticInput", new InputFrame(0, 0, Confirm: false, Cancel: true, Skip: false, Save: false));
+        Assert.Equal(true, InvokeScene("ReadUnavailableBattleCommand", false));
+        Assert.Null(scene.BattleCommandRejectionReason);
+
         Assert.True(battle.SubmitGuestAttack(0, 4));
+        Ff7AutoPlayController autoPlay = new(original, _ => default);
+        autoPlay.Start();
+        SetSceneField("autoPlay", autoPlay);
+        Assert.True(scene.AutoPlayRunning);
+        Assert.Equal(true, InvokeScene("TryAdvanceAutoPlayBattle", new GameTime(TimeSpan.Zero, TimeSpan.Zero), battle));
+        Assert.Same(failure, battle.GuestAbilityFailure);
+
         int publications = 0;
         for (int tick = 0; tick < 1000 && (guest.BeginCalls == 0 || guest.Invocation is not null || battle.Action is not null); tick++)
         {
@@ -103,6 +126,25 @@ public sealed class Ff7GuestAbilityAdmissionTests
         Assert.Equal(4, guest.MagicStock(AdmissionProbe.Ability));
         Assert.Equal(0, guest.PrepareCalls);
         Assert.True(battle.Actors.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints < targetBefore.HitPoints);
+
+        for (int tick = 0; tick < 1000 && battle.ReadyPlayer != 0; tick++)
+        {
+            battle.Advance(turnBased: true);
+        }
+        Assert.Equal(0, battle.ReadyPlayer);
+        Assert.True(battle.Submit(0, Ff7BattleCommand.Magic, AdmissionProbe.Ability, 1 << 4));
+        for (int tick = 0; tick < 1000 && ReferenceEquals(battle.GuestAbilityFailure, failure); tick++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Ff7BattleGuestAbilityFailure subsequent = Assert.IsType<Ff7BattleGuestAbilityFailure>(battle.GuestAbilityFailure);
+        Assert.NotSame(failure, subsequent);
+        Assert.Equal(failure.Reason, subsequent.Reason);
+        TargetInvocationException rejection = Assert.Throws<TargetInvocationException>(() => InvokeScene("TryAdvanceAutoPlayBattle", new GameTime(), battle));
+        Assert.Contains(subsequent.Reason, Assert.IsType<NotSupportedException>(rejection.InnerException).Message);
+
+        void SetSceneField(string field, object value) => typeof(Ff7Scene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scene, value);
+        object? InvokeScene(string method, params object[] arguments) => typeof(Ff7Scene).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, arguments);
 
         Ff7BattleSession Create(Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: snapshot, animations: animations);
     }

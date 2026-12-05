@@ -25,9 +25,9 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
         }
         foreach (BattleGuardianForceChange change in HitPoints)
         {
-            if ((uint)change.Id >= guardians.Length || guardians[change.Id].HitPoints != change.HitPointsBefore || change.HitPointsAfter >= change.HitPointsBefore)
+            if ((uint)change.Id >= guardians.Length || guardians[change.Id].HitPoints != change.HitPointsBefore || change.HitPointsAfter > vitals.Definitions.GuardianForceMaximum(change.Id, guardians[change.Id]))
             {
-                throw new InvalidDataException("Mixed battle GF damage has a different saved HP owner.");
+                throw new InvalidDataException("Mixed battle GF HP changes require their original HP owner and bounds.");
             }
             guardians[change.Id] = guardians[change.Id] with { HitPoints = change.HitPointsAfter };
         }
@@ -52,6 +52,13 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
     public ushort GuardianHp(NativeCharacterVitals vitals, int id)
     {
         return HitPoints.SingleOrDefault(change => change.Id == id)?.HitPointsAfter ?? vitals.GuardianForces[id].HitPoints;
+    }
+
+    public CrossoverGuestGuardianProgress WithGuardianHp(NativeCharacterVitals vitals, int id, ushort hp)
+    {
+        ushort before = vitals.GuardianForces[id].HitPoints;
+        ImmutableArray<BattleGuardianForceChange> changes = HitPoints.RemoveAll(change => change.Id == id);
+        return this with { HitPoints = hp == before ? changes : changes.Add(new(id, before, hp)) };
     }
 }
 
@@ -215,16 +222,26 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
             return false;
         }
         ushort hp = (ushort)Math.Max(0, previous - damage);
-        ImmutableArray<BattleGuardianForceChange> changes = progress.HitPoints.RemoveAll(change => change.Id == id).Add(new(id, original.HitPoints, hp));
         ImmutableArray<BattleGuardianForceCounterChange> counters = progress.Counters;
         if (hp == 0)
         {
-            ushort deaths = original.DeathCount ?? throw new NotSupportedException("Guardian Force defeat requires the saved death counter.");
             BattleGuardianForceCounterChange? existing = counters.SingleOrDefault(change => change.Id == id);
-            counters = counters.RemoveAll(change => change.Id == id).Add(new(id, original.KillCount, existing?.KillsAfter ?? original.KillCount, deaths, unchecked((ushort)(deaths + 1))));
+            ushort deaths = existing?.DeathsAfter ?? original.DeathCount ?? throw new NotSupportedException("Guardian Force defeat requires the saved death counter.");
+            counters = counters.RemoveAll(change => change.Id == id).Add(new(id, original.KillCount, existing?.KillsAfter ?? original.KillCount, original.DeathCount, unchecked((ushort)(deaths + 1))));
         }
-        encounter.GuardianProgress = progress with { HitPoints = changes, Counters = counters };
+        encounter.GuardianProgress = progress.WithGuardianHp(encounter.Working, id, hp) with { Counters = counters };
         return true;
+    }
+
+    public void CreditGuardianForceKill(ushort ability)
+    {
+        int id = GuardianId(ability);
+        NativeGuardianForceVital original = encounter.Working.GuardianForces[id];
+        CrossoverGuestGuardianProgress progress = encounter.GuardianProgress;
+        BattleGuardianForceCounterChange? existing = progress.Counters.SingleOrDefault(change => change.Id == id);
+        ushort kills = existing?.KillsAfter ?? original.KillCount ?? throw new NotSupportedException("Guardian Force defeat credit requires the saved kill counter.");
+        BattleGuardianForceCounterChange updated = new(id, original.KillCount, unchecked((ushort)(kills + 1)), original.DeathCount, existing?.DeathsAfter ?? original.DeathCount);
+        encounter.GuardianProgress = progress with { Counters = progress.Counters.RemoveAll(change => change.Id == id).Add(updated) };
     }
 
     private void CompleteGuardianAffinity(BattleNativeAction? action, bool drawn)

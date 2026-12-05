@@ -74,13 +74,49 @@ public sealed record Ff7BattleGuestVitalsBinding(Guid EncounterId, string Source
     }
 }
 
-public readonly record struct Ff7BattleGuestSlotState(Ff7BattleGuestVitalsBinding Binding, Ff7BattleGuestProjection? Projection = null, byte? BaseDexterity = null, long? LimitReadyAt = null);
+public readonly record struct Ff7BattleGuestSlotState(Ff7BattleGuestVitalsBinding Binding, Ff7BattleGuestProjection? Projection = null, byte? BaseDexterity = null, long? LimitReadyAt = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort KillsObserved { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort DeathsObserved { get; init; }
+}
 
 public sealed partial class Ff7BattleSession
 {
     public Ff7BattleGuestVitalsBinding? GuestVitals => state.GuestVitals;
     public Ff7BattleGuestProjection? GuestProjection => GuestVitals is { } binding ? GetGuestProjection(binding.HostSlot) : null;
     public IReadOnlyList<Ff7BattleGuestVitalsBinding> GuestVitalsBindings => state.GetGuestSlotStates().Select(guest => guest.Binding).ToArray();
+
+    private void ObserveGuestDeath(Ff7BattleActorState previous, Ff7BattleActorState current)
+    {
+        if (previous.Actor.HitPoints != 0 && current.Actor.HitPoints == 0 && GetGuestSlotState(current.Actor.Slot) is { } guest)
+        {
+            SetGuestSlotState(guest with { DeathsObserved = unchecked((ushort)(guest.DeathsObserved + 1)) });
+        }
+    }
+
+    private void ObserveEnemyDefeatForGuest(Ff7BattleQueuedCommand command, int targetSlot)
+    {
+        ushort slotBit = checked((ushort)(1 << targetSlot));
+        if ((state.GuestObservedEnemyDefeats & slotBit) != 0 || state.GetGuestSlotStates().Count == 0)
+        {
+            return;
+        }
+        state = state with { GuestObservedEnemyDefeats = (ushort)(state.GuestObservedEnemyDefeats | slotBit) };
+        if (!command.GuestAttack || GetGuestSlotState(command.ActorSlot) is not { } guest)
+        {
+            return;
+        }
+        if (GetGuestAttack(command.ActorSlot) is IFf7BattleGuestGuardian guardian && guardian.IsGuardianForceAbility(command.GuestAbility))
+        {
+            guardian.CreditGuardianForceKill(command.GuestAbility);
+        }
+        else
+        {
+            SetGuestSlotState(guest with { KillsObserved = unchecked((ushort)(guest.KillsObserved + 1)) });
+        }
+    }
 
     public Ff7BattleGuestProjection? GetGuestProjection(int slot)
     {
@@ -175,7 +211,7 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleGuestSlotState? GetGuestSlotState(int slot)
     {
-        return FindGuestSlotState(slot) ?? (state.GuestVitals is { } binding && binding.HostSlot == slot ? new(binding, state.GuestProjection, state.GuestBaseDexterity, state.GuestLimitReadyAt) : null);
+        return FindGuestSlotState(slot) ?? (state.GuestVitals is { } binding && binding.HostSlot == slot ? state.GetSingleGuestSlotState(binding) : null);
     }
 
     private Ff7BattleGuestSlotState? FindGuestSlotState(int slot)
@@ -197,12 +233,12 @@ public sealed partial class Ff7BattleSession
     {
         if (state.GuestSlots is null && (state.GuestVitals is null || state.GuestVitals.HostSlot == guest.Binding.HostSlot))
         {
-            state = state with { GuestVitals = guest.Binding, GuestProjection = guest.Projection, GuestBaseDexterity = guest.BaseDexterity, GuestLimitReadyAt = guest.LimitReadyAt };
+            state = state with { GuestVitals = guest.Binding, GuestProjection = guest.Projection, GuestBaseDexterity = guest.BaseDexterity, GuestLimitReadyAt = guest.LimitReadyAt, GuestKillsObserved = guest.KillsObserved, GuestDeathsObserved = guest.DeathsObserved };
             return;
         }
         IEnumerable<Ff7BattleGuestSlotState> otherGuests = state.GetGuestSlotStates().Where(current => current.Binding.HostSlot != guest.Binding.HostSlot);
         Ff7BattleGuestSlotState[] guests = otherGuests.Append(guest).OrderBy(current => current.Binding.HostSlot).ToArray();
-        state = state with { GuestSlots = guests, GuestVitals = null, GuestProjection = null, GuestBaseDexterity = null, GuestLimitReadyAt = null };
+        state = state with { GuestSlots = guests, GuestVitals = null, GuestProjection = null, GuestBaseDexterity = null, GuestLimitReadyAt = null, GuestKillsObserved = 0, GuestDeathsObserved = 0 };
     }
 
     private static bool SharesGuestEncounter(Ff7BattleGuestVitalsBinding first, Ff7BattleGuestVitalsBinding second)
@@ -249,18 +285,27 @@ public sealed partial class Ff7BattleSession
     internal static void ValidateGuestVitalsSnapshot(Ff7BattleSnapshot snapshot)
     {
         ValidateGuestOriginStatuses(snapshot);
-        if (snapshot.GuestSlots is { } slots && (slots.Length is < 2 or > 3 || snapshot.GuestVitals is not null) || snapshot.GuestVitals is null && (snapshot.GuestProjection is not null || snapshot.GuestBaseDexterity is not null || snapshot.GuestLimitReadyAt is not null))
+        if (snapshot.GuestSlots is { } slots && (slots.Length is < 2 or > 3 || snapshot.GuestVitals is not null) || snapshot.GuestVitals is null && (snapshot.GuestProjection is not null || snapshot.GuestBaseDexterity is not null || snapshot.GuestLimitReadyAt is not null || snapshot.GuestKillsObserved != 0 || snapshot.GuestDeathsObserved != 0))
         {
             throw new InvalidDataException("The saved guest projections have inconsistent source identity bindings.");
         }
         IReadOnlyList<Ff7BattleGuestSlotState> guests = snapshot.GetGuestSlotStates();
         if (guests.Count == 0)
         {
+            if (snapshot.GuestObservedEnemyDefeats != 0)
+            {
+                throw new InvalidDataException("Saved guest defeat credits require their source encounter.");
+            }
             return;
         }
         if (snapshot.Actors is null || snapshot.Actors.Any(actor => actor?.Actor is null) || snapshot.Queue?.Ready is null || snapshot.Queue.Slots is null || snapshot.Action is { Command: null })
         {
             throw new InvalidDataException("Saved guest vitals require their host actors and action queue.");
+        }
+        int enemySlots = snapshot.Actors.Where(actor => actor.Actor.Slot >= 4).Aggregate(0, (mask, actor) => mask | 1 << actor.Actor.Slot);
+        if ((snapshot.GuestObservedEnemyDefeats & ~enemySlots) != 0)
+        {
+            throw new InvalidDataException("Saved guest defeat credits refer to an unoccupied enemy slot.");
         }
         HashSet<int> hostSlots = [];
         HashSet<int> storyCharacters = [];

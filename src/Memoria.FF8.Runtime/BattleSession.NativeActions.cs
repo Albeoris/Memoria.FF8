@@ -106,10 +106,7 @@ public sealed partial class BattleSession
     private int? ReadMiniMogFailure()
     {
         NativePocketStationState pocket = definition.NativePocketStation ?? throw new NotSupportedException("MiniMog requires the saved PocketStation block.");
-        pocket.Validate();
-        bool availableInPocketStation = (pocket.Flags & 0x0F) == 0x0D;
-        bool availableThroughProvider = (pocket.Flags & 0x0E) == 0 && definition.ChocoboWorldMode is ChocoboWorldMode.AngeloSearch or ChocoboWorldMode.Memoria && definition.ChocoboRewards.AcquiredUniqueRewardIds.Contains(ChocoboRewardCatalog.MogsAmulet);
-        if (!availableInPocketStation && !availableThroughProvider)
+        if (!NativeBattleMiniMogRules.IsAvailable(pocket, definition.ChocoboWorldMode, definition.ChocoboRewards))
         {
             return 72;
         }
@@ -118,9 +115,7 @@ public sealed partial class BattleSession
 
     private uint NativeMiniMogGilCost()
     {
-        // 48B2E0 averages the levels in the occupied physical party slots, including KO members.
-        BattleCombatant[] party = allies.Where(member => member.IsActive).ToArray();
-        return checked((uint)(100 * (party.Sum(member => member.Level) / party.Length)));
+        return NativeBattleMiniMogRules.GilCost(allies.Where(member => member.IsActive).Select(member => member.Level));
     }
 
     private void ResolveInstalledNativeHitCore(BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, int? hpCostAmount)

@@ -669,6 +669,43 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Fail("Original Ifrit did not publish its host summon contact.");
     }
 
+    [Fact]
+    public void Equipped_MiniMog_debits_the_source_wallet_on_admission_and_heals_the_junctioned_GF_at_contact()
+    {
+        using Fixture fixture = new(additionalCommands: [38], guardianName: "Ifrit", miniMog: true);
+        fixture.IsolateReadyPlayer(0);
+        const int guardian = 2;
+        uint before = fixture.OriginGil!.Gil;
+        ushort original = fixture.OriginGuardianHp(guardian);
+        Ff7BattleCommandOption option = Assert.Single(fixture.Host.Commands(0), choice => choice.Command == Ff7BattleCommand.Magic && choice.Argument == 0x26FF);
+        Assert.Null(option.UnsupportedReason);
+        ushort targets = (ushort)(option.ValidTargets & 7);
+        Assert.True(fixture.Host.Submit(0, Ff7BattleCommand.Magic, option.Argument, targets));
+        Assert.Equal(before, fixture.OriginGil!.Gil);
+        fixture.RestoreQueuedBoundary();
+        for (int tick = 0; tick < 450 && fixture.Host.Action is null; tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+        }
+        Ff7BattleActionState active = Assert.IsType<Ff7BattleActionState>(fixture.Host.Action);
+        Assert.Equal(option.Argument, active.Command.GuestAbility);
+        uint cost = NativeBattleMiniMogRules.GilCost(fixture.OriginPartyLevels());
+        Assert.Equal(before - cost, fixture.OriginGil!.Gil);
+        Assert.Equal(original, fixture.OriginGuardianHp(guardian));
+        for (int tick = 0; tick < 1400 && fixture.Host.Action is not null; tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+            Assert.Null(fixture.Host.GuestAbilityFailure);
+        }
+        Assert.Null(fixture.Host.Action);
+        Assert.Equal(before - cost, fixture.OriginGil!.Gil);
+        Assert.Equal((uint)7777, fixture.OriginGil.PastGil);
+        Assert.Equal(NativeBattleMiniMogRules.RecoverGuardian(original, fixture.OriginGuardianMaximum(guardian), 10), fixture.OriginGuardianHp(guardian));
+        fixture.RestoreQueuedBoundary();
+        Assert.Equal(before - cost, fixture.OriginGil!.Gil);
+        Assert.True(fixture.OriginGuardianHp(guardian) > original);
+    }
+
     internal sealed class Fixture : IDisposable
     {
         private readonly GameAssets game;
@@ -685,11 +722,16 @@ public sealed class CrossoverGuestStatusHostTests
         private readonly GameplaySaveEconomy? economy;
         private readonly BattleGunbladeMode gunbladeMode;
         private readonly CrossoverGuardianDamageLimits? guardianDamageLimits;
+        private readonly NativePocketStationState? pocketStation;
+        public NativeBattleGil? OriginGil => encounter.CurrentGil;
+        public IEnumerable<int> OriginPartyLevels() => roster.Guests.Select(guest => CrossoverFf8BattleKit.Read(encounter.Working, assets, guest.Combat.NativeId).Level);
+        public ushort OriginGuardianHp(int id) => encounter.GuardianProgress.GuardianHp(encounter.Working, id);
+        public ushort OriginGuardianMaximum(int id) => encounter.Working.Definitions.GuardianForceMaximum(id, encounter.Working.GuardianForces[id]);
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
         public List<int> ScannedTargets { get; } = [];
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null, bool miniMog = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -698,11 +740,19 @@ public sealed class CrossoverGuestStatusHostTests
             assets = new(ff8!);
             this.gunbladeMode = gunbladeMode;
             this.guardianDamageLimits = guardianDamageLimits;
+            if (miniMog)
+            {
+                byte[] pocket = new byte[64];
+                pocket[0] = 0x0D;
+                pocket[1] = 10;
+                pocketStation = new(NativeInputConfiguration.OriginalInitHash, [.. pocket]);
+            }
             NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
             origin = origin with { MagicSystem = origin.MagicSystem with { SharedMagicStock = true, InfiniteMagic = infiniteMagic, HistoriesInitialized = origin.MagicSystem.HistoriesInitialized || infiniteMagic } };
             int command = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
             int itemCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)4) + 20;
-            uint extraCommands = (additionalCommands ?? []).Select((value, index) => checked((uint)(origin.MenuDefinitions.CommandAbilityCommands.IndexOf(value) + 20)) << (16 + index * 8)).Aggregate(0u, (combined, value) => combined | value);
+            int extraCommandShift = additionalItems is null ? 8 : 16;
+            uint extraCommands = (additionalCommands ?? []).Select((value, index) => checked((uint)(origin.MenuDefinitions.CommandAbilityCommands.IndexOf(value) + 20)) << (extraCommandShift + index * 8)).Aggregate(0u, (combined, value) => combined | value);
             for (byte id = 0; id < 2; id++)
             {
                 int row = origin.FindPhysicalRow(id);
@@ -769,22 +819,22 @@ public sealed class CrossoverGuestStatusHostTests
                 {
                     junctioned |= checked((ushort)(1 << guardian.Id));
                     NativeGuardianForceVital acquired = origin.GuardianForces[guardian.Id] with { Flags = (byte)(origin.GuardianForces[guardian.Id].Flags | 1) };
-                    origin.GuardianForces[guardian.Id] = acquired with { HitPoints = origin.Definitions.GuardianForceMaximum(guardian.Id, acquired) };
+                    origin.GuardianForces[guardian.Id] = acquired with { HitPoints = miniMog ? (ushort)1 : origin.Definitions.GuardianForceMaximum(guardian.Id, acquired) };
                 }
                 int guardianCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3) + 20;
-                int row = origin.FindPhysicalRow(character);
+                int row = origin.FindPhysicalRow(checked((byte)character));
                 origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = origin.Records[row].Junction.Commands | checked((uint)guardianCommand << 16), GuardianForces = junctioned } };
             }
             source = origin;
-            if (additionalItems is not null)
+            if (additionalItems is not null || miniMog)
             {
                 NativeItemStock[] items = Enumerable.Repeat(new NativeItemStock(0, 0), 198).ToArray();
-                foreach (string name in additionalItems)
+                foreach (string name in additionalItems ?? [])
                 {
                     ushort item = Item(name);
                     items[item] = new(checked((byte)item), 8);
                 }
-                economy = new(items, null, 0, 0, 0, 0);
+                economy = new(items, null, miniMog ? 9000u : 0u, miniMog ? 7777u : 0u, 0, 0);
             }
             CrossoverFf8BattleKit[] kits = Enumerable.Range(0, guestCount).Select(id => CrossoverFf8BattleKit.Read(origin, assets, id)).ToArray();
             Ff7Installation installation = Ff7Installation.Discover(ff7!);
@@ -819,7 +869,7 @@ public sealed class CrossoverGuestStatusHostTests
             state = state with { Actors = state.Actors.Select(actor => actor.Actor.Slot >= 4 ? actor with { Actor = actor.Actor with { Statuses = 0x400 }, Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, 0x400) } : actor).ToArray() };
             Host = new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: state, animations: animations, systemMessages: messages);
             restoreHost = saved => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: saved, animations: animations, systemMessages: messages);
-            encounter = new(roster, origin, Host, game.ReadNewGameGlobalRandom(), NativeCrtRandomState.FromColdProcess(), economy, null) { GuardianDamageLimits = guardianDamageLimits };
+            encounter = new(roster, origin, Host, game.ReadNewGameGlobalRandom(), NativeCrtRandomState.FromColdProcess(), economy, null) { GuardianDamageLimits = guardianDamageLimits, PocketStation = pocketStation };
             Providers = new CrossoverGuestHostActions[guestCount];
             renderer = new(archive, formation.LocationId);
             this.beforeArenaCapture = beforeArenaCapture;
@@ -998,7 +1048,7 @@ public sealed class CrossoverGuestStatusHostTests
             CrossoverGuestActorSnapshot[] actors = Providers.Select(provider => Roundtrip(provider.CaptureActor())).ToArray();
             CrossoverGunbladeHostSnapshot[] attacks = Providers.Select(provider => Roundtrip(provider.Attack.Capture())).ToArray();
             Host = restoreHost(saved);
-            encounter = new(roster, source, Host, game.ReadNewGameGlobalRandom(), NativeCrtRandomState.FromColdProcess(), economy, shared) { GuardianDamageLimits = guardianDamageLimits };
+            encounter = new(roster, source, Host, game.ReadNewGameGlobalRandom(), NativeCrtRandomState.FromColdProcess(), economy, shared) { GuardianDamageLimits = guardianDamageLimits, PocketStation = pocketStation };
             Providers = new CrossoverGuestHostActions[actors.Length];
             MethodInfo actorVisual = typeof(Ff7Scene).GetMethod("BattleActorVisual", BindingFlags.Static | BindingFlags.NonPublic)!;
             for (int slot = 0; slot < actors.Length; slot++)

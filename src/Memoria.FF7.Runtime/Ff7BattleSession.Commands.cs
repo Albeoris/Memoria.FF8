@@ -1268,6 +1268,10 @@ public sealed partial class Ff7BattleSession
         ushort originSaved = (ushort)((GetOriginSavedStatuses(targetSlot) | result.AddedOriginSavedStatuses) & ~result.RemovedOriginSavedStatuses & Ff7OriginSavedStatusRules.Supported);
         bool receivedInvincibility = target.ReceivedGuestInvincibility || action.LimitGuestInvincibility && (result.AddedStatuses & Ff7NativeBattleStatuses.Peerless) != 0;
         Replace(target with { Actor = native, Timers = timers, LimitGauge = gauge, ParameterStatus = parameter, ParameterStatusInitialized = true, OriginSavedStatuses = originSaved, ReceivedGuestInvincibility = receivedInvincibility });
+        if (!preview && targetSlot >= 4 && target.Actor.HitPoints != 0 && native.HitPoints == 0)
+        {
+            ObserveEnemyDefeatForGuest(command, targetSlot);
+        }
         ReleaseInvalidManipulations();
         ApplyGuestOriginContact(targetSlot, result);
         Ff7BattleHit hit = new(command.ActorSlot, targetSlot, command.AttackId ?? command.Argument, result.Damage, Tick) { NativeResultMarker = result.NativeResultMarker, SuppressNumericPopup = result.SuppressNumericPopup };

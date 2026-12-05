@@ -12,6 +12,7 @@ internal sealed partial class CrossoverGuestHostActions
     private readonly CrossoverGuestAbilityCatalogCache abilityCatalog;
     private IReadOnlyList<CrossoverGuestAbility>? menuCatalog;
     private CrossoverGuestItemInventory? menuItems;
+    private NativeBattleGil? menuGil;
     private ImmutableArray<CrossoverGuestDrawSource> menuDrawSources;
     private bool menuLimitReady;
     private ushort menuPresentationReady;
@@ -85,10 +86,11 @@ internal sealed partial class CrossoverGuestHostActions
                 }
             }
             (int Caster, ushort Ability)? charging = encounter.GuardianCharge is { } charge ? (charge.Caster, charge.Ability) : null;
-            if (menuState is null || !ReferenceEquals(menuCatalog, catalog) || !ReferenceEquals(menuItems, encounter.Items) || menuDrawSources != encounter.ConsumedDrawSources || menuLimitReady != ready || menuPresentationReady != presentationReady || menuSceneParticipants != sceneParticipants || menuCapabilityVersion != capabilityVersion || !ReferenceEquals(menuGuardianProgress, encounter.GuardianProgress) || menuGuardianCharge != charging)
+            if (menuState is null || !ReferenceEquals(menuCatalog, catalog) || !ReferenceEquals(menuItems, encounter.Items) || menuGil != encounter.CurrentGil || menuDrawSources != encounter.ConsumedDrawSources || menuLimitReady != ready || menuPresentationReady != presentationReady || menuSceneParticipants != sceneParticipants || menuCapabilityVersion != capabilityVersion || !ReferenceEquals(menuGuardianProgress, encounter.GuardianProgress) || menuGuardianCharge != charging)
             {
                 menuCatalog = catalog;
                 menuItems = encounter.Items;
+                menuGil = encounter.CurrentGil;
                 menuDrawSources = encounter.ConsumedDrawSources;
                 menuLimitReady = ready;
                 menuPresentationReady = presentationReady;
@@ -492,6 +494,10 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return unsupported;
         }
+        if (original.Command == 38 && (encounter.PocketStation is null || encounter.CurrentGil is null))
+        {
+            return "MiniMog requires the saved PocketStation and Gil wallets.";
+        }
         if (original.AttackType is 13 or 16 && !host.CanChangeGuestEnemyLevel(target))
         {
             return "This target has no supported level-rebinding profile.";
@@ -505,7 +511,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private bool UsesOrdinaryPresentationBridge(BattleNativeAction action)
     {
-        return !mixedProcessActive && selectedContinuation is null && (action.Command is 2 or 4 or 254 && action.DispatchCommand is null || action.Command is >= 23 and <= 34) && !action.PresentationOnly;
+        return !mixedProcessActive && selectedContinuation is null && (action.Command is 2 or 4 or 254 && action.DispatchCommand is null || action.Command is >= 23 and <= 34 or 38) && !action.PresentationOnly;
     }
 
     private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target, bool prioritize = false, bool processUi = false)

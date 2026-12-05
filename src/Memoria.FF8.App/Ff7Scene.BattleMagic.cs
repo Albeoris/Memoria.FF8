@@ -43,7 +43,7 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    private bool ReadGuestMagicSelection(Ff7BattleSession battle, int owner, int? pointerArgument)
+    private bool ReadGuestMagicSelection(Ff7BattleSession battle, int owner, int? pointerArgument, bool mouseClicked)
     {
         if (battleCommandPage != GuestMagicCategory || mixedCombat?.GuestAt(owner) is not { } guest || selectedBattleCommand is not null)
         {
@@ -101,7 +101,7 @@ internal sealed partial class Ff7Scene
             HighlightGuestMagic(battle, owner, choice);
             PlayBattleCursorMoveSound();
         }
-        if (pointer >= 0 || semanticInput.Confirm)
+        if (pointer >= 0 && mouseClicked || semanticInput.Confirm)
         {
             SelectBattleAction(battle, owner, choice);
         }

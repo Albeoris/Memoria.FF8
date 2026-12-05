@@ -114,6 +114,50 @@ public sealed class CrossoverGuestGuardianTests
         Assert.Equal(affinity.After, progress.Apply(learned.ProcessProvider.WorkingStock, [0]).Records[0].GuardianForceCompatibility);
     }
 
+    [Fact]
+    public void Lethal_guardian_contacts_credit_each_enemy_to_the_guardian_and_retain_it_in_a_private_fork()
+    {
+        using CrossoverGuestStatusHostTests.Fixture fixture = new(guestCount: 1, guardianName: "Quezacotl");
+        SetEnemyHpToOne(fixture);
+        fixture.IsolateReadyPlayer(0, preserveProviders: true);
+        Ff7BattleSession host = fixture.Host;
+        Ff7BattleCommandOption option = Assert.Single(host.Commands(0), command => command.Category == "GF");
+        Assert.Null(option.UnsupportedReason);
+        Assert.True(host.Submit(0, Ff7BattleCommand.Magic, option.Argument, option.ValidTargets));
+        int id = fixture.Providers[0].ReadGuardianChargeVitals()!.Value.Id;
+        ushort? initialKills = fixture.Providers[0].WorkingStock.GuardianForces[id].KillCount;
+        Assert.NotNull(initialKills);
+        Assert.Equal(2, fixture.Complete(0, 1));
+        Ff7BattleSnapshot completed = host.Capture();
+        Assert.Equal((ushort)0, Assert.Single(completed.GetGuestSlotStates()).KillsObserved);
+        Assert.Equal(option.ValidTargets, completed.GuestObservedEnemyDefeats);
+        fixture.RestoreQueuedBoundary(completed);
+        CrossoverGuestHostActions provider = fixture.Providers[0];
+        CrossoverGuestGuardianProgress progress = Assert.IsType<CrossoverGuestGuardianProgress>(provider.Capture().GuardianProgress);
+        BattleGuardianForceCounterChange change = Assert.Single(progress.Counters);
+        Assert.Equal(initialKills, change.KillsBefore);
+        Assert.Equal((ushort)(initialKills.Value + 2), change.KillsAfter);
+        Assert.Equal(change.KillsAfter, progress.Apply(provider.WorkingStock, [0]).GuardianForces[id].KillCount);
+        Assert.Equal(completed.GuestObservedEnemyDefeats, fixture.Host.Capture().GuestObservedEnemyDefeats);
+    }
+
+    [Fact]
+    public void Ordinary_guest_defeat_credit_excludes_a_native_resident_and_survives_a_private_fork()
+    {
+        using CrossoverGuestStatusHostTests.Fixture fixture = new(guestCount: 1, additionalSpells: ["Fire"]);
+        SetEnemyHpToOne(fixture);
+        fixture.IsolateReadyPlayer(0, preserveProviders: true);
+        fixture.Cast(0, "Fire", 1 << 4);
+        Assert.Equal((ushort)1, Assert.Single(fixture.Host.Capture().GetGuestSlotStates()).KillsObserved);
+        Ff7BattleQueuedCommand resident = new(3, 1, (byte)Ff7BattleCommand.Attack, 0, 1 << 5);
+        ApplyDamage(fixture.Host, 1, resident, 5);
+        Ff7BattleSnapshot completed = fixture.Host.Capture();
+        Assert.Equal(0u, completed.Actors.Single(actor => actor.Actor.Slot == 5).Actor.HitPoints);
+        Assert.Equal((ushort)((1 << 4) | (1 << 5)), completed.GuestObservedEnemyDefeats);
+        fixture.RestoreQueuedBoundary(completed);
+        Assert.Equal((ushort)1, Assert.Single(fixture.Host.Capture().GetGuestSlotStates()).KillsObserved);
+    }
+
     [Theory]
     [InlineData((byte)1, 200, Ff7BattleGuestReaction.AngeloRush, 4)]
     [InlineData((byte)2, 200, Ff7BattleGuestReaction.AngeloRecover, 0)]
@@ -150,12 +194,24 @@ public sealed class CrossoverGuestGuardianTests
         {
             Assert.Equal(1234, host.Actors.Single(actor => actor.Actor.Slot == 0).Gauge);
         }
+        else
+        {
+            Assert.Equal((ushort)1, Assert.Single(host.Capture().GetGuestSlotStates()).DeathsObserved);
+        }
     }
 
-    private static void ApplyDamage(Ff7BattleSession host, int damage)
+    private static void SetEnemyHpToOne(CrossoverGuestStatusHostTests.Fixture fixture)
     {
-        Ff7BattleQueuedCommand command = new(3, 4, (byte)Ff7BattleCommand.Magic, 1, 1);
+        Ff7BattleSnapshot snapshot = fixture.Host.Capture();
+        Ff7BattleActorState[] enemies = snapshot.Actors.Where(actor => actor.Actor.Slot >= 4).ToArray();
+        Assert.Equal(new[] { 4, 5 }, enemies.Select(actor => actor.Actor.Slot));
+        fixture.RestoreQueuedBoundary(snapshot with { Actors = snapshot.Actors.Select(actor => actor.Actor.Slot >= 4 ? actor with { Actor = actor.Actor with { HitPoints = 1 } } : actor).ToArray() });
+    }
+
+    private static void ApplyDamage(Ff7BattleSession host, int damage, Ff7BattleQueuedCommand? source = null, int target = 0)
+    {
+        Ff7BattleQueuedCommand command = source ?? new(3, 4, (byte)Ff7BattleCommand.Magic, 1, 1);
         Ff7BattleDamageAction action = new(0x26, 1, 255) { FixedDamage = damage, AlwaysHits = true };
-        typeof(Ff7BattleSession).GetMethod("ApplyHit", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(host, [command, 0, action, null, ushort.MaxValue, null]);
+        typeof(Ff7BattleSession).GetMethod("ApplyHit", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(host, [command, target, action, null, ushort.MaxValue, null]);
     }
 }

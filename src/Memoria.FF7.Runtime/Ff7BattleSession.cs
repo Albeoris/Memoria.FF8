@@ -105,6 +105,8 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool EscapeSpellPending { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort GuestObservedEnemyDefeats { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? EquipmentOpeningProcessed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -162,6 +164,10 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     public byte? GuestBaseDexterity { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? GuestLimitReadyAt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort GuestKillsObserved { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort GuestDeathsObserved { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleGuestSlotState[]? GuestSlots { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -172,8 +178,11 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
 
     public IReadOnlyList<Ff7BattleGuestSlotState> GetGuestSlotStates()
     {
-        return GuestSlots ?? (GuestVitals is { } binding ? [new(binding, GuestProjection, GuestBaseDexterity, GuestLimitReadyAt)] : []);
+        return GuestSlots ?? (GuestVitals is { } binding ? [GetSingleGuestSlotState(binding)] : []);
     }
+
+    internal Ff7BattleGuestSlotState GetSingleGuestSlotState(Ff7BattleGuestVitalsBinding binding)
+        => new(binding, GuestProjection, GuestBaseDexterity, GuestLimitReadyAt) { KillsObserved = GuestKillsObserved, DeathsObserved = GuestDeathsObserved };
 
     public Ff7BattleSoundState? Sounds { get; init; }
     public Ff7BattleSoundReceipt[] SoundRequests { get; init; } = [];
@@ -751,9 +760,11 @@ public sealed partial class Ff7BattleSession
             changed |= status.Timers != actor.Timers || status.Statuses != actor.Actor.Statuses || status.HitPointDelta != 0 || status.Timers.Stop > 0;
             uint hp = (uint)Math.Clamp((long)actor.Actor.HitPoints + status.HitPointDelta, 0, actor.Actor.MaxHitPoints);
             uint statuses = hp == 0 ? status.Statuses | Ff7NativeBattleActionResolver.Death : status.Statuses;
+            Ff7BattleActorState beforeStatusTick = actor;
             actor = actor with { Timers = status.Timers, Actor = actor.Actor with { Statuses = statuses, HitPoints = hp }, OriginSavedStatuses = hp == 0 ? (ushort)0 : actor.OriginSavedStatuses };
             actor = NormalizeOriginKnockout(actor);
             state.Actors[index] = actor;
+            ObserveGuestDeath(beforeStatusTick, actor);
             if (status.PoisonDue)
             {
                 state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, new(3, slot, 0x23, 0, (ushort)(1 << slot))) };
@@ -1000,7 +1011,9 @@ public sealed partial class Ff7BattleSession
         {
             actor = actor with { ReflectionCount = 3 };
         }
+        Ff7BattleActorState previous = state.Actors[index];
         state.Actors[index] = actor;
+        ObserveGuestDeath(previous, actor);
     }
 
     private int ActorIndex(int slot) => (uint)slot < actorSlotIndices.Length ? actorSlotIndices[slot] : -1;

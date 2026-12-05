@@ -23,7 +23,10 @@ public sealed partial class BattlePresentationProcess
         NativeBattleGraphicsDefinition definition = this.resources.NativeGraphics ?? throw new NotSupportedException("Native Rush requires original graphics rules.");
         NativeBattleSummonColors colors = definition.Rules.SummonColors ?? throw new NotSupportedException("Native Rush requires its depth-cue constants.");
         NativeBattleRush91Frame frame = new(NativeEffectMemory ?? throw new NotSupportedException("Native Rush requires retained effect memory."), effect, nativeCrtRandom ?? throw new NotSupportedException("Native Rush requires retained CRT random state."));
-        frame = NativeBattleRush91Controller.Advance759510(frame, new(frame.Memory.FullscreenOverlayPause2795914 ?? throw new NotSupportedException("Native Rush requires its retained fullscreen pause DWORD."), nativeActionPackets, view, actor => graphics.ActorModels.Get(actor), actor => NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Native Rush requires the selected actor pose source."), ReadBone, DrawModel, AdvanceProgram, AdvanceNodes, AdvanceOverlay, Execute), resources);
+        frame = NativeBattleRush91Controller.Advance759510(frame, new(frame.Memory.FullscreenOverlayPause2795914 ?? throw new NotSupportedException("Native Rush requires its retained fullscreen pause DWORD."), nativeActionPackets, view, actor => graphics.ActorModels.Get(actor), actor => NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Native Rush requires the selected actor pose source."), ReadBone, DrawModel, AdvanceProgram, AdvanceNodes, AdvanceOverlay, Execute)
+        {
+            ReadForeign = actor => ReadNativeGraphicsForeignTarget(graphics, actor)
+        }, resources);
         NativeEffectMemory = frame.Memory;
         nativeCrtRandom = frame.Random;
         return graphics with { OriginalEffect = frame.Effect };
