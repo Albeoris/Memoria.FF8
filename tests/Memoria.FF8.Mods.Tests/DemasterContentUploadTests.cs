@@ -362,6 +362,51 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void OptionalPreparationPreservesVersionsReservedForEarlierLiveUploads()
+    {
+        string physical = Path.GetTempFileName();
+        try
+        {
+            byte[] encoded = Bc7Dds(99);
+            File.WriteAllBytes(physical, encoded);
+            int opens = 0;
+            TextureBuildContext earlier = Context();
+            TextureBuildContext later = Context(pixels: Enumerable.Repeat((byte)127, 512).ToArray());
+            ModFile first = Version(earlier);
+            ModFile second = Version(later);
+            DemasterTextureResolver resolver = Resolver(first, second);
+            using DemasterTextureResolver.BattleContentRetention retention = new(resolver, encoded.Length);
+
+            Assert.Equal(encoded.Length, retention.PrepareCompressedUpload(earlier.Source, earlier.NativeUpload!, encoded.Length));
+            Assert.Equal(0, retention.PrepareUpload(later.Source, later.NativeUpload!, encoded.Length));
+            Assert.Equal(0, retention.PrepareCompressedUpload(later.Source, later.NativeUpload!, encoded.Length));
+            Assert.Equal(1, opens);
+            Assert.NotNull(retention.ConsumePreparedUpload(first));
+            Assert.Equal(encoded, retention.Read(first));
+            Assert.Equal(1, opens);
+
+            Assert.Equal(encoded, retention.Read(second));
+            Assert.Equal(2, opens);
+            Assert.Equal(encoded, retention.Read(first));
+            Assert.Equal(3, opens);
+
+            ModFile Version(TextureBuildContext context) => new("Demaster/Test", ModFormat.Demaster, Target(context) + ".dds", 1, () => throw new InvalidOperationException())
+            {
+                ContentStamp = (encoded.Length, 0),
+                OpenTextureVersion = () =>
+                {
+                    opens++;
+                    return File.OpenRead(physical);
+                }
+            };
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+    }
+
+    [Fact]
     public void EncodedBattleRetentionEvictsByByteBudgetAndDistinguishesFileVersions()
     {
         string firstPath = Path.GetTempFileName();

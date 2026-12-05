@@ -59,16 +59,16 @@ public sealed partial class DemasterTextureResolver
             }
             if (!prepareCompressed)
             {
-                return Read(file)?.LongLength ?? 0;
+                return ReadVersioned(file, allowEviction: false)?.LongLength ?? 0;
             }
-            if (ReservePreparation(file) is not { } preparation)
+            if (ReservePreparation(file, stamp.Length) is not { } preparation)
             {
                 return 0;
             }
             bool published = false;
             try
             {
-                byte[]? encoded = Read(file);
+                byte[]? encoded = ReadVersioned(file, allowEviction: false);
                 if (encoded is not null && IsActive && ModImageDecoder.TryPrepareBc7Content(file, encoded) is { } image)
                 {
                     ValidateContentImageDimensions(file, upload, image);
@@ -98,11 +98,11 @@ public sealed partial class DemasterTextureResolver
             }
         }
 
-        private PreparedUpload? ReservePreparation(ModFile file)
+        private PreparedUpload? ReservePreparation(ModFile file, long length)
         {
             lock (gate)
             {
-                if (disposed || entries.ContainsKey(file))
+                if (disposed || entries.ContainsKey(file) || bytes > maximumBytes - length)
                 {
                     return null;
                 }
@@ -138,6 +138,11 @@ public sealed partial class DemasterTextureResolver
 
         internal byte[]? Read(ModFile file)
         {
+            return ReadVersioned(file, allowEviction: true);
+        }
+
+        private byte[]? ReadVersioned(ModFile file, bool allowEviction)
+        {
             if (file.ContentStamp is not { Length: > 0 } stamp || stamp.Length > maximumBytes || file.OpenTextureVersion is not { } open)
             {
                 return null;
@@ -157,7 +162,8 @@ public sealed partial class DemasterTextureResolver
                 }
                 else
                 {
-                    if (!Reserve(stamp.Length))
+                    // Optional preparation uses spare capacity. A live request can reclaim older versions.
+                    if (bytes > maximumBytes - stamp.Length && (!allowEviction || !Reserve(stamp.Length)))
                     {
                         return null;
                     }
