@@ -7,8 +7,16 @@ namespace Memoria.FF8.Mods;
 public sealed partial class DemasterTextureResolver
 {
     private const string GfAtlasLayout = "native-battle-gf-atlas";
+    private const int GfAtlasCropCount = 64;
+    private const long GfAtlasCropBytes = 128L * 1024 * 1024;
     private static readonly Regex gfAtlasTarget = new(@"\Atextures/battle\.fs/hd_new/mag[0-9]{3}_[0-7](?:_jp)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex gfAtlasImageTarget = new(@"\Atextures/battle\.fs/hd_new/mag[0-9]{3}_[0246](?:_jp)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private readonly Dictionary<GfAtlasCropKey, LinkedListNode<GfAtlasPixels>> gfAtlasCrops = [];
+    private readonly LinkedList<GfAtlasPixels> recentGfAtlasCrops = [];
+    private long retainedGfAtlasBytes;
+
+    private readonly record struct GfAtlasCropKey(ModFile File, int CanvasWidth, int CanvasHeight, int X, int Y, int Width, int Height, int SampleXOffset);
+    private sealed record GfAtlasPixels(GfAtlasCropKey Key, DecodedModImage Source, IReadOnlyList<PixelImage> MipLevels, int Scale, long Bytes);
 
     private static bool IsGfAtlasTarget(string stem) => gfAtlasTarget.IsMatch(stem);
     private static bool IsGfAtlasImageTarget(string stem) => gfAtlasImageTarget.IsMatch(stem);
@@ -39,10 +47,65 @@ public sealed partial class DemasterTextureResolver
         {
             throw new ModTextureLoadException(file.PackageId, file.RelativePath, new NotSupportedException(unsupported));
         }
+        GfAtlasCropKey key = new(file, address.CanvasWidth, address.CanvasHeight, address.X, address.Y, address.Width, address.Height, address.SampleXOffset);
+        GfAtlasPixels pixels = ReadGfAtlasPixels(key);
+        int scale = pixels.Scale;
+        TextureNativeBattleSampling sampling = new(TextureNativeBattleAllocation.EffectAtlas, new(() => pixels.Source.Image), (address.X + address.SampleXOffset) * scale, address.Y * scale, address.Width * scale, address.Height * scale)
+        {
+            Resident = address.SamplerResident
+        };
+        return new(pixels.MipLevels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, pixels.MipLevels) { NativeBattleSampling = sampling };
+    }
+
+    private GfAtlasPixels ReadGfAtlasPixels(GfAtlasCropKey key)
+    {
+        lock (gfAtlasCrops)
+        {
+            if (gfAtlasCrops.TryGetValue(key, out LinkedListNode<GfAtlasPixels>? cached))
+            {
+                recentGfAtlasCrops.Remove(cached);
+                recentGfAtlasCrops.AddFirst(cached);
+                return cached.Value;
+            }
+        }
+        GfAtlasPixels pixels = BuildGfAtlasPixels(key);
+        if (pixels.Bytes > GfAtlasCropBytes)
+        {
+            return pixels;
+        }
+        lock (gfAtlasCrops)
+        {
+            if (gfAtlasCrops.TryGetValue(key, out LinkedListNode<GfAtlasPixels>? existing))
+            {
+                recentGfAtlasCrops.Remove(existing);
+                recentGfAtlasCrops.AddFirst(existing);
+                return existing.Value;
+            }
+            while (recentGfAtlasCrops.Last is { } oldest && (gfAtlasCrops.Count >= GfAtlasCropCount || retainedGfAtlasBytes > GfAtlasCropBytes - pixels.Bytes))
+            {
+                retainedGfAtlasBytes -= oldest.Value.Bytes;
+                gfAtlasCrops.Remove(oldest.Value.Key);
+                recentGfAtlasCrops.RemoveLast();
+            }
+            gfAtlasCrops.Add(key, recentGfAtlasCrops.AddFirst(pixels));
+            retainedGfAtlasBytes += pixels.Bytes;
+            return pixels;
+        }
+    }
+
+    private static GfAtlasPixels BuildGfAtlasPixels(GfAtlasCropKey address)
+    {
+        ModFile file = address.File;
         DecodedModImage decoded = ModImageDecoder.Decode(file);
         if (decoded.Image.Width <= 0 || decoded.Image.Height <= 0 || decoded.Image.Width % address.CanvasWidth != 0 || decoded.Image.Height % address.CanvasHeight != 0 || decoded.Image.Width / address.CanvasWidth != decoded.Image.Height / address.CanvasHeight)
         {
             throw new ModTextureLoadException(file.PackageId, file.RelativePath, new InvalidDataException("Whole native GF atlas replacements require equal positive integral scale over their source-published canvas."));
+        }
+        int scale = decoded.Image.Width / address.CanvasWidth;
+        long bytes = decoded.MipLevels.Sum(image => image.Pixels.LongLength * 4);
+        if (address.X == 0 && address.Y == 0 && address.SampleXOffset == 0 && address.Width == address.CanvasWidth && address.Height == address.CanvasHeight)
+        {
+            return new(address, decoded, decoded.MipLevels, scale, bytes);
         }
         List<PixelImage> levels = [];
         foreach (PixelImage image in decoded.MipLevels)
@@ -60,10 +123,10 @@ public sealed partial class DemasterTextureResolver
                 break;
             }
             PixelImage crop = new(width, height);
+            int sourceX = checked(x + (int)((long)address.SampleXOffset * image.Width / address.CanvasWidth));
+            int copyWidth = Math.Clamp(image.Width - sourceX, 0, width);
             for (int row = 0; row < height; row++)
             {
-                int sourceX = checked(x + (int)((long)address.SampleXOffset * image.Width / address.CanvasWidth));
-                int copyWidth = Math.Clamp(image.Width - sourceX, 0, width);
                 Span<Rgba32> target = crop.Pixels.AsSpan(row * width, width);
                 if (copyWidth > 0)
                 {
@@ -75,12 +138,8 @@ public sealed partial class DemasterTextureResolver
                 }
             }
             levels.Add(crop);
+            bytes += crop.Pixels.LongLength * 4;
         }
-        int scale = decoded.Image.Width / address.CanvasWidth;
-        TextureNativeBattleSampling sampling = new(TextureNativeBattleAllocation.EffectAtlas, new(() => decoded.Image), (address.X + address.SampleXOffset) * scale, address.Y * scale, address.Width * scale, address.Height * scale)
-        {
-            Resident = address.SamplerResident
-        };
-        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly()) { NativeBattleSampling = sampling };
+        return new(address, decoded, levels.AsReadOnly(), scale, bytes);
     }
 }
