@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Reflection;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -81,6 +82,78 @@ public sealed class NativeBattleHostedRosterResourceInitializationTests
         Assert.Equal(0x20000, banks.GetBank(banks.PartyBankIndex(Source)).Capacity);
         Assert.Equal(NativeBattleFileStaging.FromColdProcess(hash).LoaderZeroRanges.ToArray(), session.NativeFileStaging!.LoaderZeroRanges.ToArray());
         Assert.Equal(NativeBattleTemporaryMemory.Address, session.NativeFileStaging.ReadUInt32(NativeBattleTemporaryMemory.Cursor));
+    }
+
+    [Fact]
+    public void OwnedEnemyResourcesSurviveUnrelatedStagingTransactionsAndObserveOwnedWrites()
+    {
+        NativeBattleEffectPresentationInputs input = Inputs(2, 2, NativeBattleEffectTextureState.FromColdProcess(), imageHash: NativeFieldRuntimeProfile.RemasteredEnImageHash);
+        BattlePresentationProcess session = BattlePresentationProcess.CreateEffectPresentation(input);
+        NativeBattleGraphicsResource original = input.NativeTargets.Single(target => target.Owner == Target).Resource;
+        int row = session.Graphics.ActorModels.Get(Target).ActiveResourceRow100!.Value;
+        var resolve = typeof(BattlePresentationProcess).GetMethod("ResolveNativeEnemyResource", BindingFlags.Instance | BindingFlags.NonPublic)!.CreateDelegate<Func<int, NativeBattleGraphicsResource, NativeBattleGraphicsResource>>(session);
+        NativeBattleGraphicsResource first = resolve(row, original);
+        using NativeBattleFileStagingTransaction transaction = new(session.NativeFileStaging!);
+        NativeBattleFileStaging staging = transaction.View.Write(NativeBattleTemporaryMemory.Cursor, [1, 2, 3, 4]);
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeFileStaging), staging);
+        _ = resolve(row, original);
+        NativeBattleGraphicsResource current = first;
+        long start = Stopwatch.GetTimestamp();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (int callback = 0; callback < 256; callback++)
+        {
+            current = resolve(row, original);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        TestContext.Current.TestOutputHelper?.WriteLine($"Owned view in active staging: {bytes} bytes and {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3} ms across 256 resolutions.");
+
+        Assert.Same(first, current);
+        NativeBattleModelCpuResources cpu = session.ModelCpuResources;
+        NativeBattleModelCpuResourceRow resource = cpu.Rows[row];
+        NativeBattleModelCpuResources edited = NativeBattleModelResourceView.WritePartySection(cpu, staging, new(resource.Require(16), null, resource.Lengths[16]), 14, [42, 0]);
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeModelCpuResources), edited);
+        NativeBattleGraphicsResource changed = resolve(row, original);
+        Assert.NotSame(first, changed);
+        Assert.Equal((short)42, changed.Geometry!.Value[0].Vertices[0].Position.X);
+        Assert.NotEqual((short)42, first.Geometry!.Value[0].Vertices[0].Position.X);
+    }
+
+    [Fact]
+    public void SharedEnemyResourcesObserveInPlacePublicationAndPrivateStagingWrites()
+    {
+        NativeBattleEffectPresentationInputs input = Inputs(2, 2, NativeBattleEffectTextureState.FromColdProcess());
+        BattlePresentationProcess session = BattlePresentationProcess.CreateEffectPresentation(input);
+        NativeBattleGraphicsResource original = input.NativeTargets.Single(target => target.Owner == Target).Resource;
+        int row = session.Graphics.ActorModels.Get(Target).ActiveResourceRow100!.Value;
+        NativeBattleModelCpuResources cpu = session.ModelCpuResources;
+        NativeBattleModelCpuResourceRow resource = cpu.Rows[row];
+        NativeBattleFileStaging staging = NativeBattleFileStaging.Unknown();
+        foreach (var (field, reference) in resource.Fields)
+        {
+            if (reference is not null && resource.Lengths.TryGetValue(field, out int length))
+            {
+                NativeBattleModelCpuReference shared = reference with { EnemyResourceId = null, ResourceOffset = 0 };
+                staging = staging.Write(shared.SharedAddress, NativeBattleModelEnemyHeap.Read(cpu, session.NativeFileStaging!, reference, length));
+                resource = resource.Set(field, shared);
+            }
+        }
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeModelCpuResources), cpu with { Rows = cpu.Rows.SetItem(row, resource) });
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeFileStaging), staging);
+        var resolve = typeof(BattlePresentationProcess).GetMethod("ResolveNativeEnemyResource", BindingFlags.Instance | BindingFlags.NonPublic)!.CreateDelegate<Func<int, NativeBattleGraphicsResource, NativeBattleGraphicsResource>>(session);
+        NativeBattleGraphicsResource originalView = resolve(row, original);
+        Assert.Same(originalView, resolve(row, original));
+
+        uint vertex = resource.Require(16).SharedAddress + 14;
+        Assert.Same(staging, staging.Write(vertex, [42, 0]));
+        NativeBattleGraphicsResource published = resolve(row, original);
+        Assert.Equal((short)42, published.Geometry!.Value[0].Vertices[0].Position.X);
+        using NativeBattleFileStagingTransaction transaction = new(staging);
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeFileStaging), transaction.View);
+        transaction.View.Write(vertex, [44, 0]);
+        NativeBattleGraphicsResource pending = resolve(row, original);
+        Assert.Equal((short)44, pending.Geometry!.Value[0].Vertices[0].Position.X);
+        NativeBattleHostedTestFixture.SetProperty(session, nameof(BattlePresentationProcess.NativeFileStaging), staging);
+        Assert.Same(published, resolve(row, original));
     }
 
     [Fact]

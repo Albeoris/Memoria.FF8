@@ -1,9 +1,23 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
 public static class NativeBattleEnemyResourceView
 {
+    internal static bool UsesSharedStaging(NativeBattleModelCpuResourceRow row)
+    {
+        ReadOnlySpan<int> fields = [12, 16, 20, 24, 44, 48];
+        foreach (int field in fields)
+        {
+            if (row.Fields.TryGetValue(field, out NativeBattleModelCpuReference? reference) && reference is { IsOwnedResource: false })
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static NativeBattleGraphicsResource Resolve(NativeBattleModelCpuResources cpu, NativeBattleFileStaging staging, int index, NativeBattleGraphicsResource original)
     {
         return Resolve(cpu, staging, index, original, null);
@@ -17,7 +31,7 @@ public static class NativeBattleEnemyResourceView
         int boneCount = NativeBattleModelEnemyHeap.Read(cpu, staging, skeleton, 1)[0];
         int skeletonLength = checked(16 + boneCount * 48);
         (byte[] bytes, bool[] known) = NativeBattleModelResourceView.Open(cpu, staging, skeleton, skeletonLength).ReadSnapshot(0, skeletonLength);
-        NativeBattlePoseSource pose = new(bytes.ToImmutableArray(), Block(20)) { SkeletonKnownBytes = known.ToImmutableArray() };
+        NativeBattlePoseSource pose = new(ImmutableCollectionsMarshal.AsImmutableArray(bytes), Block(20)) { SkeletonKnownBytes = ImmutableCollectionsMarshal.AsImmutableArray(known) };
         pose = pose with { Model8FBoneAliases = original.PoseSource?.Model8FBoneAliases ?? [] };
         bool camera = row.Fields.TryGetValue(44, out NativeBattleModelCpuReference? cameraReference) ? cameraReference is not null : throw new NotSupportedException("Native enemy action-camera pointer remains unknown.");
         NativeBattleGraphicsResource result = original with { PoseSource = pose, AnimationFrames = NativeBattlePoseDecoder.ReadFrameCounts(pose.Animations.AsSpan()), SequenceSection = Block(24), Geometry = Geometry(), PilotGeometryResource = selectedGeometry, GeometryRelocated507550 = true, HasActionCamera = camera, ActionCameraBank = camera ? new(Block(44)) : null, TextureAnimations = row.Fields.TryGetValue(48, out NativeBattleModelCpuReference? motion) && motion is not null ? Block(48) : [] };
@@ -27,7 +41,7 @@ public static class NativeBattleEnemyResourceView
         ImmutableArray<byte> Block(int field)
         {
             int length = row.Lengths.TryGetValue(field, out int known) ? known : throw new NotSupportedException("Native enemy resource section extent remains unknown.");
-            return NativeBattleModelEnemyHeap.Read(cpu, staging, row.Require(field), length).ToImmutableArray();
+            return ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleModelEnemyHeap.Read(cpu, staging, row.Require(field), length));
         }
 
         ImmutableArray<NativeBattleRawMesh> Geometry()
