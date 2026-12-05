@@ -11,6 +11,7 @@ internal sealed partial class RecreateGame
 {
     private readonly DiagnosticHostPhaseTiming diagnosticHostPhaseTiming = new(Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_PACING") == "1", Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_NATIVE_CPU_CYCLES") == "1");
     private readonly PerformanceTrace performanceTrace = new();
+    private readonly FpsOverlayLayout fpsOverlayLayout = new();
     private readonly FrameCostSummary? frameCosts = FrameCostSummary.FromEnvironment();
     private BattleGpuTiming? battleGpuTiming;
     private string? traceStartContext;
@@ -191,14 +192,9 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        float scale = ViewportLayout.UiScale(bounds.Width, bounds.Height);
-        float margin = 8 * scale;
-        float fontSize = 16 * scale;
-        Vector2 size = text.MeasureWrapped(fpsLabel, fontSize, float.PositiveInfinity);
-        Vector2 position = new(bounds.Right - size.X - margin * 2, bounds.Top + margin);
-        Rectangle background = new((int)(position.X - margin), (int)position.Y, (int)MathF.Ceiling(size.X + margin * 2), (int)MathF.Ceiling(size.Y));
-        batch.Draw(pixel, background, Color.Black * 0.75f);
-        text.Draw(batch, fpsLabel, fontSize, position, Color.White);
+        FpsLabelPlacement placement = fpsOverlayLayout.Resolve(fpsLabel, bounds, text);
+        batch.Draw(pixel, placement.Background, Color.Black * 0.75f);
+        text.Draw(batch, fpsLabel, placement.FontSize, placement.Position, Color.White);
     }
 
     private void DisposeFrameRate()
