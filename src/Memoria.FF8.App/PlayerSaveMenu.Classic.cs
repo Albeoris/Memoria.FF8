@@ -14,6 +14,7 @@ internal sealed partial class PlayerSaveMenu
 {
     internal const int ClassicBlocksPerPage = 3;
     internal const int ClassicFadeFrames = 11;
+    internal const int ClassicBoundaryFrames = ClassicFadeFrames * 2;
     internal const int ClassicCheckFrames = 92;
     internal const int ClassicPageFrames = 32;
     internal const int ClassicSavedFrames = 64;
@@ -36,7 +37,14 @@ internal sealed partial class PlayerSaveMenu
     internal ClassicSaveStage ClassicStage { get; private set; }
     internal int ClassicBankSelection { get; private set; }
     internal bool ClassicOverwriteYes { get; private set; }
-    internal int ClassicFadeFrame => classicClosing ? ClassicFadeFrames - PresentationFrame(classicClosingTime) : PresentationFrame(classicFade);
+    internal int ClassicFadeFrame => Math.Max(0, classicClosing ? ClassicFadeFrames - PresentationFrame(classicClosingTime) : PresentationFrame(classicFade));
+    internal bool ClassicDrawParent => IsOpen && UsesClassicLayout && (classicClosing ? PresentationFrame(classicClosingTime) >= ClassicFadeFrames : classicFade < -FramePrecision);
+    internal float ClassicParentDarkness => classicClosing
+        ? 1 - FadeIntensity(PresentationFrame(classicClosingTime) - ClassicFadeFrames)
+        : FadeIntensity(PresentationFrame(ClassicFadeFrames + classicFade));
+    internal float ClassicBrowserDarkness => classicClosing
+        ? FadeIntensity(PresentationFrame(classicClosingTime))
+        : 1 - FadeIntensity(ClassicFadeFrame);
     internal int ClassicCheckFrame => PresentationFrame(classicCheck);
     internal int ClassicPageFrame => PresentationFrame(classicPage);
     internal int ClassicWriteFrame => Math.Max(0, PresentationFrame(classicWrite));
@@ -70,8 +78,8 @@ internal sealed partial class PlayerSaveMenu
         double frames = elapsed.TotalSeconds * PresentationFrequency;
         if (classicClosing)
         {
-            classicClosingTime = Math.Min(ClassicFadeFrames, classicClosingTime + frames);
-            if (ClassicFadeFrame == 0)
+            classicClosingTime = Math.Min(ClassicBoundaryFrames, classicClosingTime + frames);
+            if (PresentationFrame(classicClosingTime) == ClassicBoundaryFrames)
             {
                 Close();
             }
@@ -178,9 +186,11 @@ internal sealed partial class PlayerSaveMenu
         return entries.Where(entry => entry.CanLoad).OrderByDescending(entry => entry.ClassicPreview?.NativeSerial).ThenByDescending(entry => bank == 0 ? entry.SavedAtUtc : null).FirstOrDefault()?.Slot ?? store.FirstSlot(bank);
     }
 
+    private static float FadeIntensity(int frames) => Math.Clamp(frames * (409f / 4096), 0, 1);
+
     private static int PresentationFrame(double frames) => (int)Math.Floor(frames + FramePrecision);
 
-    private void ResetLayout(SaveLoadMenuLayout layout)
+    private void ResetLayout(SaveLoadMenuLayout layout, bool openFromParent = false)
     {
         SaveLoadMenuLayout next = IsFf7 ? SaveLoadMenuLayout.List : layout;
         if (Layout != next)
@@ -190,7 +200,7 @@ internal sealed partial class PlayerSaveMenu
         }
         Layout = next;
         ClassicStage = UsesClassicLayout && !IsQuick && !IsCompletedMode ? ClassicSaveStage.Folders : ClassicSaveStage.Blocks;
-        classicFade = 0;
+        classicFade = openFromParent && UsesClassicLayout ? -ClassicFadeFrames : 0;
         classicCheck = 0;
         classicSaved = 0;
         classicWrite = -1;

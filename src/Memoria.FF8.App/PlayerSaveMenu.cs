@@ -164,7 +164,7 @@ internal sealed partial class PlayerSaveMenu
             RememberCursor();
         }
         Mode = mode;
-        ResetLayout(layout);
+        ResetLayout(layout, openFromParent: !IsOpen);
         transferSource = null;
         ConfirmOverwrite = false;
         Message = null;

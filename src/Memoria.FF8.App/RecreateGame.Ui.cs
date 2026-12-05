@@ -1264,7 +1264,7 @@ internal sealed partial class RecreateGame
     private void DrawGameUi(Rectangle bounds)
     {
         SynchronizeMenuPresentation();
-        if (gameMenus?.IsOpen == true && !saveMenu.IsOpen && uiCanvas is not null)
+        if (gameMenus?.IsOpen == true && (!saveMenu.IsOpen || saveMenu.ClassicDrawParent) && uiCanvas is not null)
         {
             if (!gameMenus.IsScene3DCanvasScreen)
             {

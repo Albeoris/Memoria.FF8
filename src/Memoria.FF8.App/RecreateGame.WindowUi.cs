@@ -46,6 +46,11 @@ internal sealed partial class RecreateGame
 
     private void DrawPlayerSavesUi(Rectangle bounds)
     {
+        if (saveMenu.ClassicDrawParent)
+        {
+            batch.Draw(pixel, bounds, Color.Black * saveMenu.ClassicParentDarkness);
+            return;
+        }
         batch.Draw(pixel, bounds, Color.Black);
         if (saveMenu.UsesClassicLayout)
         {

@@ -67,7 +67,7 @@ internal static class ClassicPlayerSaveView
         }
         if (!loadProgress.HasValue && menu.ClassicFadeFrame < PlayerSaveMenu.ClassicFadeFrames)
         {
-            root.Children.Add(new Fade(1 - menu.ClassicFadeFrame / (float)PlayerSaveMenu.ClassicFadeFrames));
+            root.Children.Add(new Fade(menu.ClassicBrowserDarkness));
         }
         UiView view = new(root) { DesignWidth = DesignWidth, DesignHeight = DesignHeight };
         view.Resize(DesignWidth, DesignHeight);

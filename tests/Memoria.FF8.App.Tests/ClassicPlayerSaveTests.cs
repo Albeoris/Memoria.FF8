@@ -20,16 +20,20 @@ public sealed class ClassicPlayerSaveTests : IDisposable
         PlayerSaveMenu menu = Create(out _);
         menu.Open(PlayerSaveMenuMode.Save, SaveLoadMenuLayout.Classic);
         Assert.Equal(ClassicSaveStage.Folders, menu.ClassicStage);
+        Assert.True(menu.ClassicDrawParent);
+        Assert.Equal(0f, menu.ClassicParentDarkness);
         Assert.False(menu.ClassicInputReady);
         Send(menu, Confirm());
         Assert.Equal(ClassicSaveStage.Folders, menu.ClassicStage);
 
         TimeSpan tick = TimeSpan.FromSeconds(1d / displayRate);
-        int fadeSteps = (int)Math.Ceiling(PlayerSaveMenu.ClassicFadeFrames / 60d * displayRate);
+        int fadeSteps = PlayerSaveMenu.ClassicBoundaryFrames * displayRate / 60;
         for (int step = 1; step < fadeSteps; step++)
         {
             menu.AdvanceClassicPresentation(tick);
             Assert.False(menu.ClassicInputReady);
+            bool parent = step * 60 < PlayerSaveMenu.ClassicFadeFrames * displayRate;
+            Assert.Equal(parent, menu.ClassicDrawParent);
         }
         menu.AdvanceClassicPresentation(tick);
         Assert.True(menu.ClassicInputReady);
@@ -121,6 +125,10 @@ public sealed class ClassicPlayerSaveTests : IDisposable
         Send(menu, Cancel());
         Assert.True(menu.IsOpen);
         Advance(menu, PlayerSaveMenu.ClassicFadeFrames);
+        Assert.True(menu.IsOpen);
+        Assert.True(menu.ClassicDrawParent);
+        Assert.Equal(1f, menu.ClassicParentDarkness);
+        Advance(menu, PlayerSaveMenu.ClassicFadeFrames);
         Assert.False(menu.IsOpen);
     }
 
@@ -206,7 +214,7 @@ public sealed class ClassicPlayerSaveTests : IDisposable
             StoreSlot(store, 1);
         }
         menu.Open(PlayerSaveMenuMode.Save, SaveLoadMenuLayout.Classic);
-        Advance(menu, PlayerSaveMenu.ClassicFadeFrames);
+        Advance(menu, PlayerSaveMenu.ClassicBoundaryFrames);
         UiView folders = Build("folders");
         Assert.All(PlayerSaveView.FindButtons(folders.Root), button => Assert.True(button.SuppressSelection));
         Match(new UiRect(60, 42, 610, 66), Find(folders, "classic-save-info").Bounds);
@@ -285,7 +293,7 @@ public sealed class ClassicPlayerSaveTests : IDisposable
     private static void OpenBlocks(PlayerSaveMenu menu, PlayerSaveMenuMode mode)
     {
         menu.Open(mode, SaveLoadMenuLayout.Classic);
-        Advance(menu, PlayerSaveMenu.ClassicFadeFrames);
+        Advance(menu, PlayerSaveMenu.ClassicBoundaryFrames);
         Send(menu, Confirm());
         Advance(menu, PlayerSaveMenu.ClassicCheckFrames);
         Assert.Equal(ClassicSaveStage.Blocks, menu.ClassicStage);
