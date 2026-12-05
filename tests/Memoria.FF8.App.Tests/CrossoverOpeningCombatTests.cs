@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -51,7 +52,9 @@ public sealed class CrossoverOpeningCombatTests(ITestOutputHelper output)
         }
         Assert.NotNull(host.Action?.SearchScope);
         Assert.Null(host.DisplayedHit);
-        Ff7BattleSession cold = Create(RoundTrip(host.Capture()));
+        string hostCheckpoint = JsonSerializer.Serialize(host.Capture());
+        Ff7BattleSnapshot coldSnapshot = Assert.IsType<Ff7BattleSnapshot>(JsonSerializer.Deserialize<Ff7BattleSnapshot>(hostCheckpoint));
+        Ff7BattleSession cold = Create(coldSnapshot);
         for (int tick = 0; tick < 600 && host.Action is not null; tick++)
         {
             host.Advance(waitForCommand: true);
