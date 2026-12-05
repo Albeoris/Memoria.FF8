@@ -350,14 +350,11 @@ public sealed class DiagnosticPresentationPacingTests
         }
     }
 
+    public static TheoryData<NativeBattleTimedDetail> NativeTimingDetails => new(Enum.GetValues<NativeBattleTimedDetail>());
+
     [Theory]
-    [InlineData(NativeBattleTimedDetail.EffectMeshProjection)]
-    [InlineData(NativeBattleTimedDetail.EffectMeshSubmission)]
-    [InlineData(NativeBattleTimedDetail.MeteorGridExecution)]
-    [InlineData(NativeBattleTimedDetail.MeteorGridPublication)]
-    [InlineData(NativeBattleTimedDetail.EffectPacketAppend)]
-    [InlineData(NativeBattleTimedDetail.EffectCinematicMesh)]
-    public void Effect_cpu_details_survive_interval_and_report_aggregation(NativeBattleTimedDetail detail)
+    [MemberData(nameof(NativeTimingDetails))]
+    public void Native_cpu_details_survive_interval_and_report_aggregation(NativeBattleTimedDetail detail)
     {
         ulong stamp = 100;
         DiagnosticHostPhaseTiming timing = new(true, true, Read);
@@ -369,7 +366,11 @@ public sealed class DiagnosticPresentationPacingTests
         sink.Record(NativeBattleTimedPhase.RequestsAndEffects, 7);
         sink.CompleteCallback();
         DiagnosticHostFramePhases interval = timing.CompleteInterval() with { Update = 10, BattlePresentationUpdate = 9 };
-        Assert.Equal(new DiagnosticNativeTimingDetail(1, 10, 7), interval.NativeCpuCycles!.Details![detail]);
+        DiagnosticNativeCpuCycles cycles = Assert.IsType<DiagnosticNativeCpuCycles>(interval.NativeCpuCycles);
+        Assert.Equal(0, cycles.InvalidObservations);
+        Assert.Equal(10, cycles.TotalCycles);
+        Assert.Equal(7, cycles.TotalPairedWallTicks);
+        Assert.Equal(new DiagnosticNativeTimingDetail(1, 10, 7), cycles.Details![detail]);
 
         DiagnosticPresentationPacing report = new(1000, 1, 100, new(true, 0, 0, 0, 0, 60, 0));
         report.Record(1, 150, 140, 148, new(true, 1, 0, 0, 0, 60, 0), interval);
