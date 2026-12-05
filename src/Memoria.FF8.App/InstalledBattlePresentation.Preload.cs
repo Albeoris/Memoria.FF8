@@ -7,34 +7,30 @@ internal sealed partial class InstalledBattlePresentation
 {
     internal static IReadOnlySet<int> PrepareActionResources(BattleSession battle, BattleDefinition definition, GameAssets game)
     {
-        BattleCombatant[] party = battle.Combatants.Where(actor => actor.IsPlayer && actor.IsActive).ToArray();
-        ushort[] guardians = SelectEntryGuardians(battle, definition, party).Where(effect => effect != 0).Select(effect => ResolveBinding(effect, definition)).ToArray();
-        game.PrepareBattleEffectBindings(SelectEntryEffects(battle, definition, party).Where(effect => effect != 0).Select(effect => ResolveBinding(effect, definition)).Concat(guardians));
-        return guardians.Select(effect => NativeBattleEffectIdentity.IndexFromBindingEffect(effect)).ToHashSet();
+        (ushort Binding, bool PrepareGuardianAtlas)[] effects = SelectEntryEffects(battle, definition).Where(entry => entry.Effect != 0)
+            .Select(entry => (NativeBattleOriginalEffects.Select(entry.Effect, definition.NativeEffectCatalog).Binding.Effect, entry.PrepareGuardianAtlas)).ToArray();
+        game.PrepareBattleEffectBindings(effects.Select(entry => entry.Binding));
+        return effects.Where(entry => entry.PrepareGuardianAtlas).Select(entry => NativeBattleEffectIdentity.IndexFromBindingEffect(entry.Binding)).ToHashSet();
     }
 
-    private static ushort ResolveBinding(ushort effect, BattleDefinition definition) => NativeBattleOriginalEffects.Select(effect, definition.NativeEffectCatalog).Binding.Effect;
-
-    private static IEnumerable<ushort> SelectEntryGuardians(BattleSession battle, BattleDefinition definition, BattleCombatant[] party)
+    private static IEnumerable<(ushort Effect, bool PrepareGuardianAtlas)> SelectEntryEffects(BattleSession battle, BattleDefinition definition)
     {
+        BattleCombatant[] party = battle.Combatants.Where(actor => actor.IsPlayer && actor.IsActive).ToArray();
+        BattleCombatant[] guardianCommandOwners = party.Where(actor => actor.Abilities.Contains(BattleAbility.GuardianForce)).ToArray();
+        HashSet<int> spells = [];
+        if (party.Any(actor => actor.Abilities.Contains(BattleAbility.Draw)))
+        {
+            yield return (BattleSession.NativeDrawStockEffect, false);
+            foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive))
+            {
+                spells.UnionWith(enemy.DrawSpells.Select(spell => spell.Id));
+            }
+        }
         foreach (BattleActionDefinition action in definition.ActionDefinitions)
         {
             if (action is { Ability: BattleAbility.GuardianForce, Available: true, NativeAction: { } native } && party.Any(actor => battle.CanSelectExpandedGuardianForce(actor.Id, action.Id)))
             {
-                yield return native.MagicId;
-            }
-        }
-    }
-
-    private static IEnumerable<ushort> SelectEntryEffects(BattleSession battle, BattleDefinition definition, BattleCombatant[] party)
-    {
-        HashSet<int> spells = [];
-        if (party.Any(actor => actor.Abilities.Contains(BattleAbility.Draw)))
-        {
-            yield return BattleSession.NativeDrawStockEffect;
-            foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive))
-            {
-                spells.UnionWith(enemy.DrawSpells.Select(spell => spell.Id));
+                yield return (native.MagicId, guardianCommandOwners.Any(actor => battle.CanSelectExpandedGuardianForce(actor.Id, action.Id)));
             }
         }
         foreach (BattleCombatant caster in party.Where(actor => actor.Abilities.Contains(BattleAbility.Magic)))
@@ -45,7 +41,7 @@ internal sealed partial class InstalledBattlePresentation
         {
             if (action is { Ability: BattleAbility.Magic, Available: true, NativeAction: { } native } && spells.Contains(action.Id))
             {
-                yield return native.MagicId;
+                yield return (native.MagicId, false);
             }
         }
     }

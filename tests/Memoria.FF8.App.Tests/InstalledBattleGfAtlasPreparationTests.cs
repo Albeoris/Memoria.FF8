@@ -27,11 +27,13 @@ public sealed class InstalledBattleGfAtlasPreparationTests
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
         long startFrame = battle.Frame;
         int startEvents = battle.Events.Count;
+        Assert.Contains(battle.Combatants, actor => actor.IsPlayer && battle.CanSelectExpandedGuardianForce(actor.Id, 13) && !actor.Abilities.Contains(BattleAbility.GuardianForce));
         IReadOnlySet<int> forecast = InstalledBattlePresentation.PrepareActionResources(battle, battle.ReadDefinition(), world.ValidationAssets);
         Assert.Contains(115, forecast);
         Assert.Contains(89, forecast);
         Assert.DoesNotContain(198, forecast);
         Assert.DoesNotContain(190, forecast);
+        Assert.DoesNotContain(324, forecast);
         var addresses = source.AtlasSource.GetGfAtlasPreparationAddresses(forecast);
         Assert.Equal(new[] { ("mag089", 0), ("mag115", 0), ("mag115", 2) }, addresses.Select(address => (address.Name, address.FirstImage)).OrderBy(address => address.Name).ThenBy(address => address.FirstImage));
 
@@ -67,6 +69,11 @@ public sealed class InstalledBattleGfAtlasPreparationTests
         }
         int ability = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3);
         Assert.True(ability >= 0);
-        return vitals.SetJunctionAbility(0, 0, 20 + ability, true).AcquireGuardianForce(13);
+        vitals = vitals.SetJunctionAbility(0, 0, 20 + ability, true).AcquireGuardianForce(5).AcquireGuardianForce(13);
+        if (!vitals.Records[1].Junction.GuardianForceAssignments.Contains(13))
+        {
+            vitals = vitals.ToggleGuardianForceJunction(1, 13);
+        }
+        return vitals;
     }
 }
