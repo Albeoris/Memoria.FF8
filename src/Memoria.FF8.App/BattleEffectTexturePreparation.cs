@@ -15,6 +15,10 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
     private const long MaximumOpeningMaterializationBytes = 24L * 1024 * 1024;
     private const int MaximumGilgameshOpeningImages = 2;
     private const long MaximumGilgameshOpeningBytes = 32L * 1024 * 1024;
+#if MEMORIA_DX12
+    private const long MaximumAtlasEncodedBytes = 12L * 1024 * 1024;
+    private const long MaximumAtlasMaterializationBytes = 48L * 1024 * 1024;
+#endif
 
     internal bool IsCurrent => Resources.CatalogGeneration == CatalogGeneration && ReferenceEquals(Resources.GetSource<INativeBattleGfAtlasSource>(), AtlasSource);
 
@@ -35,13 +39,17 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             PrepareCommon(commonTexture);
         }
         IReadOnlyList<TextureSourceAtlasAddress> addresses = effectIdentities.Count > 0 && AtlasSource is not null ? AtlasSource.GetGfAtlasPreparationAddresses(effectIdentities) : [];
+#if MEMORIA_DX12
+        long atlasEncodedRemaining = addresses.Count > 0 && GpuTriangleRenderer.SupportsDx12BlockTextures ? MaximumAtlasEncodedBytes : 0;
+        long atlasMaterializationRemaining = MaximumAtlasMaterializationBytes;
+#endif
         foreach (TextureSourceAtlasAddress address in addresses)
         {
             if (!IsCurrent)
             {
                 return null;
             }
-            if (images.Count >= MaximumImages || remaining == 0)
+            if (images.Count >= MaximumImages)
             {
                 break;
             }
@@ -49,7 +57,22 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             TextureBuildContext context = new(key, Resources.Source, CatalogGeneration, "native-battle-gf-atlas", address.CanvasWidth, address.CanvasHeight, static () => throw new InvalidOperationException("GF atlas preparation does not sample the live texture.")) { NativeAtlas = address };
             try
             {
-                Add(Resolver.PrepareGfAtlas(context, remaining));
+#if MEMORIA_DX12
+                if (Resolver.PrepareCompressedGfAtlas(context, atlasEncodedRemaining, atlasMaterializationRemaining) is { } compressed && GpuTriangleRenderer.CanPreloadDx12BlockTexture(compressed.Image.Image))
+                {
+                    if (seen.Add(compressed.Image.Image))
+                    {
+                        images.Add(compressed.Image);
+                        atlasEncodedRemaining -= compressed.EncodedBytes;
+                        atlasMaterializationRemaining -= compressed.MaterializationBytes;
+                    }
+                    continue;
+                }
+#endif
+                if (remaining > 0)
+                {
+                    Add(Resolver.PrepareGfAtlas(context, remaining));
+                }
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
             {

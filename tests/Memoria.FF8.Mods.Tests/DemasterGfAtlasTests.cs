@@ -1,4 +1,8 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
+using BCnEncoder.Encoder;
+using BCnEncoder.Shared;
 using ImageMagick;
 using Memoria.FF8.Resources;
 
@@ -92,6 +96,67 @@ public sealed class DemasterGfAtlasTests
         Assert.Equal(0, original.NativeBattleSampling.X);
         Assert.Equal(256, neighbor.NativeBattleSampling.X);
         Assert.Equal(256, translated.NativeBattleSampling!.X);
+    }
+
+    [Fact]
+    public void CompressedAtlasSharesOneVersionThroughWholeAndCroppedBindings()
+    {
+        const string relativePath = "textures/battle.fs/hd_new/mag777_0.dds";
+        const int size = 16;
+        Rgba32[] pixels = new Rgba32[size * size];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = new((byte)i, (byte)(13 * i), (byte)(5 * i), (byte)(i % 5 == 0 ? 0 : 255));
+        }
+        BcEncoder encoder = new(CompressionFormat.Bc7);
+        byte[] blocks = encoder.EncodeToRawBytes(MemoryMarshal.AsBytes(pixels.AsSpan()), size, size, PixelFormat.Rgba32, 0, out _, out _);
+        byte[] bytes = new byte[148 + blocks.Length];
+        foreach ((int offset, uint value) in new (int, uint)[] { (0, 0x20534444), (4, 124), (12, size), (16, size), (28, 1), (76, 32), (80, 4), (84, 0x30315844), (128, 98), (132, 3), (140, 1) })
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
+        }
+        blocks.CopyTo(bytes, 148);
+        PixelImage expected = TextureImageDecoder.Decode(bytes, relativePath).Image;
+        string physical = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(physical, bytes);
+            ModFile file = new("Demaster/Fixture", ModFormat.Demaster, relativePath, 1, () => throw new InvalidOperationException("The selected file version owns the atlas.")) { OpenTextureVersion = () => File.OpenRead(physical) };
+            DemasterTextureResolver resolver = Resolver(file);
+            TextureSourceAtlasAddress address = new("mag777", 0, 1, size, size, 0, 0, size, size);
+            Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length - 1, size * size * 4));
+            Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length, size * size * 4 - 1));
+
+            var prepared = resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length, size * size * 4);
+            Assert.True(prepared.HasValue);
+            PixelImage source = prepared.Value.Image.Image;
+            Bc7TextureLevel encoding = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(source));
+            Assert.NotNull(encoding.FileVersion);
+            Assert.Equal((bytes.Length, size * size * 4), ((int)prepared.Value.EncodedBytes, (int)prepared.Value.MaterializationBytes));
+            Assert.Same(source, resolver.Resolve(Context(address))!.Image);
+
+            TextureSourceAtlasAddress shifted = address with { X = 5, Y = 6, Width = 8, Height = 6, SampleXOffset = 7 };
+            TextureReplacement crop = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(shifted)));
+            TextureReplacement updated = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(shifted, 2, new(1, 2, 3))));
+            TextureReplacement neighbor = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(shifted with { SampleXOffset = 0 })));
+            Assert.Same(crop.Image, updated.Image);
+            Assert.NotSame(crop.Image, neighbor.Image);
+            Assert.Same(source, crop.NativeBattleSampling!.Image.Value);
+            Assert.Same(source, neighbor.NativeBattleSampling!.Image.Value);
+            for (int y = 0; y < shifted.Height; y++)
+            {
+                for (int x = 0; x < shifted.Width; x++)
+                {
+                    Assert.Equal(expected[Math.Min(size - 1, shifted.X + shifted.SampleXOffset + x), shifted.Y + y], crop.Image[x, y]);
+                    Assert.Equal(expected[shifted.X + x, shifted.Y + y], neighbor.Image[x, y]);
+                }
+            }
+            Assert.Same(encoding, Bc7TextureLevel.Find(source));
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
     }
 
     private static TextureBuildContext Context(TextureSourceAtlasAddress address, long revision = 1, Rgba32 color = default) => new(new(new("battle/native-page"), "page"), new("profile", GameDataEdition.Remastered, ["native-battle-gf-atlas"]), revision, "native-battle-gf-atlas", address.Width, address.Height, () => new(1, 1, [color])) { NativeAtlas = address };

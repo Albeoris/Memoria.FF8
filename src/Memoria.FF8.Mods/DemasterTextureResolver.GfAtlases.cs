@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Resources;
@@ -14,6 +15,7 @@ public sealed partial class DemasterTextureResolver
     private static readonly Regex gfAtlasImageTarget = new(@"\Atextures/battle\.fs/hd_new/mag[0-9]{3}_[0246](?:_jp)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private readonly Dictionary<GfAtlasCropKey, LinkedListNode<GfAtlasPixels>> gfAtlasCrops = [];
     private readonly LinkedList<GfAtlasPixels> recentGfAtlasCrops = [];
+    private readonly ConditionalWeakTable<Bc7TextureLevel, Lazy<Rgba32[]>> gfAtlasCropSources = new();
     private long retainedGfAtlasBytes;
 
     private readonly record struct GfAtlasCropKey(ModFile File, int CanvasWidth, int CanvasHeight, int X, int Y, int Width, int Height, int SampleXOffset);
@@ -83,6 +85,21 @@ public sealed partial class DemasterTextureResolver
         return source;
     }
 
+    /// <summary>Retains the selected versioned BC7 source within the encoded and decoded byte budgets.</summary>
+    public (DecodedModImage Image, long EncodedBytes, long MaterializationBytes)? PrepareCompressedGfAtlas(TextureBuildContext context, long encodedBytes, long materializationBytes)
+    {
+        if (encodedBytes <= 0 || materializationBytes <= 0 || context.NativeAtlas is not { UnsupportedReason: null } address || FindGfAtlas(context) is not { } file)
+        {
+            return null;
+        }
+        var prepared = ModImageDecoder.TryRetainCompressedForPreload(file, encodedBytes, materializationBytes);
+        if (prepared is { } compressed)
+        {
+            _ = GfAtlasScale(file, compressed.Image.Image, address.CanvasWidth, address.CanvasHeight);
+        }
+        return prepared;
+    }
+
     private ModFile? FindGfAtlas(TextureBuildContext context) => CandidateGfAtlasPaths(context).SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
 
     private GfAtlasPixels ReadGfAtlasPixels(GfAtlasCropKey key)
@@ -121,12 +138,12 @@ public sealed partial class DemasterTextureResolver
         }
     }
 
-    private static GfAtlasPixels BuildGfAtlasPixels(GfAtlasCropKey address)
+    private GfAtlasPixels BuildGfAtlasPixels(GfAtlasCropKey address)
     {
         ModFile file = address.File;
-        DecodedModImage decoded = ModImageDecoder.Decode(file);
+        DecodedModImage decoded = ModImageDecoder.DecodeWholeContent(file);
         int scale = GfAtlasScale(file, decoded.Image, address.CanvasWidth, address.CanvasHeight);
-        long bytes = decoded.MipLevels.Sum(image => image.Pixels.LongLength * 4);
+        long bytes = decoded.MipLevels.Sum(image => (long)image.Width * image.Height * 4) + (Bc7TextureLevel.Find(decoded.Image)?.EncodedFileBytes ?? 0);
         if (address.X == 0 && address.Y == 0 && address.SampleXOffset == 0 && address.Width == address.CanvasWidth && address.Height == address.CanvasHeight)
         {
             return new(address, decoded, decoded.MipLevels, scale, bytes);
@@ -149,20 +166,21 @@ public sealed partial class DemasterTextureResolver
             PixelImage crop = new(width, height);
             int sourceX = checked(x + (int)((long)address.SampleXOffset * image.Width / address.CanvasWidth));
             int copyWidth = Math.Clamp(image.Width - sourceX, 0, width);
+            ReadOnlySpan<Rgba32> sourcePixels = Bc7TextureLevel.Find(image) is { } blocks ? gfAtlasCropSources.GetValue(blocks, static source => new(source.DecodePixels)).Value : image.Pixels;
             for (int row = 0; row < height; row++)
             {
                 Span<Rgba32> target = crop.Pixels.AsSpan(row * width, width);
                 if (copyWidth > 0)
                 {
-                    image.Pixels.AsSpan((y + row) * image.Width + sourceX, copyWidth).CopyTo(target);
+                    sourcePixels.Slice((y + row) * image.Width + sourceX, copyWidth).CopyTo(target);
                 }
                 if (copyWidth < width)
                 {
-                    target[copyWidth..].Fill(image.Pixels[(y + row) * image.Width + image.Width - 1]);
+                    target[copyWidth..].Fill(sourcePixels[(y + row) * image.Width + image.Width - 1]);
                 }
             }
             levels.Add(crop);
-            bytes += crop.Pixels.LongLength * 4;
+            bytes += (long)width * height * 4;
         }
         return new(address, decoded, levels.AsReadOnly(), scale, bytes);
     }
