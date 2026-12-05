@@ -9,12 +9,13 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleCinematicSessionPublicationTests
 {
     [Theory]
-    [InlineData(false, 24, false, false)]
-    [InlineData(true, 104, false, false)]
-    [InlineData(true, 52, true, false)]
-    [InlineData(true, 104, false, true)]
-    [InlineData(true, 52, true, true)]
-    public void Actual_session_wrappers_publish_the_accepted_packet_prefix(bool grid, int expectedBytes, bool rejectLast, bool hosted)
+    [InlineData(false, 24, false, false, false)]
+    [InlineData(true, 104, false, false, false)]
+    [InlineData(true, 52, true, false, false)]
+    [InlineData(true, 104, false, true, false)]
+    [InlineData(true, 52, true, true, false)]
+    [InlineData(true, 0, false, true, true)]
+    public void Actual_session_wrappers_publish_the_accepted_packet_prefix(bool grid, int expectedBytes, bool rejectLast, bool hosted, bool rejectProjection)
     {
         NativeBattleWaterExecutionFrame frame = WaterSchedulerFixture.Create().WriteTemporaryDword(0x14C, 0x1000);
         uint Address(int offset) => NativeBattleEffectNodeMemory.ArenaAddress + (uint)offset;
@@ -22,7 +23,7 @@ public sealed class NativeBattleCinematicSessionPublicationTests
         frame = WaterSchedulerFixture.CoreDword(frame, 0x2797690 + 0x90, Address(0x2000));
         frame = WaterSchedulerFixture.CoreWord(frame, NativeBattleScriptedEffectMemory.Address + 0x38, 2);
         frame = WaterSchedulerFixture.CoreDword(frame, 0x2797624, frame.TemporaryFrame.Address);
-        frame = WaterSchedulerFixture.CoreDword(frame, 0x2797690 + 0x74, Address(0x4000));
+        frame = WaterSchedulerFixture.CoreDword(frame, 0x2797690 + 0x74, Address(rejectProjection ? frame.Arena.LogicalLength - 12 : 0x4000));
         frame = WaterSchedulerFixture.CoreDword(frame, 0x2797690 + 0x7C, 0);
         frame = WaterSchedulerFixture.SlotWord(frame, 0, 0x9C, ushort.MaxValue);
         byte[] matrix = new byte[32];
@@ -91,7 +92,15 @@ public sealed class NativeBattleCinematicSessionPublicationTests
             string method = grid ? "DrawNativeCinematicGrid28" : "DrawNativeCinematicPointCloud27";
             object?[] args = grid ? [frame, 0x2000, resources, graphics, null] : [frame, 0x2000, graphics];
             MethodInfo draw = typeof(BattlePresentationProcess).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!;
-            if (rejectLast)
+            if (rejectProjection)
+            {
+                TargetInvocationException error = Assert.Throws<TargetInvocationException>(() => draw.Invoke(session, args));
+                Assert.Contains("leave its", Assert.IsType<NotSupportedException>(error.InnerException).Message);
+                NativeBattleScriptedColorRegisters registers = Assert.IsType<NativeBattleScriptedColorRegisters>(session.Memory.ScriptedColorRegisters);
+                Assert.NotNull(registers.NormalInput);
+                Assert.NotNull(registers.Rgb[2]);
+            }
+            else if (rejectLast)
             {
                 TargetInvocationException error = Assert.Throws<TargetInvocationException>(() => draw.Invoke(session, args));
                 Assert.Contains("bounded aligned final allocation", Assert.IsType<InvalidDataException>(error.InnerException).Message);
@@ -107,15 +116,25 @@ public sealed class NativeBattleCinematicSessionPublicationTests
                 NativeBattlePrimitiveProcess published = common.Freeze(session.Memory.PrimitiveProcess);
                 nativeMemory.SetValue(session, session.Memory with { PrimitiveProcess = published });
                 NativeBattleLogicalOrdering linked = ordering.Freeze();
-                Assert.Equal(rejectLast ? 1 : 2, linked.Packets.Length);
-                Assert.Equal(start, linked.Packets[0].Reference.ByteOffset);
+                Assert.Equal(expectedBytes / 52, linked.Packets.Length);
+                if (linked.Packets.Length != 0)
+                {
+                    Assert.Equal(start, linked.Packets[0].Reference.ByteOffset);
+                }
             }
             Assert.Equal(start + expectedBytes, session.Memory.PrimitiveProcess!.ByteCursor);
             Assert.Null(session.Memory.PrimitiveProcess.CommonTransaction);
             NativeBattleEffectArenaTransaction.RequireCommittedForCapture(frame.Arena.Working);
             byte code = session.Memory.PrimitiveProcess.ReadCommonPacket(start + 3, 1)[0];
-            session.Memory.PrimitiveProcess.ApplyCommonWrite(start + 3, [9], [NativeBattleGfPacketByteState.Known]);
-            Assert.NotEqual((byte)9, code);
+            if (rejectProjection)
+            {
+                Assert.Equal((byte)0xA5, code);
+            }
+            else
+            {
+                session.Memory.PrimitiveProcess.ApplyCommonWrite(start + 3, [9], [NativeBattleGfPacketByteState.Known]);
+                Assert.NotEqual((byte)9, code);
+            }
         }
         Assert.Equal(start + expectedBytes, session.Memory.PrimitiveProcess!.ByteCursor);
         Assert.NotEqual((byte)9, session.Memory.PrimitiveProcess.ReadCommonPacket(start + 3, 1)[0]);

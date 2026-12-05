@@ -23,6 +23,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleVector lastNormal = default;
         uint lastMaterial = 0;
         NativeBattleScriptedNormalDepthColor.PreparedColor preparedColor = default;
+        NativeBattleScriptedColorRegisters? projectedRegisters = null;
         NativeBattleCommonPacketTransaction? commonTransaction = null;
         NativeBattlePrimitiveProcess? acceptedCommonProcess = null;
         NativeBattleWaterExecutionFrame? acceptedCommonFrame = null;
@@ -97,7 +98,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleVector normalVector = NativeBattleScriptedMeshPreparation.Vector(normalBytes);
             uint command = temporary.ReadUInt32(checked((int)(material - temporary.Address)));
             NativeBattleScriptedLightingMemory lighting = memory.ScriptedLighting ?? throw new NotSupportedException("Native cinematic grid projection requires its current lighting controls.");
-            NativeBattleScriptedColorRegisters registers = memory.ScriptedColorRegisters ?? throw new NotSupportedException("Native cinematic grid projection requires its retained normal-color registers.");
+            NativeBattleScriptedColorRegisters registers = projectedRegisters ?? memory.ScriptedColorRegisters ?? throw new NotSupportedException("Native cinematic grid projection requires its retained normal-color registers.");
             ImmutableArray<byte> packedNormal = registers.NormalInput is { } priorNormal && priorNormal.AsSpan().SequenceEqual(normalBytes) ? priorNormal : ImmutableArray.Create<byte>(normalBytes);
             ImmutableArray<bool> normalKnown = registers.NormalInputKnown is { } priorKnown && priorKnown.AsSpan().SequenceEqual(normalFlags) ? priorKnown : ImmutableArray.Create<bool>(normalFlags);
             if (registers.NormalInput != packedNormal || registers.NormalInputKnown != normalKnown || registers.Material != command)
@@ -114,11 +115,16 @@ public sealed partial class BattlePresentationProcess
                 lastMaterial = command;
             }
             registers = NativeBattleScriptedNormalDepthColor.Transform45EE80(preparedColor, unchecked((short)projected.Cue), registers);
-            NativeEffectMemory = memory with { ScriptedColorRegisters = registers };
+            if (NativeBattleTaskOperation.IsActive && !NativeBattleTaskCallerOperation.IsActive)
+            {
+                NativeBattleTaskOperation.AcceptPublishedMemory(memory);
+            }
+            projectedRegisters = registers;
             current = StoreNativeGridDword(current, color, registers.Rgb[2] ?? throw new NotSupportedException("Native cinematic grid projection did not publish its normal color."));
             return new(current, projected.Projected.Depth >> 2) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix!, point), projection) };
         }, (current, output, ordering, batch) =>
         {
+            PublishProjectedRegisters();
             NativeBattleEffectMemory previousMemory = RequireWaterMemory();
             bool common = !(output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= NativeBattleEffectArena.Length);
             ushort flags = selectedHandler is 0xAAB290 or 0xAAB6D0 ? (ushort)1 : (ushort)0;
@@ -209,6 +215,7 @@ public sealed partial class BattlePresentationProcess
         {
             try
             {
+                PublishProjectedRegisters();
                 if (acceptedCommonFrame is not null)
                 {
                     // A later bad cell rolls back its own writes. Publish the cells already accepted by the grid.
@@ -222,6 +229,16 @@ public sealed partial class BattlePresentationProcess
             finally
             {
                 commonTransaction?.Dispose();
+            }
+        }
+
+        void PublishProjectedRegisters()
+        {
+            if (projectedRegisters is { } registers)
+            {
+                // The physical task prefix was accepted at each vertex; only its retained color FIFO remains to publish.
+                nativeEffectMemory = RequireWaterMemory() with { ScriptedColorRegisters = registers };
+                projectedRegisters = null;
             }
         }
 
