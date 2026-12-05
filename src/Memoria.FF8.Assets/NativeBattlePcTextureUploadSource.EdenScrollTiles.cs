@@ -88,7 +88,7 @@ internal static partial class NativeBattlePcTextureUploadSource
         int velocity = instruction + (firstRow == 0 ? 12 : 16);
         if (program.Length < velocity + 4 || Word(program, instruction) != 0x43 || Word(program, instruction + 2) != 21 || Word(program, instruction + 4) != 3 ||
             Word(program, instruction + 6) != payload.TextureId || Word(program, instruction + 8) != payload.DestinationX || Word(program, instruction + 10) != payload.DestinationY ||
-            Word(program, velocity) != 0x080B || Word(program, velocity + 2) != step * 256)
+            Word(program, velocity) != 0x080B || unchecked((short)Word(program, velocity + 2)) != step * 256)
         {
             return false;
         }
@@ -138,8 +138,6 @@ internal static partial class NativeBattlePcTextureUploadSource
         const int uploadHeight = 256;
         const int bytesPerPixel = 4;
         const int pixelsPerWord = 2;
-        const int rowBytes = uploadWidth * bytesPerPixel;
-        const int tileBytes = EdenScrollTileWidth * pixelsPerWord * bytesPerPixel;
         int tileLeft = (payload.DestinationX - (page & 15) * 64) * pixelsPerWord * bytesPerPixel;
         int tileTop = payload.DestinationY - (page & 16) * 16;
         TextureSourceUpload rowZero = Create(state, page, clut, 0, 0, uploadWidth, uploadHeight, null)!;
@@ -151,15 +149,22 @@ internal static partial class NativeBattlePcTextureUploadSource
             yield return new TextureSourceUpload(uploadWidth, uploadHeight, bytesPerPixel, rowZero.NativeMode, (Span<byte> destination) =>
             {
                 template.AsSpan().CopyTo(destination);
-                for (int row = 0; row < EdenScrollTileHeight; row++)
-                {
-                    int sourceStart = (tileTop + ((row + rotation) & (EdenScrollTileHeight - 1))) * rowBytes + tileLeft;
-                    int destinationStart = (tileTop + row) * rowBytes + tileLeft;
-                    template.AsSpan(sourceStart, tileBytes).CopyTo(destination.Slice(destinationStart, tileBytes));
-                }
+                CopyEdenTileRotation(template, destination, tileLeft, tileTop, rotation);
             });
             current = (current + step) & (EdenScrollTileHeight - 1);
         }
         while (current != firstRow);
+    }
+
+    private static void CopyEdenTileRotation(ReadOnlySpan<byte> template, Span<byte> destination, int tileLeft, int tileTop, int rotation)
+    {
+        const int rowBytes = 256 * 4;
+        const int tileBytes = EdenScrollTileWidth * 2 * 4;
+        for (int row = 0; row < EdenScrollTileHeight; row++)
+        {
+            int sourceStart = (tileTop + ((row + rotation) & (EdenScrollTileHeight - 1))) * rowBytes + tileLeft;
+            int destinationStart = (tileTop + row) * rowBytes + tileLeft;
+            template.Slice(sourceStart, tileBytes).CopyTo(destination.Slice(destinationStart, tileBytes));
+        }
     }
 }
