@@ -156,6 +156,65 @@ public sealed class NativeBattleChoco100ActorPacketTests
     }
 
     [Fact]
+    public void Remastered_projection_keeps_final_vertex_and_native_packets_after_legacy_work_restore()
+    {
+        const int VertexCount = 2960;
+        int offset = NativeBattleChoco100Controller.ActorWorkOffset;
+        uint address = NativeBattleEffectNodeMemory.ArenaAddress + (uint)offset;
+        uint model = NativeBattleChoco100LoadedModelResources.RemasteredAddress;
+        NativeBattleOriginalEffectState effect = Effect(0);
+        NativeBattleChoco100SecondarySettings settings = NativeBattleChoco100SecondarySettings.FromColdProcess().Initialize717450(address);
+        NativeBattleChoco100SecondarySettings restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleChoco100SecondarySettings>(NativeBattleTestSnapshots.Json(settings));
+        int end = offset + 0xA000;
+        NativeBattleEffectArena arena = NativeBattleEffectArena.Clear().Write(end, [0x12, 0x34]).Write(NativeBattleChoco100LoadedModelResources.RemasteredOffset, [0x56, 0x78]);
+        (int restoredOffset, bool wideProjection) = NativeBattleChoco100Controller.ActorWork(effect, arena, model, address, restored.WorkAddress());
+        Assert.Equal(offset, restoredOffset);
+        Assert.True(wideProjection);
+
+        NativeBattleRawMesh small = Mesh();
+        int prefix = VertexCount - small.Vertices.Length;
+        ImmutableArray<NativeBattleRawVertex> vertices = Enumerable.Repeat(small.Vertices[0], prefix).Concat(small.Vertices).ToImmutableArray().SetItem(0xA000 / 16 - 1, new(new(123, 0, 0), 0));
+        NativeBattleRawMesh large = new(vertices, small.Polygons.Select(polygon => MoveIndices(polygon, prefix)).ToImmutableArray());
+        var geometry = new NativeBattleCureActorGeometry(large, new(new byte?[16].ToImmutableArray()), AlreadyRelocated: true);
+        NativeBattleChoco100ActorDraw drawn = NativeBattleChoco100ActorPackets.Emit716DD0(geometry, [Identity], Identity with { Z = 1024 }, Projection, 0xFF102030, new(0, 0, 0, 0, 0), arena, restoredOffset, wideProjection, null);
+        Assert.Equal(NativeBattleTestSnapshots.Json(Emit(small, NativeBattleEffectArena.Clear()).Packets), NativeBattleTestSnapshots.Json(drawn.Packets));
+        Assert.Equal((short)123, BinaryPrimitives.ReadInt16LittleEndian(drawn.Arena.Read(end - 16, 2)));
+        Assert.Throws<NotSupportedException>(() => drawn.Arena.Read(end - 10, 2));
+        Assert.Equal(new byte[] { 0x12, 0x34 }, drawn.Arena.Read(end, 2));
+        Assert.Equal(new byte[] { 0x56, 0x78 }, drawn.Arena.Read(NativeBattleChoco100LoadedModelResources.RemasteredOffset, 2));
+
+        static NativeBattleRawPolygon MoveIndices(NativeBattleRawPolygon polygon, int prefix)
+        {
+            byte[] data = polygon.Bytes.ToArray();
+            for (int corner = 0; corner < (polygon.Quad ? 4 : 3); corner++)
+            {
+                Span<byte> word = data.AsSpan(corner * 2, 2);
+                ushort source = BinaryPrimitives.ReadUInt16LittleEndian(word);
+                BinaryPrimitives.WriteUInt16LittleEndian(word, checked((ushort)((source & 0xF000) | ((source & 0xFFF) + prefix))));
+            }
+            return polygon with { Bytes = data.ToImmutableArray() };
+        }
+    }
+
+    [Fact]
+    public void Work_ranges_reject_other_pointers_and_never_admit_the_model_bank()
+    {
+        int offset = NativeBattleChoco100Controller.ActorWorkOffset;
+        uint address = NativeBattleEffectNodeMemory.ArenaAddress + (uint)offset;
+        uint classic = NativeBattleChoco100LoadedModelResources.ClassicAddress;
+        uint remastered = NativeBattleChoco100LoadedModelResources.RemasteredAddress;
+        NativeBattleEffectArena arena = NativeBattleEffectArena.Clear();
+        NativeBattleOriginalEffectState effect = Effect(0);
+        Assert.Equal((offset, false), NativeBattleChoco100Controller.ActorWork(effect, arena, classic, address, address));
+        Assert.Throws<InvalidDataException>(() => NativeBattleChoco100Controller.ActorWork(effect, arena, remastered, address, address + 16));
+        Assert.Throws<InvalidDataException>(() => NativeBattleChoco100Controller.ActorWork(effect, arena, remastered, address + 16, address + 16));
+        Assert.Throws<InvalidDataException>(() => NativeBattleChoco100Controller.ActorWork(effect, NativeBattleEffectArena.CreateUnknown(offset + 0x9FFF), classic, address, address));
+        int collidingOffset = NativeBattleChoco100LoadedModelResources.RemasteredOffset - 0x9FFF;
+        uint collidingAddress = NativeBattleEffectNodeMemory.ArenaAddress + (uint)collidingOffset;
+        Assert.Throws<InvalidDataException>(() => NativeBattleChoco100Controller.ActorWork(Effect(collidingOffset - offset), arena, remastered, collidingAddress, collidingAddress));
+    }
+
+    [Fact]
     public void Captured_deformed_corners_preserve_native_work_masks_UVs_and_depths()
     {
         NativeBattleActionMatrix camera = Identity with { Z = 1024 };
@@ -183,6 +242,7 @@ public sealed class NativeBattleChoco100ActorPacketTests
         }
     }
 
+    private static NativeBattleOriginalEffectState Effect(int baseOffset) => new(100, 99, new(100, 0x70D390, 0x70D370), null, null) { ResourcePointers = [new(0x255EAC8, baseOffset)] };
     private static NativeBattleChoco100ActorDraw Emit(NativeBattleRawMesh mesh, NativeBattleEffectArena arena) => NativeBattleChoco100ActorPackets.Emit716DD0(mesh, [Identity], Identity with { Z = 1024 }, Projection, 0xFF102030, new(0, 0, 0, 0, 0), arena, 0x20000);
     private static NativeBattleRawMesh Mesh() => new([new(new(0, 0, 0), 0), new(new(64, 0, 0), 0), new(new(0, 64, 0), 0), new(new(64, 64, 0), 0)], [Face(true), Face(false)]);
     private static NativeBattleRawPolygon Face(bool quad)

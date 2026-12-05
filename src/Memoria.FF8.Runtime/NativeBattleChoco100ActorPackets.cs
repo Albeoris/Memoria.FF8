@@ -13,6 +13,11 @@ public static class NativeBattleChoco100ActorPackets
         return Emit716DD0(geometry.Mesh, bodyBones, contextCamera, projection, actorColor, wave, arena, workArenaOffset, geometry.AlreadyRelocated ? null : geometry.Binding, pilotIdentity);
     }
 
+    internal static NativeBattleChoco100ActorDraw Emit716DD0(NativeBattleCureActorGeometry geometry, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix contextCamera, NativeBattleCameraProjection projection, uint actorColor, NativeBattleChoco100Wave wave, NativeBattleEffectArena arena, int workArenaOffset, bool wideProjection, NativeBattlePilotVisualIdentity? pilotIdentity)
+    {
+        return Emit(geometry.Mesh, bodyBones, contextCamera, projection, actorColor, wave, arena, workArenaOffset, wideProjection, geometry.AlreadyRelocated ? null : geometry.Binding, pilotIdentity);
+    }
+
     public static NativeBattleVector DeformVertex(NativeBattleVector vertex, NativeBattleChoco100Wave wave)
     {
         short amplitude = unchecked((short)(unchecked(wave.Height * unchecked((short)wave.Radius)) / 4096));
@@ -24,12 +29,18 @@ public static class NativeBattleChoco100ActorPackets
 
     public static NativeBattleChoco100ActorDraw Emit716DD0(NativeBattleRawMesh mesh, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix contextCamera, NativeBattleCameraProjection projection, uint actorColor, NativeBattleChoco100Wave wave, NativeBattleEffectArena arena, int workArenaOffset, NativeBattleModelTextureBinding? textureBinding = null, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
+        return Emit(mesh, bodyBones, contextCamera, projection, actorColor, wave, arena, workArenaOffset, false, textureBinding, pilotIdentity);
+    }
+
+    private static NativeBattleChoco100ActorDraw Emit(NativeBattleRawMesh mesh, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix contextCamera, NativeBattleCameraProjection projection, uint actorColor, NativeBattleChoco100Wave wave, NativeBattleEffectArena arena, int workArenaOffset, bool wideProjection, NativeBattleModelTextureBinding? textureBinding, NativeBattlePilotVisualIdentity? pilotIdentity)
+    {
         mesh.Validate();
         arena.Validate();
         contextCamera.Validate();
-        if (bodyBones.Count == 0 || workArenaOffset < 0 || workArenaOffset > NativeBattleEffectArena.Length - 0xA000 || mesh.Vertices.Length > 0xA000 / 16)
+        const int reservation = NativeBattleProfiledIoCore.BufferLength;
+        if (bodyBones.Count == 0 || workArenaOffset < 0 || workArenaOffset > arena.LogicalLength - reservation || !wideProjection && mesh.Vertices.Length > reservation / 16)
         {
-            throw new NotSupportedException("Native deformed actor requires its posed body bones and actual A000-byte TIM work owner.");
+            throw new NotSupportedException("Native deformed actor requires its posed body bones and its owned TIM work buffer.");
         }
         NativeBattleModuleProjectedVertex[] projected = new NativeBattleModuleProjectedVertex[mesh.Vertices.Length];
         NativeBattleVector[]? reached = pilotIdentity.HasValue ? new NativeBattleVector[mesh.Vertices.Length] : null;
@@ -52,10 +63,12 @@ public static class NativeBattleChoco100ActorPackets
         }
         if (work.Length != 0)
         {
-            arena = arena.Write(workArenaOffset, work);
-            for (int index = 0; index < mesh.Vertices.Length; index++)
+            // The projected model remains complete in managed storage even when the retained TIM buffer holds fewer rows.
+            int retainedLength = Math.Min(reservation, work.Length);
+            arena = arena.Write(workArenaOffset, work.AsSpan(0, retainedLength));
+            for (int offset = 0; offset < retainedLength; offset += 16)
             {
-                arena.MarkUnknown(workArenaOffset + index * 16 + 6, 2);
+                arena.MarkUnknown(workArenaOffset + offset + 6, 2);
             }
         }
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();

@@ -146,7 +146,7 @@ public static class NativeBattleChoco100Controller
                     if (task.ReadByte(0x28) == 0)
                     {
                         AcceptNodes(NativeBattleChoco100Nodes.ClearStorage(NodeFrame(), textureOffset));
-                        SetState(State() with { NextAllocation = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)textureOffset + 0x13760) });
+                        SetState(State() with { NextAllocation = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)textureOffset + ActorWorkOffset) });
                         Store(address, Next(hierarchy.Read(address)));
                     }
                     break;
@@ -584,6 +584,29 @@ public static class NativeBattleChoco100Controller
             Sync();
             Accept(inputs.Execute(frame, operation));
         }
+    }
+
+    internal const int ActorWorkOffset = 0x13760;
+
+    internal static (int Offset, bool WideProjection) ActorWork(NativeBattleOriginalEffectState effect, NativeBattleEffectArena arena, uint modelAddress, uint ioBufferAddress, uint actorWorkAddress)
+    {
+        if (actorWorkAddress != ioBufferAddress || actorWorkAddress != checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)TextureOffset(effect) + ActorWorkOffset))
+        {
+            throw new InvalidDataException("Native Choco actor work requires its own initialized TIM buffer address.");
+        }
+        int offset = checked((int)(actorWorkAddress - NativeBattleEffectNodeMemory.ArenaAddress));
+        bool remastered = modelAddress switch
+        {
+            NativeBattleChoco100LoadedModelResources.ClassicAddress => false,
+            NativeBattleChoco100LoadedModelResources.RemasteredAddress => true,
+            _ => throw new InvalidDataException("Native Choco actor work requires its edition's loaded model owner.")
+        };
+        int end = remastered ? Math.Min(arena.LogicalLength, NativeBattleChoco100LoadedModelResources.RemasteredOffset) : arena.LogicalLength;
+        if (offset > end - NativeBattleProfiledIoCore.BufferLength)
+        {
+            throw new InvalidDataException("Native Choco actor work overlaps the end of its private effect storage.");
+        }
+        return (offset, remastered);
     }
 
     private static int TextureOffset(NativeBattleOriginalEffectState effect) => effect.ResourcePointers.Single(pointer => pointer.GlobalAddress == 0x255EAC8).ArenaOffset;

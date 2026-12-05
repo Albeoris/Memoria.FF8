@@ -86,7 +86,9 @@ public sealed class NativeBattleChoco100StateTests
         {
             ResourcePointers = [new(0x255EAC8, 0)]
         };
-        NativeBattleChoco100Resources resources = new(null!, [], new(0x1663154, new byte[0x2884].ToImmutableArray()), null!, null!, null!, null!, null!, null!, 0, 0, 0, 0);
+        NativeBattleEffectOwnedModelResource body = new(NativeBattleChoco100LoadedModelResources.ClassicAddress, [], null!, [new([new(new(0, 0, 0), 0)], [])]);
+        NativeBattleChoco100LoadedModelResources loadedModel = new(body, 0, 0, null!, null!, null!);
+        NativeBattleChoco100Resources resources = new(null!, [], new(0x1663154, new byte[0x2884].ToImmutableArray()), null!, loadedModel, null!, null!, null!, null!, 0, 0, 0, 0);
         NativeBattleChoco100Frame initialized = NativeBattleChoco100Controller.Initialize70D390(NativeBattleEffectMemory.FromColdProcess() with { Choco100 = NativeBattleChoco100State.FromColdProcess() }, effect, packets, resources, new(1));
         NativeBattleModulePoolTask root = new NativeBattleEffectHierarchy(initialized.Effect.Pools).Read(NativeBattleChoco100Controller.MainBank);
         Assert.Equal((byte)4, root.ReadByte(0x2C));
