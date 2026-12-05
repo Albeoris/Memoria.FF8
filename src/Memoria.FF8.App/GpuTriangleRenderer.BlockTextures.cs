@@ -100,7 +100,7 @@ public sealed partial class GpuTriangleRenderer
         };
         try
         {
-            using SharpDX.Direct3D11.Texture2D compressed = source.WithPinnedBlocks(address => new SharpDX.Direct3D11.Texture2D(native, descriptor, new DataRectangle(address, source.RowPitch)));
+            using SharpDX.Direct3D11.Texture2D compressed = new(native, descriptor);
             using SharpDX.DXGI.Resource shared = compressed.QueryInterface<SharpDX.DXGI.Resource>();
             if (shared.SharedHandle == IntPtr.Zero)
             {
@@ -110,6 +110,21 @@ public sealed partial class GpuTriangleRenderer
             // MonoGame imports the actual DXGI resource and builds its shader view from that resource.
             // The renderer binds one selected image level. Color supplies the public wrapper metadata.
             Texture2D texture = Texture2D.FromSharedHandle(device, shared.SharedHandle, image.Width, image.Height, SurfaceFormat.Color);
+            try
+            {
+                // Creation-time data can be lost when a hardware driver reopens a shared BC7 texture.
+                // Populate the shared resource on the same immediate context used for the draw.
+                source.WithPinnedBlocks(address =>
+                {
+                    native.ImmediateContext.UpdateSubresource(new DataBox(address, source.RowPitch, source.Blocks.Length), compressed, 0);
+                    return true;
+                });
+            }
+            catch
+            {
+                texture.Dispose();
+                throw;
+            }
             RecordTextureUpload(source.Blocks.Length);
             return texture;
         }
