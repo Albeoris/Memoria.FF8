@@ -8,9 +8,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleDoomtrain191ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<NativeBattleEffectFileAsset>.Builder files = ImmutableArray.CreateBuilder<NativeBattleEffectFileAsset>(7);
         for (short id = 0x22B; id <= 0x231; id++)
         {
@@ -26,14 +27,15 @@ public static class NativeBattleDoomtrain191ResourcesReader
         return files.MoveToImmutable();
     }
 
-    public static NativeBattleDoomtrain191Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
+    public static NativeBattleDoomtrain191Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files) => Read(new NativeExecutableMemory(executable), files);
+
+    public static NativeBattleDoomtrain191Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != names.Length || files.Where((file, index) => file.FileId != names[index].FileId || file.Name != names[index].Name || file.Data.IsDefaultOrEmpty).Any())
         {
             throw new InvalidDataException("Native Doomtrain requires all original archive files from its timeline's directory.");
         }
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<byte> vibration = NativeBattleEffectStaticResourcesReader.Read(memory, 0xE3C774, 0x136);
         NativeBattleDoomtrain191Resources result = new(Allocation(0xF78384, 0x2D120), Allocation(0xE3CA88, 0x162), new(0xE3C774, new(NativeFieldRuntimeProfile.FF8EnExecutableHash, [0, 0x100], vibration)), Allocation(0xE3C8A8, 20), BinaryPrimitives.ReadInt32LittleEndian(memory.Read(0xF78380, 4)), files);
         if (BinaryPrimitives.ReadUInt16LittleEndian(result.CameraProgram.Data.AsSpan().Slice(0x160)) != 0x8000 || BinaryPrimitives.ReadUInt16LittleEndian(vibration.AsSpan().Slice(0x100)) != 46)
@@ -63,10 +65,10 @@ public sealed partial class GameAssets
     {
         if (nativeDoomtrain191Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleDoomtrain191ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeDoomtrain191Resources = NativeBattleDoomtrain191ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleDoomtrain191ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeDoomtrain191Resources = NativeBattleDoomtrain191ResourcesReader.Read(memory, files);
         }
         return nativeDoomtrain191Resources;
     }

@@ -7,13 +7,14 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleCactuar199ResourcesReader
 {
-    public static NativeBattleCactuar199Resources Read(byte[] executable, NativeBattleEffectHeapAllocation initializerHeapTim)
+    public static NativeBattleCactuar199Resources Read(byte[] executable, NativeBattleEffectHeapAllocation initializerHeapTim) => Read(new NativeExecutableMemory(executable), initializerHeapTim);
+
+    public static NativeBattleCactuar199Resources Read(IGameNativeMemorySource memory, NativeBattleEffectHeapAllocation initializerHeapTim)
     {
         if (initializerHeapTim.Identity != "mag198.tim" || initializerHeapTim.Data.IsDefaultOrEmpty)
         {
             throw new InvalidDataException("Native Cactuar requires its complete original named heap TIM input.");
         }
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<byte> bytes = Read(0xE94918, 0x21E8);
         int[] sections = [0x18, 0x238, 0x208C, 0x21E8, 0x21E8];
         if (U32(bytes, 0) != 4)
@@ -82,7 +83,7 @@ public sealed partial class GameAssets
         {
             using IFlArchive magic = OpenArchive("magic");
             NativeBattleEffectHeapAllocation initializer = new("mag198.tim", Read(magic, "mag198.tim").ToImmutableArray());
-            nativeCactuar199Resources = NativeBattleCactuar199ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), initializer);
+            nativeCactuar199Resources = NativeBattleCactuar199ResourcesReader.Read(ReadNativeMemory(), initializer);
         }
         return nativeCactuar199Resources;
     }
