@@ -21,6 +21,11 @@ public sealed partial class BattleSession
 
     public BattleSmartAttackPreview PreviewSmartAttack(string actorId, string targetId, bool forcePhysical = false)
     {
+        return PreviewSmartAttack(actorId, targetId, forcePhysical, retainPreview: true);
+    }
+
+    private BattleSmartAttackPreview PreviewSmartAttack(string actorId, string targetId, bool forcePhysical, bool retainPreview)
+    {
         BattleCombatant actor = GetActor(actorId);
         BattleCombatant target = GetActor(targetId);
         string revision = SmartRevision(actor, target);
@@ -30,8 +35,30 @@ public sealed partial class BattleSession
             return cached;
         }
         BattleSmartAttackPreview preview = SelectSmartAttack(actor, target, forcePhysical, null);
-        smartPreviewCache[key] = preview;
+        if (retainPreview)
+        {
+            smartPreviewCache[key] = preview;
+        }
         return preview;
+    }
+
+    /// <summary>Exercises the first available ordinary attack forecast during detached battle preparation.</summary>
+    public void PrepareInitialAttackPreview()
+    {
+        BattleCombatant? actor = allies.Find(actor => actor.NativeActorIndex.HasValue && actor.Abilities.Contains(BattleAbility.Attack) && CanNativeBattleActorAct(actor) && !RequiresNativeCompelledCommand(actor));
+        BattleCombatant? target = enemies.Find(target => target.IsActive && target.NativeActorIndex.HasValue && IsAvailableDrawSource(target));
+        if (actor is null || target is null)
+        {
+            return;
+        }
+        try
+        {
+            _ = PreviewSmartAttack(actor.Id, target.Id, forcePhysical: false, retainPreview: false);
+        }
+        catch (NotSupportedException)
+        {
+            // Some equipped attack formulae require native state published later during entry.
+        }
     }
 
     public void QueueSmartAttack(string actorId, string targetId, bool forcePhysical = false)

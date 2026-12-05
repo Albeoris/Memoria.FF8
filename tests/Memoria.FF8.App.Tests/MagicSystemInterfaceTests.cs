@@ -153,8 +153,10 @@ public sealed class MagicSystemInterfaceTests
         Assert.False(hud.ForcePhysical);
     }
 
-    [Fact]
-    public void OpeningNativeCommandMenuPreservesSmartMagicPreviewAndConfirmation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpeningNativeCommandMenuPreservesSmartMagicPreviewAndConfirmation(bool preparePreview)
     {
         NativeStatCurve curve = new(1, 0, 1, 10, 10);
         NativeStatModifier modifier = new(0, 0, 0);
@@ -195,6 +197,12 @@ public sealed class MagicSystemInterfaceTests
                 new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = 100, CurrentHp = 100, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800] }
             ]
         }, BattleAtbMode.TurnBased);
+        if (preparePreview)
+        {
+            string before = System.Text.Json.JsonSerializer.Serialize(battle.Capture());
+            battle.PrepareInitialAttackPreview();
+            Assert.Equal(before, System.Text.Json.JsonSerializer.Serialize(battle.Capture()));
+        }
         Assert.False(battle.HasNativeLimitSelection("quistis"));
         List<BattleInput> inputs = [];
         BattleHudController hud = new(battle, (_, _) => Assert.Fail("Expected the battle input dispatcher."), () => { }, () => { }, execute: inputs.Add, readPresentationUi: BattleHudTestPresentation.Visible);

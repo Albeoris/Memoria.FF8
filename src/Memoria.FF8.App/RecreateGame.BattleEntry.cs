@@ -124,6 +124,7 @@ internal sealed partial class RecreateGame
             publishTextures?.Invoke(textures);
             EnsureLiveMenuCatalog();
             BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
+            entry.Battle.PrepareInitialAttackPreview();
             prepareOpening = scene.CaptureEdenOpeningPreparation(entry.Battle, guardianEffects, entryWorld.ValidationAssets);
             return new(entry, scene, textures, artwork, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
