@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 
@@ -8,33 +7,7 @@ internal sealed partial class InstalledBattlePresentation
 {
     internal static void PrepareActionResources(BattleSession battle, BattleDefinition definition, GameAssets game)
     {
-        const int maximumBindings = 12;
-        long start = Stopwatch.GetTimestamp();
-        HashSet<ushort> selected = [];
-        foreach (ushort requested in SelectEntryEffects(battle, definition))
-        {
-            if (selected.Count >= maximumBindings || Stopwatch.GetElapsedTime(start) >= TimeSpan.FromMilliseconds(250))
-            {
-                break;
-            }
-            if (requested == 0)
-            {
-                continue;
-            }
-            ushort effect = NativeBattleOriginalEffects.Select(requested, definition.NativeEffectCatalog).Binding.Effect;
-            if (!selected.Add(effect))
-            {
-                continue;
-            }
-            try
-            {
-                _ = game.ReadBattleEffectBinding(effect);
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or ArgumentException)
-            {
-                // Optional preparation does not own failure for an action the player may never select.
-            }
-        }
+        game.PrepareBattleEffectBindings(SelectEntryEffects(battle, definition).Where(effect => effect != 0).Select(effect => NativeBattleOriginalEffects.Select(effect, definition.NativeEffectCatalog).Binding.Effect));
     }
 
     private static IEnumerable<ushort> SelectEntryEffects(BattleSession battle, BattleDefinition definition)

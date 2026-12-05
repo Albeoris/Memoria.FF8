@@ -3,12 +3,34 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class BattleSession
 {
     private Func<ushort, NativeBattleEffectBinding>? nativeEffectResourceResolver;
+    private Action<ushort>? scheduleNativeEffectResources;
 
     /// <summary>Attaches immutable original file input for the next actual50AF20 request; never hydrates an active saved effect.</summary>
     public void AttachNativeEffectResourceResolver(Func<ushort, NativeBattleEffectBinding> resolver)
     {
+        AttachNativeEffectResourceResolver(resolver, null);
+    }
+
+    public void AttachNativeEffectResourceResolver(Func<ushort, NativeBattleEffectBinding> resolver, Action<ushort>? schedule)
+    {
         ArgumentNullException.ThrowIfNull(resolver);
         nativeEffectResourceResolver = resolver;
+        scheduleNativeEffectResources = schedule;
+    }
+
+    private void PrepareQueuedEffectResources(ushort effect)
+    {
+        if (effect != 0 && scheduleNativeEffectResources is { } schedule && !definition.NativeEffectCatalog.IsDefaultOrEmpty)
+        {
+            try
+            {
+                schedule(NativeBattleOriginalEffects.Select(effect, definition.NativeEffectCatalog).Binding.Effect);
+            }
+            catch (InvalidDataException)
+            {
+                // Native effect admission remains responsible for reporting invalid bindings.
+            }
+        }
     }
 }
 

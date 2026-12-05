@@ -66,7 +66,7 @@ internal sealed partial class InstalledBattlePresentation
 
     private static BattleSession Bind(BattleSession owner, GameAssets game, BattleAssets assets, BattleEncounter? encounter, BattleSnapshot? continuation)
     {
-        owner.AttachNativeEffectResourceResolver(game.ReadBattleEffectBinding);
+        owner.AttachNativeEffectResourceResolver(game.ReadBattleEffectBinding, game.PrioritizeBattleEffectBinding);
         BattleDefinition definition = owner.ReadDefinition();
         if (encounter is null && definition.EncounterId is int encounterId && definition.UsesOriginalEnemySlots)
         {

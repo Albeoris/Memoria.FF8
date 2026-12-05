@@ -104,6 +104,7 @@ public sealed partial class BattleSession
         candidate.stagingExpandedHostedGuardianForms = true;
         candidate.preparePresentationModelBinding = preparePresentationModelBinding;
         candidate.nativeEffectResourceResolver = nativeEffectResourceResolver;
+        candidate.scheduleNativeEffectResources = scheduleNativeEffectResources;
         candidate.expandedPartyPresentation = expandedPartyPresentation;
         candidate.expandedPartyReadyStatusMirrors = expandedPartyReadyStatusMirrors;
         candidate.nativeAffinityAction = nativeAffinityAction;

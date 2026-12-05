@@ -43,14 +43,19 @@ public sealed class BattleEntryPerformanceTests
         Assert.Null(world.Battle);
         Assert.Equal(0, entry.Battle.NativeHostCallbacks);
         Assert.Contains(entry.Battle.Combatants, actor => actor.IsPlayer && actor.EquipmentIds.Contains(5));
-        NativeBattleEffectBinding binding = assets.ReadBattleEffectBinding(325);
-        Assert.NotNull(binding.Diablos325Resources);
-        Assert.Equal(assets.NativeExecutableHash, binding.Diablos325Resources.Vibration.SourceHash);
-        Assert.Same(binding, assets.ReadBattleEffectBinding(325));
         world.PublishPreparedBattleEntry(entry);
         entry.Battle.AdvanceNativeGraphicsPresentation(BattlePresentationTiming.ElapsedForCallbacks(1));
         world.SynchronizeBattlePresentation();
         Assert.Equal(1, entry.Battle.NativeHostCallbacks);
+        ExpandedBattleInstalledEntry.WaitForEntry(world, entry.Battle);
+        var before = assets.ObserveBattleEffectBindings();
+        NativeBattleEffectBinding binding = assets.ReadBattleEffectBinding(325);
+        var after = assets.ObserveBattleEffectBindings();
+        Assert.Equal(before.Misses, after.Misses);
+        Assert.Equal(before.Hits + 1, after.Hits);
+        Assert.NotNull(binding.Diablos325Resources);
+        Assert.Equal(assets.NativeExecutableHash, binding.Diablos325Resources.Vibration.SourceHash);
+        Assert.Same(binding, assets.ReadBattleEffectBinding(325));
     }
 
     [Theory]

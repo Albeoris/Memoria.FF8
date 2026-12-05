@@ -128,6 +128,7 @@ public sealed partial class BattleSession
         {
             actions.Enqueue(queued);
         }
+        PrepareQueuedEffectResources(action.NativeAction?.MagicId ?? 0);
         actor.Atb = 0;
         actor.IsBusy = true;
         nativeLimitLevels.Remove(actor.Id);

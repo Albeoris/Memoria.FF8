@@ -43,6 +43,7 @@ public sealed partial class BattleSession
         BattleSnapshot snapshot = CaptureForContinuation();
         BattleSession clone = Restore(snapshot);
         clone.nativeEffectResourceResolver = nativeEffectResourceResolver;
+        clone.scheduleNativeEffectResources = scheduleNativeEffectResources;
         clone.AttachRestoredPresentation(snapshot.PresentationContinuation!.Resources, snapshot, preparePresentationModelBinding);
         return clone;
     }

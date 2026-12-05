@@ -484,6 +484,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return;
         }
+        battleEffectBindingCache?.Dispose();
         disposed = true;
         ClearFieldCache();
         textureScope.Dispose();

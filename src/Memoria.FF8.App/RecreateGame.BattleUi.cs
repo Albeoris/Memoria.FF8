@@ -926,6 +926,7 @@ internal sealed partial class RecreateGame
     private void ClearBattlePresentation(bool synchronizeAudio = true)
     {
         CancelBattleEntryTexturePreload();
+        world?.ValidationAssets.CancelSpeculativeBattleEffectBindings();
         battleHud?.StopExperienceCountSound();
         debugBattle = null;
         if (synchronizeAudio)

@@ -21,9 +21,11 @@ public sealed partial class BattleSession
             throw new NotSupportedException("Native Draw requires its saved known magic bank; migrate the unknown owner explicitly.");
         }
         BattleTargetRequest request = SelectBattleTarget(source);
+        ushort effect = NativeDrawStockEffect;
         if (cast)
         {
             BattleActionDefinition spell = FindAction(BattleAbility.Magic, selection);
+            effect = spell.NativeAction?.MagicId ?? 0;
             BattleCombatant recipient = ValidatePlayerDrawCastTarget(actor, spell, castTargetId);
             request = spell.NativeAction?.TargetFlags is byte flags
                 ? CreatePlayerTargetRequest(actor, recipient, flags)
@@ -36,7 +38,8 @@ public sealed partial class BattleSession
         }
         BattleAttackCommand queued = new(actorId, sourceId, request, BattleAbility.Draw, selection, cast) { NativeQueuedCommand = 6, DrawCastTargetId = castTargetId, SmartAttack = pendingSmartAttack, StrategicEmergencyCure = strategicEmergencyCure };
         OnNativePlayerCommandSubmitted(actor, 6);
-            actions.Enqueue(queued);
+        actions.Enqueue(queued);
+        PrepareQueuedEffectResources(effect);
         actor.Atb = 0;
         actor.IsBusy = true;
         nativeLimitLevels.Remove(actor.Id);
