@@ -216,6 +216,11 @@ public sealed partial class BattleRenderer
         {
             SubmitConcurrentEffects(concurrentEffects, overlayCamera, capabilities, replacements, effectTextureSource);
         }
+        if (!isSceneReplay)
+        {
+            sceneReplayContext.DemandFrame = null;
+            sceneReplayContext.DemandTextures = null;
+        }
         nativeActorTextureViews.Clear();
         if (TriangleRenderer is not null)
         {

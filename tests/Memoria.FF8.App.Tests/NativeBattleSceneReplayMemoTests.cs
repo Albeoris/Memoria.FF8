@@ -201,6 +201,53 @@ public sealed class NativeBattleSceneReplayMemoTests
         Assert.Equal(4, source.Replays);
     }
 
+    [Fact]
+    public void Published_models_reuse_covered_words_and_redraw_the_new_source_region_or_image()
+    {
+        Fixture fixture = Create();
+        NativeBattleSceneReplaySource original = fixture.Frame.SceneReplaySources![1];
+        NativeBattleLogicalResolvedCommand stage = original.Frame.LastCommands[0];
+        const string stageOwner = "battle/test-stage";
+        stage = stage with { Command = stage.Command.ToCommand() with { TextureSourceOwner = stageOwner } };
+        var pool = fixture.Frame.SceneReplaySources!.SetItem(1, original with { Frame = original.Frame with { LastCommands = [stage] } });
+        NativeBattlePreparedPrimitiveFrame frame = fixture.Frame with { SceneReplaySources = pool };
+        NativeBattlePcTextureWindowPixels ordered = frame.LastTextureSnapshots!.Value[0];
+        NativeBattleSceneCopyRegion copy = ordered.SceneCopies!.Value[0];
+        NativeBattlePreparedPrimitiveFrame otherRegion = frame with { LastTextureSnapshots = [ordered with { SceneCopies = [copy with { SourceX = 128 }] }] };
+        NativeBattleTextureReplacement red = new(stage.DrawMode.TexturePage!.Value, 0, 0, 0, 256, 256, Solid(new(255, 0, 0, 255)), 256, [], []) { SourceOwner = stageOwner };
+        NativeBattleTextureReplacement[] firstPublication = [red];
+        NativeBattleTextureReplacement[] secondPublication = [red with { Image = Solid(new(0, 255, 0, 255)) }];
+        Capture capture = new();
+        BattleRenderer renderer = Renderer(capture);
+        renderer.RetainPublishedSceneModelReplacements = true;
+        CountingSource source = new(fixture.SourceTextures);
+
+        PixelImage first = Draw(frame, firstPublication);
+        Assert.Equal(new Rgba32(255, 0, 0, 255), first[100, 100]);
+        Assert.Same(first, Draw(frame, firstPublication));
+        Assert.Equal(1, source.Replays);
+        Assert.Equal(new Rgba32(255, 0, 0, 255), Draw(otherRegion, firstPublication)[100, 100]);
+        Assert.Equal(2, source.Replays);
+        Assert.Equal(new Rgba32(0, 255, 0, 255), Draw(otherRegion, secondPublication)[100, 100]);
+        Assert.Equal(3, source.Replays);
+
+        PixelImage Draw(NativeBattlePreparedPrimitiveFrame value, NativeBattleTextureReplacement[] replacements)
+        {
+            renderer.RenderNativePrimitiveFrame(value, OuterTextures, capabilities: NativeBattlePrimitiveCapabilities.PrimaryRgba8(), replacements: replacements, effectTextureSource: source);
+            Capture cold = new();
+            Renderer(cold).RenderNativePrimitiveFrame(value, OuterTextures, capabilities: NativeBattlePrimitiveCapabilities.PrimaryRgba8(), replacements: replacements, effectTextureSource: new CountingSource(fixture.SourceTextures));
+            Assert.Equal(cold.Image!.Pixels, capture.Image!.Pixels);
+            return capture.Image;
+        }
+
+        static PixelImage Solid(Rgba32 color)
+        {
+            PixelImage image = new(256, 256);
+            Array.Fill(image.Pixels, color);
+            return image;
+        }
+    }
+
     [Theory]
     [InlineData(64)]
     [InlineData(66)]
