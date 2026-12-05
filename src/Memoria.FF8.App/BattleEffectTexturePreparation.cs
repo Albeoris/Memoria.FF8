@@ -14,6 +14,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
     private const long MaximumOpeningEncodedBytes = 8L * 1024 * 1024;
     private const long MaximumEdenOpeningEncodedBytes = 24L * 1024 * 1024;
     private const long MaximumEdenFirstScrollEncodedBytes = 32L * 1024 * 1024;
+    private const long MaximumEdenSecondScrollEncodedBytes = 52L * 1024 * 1024;
     private const long MaximumOpeningMaterializationBytes = 24L * 1024 * 1024;
     private const int MaximumGilgameshOpeningImages = 2;
     private const long MaximumGilgameshOpeningBytes = 32L * 1024 * 1024;
@@ -40,13 +41,17 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             {
                 PrepareUploads(NativeBattlePcTextureUploadSource.EdenFirstScrollPages(binding), MaximumEdenFirstScrollEncodedBytes);
             }
+            if (HasCurrentCatalog && retention.IsActive)
+            {
+                PrepareUploads(NativeBattlePcTextureUploadSource.EdenSecondScrollPages(binding), MaximumEdenSecondScrollEncodedBytes, prepareCompressed: true);
+            }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentOutOfRangeException or OverflowException)
         {
             // A missing file or an unsupported opening can still use the ordinary live source.
         }
 
-        void PrepareUploads(IEnumerable<TextureSourceUpload> uploads, long remaining)
+        void PrepareUploads(IEnumerable<TextureSourceUpload> uploads, long remaining, bool prepareCompressed = false)
         {
             foreach (TextureSourceUpload upload in uploads)
             {
@@ -54,7 +59,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
                 {
                     return;
                 }
-                remaining -= retention.PrepareUpload(Resources.Source, upload, remaining);
+                remaining -= prepareCompressed ? retention.PrepareCompressedUpload(Resources.Source, upload, remaining) : retention.PrepareUpload(Resources.Source, upload, remaining);
             }
         }
     }

@@ -26,6 +26,11 @@ public static class ModImageDecoder
         return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null, retainBc7, retention: retention)!;
     }
 
+    internal static DecodedModImage? TryPrepareBc7Content(ModFile file, byte[] retainedBytes)
+    {
+        return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, null, retainBc7: true, preparedBytes: retainedBytes);
+    }
+
     internal static DecodedModImage? TryDecodeForPreload(ModFile file, long byteBudget, bool retainBc7 = false)
     {
         return decodedFiles.GetValue(file, _ => new DecodedFileCache()).Get(file, byteBudget, retainBc7);
@@ -44,7 +49,7 @@ public static class ModImageDecoder
         private object? fileVersion;
         private WeakReference<PixelImage>[]? levels;
 
-        public DecodedModImage? Get(ModFile file, long? byteBudget, bool retainBc7 = false, CompressedPreloadBudget? compressedBudget = null, DemasterTextureResolver.BattleContentRetention? retention = null)
+        public DecodedModImage? Get(ModFile file, long? byteBudget, bool retainBc7 = false, CompressedPreloadBudget? compressedBudget = null, DemasterTextureResolver.BattleContentRetention? retention = null, byte[]? preparedBytes = null)
         {
             lock (sync)
             {
@@ -63,11 +68,17 @@ public static class ModImageDecoder
                     }
                     if (complete)
                     {
-                        return byteBudget is long limit && living.Sum(image => (long)image.Width * image.Height * 4) > limit ? null : new DecodedModImage(living[0], Array.AsReadOnly(living));
+                        if (preparedBytes is not null || byteBudget is long limit && living.Sum(image => (long)image.Width * image.Height * 4) > limit)
+                        {
+                            return null;
+                        }
+                        return new(living[0], Array.AsReadOnly(living));
                     }
                 }
                 object? sourceVersion = (retainBc7 || compressedBudget.HasValue) && file.OpenTextureVersion is not null ? fileVersion ??= new object() : null;
-                DecodedModImage? decoded = DecodeFile(file, byteBudget, retainBc7, compressedBudget, sourceVersion, retention);
+                DecodedModImage? decoded = preparedBytes is null
+                    ? DecodeFile(file, byteBudget, retainBc7, compressedBudget, sourceVersion, retention)
+                    : RetainBc7(preparedBytes, file.RelativePath, sourceVersion);
                 if (decoded is null)
                 {
                     return null;
@@ -109,9 +120,9 @@ public static class ModImageDecoder
             {
                 return null;
             }
-            if (retainBc7 && TextureImageDecoder.RetainBc7Levels(bytes, file.RelativePath, fileVersion) is { } source)
+            if (retainBc7 && RetainBc7(bytes, file.RelativePath, fileVersion) is { } source)
             {
-                return new(source.Image, source.MipLevels);
+                return source;
             }
             return Decode(bytes, file.RelativePath);
         }
@@ -151,7 +162,12 @@ public static class ModImageDecoder
         byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)stream.Length));
         header.CopyTo(bytes);
         stream.ReadExactly(bytes.AsSpan(header.Length));
-        return TextureImageDecoder.RetainBc7Levels(bytes, file.RelativePath, fileVersion) is { } image ? new(image.Image, image.MipLevels) : null;
+        return RetainBc7(bytes, file.RelativePath, fileVersion);
+    }
+
+    private static DecodedModImage? RetainBc7(byte[] bytes, string relativePath, object? fileVersion)
+    {
+        return TextureImageDecoder.RetainBc7Levels(bytes, relativePath, fileVersion) is { } image ? new(image.Image, image.MipLevels) : null;
     }
 
     private static bool FitsPreloadBudget(ModFile file, long byteBudget)

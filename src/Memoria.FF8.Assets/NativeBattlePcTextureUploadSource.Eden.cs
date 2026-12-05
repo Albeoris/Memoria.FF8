@@ -128,31 +128,62 @@ internal static partial class NativeBattlePcTextureUploadSource
 
     internal static IEnumerable<TextureSourceUpload> EdenFirstScrollPages(NativeBattleEffectBinding binding)
     {
+        return EdenFullPageScroll(binding, second: false);
+    }
+
+    internal static IEnumerable<TextureSourceUpload> EdenSecondScrollPages(NativeBattleEffectBinding binding)
+    {
+        return EdenFullPageScroll(binding, second: true);
+    }
+
+    private static IEnumerable<TextureSourceUpload> EdenFullPageScroll(NativeBattleEffectBinding binding, bool second)
+    {
         NativeBattleCinematicProfile entry = NativeBattleCinematicProfile.ForEffect(EdenEffect);
         if (binding.Effect != entry.Effect || binding.Entry != entry.Entry || binding.Initializer != entry.Initializer || binding.CinematicResources is not { } resources)
         {
             yield break;
         }
         ImmutableArray<NativeBattleEffectInitializerAsset> initial = NativeBattleEffectInitializerPolicy.Assets(binding);
-        if (initial.Length != 2 || !TryReadEdenFirstScroll(initial[0].Data.AsSpan(), out NativeBattleWaterScrollPayload? payload, out short step))
+        if (initial.Length != 2 || !TryReadEdenScroll(initial[0].Data.AsSpan(), second, out NativeBattleWaterScrollPayload? payload, out short step))
         {
             yield break;
         }
-        const int rightMember = 23;
-        NativeBattleEffectTextureRectangle right = resources.Rectangle(rightMember, clut: false);
         NativeBattleEffectTextureRectangle palette = resources.Rectangle(payload.TextureId, clut: true);
         NativeBattleEffectTextureRectangle source = resources.Rectangle(payload.TextureId, clut: false);
-        if (source is not { Width: 64, Height: 256 } || right is not { X: 512, Y: 256, Width: 64, Height: 256 } || palette is not { X: 320, Y: 255, Width: 256, Height: 1 } ||
-            resources.BitsPerPixel(payload.TextureId) != 8 || resources.BitsPerPixel(rightMember) != 8)
+        int paletteY = second ? 254 : 255;
+        if (source is not { Width: 64, Height: 256 } || palette is not { X: 320, Width: 256, Height: 1 } || palette.Y != paletteY || resources.BitsPerPixel(payload.TextureId) != 8)
         {
             yield break;
         }
 
         ImmutableArray<NativeBattleEffectHeapAllocation> files = EdenArchiveFiles(entry, resources, initial);
         NativeBattleEffectTextureState state = NativeBattleEffectTextureState.FromColdProcess();
-        state = NativeBattleWater222TexturePair.Enqueue505DF0(state, files, NativeBattleWater222TexturePair.Resolve(resources, files, rightMember, clut: false));
+        if (second)
+        {
+            // This right half is the raw image delivered by the file read before the direct pixel transfer.
+            const int rightSource = 14;
+            const int rightRead = 0x0822;
+            NativeBattleEffectTextureRectangle right = new(576, 256, 64, 256);
+            ReadOnlySpan<byte> original = initial[0].Data.AsSpan();
+            if (original.Length < rightRead + 6 || Word(original, rightRead) != 0x8E06 || Word(original, rightRead + 2) != 0x8029 ||
+                Word(original, rightRead + 4) != 71 || resources.Rectangle(71, clut: false) != right ||
+                files[rightSource] is not { } raw || raw.Data.Length != right.Width * right.Height * sizeof(ushort))
+            {
+                yield break;
+            }
+            state = state.EnqueueRectangle505DF0(right, raw, 0);
+        }
+        else
+        {
+            const int rightMember = 23;
+            if (resources.Rectangle(rightMember, clut: false) is not { X: 512, Y: 256, Width: 64, Height: 256 } || resources.BitsPerPixel(rightMember) != 8)
+            {
+                yield break;
+            }
+            state = NativeBattleWater222TexturePair.Enqueue505DF0(state, files, NativeBattleWater222TexturePair.Resolve(resources, files, rightMember, clut: false));
+        }
         state = NativeBattleWater222TexturePair.Enqueue505DF0(state, files, NativeBattleWater222TexturePair.Resolve(resources, files, payload.TextureId, clut: true));
-        const ushort page = (448 >> 6) | ((256 & 256) >> 4) | 128;
+        ushort page = (ushort)((payload.DestinationX >> 6) | ((payload.DestinationY & 256) >> 4) | 128);
         ushort clut = (ushort)((palette.X >> 4) | (palette.Y << 6));
         int row = 0;
         do
@@ -165,11 +196,13 @@ internal static partial class NativeBattlePcTextureUploadSource
         while (row != 0);
     }
 
-    private static bool TryReadEdenFirstScroll(ReadOnlySpan<byte> original, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NativeBattleWaterScrollPayload? payload, out short step)
+    private static bool TryReadEdenScroll(ReadOnlySpan<byte> original, bool second, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NativeBattleWaterScrollPayload? payload, out short step)
     {
         // The kind 21 draw record is followed by a fixed-point Y velocity for the scroll row.
-        const int draw = 0x1D04;
-        const int velocity = draw + 12;
+        int draw = second ? 0x2294 : 0x1D04;
+        int velocity = draw + 12;
+        short member = second ? (short)28 : (short)22;
+        short x = second ? (short)512 : (short)448;
         payload = null;
         step = 0;
         if (original.Length < velocity + 4 || Word(original, draw) != 0x43 || Word(original, draw + 2) != 21 || Word(original, draw + 4) != 3 || Word(original, velocity) != 0x080B)
@@ -177,11 +210,11 @@ internal static partial class NativeBattlePcTextureUploadSource
             return false;
         }
         short velocityY = unchecked((short)Word(original, velocity + 2));
-        if (Word(original, draw + 6) != 22 || Word(original, draw + 8) != 448 || Word(original, draw + 10) != 256 || velocityY == 0 || (velocityY & 0xFF) != 0)
+        if (Word(original, draw + 6) != member || Word(original, draw + 8) != x || Word(original, draw + 10) != 256 || velocityY == 0 || (velocityY & 0xFF) != 0 || second && velocityY != -0x200)
         {
             return false;
         }
-        payload = new(22, 448, 256);
+        payload = new(member, x, 256);
         step = (short)(velocityY >> 8);
         return true;
     }

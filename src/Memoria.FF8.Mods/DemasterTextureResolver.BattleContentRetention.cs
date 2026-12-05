@@ -17,11 +17,16 @@ public sealed partial class DemasterTextureResolver
     public sealed class BattleContentRetention : IDisposable
     {
         private sealed record Entry(ModFile File, long Length, Lazy<byte[]> Bytes);
+        private sealed class PreparedUpload
+        {
+            internal DecodedModImage? Image { get; set; }
+        }
 
         private readonly object gate = new();
         private readonly Dictionary<ModFile, LinkedListNode<Entry>> entries = [];
         private readonly LinkedList<Entry> recent = [];
         private readonly long maximumBytes;
+        private Dictionary<ModFile, PreparedUpload>? preparedUploads;
         private long bytes;
         private bool disposed;
 
@@ -37,11 +42,98 @@ public sealed partial class DemasterTextureResolver
         /// <summary>Reads the version selected by a complete native upload into this encounter's encoded budget.</summary>
         public long PrepareUpload(ResourceSourceDescriptor source, TextureSourceUpload upload, long availableBytes)
         {
+            return PrepareUpload(source, upload, availableBytes, prepareCompressed: false);
+        }
+
+        /// <summary>Retains a new encoded source version and prepares its deferred compressed image for the first live resolve.</summary>
+        public long PrepareCompressedUpload(ResourceSourceDescriptor source, TextureSourceUpload upload, long availableBytes)
+        {
+            return PrepareUpload(source, upload, availableBytes, prepareCompressed: true);
+        }
+
+        private long PrepareUpload(ResourceSourceDescriptor source, TextureSourceUpload upload, long availableBytes, bool prepareCompressed)
+        {
             if (availableBytes <= 0 || !IsActive || Resolver.SelectCompleteUpload(source, upload) is not { ContentStamp: { Length: > 0 } stamp } file || stamp.Length > availableBytes)
             {
                 return 0;
             }
-            return Read(file)?.LongLength ?? 0;
+            if (!prepareCompressed)
+            {
+                return Read(file)?.LongLength ?? 0;
+            }
+            if (ReservePreparation(file) is not { } preparation)
+            {
+                return 0;
+            }
+            bool published = false;
+            try
+            {
+                byte[]? encoded = Read(file);
+                if (encoded is not null && IsActive && ModImageDecoder.TryPrepareBc7Content(file, encoded) is { } image)
+                {
+                    ValidateContentImageDimensions(file, upload, image);
+                    lock (gate)
+                    {
+                        if (!disposed && preparedUploads!.TryGetValue(file, out PreparedUpload? current) && ReferenceEquals(preparation, current))
+                        {
+                            preparation.Image = image;
+                            published = true;
+                        }
+                    }
+                }
+                return encoded?.LongLength ?? 0;
+            }
+            finally
+            {
+                if (!published)
+                {
+                    lock (gate)
+                    {
+                        if (preparedUploads!.TryGetValue(file, out PreparedUpload? current) && ReferenceEquals(preparation, current))
+                        {
+                            preparedUploads.Remove(file);
+                        }
+                    }
+                }
+            }
+        }
+
+        private PreparedUpload? ReservePreparation(ModFile file)
+        {
+            lock (gate)
+            {
+                if (disposed || entries.ContainsKey(file))
+                {
+                    return null;
+                }
+                Dictionary<ModFile, PreparedUpload>? prepared = preparedUploads;
+                if (prepared is null)
+                {
+                    prepared = [];
+                    Volatile.Write(ref preparedUploads, prepared);
+                }
+                if (prepared.ContainsKey(file))
+                {
+                    return null;
+                }
+                PreparedUpload reservation = new();
+                prepared.Add(file, reservation);
+                return reservation;
+            }
+        }
+
+        internal DecodedModImage? ConsumePreparedUpload(ModFile file)
+        {
+            if (Volatile.Read(ref preparedUploads) is null)
+            {
+                return null;
+            }
+            lock (gate)
+            {
+                // Removing a pending reservation lets the live caller take ownership even if
+                // the worker is still reading or constructing its deferred image.
+                return preparedUploads!.Remove(file, out PreparedUpload? prepared) ? prepared.Image : null;
+            }
         }
 
         internal byte[]? Read(ModFile file)
@@ -109,6 +201,7 @@ public sealed partial class DemasterTextureResolver
         {
             bytes -= node.Value.Length;
             entries.Remove(node.Value.File);
+            preparedUploads?.Remove(node.Value.File);
             recent.Remove(node);
         }
 
@@ -132,6 +225,7 @@ public sealed partial class DemasterTextureResolver
                 bytes = 0;
                 entries.Clear();
                 recent.Clear();
+                preparedUploads?.Clear();
             }
         }
     }

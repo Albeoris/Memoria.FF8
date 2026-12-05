@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using ImageMagick;
 using Memoria.FF8.Resources;
@@ -228,6 +229,131 @@ public sealed class DemasterContentUploadTests
             retention.Dispose();
             Assert.Equal(0, retention.PrepareUpload(context.Source, context.NativeUpload!, expected.Length));
             Assert.Equal(1, opens);
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+    }
+
+    [Fact]
+    public void CompressedPreparationHandsTheSameDeferredBlocksToTheFirstLiveUpload()
+    {
+        string physical = Path.GetTempFileName();
+        try
+        {
+            byte[] expected = Bc7Dds(99);
+            File.WriteAllBytes(physical, expected);
+            int opens = 0;
+            ModFile selected = new("Demaster/Test", ModFormat.Demaster, Target(Context()) + ".dds", 1, () => throw new InvalidOperationException())
+            {
+                ContentStamp = (expected.Length, 0),
+                OpenTextureVersion = () =>
+                {
+                    opens++;
+                    return File.OpenRead(physical);
+                }
+            };
+            DemasterTextureResolver resolver = Resolver(selected);
+            using DemasterTextureResolver.BattleContentRetention retention = new(resolver, expected.Length);
+            TextureBuildContext context = Context(upload: new(16, 8, 4, 0, () => new byte[512]) { ContentRetentionScope = retention });
+            Assert.Equal(0, retention.PrepareCompressedUpload(context.Source, context.NativeUpload!, expected.Length - 1));
+            Assert.Equal(0, opens);
+
+            Assert.Equal(expected.Length, retention.PrepareCompressedUpload(context.Source, context.NativeUpload!, expected.Length));
+            Assert.Equal(0, retention.PrepareCompressedUpload(context.Source, context.NativeUpload!, expected.Length));
+            byte[] encoded = Assert.IsType<byte[]>(retention.Read(selected));
+            WeakReference<PixelImage> prepared = ObserveFirstImage(selected, retention);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            TextureReplacement resolved = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
+            Assert.True(prepared.TryGetTarget(out PixelImage? image));
+            Assert.Same(image, resolved.Image);
+            Assert.False(resolved.Image.HasExposedPixels);
+            Bc7TextureLevel mip = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(resolved.Image));
+            Assert.True(Unsafe.AreSame(ref MemoryMarshal.GetReference(mip.Blocks), ref encoded[148]));
+            Assert.Null(retention.ConsumePreparedUpload(selected));
+            Assert.Equal(1, opens);
+
+            retention.Dispose();
+            Assert.Null(retention.Read(selected));
+            Assert.Equal(expected.AsSpan(148, 512).ToArray(), mip.Blocks.ToArray());
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference<PixelImage> ObserveFirstImage(ModFile file, DemasterTextureResolver.BattleContentRetention retention)
+        {
+            return new(ModImageDecoder.DecodeContent(file, true, retention).Image);
+        }
+    }
+
+    [Fact]
+    public async Task RetiringAnInFlightPreparationDoesNotPublishToANewFileVersion()
+    {
+        string physical = Path.GetTempFileName();
+        try
+        {
+            byte[] original = Bc7Dds(99);
+            File.WriteAllBytes(physical, original);
+            TaskCompletionSource reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int oldOpens = 0;
+            string path = Target(Context()) + ".dds";
+            ModFile old = new("Demaster/Test", ModFormat.Demaster, path, 1, () => throw new InvalidOperationException())
+            {
+                ContentStamp = (original.Length, 0),
+                OpenTextureVersion = () =>
+                {
+                    oldOpens++;
+                    reading.SetResult();
+                    finish.Task.GetAwaiter().GetResult();
+                    return File.OpenRead(physical);
+                }
+            };
+            DemasterTextureResolver oldResolver = Resolver(old);
+            using DemasterTextureResolver.BattleContentRetention retired = new(oldResolver, original.Length);
+            TextureBuildContext context = Context(upload: new(16, 8, 4, 0, () => new byte[512]) { ContentRetentionScope = retired });
+            Task<long> worker = Task.Run(() => retired.PrepareCompressedUpload(context.Source, context.NativeUpload!, original.Length));
+            try
+            {
+                await reading.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                retired.Dispose();
+            }
+            finally
+            {
+                finish.SetResult();
+                await worker;
+            }
+            Assert.Null(retired.ConsumePreparedUpload(old));
+            Assert.Null(retired.Read(old));
+            Assert.Equal(1, oldOpens);
+
+            byte[] modified = Bc7Dds(98);
+            File.WriteAllBytes(physical, modified);
+            int newOpens = 0;
+            ModFile latest = new("Demaster/Test", ModFormat.Demaster, path, 2, () => throw new InvalidOperationException())
+            {
+                ContentStamp = (modified.Length, 1),
+                OpenTextureVersion = () =>
+                {
+                    newOpens++;
+                    return File.OpenRead(physical);
+                }
+            };
+            DemasterTextureResolver latestResolver = Resolver(latest);
+            Assert.Equal(0, retired.PrepareCompressedUpload(context.Source, context.NativeUpload!, original.Length));
+            using DemasterTextureResolver.BattleContentRetention current = new(latestResolver, modified.Length);
+            TextureBuildContext changed = Context(upload: new(16, 8, 4, 0, () => new byte[512]) { ContentRetentionScope = current });
+            Assert.Equal(modified.Length, current.PrepareCompressedUpload(changed.Source, changed.NativeUpload!, modified.Length));
+            TextureReplacement resolved = Assert.IsType<TextureReplacement>(latestResolver.Resolve(changed));
+            Assert.EndsWith("@2", resolved.Provenance, StringComparison.Ordinal);
+            Assert.Equal(1, newOpens);
         }
         finally
         {

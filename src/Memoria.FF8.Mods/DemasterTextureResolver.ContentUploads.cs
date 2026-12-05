@@ -89,6 +89,7 @@ public sealed partial class DemasterTextureResolver
 
     private DecodedModImage ReadContentImage(ModFile file, bool retainBc7, BattleContentRetention? retention)
     {
+        DecodedModImage? prepared = retention?.ConsumePreparedUpload(file);
         lock (contentImages)
         {
             if (contentImages.TryGetValue(file, out LinkedListNode<ContentImage>? cached))
@@ -99,7 +100,11 @@ public sealed partial class DemasterTextureResolver
             }
         }
 
-        DecodedModImage decoded = ModImageDecoder.DecodeContent(file, retainBc7, retention);
+        DecodedModImage decoded = retainBc7 && prepared is not null ? prepared : ModImageDecoder.DecodeContent(file, retainBc7, retention);
+        if (prepared is null)
+        {
+            _ = retention?.ConsumePreparedUpload(file);
+        }
         long bytes = decoded.MipLevels.Sum(image => (long)image.Width * image.Height * 4);
         if (bytes > MaximumContentImageBytes)
         {
