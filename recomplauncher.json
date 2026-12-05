@@ -1,0 +1,80 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Memoria for Final Fantasy VII/VIII",
+  "repo": "Albeoris/Memoria.FF8",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Final Fantasy VIII PC installation",
+      "help": "Choose the complete English installation. Steam 2013 has FF8_EN.exe. Remastered has main.zzz, other.zzz and FFVIII_EN.exe.dat.",
+      "formats": [{ "type": "folder" }]
+    },
+    {
+      "id": "ff7",
+      "role": "game",
+      "label": "Final Fantasy VII PC installation",
+      "help": "Choose the English PC installation root. It contains the game executable and either data or ff7/workingdir/data.",
+      "formats": [{ "type": "folder" }]
+    }
+  ],
+  "start": {
+    "program": ["Data/Memoria.FF8.exe", "Data/Memoria.FF8", "Memoria.FF8.app/Contents/Resources/Data/Memoria.FF8"],
+    "args": ["--game-dir={input:game}"]
+  },
+  "games": [
+    { "id": "ff8", "name": "Final Fantasy VIII", "args": ["--game-dir={input:game}"] },
+    { "id": "ff7", "name": "Final Fantasy VII (experimental)", "args": ["--ff7-debug={input:ff7}"], "inputs": ["ff7"] }
+  ],
+  "config": [
+    {
+      "format": "json",
+      "file": [{ "path": "{data}/config/ui-settings.json" }],
+      "new": { "VSync": "true", "ShowFps": "false", "MusicVolume": "100", "SoundVolume": "100" }
+    }
+  ],
+  "settings": [
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Display",
+      "choices": [
+        { "label": "On", "set": { "VSync": "true" } },
+        { "label": "Off", "set": { "VSync": "false" } }
+      ],
+      "defaults": { "VSync": "true" }
+    },
+    {
+      "id": "fps-counter",
+      "label": "FPS counter",
+      "group": "Display",
+      "choices": [
+        { "label": "Off", "set": { "ShowFps": "false" } },
+        { "label": "On", "set": { "ShowFps": "true" } }
+      ],
+      "defaults": { "ShowFps": "false" }
+    },
+    {
+      "id": "music-volume",
+      "label": "Music volume",
+      "group": "Audio",
+      "slider": { "key": "MusicVolume", "min": 0, "max": 100, "step": 5, "format": "%d" },
+      "defaults": { "MusicVolume": "100" }
+    },
+    {
+      "id": "sound-volume",
+      "label": "Sound effects volume",
+      "group": "Audio",
+      "slider": { "key": "SoundVolume", "min": 0, "max": 100, "step": 5, "format": "%d" },
+      "defaults": { "SoundVolume": "100" }
+    }
+  ],
+  "saves": ["{data}/saves", "{data}/config/ui-settings.json", "{data}/config/controls.json", "{data}/config/achievements"],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/Mods" }]
+  },
+  "actions": [{ "id": "mods", "label": "Open Mods Folder", "open": "mods" }],
+  "system": { "macos": { "version": "26" } }
+}

@@ -40,6 +40,38 @@ Open **Maintenance** in the launcher to see how much space Memoria uses. Expand 
 
 The one-line installer for Linux, Steam Deck and macOS uses the latest stable release. If that release predates `install.sh`, follow the manual archive instructions below. For manual installation you can choose a versioned release or the `nightly` prerelease from [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases).
 
+### RecompLauncher
+
+When Memoria appears in the RecompLauncher Catalog, install it there for launcher-managed updates. If RecompLauncher offers multiple Windows downloads, choose the ZIP with `RecompLauncher` in its name.
+
+To try a local build, download the archive for your platform from [Memoria Releases](https://github.com/Albeoris/Memoria.FF8/releases) and extract it to a writable folder.
+
+| Platform | Archive |
+| --- | --- |
+| Windows x64 | `Memoria-FF8-RecompLauncher-windows-x64.zip` |
+| Linux x64 | `Memoria-FF8-linux-x64.tar.gz` |
+| macOS Apple Silicon | `Memoria-FF8-RecompLauncher-macos-arm64.zip` |
+| macOS Intel | `Memoria-FF8-RecompLauncher-macos-x64.zip` |
+
+RecompLauncher currently distributes its macOS launcher for Apple Silicon. Memoria itself requires macOS 26 or later. See [macOS first launch](#macos-first-launch) for standalone instructions.
+
+1. In RecompLauncher, open **Settings → Developers** and turn on **Developer tools**. This section is available to verified developers and users who already have a developer-mode local build.
+2. Select **Add a build** and choose the extracted folder containing `recomplauncher.json`. Keep the `.app` bundle intact on macOS. Local builds are updated manually.
+3. Open the **Final Fantasy VIII** or **Final Fantasy VII (experimental)** entry in your Library. In **Easy Setup**, choose the complete English Steam 2013 or English Remastered FFVIII installation. For FFVII, also choose the complete English FFVII PC installation. Memoria checks the selected game files when it starts.
+4. Press **Play** to start the selected game. The game page also offers VSync, the FPS counter, and music and sound effects volume. If Memoria offers to download optional FFmpeg tools, it asks for permission first.
+
+If you choose **Skip Easy Setup**, **Play** opens Memoria's native launcher so you can select the game and its installation folders there. If you have configured a game directory through custom launch options or the environment, **Play** uses that directory.
+
+Each RecompLauncher installation keeps its saves, settings, mods and logs in `recompdata` within the installed build folder. Use **Open Mods Folder** on the game page to open `recompdata/Mods`.
+
+The in-game save and transfer menus use separate original-format banks in a RecompLauncher session. These start empty. To bring in an existing compatible save, close the game and copy the save file into the appropriate managed bank folder. Keep Steam profile metadata such as `metadata.xml` in its original Steam folder. See [save compatibility](saves.md).
+
+| Original-format bank | Managed folder |
+| --- | --- |
+| FFVIII Steam 2013 | `recompdata/saves/ff8-original/classic` |
+| FFVIII Remastered | `recompdata/saves/ff8-original/remastered` |
+| FFVII PC | `recompdata/saves/ff7/original` |
+
 ## Windows x64
 
 1. On Windows 10 or later, extract `Memoria-FF8-win-x64.zip` into a new writable folder. Keep `Data/` beside `Memoria.Launcher.exe`.
