@@ -33,23 +33,7 @@ internal sealed partial class BattleScenePresentation
         long bytes = 0;
         List<PixelImage> result = [];
         HashSet<PixelImage> seen = new(ReferenceEqualityComparer.Instance);
-        if (filtering)
-        {
-            foreach (BattleModel? model in models.Values.Concat(weapons.Values))
-            {
-                if (model?.Textures is not ResourceTextureList textures)
-                {
-                    continue;
-                }
-                for (int index = 0; index < textures.Count && bytes < maximumBytes && result.Count < maximumImages; index++)
-                {
-                    if (textures.GetTexture(index).NativeBattleSampling is { } sampling)
-                    {
-                        Add(sampling.Image.Value);
-                    }
-                }
-            }
-        }
+        // Stage pages enter view before the actors and linked weapons.
         foreach (NativeBattleTextureReplacement replacement in stage)
         {
             if (replacement.SourceOwner is not null && replacement.LogicalImageWidth == 256 && replacement.LogicalImageHeight == 256 &&
@@ -58,11 +42,43 @@ internal sealed partial class BattleScenePresentation
                 Add(replacement.Image);
             }
         }
+        foreach (BattleModel? model in models.Values.Concat(weapons.Values))
+        {
+            if (model?.Textures is not ResourceTextureList textures)
+            {
+                continue;
+            }
+            for (int index = 0; index < textures.Count && bytes < maximumBytes && result.Count < maximumImages; index++)
+            {
+                TextureValue value = textures.GetTexture(index);
+                if (filtering && value.NativeBattleSampling is { } sampling)
+                {
+                    Add(sampling.Image.Value);
+                    continue;
+                }
+                if (!value.IsReplacement)
+                {
+                    continue;
+                }
+                // Point binding uses the authored material crop, which can differ from its filtered atlas.
+                Add(value.Image);
+                if (value.Variants is { } variants)
+                {
+                    foreach ((string name, PixelImage image) in variants)
+                    {
+                        if (name == "eyes-closed" || name.StartsWith("palette/", StringComparison.Ordinal))
+                        {
+                            Add(image);
+                        }
+                    }
+                }
+            }
+        }
         return result;
 
         void Add(PixelImage image)
         {
-            long size = (long)image.Pixels.Length * 4;
+            long size = (long)image.Width * image.Height * 4;
             if (result.Count < maximumImages && size <= maximumBytes - bytes && seen.Add(image))
             {
                 result.Add(image);
