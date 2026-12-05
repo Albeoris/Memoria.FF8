@@ -56,7 +56,7 @@ public sealed partial class GameSession
         }
         CapturedEventSceneProjection? projection = cache?.Entries[slot];
         // JsonElement equality identifies the same immutable element. The root owner layout can still change.
-        if (projection is not null && projection.Snapshot.Equals(snapshot) && projection.RootRegions.SequenceEqual(rootRegions))
+        if (projection is not null && projection.Snapshot.Equals(snapshot) && HaveSameRegions(projection.RootRegions, rootRegions))
         {
             return projection.Owners;
         }
@@ -84,15 +84,48 @@ public sealed partial class GameSession
         return owners;
     }
 
+    private static bool HaveSameRegions(IReadOnlyList<NativeEventMemoryRegion> previous, IReadOnlyList<NativeEventMemoryRegion> current)
+    {
+        if (ReferenceEquals(previous, current))
+        {
+            return true;
+        }
+        if (previous.Count != current.Count)
+        {
+            return false;
+        }
+        for (int index = 0; index < previous.Count; index++)
+        {
+            if (previous[index] != current[index])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private sealed record CapturedEventSceneProjection(JsonElement Snapshot, NativeEventSceneMemoryOwners Owners, IReadOnlyList<NativeEventMemoryRegion> RootRegions);
+    private sealed record ValidatedEventMemory(NativeEventMemory Memory, IReadOnlyList<NativeEventMemoryRegion> RootRegions, NativeEventSceneMemoryOwners SceneOwners);
 
     private sealed class CapturedEventSceneProjectionCache
     {
+        private ValidatedEventMemory? lastValidation;
         internal CapturedEventSceneProjection?[] Entries { get; } = new CapturedEventSceneProjection?[3];
+
+        internal bool HasValidatedMemory(NativeEventMemory memory, IReadOnlyList<NativeEventMemoryRegion> rootRegions, NativeEventSceneMemoryOwners sceneOwners)
+        {
+            return lastValidation is { } previous && ReferenceEquals(previous.Memory, memory) && previous.SceneOwners == sceneOwners && HaveSameRegions(previous.RootRegions, rootRegions);
+        }
+
+        internal void RecordValidatedMemory(NativeEventMemory memory, IReadOnlyList<NativeEventMemoryRegion> rootRegions, NativeEventSceneMemoryOwners sceneOwners)
+        {
+            lastValidation = new(memory, rootRegions, sceneOwners);
+        }
 
         internal void Clear()
         {
             Array.Clear(Entries);
+            lastValidation = null;
         }
 
         internal void ReleaseAbsentSnapshots(GameState state)

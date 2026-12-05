@@ -66,6 +66,28 @@ public sealed class GameSessionEventMemorySceneCacheTests
     }
 
     [Fact]
+    public void RepeatedTimerPublicationStillValidatesEachNewGenericMemoryAgainstTheSameOwners()
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        session.BindEventMemorySceneOwners(() => NativeEventSceneMemoryOwners.MusicProcess);
+        NativeEventMemory adjacent = NativeEventMemory.Empty.Write(199, 2, 123);
+        session.SetEventMemory(adjacent);
+        session.SetExamTimer(session.ExamTimer!);
+
+        GameState before = session.State;
+        NativeEventMemory crossing = adjacent.Write(200, 2, 456);
+        Assert.Throws<InvalidDataException>(() => session.SetEventMemory(crossing));
+        Assert.Same(before, session.State);
+
+        NativeExamTimerState advanced = before.ExamTimer!.AdvanceCallbacks(NativeTimerCallbackKind.Battle, 1);
+        session.SetExamTimer(advanced);
+        Assert.Same(adjacent, session.EventMemory);
+        Assert.Same(advanced, session.ExamTimer);
+        Assert.Equal(123, session.EventMemory.Read(199, 2).RequireExact());
+        Assert.Equal(before.ExamTimer.ClockCalls + 4, session.ExamTimer!.ClockCalls);
+    }
+
+    [Fact]
     public void OwnerOnlyAndReplacedSnapshotsDoNotRetainAnEarlierSceneOwnerProjection()
     {
         GameSession session = GameSession.CreateColdProcess();

@@ -12,7 +12,13 @@ public sealed partial class GameSession
         ArgumentNullException.ThrowIfNull(memory);
         IReadOnlyList<NativeEventMemoryRegion> rootRegions = NativeEventMemoryOwnership.RootRegions(state);
         NativeEventSceneMemoryOwners sceneOwners = SavedEventMemorySceneOwners(state, rootRegions, cache) | liveOwners;
+        // Resolve current scene owners before reusing validation of the immutable generic memory.
+        if (cache?.HasValidatedMemory(memory, rootRegions, sceneOwners) == true)
+        {
+            return;
+        }
         List<NativeEventMemoryRegion> regions = [.. rootRegions, .. NativeEventMemoryOwnership.SceneRegions(sceneOwners)];
         NativeEventMemoryOwnership.Validate(memory, regions);
+        cache?.RecordValidatedMemory(memory, rootRegions, sceneOwners);
     }
 }

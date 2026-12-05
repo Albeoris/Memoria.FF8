@@ -64,16 +64,27 @@ public static partial class NativeEventMemoryOwnership
         for (int index = 0; index < regions.Count; index++)
         {
             NativeEventMemoryRegion region = regions[index];
-            if (region.Owner == NativeEventMemoryOwner.Generic || region.Address < 0 || region.Length <= 0 || (long)region.Address + region.Length > ushort.MaxValue + 1L || regions.Skip(index + 1).Any(other => region.Overlaps(other.Address, other.Length)))
+            if (region.Owner == NativeEventMemoryOwner.Generic || region.Address < 0 || region.Length <= 0 || (long)region.Address + region.Length > ushort.MaxValue + 1L)
             {
                 throw new InvalidDataException("Native event memory has overlapping or invalid owner registrations.");
+            }
+            for (int next = index + 1; next < regions.Count; next++)
+            {
+                NativeEventMemoryRegion other = regions[next];
+                if (region.Overlaps(other.Address, other.Length))
+                {
+                    throw new InvalidDataException("Native event memory has overlapping or invalid owner registrations.");
+                }
             }
         }
         foreach ((int address, int width) in memory.CellRanges())
         {
-            if (regions.Any(region => region.Overlaps(address, width)))
+            for (int index = 0; index < regions.Count; index++)
             {
-                throw new InvalidDataException($"Generic event cell {address}/{width} overlaps a canonical memory owner.");
+                if (regions[index].Overlaps(address, width))
+                {
+                    throw new InvalidDataException($"Generic event cell {address}/{width} overlaps a canonical memory owner.");
+                }
             }
         }
     }
