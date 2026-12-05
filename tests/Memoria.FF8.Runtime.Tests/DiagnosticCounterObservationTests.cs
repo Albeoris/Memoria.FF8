@@ -97,7 +97,7 @@ public sealed class DiagnosticCounterObservationTests
             Set(owner, "resolvingNativeAction", action);
             Set(owner, "nativeReactionOrder", (byte)0);
             Set(owner, "nativeActionCommitDepth", 1);
-            var resolved = (NativeBattleContactPacket)Invoke(owner, "ResolveInstalledNativeHitWithContact", actor, recipient, action, definition, native, null!, preliminary)!;
+            var resolved = (NativeBattleContactPacket)Invoke(owner, "ResolveInstalledNativeHitWithContact", actor, recipient, action, definition, native, null!, preliminary, null!)!;
             Set(owner, "nativeActionCommitDepth", 0);
             typeof(BattleSession).GetField("resolvingNativeAction", Instance)!.SetValue(owner, null);
             return (owner, action, resolved);
