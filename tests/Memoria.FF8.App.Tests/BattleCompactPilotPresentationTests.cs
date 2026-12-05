@@ -113,8 +113,10 @@ public sealed class BattleCompactPilotPresentationTests
         Assert.Equal(64 * 3, renderer.PilotSubmission.CoveredContinuousCorners);
     }
 
-    [Fact]
-    public void Interpolated_texture_material_keeps_its_ordered_words_and_reselects_a_changed_device_format()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Interpolated_texture_material_keeps_its_ordered_words_and_reselects_a_changed_device_format(bool sceneMotion)
     {
         NativeBattlePreparedPresentation earlier = TexturedFrame(1, 0, 0x03E0);
         NativeBattlePreparedPresentation later = TexturedFrame(2, 10, 0x001F);
@@ -143,7 +145,7 @@ public sealed class BattleCompactPilotPresentationTests
         renderer.RenderNativePilotPrimitiveFrame(earlier, later, 1, capabilities: rgb555);
         Assert.NotEqual(firstColor, capture.LastMaterial.Texture![0, 0]);
 
-        static NativeBattlePreparedPresentation TexturedFrame(long callback, float x, ushort word)
+        NativeBattlePreparedPresentation TexturedFrame(long callback, float x, ushort word)
         {
             NativeBattlePreparedPresentation frame = Frame(callback, x, true, true, false, false);
             NativeBattleLogicalResolvedCommand resolved = frame.Primitives.LastCommands[0];
@@ -156,7 +158,7 @@ public sealed class BattleCompactPilotPresentationTests
                 data[offset + 1] = (byte)(word >> 8);
             }
             NativeBattlePreparedPrimitiveFrame primitives = frame.Primitives with { LastCommands = [new(command, mode, 1)], LastTextureSnapshots = [new(0, 0, 8, 8, data.ToImmutableArray())] };
-            return frame with { SceneMotion = true, PilotEffect = null, PilotGeneration = 0, Primitives = primitives, Textures = NativeBattleEffectTextureState.FromColdProcess() };
+            return frame with { SceneMotion = sceneMotion, PilotEffect = sceneMotion ? null : frame.PilotEffect, PilotGeneration = sceneMotion ? 0 : frame.PilotGeneration, Primitives = primitives, Textures = NativeBattleEffectTextureState.FromColdProcess() };
         }
     }
 

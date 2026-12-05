@@ -202,7 +202,7 @@ public sealed partial class BattleRenderer
 
         internal NativeBattlePilotTextureMaterial[]? PrepareMaterials(NativeBattlePrimitiveCapabilities? capabilities, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? source, bool sameModels, bool filtering, bool diagnostics)
         {
-            if (!Earlier.SceneMotion || Earlier.Textures?.SceneCopies is not null || source is not (null or NativeBattleEffectTextureSource) || diagnostics)
+            if (Earlier.Textures?.SceneCopies is not null || source is not (null or NativeBattleEffectTextureSource) || diagnostics)
             {
                 if (materialsPrepared)
                 {
@@ -213,7 +213,7 @@ public sealed partial class BattleRenderer
             long generation = source?.Generation ?? 0;
             if (!materialsPrepared || !sameModels || !ReferenceEquals(materialReplacements, replacements) || materialCapabilities != capabilities || !ReferenceEquals(materialSource, source) || materialGeneration != generation || materialFiltering != filtering)
             {
-                // The pair retains the same earlier ordered words and UVs at every interior phase.
+                // Every interior phase reads the same earlier texture publication, ordered words and UVs.
                 // Resource generation and filtering still determine which image and sampler those words select.
                 Array.Clear(polygonMaterials);
                 materialReplacements = replacements;
