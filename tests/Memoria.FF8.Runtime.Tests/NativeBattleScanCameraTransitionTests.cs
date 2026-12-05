@@ -1,6 +1,5 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Collections.Immutable;
-using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -14,17 +13,20 @@ public sealed class NativeBattleScanCameraTransitionTests
     public void Initial_modes_use_actual_rates_selected_yaw_and_correct_physical_bone(ushort mode, ushort rate, ushort radius, ushort height, int sampledActor, ushort targetX, ushort targetZ)
     {
         var fixture = Fixture(mode);
-        List<int> sampled = [];
-        NativeBattleScanCameraInputs inputs = Inputs() with { ReadBone502170 = (actor, selector, fraction) =>
+        List<BattleModelOwner> sampled = [];
+        NativeBattleScanCameraInputs inputs = Inputs() with
         {
-            sampled.Add(OriginalSlot(actor));
-            Assert.Equal((byte)0xF1, selector);
-            Assert.Equal(0, fraction);
-            return actor == OriginalOwner(1) ? new(10, 20, 30) : new(100, 200, 300);
-        } };
+            ReadBone502170 = (owner, selector, fraction) =>
+            {
+                sampled.Add(owner);
+                Assert.Equal((byte)0xF1, selector);
+                Assert.Equal(0, fraction);
+                return owner == OriginalOwner(1) ? new(10, 20, 30) : new(100, 200, 300);
+            }
+        };
         NativeBattleScanCameraStep step = NativeBattleScanCameraTransition.Advance84E810(fixture.Frame, fixture.Address, inputs);
         NativeBattleScanByteOwner camera = Camera(step.Frame);
-        Assert.Equal(new[] { sampledActor }, sampled);
+        Assert.Equal(OriginalOwner(sampledActor), Assert.Single(sampled));
         Assert.Equal(rate, camera.ReadWord(0x32));
         Assert.Equal(radius, camera.ReadWord(0x3E));
         Assert.Equal(height, camera.ReadWord(0x44));
@@ -85,7 +87,7 @@ public sealed class NativeBattleScanCameraTransitionTests
         var fixture = Fixture(mode);
         NativeBattleScanCameraInputs inputs = Inputs();
         NativeBattleScanCameraFrame frame = NativeBattleScanCameraTransition.Advance84E810(fixture.Frame, fixture.Address, inputs).Frame;
-        frame = NativeBattleTestSnapshots.RestoreJson<NativeBattleScanCameraFrame>(NativeBattleTestSnapshots.Json(frame))!;
+        frame = NativeBattleTestSnapshots.Independent(frame);
         for (int callback = 1; callback <= callbacks; callback++)
         {
             NativeBattleScanCameraStep step = NativeBattleScanCameraTransition.Advance84E810(frame, fixture.Address, inputs);
@@ -110,8 +112,10 @@ public sealed class NativeBattleScanCameraTransitionTests
     public void Missing_actual_model_profile_or_output_padding_does_not_create_default_camera_values()
     {
         NativeBattleScanCameraInputs inputs = Inputs();
-        Assert.Throws<InvalidDataException>(() => NativeBattleScanCameraTransition.Initialize84E870(Zero(80), OriginalOwner(4), 0, OriginalOwner(0), Eye(), Target(), 1, inputs));
-        Assert.Throws<NotSupportedException>(() => NativeBattleScanCameraTransition.Initialize84E870(Zero(80), OriginalOwner(4), 0, OriginalOwner(0), Eye(), Target(), 1, inputs with { Profile = Unknown(16) }));
+        BattleModelOwner target = OriginalOwner(4);
+        BattleModelOwner selected = OriginalOwner(1);
+        Assert.Throws<InvalidDataException>(() => NativeBattleScanCameraTransition.Initialize84E870(Zero(80), target, 0, selected, Eye(), Target(), 1, inputs with { Models = inputs.Models.Remove(target) }));
+        Assert.Throws<NotSupportedException>(() => NativeBattleScanCameraTransition.Initialize84E870(Zero(80), target, 0, selected, Eye(), Target(), 1, inputs with { Profile = Unknown(16) }));
         var fixture = Fixture(0);
         NativeBattleScanByteOwner unknownPadding = new(Camera(fixture.Frame).Bytes, Camera(fixture.Frame).Known.SetItem(6, false));
         Assert.Throws<NotSupportedException>(() => NativeBattleScanCameraTransition.Publish84EC80(fixture.Frame, unknownPadding));
@@ -129,14 +133,15 @@ public sealed class NativeBattleScanCameraTransitionTests
         NativeBattleEffectHierarchyAppend child = new NativeBattleEffectHierarchy(scan.Effect.Pools).Append8DC540(2, 0x84E810, 0x78, 0x269AAE0, (_, _, _) => OriginalTaskActors(2, 4));
         NativeBattleEffectHierarchy hierarchy = child.Hierarchy.Write(child.Address, child.Hierarchy.Read(child.Address).WriteWord(0x68, mode));
         NativeBattleScanProcess process = scan.Memory.Scan!;
-        process = process with { Presentation = process.Presentation with { PrimaryModel269CE30 = 0x1D972C0 + 156, Camera269A168 = Zero(80).WriteWord(6, 0x1234).WriteWord(14, 0x5678).WriteWord(0x1E, 0xABCD) } };
-        scan = scan with { Effect = scan.Effect with { Pools = hierarchy.Pools }, Memory = scan.Memory with { Scan = process } };
+        process = process with { Presentation = process.Presentation with { Camera269A168 = Zero(80).WriteWord(6, 0x1234).WriteWord(14, 0x5678).WriteWord(0x1E, 0xABCD) } };
+        scan = scan with { Effect = scan.Effect with { Pools = hierarchy.Pools, ScanSelectedModel = OriginalOwner(1) }, Memory = scan.Memory with { Scan = process } };
         return (new(scan, Eye(), Target(), 400), child.Address);
     }
 
     private static NativeBattleScanCameraInputs Inputs()
     {
-        BattleActorModels models = OriginalModels([(1, new(0) { Rotation14 = 0, Transform = new(default, new(1000, 2000, 3000), unchecked((short)0xCAFE), 0, 0) })]).Models;
+        NativeBattleGraphicsModel selected = new(0) { Rotation14 = 0, Transform = new(default, new(1000, 2000, 3000), unchecked((short)0xCAFE), 0, 0) };
+        BattleActorModels models = new([new(OriginalOwner(1), selected), new(OriginalOwner(4), new(0))]);
         NativeBattleScanByteOwner profile = Zero(16).WriteWord(0, 1000).WriteWord(2, 80).WriteWord(4, 10).WriteWord(8, 1);
         return new(models, profile, 87, 4096, 0, (actor, _, _) => actor == OriginalOwner(1) ? new(10, 20, 30) : new(100, 200, 300));
     }

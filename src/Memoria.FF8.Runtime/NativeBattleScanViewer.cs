@@ -7,6 +7,7 @@ public sealed record NativeBattleScanViewerProfile(ushort Category, NativeBattle
 public sealed record NativeBattleScanViewerInputs(NativeBattleActionPacketsState Packets, NativeBattleScanInputBank Input, uint Options, IReadOnlyList<byte> ButtonMap, Func<BattleModelOwner, NativeBattleScanByteOwner> ReadName24, Func<BattleModelOwner, uint> ReadDescriptionPointer, Func<BattleModelOwner, NativeBattleScanViewerProfile> ReadProfile, Func<NativeBattleScanViewerFrame, BattleModelOwner, byte, int, NativeBattleVector> ReadBone502170)
 {
     public bool UnrestrictedRotation { get; init; }
+    public bool HostOwnsResults { get; init; }
 }
 public sealed record NativeBattleScanViewerStep(NativeBattleScanViewerFrame Frame, int Result);
 
@@ -29,23 +30,15 @@ public static class NativeBattleScanViewer
         switch (unchecked((sbyte)task.ReadByte(0x29)))
         {
             case 0:
-                NativeBattleScanByteOwner name = inputs.ReadName24(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner);
-                name.RequireLength(24);
-                SetPresentation(Presentation() with { Name269AA78 = name });
-                frame = frame with { Text = frame.Text with { Windows = frame.Text.Windows.SetText4A0410(2, 0x269AA78).SetFlags4A0700(2, 0).SetRect4A07A0(2, new(170, 30, 136, 28)).Open4A0640(2).SetText4A0410(0, inputs.ReadDescriptionPointer(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner)).SetFlags4A0700(0, 0).SetRect4A07A0(0, new(170, 52, 136, 128)).Open4A0640(0) } };
-                _ = frame.Scan.Effect.Parameters ?? throw new InvalidDataException("Native Scan viewer requires its actual action parameters.");
-                NativeBattleEffectHierarchyAppend result = hierarchy.Append8DC540(2, 0x84FAF0, 0x78, address, Select);
-                hierarchy = result.Hierarchy;
-                if (result.Address != 0)
+                if (!inputs.HostOwnsResults)
                 {
-                    hierarchy = hierarchy.Write(result.Address, hierarchy.Read(result.Address).WriteWord(0x66, 0));
+                    OpenNativeResults();
                 }
                 hierarchy = hierarchy.Append8DC540(4, 0x84F9E0, 0x6C, address, Select).Hierarchy;
                 Publish();
                 frame = Initialize84FCD0(frame, address, inputs);
                 hierarchy = new(frame.Scan.Effect.Pools);
-                task = hierarchy.Read(address);
-                Next();
+                task = hierarchy.Read(address).WriteByte(0x29, inputs.HostOwnsResults ? (byte)2 : (byte)1);
                 break;
             case 1:
                 Interactive();
@@ -74,7 +67,10 @@ public static class NativeBattleScanViewer
                 break;
             case 4:
                 frame = Restore8506F0(frame);
-                frame = frame with { Text = frame.Text with { Windows = frame.Text.Windows.Close4A0680(2).SetText4A0410(2, 0).Close4A0680(0).SetText4A0410(0, 0) } };
+                if (!inputs.HostOwnsResults)
+                {
+                    frame = frame with { Text = frame.Text with { Windows = frame.Text.Windows.Close4A0680(2).SetText4A0410(2, 0).Close4A0680(0).SetText4A0410(0, 0) } };
+                }
                 task = task.WriteByte(0x26, (byte)(task.ReadByte(0x26) | 1));
                 Next();
                 break;
@@ -92,6 +88,21 @@ public static class NativeBattleScanViewer
         }
         Publish();
         return new(frame, complete ? 2 : 0);
+
+        void OpenNativeResults()
+        {
+            NativeBattleScanByteOwner name = inputs.ReadName24(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner);
+            name.RequireLength(24);
+            SetPresentation(Presentation() with { Name269AA78 = name });
+            frame = frame with { Text = frame.Text with { Windows = frame.Text.Windows.SetText4A0410(2, 0x269AA78).SetFlags4A0700(2, 0).SetRect4A07A0(2, new(170, 30, 136, 28)).Open4A0640(2).SetText4A0410(0, inputs.ReadDescriptionPointer(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner)).SetFlags4A0700(0, 0).SetRect4A07A0(0, new(170, 52, 136, 128)).Open4A0640(0) } };
+            _ = frame.Scan.Effect.Parameters ?? throw new InvalidDataException("Native Scan viewer requires its actual action parameters.");
+            NativeBattleEffectHierarchyAppend result = hierarchy.Append8DC540(2, 0x84FAF0, 0x78, address, Select);
+            hierarchy = result.Hierarchy;
+            if (result.Address != 0)
+            {
+                hierarchy = hierarchy.Write(result.Address, hierarchy.Read(result.Address).WriteWord(0x66, 0));
+            }
+        }
 
         NativeBattleEffectTaskActors Select(uint pointer, sbyte group, int actor) => NativeBattleCureController.SelectActors(frame.Scan.Effect.Parameters!, inputs.Packets, pointer, group, actor);
         NativeBattleScanProcess Process() => frame.Scan.Memory.Scan!;

@@ -428,13 +428,12 @@ public sealed class CrossoverEnemyDrawTests
                 original.RecordTargetScan(scan);
             }
         };
-        string randomBefore = JsonSerializer.Serialize(host.Capture().Random);
-        NativeCrtRandomState crtBefore = actions.Capture().CrtRandom;
-        Assert.True(actions.HandlesOperation(50));
-        string result = actions.ExecuteOperation(50, 4, () => throw new InvalidOperationException("Scan must not draw a random byte."));
-        Assert.Equal("Scan complete.", result);
-        Assert.Equal(randomBefore, JsonSerializer.Serialize(host.Capture().Random));
-        Assert.Equal(crtBefore, actions.Capture().CrtRandom);
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId);
+        System.Reflection.MethodInfo readVisual = typeof(Ff7Scene).GetMethod("BattleActorVisual", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        actions.BindForeignGeometry(slot => renderer.CaptureActorGeometry((Ff7BattleActorVisual)readVisual.Invoke(null, [host, host.Actors.Single(actor => actor.Actor.Slot == slot)])!));
+        attack.PrepareStanding(host.VisualPlacement(0));
+        host.BindGuestAttack(actions);
+        CastScan();
         Ff7TargetScan scan = Assert.IsType<Ff7TargetScan>(actions.LastScan);
         Assert.Equal(1, publications);
         Assert.True(original.IsEnemyScanned(scan.EnemyId));
@@ -483,10 +482,37 @@ public sealed class CrossoverEnemyDrawTests
             CrossoverGuestMagicSettlement drawn = new(roster, afterDraw.Stock, afterDraw.OriginCrtRandom, afterDraw.CrtRandom, afterDraw.CommittedSpells!.Value, DrawPolicy: afterDraw.DrawPolicy);
             Assert.Equal(100, CrossoverBattleVitalsSettlement.RestoreCommittedStock(drawn, origin, [row]).GetMagicCount(1, 1));
         }
-        Assert.Equal("Scan complete.", actions.ExecuteOperation(50, 4, () => throw new InvalidOperationException("Scan must not draw a random byte.")));
+        CastScan();
         Assert.NotNull(actions.QueuedMagicSourceUnavailableReason(50, 4));
         Assert.Equal(2, publications);
         Assert.Equal(scan.EnemyId, Assert.Single(original.Capture().ScannedEnemies!));
+
+        void CastScan()
+        {
+            for (int tick = 0; tick < 2400 && host.ReadyPlayer != 0; tick++)
+            {
+                host.Advance();
+            }
+            Assert.Equal(0, host.ReadyPlayer);
+            Assert.True(host.SubmitGuestMagic(0, 4, CrossoverGuestHostActions.ScanMagicId));
+            for (int tick = 0; tick < 2400 && !actions.ScanOwnsPresentation && host.GuestAbilityFailure is null; tick++)
+            {
+                host.Advance();
+            }
+            Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
+            Assert.True(actions.ScanOwnsPresentation);
+            uint hpBefore = host.ReadTargetScan(4, "Scan").Hp;
+            for (int tick = 0; tick < 800 && actions.ScanOwnsPresentation; tick++)
+            {
+                if (actions.VisibleScan is not null)
+                {
+                    actions.PublishScanInput(0x40);
+                }
+                host.Advance();
+            }
+            Assert.False(actions.ScanOwnsPresentation);
+            Assert.Equal(hpBefore, host.ReadTargetScan(4, "Scan").Hp);
+        }
     }
 
     [Theory]

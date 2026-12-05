@@ -1,6 +1,4 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
-using System.Collections.Immutable;
-using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -53,9 +51,14 @@ public sealed class NativeBattleScanPrimaryTests
             Assert.Equal(0x269AAE0u, task.ReadDword(0x10));
             Assert.Equal((byte)4, task.ReadByte(0x2D));
         });
-        NativeBattleScanPrimaryFrame restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleScanPrimaryFrame>(NativeBattleTestSnapshots.Json(frame))!;
-        Assert.Equal(NativeBattleTestSnapshots.Json(Tick(frame, fixture)), NativeBattleTestSnapshots.Json(Tick(restored, fixture)));
-        Assert.Equal((byte)6, Read(Tick(frame, fixture), fixture.Address).ReadByte(0x29));
+        NativeBattleScanPrimaryFrame restored = NativeBattleStorageSnapshots.Fork(frame);
+        ushort counter = Read(frame, fixture.Address).ReadWord(0x24);
+        NativeBattleScanPrimaryFrame next = Tick(frame, fixture);
+        Assert.Equal(counter, Read(restored, fixture.Address).ReadWord(0x24));
+        NativeBattleScanPrimaryFrame resumed = Tick(restored, fixture);
+        Assert.Equal(NativeBattleTestSnapshots.Json(next), NativeBattleTestSnapshots.Json(resumed));
+        Assert.Equal((byte)6, Read(resumed, fixture.Address).ReadByte(0x29));
+        Assert.All(Live(resumed, 2).Concat(Live(resumed, 4)), task => Assert.Equal(OriginalOwner(4), task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner));
     }
 
     [Theory]

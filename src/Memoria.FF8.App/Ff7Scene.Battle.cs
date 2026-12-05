@@ -72,15 +72,26 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
+        bool mouseHeld = pointerState.LeftButton == ButtonState.Pressed;
+        bool mouseClicked = mouseHeld && !battlePointerPressed;
+        battlePointerPressed = mouseHeld;
+        if (mixedCombat?.ActiveGuest is { ScanOwnsPresentation: true } scanGuest)
+        {
+            ushort buttons = (ushort)(sharedInput.HeldFieldButtons & 0xF000);
+            if (scanGuest.VisibleScan is not null && (semanticInput.Confirm || semanticInput.Cancel || mouseClicked || autoPlay is { Running: true, Paused: false }))
+            {
+                buttons |= 0x40;
+            }
+            scanGuest.PublishScanInput(buttons);
+            AdvanceBattleTime(gameTime, battle, escapeHeld: false);
+            return;
+        }
         if (TryAdvanceAutoPlayBattle(gameTime, battle))
         {
             return;
         }
         mixedCombat?.SetMenuInterest(ReadGuestMenuInterest(battle));
         mixedCombat?.PrepareCommandCapabilities();
-        bool mouseHeld = pointerState.LeftButton == ButtonState.Pressed;
-        bool mouseClicked = mouseHeld && !battlePointerPressed;
-        battlePointerPressed = mouseHeld;
         if (UpdateEnemyScan(battle, gameTime.ElapsedGameTime.TotalSeconds, mouseClicked))
         {
             UpdateAudio();
@@ -272,7 +283,8 @@ internal sealed partial class Ff7Scene
                 }
                 break;
             }
-            if (UpdateEnemyScan(battle, 0) || battle.GuestAbilityFailure is { } failure && failure != presentedGuestAbilityFailure)
+            if (mixedCombat?.ActiveGuest?.ScanOwnsPresentation != true && UpdateEnemyScan(battle, 0) ||
+                battle.GuestAbilityFailure is { } failure && failure != presentedGuestAbilityFailure)
             {
                 break;
             }
@@ -916,7 +928,10 @@ internal sealed partial class Ff7Scene
         {
             guardianMotion.Reset();
             RenderEnemyScanModel();
-            return;
+            if (StandaloneSenseScan)
+            {
+                return;
+            }
         }
         List<Ff7BattleActorVisual> visuals = [];
         foreach (Ff7BattleActorState actor in battle.Actors)

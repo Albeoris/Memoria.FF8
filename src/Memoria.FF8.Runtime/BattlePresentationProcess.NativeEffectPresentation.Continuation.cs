@@ -68,7 +68,10 @@ internal sealed record BattleExternalEffectContinuation(
     bool InvocationCompleted,
     ImmutableArray<NativeBattleContactPacket> Contacts,
     ImmutableArray<NativeBattleModuleSound> Sounds,
-    ImmutableArray<NativeBattleForeignSequenceRequest> Sequences);
+    ImmutableArray<NativeBattleForeignSequenceRequest> Sequences)
+{
+    internal bool HostOwnsScanResults { get; init; }
+}
 
 public sealed partial class BattlePresentationProcess
 {
@@ -88,7 +91,7 @@ public sealed partial class BattlePresentationProcess
             presentationRibbonProjectionPolicy, presentationModelTransformPolicy, presentationCameraMode, IsHostedGuardianSummon, presentationFirstAdvance, presentationInvocationHeader, presentationHostCamera,
             presentationInitialStage, presentationInitialUi, presentationInitialModels, presentationInitialMusicGain,
             EffectPresentationInvoked, presentationSelectedModulePhase, presentationSelectedModuleComplete, presentationInvocationCompleted,
-            presentationContacts.ToImmutableArray(), presentationSounds.ToImmutableArray(), presentationSequences.ToImmutableArray());
+            presentationContacts.ToImmutableArray(), presentationSounds.ToImmutableArray(), presentationSequences.ToImmutableArray()) { HostOwnsScanResults = hostOwnsScanResults };
     }
 
     private void RestoreExternalEffectContinuation(BattleExternalEffectContinuation external, BattleExternalEffectHostBindings host)
@@ -105,6 +108,7 @@ public sealed partial class BattlePresentationProcess
         presentationModelTransformPolicy = external.Transforms;
         presentationCameraMode = external.CameraMode;
         IsHostedGuardianSummon = external.GuardianSummon;
+        hostOwnsScanResults = external.HostOwnsScanResults;
         presentationFirstAdvance = external.FirstAdvance;
         presentationInvocationHeader = external.Header;
         presentationHostCamera = external.HostCamera;

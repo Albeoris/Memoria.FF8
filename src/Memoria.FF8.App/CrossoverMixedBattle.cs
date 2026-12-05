@@ -188,7 +188,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             void CommitScan(Ff7TargetScan scan)
             {
                 publishTargetScan?.Invoke(scan);
-                GuestScan = new(scan);
+                GuestScan = new(scan, CrossoverGuestScanPhase.Dismissed);
             }
         }
         catch

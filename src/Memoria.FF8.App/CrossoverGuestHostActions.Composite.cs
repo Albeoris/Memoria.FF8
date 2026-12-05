@@ -11,7 +11,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     public Ff7BattleGuestCompositeAction? DescribeCompositeAction(ushort ability)
     {
-        if (HandlesOperation(ability))
+        if (IsTargetOperation(ability))
         {
             return null;
         }
@@ -22,12 +22,12 @@ internal sealed partial class CrossoverGuestHostActions
 
     public bool UsesLiveOrdinaryMagicTargets(ushort ability)
     {
-        return !ProcessActive && !HandlesOperation(ability) && kit.Spells.Any(action => action.ActionId == ability && action.HitCount == 1 && action.AttackType is not (5 or 6) && action.TargetFlags is byte flags && (flags & 3) == 0);
+        return !ProcessActive && !IsTargetOperation(ability) && kit.Spells.Any(action => action.ActionId == ability && action.HitCount == 1 && action.AttackType is not (5 or 6) && action.TargetFlags is byte flags && (flags & 3) == 0);
     }
 
     public bool CanPrepareConfirmedComposite(ushort ability)
     {
-        return CanScheduleCompositeProbe() && attack.Visual is not null && !HandlesOperation(ability) && !IsDrawCast(ability) &&
+        return CanScheduleCompositeProbe() && attack.Visual is not null && !IsTargetOperation(ability) && !IsDrawCast(ability) &&
             ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability) is { RuleUnsupportedReason: null, NativeAction: { PresentationOnly: false } action } &&
             CrossoverBattleAbilityRules.UnsupportedReason(action) is null && TargetingUnsupportedReason(action) is null;
     }

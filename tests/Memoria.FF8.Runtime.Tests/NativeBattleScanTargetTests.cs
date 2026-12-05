@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -26,17 +25,19 @@ public sealed class NativeBattleScanTargetTests
                 Assert.Equal((ushort)0x1234, Task(current, fixture.Address).ReadWord(0x48));
                 return current with { Scan = current.Scan with { Memory = current.Scan.Memory with { SoundPendingFlags = 0x20 } } };
             },
-            ReadPoseSource = _ =>
+            ReadPoseSource = owner =>
             {
-                calls.Add("bounds");
-                return fixture.Inputs.ReadPoseSource(OriginalOwner(6));
+                Assert.Equal(OriginalOwner(6), owner);
+                calls.Add("geometry");
+                return fixture.Inputs.ReadPoseSource(owner);
             }
         };
         NativeBattleScanTargetStep result = NativeBattleScanTarget.Advance84D230(fixture.Frame, fixture.Address, inputs);
-        Assert.Equal(new[] { "sound", "bounds" }, calls);
+        Assert.Equal(new[] { "sound", "geometry", "geometry" }, calls);
         Assert.Equal(0, result.Result);
         Assert.Equal(0x20u, result.Frame.Scan.Memory.SoundPendingFlags);
-        Assert.Equal((ushort)0, Task(result.Frame, fixture.Address).ReadWord(0x48));
+        Assert.Equal((ushort)132, Task(result.Frame, fixture.Address).ReadWord(0x30));
+        Assert.Equal((ushort)32, Task(result.Frame, fixture.Address).ReadWord(0x48));
         Assert.Equal((ushort)1, Task(result.Frame, fixture.Address).ReadWord(0x24));
         Assert.Equal((byte)1, Task(result.Frame, fixture.Address).ReadByte(0x29));
         Assert.Equal((byte)1, Task(result.Frame, fixture.Address).ReadByte(0x28));
@@ -119,15 +120,20 @@ public sealed class NativeBattleScanTargetTests
     }
 
     [Fact]
-    public void Independent_target_snapshot_continuation_preserves_real_hierarchy_and_selection()
+    public void Private_target_fork_preserves_real_hierarchy_and_selection()
     {
         var fixture = Fixture(0);
         NativeBattleScanTargetFrame frame = NativeBattleScanTarget.Advance84D230(fixture.Frame, fixture.Address, fixture.Inputs).Frame;
-        NativeBattleScanTargetFrame clone = NativeBattleTestSnapshots.Independent(frame);
+        NativeBattleScanTargetFrame clone = NativeBattleStorageSnapshots.Fork(frame);
         NativeBattleScanTargetStep left = NativeBattleScanTarget.Advance84D230(frame, fixture.Address, fixture.Inputs);
+        Assert.Equal((ushort)1, Task(clone, fixture.Address).ReadWord(0x24));
         NativeBattleScanTargetStep right = NativeBattleScanTarget.Advance84D230(clone, fixture.Address, fixture.Inputs);
         Assert.Equal(NativeBattleTestSnapshots.Json(left), NativeBattleTestSnapshots.Json(right));
         Assert.Equal((ushort)2, Task(left.Frame, fixture.Address).ReadWord(0x24));
+        BattleModelOwner target = OriginalOwner(6);
+        Assert.Equal(target, right.Frame.Scan.Effect.ScanSelectedModel);
+        Assert.Equal(1u, Assert.Single(right.Frame.Scan.Effect.ScanSelectionValues).Value);
+        Assert.Equal(target, right.Frame.Scan.Effect.Pools[2].Slots[0].ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner);
     }
 
     [Fact]
@@ -166,12 +172,21 @@ public sealed class NativeBattleScanTargetTests
         NativeBattleEffectHierarchyAppend target = hierarchy.Append8DC540(1, 0x84D230, 0x58, root, (pointer, group, actor) => NativeBattleCureController.SelectActors(effect.Parameters!, packets, pointer, group, actor));
         hierarchy = target.Hierarchy.Write(target.Address, target.Hierarchy.Read(target.Address).WriteWord(0x48, 0x1234));
         scan = scan with { Effect = scan.Effect with { Pools = hierarchy.Pools }, Memory = scan.Memory with { Scan = scan.Memory.Scan! with { Presentation = scan.Memory.Scan!.Presentation with { Result269D938 = 9, Exit269CE2C = 10 } } } };
-        BattleActorModels models = OriginalModels(Enumerable.Range(0, 7).Select(index => (index, new NativeBattleGraphicsModel(index == 6 ? (ushort)2 : (ushort)0) { SequenceState = new() { Pose = 0, PoseFrame114 = 1 } }))).Models;
         byte[] skeleton = new byte[64];
         skeleton[0] = 1;
         BinaryPrimitives.WriteInt16LittleEndian(skeleton.AsSpan(2), 4096);
         BinaryPrimitives.WriteInt16LittleEndian(skeleton.AsSpan(16), -1);
         NativeBattlePoseSource source = new(skeleton.ToImmutableArray(), new byte[] { 1, 0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0 }.ToImmutableArray());
+        NativeBattleGraphicsModel targetModel = new(2)
+        {
+            ModelId4 = 0,
+            HasLinkedModelRing140 = false,
+            Transform = new(default, new(100, 0, 0), 0, 0, 4096),
+            GeometryWorldMatrix = NativeBattleCuragaMatrices.Identity8DD770() with { X = 100 },
+            SequenceState = new() { DecodedPose = new(new(2, 0, 0), [new(default, new(1024, 1024, 1024))], false) }
+        };
+        targetModel = NativeBattleBodyBoneMatrices.Publish508C90(targetModel, source);
+        BattleActorModels models = OriginalModels(Enumerable.Range(0, 7).Select(index => (index, index == 6 ? targetModel : new NativeBattleGraphicsModel(0)))).Models;
         NativeBattleScanTargetInputs inputs = new(packets, _ => source, _ => throw new InvalidDataException(), (current, _, _, _) => current, (_, _) => throw new InvalidDataException("Contact is not reached in this fixture callback."));
         return (new(scan, models), target.Address, inputs);
     }

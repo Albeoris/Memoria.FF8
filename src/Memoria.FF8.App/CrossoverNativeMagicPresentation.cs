@@ -43,6 +43,8 @@ internal sealed record CrossoverNativeMagicPresentationState(CrossoverNativeCast
     public NativeGlobalRandomState? GlobalRandom { get; init; }
     public NativeBattleCameraPose? InitialHostCamera { get; init; }
     [JsonIgnore]
+    public bool HostedScan { get; init; }
+    [JsonIgnore]
     public NativeBattleCameraPose? RenderCamera { get; init; }
     [JsonIgnore]
     public NativeBattleCameraProjection? RenderProjection { get; init; }
@@ -268,6 +270,10 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
                 for (int count = 0; count < budget && !complete; count++)
                 {
                     cancellation.ThrowIfCancellationRequested();
+                    if (probe.Effect is { ScanViewerVisible: true } scan)
+                    {
+                        scan.PublishScanInput(0x40);
+                    }
                     probe = step(probe, participants);
                     if (probe.Complete)
                     {
@@ -486,10 +492,16 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             NativeBattleGraphicsDefinition graphics = new(ReadGraphicsRules(), [new("source", checked((byte)cast.Model.ModelId4!.Value), selectedResource)], []) { PrimitiveTables = readPrimitiveTables(), SoftwarePrimitiveTable = readSoftwareTable(), PrimitiveCapabilities = NativeBattlePrimitiveCapabilities.PrimaryRgba8() };
             NativeBattleColdPresentationTemplate? coldTemplate = sharedPreparationCache?.ReadColdTemplate(game);
             BattleDefinition definition = new() { NativeEffectMeshes = source.InitialHostCamera is null ? [] : game.ReadNativeEffectMeshes(), NativeDefensiveResources = source.InitialHostCamera is null ? [] : game.ReadNativeBattleDefensiveResources(), NativeModuleResources = sprites, NativeEffectCatalog = sharedPreparationCache?.ReadEffectCatalog(game, action.MagicId) ?? game.ReadNativeEffectCatalogForEffects([action.MagicId]), NativeCommonEffectTexture = game.ReadNativeCommonEffectTexture(), NativeCommandSequences = ReadSequences(), NativeGlobalRandom = source.GlobalRandom, NativeRetainedMemory = coldTemplate is null ? game.ReadColdProcessNativeBattleMemory() : null, NativeRenzokukenResources = sourcePrograms.IsDefault ? [] : sourcePrograms };
+            if (source.HostedScan)
+            {
+                NativeInputConfiguration input = game.ReadNewGameInputConfiguration();
+                definition = definition with { NativeSavedOptions = input.Options, NativeInputButtonMap = input.ButtonMap };
+            }
             BattlePresentationResources resources = new(definition, graphics, coldTemplate: coldTemplate);
             effect = new(new(resources, cast.Model, selectedResource, new NativeBattleEffectInvocation.Combat(packets, parameters), action.MagicId, textures, random, projection ?? throw new NotSupportedException("Native effects require the current host camera."), ForeignActors())
             {
-                GuardianSummon = source.InitialHostCamera is not null,
+                GuardianSummon = CrossoverBattleCamera.IsSummon(action),
+                HostOwnsScanResults = source.HostedScan,
                 CameraMode = source.InitialHostCamera is not null ? NativeBattleEffectCameraMode.NativeCinematic : NativeBattleEffectCameraMode.Hold,
                 HostCameraPose = source.InitialHostCamera,
                 Arena = source.Arena,
@@ -559,7 +571,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
 
     public static CrossoverNativeMagicPresentationState Capture(CrossoverNativeMagicPresentationState source)
     {
-        if (source.Effect is not null)
+        if (source.Effect is not null || source.HostedScan)
         {
             throw new NotSupportedException("Live crossover battle presentation cannot be saved.");
         }

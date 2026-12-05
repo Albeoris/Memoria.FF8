@@ -7,6 +7,8 @@ public sealed record NativeBattleScanCameraInterpolation(NativeBattleScanByteOwn
 
 public static class NativeBattleScanCameraTransition
 {
+    internal const ushort ViewerFocalLength = 576;
+
     public static NativeBattleScanCameraStep Advance84E810(NativeBattleScanCameraFrame frame, uint address, NativeBattleScanCameraInputs inputs)
     {
         NativeBattleScanProcess process = frame.Scan.Memory.Scan ?? throw new NotSupportedException("Native Scan camera requires its current physical presentation owners.");
@@ -76,7 +78,7 @@ public static class NativeBattleScanCameraTransition
         int dz = S(eye, 4) - S(target, 4);
         int square = unchecked(dx * dx + dz * dz);
         int distance = unchecked((int)(long)Math.Sqrt(square));
-        camera = camera.WriteWord(0x48, zoom).WriteWord(0x4A, 576).WriteWord(0x3C, unchecked((ushort)-distance)).WriteWord(0x42, unchecked((ushort)(S(eye, 2) - S(target, 2)))).WriteWord(0x38, primary.ReadWord(0x0E)).WriteWord(0x36, (ushort)((NativeWorldScriptedPathMath.NativeAngle(inputs.Direction1D97788, inputs.Direction1D9777C) - 1024) & 0xFFF));
+        camera = camera.WriteWord(0x48, zoom).WriteWord(0x4A, ViewerFocalLength).WriteWord(0x3C, unchecked((ushort)-distance)).WriteWord(0x42, unchecked((ushort)(S(eye, 2) - S(target, 2)))).WriteWord(0x38, primary.ReadWord(0x0E)).WriteWord(0x36, (ushort)((NativeWorldScriptedPathMath.NativeAngle(inputs.Direction1D97788, inputs.Direction1D9777C) - 1024) & 0xFFF));
         if (mode <= 3)
         {
             BattleModelOwner sampled = mode == 1 ? selected : targetModel;

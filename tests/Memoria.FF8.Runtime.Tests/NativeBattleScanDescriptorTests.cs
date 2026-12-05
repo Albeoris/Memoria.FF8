@@ -22,9 +22,12 @@ public sealed class NativeBattleScanDescriptorTests
             ]
         }, BattleAtbMode.Normal);
         NativeBattleHostedTestFixture.BindProcess(battle);
-        int index = battle.Combatants.Single(actor => actor.IsPlayer == player).RequireNativeActorIndex();
+        BattlePresentationProcess process = battle.Presentation!;
+        BattleModelOwner owner = battle.ReadPresentationModelOwner(player ? "party" : "enemy");
+        NativeBattleModelLifecycleServices services = battle.CaptureModelLifecycleServices(process.NativeActionPackets.Roster);
+        NativeBattleHostedTestFixture.SetField(process, "hostedFrameServices", services);
         MethodInfo read = typeof(BattlePresentationProcess).GetMethod("ReadNativeScanDescriptor208", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        NativeBattleScanByteOwner descriptor = Assert.IsType<NativeBattleScanByteOwner>(read.Invoke(battle.Presentation!, [index]));
+        NativeBattleScanByteOwner descriptor = Assert.IsType<NativeBattleScanByteOwner>(read.Invoke(process, [owner]));
         Assert.Equal(expected, descriptor.ReadByte(0xBB));
     }
 }

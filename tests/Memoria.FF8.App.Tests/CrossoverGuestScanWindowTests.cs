@@ -18,7 +18,7 @@ public sealed class CrossoverGuestScanWindowTests
     [Theory]
     [InlineData(false, Keys.X)]
     [InlineData(true, Keys.C)]
-    public void Scan_window_continues_from_pending_and_opened_saves_but_dismissal_stays_durable(bool multipleGuests, Keys dismiss)
+    public void Scan_cast_draws_native_effect_and_viewer_and_preserves_legacy_windows(bool multipleGuests, Keys dismiss)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -66,20 +66,58 @@ public sealed class CrossoverGuestScanWindowTests
         Ff7BattleQueuedCommand queued = Assert.Single(battle.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>(), command => command.ActorSlot == 0);
         Assert.Equal(CrossoverGuestHostActions.ScanMagicId, queued.GuestAbility);
         Assert.Equal((ushort)(1 << selected), queued.TargetMask);
-        for (int tick = 0; tick < 360 && scene.Session!.Capture().ScannedEnemies is null; tick++)
+        var mixedField = typeof(Ff7Scene).GetField("mixedCombat", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        CrossoverGuestHostActions guest = ((CrossoverMixedBattle)mixedField.GetValue(scene)!).GuestAt(0)!;
+        uint initialHp = battle.ReadTargetScan(selected, "Scan").Hp;
+        bool drewOpening = false;
+        for (int tick = 0; tick < 600 && guest.VisibleScan is null; tick++)
         {
-            battle.Advance(waitForCommand: true);
+            Step(1d / 30);
+            Assert.Null(scene.BattleCommandRejectionReason);
+            if (guest.EffectVisual is { Ordering: { } ordering, HideArena: false } && ordering.Packets.Any(packet => packet.PilotGeometry?.Identity.Effect == 40))
+            {
+                Draw();
+                drewOpening = true;
+            }
         }
-        CombinedSessionSave pending = scene.Capture();
-        CrossoverGuestScanWindow published = Assert.IsType<CrossoverGuestScanWindow>(ReadScan(pending));
-        Assert.Equal(CrossoverGuestScanPhase.Pending, published.Phase);
-        Assert.Equal(battle.ReadTargetScan(selected, published.Target.Title).EnemyId, published.Target.EnemyId);
-        Assert.Equal(battle.Name(selected), published.Target.Name);
-        Assert.Equal(selected, published.Target.Slot);
-        Assert.Equal(published.Target.EnemyId, Assert.Single(pending.Ff7!.ScannedEnemies!));
-        Assert.Single(pending.Ff7.Battle!.GetGuestSlotStates(), entry => entry.Binding.HostSlot == 0);
+        Assert.True(drewOpening);
+        Ff7TargetScan result = Assert.IsType<Ff7TargetScan>(guest.VisibleScan);
+        Assert.Equal(selected, result.Slot);
+        Assert.Equal(battle.Name(selected), result.Name);
+        Assert.True(scene.Session!.IsEnemyScanned(result.EnemyId));
         Assert.False(scene.CanSaveMemoria);
         Assert.Throws<InvalidOperationException>(() => scene.CapturePlayerSave(5));
+        Assert.True(guest.EffectVisual?.HideArena);
+        Draw();
+        uint[] viewerPixels = GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue).ToArray();
+        Assert.True(viewerPixels.Distinct().Count() > 16);
+        Step(0.35);
+        Draw();
+        var sceneBuffer = (GpuTriangleRenderer)typeof(Ff7Scene).GetField("triangles", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(scene)!;
+        Color[] scenePixels = GpuTestDevice.Read(sceneBuffer.Target);
+        Color[] modelArea = Enumerable.Range(36, 124).SelectMany(y => scenePixels.Skip(y * sceneBuffer.Target.Width + 10).Take(130)).ToArray();
+        Assert.Contains(modelArea, pixel => pixel.B > 12 && pixel.R < 5 && pixel.G < 5);
+        Assert.Contains(modelArea, pixel => pixel.R > 15 && pixel.G > 25);
+        Step(0.10, Keys.Right);
+        Draw();
+        Assert.False(viewerPixels.SequenceEqual(GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue)));
+        Step(0);
+        Step(0, dismiss);
+        for (int tick = 0; tick < 300 && guest.ScanOwnsPresentation; tick++)
+        {
+            Step(1d / 30);
+        }
+        Assert.False(guest.ScanOwnsPresentation);
+        Assert.Null(guest.LeasedCamera);
+        Assert.Equal(initialHp, battle.ReadTargetScan(selected, "Scan").Hp);
+
+        CombinedSessionSave finished = scene.Capture();
+        CrossoverGuestScanWindow published = Assert.IsType<CrossoverGuestScanWindow>(ReadScan(finished));
+        Assert.Equal(CrossoverGuestScanPhase.Dismissed, published.Phase);
+        Assert.Equal(JsonSerializer.Serialize(result), JsonSerializer.Serialize(published.Target));
+        JsonObject legacyPending = JsonNode.Parse(finished.MixedBattlePayload!)!.AsObject();
+        legacyPending["GuestScan"] = JsonSerializer.SerializeToNode(published with { Phase = CrossoverGuestScanPhase.Pending });
+        CombinedSessionSave pending = finished with { MixedBattlePayload = JsonSerializer.SerializeToUtf8Bytes(legacyPending) };
 
         ColdContinue(pending);
         Assert.Equal(CrossoverGuestScanPhase.Pending, ReadScan(scene.Capture())!.Phase);
@@ -101,7 +139,7 @@ public sealed class CrossoverGuestScanWindowTests
 
         ColdContinue(opened);
         Draw();
-        Assert.Equal(pixels, GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue).ToArray());
+        Assert.True(GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue).Distinct().Count() > 16);
         CrossoverGuestScanWindow restored = Assert.IsType<CrossoverGuestScanWindow>(ReadScan(scene.Capture()));
         Assert.Equal(JsonSerializer.Serialize(moved), JsonSerializer.Serialize(restored));
         Step(0.10);
@@ -131,7 +169,7 @@ public sealed class CrossoverGuestScanWindowTests
         foreach (CombinedSessionSave state in new[] { pending, opened, dismissed, afterLegacy })
         {
             Assert.Equal(published.Target.EnemyId, Assert.Single(state.Ff7!.ScannedEnemies!));
-            Assert.Equal(JsonSerializer.Serialize(pending.Ff7.Battle!.Random), JsonSerializer.Serialize(state.Ff7.Battle!.Random));
+            Assert.Equal(JsonSerializer.Serialize(pending.Ff7!.Battle!.Random), JsonSerializer.Serialize(state.Ff7.Battle!.Random));
             CrossoverGuestEncounterSnapshot actions = ReadActions(state);
             CrossoverGuestCommittedSpell debit = Assert.Single(actions.CommittedSpells!.Value);
             Assert.Equal(CrossoverGuestHostActions.ScanMagicId, debit.Spell);

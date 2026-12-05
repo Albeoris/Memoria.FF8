@@ -219,7 +219,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             if (autoPlay && !(choice.Command == 5 && choice.NativeAction is null && LimitReady))
             {
-                if (IsProcessInvocation(choice.Key) || HandlesOperation(choice.Key) || choice.RuleUnsupportedReason is not null || choice.NativeAction is not { } action)
+                if (IsProcessInvocation(choice.Key) || IsTargetOperation(choice.Key) || choice.RuleUnsupportedReason is not null || choice.NativeAction is not { } action)
                 {
                     continue;
                 }
@@ -250,7 +250,7 @@ internal sealed partial class CrossoverGuestHostActions
             byte processFlags = activeProcess.TargetFlags.GetValueOrDefault();
             return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, CrossoverBattleAbilityRules.HostTargetFlags(processFlags), 1) { Category = "Limit", RequiresMagic = false, SelfTargetOnly = NativeBattleLimitRules.IsFixedAllyTarget(processFlags), AllTargets = (processFlags & 0x30) == 0x20 };
         }
-        if (HandlesOperation(choice.Key))
+        if (IsTargetOperation(choice.Key))
         {
             bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
             string? operationReason = choice.RuleUnsupportedReason ?? (available ? null : "No compatible enemy is available.");
@@ -322,7 +322,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return ProcessInvocationTargetIsLegal(ability, target.Slot) ? null : "This native Limit selects its own targets.";
         }
-        if (command == Ff7BattleCommand.Magic && HandlesOperation(ability))
+        if (command == Ff7BattleCommand.Magic && IsTargetOperation(ability))
         {
             return OperationAvailable(ability, target.Slot) ? null : "The selected operation is unavailable for this target.";
         }
@@ -348,7 +348,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return ProcessInvocationTargetIsLegal(ability, target.Slot) && ProcessInvocationUnsupportedReason(ReadOriginAbilities().Single(choice => choice.Key == ability)) is null;
         }
-        if (command == Ff7BattleCommand.Magic && HandlesOperation(ability))
+        if (command == Ff7BattleCommand.Magic && IsTargetOperation(ability))
         {
             return OperationAvailable(ability, target.Slot);
         }

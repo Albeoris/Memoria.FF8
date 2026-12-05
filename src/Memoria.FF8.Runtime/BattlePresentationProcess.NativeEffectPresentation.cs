@@ -24,6 +24,7 @@ public sealed partial class BattlePresentationProcess
     private int? presentationPartyActorCount;
     private int? presentationInitialMusicGain;
     private NativeBattleEffectCameraMode presentationCameraMode;
+    private bool hostOwnsScanResults;
     private GuardianFormInvocationMode? hostedGuardianFormMode;
     private bool hostedGuardianFormContinued;
     private readonly List<NativeBattleContactPacket> presentationContacts = [];
@@ -56,6 +57,11 @@ public sealed partial class BattlePresentationProcess
         presentationModelTransformPolicy = inputs.ModelTransformPolicy;
         presentationPartyActorCount = inputs.PartyActorCount;
         presentationCameraMode = inputs.CameraMode;
+        hostOwnsScanResults = inputs.HostOwnsScanResults;
+        if (hostOwnsScanResults && (inputs.Effect != 40 || inputs.CameraMode != NativeBattleEffectCameraMode.NativeCinematic))
+        {
+            throw new InvalidDataException("Hosted Scan requires its original effect and camera owner.");
+        }
         hostedGuardianFormMode = inputs.GuardianFormMode;
         IsHostedGuardianSummon = inputs.GuardianSummon;
         nativeCrtRandom = inputs.Random;
@@ -91,6 +97,11 @@ public sealed partial class BattlePresentationProcess
         if (presentationCameraMode == NativeBattleEffectCameraMode.NativeCinematic)
         {
             NativeCamera = NativeCamera.WriteEffectGlobals(inputs.HostCameraPose ?? throw new InvalidDataException("The cinematic presentation requires its initial host camera pose.")) with { CapturedPose = inputs.HostCameraPose, BlendProgress = 0 };
+        }
+        if (hostOwnsScanResults)
+        {
+            NativeCamera = NativeCamera with { EyePaddingF6 = 0, TargetPaddingFE = 0, CapturedEyePadding806 = 0, CapturedTargetPadding80E = 0 };
+            NativeCamera = NativeCamera.PublishProjection(4);
         }
         presentationHostCamera = NativeCamera;
         NativeFileStaging = NativeBattleTemporaryMemory.Reset5082F0(hasExtendedOwners ? NativeBattleFileStaging.FromColdProcess(HostedPresentationExecutableHash) : NativeBattleFileStaging.FromColdProcess());
@@ -432,6 +443,10 @@ public sealed partial class BattlePresentationProcess
             {
                 nativeActionPackets = nativeActionPackets.CompleteHeader(context.Header);
             }
+        }
+        if (hostOwnsScanResults)
+        {
+            PublishNativeScanInputFrame();
         }
         if (EffectPresentationInvoked && (presentationSelectedModulePhase is null || presentationSelectedModulePhase >= 3 && !presentationSelectedModuleComplete))
         {

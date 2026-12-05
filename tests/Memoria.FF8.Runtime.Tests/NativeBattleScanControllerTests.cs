@@ -161,7 +161,9 @@ public sealed class NativeBattleScanControllerTests
         var fixture = Fixture();
         NativeBattleScanFrame frame = NativeBattleScanController.Advance84D110(fixture.Frame, fixture.Inputs, NoChild);
         frame = NativeBattleScanController.Advance84D110(frame, fixture.Inputs, (current, _) => new(current, 0));
-        NativeBattleScanFrame restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleScanFrame>(NativeBattleTestSnapshots.Json(frame))!;
+        NativeBattleScanFrame restored = NativeBattleTestSnapshots.Independent(frame);
+        Assert.NotSame(frame.Effect, restored.Effect);
+        Assert.Equal(frame.Effect.Parameters, restored.Effect.Parameters);
         for (int step = 0; step < 3; step++)
         {
             frame = NativeBattleScanController.Advance84D110(frame, fixture.Inputs, (current, _) => new(current, 0));

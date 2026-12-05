@@ -1103,13 +1103,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         acceptedShotDebits--;
     }
 
-    public bool IsPresentationOnly(ushort ability) => IsDrawStock(ability) || processAction is { PresentationOnly: true } action && ProcessKey(action) == ability;
+    public bool IsPresentationOnly(ushort ability) => ability == ScanMagicId || IsDrawStock(ability) || processAction is { PresentationOnly: true } action && ProcessKey(action) == ability;
 
     public string? PresentationOnlyUnsupportedReason(ushort ability, int targetSlot)
     {
         if (attack.Visual is not { } visual)
         {
             return "The native source actor is not ready.";
+        }
+        if (ability == ScanMagicId)
+        {
+            if (!OperationAvailable(ability, targetSlot) || readForeignGeometry is null)
+            {
+                return "Scan requires a living enemy with posed battle geometry.";
+            }
+            return null;
         }
         if (IsDrawStock(ability) && !OperationAvailable(ability, targetSlot))
         {
@@ -1139,6 +1147,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public string? TryBeginPresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, Func<byte> nextRandomByte)
     {
+        if (invocation.GuestAbility == ScanMagicId)
+        {
+            return BeginScan(invocation, source, target);
+        }
         if (!IsDrawStock(invocation.GuestAbility))
         {
             BeginPresentationOnly(invocation, source, target);
@@ -1154,7 +1166,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         return null;
     }
 
-    private CrossoverGuestFireHostState PreparePresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, BattleNativeAction action)
+    private CrossoverGuestFireHostState PreparePresentationOnly(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target, BattleNativeAction action, bool hostedScan = false)
     {
         if (!action.PresentationOnly || Invocation is not null || attack.Visual is not { } visual)
         {
@@ -1163,7 +1175,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         BattleModelOwner owner = ProcessActive ? ReadProcessParticipantOwner(target.Slot) : ReadPresentationOwner(target.Slot);
         NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(owner, 0, 1, 0, 0, 0, 0);
-        CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement), sourceLimitFamily: RetainedCastFamily(action));
+        NativeBattleCameraPose? camera = hostedScan ? CrossoverBattleCamera.CaptureHostPose(host.RenderCameraOutput, placement) : CrossoverBattleCamera.CaptureSummonPose(action, host.RenderCameraOutput, placement);
+        CrossoverNativeMagicPresentationState presentation = fireProgram.Begin(visual.Model, target.Slot, encounter.CrtRandom, contact, action, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(action), ProcessParticipantBindings, RetainedProcessState(action), hostCameraPose: camera, sourceLimitFamily: RetainedCastFamily(action)) with { HostedScan = hostedScan };
         BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));
         return new(invocation, invocation.StartedAt, clock.Subticks, clock.HalfSubtick, placement, target.CollisionRadius, new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), new(0, 0, 0), 0), null, presentation, false);
     }

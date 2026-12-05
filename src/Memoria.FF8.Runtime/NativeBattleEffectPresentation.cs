@@ -48,6 +48,7 @@ public sealed record NativeBattleEffectPresentationInputs(BattlePresentationReso
     public NativeBattleCameraPose? HostCameraPose { get; init; }
     public GuardianFormInvocationMode? GuardianFormMode { get; init; }
     public bool GuardianSummon { get; init; }
+    public bool HostOwnsScanResults { get; init; }
     public ImmutableArray<NativeBattleEffectModelBinding> NativeTargets { get; init; } = [];
 }
 
@@ -139,7 +140,9 @@ public sealed class NativeBattleEffectPresentation : IDisposable
     public NativeBattleCameraProjection? Projection => owner.NativeCamera?.Projection;
     public bool IsGuardianFormCinematic => owner.IsHostedGuardianFormCinematic;
     public bool IsGuardianSummon => owner.IsHostedGuardianSummon;
-    public bool HidesHostStage => (IsGuardianFormCinematic || IsGuardianSummon) && (Arena is not null ? (Stage.Groups[0].Flags & 2) == 0 : Stage.Groups.All(group => (group.Flags & 2) == 0));
+    public bool ScanViewerVisible => owner.HostedScanViewerVisible;
+    public void PublishScanInput(ushort buttons) => owner.PublishScanMappedButtons(buttons);
+    public bool HidesHostStage => (IsGuardianFormCinematic || IsGuardianSummon || owner.IsHostedScan) && (Arena is not null ? (Stage.Groups[0].Flags & 2) == 0 : Stage.Groups.All(group => (group.Flags & 2) == 0));
     public bool ReachedGuardianFormLanding => owner.ReachedHostedGuardianFormLanding();
     internal bool CanSkipGuardianFormFinisher => owner.CanSkipHostedGuardianFormFinisher;
     public NativeBattleActionMatrix ForeignPlacement(BattleModelOwner model) => owner.ReadEffectPresentationForeignPlacement(model);

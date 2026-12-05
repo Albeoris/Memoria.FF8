@@ -603,6 +603,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             NativeBattleEffectPresentation? cameraOwner = current.Presentation.InitialHostCamera is not null ? current.Presentation.Effect : null;
             NativeBattleGuardianCameraProcess? renderCameraBanks = cameraOwner?.Memory.GuardianCameraProcess;
             NativeBattleCameraState? renderCameraTrack = cameraOwner?.CameraState;
+            if (current.Presentation.HostedScan)
+            {
+                current.Presentation.Effect?.PublishScanInput(scanButtons);
+            }
             CrossoverNativeMagicPresentationStep next;
             try
             {
@@ -688,6 +692,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         current = current with { HostTick = hostTick, Subticks = clock.Subticks, HalfSubtick = clock.HalfSubtick };
         fire = current;
+        PublishScanResult();
         if (current.Presentation.Complete && ProcessActive && current.Presentation.Cast.RetainsProcess && current.Presentation.Effect is { Complete: false })
         {
             processBackground = current with { Presentation = current.Presentation with { ContinueBackground = true } };
@@ -698,6 +703,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             attack.ResumeStandingFromCast(current.Presentation.Cast.Model, hostTick, clock.Subticks, clock.HalfSubtick);
             current.Presentation.Effect?.Dispose();
             fire = null;
+            activeScan = null;
             selectedContinuation = null;
         }
         return new(hit, fire is null) { GroupHits = groupHits, CompositeContacts = compositeContacts, CompletionMessage = fire is null ? current.CompletionMessage : null };

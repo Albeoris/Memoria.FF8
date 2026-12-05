@@ -19,6 +19,7 @@ internal sealed partial class Ff7Scene
     private double enemyScanPitch;
     private double enemyScanIdleDelay;
     private GpuTriangleRenderer? enemyScanRenderer;
+    private bool StandaloneSenseScan => displayedEnemyScan is { } scan && !reviewingGuestScanTarget && !ReferenceEquals(mixedCombat?.GuestScan?.Target, scan);
     private Func<string, string, string>? localizeSystemText;
     private Func<string?>? systemTextLanguage;
 
@@ -143,7 +144,24 @@ internal sealed partial class Ff7Scene
             return false;
         }
 
-        canvas.Fill(layout.Bounds, new(0, 0, 0));
+        if (StandaloneSenseScan)
+        {
+            canvas.Fill(layout.Bounds, new(0, 0, 0));
+        }
+        DrawScanResult(canvas, theme, layout, textScale, scan, DrawModel);
+        return true;
+
+        void DrawModel(UiRect bounds)
+        {
+            if (enemyScanRenderer is not null && enemyScanModel is { IsVisible: true })
+            {
+                batch.Draw(enemyScanRenderer.Target, new Rectangle((int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height), Color.White);
+            }
+        }
+    }
+
+    private void DrawScanResult(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7TargetScan scan, Action<UiRect>? drawModel = null)
+    {
         var elements = new List<TargetScanResistance>(9);
         int[] hostOrder = [0, 1, 2, 3, 4, 7, 6, 8, 5];
         foreach (int index in hostOrder)
@@ -163,16 +181,7 @@ internal sealed partial class Ff7Scene
         }
 
         TargetScanData data = new(scan.Title, scan.Name, scan.Description, scan.Level, scan.Hp, scan.MaximumHp, scan.Strength, scan.Vitality, scan.Speed, scan.Magic, scan.Spirit, scan.Evasion, elements, statuses);
-        TargetScanScreen.Draw(canvas, theme, layout, textScale, data, localizeSystemText, DrawModel);
-        return true;
-
-        void DrawModel(UiRect bounds)
-        {
-            if (enemyScanRenderer is not null && enemyScanModel is { IsVisible: true })
-            {
-                batch.Draw(enemyScanRenderer.Target, new Rectangle((int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height), Color.White);
-            }
-        }
+        TargetScanScreen.Draw(canvas, theme, layout, textScale, data, localizeSystemText, drawModel);
     }
 
     private static TargetScanResistance Ff7ScanElement(int hostIndex, int percent, Func<string, string, string>? localize)

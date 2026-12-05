@@ -31,6 +31,14 @@ internal sealed partial class Ff7Scene
         float textScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
         battlePointerRows.Clear();
         unavailableBattleDismissBounds = default;
+        if (mixedCombat?.ActiveGuest is { ScanOwnsPresentation: true } scanGuest)
+        {
+            if (scanGuest.VisibleScan is { } scan)
+            {
+                DrawScanResult(canvas, theme, layout, textScale, scan);
+            }
+            return;
+        }
         if (DrawEnemyScan(batch, canvas, theme, layout, textScale))
         {
             return;

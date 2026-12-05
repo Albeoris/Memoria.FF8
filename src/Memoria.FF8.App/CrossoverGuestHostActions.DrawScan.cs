@@ -1,4 +1,6 @@
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -14,6 +16,59 @@ internal sealed partial class CrossoverGuestHostActions
     private ushort? completedDrawStock;
     public Ff7TargetScan? LastScan { get; private set; }
     public Action<Ff7TargetScan>? PublishTargetScan { get; init; }
+
+    private Ff7TargetScan? activeScan;
+    private ushort scanButtons;
+
+    internal bool ScanOwnsPresentation => fire?.Presentation.HostedScan == true;
+    internal Ff7TargetScan? VisibleScan => fire?.Presentation.Effect?.ScanViewerVisible == true ? activeScan : null;
+
+    internal void PublishScanInput(ushort buttons)
+    {
+        // Retain a dismissal pressed between native presentation callbacks.
+        scanButtons = (ushort)((scanButtons & 0x40) | buttons);
+    }
+
+    private string? BeginScan(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target)
+    {
+        if (!OperationAvailable(ScanMagicId, target.Slot))
+        {
+            return "Scan is unavailable.";
+        }
+        CrossoverBattleActorId targetId = roster.Participants.Single(participant => participant.HostSlot == target.Slot).Combat;
+        CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, ScanMagicId), targetId, encounter.DrawPolicy.Rules, StockedSpellResistance(ScanMagicId));
+        if (admission.Action is not { } action)
+        {
+            return admission.Reason ?? "Scan is unavailable.";
+        }
+
+        Ff7TargetScan result = host.ReadTargetScan(target.Slot, ScanSpellName);
+        CrossoverGuestFireHostState pending = PreparePresentationOnly(invocation, source, target, NativeAbility(ScanMagicId) with { PresentationOnly = true }, hostedScan: true);
+        CrossoverGunbladeHostPlacement placement = pending.Placement;
+        if (!fireProgram.TryPreflight(pending.Presentation, () => ReadAbilityAnchor(placement, target.Slot), () => ReadAbilityTransform(placement, target.Slot),
+            CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix), null, out string? reason, readGroupForeign: slot => ReadAbilityForeign(placement, slot)))
+        {
+            return reason ?? "The original Scan presentation is unavailable.";
+        }
+        encounter.Working = CrossoverBattleBridge.CommitStock(roster, admission.Vitals, action);
+        encounter.CommittedSpells = encounter.CommittedSpells.Add(new(encounter.NextOrdinal++, ScanMagicId, kit.RecordRow));
+        encounter.ReprojectKits(ActorSlot);
+        processBackground = null;
+        activeScan = result;
+        scanButtons = 0;
+        fire = pending;
+        return null;
+    }
+
+    private void PublishScanResult()
+    {
+        if (VisibleScan is not { } result || ReferenceEquals(result, LastScan))
+        {
+            return;
+        }
+        LastScan = result;
+        PublishTargetScan?.Invoke(result);
+    }
 
     internal static bool IsDrawStock(ushort ability) => (ability & 0xFF00) == DrawStockKey;
 
@@ -54,7 +109,9 @@ internal sealed partial class CrossoverGuestHostActions
         return choices;
     }
 
-    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || (ability & 0xFF00) == DrawStockKey || ability == ScanMagicId;
+    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || IsDrawStock(ability);
+
+    private bool IsTargetOperation(ushort ability) => ability == ScanMagicId || HandlesOperation(ability);
 
     internal string ScanSpellName
     {
@@ -193,22 +250,6 @@ internal sealed partial class CrossoverGuestHostActions
         if (!OperationAvailable(ability, targetSlot))
         {
             return "The enemy is no longer available.";
-        }
-        if (ability == ScanMagicId)
-        {
-            CrossoverBattleActorId targetId = roster.Participants.Single(participant => participant.HostSlot == targetSlot).Combat;
-            CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, ability), targetId, encounter.DrawPolicy.Rules, StockedSpellResistance(ability));
-            if (admission.Action is not { } action)
-            {
-                return admission.Reason ?? "Scan is unavailable.";
-            }
-            Ff7TargetScan scanResult = host.ReadTargetScan(targetSlot, ScanSpellName);
-            encounter.Working = CrossoverBattleBridge.CommitStock(roster, admission.Vitals, action);
-            encounter.CommittedSpells = encounter.CommittedSpells.Add(new(encounter.NextOrdinal++, ability, kit.RecordRow));
-            encounter.ReprojectKits(ActorSlot);
-            LastScan = scanResult;
-            PublishTargetScan?.Invoke(scanResult);
-            return "Scan complete.";
         }
         Ff7ResolvedEnemyExtension source = host.EnemyExtension(targetSlot)!;
         byte magic = (byte)(ability & 255);

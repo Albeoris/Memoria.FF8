@@ -5,7 +5,10 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleScanTargetFrame(NativeBattleScanFrame Scan, BattleActorModels Models);
 public sealed record NativeBattleScanTargetStep(NativeBattleScanTargetFrame Frame, int Result);
-public sealed record NativeBattleScanTargetInputs(NativeBattleActionPacketsState Packets, Func<BattleModelOwner, NativeBattlePoseSource> ReadPoseSource, Func<BattleModelOwner, byte> ReadResourceSequence, Func<NativeBattleScanTargetFrame, uint, uint, byte, NativeBattleScanTargetFrame> Sound501330, Func<NativeBattleScanTargetFrame, BattleContactOccurrence, NativeBattleScanTargetFrame> ApplyContact506690);
+public sealed record NativeBattleScanTargetInputs(NativeBattleActionPacketsState Packets, Func<BattleModelOwner, NativeBattlePoseSource> ReadPoseSource, Func<BattleModelOwner, byte> ReadResourceSequence, Func<NativeBattleScanTargetFrame, uint, uint, byte, NativeBattleScanTargetFrame> Sound501330, Func<NativeBattleScanTargetFrame, BattleContactOccurrence, NativeBattleScanTargetFrame> ApplyContact506690)
+{
+    public Func<BattleModelOwner, NativeBattleEffectActorGeometry?>? ReadForeignGeometry { get; init; }
+}
 
 public static class NativeBattleScanTarget
 {
@@ -33,20 +36,17 @@ public static class NativeBattleScanTarget
             hierarchy = new(frame.Scan.Effect.Pools);
             task = hierarchy.Read(address);
         }
-        task = NativeBattleEffectModelHelpers.UpdateTarget8DC610(task, frame.Models.Get, inputs.ReadPoseSource);
+        task = NativeBattleEffectModelHelpers.UpdateTargetWithBounds8DC610(task, frame.Models.Get, inputs.ReadPoseSource, inputs.ReadForeignGeometry);
         BattleModelOwner target = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
-        NativeBattleGraphicsModel model = frame.Models.Get(target);
-        NativeBattlePoseSource source = inputs.ReadPoseSource(target);
-        NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native Scan target bounds require their current posed skeleton.");
-        NativeBattleDecodedPose pose = source.Sample(sequence.Pose ?? throw new NotSupportedException("Native Scan target bounds require their selected pose."), sequence.PoseFrame114 ?? throw new NotSupportedException("Native Scan target bounds require their actual pose frame."), sequence.PoseFlags109);
-        task = NativeBattleEffectModelHelpers.UpdateBounds8DC870(task, source, pose);
         hierarchy = hierarchy.Write(address, task);
         switch (unchecked((sbyte)task.ReadByte(0x29)))
         {
             case 0:
                 NativeBattleScanProcess process = frame.Scan.Memory.Scan ?? throw new NotSupportedException("Native Scan target requires its retained presentation process.");
                 frame = frame with { Scan = frame.Scan with { Memory = frame.Scan.Memory with { Scan = process with { Presentation = process.Presentation with { Result269D938 = 0, Exit269CE2C = 0 } } } } };
-                NativeBattleScanModelSelectionResult selection = NativeBattleScanModelSelection.Select84D320(frame.Models, target, inputs.ReadResourceSequence);
+                NativeBattleScanModelSelectionResult selection = inputs.ReadForeignGeometry is null
+                    ? NativeBattleScanModelSelection.Select84D320(frame.Models, target, inputs.ReadResourceSequence)
+                    : new(target, 0, BattleModelTargets.From([target]));
                 process = frame.Scan.Memory.Scan!;
                 NativeBattleScanByteOwner selected = process.Presentation.Selection269A1BC;
                 for (int slot = 0; slot < 7; slot++)

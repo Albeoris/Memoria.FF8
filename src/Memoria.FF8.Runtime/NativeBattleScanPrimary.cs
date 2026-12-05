@@ -6,7 +6,7 @@ public sealed record NativeBattleScanPrimaryStep(NativeBattleScanPrimaryFrame Fr
 /// <summary>84D4B0's normal-target timeline, retaining its real child tasks and their completion counters.</summary>
 public static class NativeBattleScanPrimary
 {
-    public static NativeBattleScanPrimaryStep Advance84D4B0(NativeBattleScanPrimaryFrame frame, uint address, NativeBattleActionPacketsState packets)
+    public static NativeBattleScanPrimaryStep Advance84D4B0(NativeBattleScanPrimaryFrame frame, uint address, NativeBattleActionPacketsState packets, bool hostOwnsResults = false)
     {
         NativeBattleEffectParameters parameters = frame.Scan.Effect.Parameters ?? throw new InvalidDataException("Native Scan primary requires its current action parameters.");
         NativeBattleEffectHierarchy hierarchy = new(frame.Scan.Effect.Pools);
@@ -58,7 +58,10 @@ public static class NativeBattleScanPrimary
                 {
                     Append(2, 0x84F860, 0x78);
                     Append(4, 0x84F300, 0x6C);
-                    Append(4, 0x84F430, 0x6C);
+                    if (!hostOwnsResults)
+                    {
+                        Append(4, 0x84F430, 0x6C);
+                    }
                     Next();
                 }
                 break;

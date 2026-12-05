@@ -379,7 +379,7 @@ internal sealed partial class CrossoverGuestHostActions
         List<MenuProbe> rest = [];
         foreach (CrossoverGuestAbility choice in ReadOriginAbilities())
         {
-            if (choice.NativeAction is not { TargetFlags: byte flags } action || UsesOrdinaryPresentationBridge(action) || HandlesOperation(choice.Key) || choice.RuleUnsupportedReason is not null || CrossoverBattleAbilityRules.UnsupportedReason(action) is not null || TargetingUnsupportedReason(action) is not null ||
+            if (choice.NativeAction is not { TargetFlags: byte flags } action || UsesOrdinaryPresentationBridge(action) || IsTargetOperation(choice.Key) || choice.RuleUnsupportedReason is not null || CrossoverBattleAbilityRules.UnsupportedReason(action) is not null || TargetingUnsupportedReason(action) is not null ||
                 IsDrawCast(choice.Key) && !OperationAvailable((ushort)(DrawStockKey | DrawMagic(choice.Key)), DrawSource(choice.Key)))
             {
                 continue;

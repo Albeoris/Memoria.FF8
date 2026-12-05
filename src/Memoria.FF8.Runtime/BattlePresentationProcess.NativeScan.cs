@@ -5,6 +5,12 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class BattlePresentationProcess
 {
 
+    internal bool IsHostedScan => hostOwnsScanResults;
+    internal bool HostedScanViewerVisible => hostOwnsScanResults &&
+        NativeGraphics?.OriginalEffect is { ReturnedDescriptor: > 0 } effect &&
+        NativeEffectMemory?.Scan?.Presentation.Exit269CE2C == 0 &&
+        effect.Pools[2].Slots.Any(task => (task.Flags & 1) != 0 && task.Callback == 0x84F860 && task.ReadByte(0x29) == 2);
+
     private NativeBattleGraphicsState RunNativeScan40(NativeBattleGraphicsState graphics, bool initialize)
     {
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native Scan requires its retained effect process.");
@@ -44,11 +50,11 @@ public sealed partial class BattlePresentationProcess
             switch (task.Callback)
             {
                 case 0x84D230:
-                    NativeBattleScanTargetStep target = NativeBattleScanTarget.Advance84D230(new(current, graphics.ActorModels), address, new(nativeActionPackets, PoseSource, ReadResourceSequence, Sound, Contact));
+                    NativeBattleScanTargetStep target = NativeBattleScanTarget.Advance84D230(new(current, graphics.ActorModels), address, new(nativeActionPackets, PoseSource, ReadResourceSequence, Sound, Contact) { ReadForeignGeometry = hostOwnsScanResults ? actor => ReadNativeForeignTarget(graphics, actor) : null });
                     graphics = graphics with { ActorModels = target.Frame.Models };
                     return new(target.Frame.Scan, target.Result);
                 case 0x84D4B0:
-                    NativeBattleScanPrimaryStep primary = NativeBattleScanPrimary.Advance84D4B0(new(current, graphics.ActorModels, shared.Presentation.Highlight269AA90, unchecked((short)shared.Presentation.Camera269A168.ReadWord(0x3A))), address, nativeActionPackets);
+                    NativeBattleScanPrimaryStep primary = NativeBattleScanPrimary.Advance84D4B0(new(current, graphics.ActorModels, shared.Presentation.Highlight269AA90, unchecked((short)shared.Presentation.Camera269A168.ReadWord(0x3A))), address, nativeActionPackets, hostOwnsScanResults);
                     graphics = graphics with { ActorModels = primary.Frame.Models };
                     return new(SetHighlight(primary.Frame.Scan, primary.Frame.Highlight269AA90), primary.Result);
                 case 0x84D5B0:
@@ -111,7 +117,7 @@ public sealed partial class BattlePresentationProcess
                     PublishCamera(camera.Frame.Eye, camera.Frame.Target, camera.Frame.Zoom);
                     return new(camera.Frame.Scan, camera.Result);
                 case 0x84F860:
-                    NativeBattleScanViewerStep viewer = NativeBattleScanViewer.Advance84F860(new(current, graphics.ActorModels, CameraVector(Camera().CurrentPose!.Target, Camera().TargetPaddingFE), ReadText(current)), address, new(nativeActionPackets, shared.Input.Input, Options(), this.resources.NativeInputButtonMap, ReadNativeScanName24, actor => current.Effect.Binding.ScanTextResources!.DescriptionPointer(ReadNativeScanDescriptor208(actor).ReadByte(0xBB)), actor => Profile(current, actor), (f, index, selector, fraction) => ReadNativeGraphicsBone(graphics with { ActorModels = f.Models }, index, selector, checked((short)fraction))) { UnrestrictedRotation = this.resources.UnrestrictedScanRotation });
+                    NativeBattleScanViewerStep viewer = NativeBattleScanViewer.Advance84F860(new(current, graphics.ActorModels, CameraVector(Camera().CurrentPose!.Target, Camera().TargetPaddingFE), ReadText(current)), address, new(nativeActionPackets, shared.Input.Input, Options(), this.resources.NativeInputButtonMap, ReadNativeScanName24, actor => current.Effect.Binding.ScanTextResources!.DescriptionPointer(ReadNativeScanDescriptor208(actor).ReadByte(0xBB)), actor => Profile(current, actor), (f, index, selector, fraction) => ReadNativeGraphicsBone(graphics with { ActorModels = f.Models }, index, selector, checked((short)fraction))) { UnrestrictedRotation = this.resources.UnrestrictedScanRotation, HostOwnsResults = hostOwnsScanResults });
                     graphics = graphics with { ActorModels = viewer.Frame.Models };
                     NativeBattleCameraPose pose = Camera().CurrentPose!;
                     PublishCamera(CameraVector(pose.Eye, Camera().EyePaddingF6), viewer.Frame.CameraTarget8, unchecked((ushort)Camera().FocalLength!.Value));
@@ -156,9 +162,26 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleScanViewerProfile Profile(NativeBattleScanFrame current, BattleModelOwner actor)
         {
-            ushort category = NativeBattleScanModelSelection.Category84D410(graphics.ActorModels, actor, ReadResourceSequence);
+            ushort category = hostOwnsScanResults ? (ushort)0 : NativeBattleScanModelSelection.Category84D410(graphics.ActorModels, actor, ReadResourceSequence);
             NativeBattleScanCameraProfile profile = current.Effect.Binding.ScanCameraProfiles?.Single(item => item.Category == category) ?? throw new NotSupportedException("Native Scan requires its original category camera profile.");
-            return new(category, new(profile.Bytes, Enumerable.Repeat(true, 16).ToImmutableArray()));
+            NativeBattleScanByteOwner bytes = new(profile.Bytes, Enumerable.Repeat(true, 16).ToImmutableArray());
+            if (hostOwnsScanResults)
+            {
+                NativeBattleEffectLocalBounds bounds = (ReadNativeForeignTarget(graphics, actor) ?? throw new NotSupportedException("Hosted Scan requires posed target bounds.")).LocalBounds;
+                int height = bounds.Maximum.Y - bounds.Minimum.Y;
+                int width = Math.Max(bounds.Maximum.X - bounds.Minimum.X, bounds.Maximum.Z - bounds.Minimum.Z);
+                // Fit the posed host model to the original viewer's left-hand area at its 576-unit focal length.
+                const int focalLength = NativeBattleScanCameraTransition.ViewerFocalLength;
+                const int viewerSpan = 112;
+                const int centerOffset = -80;
+                int distance = Math.Clamp(focalLength * Math.Max(height, width) / viewerSpan, 1, short.MaxValue);
+                int centerY = (bounds.Minimum.Y + bounds.Maximum.Y) / 2;
+                bytes = bytes.WriteWord(0, (ushort)distance)
+                    .WriteWord(2, unchecked((ushort)(distance * centerOffset / focalLength)))
+                    .WriteWord(4, unchecked((ushort)centerY))
+                    .WriteWord(6, unchecked((ushort)-centerY));
+            }
+            return new(category, bytes);
         }
         NativeBattleScanTargetFrame Sound(NativeBattleScanTargetFrame f, uint pointer, uint argument, byte pan)
         {
