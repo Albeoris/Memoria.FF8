@@ -23,11 +23,12 @@ public sealed class DemasterContentUploadTests
         DemasterTextureResolver resolver = Resolver(file);
         TextureReplacement whole = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
         Assert.Same(whole.Image, resolver.Resolve(Context())!.Image);
-        Assert.Equal(new[] { (32, 16), (16, 8), (8, 4) }, whole.MipLevels!.Select(level => (level.Width, level.Height)));
+        IReadOnlyList<PixelImage> levels = Assert.IsAssignableFrom<IReadOnlyList<PixelImage>>(whole.MipLevels);
+        Assert.Equal(new[] { (32, 16), (16, 8), (8, 4) }, levels.Select(level => (level.Width, level.Height)));
         DecodedTextureImage reference = TextureImageDecoder.Decode(bytes, path);
-        for (int level = 0; level < whole.MipLevels.Count; level++)
+        for (int level = 0; level < levels.Count; level++)
         {
-            PixelImage image = whole.MipLevels[level];
+            PixelImage image = levels[level];
             Assert.False(image.HasExposedPixels);
             Bc7TextureLevel retained = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(image));
             Assert.Equal(image.Width * 4, retained.RowPitch);
@@ -52,11 +53,12 @@ public sealed class DemasterContentUploadTests
         TextureReplacement whole = Assert.IsType<TextureReplacement>(resolver.Resolve(wholeContext));
         Assert.False(whole.Image.HasExposedPixels);
         TextureReplacement crop = Assert.IsType<TextureReplacement>(resolver.Resolve(cropContext));
-        Assert.Equal(new[] { 8, 4, 2 }, crop.MipLevels!.Select(level => level.Width));
+        IReadOnlyList<PixelImage> levels = Assert.IsAssignableFrom<IReadOnlyList<PixelImage>>(crop.MipLevels);
+        Assert.Equal(new[] { 8, 4, 2 }, levels.Select(level => level.Width));
         DecodedTextureImage reference = TextureImageDecoder.Decode(bytes, file.RelativePath);
-        for (int level = 0; level < crop.MipLevels.Count; level++)
+        for (int level = 0; level < levels.Count; level++)
         {
-            PixelImage image = crop.MipLevels[level];
+            PixelImage image = levels[level];
             Assert.Equal(reference.MipLevels[level][4 >> level, 4 >> level], image[0, 0]);
             Assert.Null(Bc7TextureLevel.Find(image));
         }
