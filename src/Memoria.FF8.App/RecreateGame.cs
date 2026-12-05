@@ -1312,6 +1312,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
             return;
         }
         PreparePlayerSlotSave();
+        if (pendingAchievementWrite is not null)
+        {
+            UpdateAchievements(force: true);
+        }
         playerSaves.Save(slot, session, ValidatePlayerState, writeGameplay: WritePlayerGameplaySave, combinedSession: crossover is not null);
         if (slot == 0)
         {
@@ -1415,6 +1419,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void ReplacePlayerSession(GameSession replacement, MovieClock? preparedClock = null, GameWorld? preparedWorld = null, bool menusPrepared = false)
     {
+        if (pendingAchievementWrite is not null)
+        {
+            UpdateAchievements(force: true);
+        }
         controllerFeedback?.Stop();
         ExitChocoboJourney();
         EndStartup();

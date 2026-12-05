@@ -11,6 +11,7 @@ internal sealed partial class RecreateGame
     private bool achievementToolSession;
     private DateTime nextAchievementRetry;
     private DateTime nextAchievementWrite;
+    private AchievementOutboxBatch? pendingAchievementWrite;
     private string? achievementFailure;
     private string? achievementBackendStatus;
     private string? isolatedAchievementDirectory;
@@ -107,6 +108,7 @@ internal sealed partial class RecreateGame
         }
         try
         {
+            bool writeComplete = CompleteAchievementWrite(force);
             achievements.Pump();
             if (observeOriginalAchievements && (force || DateTime.UtcNow >= nextOriginalAchievementObservation))
             {
@@ -119,37 +121,82 @@ internal sealed partial class RecreateGame
                 Console.WriteLine($"achievements state={achievements.BackendState} pending={achievements.PendingDeliveryCount} diagnostic={achievements.Diagnostic}");
                 achievementBackendStatus = status;
             }
-            if (!force && DateTime.UtcNow < nextAchievementRetry)
+            if (!writeComplete || !force && DateTime.UtcNow < nextAchievementRetry)
             {
                 return;
             }
-            EnemyDefeatedEvent[] finalized = session.State.PendingAchievementFacts.Where(fact => fact.Facts.AcceptedOutcome is not null).ToArray();
-            BattleKillTotalObservedEvent[] observations = session.State.PendingAchievementObservations.ToArray();
-            OriginalAchievementObservedEvent[] originalObservations = session.State.PendingOriginalAchievementObservations.ToArray();
-            OriginalAchievementActionEvent[] originalActions = session.State.PendingOriginalAchievementActions.ToArray();
-            if (finalized.Length == 0 && observations.Length == 0 && originalObservations.Length == 0 && originalActions.Length == 0 || !force && DateTime.UtcNow < nextAchievementWrite && !observations.Any(fact => fact.NativeKillTotal >= 100 && !achievements.Get(AchievementRegistry.EnemiesDefeated100).Unlocked))
+            GameState state = session.State;
+            if (state.PendingAchievementObservations.IsEmpty && state.PendingOriginalAchievementObservations.IsEmpty && state.PendingOriginalAchievementActions.IsEmpty && !state.PendingAchievementFacts.Any(fact => fact.Facts.AcceptedOutcome is not null))
             {
                 return;
             }
-            BattleKillTotalObservedEvent[] acceptedObservations = observations.Take(force ? observations.Length : 256).ToArray();
-            achievements.RecordBatch(acceptedObservations);
-            session.AcknowledgeAchievementObservations(acceptedObservations);
-            EnemyDefeatedEvent[] accepted = finalized.Take(force ? finalized.Length : 256).ToArray();
-            achievements.RecordBatch(accepted);
-            session.AcknowledgeAchievementFacts(accepted);
-            OriginalAchievementObservedEvent[] acceptedOriginal = originalObservations.Take(force ? originalObservations.Length : 256).ToArray();
-            achievements.RecordBatch(acceptedOriginal);
-            session.AcknowledgeOriginalAchievementObservations(acceptedOriginal);
-            OriginalAchievementActionEvent[] acceptedActions = originalActions.Take(force ? originalActions.Length : 256).ToArray();
-            achievements.RecordBatch(acceptedActions);
-            session.AcknowledgeOriginalAchievementActions(acceptedActions);
-            nextAchievementWrite = DateTime.UtcNow.AddSeconds(1);
-            achievementFailure = null;
+            if (!force && DateTime.UtcNow < nextAchievementWrite && !state.PendingAchievementObservations.Any(fact => fact.NativeKillTotal >= 100 && !achievements.Get(AchievementRegistry.EnemiesDefeated100).Unlocked))
+            {
+                return;
+            }
+            int limit = force ? int.MaxValue : 256;
+            AchievementOutboxBatch batch = new(
+                state.PendingAchievementObservations.Take(limit).ToArray(),
+                state.PendingAchievementFacts.Where(fact => fact.Facts.AcceptedOutcome is not null).Take(limit).ToArray(),
+                state.PendingOriginalAchievementObservations.Take(limit).ToArray(),
+                state.PendingOriginalAchievementActions.Take(limit).ToArray());
+            if (!achievements.TryRecordOutbox(batch, defer: !force))
+            {
+                pendingAchievementWrite = batch;
+                return;
+            }
+            AcknowledgeAchievementWrite(batch);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             ReportAchievementFailure(exception.Message);
         }
+    }
+
+    private bool CompleteAchievementWrite(bool force)
+    {
+        if (pendingAchievementWrite is not { } batch)
+        {
+            return true;
+        }
+        try
+        {
+            if (!achievements!.TryCompleteDeferredRecord(wait: force))
+            {
+                return false;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            pendingAchievementWrite = null;
+            ReportAchievementFailure(exception.Message);
+            return force;
+        }
+        pendingAchievementWrite = null;
+        AcknowledgeAchievementWrite(batch);
+        return true;
+    }
+
+    private void AcknowledgeAchievementWrite(AchievementOutboxBatch batch)
+    {
+        if (batch.Observations.Count != 0)
+        {
+            session.AcknowledgeAchievementObservations(batch.Observations);
+        }
+        if (batch.Defeats.Count != 0)
+        {
+            session.AcknowledgeAchievementFacts(batch.Defeats);
+        }
+        if (batch.OriginalObservations.Count != 0)
+        {
+            session.AcknowledgeOriginalAchievementObservations(batch.OriginalObservations);
+        }
+        if (batch.OriginalActions.Count != 0)
+        {
+            session.AcknowledgeOriginalAchievementActions(batch.OriginalActions);
+        }
+        nextAchievementWrite = DateTime.UtcNow.AddSeconds(1);
+        achievementFailure = null;
     }
 
     private void ReportAchievementFailure(string message)

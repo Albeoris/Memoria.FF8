@@ -390,6 +390,58 @@ public sealed class AchievementTests
     }
 
     [Fact]
+    public void DeferredRecordPumpsCallbacksAndOrdersRemoteWritesAfterTheLocalReceipt()
+    {
+        using ManualResetEventSlim started = new();
+        using ManualResetEventSlim release = new();
+        int ownerThread = Environment.CurrentManagedThreadId;
+        MemoryRepository repository = new();
+        repository.BeforeSave = () =>
+        {
+            if (Environment.CurrentManagedThreadId == ownerThread)
+            {
+                throw new IOException("Delivery tried to write before the deferred receipt.");
+            }
+            started.Set();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        };
+        FakeBackend backend = new() { Identity = OwnerA, Counter = 90 };
+        using AchievementService service = new(Registry(), repository, backend, Bindings);
+        List<int> notificationThreads = [];
+        service.Committed += _ => notificationThreads.Add(Environment.CurrentManagedThreadId);
+        EnemyDefeatedEvent fact = Fact("deferred", 100, OwnerA);
+        AchievementOutboxBatch outbox = new([], [fact], [], []);
+        try
+        {
+            Assert.False(service.TryRecordOutbox(outbox, defer: true));
+            Assert.True(started.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.False(service.TryCompleteDeferredRecord());
+            service.Pump();
+            Assert.Equal(1, backend.PumpCalls);
+            Assert.Empty(backend.Submitted);
+            Assert.Equal(0, repository.SaveCount);
+            Assert.False(service.Get(Official).Unlocked);
+
+            release.Set();
+            Assert.True(service.TryCompleteDeferredRecord(wait: true));
+            Assert.Equal(ownerThread, Assert.Single(notificationThreads));
+            Assert.Equal(1, repository.Profile.Revision);
+            Assert.True(service.Get(Official).Unlocked);
+            Assert.True(service.TryRecordOutbox(outbox, defer: true));
+            repository.BeforeSave = null;
+            service.Flush();
+            AchievementDeliveryBatch batch = Assert.Single(backend.Submitted);
+            Assert.True(batch.Revision > 1);
+            Assert.Contains(fact.EventId.Value, repository.Profile.Receipts[fact.ContextId.Value]);
+            Assert.Equal(100, batch.Targets[Official.Value]);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
     public void ConfirmedRemoteProgressImportsWithoutContributionsAndRemainsOwnerSpecific()
     {
         MemoryRepository repository = new();
@@ -633,10 +685,12 @@ public sealed class AchievementTests
     {
         public AchievementProfile Profile { get; private set; } = new();
         public bool FailSave { get; set; }
+        public Action? BeforeSave { get; set; }
         public int SaveCount { get; private set; }
         public AchievementProfile Load() => System.Text.Json.JsonSerializer.Deserialize<AchievementProfile>(System.Text.Json.JsonSerializer.Serialize(Profile))!;
         public void Save(AchievementProfile profile)
         {
+            BeforeSave?.Invoke();
             if (FailSave)
             {
                 throw new IOException("Test disk failure");

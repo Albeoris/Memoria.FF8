@@ -11,12 +11,23 @@ public sealed class AchievementService : IAchievementService, IDisposable
     private readonly IAchievementBackend backend;
     private readonly IReadOnlyList<AchievementBinding> bindings;
     private AchievementProfile profile;
+    private DeferredRecord? deferredRecord;
     private AchievementOwner? activeOwner;
     private FileStream? destinationLock;
     private long? submittedRevision;
     private DateTime nextAttempt;
     private int failures;
     private bool disposed;
+
+    private sealed class PreparedRecord(AchievementProfile current)
+    {
+        public readonly AchievementProfile Profile = current.Copy();
+        public readonly HashSet<string> CopiedContexts = new(StringComparer.Ordinal);
+        public readonly List<AchievementChange> Changes = [];
+    }
+
+    private sealed record DeferredRecord(PreparedRecord Record, Task Save);
+
     public event Action<AchievementChange>? Committed;
     public AchievementBackendState BackendState => backend.State;
     public string? Diagnostic { get; private set; }
@@ -81,8 +92,81 @@ public sealed class AchievementService : IAchievementService, IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(facts);
-        AchievementProfile next = profile.Copy();
-        HashSet<string> copiedContexts = new(StringComparer.Ordinal);
+        if (facts.Count == 0)
+        {
+            return;
+        }
+        TryCompleteDeferredRecord(wait: true);
+        PreparedRecord record = new(profile);
+        AddRecordFacts(record, facts);
+        RecordPrepared(record, defer: false);
+    }
+
+    /// <summary>Records the gameplay outbox in one ordered transaction. Changes are published on the owner thread after durability.</summary>
+    /// <returns>True when the receipts are durable. For a deferred write the caller must complete it before acknowledging any facts.</returns>
+    public bool TryRecordOutbox(AchievementOutboxBatch batch, bool defer)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(batch);
+        if (deferredRecord is not null)
+        {
+            throw new InvalidOperationException("Complete the pending achievement record before starting another write.");
+        }
+        if (batch.IsEmpty)
+        {
+            return true;
+        }
+        PreparedRecord record = new(profile);
+        AddRecordFacts(record, batch.Observations);
+        AddRecordFacts(record, batch.Defeats);
+        AddRecordFacts(record, batch.OriginalObservations);
+        AddRecordFacts(record, batch.OriginalActions);
+        return RecordPrepared(record, defer);
+    }
+
+    private bool RecordPrepared(PreparedRecord record, bool defer)
+    {
+        if (record.CopiedContexts.Count == 0)
+        {
+            return true;
+        }
+        AchievementProfile next = record.Profile;
+        if (!defer)
+        {
+            Commit(next);
+            PresentRecordChanges(record.Changes);
+            return true;
+        }
+        next.Revision = checked(profile.Revision + 1);
+        deferredRecord = new(record, Task.Run(() => repository.Save(next)));
+        return false;
+    }
+
+    public bool TryCompleteDeferredRecord(bool wait = false)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (deferredRecord is not { } pending)
+        {
+            return true;
+        }
+        if (!wait && !pending.Save.IsCompleted)
+        {
+            return false;
+        }
+        deferredRecord = null;
+        pending.Save.GetAwaiter().GetResult();
+        profile = pending.Record.Profile;
+        PresentRecordChanges(pending.Record.Changes);
+        return true;
+    }
+
+    private void AddRecordFacts<TEvent>(PreparedRecord record, IReadOnlyList<TEvent> facts) where TEvent : struct, IAchievementEvent
+    {
+        if (facts.Count == 0)
+        {
+            return;
+        }
+        AchievementProfile next = record.Profile;
         Dictionary<string, AchievementChange> changes = new(StringComparer.Ordinal);
         foreach (TEvent fact in facts)
         {
@@ -94,7 +178,7 @@ public sealed class AchievementService : IAchievementService, IDisposable
                 continue;
             }
             var contributions = registry.Evaluate(fact).ToArray();
-            if (copiedContexts.Add(fact.ContextId.Value))
+            if (record.CopiedContexts.Add(fact.ContextId.Value))
             {
                 receipts = receipts is null ? new(StringComparer.Ordinal) : new(receipts, StringComparer.Ordinal);
                 next.Receipts[fact.ContextId.Value] = receipts;
@@ -123,12 +207,12 @@ public sealed class AchievementService : IAchievementService, IDisposable
                 }
             }
         }
-        if (copiedContexts.Count == 0)
-        {
-            return;
-        }
-        Commit(next);
-        foreach (AchievementChange change in changes.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value))
+        record.Changes.AddRange(changes.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value));
+    }
+
+    private void PresentRecordChanges(List<AchievementChange> changes)
+    {
+        foreach (AchievementChange change in changes)
         {
             // Subscriber failure cannot undo a committed receipt or cause duplicate evaluation.
             if (Committed is { } subscribers)
@@ -146,7 +230,7 @@ public sealed class AchievementService : IAchievementService, IDisposable
                 }
             }
         }
-        if (changes.Values.Any(change => change.NewlyUnlocked))
+        if (changes.Any(change => change.NewlyUnlocked))
         {
             nextAttempt = DateTime.MinValue;
         }
@@ -158,6 +242,11 @@ public sealed class AchievementService : IAchievementService, IDisposable
         try
         {
             backend.Pump();
+            if (deferredRecord is not null)
+            {
+                // Continue dispatching platform callbacks on the owner thread. Delivery can write the same profile.
+                return;
+            }
             AchievementOwner? owner = CaptureOwner();
             if (owner != activeOwner)
             {
@@ -364,6 +453,7 @@ public sealed class AchievementService : IAchievementService, IDisposable
 
     public void Flush()
     {
+        TryCompleteDeferredRecord(wait: true);
         nextAttempt = DateTime.MinValue;
         Pump();
     }

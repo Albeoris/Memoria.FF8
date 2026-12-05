@@ -62,6 +62,12 @@ public interface IAchievementService
     event Action<AchievementChange>? Committed;
 }
 
+/// <summary>One bounded cut of the gameplay outbox, in the order its event types are evaluated.</summary>
+public sealed record AchievementOutboxBatch(IReadOnlyList<BattleKillTotalObservedEvent> Observations, IReadOnlyList<EnemyDefeatedEvent> Defeats, IReadOnlyList<OriginalAchievementObservedEvent> OriginalObservations, IReadOnlyList<OriginalAchievementActionEvent> OriginalActions)
+{
+    public bool IsEmpty => Observations.Count == 0 && Defeats.Count == 0 && OriginalObservations.Count == 0 && OriginalActions.Count == 0;
+}
+
 /// <summary>Handlers return nonnegative contributions and must be pure functions of the immutable fact.</summary>
 public sealed class AchievementRegistry
 {
