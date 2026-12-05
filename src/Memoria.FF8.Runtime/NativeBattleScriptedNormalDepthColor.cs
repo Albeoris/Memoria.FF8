@@ -59,6 +59,12 @@ public static class NativeBattleScriptedNormalDepthColor
 
     private static NativeBattleScriptedColorRegisters ApplyDepthCue(PreparedColor prepared, short cue, NativeBattleScriptedColorRegisters registers)
     {
+        NativeBattleScriptedNormalColor.ColorResult result = Calculate45EE80(prepared, cue);
+        return result.Publish(registers.Rgb[1], registers.Rgb[2], registers.NormalInput, registers.NormalInputKnown, prepared.Material, result.Flags);
+    }
+
+    internal static NativeBattleScriptedNormalColor.ColorResult Calculate45EE80(PreparedColor prepared, short cue)
+    {
         Span<int> mac = stackalloc int[3];
         Span<int> ir = stackalloc int[3];
         ReadOnlySpan<uint> irFlags = stackalloc uint[3] { 0x81000000, 0x80800000, 0x00400000 };
@@ -86,7 +92,6 @@ public static class NativeBattleScriptedNormalDepthColor
             }
             output |= (uint)Math.Clamp(rgb, 0, 255) << (channel * 8);
         }
-        NativeBattleScriptedNormalColor.ColorResult result = new(mac[0], mac[1], mac[2], ir[0], ir[1], ir[2], output, flags);
-        return result.Publish(registers.Rgb[1], registers.Rgb[2], registers.NormalInput, registers.NormalInputKnown, prepared.Material, flags);
+        return new(mac[0], mac[1], mac[2], ir[0], ir[1], ir[2], output, flags);
     }
 }
