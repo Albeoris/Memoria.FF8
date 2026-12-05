@@ -57,7 +57,17 @@ internal static class NativeBattleGilgameshVisuals
         {
             return primitive;
         }
-        return primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 397 + (int)(primitive.Words[1] >> 24)) }, world[0], world[1], world[2], world.Count == 4 ? world[3] : default, checked((byte)world.Count)) { SourceDepths = new(primitive.VertexPayload4[0], primitive.VertexPayload4[1], primitive.VertexPayload4[2], primitive.VertexPayload4[3]), UseSourceDepths = true } };
+        return CaptureCorners(primitive, identity, world[0], world[1], world[2], world.Count == 4 ? world[3] : default, checked((byte)world.Count));
+    }
+
+    internal static NativeBattleGeometryPrimitive CaptureCorners(NativeBattleGeometryPrimitive primitive, NativeBattlePilotVisualIdentity identity, ReadOnlySpan<System.Numerics.Vector3> world)
+    {
+        return CaptureCorners(primitive, identity, world[0], world[1], world[2], world.Length == 4 ? world[3] : default, checked((byte)world.Length));
+    }
+
+    private static NativeBattleGeometryPrimitive CaptureCorners(NativeBattleGeometryPrimitive primitive, NativeBattlePilotVisualIdentity identity, System.Numerics.Vector3 a, System.Numerics.Vector3 b, System.Numerics.Vector3 c, System.Numerics.Vector3 d, byte count)
+    {
+        return primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 397 + (int)(primitive.Words[1] >> 24)) }, a, b, c, d, count) { SourceDepths = new(primitive.VertexPayload4[0], primitive.VertexPayload4[1], primitive.VertexPayload4[2], primitive.VertexPayload4[3]), UseSourceDepths = true } };
     }
 
     internal static NativeBattleGfGeometryBatch Depths(NativeBattleGfGeometryBatch batch)

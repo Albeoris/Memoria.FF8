@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Numerics;
 
 namespace Memoria.FF8.Runtime;
 
@@ -50,6 +51,8 @@ public static partial class NativeBattleZantetsukenRendering
         private NativeBattleGeometryRegisterStep? registers;
         private NativeBattleLightBackTransform.PreparedTransform? plane;
         private Dictionary<NativeBattleVector, NativeBattleLightBackTransform.Result>? planeVertices;
+        private ProjectionMatrix? mainProjection;
+        private ProjectionMatrix? alternateProjection;
         private int allocated;
         private readonly Dictionary<int, NativeBattleVector>? capturedPoints;
         private int capturedObject;
@@ -112,6 +115,8 @@ public static partial class NativeBattleZantetsukenRendering
                 }
                 capturedObject = index;
                 planeVertices?.Clear();
+                mainProjection?.ClearVertices();
+                alternateProjection?.ClearVertices();
                 NativeBattleZantetsukenRenderObject selected = objects[index];
                 selected.Mesh.Validate();
                 TransformVertices(selected.Mesh);
@@ -151,6 +156,7 @@ public static partial class NativeBattleZantetsukenRendering
 
         private NativeBattleGeometryRegisterStep Registers => registers ?? new(memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), memory.ScriptedColorRegisters ?? NativeBattleScriptedColorRegisters.Unknown());
         private NativeBattleScriptedGraphicsMemory Controls => memory.ScriptedGraphics ?? throw new NotSupportedException("Zantetsuken drawing requires its actual projection and depth averaging controls.");
+        private ProjectionMatrix CurrentProjection => (capturedMatrixRole == 0 ? mainProjection : alternateProjection) ?? throw new NotSupportedException("Zantetsuken requires its current draw matrix.");
         private void Publish(NativeBattleGeometryRegisterStep step) => registers = step;
 
         private NativeBattleLightBackTransform.Result EvaluatePlane(NativeBattleVector vertex)
@@ -167,9 +173,22 @@ public static partial class NativeBattleZantetsukenRendering
 
         private void LoadMatrix(NativeBattlePackedMatrix32 matrix, int capturedRole = 0)
         {
-            short? padding = matrix.Known[18] && matrix.Known[19] ? BinaryPrimitives.ReadInt16LittleEndian(matrix.Bytes.AsSpan().Slice(18, 2)) : null;
+            ref ProjectionMatrix? cached = ref (capturedRole == 0 ? ref mainProjection : ref alternateProjection);
             NativeBattleGeometryRegisterStep step = Registers;
-            Publish(step with { Geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, matrix.ReadMatrix(), true, true, padding) });
+            NativeBattleGeometryRegisters geometry;
+            if (cached is null)
+            {
+                short? padding = matrix.Known[18] && matrix.Known[19] ? BinaryPrimitives.ReadInt16LittleEndian(matrix.Bytes.AsSpan(18, 2)) : null;
+                NativeBattleActionMatrix value = matrix.ReadMatrix();
+                geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, value, true, true, padding);
+                cached = new(value, geometry.Rotation20, geometry.Translation, inputs.Projection);
+            }
+            else
+            {
+                step.Geometry.Validate();
+                geometry = step.Geometry with { Rotation20 = cached.Rotation, Translation = cached.Translation };
+            }
+            Publish(step with { Geometry = geometry });
             capturedMatrixRole = capturedRole;
         }
 
@@ -184,13 +203,13 @@ public static partial class NativeBattleZantetsukenRendering
                     throw new InvalidDataException("Zantetsuken vertex group leaves its actual current bone or source owner.");
                 }
                 NativeBattleGeometryRegisterStep step = Registers;
-                step = step with { Geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, inputs.Bones[group.Bone], true, true, inputs.ReadBonePadding(group.Bone)) };
+                NativeBattleActionMatrix matrix = inputs.Bones[group.Bone];
+                step = step with { Geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, matrix, true, true, inputs.ReadBonePadding(group.Bone)) };
                 for (int index = 0; index < group.Count; index++)
                 {
                     ReadOnlySpan<byte> bytes = group.Bytes.AsSpan().Slice(index * 6, 6);
                     NativeBattleVector point = new(BinaryPrimitives.ReadInt16LittleEndian(bytes), BinaryPrimitives.ReadInt16LittleEndian(bytes[2..]), BinaryPrimitives.ReadInt16LittleEndian(bytes[4..]));
-                    step = NativeBattleGeometry.LoadVector(step, 0, point, 0);
-                    step = NativeBattleGeometry.Transform(step);
+                    step = step with { Colors = NativeBattleGeometry.TransformLoadedVector0(step, matrix, point, 0) };
                     for (int lane = 0; lane < 3; lane++)
                     {
                         scratch = Word(scratch, destination + lane * 2, unchecked((short)step.Colors.Ir[lane]!.Value));
@@ -203,43 +222,49 @@ public static partial class NativeBattleZantetsukenRendering
 
         private void ProcessFace(NativeBattleRawPolygon polygon)
         {
-            byte[] face = polygon.Bytes.ToArray();
+            ReadOnlySpan<byte> face = polygon.Bytes.AsSpan();
             int count = polygon.Quad ? 4 : 3;
-            int[] indices = Enumerable.Range(0, count).Select(index => BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(index * 2, 2)) & 0xFFF).ToArray();
-            ushort[] uvs = polygon.Quad
-                ? [BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(8)), BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(12)), BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(16)), BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(18))]
-                : [BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(8)), BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(12)), BinaryPrimitives.ReadUInt16LittleEndian(face.AsSpan(6))];
-            uint firstUv = BinaryPrimitives.ReadUInt32LittleEndian(face.AsSpan(8));
-            uint secondUv = BinaryPrimitives.ReadUInt32LittleEndian(face.AsSpan(12));
+            Span<int> indices = stackalloc int[count];
+            for (int index = 0; index < count; index++)
+            {
+                indices[index] = BinaryPrimitives.ReadUInt16LittleEndian(face[(index * 2)..]) & 0xFFF;
+            }
+            ushort a = BinaryPrimitives.ReadUInt16LittleEndian(face[8..]);
+            ushort b = BinaryPrimitives.ReadUInt16LittleEndian(face[12..]);
+            ushort c = BinaryPrimitives.ReadUInt16LittleEndian(face[(polygon.Quad ? 16 : 6)..]);
+            uint firstUv = BinaryPrimitives.ReadUInt32LittleEndian(face[8..]);
+            uint secondUv = BinaryPrimitives.ReadUInt32LittleEndian(face[12..]);
             if (stage)
             {
-                temporary = Put(temporary, 0x20, BinaryPrimitives.ReadUInt32LittleEndian(face.AsSpan(polygon.Quad ? 20 : 16)) & 0x02FFFFFF);
+                temporary = Put(temporary, 0x20, BinaryPrimitives.ReadUInt32LittleEndian(face[(polygon.Quad ? 20 : 16)..]) & 0x02FFFFFF);
             }
             temporary = Put(temporary, 0x24, firstUv);
             temporary = Put(temporary, 0x28, secondUv);
             capturedTriangle = 0;
-            if (!Triangle([indices[0], indices[1], indices[2]], [uvs[0], uvs[1], uvs[2]], true))
+            if (!Triangle(indices[..3], [a, b, c], true))
             {
                 return;
             }
             if (polygon.Quad)
             {
                 capturedTriangle = 1;
-                Triangle([indices[3], indices[1], indices[2]], [uvs[3], uvs[1], uvs[2]], false);
+                ushort d = BinaryPrimitives.ReadUInt16LittleEndian(face[18..]);
+                Triangle([indices[3], indices[1], indices[2]], [d, b, c], false);
             }
         }
 
-        private bool Triangle(int[] indices, ushort[] uv, bool initial)
+        private bool Triangle(ReadOnlySpan<int> indices, ReadOnlySpan<ushort> uv, bool initial)
         {
             capturedPart = 0;
-            Span<NativeBattleVector> vertices = stackalloc NativeBattleVector[3];
-            NativeBattleGeometryRegisterStep step = Registers;
+            Span<NativeBattleGeometry.LoadedProjectionVertex> vertices = stackalloc NativeBattleGeometry.LoadedProjectionVertex[3];
+            ProjectionMatrix projection = CurrentProjection;
             for (int index = 0; index < 3; index++)
             {
-                temporary = Copy(scratch, checked(indices[index] * 8), temporary, 0x48 + index * 16, 8);
-                step = LoadVertex(step, index, 0x48 + index * 16, out vertices[index]);
+                int offset = 0x48 + index * 16;
+                temporary = Copy(scratch, checked(indices[index] * 8), temporary, offset, 8);
+                vertices[index] = ReadVertex(offset);
             }
-            step = NativeBattleGeometry.ProjectTriple(step, inputs.Projection, Controls.Dqa, Controls.Dqb);
+            NativeBattleGeometryRegisterStep step = ProjectVertices(Registers, vertices, [0x48, 0x58, 0x68], projection);
             uint flags = step.Colors.Flags!.Value;
             temporary = Put(temporary, 0x44, flags);
             for (int index = 0; index < 3; index++)
@@ -266,7 +291,7 @@ public static partial class NativeBattleZantetsukenRendering
             // The first two evaluations supply IR1 for edge classification. The third also leaves the complete MAC/IR/FLAG state.
             for (int index = 0; index < 3; index++)
             {
-                light = EvaluatePlane(vertices[index]);
+                light = EvaluatePlane(vertices[index].Position);
                 distance[index] = light.FirstIr ?? throw new NotSupportedException("Zantetsuken plane distance requires its actually loaded first light row and back control.");
                 temporary = Put(temporary, 0x80 + index * 16, 0);
                 temporary = Put(temporary, 0x84 + index * 16, unchecked((uint)distance[index]));
@@ -309,19 +334,63 @@ public static partial class NativeBattleZantetsukenRendering
         }
     }
 
+    private sealed class ProjectionMatrix(NativeBattleActionMatrix matrix, ImmutableArray<byte?> rotation, ImmutableArray<int?> translation, NativeBattleCameraProjection projection)
+    {
+        private readonly Dictionary<NativeBattleVector, NativeBattleModuleProjectionObservation> vertices = new();
+        private Dictionary<NativeBattleVector, Vector3>? worlds;
+
+        internal ImmutableArray<byte?> Rotation => rotation;
+        internal ImmutableArray<int?> Translation => translation;
+
+        internal void ClearVertices()
+        {
+            vertices.Clear();
+            worlds?.Clear();
+        }
+
+        internal NativeBattleModuleProjectionObservation Project(NativeBattleVector vertex, bool originalVertex)
+        {
+            if (!originalVertex)
+            {
+                return NativeBattleModuleProjection.Observe45FE10(matrix, vertex, projection);
+            }
+            if (!vertices.TryGetValue(vertex, out NativeBattleModuleProjectionObservation observation))
+            {
+                observation = NativeBattleModuleProjection.Observe45FE10(matrix, vertex, projection);
+                vertices.Add(vertex, observation);
+            }
+            return observation;
+        }
+
+        internal Vector3 World(NativeBattleVector vertex, bool originalVertex)
+        {
+            if (!originalVertex)
+            {
+                return CaptureWorld(vertex);
+            }
+            Dictionary<NativeBattleVector, Vector3> cached = worlds ??= new();
+            if (!cached.TryGetValue(vertex, out Vector3 world))
+            {
+                world = CaptureWorld(vertex);
+                cached.Add(vertex, world);
+            }
+            return world;
+        }
+
+        private Vector3 CaptureWorld(NativeBattleVector vertex) => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, vertex), projection);
+    }
+
     private static NativeBattleEffectArena Word(NativeBattleEffectArena arena, int offset, short value)
     {
-        byte[] bytes = new byte[2];
-        BinaryPrimitives.WriteInt16LittleEndian(bytes, value);
-        return arena.Write(offset, bytes);
+        arena.WriteUInt16(offset, unchecked((ushort)value));
+        return arena;
     }
-    private static uint Read(NativeBattleEffectArena arena, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(arena.Read(offset, 4));
-    private static short Short(NativeBattleEffectArena arena, int offset) => BinaryPrimitives.ReadInt16LittleEndian(arena.Read(offset, 2));
+    private static uint Read(NativeBattleEffectArena arena, int offset) => arena.ReadUInt32(offset);
+    private static short Short(NativeBattleEffectArena arena, int offset) => arena.ReadInt16(offset);
     private static NativeBattleEffectArena Put(NativeBattleEffectArena arena, int offset, uint value)
     {
-        byte[] bytes = new byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
-        return arena.Write(offset, bytes);
+        arena.WriteUInt32(offset, value);
+        return arena;
     }
     private static NativeBattleEffectArena Pointer(NativeBattleEffectArena arena, int offset, uint? value) => value is uint address ? Put(arena, offset, address) : arena.MarkUnknown(offset, 4);
     private static NativeBattleEffectArena Copy(NativeBattleEffectArena source, int sourceOffset, NativeBattleEffectArena destination, int destinationOffset, int length) => NativeBattleEffectNodeContextMemory.Copy(source, sourceOffset, destination, destinationOffset, length);

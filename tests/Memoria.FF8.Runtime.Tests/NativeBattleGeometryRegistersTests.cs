@@ -339,6 +339,39 @@ public sealed class NativeBattleGeometryRegistersTests
         Assert.Equal(0u, averaged.Colors.Flags);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Prepared_projection_publishes_the_same_packed_vectors_and_fifos_as_the_sequential_instructions(bool knownFirstPadding)
+    {
+        NativeBattleGeometryRegisterStep initial = Seed();
+        NativeBattleActionMatrix matrix = new([8192, 0, 0, 0, 4096, 0, 0, 0, 4096], 17, -63, 180, 4096);
+        initial = initial with { Geometry = NativeBattleGeometry.LoadMatrix(initial.Geometry, matrix, true, true, null) };
+        NativeBattleCameraProjection projection = Projection(150);
+        const short dqa = -1024;
+        const int dqb = 0x800000;
+        NativeBattleGeometry.LoadedProjectionVertex first = Prepare(new(30000, 50, 900), knownFirstPadding ? (short)17 : null);
+        NativeBattleGeometry.LoadedProjectionVertex second = Prepare(new(-10, -20, -150), 22);
+        NativeBattleGeometry.LoadedProjectionVertex third = Prepare(new(5, 6, 1300), null);
+        NativeBattleGeometry.LoadedProjectionVertex fourth = Prepare(new(7, 8, 1600), 33);
+
+        NativeBattleGeometryRegisterStep sequential = NativeBattleGeometry.LoadVector(initial, 0, first.Position, first.Padding);
+        sequential = NativeBattleGeometry.LoadVector(sequential, 1, second.Position, second.Padding);
+        sequential = NativeBattleGeometry.LoadVector(sequential, 2, third.Position, third.Padding);
+        sequential = NativeBattleGeometry.ProjectTriple(sequential, projection, dqa, dqb);
+        NativeBattleGeometryRegisterStep batched = NativeBattleGeometry.ProjectLoadedTriple(initial, [first, second, third], dqa, dqb);
+        Assert.Equal(JsonSerializer.Serialize(sequential), JsonSerializer.Serialize(batched));
+
+        sequential = NativeBattleGeometry.ProjectSingle(NativeBattleGeometry.LoadVector(sequential, 0, fourth.Position, fourth.Padding), projection, dqa, dqb);
+        batched = NativeBattleGeometry.ProjectLoadedSingle(batched, fourth, dqa, dqb);
+        Assert.Equal(JsonSerializer.Serialize(sequential), JsonSerializer.Serialize(batched));
+
+        NativeBattleGeometry.LoadedProjectionVertex Prepare(NativeBattleVector position, short? padding)
+        {
+            return new(position, padding, NativeBattleModuleProjection.Observe45FE10(matrix, position, projection));
+        }
+    }
+
     [Fact]
     public void Projection_negative_cue_clamps_IR0_and_preserves_wrapped_full_MAC0()
     {

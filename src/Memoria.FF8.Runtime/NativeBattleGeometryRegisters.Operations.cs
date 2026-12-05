@@ -287,6 +287,43 @@ public static class NativeBattleGeometry
             [step.Geometry.Sz[3], first.Projected.Depth, second.Projected.Depth, third.Projected.Depth]);
     }
 
+    internal readonly record struct LoadedProjectionVertex(NativeBattleVector Position, short? Padding, NativeBattleModuleProjectionObservation Observation);
+
+    internal static NativeBattleGeometryRegisterStep ProjectLoadedTriple(NativeBattleGeometryRegisterStep step, ReadOnlySpan<LoadedProjectionVertex> vertices, short dqa, int dqb)
+    {
+        Validate(step);
+        Span<byte?> v0 = stackalloc byte?[8];
+        Span<byte?> v1 = stackalloc byte?[8];
+        Span<byte?> v2 = stackalloc byte?[8];
+        PackVector(v0, vertices[0].Position, vertices[0].Padding);
+        PackVector(v1, vertices[1].Position, vertices[1].Padding);
+        PackVector(v2, vertices[2].Position, vertices[2].Padding);
+        NativeBattleModuleProjectedVertex first = vertices[0].Observation.Projected;
+        NativeBattleModuleProjectedVertex second = vertices[1].Observation.Projected;
+        NativeBattleModuleProjectionObservation third = vertices[2].Observation;
+        ProjectionControls controls = CalculateProjectionControls(third, first.Flags | second.Flags | third.Projected.Flags, dqa, dqb);
+        NativeBattleGeometryRegisters geometry = step.Geometry with
+        {
+            V1 = v1.ToImmutableArray(),
+            V2 = v2.ToImmutableArray(),
+            Sxy = [first.Screen, second.Screen, third.Projected.Screen],
+            Sz = [step.Geometry.Sz[3], first.Depth, second.Depth, third.Projected.Depth],
+            Mac0 = controls.Mac0
+        };
+        return new(geometry, PublishMacState(step.Colors, third.X, third.Y, third.Z, controls.Flags, controls.Ir0, CaptureVector0(v0)));
+    }
+
+    internal static NativeBattleGeometryRegisterStep ProjectLoadedSingle(NativeBattleGeometryRegisterStep step, LoadedProjectionVertex vertex, short dqa, int dqb)
+    {
+        Validate(step);
+        Span<byte?> v0 = stackalloc byte?[8];
+        PackVector(v0, vertex.Position, vertex.Padding);
+        NativeBattleModuleProjectionObservation observed = vertex.Observation;
+        return PublishProjection(step, observed, observed.Projected.Flags, dqa, dqb,
+            [step.Geometry.Sxy[1], step.Geometry.Sxy[2], observed.Projected.Screen],
+            [step.Geometry.Sz[1], step.Geometry.Sz[2], step.Geometry.Sz[3], observed.Projected.Depth], CaptureVector0(v0));
+    }
+
     internal static NativeBattleGeometryRegisterStep ProjectRectangle(NativeBattleGeometryRegisterStep step, ref NativeBattleActionMatrix? retainedMatrix, ReadOnlySpan<NativeBattleVector> corners, short? v1Padding, short? v2Padding, short? v0Padding, NativeBattleCameraProjection projection, short zsf3, short dqa, int dqb, Span<NativeBattleModuleProjectedVertex> projected, out uint average)
     {
         Validate(step);

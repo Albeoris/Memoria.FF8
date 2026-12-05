@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -7,9 +9,9 @@ public static partial class NativeBattleZantetsukenRendering
 {
     public static NativeBattleEffectArena Intersect(NativeBattleEffectArena temporary, int startOffset, int endOffset, int destinationOffset)
     {
-        int[] start = [Short(temporary, startOffset), Short(temporary, startOffset + 2), Short(temporary, startOffset + 4)];
-        int[] delta = [Short(temporary, endOffset) - start[0], Short(temporary, endOffset + 2) - start[1], Short(temporary, endOffset + 4) - start[2]];
-        int[] normal = [Short(temporary, 0xA8), Short(temporary, 0xAA), Short(temporary, 0xAC)];
+        Span<int> start = stackalloc int[] { Short(temporary, startOffset), Short(temporary, startOffset + 2), Short(temporary, startOffset + 4) };
+        Span<int> delta = stackalloc int[] { Short(temporary, endOffset) - start[0], Short(temporary, endOffset + 2) - start[1], Short(temporary, endOffset + 4) - start[2] };
+        Span<int> normal = stackalloc int[] { Short(temporary, 0xA8), Short(temporary, 0xAA), Short(temporary, 0xAC) };
         int denominator = unchecked(normal[0] * delta[0] + normal[1] * delta[1] + normal[2] * delta[2]) >> 12;
         if (denominator == 0)
         {
@@ -44,18 +46,23 @@ public static partial class NativeBattleZantetsukenRendering
                 LoadMatrix(inputs.Main);
                 return;
             }
-            int[] row = inputs.ClipIndices.AsSpan().Slice(mask * 8, 8).ToArray().Select(value => checked(0x48 + (int)value * 16)).ToArray();
+            ReadOnlySpan<uint> source = inputs.ClipIndices.AsSpan(mask * 8, 8);
+            Span<int> row = stackalloc int[source.Length];
+            for (int index = 0; index < source.Length; index++)
+            {
+                row[index] = checked(0x48 + (int)source[index] * 16);
+            }
             bool positive = unchecked((int)Read(temporary, row[3] + 12)) > 0;
             bool secondQuad = mask is 3 or 5 or 6;
-            int[] first = row.Take(3).ToArray();
-            int[] second = row.Skip(4).Take(secondQuad ? 4 : 3).ToArray();
+            ReadOnlySpan<int> first = row[..3];
+            ReadOnlySpan<int> second = row.Slice(4, secondQuad ? 4 : 3);
             Emit(positive ? second : first, false, true);
             LoadMatrix(inputs.Alternate, 1);
             Emit(positive ? first : second, unchecked((int)Read(temporary, 0x38)) <= 0, true);
             LoadMatrix(inputs.Main);
         }
 
-        private NativeBattleGeometryRegisterStep LoadVertex(NativeBattleGeometryRegisterStep step, int slot, int offset, out NativeBattleVector vector)
+        private NativeBattleGeometry.LoadedProjectionVertex ReadVertex(int offset)
         {
             Span<byte> bytes = stackalloc byte[8];
             Span<bool> known = stackalloc bool[8];
@@ -64,27 +71,39 @@ public static partial class NativeBattleZantetsukenRendering
             {
                 throw new NotSupportedException("Zantetsuken clipping requires its actually transformed vertex coordinates.");
             }
-            vector = new(BinaryPrimitives.ReadInt16LittleEndian(bytes), BinaryPrimitives.ReadInt16LittleEndian(bytes[2..]), BinaryPrimitives.ReadInt16LittleEndian(bytes[4..]));
+            NativeBattleVector vector = new(BinaryPrimitives.ReadInt16LittleEndian(bytes), BinaryPrimitives.ReadInt16LittleEndian(bytes[2..]), BinaryPrimitives.ReadInt16LittleEndian(bytes[4..]));
             short? w = known[6] && known[7] ? BinaryPrimitives.ReadInt16LittleEndian(bytes[6..]) : null;
             if (capturedPoints is not null)
             {
                 capturedPoints[offset] = vector;
             }
-            return NativeBattleGeometry.LoadVector(step, slot, vector, w);
+            return new(vector, w, default);
         }
 
-        private void Emit(int[] offsets, bool dynamicMask, bool project)
+        private NativeBattleGeometryRegisterStep ProjectVertices(NativeBattleGeometryRegisterStep step, Span<NativeBattleGeometry.LoadedProjectionVertex> vertices, ReadOnlySpan<int> offsets, ProjectionMatrix projection)
+        {
+            NativeBattleScriptedGraphicsMemory controls = Controls;
+            for (int index = 0; index < vertices.Length; index++)
+            {
+                NativeBattleGeometry.LoadedProjectionVertex vertex = vertices[index];
+                vertices[index] = vertex with { Observation = projection.Project(vertex.Position, offsets[index] < 0x78) };
+            }
+            return NativeBattleGeometry.ProjectLoadedTriple(step, vertices, controls.Dqa, controls.Dqb);
+        }
+
+        private void Emit(ReadOnlySpan<int> offsets, bool dynamicMask, bool project)
         {
             bool quad = offsets.Length == 4;
             NativeBattleGeometryRegisterStep step = Registers;
-            NativeBattleActionMatrix? capturedMatrix = inputs.PilotIdentity.HasValue ? NativeBattleGeometry.CaptureMatrix(step.Geometry) : null;
+            ProjectionMatrix projection = CurrentProjection;
             if (project)
             {
+                Span<NativeBattleGeometry.LoadedProjectionVertex> vertices = stackalloc NativeBattleGeometry.LoadedProjectionVertex[3];
                 for (int corner = 0; corner < 3; corner++)
                 {
-                    step = LoadVertex(step, corner, offsets[corner], out _);
+                    vertices[corner] = ReadVertex(offsets[corner]);
                 }
-                step = NativeBattleGeometry.ProjectTriple(step, inputs.Projection, Controls.Dqa, Controls.Dqb);
+                step = ProjectVertices(step, vertices, offsets[..3], projection);
             }
             int size = quad ? 40 : 32;
             byte[] packet = new byte[size];
@@ -106,8 +125,10 @@ public static partial class NativeBattleZantetsukenRendering
             }
             if (quad)
             {
-                step = LoadVertex(step, 0, offsets[3], out _);
-                step = NativeBattleGeometry.ProjectSingle(step, inputs.Projection, Controls.Dqa, Controls.Dqb);
+                NativeBattleGeometry.LoadedProjectionVertex vertex = ReadVertex(offsets[3]);
+                NativeBattleScriptedGraphicsMemory controls = Controls;
+                vertex = vertex with { Observation = projection.Project(vertex.Position, offsets[3] < 0x78) };
+                step = NativeBattleGeometry.ProjectLoadedSingle(step, vertex, controls.Dqa, controls.Dqb);
             }
             for (int corner = 0; corner < offsets.Length; corner++)
             {
@@ -124,22 +145,34 @@ public static partial class NativeBattleZantetsukenRendering
             }
             uint depth = step.Geometry.Otz!.Value;
             temporary = Put(temporary, 0x40, depth);
+            ImmutableArray<uint?> depths = step.Geometry.Sz;
             ImmutableArray<int> payload = quad
-                ? step.Geometry.Sz.Select(value => unchecked((int)(value ?? throw new NotSupportedException("Zantetsuken quad proxy requires its current depth FIFO.")))).ToImmutableArray()
-                : [unchecked((int)step.Geometry.Sz[1]!.Value), unchecked((int)step.Geometry.Sz[2]!.Value), unchecked((int)step.Geometry.Sz[3]!.Value), 0];
+                ? [QuadDepth(depths[0]), QuadDepth(depths[1]), QuadDepth(depths[2]), QuadDepth(depths[3])]
+                : [unchecked((int)depths[1]!.Value), unchecked((int)depths[2]!.Value), unchecked((int)depths[3]!.Value), 0];
             int bucket = checked(inputs.TableBaseBucket + (unchecked((int)depth) >> inputs.DepthShift));
-            ImmutableArray<uint> words = Enumerable.Range(0, size / 4).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(index * 4, 4))).ToImmutableArray();
-            NativeBattleGeometryPrimitive primitive = new(bucket, words, payload);
+            uint[] words = new uint[size / 4];
+            for (int index = 0; index < words.Length; index++)
+            {
+                words[index] = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(index * 4, 4));
+            }
+            NativeBattleGeometryPrimitive primitive = new(bucket, ImmutableCollectionsMarshal.AsImmutableArray(words), payload);
             if (inputs.PilotIdentity is { } identity && capturedPoints is not null)
             {
                 int role = unchecked(((((identity.Primitive * 397 + capturedObject) * 397 + capturedFace) * 397 + capturedTriangle) * 397 + capturedMatrixRole) * 397 + capturedPart++);
-                System.Numerics.Vector3[] worlds = offsets.Select(offset => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(capturedMatrix!, capturedPoints[offset]), inputs.Projection)).ToArray();
-                primitive = NativeBattleGilgameshVisuals.Capture(primitive, identity with { Primitive = role }, worlds);
+                Span<Vector3> worlds = stackalloc Vector3[offsets.Length];
+                for (int corner = 0; corner < offsets.Length; corner++)
+                {
+                    int offset = offsets[corner];
+                    worlds[corner] = projection.World(capturedPoints[offset], offset < 0x78);
+                }
+                primitive = NativeBattleGilgameshVisuals.CaptureCorners(primitive, identity with { Primitive = role }, worlds);
             }
-            attempts.Add(new(allocated, packet.ToImmutableArray(), mask.ToImmutableArray(), primitive));
+            attempts.Add(new(allocated, ImmutableCollectionsMarshal.AsImmutableArray(packet), ImmutableCollectionsMarshal.AsImmutableArray(mask), primitive));
             allocated = checked(allocated + size);
             temporary = Pointer(temporary, 0x34, inputs.PacketAddress is uint address ? unchecked(address + (uint)allocated) : null);
             Publish(step);
+
+            static int QuadDepth(uint? value) => unchecked((int)(value ?? throw new NotSupportedException("Zantetsuken quad proxy requires its current depth FIFO.")));
 
             void Dword(int offset, uint value)
             {
