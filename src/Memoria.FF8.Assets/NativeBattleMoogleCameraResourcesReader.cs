@@ -6,9 +6,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleMoogleCameraResourcesReader
 {
-    public static NativeBattleMoogleCameraResources Read(byte[] executable)
+    public static NativeBattleMoogleCameraResources Read(byte[] executable) => Read(new NativeExecutableMemory(executable));
+
+    internal static NativeBattleMoogleCameraResources Read(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         const uint address = 0x1532C68;
         byte[] bytes = memory.Read(address, 12 * 0x48);
         ImmutableArray<NativeBattleMoogleCameraSource>.Builder sources = ImmutableArray.CreateBuilder<NativeBattleMoogleCameraSource>();
@@ -27,5 +28,5 @@ public static class NativeBattleMoogleCameraResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleMoogleCameraResources? nativeMoogleCamera;
-    public NativeBattleMoogleCameraResources ReadNativeMoogleCameraResources() => nativeMoogleCamera ??= NativeBattleMoogleCameraResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleMoogleCameraResources ReadNativeMoogleCameraResources() => nativeMoogleCamera ??= NativeBattleMoogleCameraResourcesReader.Read(ReadNativeMemory());
 }

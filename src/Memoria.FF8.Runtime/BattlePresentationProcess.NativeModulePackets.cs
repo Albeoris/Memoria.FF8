@@ -134,7 +134,7 @@ public sealed partial class BattlePresentationProcess
         int next = checked(cursor + batch.AllocationBytes);
         if (batch.AllocationBytes < 0 || next > capacity)
         {
-            throw new NotSupportedException("Native module packet batch reaches its original arena capacity.");
+            throw new NotSupportedException($"Native module packet batch of 0x{batch.AllocationBytes:X} bytes at 0x{cursor:X} leaves its 0x{capacity:X}-byte COMMON bank {bank}, buffer {process.PacketBuffer}.");
         }
         NativeBattleLogicalOrdering ordering = frame.Pending;
         // TODO(TD-009): Logical module words do not establish every physical padding byte.

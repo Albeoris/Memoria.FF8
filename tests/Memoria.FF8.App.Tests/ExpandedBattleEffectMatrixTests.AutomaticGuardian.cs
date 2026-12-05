@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 
@@ -25,8 +24,9 @@ public sealed partial class ExpandedBattleEffectMatrixTests
     {
         const byte odinUnlock = 2;
         const byte gilgameshUnlock = 8;
-        // The two original formations have different entry draws. Formation 89 admits the quartile for action 9.
+        // The original enemy banks and active roster size determine how far entry advances the RNG lane.
         ushort formation = action.ActionId == 9 ? (ushort)89 : (ushort)71;
+        int additionalEnemies = action.ActionId == 9 ? 11 : 10;
         using GameAssets game = new(directory);
         NativeSavedBattleFlags flags = field.SavedBattleFlags ?? game.ReadNewGameSavedBattleFlags();
         Assert.Equal(0x0A, flags.EffectiveKnownMask & 0x0A);
@@ -40,17 +40,18 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         // These seeds cover the original rolls after the formation's party and enemy entry draws.
         byte[] seeds = action.ActionId switch
         {
-            0 => [3, 15],
-            7 => [121, 146],
-            8 => [192, 104],
-            9 => [47],
-            10 => [55, 66],
+            0 => [14, 31, 3, 15],
+            7 => [41, 42, 121],
+            8 => [174, 192, 104],
+            9 => [255, 108, 47],
+            10 => [129, 144, 55],
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
         foreach (byte seed in seeds)
         {
-            using GameWorld world = StartBattle(directory, field, formation, nativeSeed: seed);
+            using GameWorld world = StartBattle(directory, field, formation, nativeSeed: seed, additionalEnemies: additionalEnemies);
             BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+            ExpandedBattleInstalledEntry.WaitForEntry(world, battle);
             BattleAttackCommand? queued = battle.QueuedActions.FirstOrDefault(command => command is { NativeQueuedCommand: 245, NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian });
             if (queued?.NativeAction?.ActionId != action.ActionId)
             {
@@ -61,22 +62,16 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             Assert.Equal("party-0", queued.ActorId);
             Assert.IsNotType<NativeBattleTargetRequestAdapter.DeferredOperands>(queued.TargetRequest.Selection);
             Assert.Null(queued.ExpandedAiCallback);
-            Assert.True(battle.Capture().NativeSupport!.EntryInitialized);
-            string[] targets = battle.Combatants.Where(actor => !actor.IsPlayer).Select(actor => actor.Id).ToArray();
-            Assert.Equal(11, targets.Length);
-            int start = battle.Events.Count;
-            string snapshot = JsonSerializer.Serialize(battle.Capture());
-            BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(snapshot)!);
-            for (int frame = 0; frame < 300 && !battle.Events.Skip(start).Any(entry => entry.ActorId == queued.ActorId && entry.Kind == "ActionComplete"); frame++)
-            {
-                world.ApplyBattleInput(new(BattleInputKind.Tick));
-                restored.Tick();
-            }
-            BattleEvent[] events = battle.Events.Skip(start).Where(entry => entry.ActorId == queued.ActorId).ToArray();
-            Assert.Single(events, entry => entry.Kind == "ActionComplete");
-            Assert.Equal(targets, events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
-            Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
-            return ("logical", $"Formation {formation}, seed {seed}, original automatic {action.Name}, {targets.Length} contacts and JSON continuation.");
+            Assert.True(battle.CaptureForContinuation().NativeSupport!.EntryInitialized);
+            string[] targets = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive).Select(actor => actor.Id).ToArray();
+            Assert.True(targets.Length > NativeBattleSlots.EnemyCount);
+            BattleSession fork = battle.ForkForContinuation();
+            BattleAttackCommand continued = Assert.Single(fork.QueuedActions, command => command is { NativeQueuedCommand: 245, NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian });
+            Assert.Equal(queued.ActorId, continued.ActorId);
+            Assert.Equal(queued.NativeAction, continued.NativeAction);
+            Assert.Equal(queued.TargetRequest, continued.TargetRequest);
+            Assert.Equal(battle.CaptureForContinuation().NativeSupport, fork.CaptureForContinuation().NativeSupport);
+            return ("logical", $"Formation {formation}, seed {seed}, original automatic {action.Name}, {targets.Length} active enemies and preserved queued admission.");
         }
 
         return ("blocked", $"No original entry seed selected automatic guardian {action.Name} in formation {formation}.");

@@ -31,11 +31,11 @@ public sealed record NativeBattleChoco100State([property: JsonRequired] NativeBa
         {
             throw new NotSupportedException("Native Choco100 requires its complete retained static program source.");
         }
-        if (Models is null || Models.Count > 2 || Models.Any(pair => pair.Key is not (0x2565438 or 0x2565578) || pair.Value is null || pair.Value.TaskAddress != pair.Key || pair.Value.ResourceAddress is not (0x1656DE4 or 0x19E8678)))
+        if (Models is null || Models.Count > 2 || Models.Any(pair => pair.Key is not (0x2565438 or 0x2565578) || pair.Value is null || pair.Value.TaskAddress != pair.Key || pair.Value.ResourceAddress is not (0x1656DE4 or NativeBattleChoco100LoadedModelResources.ClassicAddress or NativeBattleChoco100LoadedModelResources.RemasteredAddress)))
         {
             throw new InvalidDataException("Native Choco100 model decoder owners must match their two physical task slots.");
         }
-        if (MorphScratch.IsDefault || MorphScratch.Length != 0x120 || ProjectedScratch.IsDefault || ProjectedScratch.Length != 0xFE0 || ViewCopy is { } view && (view.IsDefault || view.Length != 32))
+        if (MorphScratch.IsDefault || MorphScratch.Length != 0x120 || ProjectedScratch.IsDefault || ProjectedScratch.Length is < 0xFE0 or > 0x8000 || (ProjectedScratch.Length & 7) != 0 || ViewCopy is { } view && (view.IsDefault || view.Length != 32))
         {
             throw new InvalidDataException("Native Choco100 shared scratch contradicts its physical extent.");
         }

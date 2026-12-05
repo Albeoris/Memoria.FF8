@@ -5,9 +5,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleChoco100CameraResourcesReader
 {
-    public static NativeBattleChoco100CameraResources Read(byte[] executable)
+    public static NativeBattleChoco100CameraResources Read(byte[] executable) => Read(new NativeExecutableMemory(executable));
+
+    internal static NativeBattleChoco100CameraResources Read(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         NativeBattleChoco100CameraResources resources = new(Enumerable.Range(0, 8).Select(index =>
         {
             uint address = 0x1529CD8u + (uint)(index * 0x48);
@@ -22,5 +23,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleChoco100CameraResources? nativeChoco100Camera;
 
-    public NativeBattleChoco100CameraResources ReadNativeChoco100CameraResources() => nativeChoco100Camera ??= NativeBattleChoco100CameraResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleChoco100CameraResources ReadNativeChoco100CameraResources() => nativeChoco100Camera ??= NativeBattleChoco100CameraResourcesReader.Read(ReadNativeMemory());
 }

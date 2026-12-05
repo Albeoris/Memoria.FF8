@@ -58,7 +58,7 @@ public static class NativeBattleCinematicRowScroll
         return enqueue(frame, rectangle, output);
 
         uint SlotDword(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(ReadSlot(frame, offset, 4));
-        short SignedWord(uint address) => BinaryPrimitives.ReadInt16LittleEndian(frame.Arena.Read(ArenaOffset(address, 2), 2));
+        short SignedWord(uint address) => BinaryPrimitives.ReadInt16LittleEndian(frame.Arena.Read(ArenaOffset(address, 2, frame.Arena.LogicalLength), 2));
         void CopyWords(uint from, uint to, int count)
         {
             if (count <= 0)
@@ -74,8 +74,8 @@ public static class NativeBattleCinematicRowScroll
                 }
                 return;
             }
-            var snapshot = frame.Arena.ReadSnapshot(ArenaOffset(from, length), length);
-            int offset = ArenaOffset(to, length);
+            var snapshot = frame.Arena.ReadSnapshot(ArenaOffset(from, length, frame.Arena.LogicalLength), length);
+            int offset = ArenaOffset(to, length, frame.Arena.LogicalLength);
             NativeBattleEffectArena arena = frame.Arena.Write(offset, snapshot.Data);
             for (int lane = 0; lane < length; lane++)
             {

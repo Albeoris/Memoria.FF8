@@ -55,7 +55,7 @@ public sealed partial class BattlePresentationProcess
                 current = current with { Arena = arenaTransaction.Freeze() };
             }
             NativeBattleEffectMemory previousMemory = RequireWaterMemory();
-            bool common = !(output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= NativeBattleEffectArena.Length);
+            bool common = !(output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= current.Arena.LogicalLength);
             NativeBattleEffectMemory appendMemory = previousMemory;
             if (common && previousMemory.PrimitiveProcess is { CommonTransaction: null } process)
             {
@@ -162,13 +162,13 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleEffectMemory memory = inputMemory with { Arena = current.Arena, ScriptedEffects = current.Core };
         NativeBattlePrimitiveFrame primitiveFrame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native cinematic packets require their current ordering table.");
-        if (output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= NativeBattleEffectArena.Length)
+        if (output >= NativeBattleEffectNodeMemory.ArenaAddress && output - NativeBattleEffectNodeMemory.ArenaAddress <= current.Arena.LogicalLength)
         {
             if (graphics.OriginalEffect is { } selected && (selected.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(selected.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(selected.Binding.Effect))))
             {
                 graphics = graphics with { OriginalEffect = selected with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(selected.PresentationPackets, "20DFAB8", 0, checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress)), batch) } };
             }
-            NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(memory, checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress)), primitiveFrame.Pending, batch, flags20);
+            NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(memory, checked((int)(output - NativeBattleEffectNodeMemory.ArenaAddress)), primitiveFrame.Pending, batch, flags20, null, current.Arena.LogicalLength);
             memory = written.Memory;
             graphics = graphics with { PrimitiveFrame = primitiveFrame with { Pending = written.Ordering } };
         }

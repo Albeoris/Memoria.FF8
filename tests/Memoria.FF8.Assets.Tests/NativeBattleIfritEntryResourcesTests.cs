@@ -26,7 +26,7 @@ public sealed class NativeBattleIfritEntryResourcesTests
         NativeBattleCinematicResources cinematic = Assert.IsType<NativeBattleCinematicResources>(binding.CinematicResources);
         Assert.Same(cinematic, game.ReadNativeIfritCinematicResources());
         Assert.False(cinematic.Files.IsDefaultOrEmpty);
-        Assert.Equal(original.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash, cinematic.RemasteredIfritWorkspace);
+        Assert.Equal(original.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash, cinematic.RemasteredDoubledWorkOffsets);
     }
 
     [Fact]

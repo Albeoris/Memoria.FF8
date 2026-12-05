@@ -8,7 +8,10 @@ public sealed record NativeBattleDoomtrain191SkyResources(NativeBattleStaticMesh
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<uint>? RainColors { get; init; }
 }
-public sealed record NativeBattleDoomtrain191SkyDraw(NativeBattleActionMatrix Matrix, uint Tint, int Fade, uint Flags);
+public sealed record NativeBattleDoomtrain191SkyDraw(NativeBattleActionMatrix Matrix, uint Tint, int Fade, uint Flags)
+{
+    internal int VertexOffset { get; init; } = 0x37000;
+}
 public sealed record NativeBattleDoomtrain191SkyServices(Func<uint> ReadFlags, Func<NativeBattleDoomtrain191Frame, NativeBattleDoomtrain191SkyDraw, NativeBattleDoomtrain191Frame> Draw);
 public sealed record NativeBattleDoomtrain191SkyPackets(NativeBattleGfGeometryBatch Batch, NativeBattleEffectNodeScratch Scratch);
 
@@ -63,6 +66,8 @@ public static class NativeBattleDoomtrain191Sky
         int fade = age < 32 ? unchecked((32 - age) << 7) : age >= 372 ? unchecked((age - 372) << 8) : 0;
         int factor = (NativeBattleCameraMath.Sine(Word(0x20) >> 2) + 4096) / 2;
         NativeBattleEffectArena arena = frame.Memory.Arena ?? throw new NotSupportedException("Native Doomtrain sky requires its actual morph workspace.");
+        NativeBattleDoomtrain191State state = frame.Memory.Doomtrain191 ?? throw new NotSupportedException("Native Doomtrain sky requires its retained vertex bank.");
+        int vertexOffset = checked((int)(state.WorkPointers[6] - state.ArenaAddress));
         using NativeBattleEffectArenaTransaction? owned = arena.Transaction is null ? new(arena) : null;
         NativeBattleEffectArena view = owned?.View ?? arena;
         int count = BinaryPrimitives.ReadInt32LittleEndian(Read(resources.Source.Bytes, 4, 4));
@@ -76,10 +81,10 @@ public static class NativeBattleDoomtrain191Sky
                 short value = unchecked((short)(start + (unchecked((end - start) * factor) >> 12)));
                 BinaryPrimitives.WriteInt16LittleEndian(output.AsSpan(axis * 2), value);
             }
-            view.Write(checked(0x37000 + index * 8), output);
+            view.Write(checked(vertexOffset + index * 8), output);
         }
         frame = frame with { Memory = frame.Memory with { Arena = owned?.Freeze() ?? view } };
-        frame = services.Draw(frame, new(matrix, tint, fade, flags));
+        frame = services.Draw(frame, new(matrix, tint, fade, flags) { VertexOffset = vertexOffset });
         if ((services.ReadFlags() & 1) != 0)
         {
             return new(frame, 0);
@@ -129,7 +134,7 @@ public static class NativeBattleDoomtrain191Sky
                 {
                     System.Numerics.Vector3 World(ushort offset)
                     {
-                        byte[] xyz = arena.Read(checked(0x37000 + offset * 4), 6);
+                        byte[] xyz = arena.Read(checked(draw.VertexOffset + offset * 4), 6);
                         NativeBattleVector point = new(BinaryPrimitives.ReadInt16LittleEndian(xyz), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(2)), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(4)));
                         return NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(draw.Matrix, point), projection);
                     }
@@ -149,7 +154,7 @@ public static class NativeBattleDoomtrain191Sky
         {
             if (!projected.TryGetValue(offset, out NativeBattleModuleProjectedVertex vertex))
             {
-                byte[] xyz = arena.Read(checked(0x37000 + offset * 4), 6);
+                byte[] xyz = arena.Read(checked(draw.VertexOffset + offset * 4), 6);
                 vertex = NativeBattleModuleProjection.Project45FE10(draw.Matrix, new(BinaryPrimitives.ReadInt16LittleEndian(xyz), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(2)), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(4))), projection);
                 projected.Add(offset, vertex);
             }

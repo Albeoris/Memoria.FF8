@@ -314,7 +314,7 @@ public sealed partial record NativeBattleEffectTextureState([property: JsonRequi
         Validate();
         RequireRectangle(rectangle);
         arena.Validate();
-        RequireArenaRange(offset, checked(2 * rectangle.Width * rectangle.Height));
+        RequireArenaRange(offset, checked(2 * rectangle.Width * rectangle.Height), arena.LogicalLength);
         if (Count == 31)
         {
             throw new NotSupportedException("Native505DF0 increments its count to32 without writing the final slot; the resulting stale-slot drain is unsupported.");
@@ -720,11 +720,11 @@ public sealed partial record NativeBattleEffectTextureState([property: JsonRequi
         return bytes;
     }
 
-    private static void RequireArenaRange(int offset, int length)
+    private static void RequireArenaRange(int offset, int length, int arenaLength = NativeBattleEffectArena.RemasteredLength)
     {
-        if (offset < 0 || length < 0 || offset > NativeBattleEffectArena.Length - length)
+        if (offset < 0 || length < 0 || offset > arenaLength - length)
         {
-            throw new InvalidDataException("Native rectangle pointer leaves the original effect arena.");
+            throw new InvalidDataException($"Native rectangle offset 0x{offset:X} and length 0x{length:X} leave its 0x{arenaLength:X}-byte effect arena.");
         }
     }
 

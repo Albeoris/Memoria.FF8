@@ -5,9 +5,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleChoco99NodeResourcesReader
 {
-    public static ImmutableArray<NativeBattleChoco97NodeResource> Read(byte[] executable, NativeBattleChoco99IoResources io)
+    public static ImmutableArray<NativeBattleChoco97NodeResource> Read(byte[] executable, NativeBattleChoco99IoResources io) => Read(new NativeExecutableMemory(executable), io);
+
+    internal static ImmutableArray<NativeBattleChoco97NodeResource> Read(IGameNativeMemorySource memory, NativeBattleChoco99IoResources io)
     {
-        NativeExecutableMemory memory = new(executable);
         NativeBattleEffectFileAsset[] loaded = io.Files.Where(file => file.FileId == 479).ToArray();
         if (loaded.Length != 1 || loaded[0].Data.IsDefault || loaded[0].Data.Length != NativeBattleChoco99Nodes.LoadedLength)
         {
@@ -29,7 +30,7 @@ public sealed partial class GameAssets
     {
         if (nativeChoco99Nodes.IsDefault)
         {
-            nativeChoco99Nodes = NativeBattleChoco99NodeResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), ReadNativeChoco99IoResources());
+            nativeChoco99Nodes = NativeBattleChoco99NodeResourcesReader.Read(ReadNativeMemory(), ReadNativeChoco99IoResources());
         }
         return nativeChoco99Nodes;
     }

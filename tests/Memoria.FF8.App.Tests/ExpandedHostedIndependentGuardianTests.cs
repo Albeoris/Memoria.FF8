@@ -106,7 +106,7 @@ public sealed class ExpandedHostedIndependentGuardianTests
         BattleModelOwner owner = battle.ReadPresentationModelOwner(CasterId);
         Assert.False(process.ActionPackets.ModelAliases.TryEncodeExact(owner, out _));
         Assert.Equal(4, battle.Combatants.Count(actor => actor.IsPlayer));
-        Assert.Equal(5, battle.Combatants.Count(actor => !actor.IsPlayer));
+        Assert.Equal(6, battle.Combatants.Count(actor => !actor.IsPlayer && actor.IsActive));
         BattleDefinition definition = battle.ReadDefinition();
         BattleCombatant[] enemies = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable).ToArray();
         BattleCombatant target = miniMog ? caster : enemies[0];
@@ -237,6 +237,11 @@ public sealed class ExpandedHostedIndependentGuardianTests
         {
             int attackStart = battle.Events.Count;
             caster.Atb = BattleSession.AtbMaximum;
+            for (int callback = 0; callback < 1200 && !battle.CanChoosePlayerCommand(caster.Id); callback++)
+            {
+                world.ApplyBattleInput(new(BattleInputKind.Tick));
+            }
+            Assert.True(battle.CanChoosePlayerCommand(caster.Id));
             world.ApplyBattleInput(new(BattleInputKind.Attack, ActorId: caster.Id, TargetId: survivor.Id));
             for (int frame = 0; frame < 1200 && !Completed(battle, attackStart); frame++)
             {

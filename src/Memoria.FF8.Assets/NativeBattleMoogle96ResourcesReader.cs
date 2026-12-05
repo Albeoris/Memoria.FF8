@@ -8,9 +8,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleMoogle96ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<NativeBattleEffectFileAsset>.Builder files = ImmutableArray.CreateBuilder<NativeBattleEffectFileAsset>(4);
         for (short id = 438; id <= 441; id++)
         {
@@ -26,9 +27,10 @@ public static class NativeBattleMoogle96ResourcesReader
         return files.MoveToImmutable();
     }
 
-    public static NativeBattleMoogle96Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
+    public static NativeBattleMoogle96Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files) => Read(new NativeExecutableMemory(executable), files);
+
+    internal static NativeBattleMoogle96Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<byte> bytes = Read(0x152BC04, 0x7060);
         int[] sections = [0x18, 0x5C8, 0x4F20, 0x7048, 0x7060];
         if (U32(bytes, 0) != 4)
@@ -55,7 +57,7 @@ public static class NativeBattleMoogle96ResourcesReader
         {
             throw new InvalidDataException("Native Moogle IO script requires its original WAIT and terminal records.");
         }
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != 4)
         {
             throw new InvalidDataException("Native Moogle requires all four external file owners.");
@@ -98,9 +100,9 @@ public static class NativeBattleMoogle96ResourcesReader
         {
             throw new InvalidDataException("Native Moogle vibration requires its reached null and program1 directory entries.");
         }
-        NativeVibrationBank vibration = new(NativeFieldRuntimeProfile.FF8EnExecutableHash, [0, 0x100], vibrationBytes);
+        NativeVibrationBank vibration = new(memory.SourceHash, [0, 0x100], vibrationBytes);
         vibration.Validate();
-        return new(model, Sound(0xB8B9A8), NativeBattleMoogleCameraResourcesReader.Read(executable), new(0x1692140, vibration), script, first, second, program, [Allocation(0x1532FC8, 0x10), Allocation(0x1532FD8, 0x10), Allocation(0x1532FE8, 0x18)], files, Sound(0x152BB94), Sound(0x152BB98));
+        return new(model, Sound(0xB8B9A8), NativeBattleMoogleCameraResourcesReader.Read(memory), new(0x1692140, vibration), script, first, second, program, [Allocation(0x1532FC8, 0x10), Allocation(0x1532FD8, 0x10), Allocation(0x1532FE8, 0x18)], files, Sound(0x152BB94), Sound(0x152BB98));
 
         ImmutableArray<byte> Read(uint address, int length) => NativeBattleEffectStaticResourcesReader.Read(memory, address, length);
         NativeBattleEffectHeapAllocation Allocation(uint address, int length) => new($"FF8_EN:{address:X}", Read(address, length));
@@ -161,10 +163,10 @@ public sealed partial class GameAssets
     {
         if (nativeMoogle96Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(this.resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleMoogle96ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeMoogle96Resources = NativeBattleMoogle96ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleMoogle96ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeMoogle96Resources = NativeBattleMoogle96ResourcesReader.Read(memory, files);
         }
         return nativeMoogle96Resources;
     }

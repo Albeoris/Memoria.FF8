@@ -25,7 +25,7 @@ public static class NativeBattleCinematicTextureMetadata
 
     public static NativeBattleEffectTextureState Enqueue505DF0(NativeBattleEffectTextureState textures, NativeBattleWaterExecutionFrame frame, NativeBattleCinematicTextureSelection selection)
     {
-        return textures.EnqueueArenaRectangle505DF0(selection.Rectangle, frame.Arena, ArenaOffset(selection.SourceAddress, 0), selection.Origin);
+        return textures.EnqueueArenaRectangle505DF0(selection.Rectangle, frame.Arena, ArenaOffset(selection.SourceAddress, 0, frame.Arena.LogicalLength), selection.Origin);
     }
 
     private static NativeBattleCinematicTextureSelection Resolve(NativeBattleWaterExecutionFrame frame, INativeBattleScriptedTextureProfile profile, int index, bool clut)
@@ -62,6 +62,6 @@ public static class NativeBattleCinematicTextureMetadata
             return actual;
         }
 
-        uint ArenaDword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(address, 4), 4));
+        uint ArenaDword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(address, 4, frame.Arena.LogicalLength), 4));
     }
 }

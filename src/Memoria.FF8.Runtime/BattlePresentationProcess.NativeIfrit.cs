@@ -560,7 +560,7 @@ public sealed partial class BattlePresentationProcess
                 case 0x21:
                 case 0x7D:
                     bool remastered = this.resources.NativeGraphics!.Rules.ExecutableSha256 == NativeFieldRuntimeProfile.RemasteredEnImageHash;
-                    return NativeBattleWaterWorkCommands.Execute(current, program, RequireWaterMemory().MagicTextureBufferAddress1D99A88, resources.RemasteredIfritWorkspace, remasteredLeviathanWorkspace: profile.Effect == 6 && remastered, remasteredEffect204Workspace: profile.Effect == 204 && remastered);
+                    return NativeBattleWaterWorkCommands.Execute(current, program, RequireWaterMemory().MagicTextureBufferAddress1D99A88, resources.RemasteredDoubledWorkOffsets, addWorkspaceBanks: profile.Effect is 6 or 206 && remastered, remasteredEffect204Workspace: profile.Effect == 204 && remastered);
                 case 0x20:
                     return NativeBattleWaterContextCommands.Execute(current, program, context);
                 case 0x22:
@@ -1232,7 +1232,7 @@ public sealed partial class BattlePresentationProcess
                     return NativeBattleCinematicRowScroll.Draw(frame, resources, selectedDrawHandler == 0xB59150, (scrollFrame, rectangle, source) =>
                     {
                         NativeBattleEffectTextureState textures = RequireWaterMemory().Textures ?? throw new NotSupportedException("Native row scroll requires its current texture queue.");
-                        NativeEffectMemory = RequireWaterMemory() with { Textures = textures.EnqueueArenaRectangle505DF0(rectangle, scrollFrame.Arena, ArenaOffset(source, 0)) };
+                        NativeEffectMemory = RequireWaterMemory() with { Textures = textures.EnqueueArenaRectangle505DF0(rectangle, scrollFrame.Arena, ArenaOffset(source, 0, scrollFrame.Arena.LogicalLength)) };
                         return scrollFrame;
                     });
                 }

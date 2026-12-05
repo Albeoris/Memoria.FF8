@@ -33,7 +33,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleEffectOwnedModelResource resource = model.ResourceAddress switch
             {
                 0x1656DE4 => resources.Model.Model,
-                0x19E8678 => resources.LoadedModel.Model,
+                uint address when address == resources.LoadedModel.Model.Address => resources.LoadedModel.Model,
                 _ => throw new NotSupportedException("Native Choco model requires its actual owned resource.")
             };
             NativeBattleEffectOwnedModelDraw drawn = NativeBattleEffectOwnedModelDrawing.Draw7558A0(task, model, resource, view, projection, definition.Rules.ShadowSource ?? throw new NotSupportedException("Native Choco requires its original shadow source."), definition.PrimitiveCapabilities ?? throw new NotSupportedException("Native Choco requires its device capabilities."), colors, shared.ProjectedScratch, pilotIdentity: NativeBattlePilotVisualLifetimes.Identity(100, task) with { ResourceGeneration = model.ResourceAddress });

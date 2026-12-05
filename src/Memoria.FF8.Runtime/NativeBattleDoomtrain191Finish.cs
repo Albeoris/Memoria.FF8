@@ -12,7 +12,9 @@ public static class NativeBattleDoomtrain191Finish
         }
         if (task.ReadWord(0xC) == 1)
         {
-            uint destination = unchecked((frame.Memory.Doomtrain191 ?? throw new NotSupportedException("Native Doomtrain finish requires its retained arena pointer.")).ArenaAddress + 0x10000);
+            NativeBattleDoomtrain191State state = frame.Memory.Doomtrain191 ?? throw new NotSupportedException("Native Doomtrain finish requires its retained arena pointer.");
+            int offset = frame.Effect.Binding.Doomtrain191Resources?.TimOffset ?? 0x10000;
+            uint destination = checked(state.ArenaAddress + (uint)offset);
             frame = request(frame, destination, unchecked(pool.BankAddress + (uint)(slot * pool.Stride) + 14));
         }
         pool = Pool(frame.Effect);

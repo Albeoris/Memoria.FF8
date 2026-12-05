@@ -111,10 +111,15 @@ internal static class NativeBattleWaterExecutionFields
 
     public static int ArenaOffset(uint address, int length)
     {
+        return ArenaOffset(address, length, NativeBattleEffectArena.Length);
+    }
+
+    internal static int ArenaOffset(uint address, int length, int arenaLength)
+    {
         long offset = (long)address - NativeBattleEffectNodeMemory.ArenaAddress;
-        if (length < 0 || offset < 0 || offset > NativeBattleEffectArena.Length - length)
+        if (length < 0 || offset < 0 || offset > arenaLength - length)
         {
-            throw new NotSupportedException("Native scripted-effect pointer leaves its actual resource arena.");
+            throw new NotSupportedException($"Native scripted-effect pointer 0x{address:X8} and length 0x{length:X} leave its 0x{arenaLength:X}-byte resource arena.");
         }
         return (int)offset;
     }

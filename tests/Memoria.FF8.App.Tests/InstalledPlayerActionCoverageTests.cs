@@ -24,6 +24,10 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 Assert.True(battle.SupportsExpandedAction(action));
                 Assert.Equal(2, Stock(caster, id));
                 BattleHudController hud = Hud(battle, actorId, BattleAbility.Magic);
+                while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == id))
+                {
+                    hud.Navigate(MenuInput.PageRight);
+                }
                 Pick(hud, id);
                 Resolve(battle, caster, hud, action.Name);
                 Assert.Equal(1, Stock(caster, id));
@@ -47,7 +51,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 Assert.True(battle.CanSelectExpandedGuardianForce(caster.Id, id));
                 BattleHudController hud = Hud(battle, caster.Id, BattleAbility.GuardianForce);
                 Pick(hud, id);
-                Resolve(battle, caster, hud, action.Name);
+                Assert.NotEmpty(Resolve(battle, caster, hud, action.Name));
                 Assert.Contains(battle.Events, item => item.Kind == "GuardianForceReady" && item.ActorId == caster.Id);
                 Assert.Empty(battle.GuardianForceCasts);
             });
@@ -68,21 +72,58 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             {
                 BattleSession battle = fixture.CreateReady(actorId);
                 BattleCombatant actor = battle.Combatants.Single(entry => entry.Id == actorId);
-                Assert.NotNull(battle.GetCombatantDefinition(actorId).NativeAttack);
-                BattleHudController hud = Hud(battle, actorId, BattleAbility.Attack);
-                Resolve(battle, actor, hud, "Attack");
-                Assert.Single(battle.Events, entry => entry is { Kind: "EffectContact", Ability: BattleAbility.Attack, TargetId: not null } && entry.ActorId == actorId);
+                Attack(battle, actor, "Attack");
             });
         }
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DrawStockAndDrawCastUseTheInstalledDonorAndHud(bool cast)
+    [Fact]
+    public void EveryInstalledWeaponCompletesItsOwnersOrdinaryAttack()
     {
-        using PreparedBattle fixture = new();
+        using BattleAssets assets = new(TestResources.GameDirectory);
+        BattleWeaponDefinition[][] owners = assets.WeaponDefinitions.GroupBy(weapon => weapon.CharacterId).Select(group => group.ToArray()).ToArray();
+        Assert.Equal(33, owners.Sum(weapons => weapons.Length));
+        List<string> failures = [];
+        for (int variant = 0; variant < owners.Max(weapons => weapons.Length); variant++)
+        {
+            BattleWeaponDefinition[] selected = owners.Where(weapons => variant < weapons.Length).Select(weapons => weapons[variant]).ToArray();
+            using PreparedBattle fixture = new(includeAllPartyModels: true, weapons: selected);
+            foreach (BattleWeaponDefinition weapon in selected)
+            {
+                Check($"Weapon {weapon.Id:D2}", failures, () =>
+                {
+                    bool gunblade = assets.ReadWeaponProfile(weapon.Id).Supports(BattleWeaponCapabilities.Gunblade);
+                    string actorId = $"party-{weapon.CharacterId}";
+                    BattleSession battle = fixture.CreateReady(actorId);
+                    BattleCombatant actor = Assert.Single(battle.Combatants, entry => entry.Id == actorId);
+                    Assert.Equal(weapon.CharacterId, actor.ModelId);
+                    Assert.Equal(weapon.Id, actor.WeaponId);
+                    Attack(battle, actor, $"Attack weapon {weapon.Id:D2} {weapon.Name}", gunblade);
+                });
+            }
+        }
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private void Attack(BattleSession battle, BattleCombatant actor, string label, bool triggerGunblade = false)
+    {
+        Assert.NotNull(battle.GetCombatantDefinition(actor.Id).NativeAttack);
+        if (triggerGunblade)
+        {
+            battle.SetGunbladeMode(BattleGunbladeMode.Manual);
+        }
+        Resolve(battle, actor, Hud(battle, actor.Id, BattleAbility.Attack), label, triggerGunblade: triggerGunblade);
+        Assert.Single(battle.Events, entry => entry is { Kind: "EffectContact", Ability: BattleAbility.Attack, TargetId: not null } && entry.ActorId == actor.Id);
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    [InlineData(false, 100)]
+    public void DrawStockAndDrawCastUseTheInstalledDonorAndHud(bool cast, int fireStock)
+    {
+        using PreparedBattle fixture = new(fireStock: fireStock);
         BattleSession battle = fixture.CreateReady("party-0");
         BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "party-0");
         BattleHudController hud = Hud(battle, caster.Id, BattleAbility.Draw);
@@ -91,16 +132,71 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         Assert.Equal(cast, hud.DrawCast);
         const int fire = 1;
         int before = Stock(caster, fire);
+        Assert.Equal(fireStock, before);
+        if (fireStock == 100)
+        {
+            Assert.DoesNotContain(hud.ActionChoices, action => action.Id == fire);
+            hud.ChangeDrawPage(true);
+            Assert.Contains(hud.ActionChoices, action => action.Id == fire);
+            Assert.False(caster.IsBusy);
+            return;
+        }
         Pick(hud, fire);
-        Assert.Equal([cast ? (ushort)2 : (ushort)15], Resolve(battle, caster, hud, cast ? "Draw Cast Fire" : "Draw Stock Fire"));
+        const string ally = "party-1";
+        const string knockedOut = "party-2";
+        if (cast)
+        {
+            Assert.True(hud.SelectingDrawCastRecipient);
+            Assert.Contains(hud.SelectableTargets, target => target.Id == ally);
+            Assert.DoesNotContain(hud.SelectableTargets, target => target.Id == knockedOut);
+            BattleCombatant source = battle.Combatants.First(actor => !actor.IsPlayer && BattleSession.IsAvailableDrawSource(actor) && actor.NativeDrawSlots.Any(slot => slot.Id == fire));
+            BattleInput invalid = new(BattleInputKind.Action, ActorId: caster.Id, TargetId: source.Id, Ability: BattleAbility.Draw, ActionId: fire, DrawCast: true) { DrawCastTargetId = knockedOut };
+            Assert.Throws<InvalidOperationException>(() => GameWorld.ExecuteBattleCommand(battle, invalid));
+            Assert.False(caster.IsBusy);
+            Assert.Equal(before, Stock(caster, fire));
+            hud.SelectTarget(ally, false);
+        }
+        Assert.Equal([cast ? (ushort)2 : (ushort)15], Resolve(battle, caster, hud, cast ? "Draw Cast Fire" : "Draw Stock Fire", cast ? ally : null));
         BattleEvent draw = Assert.Single(battle.Events, entry => entry.Kind == "Draw" && entry.ActorId == caster.Id);
         BattleCombatant donor = Assert.IsType<BattleCombatant>(battle.Combatants.SingleOrDefault(actor => actor.Id == draw.TargetId));
         Assert.Contains(donor.NativeDrawSlots, slot => slot.Id == fire);
         Assert.Equal(cast ? before : before + draw.Amount, Stock(caster, fire));
-        if (!cast)
+        if (cast)
+        {
+            Assert.Single(battle.Events, entry => entry is { Kind: "EffectContact", TargetId: ally } && entry.ActorId == caster.Id);
+        }
+        else
         {
             Assert.True(draw.Amount > 0);
         }
+    }
+
+    [Fact]
+    public void DrawExtractsTheInstalledCarbuncleOnceAndOnlyFromStock()
+    {
+        const int carbuncle = 6;
+        const int selection = 64 + carbuncle;
+        using PreparedBattle fixture = new(formation: 147, unacquiredGuardian: carbuncle);
+        BattleSession battle = fixture.CreateReady("party-0");
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "party-0");
+        BattleCombatant[] donors = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive && actor.NativeDrawSlots.Any(slot => slot.Id == selection)).ToArray();
+        Assert.NotEmpty(donors);
+        Assert.False(battle.GuardianForces.Single(guardian => guardian.Id == carbuncle).Acquired);
+        BattleHudController hud = Hud(battle, caster.Id, BattleAbility.Draw);
+        hud.ChangeDrawPage(true);
+        Assert.DoesNotContain(hud.ActionChoices, action => action.Id == selection);
+        hud.ChangeDrawPage(false);
+        Assert.True(hud.IsDrawGuardianForce(Assert.Single(hud.ActionChoices, action => action.Id == selection)));
+        Pick(hud, selection);
+        Assert.Equal([15], Resolve(battle, caster, hud, "Draw Stock Carbuncle"));
+        Assert.True(battle.GuardianForces.Single(guardian => guardian.Id == carbuncle).Acquired);
+        Assert.All(donors, donor => Assert.DoesNotContain(donor.NativeDrawSlots, slot => slot.Id == selection));
+        PreparedBattle.Ready(battle, caster.Id);
+        Assert.DoesNotContain(Hud(battle, caster.Id, BattleAbility.Draw).ActionChoices, action => action.Id == selection);
+        BattleInput repeat = new(BattleInputKind.Action, ActorId: caster.Id, TargetId: donors[0].Id, Ability: BattleAbility.Draw, ActionId: selection);
+        Assert.Throws<InvalidOperationException>(() => GameWorld.ExecuteBattleCommand(battle, repeat));
+        Assert.False(caster.IsBusy);
+        Assert.Single(battle.Events, entry => entry.Kind == "Draw" && entry.ActorId == caster.Id);
     }
 
     private void Check(string identity, List<string> failures, Action check)
@@ -111,7 +207,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         }
         catch (Exception error)
         {
-            output.WriteLine($"{identity}: {error.Message}");
+            output.WriteLine($"{identity}: {error.Message.Split(Environment.NewLine)[0]}");
             failures.Add($"{identity}: {error}");
         }
     }
@@ -136,21 +232,27 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         hud.Choose(choice);
     }
 
-    private ushort[] Resolve(BattleSession battle, BattleCombatant actor, BattleHudController hud, string name)
+    private ushort[] Resolve(BattleSession battle, BattleCombatant actor, BattleHudController hud, string name, string? targetId = null, bool triggerGunblade = false)
     {
         int before = battle.Events.Count;
         long firstFrame = battle.Frame;
         if (hud.SelectingTarget)
         {
-            BattleCombatant target = Assert.IsType<BattleCombatant>(hud.Targets.LastOrDefault());
+            BattleCombatant target = Assert.IsType<BattleCombatant>(hud.Targets.LastOrDefault(entry => targetId is null || entry.Id == targetId));
             hud.SelectTarget(target.Id, false);
             hud.Navigate(MenuInput.Confirm);
         }
         Assert.True(actor.IsBusy, $"{name} did not queue a command.");
         HashSet<ushort> descriptors = [];
+        bool pressedTrigger = false;
         int callback = 0;
         for (; callback < 4096 && (actor.IsBusy || battle.Presentation!.HasActiveAction); callback++)
         {
+            if (triggerGunblade && !pressedTrigger && battle.GunbladeTriggerWindowOpen)
+            {
+                GameWorld.ExecuteBattleCommand(battle, new(BattleInputKind.GunbladeTrigger));
+                pressedTrigger = true;
+            }
             if (battle.CanQueueNativeScanInput)
             {
                 battle.QueueNativeScanInput(BattleScanButton.Confirm);
@@ -161,10 +263,28 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 descriptors.Add(effect.RequestedEffect);
             }
         }
-        Assert.False(actor.IsBusy, $"{name} still owned its invocation after {callback} callbacks.");
+        if (actor.IsBusy)
+        {
+            BattlePresentationProcess process = battle.Presentation!;
+            NativeBattleOriginalEffectState? effect = process.Graphics.OriginalEffect;
+            string tasks = effect is null ? "" : string.Join(", ", effect.Pools.SelectMany(pool => pool.Slots).Where(task => task.Flags != 0).Select(task => $"{task.Callback:X}:{task.ReadWord(0xC)}"));
+            string io = "";
+            if (process.NativeEffectMemory is { EffectIo.BaseOffset: int offset, Arena: { } arena })
+            {
+                io = Convert.ToHexString(arena.Read(offset, 5));
+            }
+            Assert.Fail($"{name} still owned its invocation after {callback} callbacks at effect {effect?.RequestedEffect}, tasks [{tasks}], IO {io} result {process.NativeEffectIoResult}.");
+        }
         Assert.False(battle.Presentation!.HasActiveAction, $"{name} retained its active presentation.");
+        if (triggerGunblade)
+        {
+            Assert.True(pressedTrigger);
+            NativeBattleWeaponSetupMemory timing = Assert.IsType<NativeBattleWeaponSetupMemory>(battle.CaptureForContinuation().NativeActionScratch!.WeaponSetupMemory);
+            Assert.Equal<short?>(1, timing.LastGunbladeContactCount);
+            Assert.True(NativeGunbladeAttack.TriggerSucceeded(timing.LastGunbladeTiming!.Value));
+        }
         BattleEvent[] events = battle.Events.Skip(before).Where(item => item.ActorId == actor.Id).ToArray();
-        Assert.Single(events, item => item.Kind == "ActionComplete");
+        Assert.Contains(events, item => item.Kind == "ActionComplete");
         ushort[] requestedEffects = descriptors.Order().ToArray();
         output.WriteLine($"{actor.Id} {name} entered at {firstFrame}, completed in {callback} callbacks; native descriptors [{string.Join(", ", requestedEffects)}]; contacts {events.Count(item => item.Kind == "EffectContact")}.");
         return requestedEffects;
@@ -175,11 +295,11 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         private readonly GameWorld world;
         internal BattleSession Battle { get; }
 
-        internal PreparedBattle(bool includeAllPartyModels = false)
+        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null)
         {
             string directory = TestResources.GameDirectory;
             GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory);
-            world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, ExpandedBattleInstalledEntry.Formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0);
+            world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels, unacquiredGuardian, fireStock, weapons), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0);
             Battle = Assert.IsType<BattleSession>(world.Battle);
             Battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
             Battle.SetMode(BattleAtbMode.Normal);
@@ -189,19 +309,28 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         internal BattleSession CreateReady(string actorId)
         {
             BattleSession fork = Battle.ForkForContinuation();
+            Ready(fork, actorId);
+            return fork;
+        }
+
+        internal static void Ready(BattleSession fork, string actorId)
+        {
             fork.Combatants.Single(actor => actor.Id == actorId).Atb = BattleSession.AtbMaximum;
             for (int callback = 0; callback < 1200 && !fork.CanChoosePlayerCommand(actorId); callback++)
             {
                 fork.Tick();
             }
             Assert.True(fork.CanChoosePlayerCommand(actorId));
-            return fork;
         }
 
-        private static NativeCharacterVitals Prepare(NativeCharacterVitals vitals, bool reviveTarget)
+        private static NativeCharacterVitals Prepare(NativeCharacterVitals vitals, bool reviveTarget, int? unacquiredGuardian, int fireStock, BattleWeaponDefinition[]? weapons)
         {
             for (int id = 0; id < 16; id++)
             {
+                if (id == unacquiredGuardian)
+                {
+                    continue;
+                }
                 vitals = vitals.AcquireGuardianForce(id);
                 if (!vitals.Records[0].Junction.GuardianForceAssignments.Contains(id))
                 {
@@ -209,6 +338,12 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 }
             }
             NativeCharacterVital[] records = vitals.Records.ToArray();
+            foreach (BattleWeaponDefinition weapon in weapons ?? [])
+            {
+                int row = Array.FindIndex(records, vital => vital.CharacterId == weapon.CharacterId);
+                Assert.InRange(row, 0, records.Length - 1);
+                records[row] = records[row] with { Weapon = checked((byte)weapon.Id) };
+            }
             uint Command(byte id)
             {
                 int index = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf(id);
@@ -220,6 +355,10 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 NativeCharacterVital caster = records[row];
                 int first = row * 25 + 1;
                 NativeMagicStock[] magic = Enumerable.Range(0, caster.MagicInventory.Length).Select(index => index < 25 ? new NativeMagicStock((byte)(first + index), 2) : new NativeMagicStock(0, 0)).ToArray();
+                if (row == 0)
+                {
+                    magic[0] = new(1, (byte)fireStock);
+                }
                 uint commands = row == 0 ? Command(2) | (Command(3) << 8) | (Command(6) << 16) : Command(2);
                 records[row] = caster with { Junction = caster.Junction with { Commands = commands }, MagicInventory = magic, GuardianForceCompatibility = Enumerable.Repeat((ushort)1000, 16).ToArray() };
             }

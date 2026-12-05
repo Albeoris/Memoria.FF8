@@ -113,7 +113,7 @@ public static class NativeBattleCinematicResourcesReader
         uint[] descriptor = Enumerable.Range(0, 4).Select(index => checked(profile.InitializationAddress + BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(profile.InitializationAddress + (uint)(index * 4), 4)))).ToArray();
         NativeBattleCinematicResources result = new(profile.InitializationAddress, new("cinematic-static", memory.Read(profile.InitializationAddress, profile.StaticLength).ToImmutableArray()), new(profile.TextureCount, profile.InitializationAddress, profile.OwnerDirectoryAddress, descriptor[0], descriptor[1], descriptor[2], descriptor[3]), vibration)
         {
-            RemasteredIfritWorkspace = profile.Effect == 201 && memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash
+            RemasteredDoubledWorkOffsets = profile.Effect is 201 or 202 or 205 && memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash
         };
         uint actorDirectory = profile.Effect switch
         {

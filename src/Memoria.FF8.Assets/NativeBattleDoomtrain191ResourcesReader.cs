@@ -37,7 +37,7 @@ public static class NativeBattleDoomtrain191ResourcesReader
             throw new InvalidDataException("Native Doomtrain requires all original archive files from its timeline's directory.");
         }
         ImmutableArray<byte> vibration = NativeBattleEffectStaticResourcesReader.Read(memory, 0xE3C774, 0x136);
-        NativeBattleDoomtrain191Resources result = new(Allocation(0xF78384, 0x2D120), Allocation(0xE3CA88, 0x162), new(0xE3C774, new(NativeFieldRuntimeProfile.FF8EnExecutableHash, [0, 0x100], vibration)), Allocation(0xE3C8A8, 20), BinaryPrimitives.ReadInt32LittleEndian(memory.Read(0xF78380, 4)), files);
+        NativeBattleDoomtrain191Resources result = new(Allocation(0xF78384, 0x2D120), Allocation(0xE3CA88, 0x162), new(0xE3C774, new(memory.SourceHash, [0, 0x100], vibration)), Allocation(0xE3C8A8, 20), BinaryPrimitives.ReadInt32LittleEndian(memory.Read(0xF78380, 4)), files);
         if (BinaryPrimitives.ReadUInt16LittleEndian(result.CameraProgram.Data.AsSpan().Slice(0x160)) != 0x8000 || BinaryPrimitives.ReadUInt16LittleEndian(vibration.AsSpan().Slice(0x100)) != 46)
         {
             throw new InvalidDataException("Native Doomtrain requires its original complete camera terminator and vibration program extent.");

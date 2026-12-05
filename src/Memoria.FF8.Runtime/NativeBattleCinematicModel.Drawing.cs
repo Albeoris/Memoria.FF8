@@ -38,7 +38,7 @@ public static partial class NativeBattleCinematicModel
         int objects = selectedBody is { } selected ? BinaryPrimitives.ReadInt32LittleEndian(selected.Span) : unchecked((int)Dword(geometry));
         if (objects != 1)
         {
-            throw new NotSupportedException($"Native cinematic embedded geometry object count {objects} requires its selected rendering contract.");
+            throw new NotSupportedException($"Native cinematic model 0x{model:X8} has unsupported object count {objects} at geometry 0x{geometry:X8} with directory 0x{table:X8}.");
         }
         uint mask = Dword(unchecked(model + 0x60));
         if ((mask & 1) == 0)

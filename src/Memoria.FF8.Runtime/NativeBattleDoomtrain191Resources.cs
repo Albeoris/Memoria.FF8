@@ -4,6 +4,12 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleDoomtrain191Resources(NativeBattleEffectHeapAllocation ModelTim, NativeBattleEffectHeapAllocation CameraProgram, NativeBattleMoogle96VibrationResource Vibration, NativeBattleEffectHeapAllocation Sounds, int InitialStream, ImmutableArray<NativeBattleEffectFileAsset> Files)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool UsesRemasteredWorkspace => Vibration.Bank.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal int TimOffset => UsesRemasteredWorkspace ? 0x40000 : 0x10000;
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleDoomtrain191RigResources? OpeningRigs { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

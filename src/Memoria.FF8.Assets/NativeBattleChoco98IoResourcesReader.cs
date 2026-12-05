@@ -8,9 +8,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleChoco98IoResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<NativeBattleEffectFileAsset>.Builder files = ImmutableArray.CreateBuilder<NativeBattleEffectFileAsset>(14);
         for (short id = 454; id <= 467; id++)
         {
@@ -26,11 +27,12 @@ public static class NativeBattleChoco98IoResourcesReader
         return files.MoveToImmutable();
     }
 
-    public static NativeBattleChoco98IoResources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
+    public static NativeBattleChoco98IoResources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files) => Read(new NativeExecutableMemory(executable), files);
+
+    internal static NativeBattleChoco98IoResources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<byte> script = memory.Read(0x152B2A8, 0x120).ToImmutableArray();
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != 14 || U16(0) != 0 || U16(0x110) != 0xFF)
         {
             throw new InvalidDataException("Native Choco IO requires its complete original script and fourteen BATTLE file owners.");
@@ -80,10 +82,10 @@ public sealed partial class GameAssets
     {
         if (nativeChoco98IoResources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(this.resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleChoco98IoResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeChoco98IoResources = NativeBattleChoco98IoResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleChoco98IoResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeChoco98IoResources = NativeBattleChoco98IoResourcesReader.Read(memory, files);
         }
         return nativeChoco98IoResources;
     }

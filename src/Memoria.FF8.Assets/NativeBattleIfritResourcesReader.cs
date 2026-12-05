@@ -92,6 +92,14 @@ public sealed partial class GameAssets
             IGameNativeMemorySource image = ReadNativeCinematicImage();
             NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect);
             cinematic = NativeBattleCinematicResourcesReader.Read(image, Read(magic, profile.InitialFile).ToImmutableArray(), profile) with { Files = NativeBattleCinematicFilesReader.Read(image, profile, name => Read(battle, name).ToImmutableArray()) };
+            if (effect == 205 && image.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash)
+            {
+                NativeBattleArchiveFile modelFile = cinematic.Files.Single(file => file.FileId == 640);
+                byte[] data = cinematic.StaticData.Data.ToArray();
+                int offset = checked((int)(0x1871A5C - cinematic.StaticAddress));
+                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(offset), checked((uint)modelFile.Bytes.Length));
+                cinematic = cinematic with { StaticData = cinematic.StaticData with { Data = data.ToImmutableArray() } };
+            }
             nativeCinematicResources.Add(effect, cinematic);
         }
         return cinematic;

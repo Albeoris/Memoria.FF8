@@ -5,9 +5,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleChoco100ProgramResourcesReader
 {
-    public static NativeBattleChoco100ProgramResources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
+    public static NativeBattleChoco100ProgramResources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files) => Read(new NativeExecutableMemory(executable), files);
+
+    internal static NativeBattleChoco100ProgramResources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<NativeBattleChoco100ProgramFile>.Builder loaded = ImmutableArray.CreateBuilder<NativeBattleChoco100ProgramFile>(3);
         foreach ((NativeBattleChoco100LoadedProgram profile, short id) in new[] { (NativeBattleChoco100LoadedProgram.File492, (short)492), (NativeBattleChoco100LoadedProgram.File496, (short)496), (NativeBattleChoco100LoadedProgram.File502, (short)502) })
         {
@@ -27,5 +28,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleChoco100ProgramResources? nativeChoco100Program;
 
-    public NativeBattleChoco100ProgramResources ReadNativeChoco100ProgramResources() => nativeChoco100Program ??= NativeBattleChoco100ProgramResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), ReadNativeChoco100IoResources().Files);
+    public NativeBattleChoco100ProgramResources ReadNativeChoco100ProgramResources() => nativeChoco100Program ??= NativeBattleChoco100ProgramResourcesReader.Read(ReadNativeMemory(), ReadNativeChoco100IoResources().Files);
 }

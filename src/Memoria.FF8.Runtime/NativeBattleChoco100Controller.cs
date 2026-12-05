@@ -57,6 +57,13 @@ public static class NativeBattleChoco100Controller
             memory = memory with { Textures = textures };
         }
         retained = retained with { ProgramSource = source, ProgramSourceKnownCold = false, FreezePrimary = 0, FreezeSecondary = 0, NextAllocation = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)textureOffset + 0x2000) };
+        int projectedBytes = checked(resources.LoadedModel.Model.Geometry.Max(mesh => mesh.Vertices.Length) * 8);
+        if (retained.ProjectedScratch.Length < projectedBytes)
+        {
+            byte[] enlarged = new byte[projectedBytes];
+            retained.ProjectedScratch.AsSpan().CopyTo(enlarged);
+            retained = retained with { ProjectedScratch = enlarged.ToImmutableArray() };
+        }
         return new(memory with { Choco100 = retained }, effect with { Pools = hierarchy.Pools, ReturnedDescriptor = MainDescriptor }, random);
     }
 
@@ -91,17 +98,15 @@ public static class NativeBattleChoco100Controller
         return frame with { Effect = frame.Effect with { Pools = appended.Hierarchy.Write(appended.Address, child).Pools } };
     }
 
-    public static void RequireLoadedModel498(NativeBattleChoco97IoBanks? banks, NativeBattleEffectOwnedModelResource model)
+    public static void RequireLoadedModel498(NativeBattleChoco97IoBanks? banks, NativeBattleEffectOwnedModelResource model, NativeBattleEffectArena? arena = null)
     {
-        if (model.Address != 0x19E8678 || model.Bytes.IsDefault || model.Bytes.Length != 0x5090)
+        if (model.Address is not (NativeBattleChoco100LoadedModelResources.ClassicAddress or NativeBattleChoco100LoadedModelResources.RemasteredAddress) || model.Bytes.IsDefaultOrEmpty)
         {
             throw new InvalidDataException("Native Choco100 loaded model requires the actual file498 byte owner.");
         }
-        if (banks is null)
-        {
-            throw new NotSupportedException("Native Choco100 loaded model requires its completed file498 IO owner.");
-        }
-        byte[] current = banks.Read(model.Address, model.Bytes.Length);
+        byte[] current = model.Address == NativeBattleChoco100LoadedModelResources.RemasteredAddress
+            ? (arena ?? throw new NotSupportedException("Native Choco100 loaded model requires its current arena owner.")).Read(NativeBattleChoco100LoadedModelResources.RemasteredOffset, model.Bytes.Length)
+            : (banks ?? throw new NotSupportedException("Native Choco100 loaded model requires its completed file498 IO owner.")).Read(model.Address, model.Bytes.Length);
         if (!current.AsSpan().SequenceEqual(model.Bytes.AsSpan()))
         {
             throw new InvalidDataException("Native Choco100 loaded model IO bytes contradict its authenticated resource.");
@@ -274,7 +279,7 @@ public static class NativeBattleChoco100Controller
                     SetState(State() with { Context = NativeBattleChoco100Context.Initialize70F290(inputs.ReadEnemies()) });
                     ImmutableArray<byte> script = State().Io?.Script ?? (State().IoScriptKnownCold ? resources.Io.Script.Data : throw new NotSupportedException("Native Choco100 warm IO script is unknown."));
                     NativeBattleChoco97IoBanks banks = State().Io?.Banks ?? State().PendingIoBanks ?? throw new NotSupportedException("Native Choco100 external IO banks are unknown.");
-                    NativeBattleChoco100IoInitialization initialized = NativeBattleChoco100Io.Initialize70EE30(script, State().NextAllocation ?? throw new NotSupportedException("Native Choco100 next allocation is unknown."), banks);
+                    NativeBattleChoco100IoInitialization initialized = NativeBattleChoco100Io.Initialize70EE30(script, State().NextAllocation ?? throw new NotSupportedException("Native Choco100 next allocation is unknown."), banks, resources.LoadedModel.Model.Address);
                     SetState(State() with { Io = initialized.State, IoScriptKnownCold = false, PendingIoBanks = null, NextAllocation = initialized.NextAddress });
                     Append(9, 0x70EF30, 0x30, address);
                     Append(2, NativeBattleChoco100Director.Callback, 0x48, address);
@@ -390,7 +395,7 @@ public static class NativeBattleChoco100Controller
                         {
                             throw new NotSupportedException("Native Choco100 loaded model requires its actual current resource and initialization operand.");
                         }
-                        RequireLoadedModel498(State().Io?.Banks, resources.LoadedModel.Model);
+                        RequireLoadedModel498(State().Io?.Banks, resources.LoadedModel.Model, frame.Memory.Arena);
                         child = Append(8, NativeBattleChoco100Director.LoadedModelCallback, NativeBattleChoco100Director.LoadedModelTaskBytes, address);
                         NativeBattleEffectOwnedModelStep loadedModel = NativeBattleChoco100LoadedModel.Initialize(hierarchy.Read(child), child, resources.LoadedModel);
                         Store(child, loadedModel.Task);

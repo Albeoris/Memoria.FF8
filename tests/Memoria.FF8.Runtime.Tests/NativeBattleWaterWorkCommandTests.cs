@@ -208,11 +208,11 @@ public sealed class NativeBattleWaterWorkCommandTests
         uint arena = NativeBattleEffectNodeMemory.ArenaAddress;
         NativeBattleWaterScriptProgram program = new(0x1000, 8, Pc);
         NativeBattleWaterExecutionFrame frame = Fixture(0x0021, 0, 4);
-        frame = NativeBattleWaterWorkCommands.Execute(frame, program, arena, remasteredIfritWorkspace: false, remasteredLeviathanWorkspace: remastered);
+        frame = NativeBattleWaterWorkCommands.Execute(frame, program, arena, doubleWorkOffsets: false, addWorkspaceBanks: remastered);
         Assert.Equal(arena + workOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x70));
         Assert.Equal(arena + workOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x74));
         frame = Reenter(frame, 0x1021, 0xE000, 4, 0);
-        frame = NativeBattleWaterWorkCommands.Execute(frame, program, arena, remasteredIfritWorkspace: false, remasteredLeviathanWorkspace: remastered);
+        frame = NativeBattleWaterWorkCommands.Execute(frame, program, arena, doubleWorkOffsets: false, addWorkspaceBanks: remastered);
         Assert.Equal(arena + workOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x74));
         Assert.Equal(arena + streamingOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xB8));
     }
@@ -238,7 +238,7 @@ public sealed class NativeBattleWaterWorkCommandTests
         Assert.Equal(0x5000u, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xDC));
         Assert.Equal(Resource + packetOffset + 0x5000u, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xD8));
 
-        NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame current) => NativeBattleWaterWorkCommands.Execute(current, program, null, remasteredIfritWorkspace: false, remasteredEffect204Workspace: remastered);
+        NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame current) => NativeBattleWaterWorkCommands.Execute(current, program, null, doubleWorkOffsets: false, remasteredEffect204Workspace: remastered);
     }
 
     private static NativeBattleWaterExecutionFrame Fixture(ushort instruction, ushort low = 0, ushort high = 0, ushort size = 0)

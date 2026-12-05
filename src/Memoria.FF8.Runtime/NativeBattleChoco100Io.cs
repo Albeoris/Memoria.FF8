@@ -31,7 +31,7 @@ public static class NativeBattleChoco100Io
         state.Banks.Validate();
     }
 
-    public static NativeBattleChoco100IoInitialization Initialize70EE30(ImmutableArray<byte> retainedScript, uint nextAddress, NativeBattleChoco97IoBanks banks)
+    public static NativeBattleChoco100IoInitialization Initialize70EE30(ImmutableArray<byte> retainedScript, uint nextAddress, NativeBattleChoco97IoBanks banks, uint modelAddress = NativeBattleChoco100LoadedModelResources.ClassicAddress)
     {
         banks.Validate();
         NativeBattleProfiledIoState state = NativeBattleProfiledIoCore.Initialize(Profile, retainedScript, nextAddress);
@@ -40,7 +40,7 @@ public static class NativeBattleChoco100Io
         {
             Set(offset, 0x19D5018);
         }
-        foreach ((int offset, uint address) in new (int, uint)[] { (0x108, 0x19E3018), (0x118, 0x19E8678), (0x128, 0x19EF018), (0x12C, 0x19E4970), (0x130, 0x19DC678) })
+        foreach ((int offset, uint address) in new (int, uint)[] { (0x108, 0x19E3018), (0x118, modelAddress), (0x128, 0x19EF018), (0x12C, 0x19E4970), (0x130, 0x19DC678) })
         {
             Set(offset, address);
         }
@@ -65,8 +65,20 @@ public static class NativeBattleChoco100Io
     {
         state.Validate();
         NativeBattleChoco97IoBanks banks = state.Banks;
-        var queued = NativeBattleProfiledIoCore.CopyAndQueue(Profile, Core(state), memory, fileIo, file, (request, data) => banks = banks.Write(request.DestinationAddress, data));
-        return new(state with { Banks = banks }, queued.Memory, queued.FileIo);
+        NativeBattleEffectArena? modelArena = null;
+        var queued = NativeBattleProfiledIoCore.CopyAndQueue(Profile, Core(state), memory, fileIo, file, (request, data) =>
+        {
+            if (request.FileId == 498 && request.DestinationAddress == NativeBattleChoco100LoadedModelResources.RemasteredAddress)
+            {
+                NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native Choco100 model requires its current effect arena.");
+                modelArena = arena.Write(NativeBattleChoco100LoadedModelResources.RemasteredOffset, data.AsSpan());
+            }
+            else
+            {
+                banks = banks.Write(request.DestinationAddress, data);
+            }
+        });
+        return new(state with { Banks = banks }, modelArena is null ? queued.Memory : queued.Memory with { Arena = modelArena }, queued.FileIo);
     }
     public static NativeBattleChoco100IoCompletion Complete(NativeBattleChoco100IoState state, NativeBattleEffectMemory memory, uint callback)
     {

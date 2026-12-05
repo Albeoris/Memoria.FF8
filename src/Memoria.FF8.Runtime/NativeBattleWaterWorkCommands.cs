@@ -10,7 +10,7 @@ public static class NativeBattleWaterWorkCommands
         return Execute(frame, program, magicTextureBufferAddress, false);
     }
 
-    internal static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress, bool remasteredIfritWorkspace, bool remasteredLeviathanWorkspace = false, bool remasteredEffect204Workspace = false)
+    internal static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress, bool doubleWorkOffsets, bool addWorkspaceBanks = false, bool remasteredEffect204Workspace = false)
     {
         ushort instruction = frame.ReadTemporaryWord(0x14A);
         uint pc = NativeBattleWaterExecutionFields.CoreDword(frame, 0x2797450);
@@ -20,11 +20,11 @@ public static class NativeBattleWaterWorkCommands
             case 0x21:
                 int mode = (instruction >> 12) & 7;
                 uint high = Operand(4);
-                if (remasteredLeviathanWorkspace)
+                if (addWorkspaceBanks)
                 {
                     high += 2;
                 }
-                uint immediate = (high << (remasteredIfritWorkspace ? 17 : 16)) | Operand(2);
+                uint immediate = (high << (doubleWorkOffsets ? 17 : 16)) | Operand(2);
                 if (remasteredEffect204Workspace)
                 {
                     immediate = unchecked(immediate + (mode == 1 ? 0x40000u : 0x60000u));
@@ -90,7 +90,7 @@ public static class NativeBattleWaterWorkCommands
         ushort Operand(int delta)
         {
             uint relative = unchecked(pc + (uint)delta - program.Address);
-            if (program.ArenaOffset < 0 || program.Length < 2 || program.ArenaOffset > NativeBattleEffectArena.Length - program.Length || relative > (uint)(program.Length - 2))
+            if (program.ArenaOffset < 0 || program.Length < 2 || program.ArenaOffset > frame.Arena.LogicalLength - program.Length || relative > (uint)(program.Length - 2))
             {
                 throw new InvalidDataException("Native work operand leaves its actual current arena program owner.");
             }

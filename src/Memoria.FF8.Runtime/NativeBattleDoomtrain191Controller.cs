@@ -22,9 +22,9 @@ public static class NativeBattleDoomtrain191Controller
         NativeBattleActionHeaderSlot header = inputs.Packets.ReadHeader(parameters.Header);
         BattleContactCursor first = header.FirstContact;
         BattleModelOwner actor = inputs.Packets.ReadContact(first).Primary.Recipient;
-        int[] offsets = [0x2E000, 0x2F000, 0x30000, 0x31000, 0x32000, 0x33000];
+        int[] offsets = resources.UsesRemasteredWorkspace ? [0x5E000, 0x5F000, 0x60000, 0x61000, 0x62000, 0x63000, 0x67000] : [0x2E000, 0x2F000, 0x30000, 0x31000, 0x32000, 0x33000, 0x37000];
         int[] counts = [170, 170, 150, 120, 130, 590];
-        for (int pool = 0; pool < offsets.Length; pool++)
+        for (int pool = 0; pool < counts.Length; pool++)
         {
             for (int index = 0; index < counts[pool]; index++)
             {
@@ -45,7 +45,7 @@ public static class NativeBattleDoomtrain191Controller
         NativeBattleEffectTaskPool children = NativeBattleEffectTaskPool.Initialize(ChildDescriptor, ChildBank, 0x24, 100);
         (children, int childSlot) = children.Append(0x63F2D0);
         children = Put(children, childSlot, children.Slots[childSlot].WriteWord(0xC, 0));
-        state = state with { BaseMatrix = Pack(rotation, state.BaseMatrix, true), ArenaAddress = NativeBattleEffectNodeMemory.ArenaAddress, WorkPointers = offsets.Append(0x37000).Select(value => unchecked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)value)).ToImmutableArray(), Targets = [], ActorSnapshots = state.ActorSnapshots.Clear(), Knockback = state.Knockback.Clear(), LookupCounter = 0 };
+        state = state with { BaseMatrix = Pack(rotation, state.BaseMatrix, true), ArenaAddress = NativeBattleEffectNodeMemory.ArenaAddress, WorkPointers = offsets.Select(value => unchecked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)value)).ToImmutableArray(), Targets = [], ActorSnapshots = state.ActorSnapshots.Clear(), Knockback = state.Knockback.Clear(), LookupCounter = 0 };
         return new(memory with { Arena = arena, Textures = textures, Doomtrain191 = state }, effect with { Pools = [main, children], ReturnedDescriptor = MainDescriptor }, random);
     }
 
@@ -115,14 +115,14 @@ public static class NativeBattleDoomtrain191Controller
                     Execute(new NativeBattleDoomtrain191Sound(0xE3C8A8));
                     break;
                 case 5:
-                    Execute(new NativeBattleDoomtrain191Load(0x22B, 0x10000));
+                    Execute(new NativeBattleDoomtrain191Load(0x22B, resources.TimOffset));
                     break;
                 case 15:
                     if (inputs.PollFile() < 0)
                     {
                         return 0;
                     }
-                    Execute(new NativeBattleDoomtrain191Tim(0x10000));
+                    Execute(new NativeBattleDoomtrain191Tim(resources.TimOffset));
                     Execute(new NativeBattleDoomtrain191Load(0x22C, 0));
                     Execute(new NativeBattleDoomtrain191Invoke(0x63F7A0));
                     break;
@@ -136,7 +136,7 @@ public static class NativeBattleDoomtrain191Controller
                     {
                         return 0;
                     }
-                    Execute(new NativeBattleDoomtrain191Load(tick == 30 ? (short)0x22D : (short)0x22E, tick == 30 ? 0x10000 : null));
+                    Execute(new NativeBattleDoomtrain191Load(tick == 30 ? (short)0x22D : (short)0x22E, tick == 30 ? resources.TimOffset : null));
                     if (tick == 85)
                     {
                         Execute(new NativeBattleDoomtrain191Invoke(0x641530));
@@ -183,7 +183,7 @@ public static class NativeBattleDoomtrain191Controller
                     break;
                 case 405:
                     Execute(new NativeBattleDoomtrain191Invoke(0x63F850));
-                    Execute(new NativeBattleDoomtrain191Tim(0x10000));
+                    Execute(new NativeBattleDoomtrain191Tim(resources.TimOffset));
                     break;
                 case 406:
                     Append(0x641E60);

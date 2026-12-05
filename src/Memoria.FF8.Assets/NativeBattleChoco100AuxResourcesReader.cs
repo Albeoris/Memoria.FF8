@@ -12,7 +12,7 @@ public sealed partial class GameAssets
     {
         if (nativeChoco100CameraY is null)
         {
-            NativeExecutableMemory memory = new(GameDataResources.ReadNativeExecutable(resources));
+            IGameNativeMemorySource memory = ReadNativeMemory();
             byte[] bytes = memory.Read(0x1529F70, 18);
             nativeChoco100CameraY = new(0x1529F70, Enumerable.Range(0, 9).Select(index => BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(index * 2))).ToImmutableArray());
         }

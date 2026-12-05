@@ -5,9 +5,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleChoco99ParticleResourcesReader
 {
-    public static NativeBattleChoco99ParticleResources Read(byte[] executable)
+    public static NativeBattleChoco99ParticleResources Read(byte[] executable) => Read(new NativeExecutableMemory(executable));
+
+    internal static NativeBattleChoco99ParticleResources Read(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         NativeBattleChoco99ParticleResources resources = new(Read(0x152A958), Read(0x152A31C));
         resources.Validate();
         return resources;
@@ -20,5 +21,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleChoco99ParticleResources? nativeChoco99Particles;
 
-    public NativeBattleChoco99ParticleResources ReadNativeChoco99ParticleResources() => nativeChoco99Particles ??= NativeBattleChoco99ParticleResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleChoco99ParticleResources ReadNativeChoco99ParticleResources() => nativeChoco99Particles ??= NativeBattleChoco99ParticleResourcesReader.Read(ReadNativeMemory());
 }

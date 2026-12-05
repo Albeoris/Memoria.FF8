@@ -7,12 +7,15 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleEffect338ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => NativeBattleEffectFileDirectoryReader.Read(executable, new short[] { 362 });
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
 
-    public static NativeBattleEffect338Resources Read(byte[] executable, NativeBattleEffectFileAsset completionFile)
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory) => NativeBattleEffectFileDirectoryReader.Read(memory, new short[] { 362 });
+
+    public static NativeBattleEffect338Resources Read(byte[] executable, NativeBattleEffectFileAsset completionFile) => Read(new NativeExecutableMemory(executable), completionFile);
+
+    internal static NativeBattleEffect338Resources Read(IGameNativeMemorySource memory, NativeBattleEffectFileAsset completionFile)
     {
-        NativeExecutableMemory memory = new(executable);
-        NativeBattleEffectFileAsset expected = ReadFileNames(executable).Single();
+        NativeBattleEffectFileAsset expected = ReadFileNames(memory).Single();
         if (completionFile.FileId != expected.FileId || !string.Equals(completionFile.Name, expected.Name, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Effect338 requires its original selected completion file.");
@@ -43,10 +46,10 @@ public sealed partial class GameAssets
     {
         if (nativeEffect338Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            NativeBattleEffectFileAsset file = NativeBattleEffect338ResourcesReader.ReadFileNames(executable).Single();
-            nativeEffect338Resources = NativeBattleEffect338ResourcesReader.Read(executable, file with { Data = Read(battle, file.Name).ToImmutableArray() });
+            NativeBattleEffectFileAsset file = NativeBattleEffect338ResourcesReader.ReadFileNames(memory).Single();
+            nativeEffect338Resources = NativeBattleEffect338ResourcesReader.Read(memory, file with { Data = Read(battle, file.Name).ToImmutableArray() });
         }
         return nativeEffect338Resources;
     }
