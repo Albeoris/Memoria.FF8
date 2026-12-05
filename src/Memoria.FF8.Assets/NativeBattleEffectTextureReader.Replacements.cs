@@ -85,6 +85,36 @@ public static partial class NativeBattleEffectTextureReader
         return NativeBattleSamplerTexture.Select(sampling, selected.LogicalImageWidth, selected.LogicalImageHeight, u - selected.U + selected.ImageSourceX, v - selected.V + selected.ImageSourceY, width, height);
     }
 
+    /// <summary>Finds the single overlay whose original texel grid will also be the composed point-sampled grid.</summary>
+    public static NativeBattleTextureReplacement? TrySelectPointModelReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePrimitiveTextureWindow window, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> candidates, string? textureSourceOwner)
+    {
+        NativeBattleTextureReplacement? selected = null;
+        foreach (NativeBattleTextureReplacement replacement in candidates)
+        {
+            if (!IsModelReplacementCandidate(replacement, page, clut, window.X, window.Y, window.Width, window.Height, textureSourceOwner))
+            {
+                continue;
+            }
+            int left = Math.Max(window.X, replacement.U);
+            int top = Math.Max(window.Y, replacement.V);
+            int right = Math.Min(window.X + window.Width, replacement.U + replacement.Width);
+            int bottom = Math.Min(window.Y + window.Height, replacement.V + replacement.Height);
+            if (replacement.SourceOwner is null && !MatchesModelReplacement(state, page, clut, retainedPixels, replacement, left, top, right, bottom))
+            {
+                continue;
+            }
+            if (selected is not null || replacement.LogicalImageWidth <= 0 || replacement.LogicalImageHeight <= 0 || replacement.ImageSourceX < 0 || replacement.ImageSourceY < 0 ||
+                replacement.ImageSourceX + replacement.Width > replacement.LogicalImageWidth || replacement.ImageSourceY + replacement.Height > replacement.LogicalImageHeight ||
+                replacement.Image.Width < replacement.LogicalImageWidth || replacement.Image.Height < replacement.LogicalImageHeight ||
+                replacement.Image.Width % replacement.LogicalImageWidth != 0 || replacement.Image.Height % replacement.LogicalImageHeight != 0)
+            {
+                return null;
+            }
+            selected = replacement;
+        }
+        return selected;
+    }
+
     public static PixelImage ApplyModelReplacements(PixelImage original, NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> replacements, string? textureSourceOwner = null)
     {
         return ApplyModelReplacements(original, state, page, clut, u, v, retainedPixels, replacements, textureSourceOwner, null);

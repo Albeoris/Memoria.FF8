@@ -12,6 +12,7 @@ public sealed partial class BattleRenderer
     private readonly Dictionary<NativeTextureKey, NativeBattleSamplerTexture?> nativeSamplerEffects = [];
     private readonly Dictionary<NativeTextureKey, bool> nativeSamplerModelAvailability = [];
     private readonly Dictionary<(NativeTextureKey Texture, NativeBattlePrimitiveTextureWindow? Coverage), NativeSamplerMaterial> nativeSamplerMaterials = [];
+    private readonly Dictionary<NativeTextureKey, NativeBattleTextureReplacement?> nativePointModelReplacements = [];
     private readonly Dictionary<(int Page, int Clut, string? Owner), NativeBattleTextureReplacement[]> nativeSamplerModelCandidates = [];
     private readonly Dictionary<(int Page, int Clut, string Owner), NativeBattleTextureReplacement?> nativeStagePageCandidates = [];
     private IReadOnlyList<NativeBattleTextureReplacement>? samplerModelSource;
@@ -24,17 +25,46 @@ public sealed partial class BattleRenderer
         nativeSamplerEffects.Clear();
         nativeSamplerModelAvailability.Clear();
         nativeSamplerMaterials.Clear();
+        nativePointModelReplacements.Clear();
         if (!ReferenceEquals(stagePageSource, replacements))
         {
             stagePageSource = replacements;
             nativeStagePageCandidates.Clear();
         }
-        IReadOnlyList<NativeBattleTextureReplacement>? source = TextureFiltering ? replacements : null;
-        if (!ReferenceEquals(samplerModelSource, source))
+        if (!ReferenceEquals(samplerModelSource, replacements))
         {
-            samplerModelSource = source;
+            samplerModelSource = replacements;
             nativeSamplerModelCandidates.Clear();
         }
+    }
+
+    private PixelImage? SelectCoveredPointModel(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners, out NativeTextureSampling sampling)
+    {
+        sampling = NativeTextureSampling.PointWrap;
+        if (key.AlternateShift is not null || (key.Page & 0x180) >= 0x100 || samplerModelSource is not { Count: > 0 } || ModelTextureCoverage(command, window, corners) is not { } covered ||
+            covered.X < window.X || covered.Y < window.Y || covered.X + covered.Width > window.X + window.Width || covered.Y + covered.Height > window.Y + window.Height)
+        {
+            return null;
+        }
+        NativeTextureKey lookup = key with { SampleKey = 0 };
+        if (!nativePointModelReplacements.TryGetValue(lookup, out NativeBattleTextureReplacement? model))
+        {
+            NativeBattleTextureReplacement[] candidates = GetNativeModelSamplerCandidates(key);
+            model = NativeBattleEffectTextureReader.TrySelectPointModelReplacement(textures, key.Page, key.Clut, new(window.X, window.Y, window.Width, window.Height), key.Pixels, candidates, key.TextureSourceOwner);
+            if (nativePointModelReplacements.Count < MaximumSamplerRegions)
+            {
+                nativePointModelReplacements.Add(lookup, model);
+            }
+        }
+        if (model is null || covered.X < model.U || covered.Y < model.V || covered.X + covered.Width > model.U + model.Width || covered.Y + covered.Height > model.V + model.Height ||
+            !CanSelectModelSampler(key, textures, capabilities, sample))
+        {
+            return null;
+        }
+
+        Vector2 canvas = new(model.LogicalImageWidth, model.LogicalImageHeight);
+        sampling = new(TriangleSampler.PointWrap, new Vector2(window.Width, window.Height) / canvas, new Vector2(window.X - model.U + model.ImageSourceX, window.Y - model.V + model.ImageSourceY) / canvas);
+        return model.Image;
     }
 
     private PixelImage? SelectCoveredStagePage(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners, TriangleSampler sampler)
@@ -112,12 +142,7 @@ public sealed partial class BattleRenderer
         NativeBattleSamplerTexture? model = null;
         if (key.AlternateShift is null && samplerModelSource is { Count: > 0 })
         {
-            var candidateKey = (Page: key.Page & 0x19F, Clut: key.Clut & 0x7FFF, Owner: key.TextureSourceOwner);
-            if (!nativeSamplerModelCandidates.TryGetValue(candidateKey, out NativeBattleTextureReplacement[]? candidates))
-            {
-                candidates = samplerModelSource.Where(replacement => (replacement.Page & 0x19F) == candidateKey.Page && (replacement.SourceOwner is { } owner ? owner == candidateKey.Owner : (replacement.Clut & 0x7FFF) == candidateKey.Clut)).ToArray();
-                nativeSamplerModelCandidates.Add(candidateKey, candidates);
-            }
+            NativeBattleTextureReplacement[] candidates = GetNativeModelSamplerCandidates(key);
             if (candidates.Length != 0)
             {
                 model = NativeBattleEffectTextureReader.TrySelectModelBinding(textures, key.Page, key.Clut, key.X, key.Y, key.Width, key.Height, key.Pixels, candidates, key.TextureSourceOwner, coverage);
@@ -135,6 +160,17 @@ public sealed partial class BattleRenderer
             nativeSamplerMaterials.Add(lookup, result);
         }
         return result;
+    }
+
+    private NativeBattleTextureReplacement[] GetNativeModelSamplerCandidates(NativeTextureKey key)
+    {
+        var index = (Page: key.Page & 0x19F, Clut: key.Clut & 0x7FFF, Owner: key.TextureSourceOwner);
+        if (!nativeSamplerModelCandidates.TryGetValue(index, out NativeBattleTextureReplacement[]? candidates))
+        {
+            candidates = samplerModelSource!.Where(replacement => (replacement.Page & 0x19F) == index.Page && (replacement.SourceOwner is { } owner ? owner == index.Owner : (replacement.Clut & 0x7FFF) == index.Clut)).ToArray();
+            nativeSamplerModelCandidates.Add(index, candidates);
+        }
+        return candidates;
     }
 
     private bool CanSelectModelSampler(NativeTextureKey key, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample)

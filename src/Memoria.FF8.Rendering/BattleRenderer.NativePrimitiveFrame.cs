@@ -664,6 +664,13 @@ public sealed partial class BattleRenderer
         bool primaryOnly = false;
         bool sampleBinding = TextureFiltering && drawMode.SceneCopyPalette is null && textures is not null;
         TriangleSampler composedSampler = TriangleSampler.PointWrap;
+        if (!TextureFiltering && drawMode.SceneCopyPalette is null && modelTextureActorId is not null && textures is not null &&
+            SelectCoveredPointModel(fullKey, command, window, textures, capabilities, primitiveSample, prefixCorners, out NativeTextureSampling pointModelSampling) is { } pointModelImage)
+        {
+            effectTextureGeneration = nativeEffectTextureSource?.Generation ?? 0;
+            sampling = pointModelSampling;
+            return pointModelImage;
+        }
         if (sampleBinding)
         {
             NativeSamplerMaterial resolved = SelectNativeSamplerMaterial(fullKey, command, window, textures!, capabilities, primitiveSample, prefixCorners);

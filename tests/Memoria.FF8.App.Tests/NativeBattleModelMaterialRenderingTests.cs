@@ -50,6 +50,51 @@ public sealed class NativeBattleModelMaterialRenderingTests
         Assert.Equal(insideReplacement ? 0 : 1, trace.ModelReplacementCalls);
     }
 
+    [Theory]
+    [InlineData(18, false, false, true)]
+    [InlineData(18, true, false, true)]
+    [InlineData(26, true, false, false)]
+    [InlineData(18, true, true, false)]
+    public void PointSampledActorUsesAnExactAuthoredRegionWhileOtherNativeWordsChange(byte u, bool retained, bool changePalette, bool direct)
+    {
+        PixelImage skin = new(96, 48);
+        for (int y = 0; y < skin.Height; y++)
+        {
+            for (int x = 0; x < skin.Width; x++)
+            {
+                skin[x, y] = new((byte)(x * 3), (byte)(y * 5), (byte)(x + y), 127);
+            }
+        }
+        byte[] palette = new byte[32];
+        BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2), 0x001F);
+        byte[] region = Enumerable.Repeat((byte)0x11, 64).ToArray();
+        NativeBattleTextureReplacement replacement = new(0, Clut, 16, 0, 16, 8, skin, 4, region.ToImmutableArray(), palette.ToImmutableArray());
+        NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null).Preprocess462F90(0, Clut).Prepare464BD0().Cache;
+        var bound = cache.Resolve465CE0(0, Clut, 0);
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode() with { TextureSelection = bound.Selection with { UsesRetainedPixelWords = retained }, TexturePixelSnapshot = retained ? 0 : null };
+        NativeBattlePrimitiveFrame frame = Frame([Quad(10, new("actor"), mode, u)]);
+        BattleTextureTrace trace = new();
+        BattleRenderer renderer = new(320, 216) { TextureTrace = trace };
+
+        for (byte version = 1; version <= 3; version++)
+        {
+            NativeBattleEffectTextureState actor = Texture(0x001F).Upload45BD30(4, 0, 4, 8, region).Upload45BD30(63, 255, 1, 1, [version, 0]);
+            if (changePalette)
+            {
+                actor = actor.Upload45BD30(15, 256, 1, 1, [1, 0]);
+            }
+            NativeBattleEffectTextureState textures = Texture(0x7C00).WithPresentationTexture("actor", new(actor, bound.Cache));
+            NativeBattlePrimitiveFrame published = retained ? frame with { LastTextureSnapshots = [NativeBattlePcTextureWindowPixels.Capture(mode.TextureSelection.Row, new(0, 0, 256, 256), actor)] } : frame;
+            trace.Reset();
+
+            byte[] actual = renderer.RenderNativePrimitiveFrame(published, textures, replacements: [replacement]);
+            byte[] composed = new BattleRenderer(320, 216).RenderNativePrimitiveFrame(published, textures, replacements: [replacement], effectTextureSource: new StageTextureSource());
+
+            Assert.Equal(composed, actual);
+            Assert.Equal(direct ? 0 : 1, trace.ModelReplacementCalls);
+        }
+    }
+
     [Fact]
     public void PetrifiedActorChangesColorWithoutChangingItsSharedTexture()
     {
@@ -250,7 +295,7 @@ public sealed class NativeBattleModelMaterialRenderingTests
         Array.Fill(skin.Pixels, new Rgba32(0, 255, 0));
         byte[] palette = new byte[32];
         BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2), 0x001F);
-        NativeBattleTextureReplacement replacement = new(0, Clut, 0, 0, 8, 8, skin, 2, Enumerable.Repeat((byte)0x11, 32).ToImmutableArray(), palette.ToImmutableArray());
+        NativeBattleTextureReplacement replacement = new(0, Clut, 0, 0, 4, 8, skin, 1, Enumerable.Repeat((byte)0x11, 16).ToImmutableArray(), palette.ToImmutableArray());
         NativeBattleTextureOrigin origin = new("actor", 0, NativeBattleTextureRole.Pixels, 4, 2, 8);
         NativeBattleTextureRegistration registration = new(origin, 0, 0, 2, 8, [new(0, 0, 2, 8), new(2, 0, 2, 8)], 0);
         BattleTextureTrace trace = new();
