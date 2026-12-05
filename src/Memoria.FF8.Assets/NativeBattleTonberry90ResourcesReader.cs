@@ -8,9 +8,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleTonberry90ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         ImmutableArray<NativeBattleEffectFileAsset>.Builder files = ImmutableArray.CreateBuilder<NativeBattleEffectFileAsset>(2);
         for (short id = 416; id <= 417; id++)
         {
@@ -26,10 +27,11 @@ public static class NativeBattleTonberry90ResourcesReader
         return files.MoveToImmutable();
     }
 
-    public static NativeBattleTonberry90Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
+    public static NativeBattleTonberry90Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files) => Read(new NativeExecutableMemory(executable), files);
+
+    public static NativeBattleTonberry90Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != 2)
         {
             throw new InvalidDataException("Native Tonberry requires both original archive files.");
@@ -46,7 +48,7 @@ public static class NativeBattleTonberry90ResourcesReader
         {
             throw new InvalidDataException("Native Tonberry vibration requires its original null and program1 directory entries.");
         }
-        NativeVibrationBank vibration = new(NativeFieldRuntimeProfile.FF8EnExecutableHash, [0, 0x100], vibrationBytes);
+        NativeVibrationBank vibration = new(memory.SourceHash, [0, 0x100], vibrationBytes);
         ImmutableArray<byte> modelBytes = NativeBattleEffectStaticResourcesReader.Read(memory, 0x1547514, 0x73FC);
         int[] sections = Enumerable.Range(0, 5).Select(index => NativeBattleDatDirectory.Section(modelBytes.AsSpan(), index)).ToArray();
         if (BinaryPrimitives.ReadUInt32LittleEndian(modelBytes.AsSpan()) != 4 || !sections.SequenceEqual(new[] { 0x18, 0x508, 0x524C, 0x73EC, 0x73FC }))
@@ -71,12 +73,12 @@ public sealed partial class GameAssets
     {
         if (nativeTonberry90Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(this.resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleTonberry90ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleTonberry90ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
             using IFlArchive magic = OpenArchive("magic");
             ImmutableArray<NativeBattleEffectInitializerAsset> tims = new[] { "mag089_0.tim", "mag089_1.tim", "mag089_2.tim" }.Select(name => new NativeBattleEffectInitializerAsset(name, Read(magic, name).ToImmutableArray())).ToImmutableArray();
-            nativeTonberry90Resources = NativeBattleTonberry90ResourcesReader.Read(executable, files) with { InitializerTims = tims };
+            nativeTonberry90Resources = NativeBattleTonberry90ResourcesReader.Read(memory, files) with { InitializerTims = tims };
         }
         return nativeTonberry90Resources;
     }

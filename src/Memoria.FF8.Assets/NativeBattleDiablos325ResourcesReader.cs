@@ -8,9 +8,10 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleDiablos325ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
     {
-        NativeExecutableMemory memory = new(executable);
         return Enumerable.Range(727, 10).Concat(new[] { 360, 361, 362 }).Select(id =>
         {
             uint address = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)id * 4), 4));
@@ -45,10 +46,10 @@ public sealed partial class GameAssets
     {
         if (nativeDiablos325Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleDiablos325ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeDiablos325Resources = NativeBattleDiablos325ResourcesReader.Read(executable) with { Files = files };
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleDiablos325ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeDiablos325Resources = NativeBattleDiablos325ResourcesReader.Read(memory) with { Files = files };
         }
         return nativeDiablos325Resources;
     }

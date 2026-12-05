@@ -1,12 +1,58 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleEntryPerformanceTests
 {
+    [Fact]
+    public async Task RemasteredWorldEntryWarmsSelectedGuardianFromItsNativeMemoryOwner()
+    {
+        string? source = Environment.GetEnvironmentVariable("MEMORIA_FF8_WORLD_BATTLE_WARMUP_SOURCE");
+        Assert.SkipUnless(source is not null && File.Exists(source), "An optional standalone Remastered world save with Diablos junctioned is required.");
+        string directory = TestResources.GameDirectory;
+        using GameAssets assets = new(directory);
+        Assert.Equal(GameDataEdition.Remastered, assets.Resources.Source.Edition);
+        GameSession session = new(PlayerStateLoader.Load(source!, directory, sharedAssets: assets));
+        using GameWorld world = new(session, directory, sharedAssets: assets);
+        world.EnsureField();
+        WorldMapScene activeWorld = Assert.IsType<WorldMapScene>(world.WorldScene);
+        while (activeWorld.State.Frame < 93)
+        {
+            Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
+        }
+        for (int step = 0; step < 180 && !world.HasPendingBattle; step++)
+        {
+            Assert.True(world.Apply(new(PlayerActionKind.Move, Horizontal: 1)).Accepted);
+        }
+
+        BattleEncounterOccurrence pending = Assert.IsType<BattleEncounterOccurrence>(session.State.PendingBattleEncounter);
+        Assert.Equal(593, pending.Formation);
+        ushort flags = world.CaptureBattleEntryFlags();
+        NativeBattleMusicEntryPreparation music = world.BeginBattleEntryMusic(pending.Formation, flags);
+        GameWorld.PreparedBattleEntry entry = await Task.Run(() =>
+        {
+            GameWorld.PreparedBattleEntry prepared = world.PrepareCommittedBattleEntry(pending.Formation, flags, 4, session.State.GameplayPreferences.AtbMode, music);
+            InstalledBattlePresentation.PrepareActionResources(prepared.Battle, prepared.Battle.ReadDefinition(), assets);
+            return prepared;
+        });
+        Assert.Null(world.Battle);
+        Assert.Equal(0, entry.Battle.NativeHostCallbacks);
+        Assert.Contains(entry.Battle.Combatants, actor => actor.IsPlayer && actor.EquipmentIds.Contains(5));
+        NativeBattleEffectBinding binding = assets.ReadBattleEffectBinding(325);
+        Assert.NotNull(binding.Diablos325Resources);
+        Assert.Equal(assets.NativeExecutableHash, binding.Diablos325Resources.Vibration.SourceHash);
+        Assert.Same(binding, assets.ReadBattleEffectBinding(325));
+        world.PublishPreparedBattleEntry(entry);
+        entry.Battle.AdvanceNativeGraphicsPresentation(BattlePresentationTiming.ElapsedForCallbacks(1));
+        world.SynchronizeBattlePresentation();
+        Assert.Equal(1, entry.Battle.NativeHostCallbacks);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
