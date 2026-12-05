@@ -17,6 +17,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private readonly HashSet<Albeoris.Games.FF8.Imaging.PixelImage> presentedTextureImages = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UiImageSource, Albeoris.Games.FF8.Imaging.PixelImage> imageSources = [];
     private Albeoris.Games.FF8.Imaging.PixelImage? pointerSource;
+    private (long Generation, NativeMenuPointer Pointer)? preparedBattlePointer;
     internal IReadOnlyCollection<Albeoris.Games.FF8.Imaging.PixelImage> PresentedTextureImages => presentedTextureImages;
     private readonly Stack<Rectangle> clips = new();
     private SettingsModelPreviewHost? settingsModels;
@@ -365,7 +366,11 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
         if (menuPointer is null)
         {
-            var image = NativeMenuPointer.Read(gameDirectory, resources).Image;
+            NativeMenuPointer pointer = preparedBattlePointer is { } prepared && prepared.Generation == artwork.Generation
+                ? prepared.Pointer
+                : NativeMenuPointer.Read(gameDirectory, resources);
+            preparedBattlePointer = null;
+            var image = pointer.Image;
             pointerSource = image;
             menuPointer = new Texture2D(device, image.Width, image.Height);
             menuPointer.SetData(image.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
@@ -378,6 +383,16 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         float scale = Math.Min(bounds.Width / menuPointer.Width, bounds.Height / menuPointer.Height);
         Vector2 position = new(bounds.X + (bounds.Width - menuPointer.Width * scale) / 2, bounds.Y + (bounds.Height - menuPointer.Height * scale) / 2);
         SystemTextRenderer.DrawClipped(batch, menuPointer, position, Color.White, CurrentClip, scale);
+    }
+
+    internal bool NeedsBattlePointer => menuPointer is null && (preparedBattlePointer is null || preparedBattlePointer.Value.Generation != artwork.Generation);
+
+    internal void AdoptBattlePointer(long generation, NativeMenuPointer pointer)
+    {
+        if (menuPointer is null && generation == artwork.Generation)
+        {
+            preparedBattlePointer = (generation, pointer);
+        }
     }
 
     public void Fill(UiRect bounds, UiColor color)

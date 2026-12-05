@@ -91,6 +91,7 @@ public sealed class NativeMenuArtworkDataReaderTests
         Assert.Equal(artwork.GetCharacterPortrait(1).Pixels, artwork.GrieverPortrait.Pixels);
         Assert.All(artwork.GetIcon(0).Pixels, pixel => Assert.Equal(new Albeoris.Games.FF8.Imaging.Rgba32(17, 34, 51, 255), pixel));
         Assert.Equal(artwork.GetIcon(0).Pixels, NativeMenuPointer.Read(directory, resources).Image.Pixels);
+        Assert.Equal(artwork.GetIcon(0).Pixels, NativeMenuPointer.Read(resources).Image.Pixels);
         Assert.All(CardArtwork.Load(directory, resources).GetFront(0).Pixels, pixel => Assert.Equal(new Albeoris.Games.FF8.Imaging.Rgba32(17, 34, 51, 255), pixel));
     }
 

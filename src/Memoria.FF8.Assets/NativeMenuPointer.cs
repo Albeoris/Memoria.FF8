@@ -16,6 +16,17 @@ public sealed record NativeMenuPointer(PixelImage Image, int SourceX, int Source
     {
         using IResourceSource provider = GameDataSourceFactory.Open(gameDirectory);
         resources ??= new(provider);
+        return Read(provider, resources);
+    }
+
+    public static NativeMenuPointer Read(ResourceService resources)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        return Read(resources.GetSource<IResourceSource>()!, resources);
+    }
+
+    private static NativeMenuPointer Read(IResourceSource provider, ResourceService resources)
+    {
         byte[] texture = resources.Read(new ResourceKey("menu/icon.tex"));
         byte[] index = resources.Read(new ResourceKey("menu/icon.sp1"));
         NativeMenuArtworkDataReader.ValidateTexture(new ResourceKey("menu/icon.tex"), texture);
