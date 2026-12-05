@@ -25,7 +25,7 @@ public sealed partial class DemasterTextureResolver
             int row = int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture);
             string prefix = stem[..stem.LastIndexOf('_')];
             ModFile? bank = WithExtensions($"{prefix}_{row & ~1}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
-            if (bank?.TextureLayout is { } layout)
+            if (bank is not null && MonsterBankLayout(bank) is { } layout)
             {
                 return ResolveDeclaredMonsterAtlas(context, bank, address, row, layout);
             }

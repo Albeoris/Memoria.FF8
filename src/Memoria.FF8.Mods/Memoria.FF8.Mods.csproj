@@ -12,6 +12,7 @@
     <PackageReference Include="NuGet.Versioning" />
     <EmbeddedResource Include="official-mods.seed.json" LogicalName="Memoria.OfficialMods.Seed" />
     <EmbeddedResource Include="junction-reviewed-compatibility.json" LogicalName="Memoria.Compatibility.ReviewedJunction" />
+    <EmbeddedResource Include="demaster-whole-atlas-sha256.json" LogicalName="Memoria.Compatibility.DemasterWholeAtlases" />
     <EmbeddedResource Include="language-providers.json" LogicalName="Memoria.LanguageProviders" />
     <EmbeddedResource Include="difficulty-mods.json" LogicalName="Memoria.DifficultyMods" />
     <PackageReference Include="System.IO.Hashing" />

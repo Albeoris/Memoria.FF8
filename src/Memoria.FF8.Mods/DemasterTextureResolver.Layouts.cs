@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Memoria.FF8.Resources;
 
@@ -5,6 +7,33 @@ namespace Memoria.FF8.Mods;
 
 public sealed partial class DemasterTextureResolver
 {
+    private static readonly FrozenDictionary<string, string> reviewedWholeAtlasHashes = ReadReviewedWholeAtlasHashes();
+    private static readonly TextureLayoutMetadata wholeMonsterAtlas = new(TextureLayoutMode.WholeNativeAtlas, 256, 256);
+
+    private static FrozenDictionary<string, string> ReadReviewedWholeAtlasHashes()
+    {
+        using Stream stream = typeof(DemasterTextureResolver).Assembly.GetManifestResourceStream("Memoria.Compatibility.DemasterWholeAtlases") ?? throw new InvalidDataException("The bundled Demaster atlas catalog is missing.");
+        Dictionary<string, string> hashes = JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? throw new InvalidDataException("The bundled Demaster atlas catalog is empty.");
+        return hashes.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static TextureLayoutMetadata? MonsterBankLayout(ModFile bank)
+    {
+        if (bank.TextureLayout is not null || !reviewedWholeAtlasHashes.TryGetValue(bank.RelativePath, out string? expected))
+        {
+            return bank.TextureLayout;
+        }
+        // An original distribution can omit its layout sidecar. Only the reviewed image version owns that declaration.
+        try
+        {
+            return bank.ContentSha256 == expected ? wholeMonsterAtlas : null;
+        }
+        catch (Exception exception) when (exception is not (ModTextureLoadException or OutOfMemoryException or OperationCanceledException))
+        {
+            throw new ModTextureLoadException(bank.PackageId, bank.RelativePath, exception);
+        }
+    }
+
     private static bool SupportsExplicitTextureLayout(ModFile file)
     {
         if (file.TextureLayout is not { } layout)

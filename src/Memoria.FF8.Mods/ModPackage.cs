@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 namespace Memoria.FF8.Mods;
 
 public enum ModFormat
@@ -80,6 +82,7 @@ public sealed class ModFile
     private readonly ModRuntime.FileStamp physicalStamp;
     private readonly ModFileReadOptions readOptions;
     private Lazy<byte[]>? content;
+    private string? contentSha256;
     private Func<FileStream>? openPhysicalVersion;
     private Func<FileStream>? openTextureVersion;
 
@@ -134,6 +137,8 @@ public sealed class ModFile
     }
     /// <summary>Physical metadata version, retained when an explicit retry changes the read revision.</summary>
     public (long Length, long Modified)? ContentStamp { get; init; }
+
+    internal string ContentSha256 => LazyInitializer.EnsureInitialized(ref contentSha256, () => Convert.ToHexString(SHA256.HashData(ReadContent())));
 
     public ModFileSegment? ResolveFileSegment()
     {

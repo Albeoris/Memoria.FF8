@@ -17,10 +17,7 @@ public sealed class DemasterWholeAtlasAcceptanceTests
     [Fact]
     public void SuppliedWholeAtlasesMatchOriginalModelUvAndSurvivePackageChanges()
     {
-        string? input = Environment.GetEnvironmentVariable("MEMORIA_FF8_WHOLE_ATLAS_FIXTURES");
-        Assert.SkipUnless(!string.IsNullOrWhiteSpace(input) && File.Exists(input), "Select an optional original model atlas fixture catalog with MEMORIA_FF8_WHOLE_ATLAS_FIXTURES.");
-        Fixture fixture = JsonSerializer.Deserialize<Fixture>(File.ReadAllText(input!), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidDataException("Expected a model atlas fixture catalog.");
-        string basis = Path.GetDirectoryName(Path.GetFullPath(input!))!;
+        (Fixture fixture, string basis) = ReadFixture();
         string game = Path.GetFullPath(fixture.GameDirectory, basis);
         string packageDirectory = Path.GetFullPath(fixture.PackageDirectory, basis);
         string evidence = Path.GetFullPath(fixture.EvidenceDirectory, basis);
@@ -151,6 +148,67 @@ public sealed class DemasterWholeAtlasAcceptanceTests
             Assert.True(mods.SetEnabled(package, enabled).Success);
             Pump();
         }
+    }
+
+    [Theory]
+    [InlineData(121, 5)]
+    [InlineData(122, 5)]
+    [InlineData(126, 6)]
+    public void Original_distributed_atlases_supply_both_material_rows_without_a_sidecar(int modelId, int materialCount)
+    {
+        (Fixture fixture, string basis) = ReadFixture();
+        string directory = Path.GetFullPath(fixture.GameDirectory, basis);
+        string root = Path.GetFullPath(fixture.PackageDirectory, basis);
+        string stem = $"textures/battle.fs/hd_new/c0m{modelId:D3}_";
+        string[] banks = [stem + "0.dds", stem + "2.dds", stem + "4.dds"];
+        string[] paths = [.. banks, .. Enumerable.Range(0, materialCount).Select(row => $"{stem}{row}.png")];
+        Assert.All(banks, bank => Assert.Contains(bank, fixture.Targets));
+        ModFile[] files = paths.Select(path => new ModFile("Fixture", ModFormat.Demaster, path, 1, () => File.ReadAllBytes(Path.Combine(root, path)))).ToArray();
+        using IResourceSource source = GameDataSourceFactory.Open(directory);
+        ResourceService resources = new(source);
+        resources.Prepare(new DemasterTextureResolver(new(1, [], files))).Commit();
+        using BattleAssets assets = new(directory, resources);
+        BattleModel model = assets.LoadEnemy(modelId);
+        ResourceTextureList materials = Assert.IsType<ResourceTextureList>(model.Textures);
+        Assert.Equal(materialCount, materials.Count);
+        for (int index = 0; index < materials.Count; index++)
+        {
+            TextureSourceRegion region = model.TextureRegions[index];
+            int bank = (region.X - 640) / 64;
+            ModFile file = files[bank];
+            PixelImage atlas = ModImageDecoder.Decode(file).Image;
+            TextureValue material = materials.GetTexture(index);
+            Assert.Contains(file.RelativePath, material.Provenance);
+            Assert.Equal((1536, 1536), (atlas.Width, atlas.Height));
+            Assert.Equal((768, 768), (material.Image.Width, material.Image.Height));
+            TextureNativeBattleSampling sampling = Assert.IsType<TextureNativeBattleSampling>(material.NativeBattleSampling);
+            Assert.Same(atlas, sampling.Image.Value);
+            Assert.Equal((0, region.Y * 6, 768, 768), (sampling.X, sampling.Y, sampling.Width, sampling.Height));
+            for (int y = 0; y < material.Image.Height; y++)
+            {
+                Assert.True(atlas.Pixels.AsSpan((region.Y * 6 + y) * atlas.Width, 768).SequenceEqual(material.Image.Pixels.AsSpan(y * 768, 768)));
+            }
+        }
+
+        // A repacked file with identical pixels and a different reserved header byte has its own layout contract.
+        byte[] repacked = files[0].ReadBytes();
+        repacked[32] ^= 1;
+        files[0] = new("Fixture", ModFormat.Demaster, banks[0], 2, () => repacked);
+        resources.Prepare(new DemasterTextureResolver(new(2, [], files))).Commit();
+        TextureValue odd = materials.GetTexture(1);
+        Assert.Contains(stem + "1.png", odd.Provenance);
+        Assert.Equal((1536, 1536), (odd.Image.Width, odd.Image.Height));
+        Assert.Equal(0, odd.Image[4, 4].A);
+        Assert.Contains(banks[1], materials.GetTexture(3).Provenance);
+    }
+
+    private static (Fixture Fixture, string Basis) ReadFixture()
+    {
+        string? input = Environment.GetEnvironmentVariable("MEMORIA_FF8_WHOLE_ATLAS_FIXTURES");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(input) && File.Exists(input), "Select an optional original model atlas fixture catalog with MEMORIA_FF8_WHOLE_ATLAS_FIXTURES.");
+        Fixture fixture = JsonSerializer.Deserialize<Fixture>(File.ReadAllText(input!), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidDataException("Expected a model atlas fixture catalog.");
+        string basis = Path.GetDirectoryName(Path.GetFullPath(input!))!;
+        return (fixture, basis);
     }
 
     private static int VerifyNativeUv(BattleModel model, int texture, PixelImage atlas, PixelImage material)
