@@ -374,7 +374,7 @@ public static class LiveMenuData
                     Id = $"gf-{id}",
                     NativeId = id,
                     Owner = ownerRow < 0 ? null : new MenuGuardianForceOwner($"character-{ownerRow}", vitals.Records[ownerRow].CharacterId, CharacterName(state, vitals.Records[ownerRow].CharacterId, names, catalog)),
-                    Name = Nonempty(names?.GetValueOrDefault(GameNames.GuardianForceSubject(id))) ?? SavedName(state, GameNames.GuardianForceSubject(id)) ?? catalog?.GuardianForceName(id) ?? GameNames.DefaultName(GameNames.GuardianForceSubject(id)),
+                    Name = GuardianForceName(state, id, names, catalog),
                     Level = NativeStatDefinitions.Level(native.Experience, vitals.Definitions.GuardianForces[id]),
                     CurrentHp = native.HitPoints,
                     MaximumHp = vitals.Definitions.GuardianForceMaximum(id, native),
@@ -600,6 +600,12 @@ public static class LiveMenuData
         int subject = GameNames.CharacterSubject(identity);
         string? named = Nonempty(names?.GetValueOrDefault(subject)) ?? SavedName(state, subject);
         return named ?? Nonempty(catalog?.CharacterName(identity)) ?? GameNames.DefaultName(subject);
+    }
+
+    internal static string GuardianForceName(GameState state, int id, IReadOnlyDictionary<int, string>? names, LiveMenuCatalog? catalog)
+    {
+        int subject = GameNames.GuardianForceSubject(id);
+        return Nonempty(names?.GetValueOrDefault(subject)) ?? SavedName(state, subject) ?? catalog?.GuardianForceName(id) ?? GameNames.DefaultName(subject);
     }
 
     internal static IReadOnlyDictionary<int, string> TextNames(GameState state, IReadOnlyDictionary<int, string>? names)

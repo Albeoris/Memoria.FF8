@@ -316,8 +316,11 @@ internal sealed partial class RecreateGame
             battleHudBindingSource = null;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
             battleGuardianForceLearning.Clear();
-            MenuData? rewardNames = debugBattle is null ? ReadLiveMenuData() : null;
-            battleHud = new BattleHudController(active, (actor, target) => ApplyBattleCommand(new BattleInput(BattleInputKind.Attack, ActorId: actor, TargetId: target)), OpenBattleDebug, () => ApplyBattleCommand(new BattleInput(BattleInputKind.AdvanceTurn)), CompleteBattleResult, input => ApplyBattleCommand(input), () => debugBattle is null && world?.IsDiagnosticBattle != true && world?.IsEffectComponentPreview != true ? world!.PreviewBattleRewards() : null, id => rewardNames?.GuardianForces.FirstOrDefault(guardian => guardian.Id == $"gf-{id}")?.Name ?? liveMenuCatalog?.GuardianForceName(id) ?? $"GF {id}", id => liveMenuCatalog?.ItemName(id) ?? $"Item {id}", id => liveMenuCatalog?.CardName(id) ?? $"Card {id}", world?.Events.Scene.Names);
+            if (debugBattle is null)
+            {
+                EnsureLiveMenuCatalog();
+            }
+            battleHud = new BattleHudController(active, (actor, target) => ApplyBattleCommand(new BattleInput(BattleInputKind.Attack, ActorId: actor, TargetId: target)), OpenBattleDebug, () => ApplyBattleCommand(new BattleInput(BattleInputKind.AdvanceTurn)), CompleteBattleResult, input => ApplyBattleCommand(input), () => debugBattle is null && world?.IsDiagnosticBattle != true && world?.IsEffectComponentPreview != true ? world!.PreviewBattleRewards() : null, ReadBattleRewardGuardianForceName, id => liveMenuCatalog?.ItemName(id) ?? $"Item {id}", id => liveMenuCatalog?.CardName(id) ?? $"Card {id}", world?.Events.Scene.Names);
             battleHud.ConfigureResults(PresentationBattleResources.ReadNativeGlobalBattleMessages(), id => liveMenuCatalog?.ItemDescription(id) ?? "", id => liveMenuCatalog?.AbilityName(id) ?? $"Ability {id}");
             if (resourceHost is not null)
             {
@@ -350,6 +353,16 @@ internal sealed partial class RecreateGame
             battleHud.PhysicalOverrideBindingHint = keyboard.BindingPrompt(ControlAction.CameraLeft);
             battleHud.MagicConfirmBindingHint = keyboard.BindingPrompt(ControlAction.Card);
         }
+    }
+
+    private string ReadBattleRewardGuardianForceName(int id)
+    {
+        GameState state = session.State;
+        if (debugBattle is null && state.CharacterVitals is { } vitals && (uint)id < vitals.GuardianForces.Length && (vitals.GuardianForces[id].Flags & 1) != 0)
+        {
+            return LiveMenuData.GuardianForceName(state, id, events?.Scene.Names, liveMenuCatalog);
+        }
+        return liveMenuCatalog?.GuardianForceName(id) ?? $"GF {id}";
     }
 
     private void ObserveScanAuthoringDialogues(BattleSession active)

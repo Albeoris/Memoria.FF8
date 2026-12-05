@@ -153,6 +153,9 @@ public sealed class LiveMenuDataTests
         Assert.Equal("New Zell", renamedData.Characters.Single(character => character.Id == "character-1").Name);
         Assert.Equal("New GF", renamedData.GuardianForces.Single().Name);
         Assert.Equal("Live GF", LiveMenuData.Build(renamed, new Dictionary<int, string> { [GameNames.GuardianForceSubject(0)] = "Live GF" }, catalog).GuardianForces.Single().Name);
+        Assert.Equal("Live GF", LiveMenuData.GuardianForceName(renamed, 0, new Dictionary<int, string> { [GameNames.GuardianForceSubject(0)] = "Live GF" }, catalog));
+        Assert.Equal("New GF", LiveMenuData.GuardianForceName(renamed, 0, new Dictionary<int, string> { [GameNames.GuardianForceSubject(0)] = " " }, catalog));
+        Assert.Equal(catalog.GuardianForceName(0), LiveMenuData.GuardianForceName(state, 0, null, catalog));
         rows[1] = rows[1] with { CharacterId = 9 };
         NativeCharacterVitals guestVitals = vitals with { Records = rows, CombatParty = [0, 255, 255], DreamEnabled = true };
         NativeWorldControlState controls = NativeWorldControlState.CreateNewGame();
