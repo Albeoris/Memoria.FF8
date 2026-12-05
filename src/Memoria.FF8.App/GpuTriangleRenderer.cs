@@ -29,17 +29,21 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private readonly GraphicsDevice device;
     private readonly Effect effect;
     private readonly ConditionalWeakTable<PixelImage, LinkedListNode<CachedTexture>> textures = new();
+    private readonly Dictionary<VersionedBlockKey, LinkedListNode<CachedTexture>> versionedBlockTextures = [];
     private readonly LinkedList<CachedTexture> recentTextures = new();
     private readonly int maximumCachedTextures;
     private readonly long maximumCachedTextureBytes;
+    private readonly bool retainVersionedBlocks;
     private long cachedTextureBytes;
+    private long cachedVersionedBlockBytes;
     private Texture2D? transientTexture;
     private Rgba32[] textureUploadPixels = [];
     private Color[] captureColors = [];
     private RenderTarget2D? centreCaptureTarget;
     private Effect? centreCaptureEffect;
     private SpriteBatch? centreCaptureBatch;
-    private readonly record struct CachedTexture(WeakReference<PixelImage> Image, Texture2D Texture, long Bytes, bool Orphaned = false, TextureRegionUpdates? Updates = null, long Revision = 0, bool BlockCompressed = false);
+    private readonly record struct CachedTexture(WeakReference<PixelImage> Image, Texture2D Texture, long Bytes, bool Orphaned = false, TextureRegionUpdates? Updates = null, long Revision = 0, bool BlockCompressed = false, VersionedBlockKey? BlockKey = null);
+    private readonly record struct VersionedBlockKey(object FileVersion, int MipIndex);
     private readonly Dictionary<(TriangleBlend, bool, bool, bool), BlendState> blends = [];
     private readonly Dictionary<(TriangleDepthComparison, bool), DepthStencilState> depths = [];
     private const int MaximumStreamVertices = 32768;
@@ -86,10 +90,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     internal static GpuTriangleRenderer CreateBattleRenderer(GraphicsDevice device)
     {
-        return new GpuTriangleRenderer(device, MaximumCachedTextures, MaximumBattleCachedTextureBytes, compactScreenGeometry: true);
+        return new GpuTriangleRenderer(device, MaximumCachedTextures, MaximumBattleCachedTextureBytes, compactScreenGeometry: true, retainVersionedBlocks: true);
     }
 
-    internal GpuTriangleRenderer(GraphicsDevice device, int maximumCachedTextures, long maximumCachedTextureBytes, TimeProvider? terrainClock = null, bool compactScreenGeometry = false)
+    internal GpuTriangleRenderer(GraphicsDevice device, int maximumCachedTextures, long maximumCachedTextureBytes, TimeProvider? terrainClock = null, bool compactScreenGeometry = false, bool retainVersionedBlocks = false)
     {
         if (maximumCachedTextures < 1)
         {
@@ -102,6 +106,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         this.device = device;
         this.maximumCachedTextures = maximumCachedTextures;
         this.maximumCachedTextureBytes = maximumCachedTextureBytes;
+        this.retainVersionedBlocks = retainVersionedBlocks;
         this.terrainClock = terrainClock ?? TimeProvider.System;
         screenVertices = compactScreenGeometry ? new GpuScreenVertex[MaximumStreamVertices] : null;
         vertices = compactScreenGeometry ? [] : new GpuVertex[MaximumStreamVertices];
@@ -789,7 +794,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null;)
         {
             LinkedListNode<CachedTexture>? next = node.Next;
-            if (!node.Value.Orphaned && !node.Value.Image.TryGetTarget(out _))
+            if (node.Value.BlockKey is null && !node.Value.Orphaned && !node.Value.Image.TryGetTarget(out _))
             {
                 UnbindTexture(node.Value.Texture);
                 node.Value = node.Value with { Orphaned = true };
@@ -807,11 +812,20 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             RemoveCachedTexture(node);
         }
+        else if (FindVersionedBlockTexture(ImageBlocks(image)) is { } compressed)
+        {
+            RemoveCachedTexture(compressed);
+        }
     }
 
     private void RemoveCachedTexture(LinkedListNode<CachedTexture> node)
     {
-        if (node.Value.Image.TryGetTarget(out PixelImage? image))
+        if (node.Value.BlockKey is { } key)
+        {
+            versionedBlockTextures.Remove(key);
+            cachedVersionedBlockBytes -= node.Value.Bytes;
+        }
+        else if (node.Value.Image.TryGetTarget(out PixelImage? image))
         {
             textures.Remove(image);
         }
@@ -840,6 +854,17 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             RemoveCachedTexture(node);
             node = null;
         }
+        TextureRegionUpdates? changes = null;
+        Bc7TextureLevel? source = null;
+        if (node is null)
+        {
+            changes = TextureRegionUpdates.Find(image);
+            if (!refresh && changes is null)
+            {
+                source = Bc7TextureLevel.Find(image);
+                node = FindVersionedBlockTexture(source);
+            }
+        }
         if (node is not null)
         {
             recentTextures.Remove(node);
@@ -860,10 +885,9 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             }
             return cached.Texture;
         }
-        TextureRegionUpdates? changes = TextureRegionUpdates.Find(image);
-        Bc7TextureLevel? source = refresh || changes is not null ? null : Bc7TextureLevel.Find(image);
         Texture2D? texture = source is null ? null : CreateBlockTexture(image, source);
         bool blockCompressed = texture is not null;
+        Bc7TextureLevel? retainedBlocks = blockCompressed ? source : null;
         long bytes = blockCompressed ? source!.Blocks.Length : RgbaTextureBytes(image);
         bool cacheable = bytes <= maximumCachedTextureBytes;
         if (!blockCompressed && cacheable && FindOrphanedTexture(image.Width, image.Height) is { } reusable && reusable.Value.Bytes == bytes)
@@ -893,7 +917,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             {
                 SkipBattlePreloadImage();
             }
-            MakeTextureCacheRoom(bytes + BattlePreloadPendingBytes);
+            MakeTextureCacheRoom(bytes + BattlePreloadPendingBytes, GetVersionedBlockKey(retainedBlocks) is null ? 0 : bytes);
         }
         if (texture is null)
         {
@@ -910,8 +934,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         if (cacheable)
         {
-            textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), texture, bytes, Updates: changes, Revision: changes?.Revision ?? 0, BlockCompressed: blockCompressed)));
-            cachedTextureBytes += bytes;
+            RememberTexture(image, texture, bytes, retainedBlocks, changes);
         }
         else
         {
@@ -921,11 +944,11 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         return texture;
     }
 
-    private void MakeTextureCacheRoom(long bytes)
+    private void MakeTextureCacheRoom(long bytes, long incomingVersionedBlockBytes = 0)
     {
         while (recentTextures.Count >= maximumCachedTextures || cachedTextureBytes > maximumCachedTextureBytes - bytes)
         {
-            RemoveCachedTexture(FindOrphanedTexture() ?? recentTextures.First!);
+            RemoveCachedTexture(FindTextureCacheVictim(incomingVersionedBlockBytes));
         }
     }
 
@@ -995,11 +1018,11 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private LinkedListNode<CachedTexture>? FindOrphanedTexture(int? width = null, int? height = null)
+    private LinkedListNode<CachedTexture>? FindOrphanedTexture(int width, int height)
     {
         for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null; node = node.Next)
         {
-            if (!node.Value.Image.TryGetTarget(out _) && (width is null || !node.Value.BlockCompressed && !node.Value.Texture.IsDisposed && node.Value.Texture.Width == width && node.Value.Texture.Height == height && node.Value.Texture.Format == SurfaceFormat.Color))
+            if (!node.Value.BlockCompressed && !node.Value.Image.TryGetTarget(out _) && !node.Value.Texture.IsDisposed && node.Value.Texture.Width == width && node.Value.Texture.Height == height && node.Value.Texture.Format == SurfaceFormat.Color)
             {
                 return node;
             }
@@ -1132,8 +1155,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             depth.Dispose();
         }
         textures.Clear();
+        versionedBlockTextures.Clear();
         recentTextures.Clear();
         cachedTextureBytes = 0;
+        cachedVersionedBlockBytes = 0;
         captureColors = [];
         active = false;
     }

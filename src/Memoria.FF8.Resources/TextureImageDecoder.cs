@@ -51,7 +51,7 @@ public static class TextureImageDecoder
     }
 
     // The caller supplies its private, version-checked file buffer and transfers ownership on success.
-    internal static DecodedTextureImage? RetainBc7Levels(byte[] bytes, string path)
+    internal static DecodedTextureImage? RetainBc7Levels(byte[] bytes, string path, object? fileVersion = null)
     {
         if (!HasBc7LevelHeader(bytes, path))
         {
@@ -83,7 +83,7 @@ public static class TextureImageDecoder
                 Bc7TextureLevel.Release(image!);
                 return DecodeBlocks(new BcDecoder(), blocks.Span, mipWidth, mipHeight, CompressionFormat.Bc7);
             });
-            new Bc7TextureLevel(blocks, pitch, bytes.Length).Register(image);
+            new Bc7TextureLevel(blocks, pitch, bytes.Length, fileVersion, mip).Register(image);
             levels.Add(image);
             offset += length;
             width = Math.Max(1, width / 2);

@@ -1,8 +1,10 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework.Graphics;
 using Color = Microsoft.Xna.Framework.Color;
 
@@ -11,6 +13,104 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class GpuTriangleTextureCacheTests
 {
+    [Fact]
+    public void BattleBlockTextureSurvivesItsCpuImageAndRespectsMipVersionAndWritableAccess()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = GpuTriangleRenderer.CreateBattleRenderer(device.Device);
+        object fileVersion = new();
+        WeakReference<PixelImage> old = RenderVersion(renderer, fileVersion);
+        Frame(renderer);
+        CollectImages();
+        Assert.False(IsAlive(old));
+
+        DecodedTextureImage rebuilt = VersionedBc7(fileVersion);
+        Assert.True(renderer.ContainsTexture(rebuilt.Image));
+        renderer.BeginBattleTexturePreload([rebuilt.Image]);
+        renderer.AdvanceBattleTexturePreload();
+        Assert.False(renderer.HasBattleTexturePreload);
+        Assert.Equal(0, renderer.FrameTextureUploads);
+        Frame(renderer, new TriangleMaterial(rebuilt.Image));
+        Assert.Equal(0, renderer.FrameTextureUploads);
+
+        Frame(renderer, new TriangleMaterial(rebuilt.MipLevels[1]));
+        Assert.Equal(16, renderer.FrameTextureUploadBytes);
+        Frame(renderer, new TriangleMaterial(VersionedBc7(new object()).Image));
+        Assert.Equal(64, renderer.FrameTextureUploadBytes);
+
+        Array.Fill(rebuilt.Image.Pixels, new Rgba32(0, 255, 0));
+        Assert.False(renderer.ContainsTexture(rebuilt.Image));
+        Frame(renderer, new TriangleMaterial(rebuilt.Image));
+        Assert.Equal(256, renderer.FrameTextureUploadBytes);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color => Assert.Equal(Color.Lime, color));
+        Frame(renderer, new TriangleMaterial(VersionedBc7(fileVersion).Image));
+        Assert.Equal(0, renderer.FrameTextureUploads);
+    }
+
+    [Fact]
+    public void ImmutableBlocksShareExistingBattleTextureBoundsWithMutableTextures()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device, 4, 1024, retainVersionedBlocks: true);
+        PixelImage[] blocks = [VersionedBc7(new object()).Image, VersionedBc7(new object()).Image, VersionedBc7(new object()).Image, VersionedBc7(new object()).Image];
+        foreach (PixelImage block in blocks[..3])
+        {
+            Frame(renderer, new TriangleMaterial(block));
+            Assert.Equal(64, renderer.FrameTextureUploadBytes);
+        }
+
+        PixelImage old = Image(255, 0, 0);
+        PixelImage recent = Image(0, 255, 0);
+        Frame(renderer, new TriangleMaterial(old));
+        Frame(renderer, new TriangleMaterial(recent));
+        Assert.False(renderer.ContainsTexture(old));
+        Assert.All(blocks[..3], block => Assert.True(renderer.ContainsTexture(block)));
+        Frame(renderer, new TriangleMaterial(blocks[3]));
+        Assert.False(renderer.ContainsTexture(blocks[0]));
+        Assert.True(renderer.ContainsTexture(recent));
+        Assert.Equal(196, renderer.CachedTextureBytes);
+    }
+
+    [Fact]
+    public void BlockBytePressureKeepsRoomForOrdinaryBattleTextures()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device, 8, 128, retainVersionedBlocks: true);
+        PixelImage first = VersionedBc7(new object()).Image;
+        PixelImage second = VersionedBc7(new object()).Image;
+        PixelImage ordinary = new(4, 2);
+        Frame(renderer, new TriangleMaterial(first));
+        Frame(renderer, new TriangleMaterial(ordinary));
+        Frame(renderer, new TriangleMaterial(second));
+        Assert.False(renderer.ContainsTexture(first));
+        Assert.True(renderer.ContainsTexture(ordinary));
+        Assert.True(renderer.ContainsTexture(second));
+        Assert.Equal(96, renderer.CachedTextureBytes);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<PixelImage> RenderVersion(GpuTriangleRenderer renderer, object fileVersion)
+    {
+        PixelImage image = VersionedBc7(fileVersion).Image;
+        Frame(renderer, new TriangleMaterial(image));
+        Assert.Equal(64, renderer.FrameTextureUploadBytes);
+        return new(image);
+    }
+
+    private static DecodedTextureImage VersionedBc7(object fileVersion)
+    {
+        byte[] bytes = new byte[148 + 64 + 16];
+        foreach ((int offset, uint value) in new (int, uint)[] { (0, 0x20534444), (4, 124), (12, 8), (16, 8), (28, 2), (76, 32), (80, 4), (84, 0x30315844), (128, 99), (132, 3), (140, 1) })
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
+        }
+        for (int offset = 148; offset < bytes.Length; offset += 16)
+        {
+            bytes[offset] = 0x40;
+        }
+        return Assert.IsType<DecodedTextureImage>(TextureImageDecoder.RetainBc7Levels(bytes, "versioned.dds", fileVersion));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

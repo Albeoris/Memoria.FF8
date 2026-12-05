@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using Albeoris.Games.FF8.Imaging;
-using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -10,7 +9,7 @@ public sealed partial class GpuTriangleRenderer
 {
     private readonly ConcurrentQueue<Texture2D> discardedPublicationTextures = new();
 
-    internal bool ContainsTexture(PixelImage image) => textures.TryGetValue(image, out _);
+    internal bool ContainsTexture(PixelImage image) => textures.TryGetValue(image, out _) || FindVersionedBlockTexture(ImageBlocks(image)) is not null;
 
     /// <summary>Allocate and upload a complete candidate without evicting any usable current texture.</summary>
     internal TexturePublication PrepareTexturePublication(IEnumerable<PixelImage> images, IEnumerable<PixelImage>? retiredImages = null)
@@ -22,7 +21,7 @@ public sealed partial class GpuTriangleRenderer
         CancelBattleTexturePreload();
         DrainDiscardedPublicationTextures();
         PixelImage[] required = images.Distinct<PixelImage>(ReferenceEqualityComparer.Instance).ToArray();
-        PixelImage[] candidates = required.Where(image => !textures.TryGetValue(image, out _)).ToArray();
+        PixelImage[] candidates = required.Where(image => !ContainsTexture(image)).ToArray();
         HashSet<PixelImage> retained = new(PresentedTextureImages, ReferenceEqualityComparer.Instance);
         retained.ExceptWith(retiredImages ?? []);
         retained.UnionWith(required);
@@ -30,20 +29,38 @@ public sealed partial class GpuTriangleRenderer
         {
             throw new InvalidDataException("The active texture update exceeds the graphics publication budget. Import a smaller coherent selection or reduce image resolution.");
         }
-        List<(PixelImage Image, Texture2D Texture, long Bytes, bool BlockCompressed)> prepared = [];
+        HashSet<VersionedBlockKey> retainedBlocks = [];
+        foreach (PixelImage image in retained)
+        {
+            if (GetVersionedBlockKey(ImageBlocks(image)) is { } key)
+            {
+                retainedBlocks.Add(key);
+            }
+        }
+        HashSet<VersionedBlockKey> preparedBlocks = [];
+        List<(PixelImage Image, Texture2D Texture, long Bytes, Bc7TextureLevel? Blocks)> prepared = [];
         try
         {
             foreach (PixelImage image in candidates)
             {
-                Bc7TextureLevel? source = TextureRegionUpdates.Find(image) is null ? Bc7TextureLevel.Find(image) : null;
+                Bc7TextureLevel? source = ImageBlocks(image);
+                VersionedBlockKey? key = GetVersionedBlockKey(source);
+                if (key is { } existing && preparedBlocks.Contains(existing))
+                {
+                    continue;
+                }
                 if (source is not null && CreateBlockTexture(image, source) is { } compressed)
                 {
-                    prepared.Add((image, compressed, source.Blocks.Length, true));
+                    prepared.Add((image, compressed, source.Blocks.Length, source));
+                    if (key is { } versioned)
+                    {
+                        preparedBlocks.Add(versioned);
+                    }
                 }
                 else
                 {
                     Texture2D texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
-                    prepared.Add((image, texture, RgbaTextureBytes(image), false));
+                    prepared.Add((image, texture, RgbaTextureBytes(image), null));
                     texture.SetData(image.Pixels);
                 }
             }
@@ -58,15 +75,22 @@ public sealed partial class GpuTriangleRenderer
         }
         return new TexturePublication(() =>
         {
-            foreach ((PixelImage image, Texture2D texture, long bytes, bool blockCompressed) in prepared)
+            foreach ((PixelImage image, Texture2D texture, long bytes, Bc7TextureLevel? blocks) in prepared)
             {
-                textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), texture, bytes, BlockCompressed: blockCompressed)));
-                cachedTextureBytes += bytes;
+                if (FindVersionedBlockTexture(blocks) is not null)
+                {
+                    texture.Dispose();
+                }
+                else
+                {
+                    RememberTexture(image, texture, bytes, blocks);
+                }
             }
             for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null && (recentTextures.Count > maximumCachedTextures || cachedTextureBytes > maximumCachedTextureBytes);)
             {
                 LinkedListNode<CachedTexture>? next = node.Next;
-                if (!node.Value.Image.TryGetTarget(out PixelImage? image) || !retained.Contains(image))
+                bool requiredTexture = node.Value.BlockKey is { } key ? retainedBlocks.Contains(key) : node.Value.Image.TryGetTarget(out PixelImage? image) && retained.Contains(image);
+                if (!requiredTexture)
                 {
                     RemoveCachedTexture(node);
                 }

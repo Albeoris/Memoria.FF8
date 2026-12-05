@@ -107,6 +107,50 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void WholeBc7VersionSurvivesACollectedDecodeAndDistinguishesAReplacement()
+    {
+        string physical = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(physical, Bc7Dds(99));
+            ModFile original = Version(1);
+            (object identity, WeakReference<PixelImage>[] references) = Observe(original);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.All(references, reference => Assert.False(reference.TryGetTarget(out _)));
+
+            DecodedModImage reloaded = ModImageDecoder.DecodeWholeContent(original);
+            Assert.Equal(new[] { 0, 1, 2 }, reloaded.MipLevels.Select(level => Bc7TextureLevel.Find(level)!.MipIndex));
+            Assert.All(reloaded.MipLevels, level => Assert.Same(identity, Bc7TextureLevel.Find(level)!.FileVersion));
+            reloaded.Image[0, 0] = new(7, 11, 13, 17);
+            Assert.Null(Bc7TextureLevel.Find(reloaded.Image));
+            Assert.Same(identity, Bc7TextureLevel.Find(reloaded.MipLevels[1])!.FileVersion);
+
+            File.WriteAllBytes(physical, Bc7Dds(98));
+            DecodedModImage changed = ModImageDecoder.DecodeWholeContent(Version(2));
+            Assert.NotSame(identity, Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(changed.Image)).FileVersion);
+
+            ModFile Version(long revision) => new("Demaster/Test", ModFormat.Demaster, "hashOutput/source.dds", revision, () => throw new InvalidOperationException())
+            {
+                OpenTextureVersion = () => File.OpenRead(physical)
+            };
+        }
+        finally
+        {
+            File.Delete(physical);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (object Identity, WeakReference<PixelImage>[] Mips) Observe(ModFile file)
+        {
+            DecodedModImage decoded = ModImageDecoder.DecodeWholeContent(file);
+            object identity = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(decoded.Image)).FileVersion!;
+            return (identity, decoded.MipLevels.Select(level => new WeakReference<PixelImage>(level)).ToArray());
+        }
+    }
+
+    [Fact]
     public void CompressedPreparationAdmitsOnlyTheSelectedVersionWithinBothBudgets()
     {
         TextureBuildContext context = Context();

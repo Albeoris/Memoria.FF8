@@ -1,6 +1,5 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
-using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Memoria.FF8;
@@ -31,21 +30,20 @@ public sealed partial class GpuTriangleRenderer
         while (HasBattleTexturePreload)
         {
             PixelImage image = battlePreloadImages[battlePreloadIndex];
-            if (textures.TryGetValue(image, out _))
+            if (ContainsTexture(image))
             {
                 SkipBattlePreloadImage();
                 continue;
             }
             try
             {
-                if (TextureRegionUpdates.Find(image) is null && Bc7TextureLevel.Find(image) is { } source)
+                if (ImageBlocks(image) is { } source)
                 {
                     int encodedBytes = source.Blocks.Length;
                     if (encodedBytes <= BattlePreloadUploadBytes && encodedBytes <= maximumCachedTextureBytes && CreateBlockTexture(image, source) is { } compressed)
                     {
-                        MakeTextureCacheRoom(encodedBytes);
-                        textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), compressed, encodedBytes, BlockCompressed: true)));
-                        cachedTextureBytes += encodedBytes;
+                        MakeTextureCacheRoom(encodedBytes, GetVersionedBlockKey(source) is null ? 0 : encodedBytes);
+                        RememberTexture(image, compressed, encodedBytes, source);
                         SkipBattlePreloadImage();
                         return;
                     }
@@ -70,8 +68,7 @@ public sealed partial class GpuTriangleRenderer
                 if (battlePreloadRows == image.Height)
                 {
                     MakeTextureCacheRoom(bytes);
-                    textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), battlePreloadTexture, bytes)));
-                    cachedTextureBytes += bytes;
+                    RememberTexture(image, battlePreloadTexture, bytes);
                     battlePreloadTexture = null;
                     SkipBattlePreloadImage();
                 }

@@ -41,15 +41,20 @@ public sealed class Bc7TextureLevel
         }
     }
 
-    internal Bc7TextureLevel(ReadOnlyMemory<byte> blocks, int rowPitch, int encodedFileBytes)
+    internal Bc7TextureLevel(ReadOnlyMemory<byte> blocks, int rowPitch, int encodedFileBytes, object? fileVersion, int mipIndex)
     {
         this.blocks = blocks;
         RowPitch = rowPitch;
         EncodedFileBytes = encodedFileBytes;
+        FileVersion = fileVersion;
+        MipIndex = mipIndex;
     }
 
     public int RowPitch { get; }
     public int EncodedFileBytes { get; }
+    /// <summary>An opaque identity for a selected immutable catalog file version, when available.</summary>
+    public object? FileVersion { get; }
+    public int MipIndex { get; }
     public ReadOnlySpan<byte> Blocks => blocks.Span;
 
     /// <summary>Reads one raster texel from the original blocks without opening the writable image.</summary>
