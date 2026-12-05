@@ -54,8 +54,7 @@ public sealed partial class BattleSession
         {
             return;
         }
-        magicVitals.Validate();
-        magicVitals.ValidateMagicSystemConsistency();
+        magicVitals.ValidateWithMagicSystemConsistency();
         if (newEncounter)
         {
             magicVitals = MagicCastingService.BeginEncounter(magicVitals, Guid.NewGuid().ToString("N"));
@@ -161,13 +160,12 @@ public sealed partial class BattleSession
         }
     }
 
-    private void ValidateBattleMagicSnapshot(BattleActionPresentation? settledHostedRecovery, string? hostedReservation)
+    private void ValidateRestoredMagicActions(BattleActionPresentation? settledHostedRecovery, string? hostedReservation)
     {
         if (magicVitals is null)
         {
             return;
         }
-        magicVitals.ValidateMagicSystemConsistency();
         if (string.IsNullOrWhiteSpace(magicVitals.MagicSystem.EncounterId))
         {
             throw new InvalidDataException("A saved battle magic ledger requires its genuine encounter identity.");

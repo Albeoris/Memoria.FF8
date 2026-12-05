@@ -18,7 +18,10 @@ public sealed partial class BattleSession
         int next = expandedOperationCursor.Next;
         ExpandedInvocationProgress progress = expandedInvocationProgress ?? throw new InvalidDataException("Hosted recompute has no published contact owner.");
         int acknowledged = progress.Occurrences.Count;
-        BattleSnapshot before = Capture();
+        RequireEncounterAllocationCaptureBoundary();
+        OwnedBattleDefinition definition = new(this.definition, installedActions);
+        PreparedActionSeed seed = CapturePreparedActionSeed(CaptureState(definition), definition);
+        BattleSnapshot before = seed.Snapshot;
         HostedRenzokukenCandidateProof? renzokuken = hostedEvent.Renzokuken is not null && invocation.Header.Command == 5 && trigger is not null
             ? new(before, hostedEvent, trigger, null)
             : null;
@@ -28,7 +31,7 @@ public sealed partial class BattleSession
         {
             proof = new HostedAiRecomputeCandidateProof(before, hostedEvent);
         }
-        BattleSession candidate = CreatePreparedHostedActionCandidate(before, proof);
+        BattleSession candidate = CreatePreparedHostedActionCandidate(before, proof, seed.Definition);
         if (renzokuken is not null)
         {
             candidate.expandedHostedEvent = hostedEvent;
@@ -65,7 +68,7 @@ public sealed partial class BattleSession
         NativeBattleEffectContactBridge<string>? bridge = PrepareExpandedHostedContactBridge(resolved, roster);
         ImmutableArray<ExpandedHostedOperation> updated = BindExpandedRecomputeSuffix(originalOperations.SetItem(current, resolved), suffix, replacement, replacement.ReplacementPackets.Roster);
 
-        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, proof));
+        PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, proof, seed.Definition));
         if (expandedOperationCursor.Operations != originalOperations || expandedOperationCursor.Current != current || expandedOperationCursor.Next != next ||
             !ReferenceEquals(expandedHostedEvent, hostedEvent) || expandedHostedActionToken != token ||
             !ReferenceEquals(expandedInvocationProgress, progress) || progress.Occurrences.Count != (renzokuken is null ? 0 : acknowledged))

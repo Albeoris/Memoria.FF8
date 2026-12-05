@@ -5,13 +5,16 @@ public sealed partial class BattleSession
     private NativeBattlePartyStatusMirrors nativePartyStatusMirrors = NativeBattlePartyStatusMirrors.Unknown();
     public NativeBattlePartyStatusMirrors NativePartyStatusMirrors => nativePartyStatusMirrors;
 
-    private void InitializeNativeRetainedMemory()
+    private void InitializeNativeRetainedMemory(bool definitionAlreadyAdmitted)
     {
         if (definition.NativeRetainedMemory is not { } memory)
         {
             return;
         }
-        memory.Validate();
+        if (!definitionAlreadyAdmitted)
+        {
+            memory.Validate();
+        }
         nativePartyStatusMirrors = memory.PartyStatusMirrors;
         RestoreNativePresentationStatusMemory(memory.PresentationStatusMemory);
         nativeActionScratch = memory.ActionScratch with { PublishedTargetCount = memory.ActionScratch.LastPublishedTargetCountE05 };

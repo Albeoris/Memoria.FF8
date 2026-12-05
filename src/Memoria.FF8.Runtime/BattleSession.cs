@@ -88,7 +88,7 @@ public sealed partial class BattleSession
         NativeGlobalSoundProcess = this.definition.NativeGlobalSoundProcess;
         NativeMusicProcess = this.definition.NativeMusicProcess;
         NativeVibrationProcess = this.definition.NativeVibrationProcess ?? this.definition.NativeRetainedMemory?.VibrationProcess;
-        InitializeNativeRetainedMemory();
+        InitializeNativeRetainedMemory(definitionAlreadyAdmitted: ownedDefinition is not null);
         nativeScannedModels = this.definition.NativeScannedModels;
         nativeKnownMagic = this.definition.NativeKnownMagic;
         combatants = this.definition.Combatants.Select(CreateCombatant).ToList();
@@ -563,7 +563,7 @@ public sealed partial class BattleSession
             session.RestoreNativeEntry(snapshot);
             session.expandedHostedEvent = completion?.Event ?? duel?.Event ?? renzokuken?.Event ?? aiRecompute?.Event ?? snapshot.LogicalContinuation?.Event;
             session.RestoreValidated(snapshot, (hostedProof as HostedTerminalCandidateProof)?.Terminal ?? snapshot.LogicalContinuation?.Terminal, renzokuken?.Trigger ?? snapshot.PresentationContinuation?.Native.NativeGraphics?.PendingTrigger);
-            session.ValidateBattleMagicSnapshot(completion is null ? null : snapshot.ActiveAction, completion?.Event.Command.MagicReservationId);
+            session.ValidateRestoredMagicActions(completion is null ? null : snapshot.ActiveAction, completion?.Event.Command.MagicReservationId);
             session.expandedHostedEvent = null;
             session.RefreshPreparedPresentation();
             return session;

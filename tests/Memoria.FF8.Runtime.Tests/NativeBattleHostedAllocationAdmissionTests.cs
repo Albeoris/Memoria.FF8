@@ -129,8 +129,8 @@ public sealed class NativeBattleHostedAllocationAdmissionTests
             ]
         }, BattleAtbMode.Normal);
         BattleCombatant prototype = logical.Combatants.Single(actor => actor.Id == "enemy");
-        MethodInfo allocate = typeof(BattlePresentationProcess).GetMethod("AllocateNativeEnemy", Private)!;
-        typeof(BattlePresentationProcess).GetField("producingExpandedAiCallback", Private)!.SetValue(logical, true);
+        MethodInfo allocate = typeof(BattleSession).GetMethod("AllocateNativeEnemy", Private)!;
+        typeof(BattleSession).GetField("producingExpandedAiCallback", Private)!.SetValue(logical, true);
         BattleCombatant prior = Assert.IsType<BattleCombatant>(allocate.Invoke(logical, [prototype, 0, 3, true]));
         BattleCombatant current = Assert.IsType<BattleCombatant>(allocate.Invoke(logical, [prototype, 0, 3, true]));
         Assert.Null(prior.Slot);
@@ -141,7 +141,7 @@ public sealed class NativeBattleHostedAllocationAdmissionTests
         BattleEnemyActorModel priorOwner = new(new(prior.Id));
         NativeBattleModelLifecycleServices services = new(ImmutableDictionary<BattleModelOwner, NativeBattleModelActorFacts>.Empty.Add(priorOwner, new(prior.Id, false, 0, 0, 0)));
         var activation = new NativeBattleModelParticipantActivated(priorOwner, prior.Id);
-        MethodInfo acknowledge = typeof(BattlePresentationProcess).GetMethod("AcknowledgeHostedNativeActivation", Private)!;
+        MethodInfo acknowledge = typeof(BattleSession).GetMethod("AcknowledgeHostedNativeActivation", Private)!;
         int initialQueued = logical.QueuedActions.Count;
 
         acknowledge.Invoke(logical, [services, activation with { OriginalSlot = Slot }]);
