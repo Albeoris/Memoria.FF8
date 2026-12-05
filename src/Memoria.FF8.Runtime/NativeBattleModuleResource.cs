@@ -22,14 +22,15 @@ public sealed record NativeBattleModuleResource(byte Id, uint Address, uint Wrap
         {
             throw new InvalidDataException("Native module sprite lacks its frame directory.");
         }
-        int count = BinaryPrimitives.ReadUInt16LittleEndian(Bytes.AsSpan().Slice(8));
+        ReadOnlySpan<byte> bytes = Bytes.AsSpan();
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(bytes[8..]);
         if (count == 0 || 10L + 2L * (count + 1) > Bytes.Length)
         {
             throw new InvalidDataException("Native module sprite frame directory exceeds its resource.");
         }
         for (int phase = 0; phase < count; phase++)
         {
-            _ = SpriteFrame(phase);
+            ReadFrameQuads(bytes, phase, out _, out _);
         }
     }
 
@@ -48,19 +49,26 @@ public sealed record NativeBattleModuleResource(byte Id, uint Address, uint Wrap
         {
             throw new InvalidDataException("Native571C80 sprite phase leaves its original frame directory.");
         }
-        int offset = BinaryPrimitives.ReadUInt16LittleEndian(Bytes.AsSpan().Slice(10 + phase * 2));
-        short next = BinaryPrimitives.ReadInt16LittleEndian(Bytes.AsSpan().Slice(12 + phase * 2));
-        if (offset + 4L > Bytes.Length)
+        ReadOnlySpan<byte> quads = ReadFrameQuads(Bytes.AsSpan(), phase, out short next, out bool extended);
+        return new(next, extended, ImmutableArray.Create(quads));
+    }
+
+    private static ReadOnlySpan<byte> ReadFrameQuads(ReadOnlySpan<byte> bytes, int phase, out short next, out bool extended)
+    {
+        int offset = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(10 + phase * 2));
+        next = BinaryPrimitives.ReadInt16LittleEndian(bytes.Slice(12 + phase * 2));
+        if (offset + 4L > bytes.Length)
         {
             throw new InvalidDataException("Native sprite frame pointer exceeds its original resource.");
         }
-        uint descriptor = BinaryPrimitives.ReadUInt32LittleEndian(Bytes.AsSpan().Slice(offset));
+        uint descriptor = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset));
         uint count = descriptor & 0x7FFFFFFF;
-        if (offset + 4L + 20L * count > Bytes.Length)
+        if (offset + 4L + 20L * count > bytes.Length)
         {
             throw new InvalidDataException("Native sprite quad data exceeds its original resource.");
         }
-        return new(next, (descriptor & 0x80000000) != 0, Bytes.AsSpan().Slice(offset + 4, checked((int)count * 20)).ToArray().ToImmutableArray());
+        extended = (descriptor & 0x80000000) != 0;
+        return bytes.Slice(offset + 4, checked((int)count * 20));
     }
 }
 
