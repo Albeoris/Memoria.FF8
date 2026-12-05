@@ -21,9 +21,8 @@ internal abstract class GamePresentationHost : Game
 #if MEMORIA_NATIVE
     private NativeWindowBackBufferSynchronizer? nativeBackBuffer;
     private nint nativeInputWindow;
-#else
-    private WindowsDisplayRefreshRate? displayRefreshRate;
 #endif
+    private WindowsDisplayRefreshRate? displayRefreshRate;
 
     protected WindowModeController? windowMode;
     protected readonly PresentationPacer presentationPacer = new();
@@ -159,22 +158,30 @@ internal abstract class GamePresentationHost : Game
         bool samplesChanged = appliedMsaaSamples != preferences.Graphics.MsaaSamples;
         if (GraphicsDeviceSettings.Apply(graphics, preferences, ref appliedMsaaSamples))
         {
-#if !MEMORIA_NATIVE
-            displayRefreshRate?.Invalidate();
-#endif
+            if (OperatingSystem.IsWindows())
+            {
+                displayRefreshRate?.Invalidate();
+            }
             if (samplesChanged)
             {
                 invalidateSceneTargets();
             }
         }
         int softwareFrameLimit = frameLimit;
-#if !MEMORIA_NATIVE
-        if (preferences.VSync && GraphicsDevice.PresentationParameters.PresentationInterval == PresentInterval.One)
+        if (OperatingSystem.IsWindows() && preferences.VSync && GraphicsDevice.PresentationParameters.PresentationInterval == PresentInterval.One)
         {
-            displayRefreshRate ??= new WindowsDisplayRefreshRate(Window.Handle);
-            softwareFrameLimit = PresentationPacingPolicy.SoftwareFrameLimit(frameLimit, true, displayRefreshRate.RefreshRate);
-        }
+#if MEMORIA_NATIVE
+            // MonoGame Native's Window.Handle is an SDL_Window pointer. Use the resolved Win32 window.
+            nint handle = nativeInputWindow;
+#else
+            nint handle = Window.Handle;
 #endif
+            if (handle != 0)
+            {
+                displayRefreshRate ??= new WindowsDisplayRefreshRate(handle);
+                softwareFrameLimit = PresentationPacingPolicy.SoftwareFrameLimit(frameLimit, true, displayRefreshRate.RefreshRate);
+            }
+        }
         appliedSoftwareFrameLimit = softwareFrameLimit;
         presentationPacer.RequestFrameLimit(softwareFrameLimit);
     }
@@ -256,9 +263,11 @@ internal abstract class GamePresentationHost : Game
         {
 #if MEMORIA_NATIVE
             nativeBackBuffer?.Dispose();
-#else
-            displayRefreshRate?.Dispose();
 #endif
+            if (OperatingSystem.IsWindows())
+            {
+                displayRefreshRate?.Dispose();
+            }
             applicationWindowIcon.Dispose();
             presentationPacer.Dispose();
         }
