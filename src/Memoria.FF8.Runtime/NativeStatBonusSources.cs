@@ -15,9 +15,42 @@ public sealed record NativeStatBonusSources(ImmutableArray<NativeStatBonusGroup>
 
     public void Validate()
     {
-        if (Groups.IsDefault || Groups.Any(group => group is null || string.IsNullOrWhiteSpace(group.Source) || group.HitPoints is < 0 or > 9999 || group.Stats.IsDefault || group.Stats.Length != 6 || group.Stats.Any(value => value is < 0 or > 255)) || Groups.Select(group => group.Source).Distinct(StringComparer.Ordinal).Count() != Groups.Length)
+        const string invalid = "Stat bonus sources require distinct identifiers and bounded HP and six statistics.";
+        if (Groups.IsDefault)
         {
-            throw new InvalidDataException("Stat bonus sources require distinct identifiers and bounded HP and six statistics.");
+            throw new InvalidDataException(invalid);
+        }
+
+        HashSet<string>? largeSourceSet = Groups.Length > 8 ? new(StringComparer.Ordinal) : null;
+        for (int index = 0; index < Groups.Length; index++)
+        {
+            NativeStatBonusGroup group = Groups[index];
+            if (group is null || string.IsNullOrWhiteSpace(group.Source) || group.HitPoints is < 0 or > 9999 || group.Stats.IsDefault || group.Stats.Length != 6)
+            {
+                throw new InvalidDataException(invalid);
+            }
+            foreach (int value in group.Stats)
+            {
+                if (value is < 0 or > 255)
+                {
+                    throw new InvalidDataException(invalid);
+                }
+            }
+            if (largeSourceSet is not null)
+            {
+                if (!largeSourceSet.Add(group.Source))
+                {
+                    throw new InvalidDataException(invalid);
+                }
+                continue;
+            }
+            for (int previous = 0; previous < index; previous++)
+            {
+                if (string.Equals(Groups[previous].Source, group.Source, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(invalid);
+                }
+            }
         }
     }
 
@@ -35,9 +68,35 @@ public sealed record NativeStatBonusSources(ImmutableArray<NativeStatBonusGroup>
 
     public BattleNativeCharacterGrowth Total(bool excludeLevelUp = false)
     {
+        Span<byte> stats = stackalloc byte[6];
+        ushort hp = ReadTotals(stats, excludeLevelUp);
+        return new(hp, ImmutableArray.Create<byte>(stats));
+    }
+
+    internal bool MatchesTotal(ushort hp, ReadOnlySpan<byte> expectedStats)
+    {
+        Span<byte> stats = stackalloc byte[6];
+        return ReadTotals(stats, excludeLevelUp: false) == hp && stats.SequenceEqual(expectedStats);
+    }
+
+    private ushort ReadTotals(Span<byte> stats, bool excludeLevelUp)
+    {
         Validate();
-        NativeStatBonusGroup[] selected = Groups.Where(group => !excludeLevelUp || group.Source != LevelUp).ToArray();
-        return new((ushort)Math.Min(9999L, selected.Sum(group => (long)group.HitPoints)), Enumerable.Range(0, 6).Select(index => (byte)Math.Min(255L, selected.Sum(group => (long)group.Stats[index]))).ToImmutableArray());
+        stats.Clear();
+        int hp = 0;
+        foreach (NativeStatBonusGroup group in Groups)
+        {
+            if (excludeLevelUp && group.Source == LevelUp)
+            {
+                continue;
+            }
+            hp = Math.Min(9999, hp + group.HitPoints);
+            for (int index = 0; index < stats.Length; index++)
+            {
+                stats[index] = (byte)Math.Min(255, stats[index] + group.Stats[index]);
+            }
+        }
+        return (ushort)hp;
     }
 
     public NativeStatBonusSources Add(string source, int hp, IReadOnlyList<int> stats, bool levelBased)

@@ -55,13 +55,9 @@ public sealed record BattleNativeCharacterGrowth(ushort HitPointBonus, Immutable
         {
             throw new InvalidDataException("Native character growth requires its saved HP WORD and six statistic bonus BYTEs.");
         }
-        if (BonusSources is { } sources)
+        if (BonusSources is { } sources && !sources.MatchesTotal(HitPointBonus, StatBonuses.AsSpan()))
         {
-            BattleNativeCharacterGrowth total = sources.Total();
-            if (total.HitPointBonus != HitPointBonus || !total.StatBonuses.AsSpan().SequenceEqual(StatBonuses.AsSpan()))
-            {
-                throw new InvalidDataException("Stat bonus source totals disagree with their native projection.");
-            }
+            throw new InvalidDataException("Stat bonus source totals disagree with their native projection.");
         }
     }
 }

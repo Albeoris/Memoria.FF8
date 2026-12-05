@@ -47,6 +47,28 @@ public sealed partial class NativePlayerJunctionStatTests
 
 public sealed class StatBonusSourceTests
 {
+    [Theory]
+    [InlineData(2)]
+    [InlineData(12)]
+    public void GrowthTotalsPreserveCapsLevelExclusionAndOrdinalSourceUniqueness(int count)
+    {
+        NativeStatBonusSources sources = new(Enumerable.Range(0, count).Select(index => new NativeStatBonusGroup(index == 0 ? NativeStatBonusSources.LevelUp : $"mod-source-{index}", 6000, [130, 1, 200, 0, 3, 10])).ToImmutableArray());
+        BattleNativeCharacterGrowth total = sources.Total() with { BonusSources = sources };
+        total.Validate();
+        Assert.Equal(9999, total.HitPointBonus);
+        Assert.Equal(new byte[] { 255, (byte)count, 255, 0, (byte)(3 * count), (byte)(10 * count) }, total.StatBonuses.ToArray());
+
+        BattleNativeCharacterGrowth permanent = sources.Total(excludeLevelUp: true);
+        Assert.Equal(count == 2 ? 6000 : 9999, permanent.HitPointBonus);
+        Assert.Equal(count == 2 ? 130 : 255, permanent.StatBonuses[0]);
+        Assert.Equal(count - 1, permanent.StatBonuses[1]);
+
+        NativeStatBonusGroup first = sources.Groups[0];
+        (sources with { Groups = sources.Groups.SetItem(count - 1, first with { Source = "LEVEL-UP" }) }).Validate();
+        Assert.Throws<InvalidDataException>(() => (sources with { Groups = sources.Groups.SetItem(count - 1, first) }).Validate());
+        Assert.Throws<InvalidDataException>(() => (total with { StatBonuses = total.StatBonuses.SetItem(5, 0) }).Validate());
+    }
+
     [Fact]
     public void ModeSwitchUpdatesHpPolicyWithoutRewritingGrowthAndWaitsForBattleCompletion()
     {
