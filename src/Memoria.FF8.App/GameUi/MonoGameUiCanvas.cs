@@ -266,7 +266,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
             return weaponIconAtlas;
         }
         RefreshItemImageVersion(source);
-        if (artworkGeneration != artwork.Generation)
+        if (artworkGeneration != artwork.CatalogGeneration)
         {
             foreach (UiImageSource key in images.Keys.Where(MenuArtworkProvider.IsResourceImage).ToArray())
             {
@@ -274,7 +274,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
                 images.Remove(key);
                 imageSources.Remove(key);
             }
-            artworkGeneration = artwork.Generation;
+            artworkGeneration = artwork.CatalogGeneration;
         }
         if (UsesCardFaceFont(source) && cardFontFamily != text.FontFamily)
         {
@@ -366,7 +366,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
         if (menuPointer is null)
         {
-            NativeMenuPointer pointer = preparedBattlePointer is { } prepared && prepared.Generation == artwork.Generation
+            NativeMenuPointer pointer = preparedBattlePointer is { } prepared && prepared.Generation == artwork.CatalogGeneration
                 ? prepared.Pointer
                 : NativeMenuPointer.Read(gameDirectory, resources);
             preparedBattlePointer = null;
@@ -385,11 +385,11 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         SystemTextRenderer.DrawClipped(batch, menuPointer, position, Color.White, CurrentClip, scale);
     }
 
-    internal bool NeedsBattlePointer => menuPointer is null && (preparedBattlePointer is null || preparedBattlePointer.Value.Generation != artwork.Generation);
+    internal bool NeedsBattlePointer => menuPointer is null && (preparedBattlePointer is null || preparedBattlePointer.Value.Generation != artwork.CatalogGeneration);
 
     internal void AdoptBattlePointer(long generation, NativeMenuPointer pointer)
     {
-        if (menuPointer is null && generation == artwork.Generation)
+        if (menuPointer is null && generation == artwork.CatalogGeneration)
         {
             preparedBattlePointer = (generation, pointer);
         }

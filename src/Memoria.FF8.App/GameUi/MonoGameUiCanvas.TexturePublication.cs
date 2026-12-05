@@ -14,13 +14,14 @@ internal sealed partial class MonoGameUiCanvas
     private readonly Dictionary<UiImageSource, (string Package, string Path, long Revision)> itemImageVersions = [];
     internal long ImageUploadCount { get; private set; }
 
-    internal TexturePublication? PrepareTexturePublication(ResourceService.PreparedResources prepared, IReadOnlyDictionary<TextureKey, TextureValue> changed, long nextGeneration, long maximumBytes = 256L * 1024 * 1024)
+    internal TexturePublication? PrepareTexturePublication(ResourceService.PreparedResources prepared, IReadOnlyDictionary<TextureKey, TextureValue> changed, long maximumBytes = 256L * 1024 * 1024)
     {
         DrainUiPublicationTextures();
         if (resources is null)
         {
             return null;
         }
+        long nextGeneration = resources.CatalogGeneration + 1;
         if (changed.Count == 0)
         {
             return new TexturePublication(() => artworkGeneration = nextGeneration, () => { });

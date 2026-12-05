@@ -136,14 +136,14 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
         opacity *= source.Opacity / 255f;
         bool flipHorizontal = source.FlipHorizontal;
         source = source with { Opacity = 255, FlipHorizontal = false };
-        if (artworkGeneration != artwork.Generation)
+        if (artworkGeneration != artwork.CatalogGeneration)
         {
             foreach (UiImageSource key in images.Keys.Where(MenuArtworkProvider.IsResourceImage).ToArray())
             {
                 images[key].Dispose();
                 images.Remove(key);
             }
-            artworkGeneration = artwork.Generation;
+            artworkGeneration = artwork.CatalogGeneration;
         }
         if (!images.TryGetValue(source, out SKBitmap? bitmap))
         {

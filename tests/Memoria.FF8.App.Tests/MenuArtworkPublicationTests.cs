@@ -44,7 +44,7 @@ public sealed class MenuArtworkPublicationTests
             Assert.Empty(IconPaletteContexts(resources));
         }
 
-        long generation = resources.Generation;
+        long generation = resources.CatalogGeneration;
         NativeMenuArtwork prepared = NativeMenuArtwork.LoadForCurrentPublication(resources);
         BattleHudElement.PrepareBattleStatusArtwork(prepared);
         PixelImage preparedArrow = prepared.GetIcon(arrow.Id);
@@ -74,7 +74,7 @@ public sealed class MenuArtworkPublicationTests
 
         resources.Prepare(new WidePalette(3)).Commit();
         artwork.AdoptBattleArtwork(generation, prepared);
-        artwork.AdoptBattleArtwork(resources.Generation, prepared);
+        artwork.AdoptBattleArtwork(resources.CatalogGeneration, prepared);
         PixelImage updated = artwork.Read(arrow);
         Assert.NotSame(preparedArrow, updated);
         Assert.Equal((width * 3, height * 3), (updated.Width, updated.Height));
@@ -102,6 +102,77 @@ public sealed class MenuArtworkPublicationTests
                 view.Draw(canvas, theme);
             }
             return PortableRaster.Rgba(bitmap);
+        }
+    }
+
+    [Fact]
+    public async Task Original_battle_source_revisions_keep_prepared_artwork_until_a_catalog_commit()
+    {
+        string directory = TestResources.GameDirectory;
+        using IResourceSource source = GameDataSourceFactory.Open(directory);
+        ResourceService resources = new(source);
+        MenuArtworkProvider artwork = new(directory, resources);
+        UiImageSource arrow = new(UiImageKind.Icon, 6, 5);
+        UiImageSource portrait = new(UiImageKind.CharacterPortrait, 0);
+        TextureKey battleTexture = new(new ResourceKey("battle/fixture.tex"), "current-frame");
+        List<ResourceChangeSet> changes = [];
+        using IDisposable notification = resources.Subscribe(changes.Add);
+        long generation = resources.CatalogGeneration;
+        NativeMenuArtwork prepared = await Task.Run(() => Prepare(resources), TestContext.Current.CancellationToken);
+        ResourceService otherLanguage = new(source, resources.ResourceLanguage == "fr" ? "en" : "fr");
+        Assert.NotEqual(resources.ResourceLanguage, otherLanguage.ResourceLanguage);
+        artwork.AdoptBattleArtwork(generation, Prepare(otherLanguage));
+
+        for (int revision = 0; revision <= 18; revision++)
+        {
+            _ = resources.GetTexture(new(battleTexture, resources.Source, revision, "battle-frame", 1, 1, static () => new PixelImage(1, 1)));
+        }
+        Assert.Equal(18, resources.Generation);
+        Assert.Equal(18, changes.Count);
+        Assert.All(changes, change => Assert.Equal(battleTexture, Assert.Single(change.Textures)));
+        Assert.Equal(generation, resources.CatalogGeneration);
+        artwork.AdoptBattleArtwork(generation, prepared);
+        PixelImage firstArrow = artwork.Read(arrow);
+        PixelImage firstPortrait = artwork.Read(portrait);
+        Assert.Same(prepared.GetIcon(arrow.Id, arrow.Palette), firstArrow);
+        Assert.Same(prepared.GetCharacterPortrait(portrait.Id), firstPortrait);
+
+        TaskCompletionSource<NativeMenuArtwork> workerPrepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource allowResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<NativeMenuArtwork> staleWorker = Task.Run(async () =>
+        {
+            NativeMenuArtwork candidate = Prepare(resources);
+            workerPrepared.TrySetResult(candidate);
+            await allowResult.Task;
+            return candidate;
+        }, TestContext.Current.CancellationToken);
+        try
+        {
+            await workerPrepared.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+            resources.Prepare(new WidePalette(2, replacePortrait: true)).Commit();
+        }
+        finally
+        {
+            allowResult.TrySetResult();
+        }
+        NativeMenuArtwork stale = await staleWorker;
+        artwork.AdoptBattleArtwork(generation, stale);
+        artwork.AdoptBattleArtwork(resources.CatalogGeneration, stale);
+        PixelImage translatedArrow = artwork.Read(arrow);
+        PixelImage translatedPortrait = artwork.Read(portrait);
+        Assert.NotSame(firstArrow, translatedArrow);
+        Assert.NotSame(firstPortrait, translatedPortrait);
+        Assert.All(translatedArrow.Pixels, pixel => Assert.Equal(WidePalette.Color(2), pixel));
+        Assert.All(translatedPortrait.Pixels, pixel => Assert.Equal(WidePalette.Color(2), pixel));
+        Assert.Same(translatedArrow, artwork.Read(arrow));
+        Assert.Same(translatedPortrait, artwork.Read(portrait));
+
+        NativeMenuArtwork Prepare(ResourceService owner)
+        {
+            NativeMenuArtwork selected = NativeMenuArtwork.LoadForCurrentPublication(owner);
+            _ = selected.GetIcon(arrow.Id, arrow.Palette);
+            _ = selected.GetCharacterPortrait(portrait.Id);
+            return selected;
         }
     }
 
@@ -140,11 +211,12 @@ public sealed class MenuArtworkPublicationTests
         return resources.CaptureTextureContextsForPreparation().Where(context => context.Key.Owner.Path == "menu/icon.tex" && context.Key.Subresource == "atlas");
     }
 
-    private sealed class WidePalette(int scale) : ITextureReplacementResolver
+    private sealed class WidePalette(int scale, bool replacePortrait = false) : ITextureReplacementResolver
     {
         public TextureReplacement? Resolve(TextureBuildContext context)
         {
-            if (context.Key.Owner.Path != "menu/icon.tex" || context.Key.Subresource != "atlas")
+            bool selected = context.Key.Owner.Path == "menu/icon.tex" || replacePortrait && context.Key.Owner.Path == "menu/face_b00.tex";
+            if (!selected || context.Key.Subresource != "atlas")
             {
                 return null;
             }

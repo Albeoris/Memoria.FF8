@@ -12,7 +12,7 @@ namespace Memoria.FF8;
 internal sealed partial class RecreateGame
 {
     private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, int StageImageCount, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
-    private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long Generation, bool PreparePointer);
+    private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long CatalogGeneration, bool PreparePointer);
     private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
     private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, double PreparationMilliseconds);
 
@@ -100,12 +100,12 @@ internal sealed partial class RecreateGame
 
     private BattleEntryArtworkRequest? CaptureBattleEntryArtworkRequest()
     {
-        return uiCanvas is { } canvas && resourceHost?.Resources is { } resources ? new(canvas, resources, resources.Generation, canvas.NeedsBattlePointer) : null;
+        return uiCanvas is { } canvas && resourceHost?.Resources is { } resources ? new(canvas, resources, resources.CatalogGeneration, canvas.NeedsBattlePointer) : null;
     }
 
     private static BattleEntryArtwork? PrepareBattleEntryArtwork(BattleEntryArtworkRequest? request, BattleDefinition definition)
     {
-        if (request is null || request.Resources.Generation != request.Generation)
+        if (request is null || request.Resources.CatalogGeneration != request.CatalogGeneration)
         {
             return null;
         }
@@ -138,10 +138,10 @@ internal sealed partial class RecreateGame
         if (prepared.Artwork is { } artwork && ReferenceEquals(artwork.Request.Canvas, uiCanvas))
         {
             BattleEntryArtworkRequest request = artwork.Request;
-            request.Canvas.AdoptBattleArtwork(request.Generation, artwork.Artwork);
+            request.Canvas.AdoptBattleArtwork(request.CatalogGeneration, artwork.Artwork);
             if (artwork.Pointer is { } pointer)
             {
-                request.Canvas.AdoptBattlePointer(request.Generation, pointer);
+                request.Canvas.AdoptBattlePointer(request.CatalogGeneration, pointer);
             }
         }
     }

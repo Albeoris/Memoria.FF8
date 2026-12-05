@@ -27,7 +27,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
 
     private long artworkGeneration = -1;
 
-    public long Generation => resources?.Generation ?? 0;
+    // Installed menu canvases and localized replacement artwork belong to the catalog.
+    public long CatalogGeneration => resources?.CatalogGeneration ?? 0;
     private NativeMenuArtwork Portraits => portraits ??= resources is null ? NativeMenuArtwork.Load(gameDirectory) : NativeMenuArtwork.LoadForCurrentPublication(resources);
 
     internal void AdoptBattleArtwork(long generation, NativeMenuArtwork battleArtwork)
@@ -86,7 +87,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
 
     private void Refresh()
     {
-        if (artworkGeneration != Generation)
+        if (artworkGeneration != CatalogGeneration)
         {
             portraits = null;
             magazines = null;
@@ -95,7 +96,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             tripleTriad = null;
             cardBack = null;
             cardFaces.Clear();
-            artworkGeneration = Generation;
+            artworkGeneration = CatalogGeneration;
         }
     }
 

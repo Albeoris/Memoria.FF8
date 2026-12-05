@@ -13,7 +13,7 @@ internal sealed partial class RecreateGame
         var previous = resourceHost!.Resources.CaptureTextureValues(changed.Keys);
         try
         {
-            if (uiCanvas?.PrepareTexturePublication(candidate, changed, resourceHost.Resources.Generation + 1) is { } interfaceTextures)
+            if (uiCanvas?.PrepareTexturePublication(candidate, changed) is { } interfaceTextures)
             {
                 prepared.Add(interfaceTextures);
             }

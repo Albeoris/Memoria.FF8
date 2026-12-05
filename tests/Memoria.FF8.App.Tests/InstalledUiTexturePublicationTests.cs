@@ -48,6 +48,17 @@ public sealed class InstalledUiTexturePublicationTests
         }
 
         Color[] before = Draw();
+        TextureKey battleTexture = new(new ResourceKey("battle/fixture.tex"), "current-frame");
+        long initialUploads = canvas.ImageUploadCount;
+        for (int revision = 0; revision <= 18; revision++)
+        {
+            _ = resources.GetTexture(new(battleTexture, resources.Source, revision, "battle-frame", 1, 1, static () => new PixelImage(1, 1)));
+        }
+        Assert.Equal(18, resources.Generation);
+        Assert.Equal(0, resources.CatalogGeneration);
+        Assert.Equal(before, Draw());
+        Assert.Equal(initialUploads, canvas.ImageUploadCount);
+
         TextureSourceSnapshot[] affected = resources.CaptureTextureSourcesForImages(canvas.PresentedTextureImages).Where(snapshot => snapshot.Target.Owner.StartsWith("menu/face_b", StringComparison.Ordinal) || snapshot.Target.Owner == "menu/icon.tex" && snapshot.Target.Palette == NativeMenuPointer.Palette || snapshot.Target.Owner == "menu/magita.tex").ToArray();
         Assert.Equal(3, affected.Length);
         List<ModFile> files = [];
@@ -61,16 +72,16 @@ public sealed class InstalledUiTexturePublicationTests
         }
         Assert.True(NativeTextureMods.TryPrepare(new(1, [], files), out NativeTextureMods native, out var diagnostics, cancellationToken: TestContext.Current.CancellationToken), string.Join("; ", diagnostics.Select(item => item.Message)));
         ResourceService.PreparedResources candidate = resources.Prepare(native);
-        Assert.Throws<InvalidDataException>(() => canvas.PrepareTexturePublication(candidate, candidate.TextureValues, resources.Generation + 1, maximumBytes: 1));
+        Assert.Throws<InvalidDataException>(() => canvas.PrepareTexturePublication(candidate, candidate.TextureValues, maximumBytes: 1));
         Assert.Equal(before, Draw());
         Assert.False(host.IsDisposed);
-        using (TexturePublication discarded = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(candidate, candidate.TextureValues, resources.Generation + 1)))
+        using (TexturePublication discarded = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(candidate, candidate.TextureValues)))
         {
             Assert.Equal(before, Draw());
         }
         Assert.Equal(before, Draw());
-        Assert.Equal(0, resources.Generation);
-        using TexturePublication publication = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(candidate, candidate.TextureValues, resources.Generation + 1));
+        Assert.Equal(0, resources.CatalogGeneration);
+        using TexturePublication publication = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(candidate, candidate.TextureValues));
         long uploaded = canvas.ImageUploadCount;
         candidate.Commit(beforePublish: publication.Commit);
         Color[] after = Draw();
@@ -83,7 +94,7 @@ public sealed class InstalledUiTexturePublicationTests
         Assert.Contains(resources.CaptureTextureSourcesForImages(canvas.PresentedTextureImages), snapshot => snapshot.Target == affected[1].Target);
         Assert.Contains(resources.CaptureTextureSourcesForImages(canvas.PresentedTextureImages), snapshot => snapshot.Target.Owner == "menu/magita.tex");
         ResourceService.PreparedResources unchanged = resources.Prepare(native);
-        using TexturePublication unchangedUi = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(unchanged, unchanged.TextureValues, resources.Generation + 1));
+        using TexturePublication unchangedUi = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(unchanged, unchanged.TextureValues));
         long retainedUploads = canvas.ImageUploadCount;
         unchanged.Commit(beforePublish: unchangedUi.Commit);
         Assert.Equal(after, Draw());

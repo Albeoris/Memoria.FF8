@@ -13,7 +13,7 @@ public sealed class NativeMenuArtwork
     public const int CharacterCount = 11;
     public const int GuardianForceCount = 16;
     private readonly ResourceService resources;
-    private readonly long generation;
+    private readonly long catalogGeneration;
     private readonly Lazy<PixelImage>[] characters;
     private readonly Lazy<PixelImage>[] guardianForces;
     private readonly Lazy<PixelImage> angeloPortrait;
@@ -24,10 +24,10 @@ public sealed class NativeMenuArtwork
     private readonly byte[] iconIndex;
     private readonly Dictionary<(int Index, int PaletteOffset), PixelImage> icons = [];
 
-    private NativeMenuArtwork(Lazy<PixelImage>[] characters, Lazy<PixelImage>[] guardianForces, Lazy<PixelImage> angeloPortrait, Lazy<PixelImage> chocoboPortrait, Lazy<PixelImage> grieverPortrait, Lazy<IconPaletteBank> iconPalettes, byte[] iconIndex, ResourceService resources, long generation)
+    private NativeMenuArtwork(Lazy<PixelImage>[] characters, Lazy<PixelImage>[] guardianForces, Lazy<PixelImage> angeloPortrait, Lazy<PixelImage> chocoboPortrait, Lazy<PixelImage> grieverPortrait, Lazy<IconPaletteBank> iconPalettes, byte[] iconIndex, ResourceService resources, long catalogGeneration)
     {
         this.resources = resources;
-        this.generation = generation;
+        this.catalogGeneration = catalogGeneration;
         this.characters = characters;
         this.guardianForces = guardianForces;
         this.angeloPortrait = angeloPortrait;
@@ -43,12 +43,12 @@ public sealed class NativeMenuArtwork
 
     internal bool OwnsPublication(ResourceService owner, long version)
     {
-        return ReferenceEquals(resources, owner) && generation == version && resources.Generation == version;
+        return ReferenceEquals(resources, owner) && catalogGeneration == version && resources.CatalogGeneration == version;
     }
 
     internal void AdoptPreparedBattleEntries(NativeMenuArtwork prepared)
     {
-        if (!prepared.OwnsPublication(resources, generation))
+        if (!prepared.OwnsPublication(resources, catalogGeneration))
         {
             return;
         }
@@ -166,7 +166,7 @@ public sealed class NativeMenuArtwork
 
     private static NativeMenuArtwork Read(ResourceService resources, bool eagerPaletteBank)
     {
-        long generation = resources.Generation;
+        long catalogGeneration = resources.CatalogGeneration;
         IResourceSource provider = resources.GetSource<IResourceSource>()!;
         Lazy<byte[]> faceIndex = new(() =>
         {
@@ -192,7 +192,7 @@ public sealed class NativeMenuArtwork
                 _ = portrait.Value;
             }
         }
-        return new NativeMenuArtwork(characters, guardianForces, angelo, chocobo, griever, iconPalettes, icons, resources, generation);
+        return new NativeMenuArtwork(characters, guardianForces, angelo, chocobo, griever, iconPalettes, icons, resources, catalogGeneration);
 
         Lazy<PixelImage> Atlas(string name) => new(() => ReadPortraitAtlas(provider, resources, name));
         Lazy<PixelImage> Portrait(Lazy<PixelImage>[] atlases, int id) => new(() => DecodePortrait(atlases, faceIndex.Value, id, resources));
