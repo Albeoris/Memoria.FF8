@@ -25,6 +25,24 @@ public sealed partial class GameAssets
         }
     }
 
+    /// <summary>Reads the geometry and source for field authoring, even when its model resources cannot be decoded.</summary>
+    public FieldAssets LoadFieldLayout(int fieldId, out string? modelUnavailableReason)
+    {
+        try
+        {
+            FieldAssets field = LoadField(fieldId);
+            modelUnavailableReason = null;
+            return field;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or FileNotFoundException or NotSupportedException)
+        {
+            using AssetTextureScope textures = new(resources, measure: true);
+            FieldAssets field = DecodeField(fieldId, textures, loadModels: false);
+            modelUnavailableReason = exception.Message;
+            return field;
+        }
+    }
+
     /// <summary>Keeps live texture bindings available for as long as a scene or model consumer holds the returned lease.</summary>
     public IDisposable PinField(int fieldId, out FieldAssets field)
     {

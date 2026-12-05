@@ -1,11 +1,42 @@
 using System.Buffers.Binary;
 using Albeoris.Games.FF8.Jsm;
+using Albeoris.Games.FF8.NamedicBin;
 using Memoria.FF8.Assets.Localization;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class FieldLocationGraphTests
 {
+    [Fact]
+    public void DirectDisplayNamesUseOnlyResolvedAssignmentsFromThisField()
+    {
+        string[] places = ["Entrance", "Laboratory", "", "Laboratory"];
+        int[] body = [.. SetPlace(3), .. SetPlace(1), .. SetPlace(0), .. SetPlace(2), .. SetPlace(99), Encode(Jsm.Opcode.PSHM_W, 100), Encode(Jsm.Opcode.SETPLACE)];
+
+        Assert.Equal("Entrance / Laboratory", FieldLocationGraph.ReadDirectDisplayName(Script(body), places));
+        Assert.Null(FieldLocationGraph.ReadDirectDisplayName(Script(Jump(1)), places));
+        Assert.Null(FieldLocationGraph.ReadDirectDisplayName(Script([Encode(Jsm.Opcode.PSHM_W, 100), Encode(Jsm.Opcode.SETPLACE)]), places));
+        Assert.Null(FieldLocationGraph.ReadDirectDisplayName(Script([Push(1), Encode(Jsm.Opcode.JPF, 2), Push(1), Encode(Jsm.Opcode.SETPLACE)]), places));
+        Assert.Null(FieldLocationGraph.ReadDirectDisplayName([1, 2, 3], places));
+    }
+
+    [Fact]
+    public void InstalledEnglishCatalogReadsAreaNamesWithoutChangingFieldIdentity()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(directory is not null && File.Exists(Path.Combine(directory, "Data", "lang-en", "field.fs")), "Set MEMORIA_FF8_GAME_DIR to installed Classic English FFVIII resources.");
+        using GameAssets assets = new(directory!);
+        string[] places = NamedicBin.ReadStrings(assets.ReadResource(new("menu/areames.dc1")), NativeTextEncoding.Create("en"));
+
+        IReadOnlyList<FieldCatalogEntry> catalog = assets.ReadEditableFieldCatalog(cancellationToken: TestContext.Current.CancellationToken);
+
+        Dictionary<int, string> numbered = assets.ReadFieldCatalog().ToDictionary(field => field.Id, field => field.Name);
+        Assert.All(catalog, field => Assert.Equal(numbered[field.Id], field.Name));
+        Assert.DoesNotContain(catalog, field => field.Id is 0 or 93);
+        Assert.Contains(places[65], catalog.Single(field => field.Id == 159).EnglishDisplayName ?? "", StringComparison.Ordinal);
+        Assert.Contains(catalog, field => field.EnglishDisplayName is null);
+    }
+
     [Fact]
     public void FollowsOutgoingEdgesAndPreservesEveryNearestNameTie()
     {

@@ -19,13 +19,18 @@ internal sealed partial class RecreateGame
     private bool editorFrameDirty = true;
     private GameWorld? editorReadyFieldWorld;
     private int? editorReadyFieldId;
+    private FieldEditorLayoutPreview? editorLayout;
+    private string? editorLayoutReason;
+    private TimeSpan editorNativePreviewWait;
 
-    private bool EditorCanInspect => session.State.Scene == SceneKind.Field && ActiveBattle is null && world?.Field is not null && world.ActiveTripleTriad is null && world.HasCurrentFieldAllocation && world.CanPresentCurrentField && !fieldFaulted && !fieldRenderFaulted && !playerLoadSurfacePending && texturePresentedField == session.State.FieldId && ReferenceEquals(texturePresentedWorldOwner, world) && !FieldPresentationReadiness.HasPendingInitialization(world.Events.Scene.NativeFieldInitialization);
-    private bool EditorReadyForInitialPreview => EditorCanInspect && ReferenceEquals(editorReadyFieldWorld, world) && editorReadyFieldId == session.State.FieldId;
+    private bool CanOpenEditorLayout => editorLayoutReason is null && !EditorReadyForInitialPreview && fieldEditor is { IsAuthoringPreview: true, TestState: null } && options.StatePath is null && options.FieldEditorTargetField is not null;
+    private bool EditorCanInspect => editorLayout is not null ? editorLayout.Renderer is not null : session.State.Scene == SceneKind.Field && ActiveBattle is null && world?.Field is not null && world.ActiveTripleTriad is null && world.HasCurrentFieldAllocation && world.CanPresentCurrentField && !fieldFaulted && !fieldRenderFaulted && !playerLoadSurfacePending && texturePresentedField == session.State.FieldId && ReferenceEquals(texturePresentedWorldOwner, world) && !FieldPresentationReadiness.HasPendingInitialization(world.Events.Scene.NativeFieldInitialization);
+    private bool EditorReadyForInitialPreview => EditorCanInspect && (editorLayout is not null || ReferenceEquals(editorReadyFieldWorld, world) && editorReadyFieldId == session.State.FieldId);
 
     private bool UpdateFieldEditor(TimeSpan elapsed)
     {
         FieldEditorBridge bridge = fieldEditor!;
+        TryOpenFieldEditorLayout(bridge, elapsed);
         string? text = bridge.BeginInputFrame(DispatchFieldEditor);
         if (bridge.ShouldExit)
         {
@@ -49,6 +54,11 @@ internal sealed partial class RecreateGame
                 OnTextInput(null, new TextInputEventArgs(character, Keys.None));
             }
         }
+        if (editorLayout is { } layout)
+        {
+            editorFrameDirty |= layout.AdvanceActorPreviews(elapsed);
+            return true;
+        }
         if (!bridge.Paused || !EditorCanInspect && !fieldFaulted && !fieldRenderFaulted && session.State.Scene == SceneKind.Field)
         {
             return false;
@@ -62,9 +72,58 @@ internal sealed partial class RecreateGame
         return true;
     }
 
+    private void TryOpenFieldEditorLayout(FieldEditorBridge bridge, TimeSpan elapsed)
+    {
+        if (!CanOpenEditorLayout || options.FieldEditorTargetField is not int selectedField || resourceHost is null)
+        {
+            return;
+        }
+        editorNativePreviewWait += elapsed;
+        string? reason = FieldEditorLayoutPreview.ReadReason(selectedField, session.State.FieldId, session.State.Scene, editorNativePreviewWait, fieldFaulted || fieldRenderFaulted ? error : null);
+        if (reason is null)
+        {
+            return;
+        }
+        editorLayoutReason = reason;
+        try
+        {
+            bridge.ReportLoadStage(FieldEditorLoadStage.OpeningLayout);
+            using GameAssets assets = new(options.GameDirectory, resources: resourceHost.Resources, modelOverrides: resourceHost);
+            string? modelUnavailable = null;
+            FieldAssets resource = world?.Field is { } current && current.Id == selectedField ? current : assets.LoadFieldLayout(selectedField, out modelUnavailable);
+            if (modelUnavailable is not null && modelUnavailable != reason)
+            {
+                editorLayoutReason = $"{reason}\n{modelUnavailable}";
+            }
+            FieldEditorLayoutPreview layout = new(resource);
+            FieldEditorViewport size = bridge.Viewport;
+            bridge.Publish(size.Width, size.Height, layout.Render(size.Width, size.Height));
+            editorLayout = layout;
+            editorFrameDirty = false;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            error = exception.Message;
+            CaptureErrorIncident(exception, "field editor layout");
+        }
+    }
+
     private void DrawFieldEditorFrame(GameTime gameTime)
     {
         FieldEditorViewport size = fieldEditor!.Viewport;
+        if (editorLayout is { } layout)
+        {
+            if (editorFrameDirty || layout.Renderer?.OutputWidth != size.Width || layout.Renderer?.OutputHeight != size.Height)
+            {
+                fieldEditor.Publish(size.Width, size.Height, layout.Render(size.Width, size.Height));
+                editorFrameDirty = false;
+            }
+            return;
+        }
+        if (world?.Field is not null && !FieldPresentationReadiness.HasPendingInitialization(world.Events.Scene.NativeFieldInitialization))
+        {
+            fieldEditor!.ReportLoadStage(FieldEditorLoadStage.RenderingFrame);
+        }
         if (editorSurface is null || editorSurface.Width != size.Width || editorSurface.Height != size.Height)
         {
             editorSurface?.Dispose();
@@ -104,9 +163,11 @@ internal sealed partial class RecreateGame
         switch (request.Command)
         {
             case "status":
-                return new FieldEditorPlayStatus(session.State.Scene.ToString(), world?.Field?.Id, world?.Field?.Name, events?.Frame ?? 0, fieldEditor!.Paused, EditorCanInspect, error, GraphicsHostReadiness.Backend) { ReadyForInitialPreview = EditorReadyForInitialPreview };
+                return editorLayout is { } layout
+                    ? new FieldEditorPlayStatus(SceneKind.Field.ToString(), layout.FieldId, layout.FieldName, 0, fieldEditor!.Paused, EditorCanInspect, null, GraphicsHostReadiness.Backend) { ReadyForInitialPreview = EditorReadyForInitialPreview, SourceLayoutReason = editorLayoutReason }
+                    : new FieldEditorPlayStatus(session.State.Scene.ToString(), world?.Field?.Id, world?.Field?.Name, events?.Frame ?? 0, fieldEditor!.Paused, EditorCanInspect, error, GraphicsHostReadiness.Backend) { ReadyForInitialPreview = EditorReadyForInitialPreview };
             case "inspect":
-                return EditorCanInspect ? world!.InspectEditorField() : null;
+                return EditorCanInspect ? editorLayout?.Inspect() ?? world!.InspectEditorField() : null;
             case "pick":
                 return PickEditorField(FieldEditorWire.Decode<FieldEditorPixel>(request.Argument));
             case "project":
@@ -118,12 +179,27 @@ internal sealed partial class RecreateGame
                 break;
             case "preview":
                 EnsureEditorCanPreview();
-                world!.ApplyEditorPreview(FieldEditorWire.Decode<FieldEditorActorPreview>(request.Argument) ?? throw new ArgumentException("A preview actor is required."));
+                FieldEditorActorPreview actor = FieldEditorWire.Decode<FieldEditorActorPreview>(request.Argument) ?? throw new ArgumentException("A preview actor is required.");
+                if (editorLayout is { } actorLayout)
+                {
+                    actorLayout.ApplyActorPreview(actor);
+                }
+                else
+                {
+                    world!.ApplyEditorPreview(actor);
+                }
                 editorFrameDirty = true;
                 break;
             case "clear-preview":
                 EnsureEditorCanPreview();
-                world!.ClearEditorPreview();
+                if (editorLayout is { } clearLayout)
+                {
+                    clearLayout.ClearActorPreview();
+                }
+                else
+                {
+                    world!.ClearEditorPreview();
+                }
                 editorFrameDirty = true;
                 break;
             case "preview-decoration":
@@ -132,7 +208,15 @@ internal sealed partial class RecreateGame
                 {
                     throw new InvalidOperationException("Decoration pose is available in the authoring viewport.");
                 }
-                world!.PreviewEditorDecoration(FieldEditorWire.Decode<FieldEditorDecorationPreview>(request.Argument));
+                FieldEditorDecorationPreview? decoration = FieldEditorWire.Decode<FieldEditorDecorationPreview>(request.Argument);
+                if (editorLayout is { } decorationLayout)
+                {
+                    decorationLayout.PreviewDecoration(decoration);
+                }
+                else
+                {
+                    world!.PreviewEditorDecoration(decoration);
+                }
                 editorFrameDirty = true;
                 break;
             default:
@@ -156,7 +240,7 @@ internal sealed partial class RecreateGame
             throw new InvalidOperationException("The resource host is still initializing.");
         }
         FieldEditorTestState? state = replacement ?? fieldEditor!.TestState;
-        GameSession session = FieldEditorStartup.CreateSession(options, state, out var startupScene, resourceHost);
+        GameSession session = FieldEditorStartup.CreateSession(options, state, out var startupScene, resourceHost, isAuthoringPreview: fieldEditor!.IsAuthoringPreview);
         MovieClock clock = new(session, options.GameDirectory, options.MediaToolsDirectory, resourceHost.ResolveGameFile);
         GameWorld? candidate = null;
         try
@@ -178,6 +262,9 @@ internal sealed partial class RecreateGame
         }
         fieldEditor!.TestState = state;
         fieldEditor.StartupScene = startupScene;
+        editorLayout = null;
+        editorLayoutReason = null;
+        editorNativePreviewWait = TimeSpan.Zero;
         editorReadyFieldWorld = null;
         editorReadyFieldId = null;
         editorFrameDirty = true;
@@ -232,6 +319,10 @@ internal sealed partial class RecreateGame
 
     private (FieldRenderer Renderer, PixelBounds Fit)? ReadEditorProjection()
     {
+        if (editorLayout?.Renderer is { } layout)
+        {
+            return (layout, new PixelBounds(0, 0, layout.OutputWidth, layout.OutputHeight));
+        }
         if (!EditorCanInspect || editorSurface is null || !CanDrawFieldSurface() || !ReferenceEquals(texturePresentedWorldOwner, world) || world?.EditorFieldRenderer is not { } renderer)
         {
             return null;

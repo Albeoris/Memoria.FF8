@@ -42,10 +42,14 @@ internal sealed partial class EditorWindow : Window
     private readonly ComboBox sitePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel inspectorBody = new() { Spacing = 9 };
     private readonly StackPanel changesBody = new() { Spacing = 5 };
-    private readonly TextBlock status = new() { Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock status = new() { Name = "EditorStatus", Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock currentTitle = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock modTitle = new() { Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 200 };
     private readonly TextBlock frameMessage = new() { Foreground = Secondary, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16), IsHitTestVisible = false };
+    private readonly TextBlock loadingMessage = Copy("");
+    private readonly ProgressBar loadingProgress = new() { Maximum = 12 };
+    private readonly Border loadingOverlay;
+    private Border sourceLayoutOverlay = null!;
     private readonly TextBox sourceEditor = new() { AcceptsReturn = true, AcceptsTab = true, FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 14, TextWrapping = TextWrapping.NoWrap };
     private readonly EditorViewport viewport = new();
     private readonly Grid workView = new();
@@ -153,6 +157,15 @@ internal sealed partial class EditorWindow : Window
         statusOverlay.VerticalAlignment = VerticalAlignment.Bottom;
         statusOverlay.IsVisible = false;
         statusOverlay.IsHitTestVisible = false;
+        loadingMessage.Name = "LoadingStage";
+        loadingOverlay = Panel(new StackPanel { Spacing = 10, Children = { loadingMessage, loadingProgress } }, new Thickness(16));
+        loadingOverlay.Padding = new Thickness(16);
+        loadingOverlay.MinWidth = 280;
+        loadingOverlay.MaxWidth = 420;
+        loadingOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+        loadingOverlay.VerticalAlignment = VerticalAlignment.Center;
+        loadingOverlay.IsVisible = false;
+        loadingOverlay.IsHitTestVisible = false;
         statusTimer.Tick += (_, _) =>
         {
             statusTimer.Stop();
@@ -256,6 +269,7 @@ internal sealed partial class EditorWindow : Window
         }
         finally
         {
+            loadingOverlay.IsVisible = false;
             operationRunning = false;
             if (closeRequested)
             {

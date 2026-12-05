@@ -15,6 +15,10 @@ internal sealed record PlayerSaveEntry(int Slot, string Label, DateTime? SavedAt
     internal string? DetailsSystemId { get; init; }
     internal string? DetailsError { get; init; }
     internal Func<string?>? ReadLocation { get; init; }
+    internal string? SourcePath { get; init; }
+    internal SceneKind? Scene { get; init; }
+    internal int FieldId { get; init; }
+    internal string FieldName { get; init; } = "";
     public DateTime? SavedAtUtc { get; init; }
     public DateTimeOffset? SavedLocalAt { get; init; }
     public TimeSpan? PlayTime { get; init; }
@@ -313,7 +317,7 @@ internal sealed partial class PlayerSaveStore
         return ReadEntries(0, includeQuick);
     }
 
-    public IReadOnlyList<PlayerSaveEntry> ReadEntries(int bank, bool includeQuick)
+    public IReadOnlyList<PlayerSaveEntry> ReadEntries(int bank, bool includeQuick, bool recoverOriginals = true)
     {
         var entries = new List<PlayerSaveEntry>();
         int firstSlot = FirstSlot(bank);
@@ -333,7 +337,7 @@ internal sealed partial class PlayerSaveStore
             }
             else
             {
-                entries.Add(ReadEntry(slot, bank == 0 ? ResolveMemoriaReadPath($"slot-{slot:00}.json") : GetOriginalPath(slot), null));
+                entries.Add(ReadEntry(slot, bank == 0 ? ResolveMemoriaReadPath($"slot-{slot:00}.json") : GetOriginalPath(slot), null, out _, recoverOriginals));
             }
         }
         return includeQuick && bank == 0 ? entries.OrderByDescending(entry => entry.SavedAtUtc.HasValue).ThenByDescending(entry => entry.SavedAtUtc).ThenBy(entry => entry.Slot > 0 ? entry.Slot : 0).ToArray() : entries;
@@ -344,7 +348,7 @@ internal sealed partial class PlayerSaveStore
         return ReadEntry(slot, path, savedAt, out _);
     }
 
-    private PlayerSaveEntry ReadEntry(int slot, string path, DateTime? savedAt, out bool matchesWorld)
+    private PlayerSaveEntry ReadEntry(int slot, string path, DateTime? savedAt, out bool matchesWorld, bool recoverOriginals = true)
     {
         string label = SlotLabel(slot);
         bool original = IsOriginalSlot(slot);
@@ -353,7 +357,7 @@ internal sealed partial class PlayerSaveStore
         try
         {
             ValidatePath(path);
-            if (original)
+            if (original && recoverOriginals)
             {
                 OriginalSavePublication.Recover(Path.GetDirectoryName(path)!);
             }
@@ -400,6 +404,10 @@ internal sealed partial class PlayerSaveStore
                     entry = new PlayerSaveEntry(slot, label, savedAt, Game == SessionGame.Ff7 ? "FFVIII · " + location : location, Game == SessionGame.Ff8)
                     {
                         ActiveGame = SessionGame.Ff8,
+                        SourcePath = path,
+                        Scene = locationState.Scene,
+                        FieldId = locationState.FieldId,
+                        FieldName = locationState.FieldName,
                         ReadLocation = Game == SessionGame.Ff8 ? () => locationName?.Invoke(locationState) : null,
                         SavedAtUtc = savedAtUtc,
                         SavedLocalAt = summary?.SavedLocalAt,

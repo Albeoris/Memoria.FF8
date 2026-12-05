@@ -5,6 +5,19 @@ namespace Memoria.FF8.Platform.Tests;
 public sealed class FieldEditorBridgeTests
 {
     [Fact]
+    public void LoadingStagesRoundTripWithoutTreatingGameOutputAsProgress()
+    {
+        foreach (FieldEditorLoadStage stage in Enum.GetValues<FieldEditorLoadStage>())
+        {
+            Assert.True(FieldEditorWire.TryDecodeLoadStage(FieldEditorWire.EncodeLoadStage(stage), out FieldEditorLoadStage decoded));
+            Assert.Equal(stage, decoded);
+        }
+        Assert.False(FieldEditorWire.TryDecodeLoadStage("loaded=226:bgroad_3", out _));
+        Assert.False(FieldEditorWire.TryDecodeLoadStage("memoria-field-editor-stage:1000", out _));
+        Assert.False(FieldEditorWire.TryDecodeLoadStage(null, out _));
+    }
+
+    [Fact]
     public void ReadersSkipOldFramesAndObserveOnlyCompleteSlots()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("memoria-editor-frames-");

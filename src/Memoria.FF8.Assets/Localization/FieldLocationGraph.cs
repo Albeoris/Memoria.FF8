@@ -24,6 +24,38 @@ public static class FieldLocationGraph
 {
     public const string Rule = "field-location-outgoing-shortest-path-v1";
 
+    internal static string? ReadDirectDisplayName(byte[] program, IReadOnlyList<string> placeNames)
+    {
+        FieldCompatibilityAudit.ScriptLayout layout;
+        JsmOperation[] setters;
+        try
+        {
+            IReadOnlyList<JsmOperation> operations = JsmDocument.ReadOperations(program);
+            setters = operations.Where(operation => operation.Opcode == Jsm.Opcode.SETPLACE).ToArray();
+            if (setters.Length == 0)
+            {
+                return null;
+            }
+            layout = FieldCompatibilityAudit.ReadLayout(program, operations);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+        string[] names = setters
+            .Where(setter => layout.Ranges.Any(range => range.Start < setter.Index && setter.Index < range.End))
+            .Select(setter => ReadLiteral(layout.Operations, layout.BranchTargets, setter.Index, 1))
+            .OfType<int>()
+            .Where(id => (uint)id < placeNames.Count)
+            .Distinct()
+            .Order()
+            .Select(id => placeNames[id].Replace('\n', ' ').Trim())
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return names.Length == 0 ? null : string.Join(" / ", names);
+    }
+
     public static FieldLocationGraphResult Build(IEnumerable<FieldLocationSource> fields, IReadOnlyList<string> placeNames)
     {
         ArgumentNullException.ThrowIfNull(fields);
@@ -161,13 +193,7 @@ public static class FieldLocationGraph
                 }
                 continue;
             }
-            int first = operation.Index - operands;
-            bool literal = instruction.Position.ObjectIndex >= 0 && instruction.Position.InstructionOrdinal >= operands && !branchTargets.Any(target => target > first && target <= operation.Index);
-            for (int index = Math.Max(0, first); index < operation.Index && literal; index++)
-            {
-                literal = operations[index].Opcode == Jsm.Opcode.PSHN_L;
-            }
-            int? nativeValue = literal ? unchecked((ushort)operations[first].Parameter) : null;
+            int? nativeValue = instruction.Position.ObjectIndex >= 0 && instruction.Position.InstructionOrdinal >= operands ? ReadLiteral(operations, branchTargets, operation.Index, operands) : null;
             FieldLocationOperation entry = new(operation.Opcode.ToString(), instruction.Position, nativeValue);
             if (operation.Opcode == Jsm.Opcode.SETPLACE)
             {
@@ -179,5 +205,18 @@ public static class FieldLocationGraph
             }
         }
         return new(source.FieldId, source.Field, inventory.JsmSha256, transitions.ToImmutableArray(), setters.ToImmutableArray(), problems.ToImmutableArray());
+    }
+
+    private static int? ReadLiteral(IReadOnlyList<JsmOperation> operations, HashSet<int> branchTargets, int operationIndex, int operands)
+    {
+        int first = operationIndex - operands;
+        for (int index = first; index < operationIndex; index++)
+        {
+            if (operations[index].Opcode != Jsm.Opcode.PSHN_L || branchTargets.Contains(index + 1))
+            {
+                return null;
+            }
+        }
+        return unchecked((ushort)operations[first].Parameter);
     }
 }

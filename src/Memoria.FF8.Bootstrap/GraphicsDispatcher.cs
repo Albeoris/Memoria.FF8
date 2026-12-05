@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Platform.FieldEditing;
 
 namespace Memoria.FF8.Bootstrap;
 
@@ -128,7 +129,7 @@ public static class GraphicsDispatcher
         IReadOnlyList<GraphicsBackend> order = GraphicsBackendSelection.InitializationOrder(requested, HostPlatforms.Current);
         string diagnostics = Environment.GetEnvironmentVariable("MEMORIA_FF8_HOST_DIAGNOSTICS_DIRECTORY") ?? Path.Combine(ApplicationPaths.Current.Logs, "graphics", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(diagnostics);
-        bool graphical = !args.Contains("--validate", StringComparer.Ordinal) && !(args.FirstOrDefault() is "--probe-steam-achievements" or "--import-save" or "--export-save" or "--headless-play" or "--headless-control" or "--auto-play" or "--menu-preview" or "--battle-preview");
+        bool graphical = !args.Contains("--validate", StringComparer.Ordinal) && !(args.FirstOrDefault() is "--probe-steam-achievements" or "--import-save" or "--export-save" or "--headless-play" or "--headless-control" or "--auto-play" or "--menu-preview" or "--battle-preview" or FieldEditorWire.SaveCatalogSwitch);
         Exception? lastException = null;
         foreach (GraphicsBackend backend in order)
         {

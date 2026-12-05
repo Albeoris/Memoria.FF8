@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -71,12 +72,30 @@ public sealed class FieldEditorPlayHostTests
         CancellationToken token = deadline.Token;
         FieldEditorTestState test = new(Story: 620, Party: [0], Bytes: new Dictionary<int, int> { [435] = 0, [1024] = 2, [1028] = 0 });
         string mods = Directory.CreateDirectory(TestResources.ArtifactFile("field-editor-particle-mods")).FullName;
-        await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation!, FieldId: 142, ResourceLanguage: "en", GraphicsBackend: Memoria.FF8.Platform.GraphicsBackend.Direct3D11, ModsDirectory: mods, TestState: test) { IsAuthoringPreview = true }, token);
+        LoadProgress progress = new();
+        await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation!, FieldId: 142, ResourceLanguage: "en", GraphicsBackend: Memoria.FF8.Platform.GraphicsBackend.Direct3D11, ModsDirectory: mods, TestState: test) { IsAuthoringPreview = true }, progress, token);
         host.SetViewport(960, 540);
         FieldEditorPlayStatus status = await WaitForField(host, 142, token, visible: true);
         Assert.Null(status.Error);
         Assert.Equal("bg2f_22", status.FieldName);
         AssertVisibleCorridor(await WaitForFrame(host, 960, 540, token));
+        await progress.Rendering.Task.WaitAsync(token);
+        Assert.Equal(Enum.GetValues<FieldEditorLoadStage>().Where(stage => stage != FieldEditorLoadStage.OpeningLayout), progress.Stages.ToArray());
+    }
+
+    private sealed class LoadProgress : IProgress<FieldEditorLoadStage>
+    {
+        internal ConcurrentQueue<FieldEditorLoadStage> Stages { get; } = new();
+        internal TaskCompletionSource Rendering { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Report(FieldEditorLoadStage stage)
+        {
+            Stages.Enqueue(stage);
+            if (stage == FieldEditorLoadStage.RenderingFrame)
+            {
+                Rendering.TrySetResult();
+            }
+        }
     }
 
     [Fact]

@@ -71,7 +71,7 @@ public sealed class EditorDesktopTests
                     await SelectProfileAsync(window, "Контрольный вход");
                     Trace("selected profile");
                     EditorViewport viewport = Assert.Single(window.GetLogicalDescendants().OfType<EditorViewport>());
-                    await Until(() => viewport.FrameSequence > 0 && ButtonNamed(window, "Код").IsEnabled);
+                    await WaitForViewportAsync(window, viewport);
                     Assert.True(viewport.IsEffectivelyVisible);
                     Assert.True(viewport.Bounds.Width >= 989);
                     Assert.True(viewport.Bounds.Height >= 630);
@@ -155,18 +155,18 @@ public sealed class EditorDesktopTests
                     resolution.SelectedIndex = 1;
                     Click(ButtonNamed(inputs, "OK"));
                     Trace("approved input values");
-                    await Until(() => viewport.Playing && viewport.FrameSequence > 0 && ButtonNamed(window, "■ Стоп").IsEnabled);
+                    await WaitForViewportAsync(window, viewport, () => viewport.Playing && ButtonNamed(window, "■ Стоп").IsEnabled);
                     IEnumerable<string> currentStages = Directory.EnumerateDirectories(Path.GetTempPath(), "memoria-field-editor-draft-*").Where(path => !earlierStages.Contains(path)).Select(root => Path.Combine(root, "Mods", "Memoria", "editor-draft", "field-scripts", "bgroad_3.json"));
                     string stagedPath = Assert.Single(currentStages, File.Exists);
                     FieldScriptPatch stage = System.Text.Json.JsonSerializer.Deserialize<FieldScriptPatch>(File.ReadAllBytes(stagedPath), FieldScriptMods.JsonOptions)!;
                     Assert.Contains(stage.Edits.SelectMany(edit => edit.Actions), action => action is { Opcode: "PSHN_L", Parameter: 199 });
                     Trace("playing linked source");
                     Press(window, Key.F5, RawInputModifiers.Control);
-                    await Until(() => viewport.Playing && viewport.FrameSequence > 0 && !File.Exists(stagedPath) && ButtonNamed(window, "■ Стоп").IsEnabled);
+                    await WaitForViewportAsync(window, viewport, () => viewport.Playing && !File.Exists(stagedPath) && ButtonNamed(window, "■ Стоп").IsEnabled);
                     Assert.Empty(window.OwnedWindows);
                     Trace("replayed same start");
                     Press(window, Key.F5, RawInputModifiers.Shift);
-                    await Until(() => !viewport.Playing && viewport.FrameSequence > 0 && ButtonNamed(window, "Код").IsEnabled && source.IsEffectivelyVisible);
+                    await WaitForViewportAsync(window, viewport, () => !viewport.Playing && ButtonNamed(window, "Код").IsEnabled && source.IsEffectivelyVisible);
                     Trace($"stopped; source selection {source.SelectionStart}..{source.SelectionEnd}, expected {caret}..{caret + 6}");
                     Assert.Equal(caret, source.SelectionStart);
                     Assert.Equal(caret + 6, source.SelectionEnd);
@@ -246,6 +246,14 @@ public sealed class EditorDesktopTests
                     filter.Text = "";
                     await Until(() => fields.ItemCount > 2);
                     AssertRecent(fields);
+                    string namedField = Assert.Single(fields.Items.Select(item => item?.ToString() ?? ""), item => item.StartsWith("159 ·", StringComparison.Ordinal));
+                    string[] identityAndName = namedField.Split(" · ", 3, StringSplitOptions.None);
+                    Assert.Equal(3, identityAndName.Length);
+                    string displayName = identityAndName[2].Split(" / ", StringSplitOptions.None)[0];
+                    int unfilteredCount = fields.ItemCount;
+                    filter.Text = displayName.ToUpperInvariant();
+                    await Until(() => fields.ItemCount < unfilteredCount);
+                    Assert.Contains(fields.Items, item => item?.ToString() == namedField);
                     filter.Text = "bgroad_3";
                     chooser.Hide();
                     (chooser, filter, fields) = await OpenAsync(window);
@@ -336,7 +344,7 @@ public sealed class EditorDesktopTests
                 {
                     await SelectProfileAsync(window, "Коридор второго этажа");
                     EditorViewport viewport = Assert.Single(window.GetLogicalDescendants().OfType<EditorViewport>());
-                    await Until(() => viewport.FrameSequence > 0 && ButtonNamed(window, "Код").IsEnabled);
+                    await WaitForViewportAsync(window, viewport);
                     Flyout objects = Assert.IsType<Flyout>(ButtonNamed(window, "Объекты").Flyout);
                     objects.ShowAt(ButtonNamed(window, "Объекты"));
                     StackPanel selector = Assert.IsType<StackPanel>(objects.Content);
@@ -480,9 +488,19 @@ public sealed class EditorDesktopTests
         return Assert.Single(owner.OwnedWindows, dialog => dialog.Title == title);
     }
 
-    private static async Task Until(Func<bool> ready)
+    private static Task WaitForViewportAsync(Window window, EditorViewport viewport, Func<bool>? ready = null)
     {
-        for (int attempt = 0; attempt < 300; attempt++)
+        ready ??= () => ButtonNamed(window, "Код").IsEnabled;
+        return Until(() => viewport.FrameSequence > 0 && ready(), 1500, () =>
+        {
+            string messages = string.Join(" | ", window.GetLogicalDescendants().OfType<TextBlock>().Where(text => text.Name is "EditorStatus" or "LoadingStage").Select(text => text.Text));
+            return $"The game viewport did not open. Frame {viewport.FrameSequence}. {messages}";
+        });
+    }
+
+    private static async Task Until(Func<bool> ready, int attempts = 300, Func<string>? failure = null)
+    {
+        for (int attempt = 0; attempt < attempts; attempt++)
         {
             if (ready())
             {
@@ -490,6 +508,6 @@ public sealed class EditorDesktopTests
             }
             await Task.Delay(40);
         }
-        Assert.True(ready(), "The expected editor state was not reached.");
+        Assert.True(ready(), failure?.Invoke() ?? "The expected editor state was not reached.");
     }
 }

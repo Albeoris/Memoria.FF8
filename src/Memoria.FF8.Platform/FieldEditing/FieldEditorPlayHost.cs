@@ -38,7 +38,12 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
         pushControls = SendControlsAsync();
     }
 
-    public static async Task<FieldEditorPlayHost> StartAsync(FieldEditorPlayStart start, CancellationToken token = default)
+    public static Task<FieldEditorPlayHost> StartAsync(FieldEditorPlayStart start, CancellationToken token = default)
+    {
+        return StartAsync(start, null, token);
+    }
+
+    public static async Task<FieldEditorPlayHost> StartAsync(FieldEditorPlayStart start, IProgress<FieldEditorLoadStage>? progress, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(start);
         string directory = Directory.CreateTempSubdirectory("memoria-field-editor-").FullName;
@@ -52,8 +57,15 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
             ProcessStartInfo launch = PrepareStart(start, directory, pipeName);
             frames = new(directory, create: true);
             pipe = new(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            progress?.Report(FieldEditorLoadStage.StartingHost);
             process = Process.Start(launch) ?? throw new InvalidOperationException("Could not start the game viewport.");
-            process.OutputDataReceived += static (_, _) => { };
+            process.OutputDataReceived += (_, line) =>
+            {
+                if (progress is not null && FieldEditorWire.TryDecodeLoadStage(line.Data, out FieldEditorLoadStage stage))
+                {
+                    progress.Report(stage);
+                }
+            };
             process.ErrorDataReceived += (_, line) =>
             {
                 if (!string.IsNullOrWhiteSpace(line.Data))
@@ -327,7 +339,7 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
         }
     }
 
-    private static async Task StopProcessAsync(Process process)
+    internal static async Task StopProcessAsync(Process process)
     {
         if (!process.HasExited)
         {
@@ -342,7 +354,7 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
         await process.WaitForExitAsync().ConfigureAwait(false);
     }
 
-    private static void RemoveSession(string directory)
+    internal static void RemoveSession(string directory)
     {
         try
         {

@@ -91,15 +91,34 @@ internal sealed partial class EditorWindow
     {
         FieldEditorTestState? initial = existing?.State;
         TextBox name = new() { Text = existing is null ? "" : clone ? existing.Name + T(" copy", " — копия") : existing.Name };
-        TextBox snapshot = new() { Text = existing?.SnapshotPath ?? "", MinWidth = 305 };
+        string? snapshotPath = existing?.SnapshotPath;
+        FieldEditorSaveEntry? selectedSave = null;
+        int? targetField = document?.Field.Id ?? existing?.FieldId;
+        TextBlock snapshot = Copy(StartingSaveLabel());
+        snapshot.MaxWidth = 420;
+        TextBlock error = Copy("", Accent);
         CheckBox fresh = new() { Content = T("Enter the selected field from the save's progress", "Войти в выбранное поле с прогрессом сохранения"), IsChecked = existing?.FreshEntry == true };
-        Button browse = new() { Content = T("Browse", "Обзор") };
-        browse.Click += async (_, _) =>
+        Button chooseSave = new() { Content = T("Choose from save bank…", "Выбрать из банка сохранений…") };
+        Button clearSave = new() { Content = T("Clear", "Очистить"), IsEnabled = snapshotPath is not null };
+        chooseSave.Click += async (_, _) =>
         {
-            if (TopLevel.GetTopLevel(browse) is Window window && await EditorDialogs.PickSnapshotAsync(window, T("Choose a standalone field save", "Выбрать самостоятельное сохранение поля")) is { } file)
+            if (TopLevel.GetTopLevel(chooseSave) is Window window && await PickStartingSaveAsync(window, snapshotPath, ReadStartingSaveBanksAsync) is { } choice)
             {
-                snapshot.Text = file;
+                selectedSave = choice;
+                snapshotPath = choice.Path;
+                if (RequiresFreshEntry(choice, targetField))
+                {
+                    fresh.IsChecked = true;
+                }
+                RefreshSelectedSave();
             }
+        };
+        clearSave.Click += (_, _) =>
+        {
+            snapshotPath = null;
+            selectedSave = null;
+            fresh.IsChecked = false;
+            RefreshSelectedSave();
         };
         TextBox story = Box(initial?.Story);
         ComboBox[] party = PartySlots(initial?.Party);
@@ -114,8 +133,7 @@ internal sealed partial class EditorWindow
         TextBox y = Box(initial?.Spawn is { } spawnY ? checked((int)spawnY.Position.Y) : null);
         TextBox z = Box(initial?.Spawn is { } spawnZ ? checked((int)spawnZ.Position.Z) : null);
         TextBox direction = Box(initial?.Spawn?.Direction);
-        TextBlock error = Copy("", Accent);
-        StackPanel form = EditorDialogs.FormColumn(Copy(T("Name", "Название")), name, Copy(T("Standalone starting save (optional)", "Начальное сохранение (необязательно)")), Row(snapshot, browse), fresh, Copy(T("Story stage", "Этап сюжета")), story, Copy(T("Party (optional)", "Отряд (необязательно)")), partyView, Copy(T("Native bytes", "Нативные байты")), bytes, Copy(T("Native words", "Нативные слова")), words, Copy(T("Native double words", "Нативные двойные слова")), dwords, Copy(T("World variables of a mod", "Переменные мира мода")), globals, Copy(T("Field variables of a mod", "Переменные поля мода")), locals, Copy(T("Spawn triangle and position (optional)", "Треугольник и позиция входа (необязательно)")), Row(Labeled(T("Triangle", "Треугольник"), triangle), Labeled("X", x), Labeled("Y", y), Labeled("Z", z), Labeled(T("Direction", "Направление"), direction)), error);
+        StackPanel form = EditorDialogs.FormColumn(Copy(T("Name", "Название")), name, Copy(T("Starting save (optional)", "Начальное сохранение (необязательно)")), snapshot, Row(chooseSave, clearSave), fresh, Copy(T("Story stage", "Этап сюжета")), story, Copy(T("Party (optional)", "Отряд (необязательно)")), partyView, Copy(T("Native bytes", "Нативные байты")), bytes, Copy(T("Native words", "Нативные слова")), words, Copy(T("Native double words", "Нативные двойные слова")), dwords, Copy(T("World variables of a mod", "Переменные мира мода")), globals, Copy(T("Field variables of a mod", "Переменные поля мода")), locals, Copy(T("Spawn triangle and position (optional)", "Треугольник и позиция входа (необязательно)")), Row(Labeled(T("Triangle", "Треугольник"), triangle), Labeled("X", x), Labeled("Y", y), Labeled("Z", z), Labeled(T("Direction", "Направление"), direction)), error);
         if (dependencies?.Count > 0)
         {
             form.Children.Insert(0, Copy(DependencyLabel(dependencies), Accent));
@@ -130,10 +148,14 @@ internal sealed partial class EditorWindow
                 {
                     throw new ArgumentException(T("Enter a profile name.", "Введите имя профиля."));
                 }
-                string? file = string.IsNullOrWhiteSpace(snapshot.Text) ? null : Path.GetFullPath(snapshot.Text.Trim());
+                string? file = snapshotPath is null ? null : Path.GetFullPath(snapshotPath);
                 if (file is not null && !File.Exists(file))
                 {
                     throw new FileNotFoundException(T("The starting save does not exist.", "Начальное сохранение не найдено."), file);
+                }
+                if (selectedSave is { } save && fresh.IsChecked != true && RequiresFreshEntry(save, targetField))
+                {
+                    throw new ArgumentException(T("Enter the selected field from this save's progress to use a save from another field or the world map.", "Для сохранения из другого поля или с карты мира включите вход в выбранное поле с прогрессом сохранения."));
                 }
                 int[]? members = ReadParty(party);
                 FieldEditorSpawn? placement = ReadPlacement(triangle, x, y, z, direction);
@@ -144,7 +166,7 @@ internal sealed partial class EditorWindow
                 {
                     throw new ArgumentException(T("Choose fresh field entry to change the starting conditions of a saved world.", "Выберите вход в поле заново, чтобы изменить начальные условия сохранённого мира."));
                 }
-                result = new(existing is null || clone ? Guid.NewGuid() : existing.Id, label, document?.Field.Id ?? existing?.FieldId, file, edited ? state : null, fresh.IsChecked == true);
+                result = new(existing is null || clone ? Guid.NewGuid() : existing.Id, label, targetField, file, edited ? state : null, fresh.IsChecked == true);
                 return true;
             }
             catch (Exception exception) when (exception is ArgumentException or IOException or FormatException or OverflowException)
@@ -161,6 +183,15 @@ internal sealed partial class EditorWindow
         profileStore.Save(updated);
         profiles = updated;
         return result;
+
+        string StartingSaveLabel() => selectedSave is { } save ? DescribeSave(save) : snapshotPath is null ? T("No starting save", "Без начального сохранения") : Path.GetFileName(snapshotPath);
+
+        void RefreshSelectedSave()
+        {
+            snapshot.Text = StartingSaveLabel();
+            clearSave.IsEnabled = snapshotPath is not null;
+            error.Text = "";
+        }
 
         static TextBox Box(int? value) => new() { Text = value?.ToString(CultureInfo.InvariantCulture) ?? "", MinWidth = 58 };
     }

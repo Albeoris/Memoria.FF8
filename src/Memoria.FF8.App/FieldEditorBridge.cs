@@ -27,6 +27,7 @@ internal sealed class FieldEditorBridge : IDisposable
     private bool pauseRequested;
     private bool issuedViewport;
     private volatile bool disconnected;
+    private FieldEditorLoadStage loadStage;
 
     internal FieldEditorBridge(FieldEditorStartup startup)
     {
@@ -49,6 +50,15 @@ internal sealed class FieldEditorBridge : IDisposable
     internal FieldEditorViewport Viewport { get; private set; } = new(1024, 768);
     internal KeyboardState ReadKeyboard() => keyboard;
     internal MouseState ReadMouse() => mouse;
+
+    internal void ReportLoadStage(FieldEditorLoadStage stage)
+    {
+        if (stage > loadStage)
+        {
+            loadStage = stage;
+            Console.WriteLine(FieldEditorWire.EncodeLoadStage(stage));
+        }
+    }
 
     internal string? BeginInputFrame(Func<FieldEditorRequest, object?> command)
     {

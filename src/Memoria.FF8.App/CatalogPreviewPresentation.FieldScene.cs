@@ -103,9 +103,9 @@ internal static partial class CatalogPreviewPresentation
             new(objectId, model, position.X, position.Y, position.Z, direction, animation, 0, true, PolygonColor: EventEngine.NativeFieldActorInitialPolygonColor, GroundShadowEnabled: false);
     }
 
-    private readonly record struct FieldActorSetup(Vector3 Position, byte Direction, int? ModelId, int Animation, bool Visible);
+    internal readonly record struct FieldActorSetup(Vector3 Position, byte Direction, int? ModelId, int Animation, bool Visible);
 
-    private static FieldActorSetup? ReadActorSetup(JsmProgram program, int objectId)
+    internal static FieldActorSetup? ReadActorSetup(JsmProgram program, int objectId)
     {
         if ((uint)objectId >= program.Objects.Count || !program.NativeActorObjects.Contains(objectId)
             || program.Objects[objectId].Scripts.FirstOrDefault() is not { } initialize)

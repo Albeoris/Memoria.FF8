@@ -6,11 +6,16 @@ namespace Memoria.FF8;
 
 public static class NormalCameraCertificate
 {
+    internal static bool HasStandardScreen(FieldInformation information)
+    {
+        return information.ScreenBounds.Count > 0 && information.ScreenBounds[0] == new FieldBounds(0, 224, 320, 0);
+    }
+
     internal static bool HasBaseline(FieldAssets field, int cameraIndex)
     {
         // Native4767B0 selects CA base for slot0 and base+40 for slot1.
         // Each selection consumes its own matrix/PAN and INF clamp bounds.
-        return field.Id >= 72 && cameraIndex is >= 0 and <= 1 && cameraIndex < field.Cameras.Count && BackgroundParallaxPlacement.SupportsPan(field, cameraIndex) && field.Information is FieldInformation information && information.CameraBounds.Count == 8 && information.ScreenBounds.Count > 0 && information.ScreenBounds[0] == new FieldBounds(0, 224, 320, 0) && field.Background.All(tile => tile.Layer is >= 0 and <= 7) && (field.Background.All(tile => tile.Layer == 0) || information.BackgroundWrapMask == 0 || FieldNativeNormalBackgroundWrap.SupportsMetadata(field, cameraIndex));
+        return field.Id >= 72 && cameraIndex is >= 0 and <= 1 && cameraIndex < field.Cameras.Count && BackgroundParallaxPlacement.SupportsPan(field, cameraIndex) && field.Information is FieldInformation information && information.CameraBounds.Count == 8 && HasStandardScreen(information) && field.Background.All(tile => tile.Layer is >= 0 and <= 7) && (field.Background.All(tile => tile.Layer == 0) || information.BackgroundWrapMask == 0 || FieldNativeNormalBackgroundWrap.SupportsMetadata(field, cameraIndex));
     }
 
     public static BackgroundScrollFrame? Prepare(FieldAssets field, SceneEventState scene, IReadOnlyList<ActorState> actors)

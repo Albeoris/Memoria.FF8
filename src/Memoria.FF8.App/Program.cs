@@ -38,6 +38,10 @@ internal static partial class Program
         Console.SetError(new ConsoleErrorWriter(Console.Error, !Console.IsErrorRedirected));
         try
         {
+            if (args is [FieldEditorWire.SaveCatalogSwitch, ..])
+            {
+                return FieldEditorSaveCatalog.Run(args[1..]);
+            }
             using IDisposable? storage = args is ["--probe-steam-achievements", ..] or ["--version"] ? null : MaintenanceStorageLease.OpenGame();
             if (EngineUpdateStartup.StartRecoveryIfNeeded(ApplicationInstallation.DataDirectory))
             {
@@ -122,8 +126,9 @@ internal static partial class Program
             if (editor is not null)
             {
                 using FieldEditorBridge bridge = new(editor);
+                bridge.ReportLoadStage(FieldEditorLoadStage.PreparingSession);
                 options = options with { MediaToolsDirectory = MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory) };
-                GameSession preview = FieldEditorStartup.CreateSession(options, editor.TestState, out var startupScene);
+                GameSession preview = FieldEditorStartup.CreateSession(options, editor.TestState, out var startupScene, isAuthoringPreview: editor.IsAuthoringPreview);
                 bridge.StartupScene = startupScene;
                 using var viewport = new RecreateGame(options, preview, fieldEditor: bridge);
                 viewport.RunWithErrorCapture();

@@ -288,7 +288,7 @@ public sealed partial class GameAssets : IDisposable
         return NativeAppearanceInitialization.Read(Read("main", "init.out"));
     }
 
-    private FieldAssets DecodeField(int fieldId, AssetTextureScope textures)
+    private FieldAssets DecodeField(int fieldId, AssetTextureScope textures, bool loadModels = true)
     {
         string name = RequireFieldResourceName(fieldId);
         string archivePath = $"field/{name}";
@@ -306,7 +306,7 @@ public sealed partial class GameAssets : IDisposable
             TextureSourceRegion region = FieldBackgroundTileDecoder.SourceRegion(original);
             tiles[index] = tile with { IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, original), Texture = textures.Register(new TextureKey(owner, $"tile/{index}", original.PaletteId), tile.Image, "classic-field-tile", region, nativeAlias: FieldBackgroundTileDecoder.Address(owner, original, mim), nativeSheet: backgroundAtlas[index]) };
         }
-        byte[] one = Read(archivePath, "chara.one");
+        byte[] one = loadModels ? Read(archivePath, "chara.one") : [];
         List<NativeFieldOneModelEntry> nativeDirectory = [];
         Dictionary<string, NativeFieldModelSource> nativeMain = [];
         byte[] ReadRegistrationMain(string model)
@@ -315,7 +315,7 @@ public sealed partial class GameAssets : IDisposable
             nativeMain.TryAdd(model, new($"field/main_chr/{model}.mch", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), bytes.ToImmutableArray()));
             return bytes;
         }
-        IReadOnlyList<FieldModel> models = (resources.GetSource<IFieldModelSource>()?.ReadModels(new ResourceKey($"field/{name}/chara.one"), one, ReadRegistrationMain, nativeDirectory.Add) ?? FieldModelReader.Read(one, ReadRegistrationMain, nativeDirectory.Add)).Select((model, index) => RegisterFieldModelTextures(textures, name, index, model)).ToArray();
+        IReadOnlyList<FieldModel> models = loadModels ? (resources.GetSource<IFieldModelSource>()?.ReadModels(new ResourceKey($"field/{name}/chara.one"), one, ReadRegistrationMain, nativeDirectory.Add) ?? FieldModelReader.Read(one, ReadRegistrationMain, nativeDirectory.Add)).Select((model, index) => RegisterFieldModelTextures(textures, name, index, model)).ToArray() : [];
         IReadOnlyList<FieldCamera> cameras = FieldCamera.ReadAll(Read(archivePath, name + ".ca"));
         byte[] information = Read(archivePath, name + ".inf");
         byte[] walkmesh = Read(archivePath, name + ".id");
@@ -328,7 +328,7 @@ public sealed partial class GameAssets : IDisposable
         FieldScriptResources? scriptResources = ReadFieldScriptResources(name, program, messages);
         scriptResources?.Apply(fieldMessages);
         FieldAssets result = new(fieldId, name, program, fieldMessages, tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash, ScriptBindings = scriptResources?.Bindings, ScriptActors = scriptResources?.Actors ?? [] };
-        if (NativeRuntimeProfile is { IsVerified: true } registrationProfile && nativeDirectory.Count == models.Count)
+        if (loadModels && NativeRuntimeProfile is { IsVerified: true } registrationProfile && nativeDirectory.Count == models.Count)
         {
             byte[] ReadLayoutMember(string member) => member[name.Length..] switch
             {

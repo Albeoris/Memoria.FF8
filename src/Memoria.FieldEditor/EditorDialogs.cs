@@ -49,12 +49,6 @@ internal static class EditorDialogs
         return selected.FirstOrDefault()?.TryGetLocalPath();
     }
 
-    public static async Task<string?> PickSnapshotAsync(Window owner, string title)
-    {
-        IReadOnlyList<IStorageFile> selected = await owner.StorageProvider.OpenFilePickerAsync(new() { Title = title, FileTypeFilter = [new("Final Fantasy VIII") { Patterns = ["*.ff8save", "*.ff8", "*.json"] }] });
-        return selected.FirstOrDefault()?.TryGetLocalPath();
-    }
-
     public static StackPanel FormColumn(params Control[] controls)
     {
         StackPanel result = new() { Spacing = 8, MinWidth = 390 };

@@ -84,14 +84,19 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
         {
             return ReadPrefix(selectMember(outer, parts[1]), maximumBytes);
         }
-        if (FindEntry(outer, parts[1] + ".fl") is not { } fl || FindEntry(outer, parts[1] + ".fi") is not { } fi || FindEntry(outer, parts[1] + ".fs") is not { } fs)
+        using IFlArchive? nested = OpenFieldHeader(parts[1], basename => FindEntry(outer, basename));
+        return nested is null ? null : ReadPrefix(selectMember(nested, parts[2]), maximumBytes);
+    }
+
+    internal static IFlArchive? OpenFieldHeader(string name, Func<string, IFlArchiveEntry?> find)
+    {
+        if (find(name + ".fl") is not { } fl || find(name + ".fi") is not { } fi || find(name + ".fs") is not { } fs)
         {
             return null;
         }
         byte[] listing = ReadEntry(fl);
         byte[] metrics = ReadEntry(fi);
-        using IFlArchive nested = NativeActorInfoArenaReader.OpenHeaderArchive(listing, metrics, fs.OpenForRead(), fs.Size);
-        return ReadPrefix(selectMember(nested, parts[2]), maximumBytes);
+        return NativeActorInfoArenaReader.OpenHeaderArchive(listing, metrics, fs.OpenForRead(), fs.Size);
     }
 
     private IFlArchive? GetRetainedNested(string path)

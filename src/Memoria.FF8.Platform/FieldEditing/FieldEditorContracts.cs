@@ -6,6 +6,18 @@ public enum FieldEditorSaveMode
     FreshFieldEntry
 }
 
+public enum FieldEditorLoadStage
+{
+    StartingHost,
+    PreparingSession,
+    OpeningResources,
+    PreparingGraphics,
+    LoadingField,
+    InitializingField,
+    RenderingFrame,
+    OpeningLayout
+}
+
 public sealed record FieldEditorPlayStart(string EnginePath, string GameDirectory, int? FieldId = null, string? SourceStatePath = null, string? ResourceLanguage = null, string? ModelSourceDirectory = null, GraphicsBackend? GraphicsBackend = null, string? MediaToolsDirectory = null, string? ModsDirectory = null, string? WorkingDirectory = null, FieldEditorTestState? TestState = null, FieldEditorSaveMode SaveMode = FieldEditorSaveMode.ExactContinuation, string? ContentLanguage = null)
 {
     public bool IsAuthoringPreview { get; init; }
@@ -31,6 +43,7 @@ public sealed record FieldEditorFrame(long Sequence, int Width, int Height, byte
 public sealed record FieldEditorPlayStatus(string Scene, int? FieldId, string? FieldName, long Frame, bool IsPaused, bool CanInspect, string? Error, string Backend)
 {
     public bool ReadyForInitialPreview { get; init; }
+    public string? SourceLayoutReason { get; init; }
 }
 
 public sealed record FieldEditorScene(int FieldId, string FieldName, long Frame, FieldEditorActor[] Actors, FieldEditorModel[] Models, FieldEditorTriangle[] Triangles, FieldEditorNamedVariable[]? NamedVariables = null)

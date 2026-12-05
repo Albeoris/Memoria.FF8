@@ -233,7 +233,7 @@ internal sealed partial class EditorWindow
         {
             string query = donorSearch.Text?.Trim() ?? "";
             FieldChoice? current = donorField.SelectedItem as FieldChoice;
-            FieldChoice[] matches = fieldCatalog.Where(item => item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Id.ToString(CultureInfo.InvariantCulture).StartsWith(query, StringComparison.Ordinal)).ToArray();
+            FieldChoice[] matches = fieldCatalog.Where(item => item.Matches(query)).ToArray();
             donorField.ItemsSource = matches;
             donorField.SelectedItem = current is not null && matches.Contains(current) ? current : matches.FirstOrDefault();
         };

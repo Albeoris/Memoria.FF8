@@ -85,7 +85,7 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         }
     }
 
-    internal static GameSession CreateSession(LaunchOptions options, FieldEditorTestState? test, out SceneEventState? startupScene, GameResourceHost? resources = null)
+    internal static GameSession CreateSession(LaunchOptions options, FieldEditorTestState? test, out SceneEventState? startupScene, GameResourceHost? resources = null, bool isAuthoringPreview = false)
     {
         startupScene = null;
         GameSession session;
@@ -170,9 +170,35 @@ internal sealed record FieldEditorStartup(string Directory, string PipeName, Fie
         }
         else if (options.FieldEditorFreshEntry || options.StatePath is not null || field != session.State.FieldId)
         {
-            session.RequestField(field, 0);
+            FieldTransition? arrival = isAuthoringPreview && test is null && options.StatePath is null && !options.FieldEditorFreshEntry ? ReadBlankAuthoringArrival(options, field, resources) : null;
+            if (arrival is null)
+            {
+                session.RequestField(field, 0);
+            }
+            else
+            {
+                session.RequestField(arrival);
+            }
         }
         return session;
+    }
+
+    private static FieldTransition? ReadBlankAuthoringArrival(LaunchOptions options, int field, GameResourceHost? resources)
+    {
+        using GameAssets assets = new(options.GameDirectory, resources: resources?.Resources);
+        if (assets.NativeRuntimeProfile is not { IsVerified: true })
+        {
+            return null;
+        }
+        FieldInformation information = assets.ReadFieldInformation(field);
+        if (information.BackgroundWrapMask != 0 || !NormalCameraCertificate.HasStandardScreen(information) || FieldNativeCameraProbe.TryResolveFixedCenter(information, 0, out _))
+        {
+            return null;
+        }
+        // A movable camera needs the bound leader produced by a coordinate arrival. MAPJUMPO
+        // requests the original triangle centroid and leaves the initialized locomotion intact.
+        const int firstTriangle = 0;
+        return FieldPartyTraceGeometry.ResolveTriangleCentroid(assets.ReadFieldWalkmesh(field), firstTriangle) is not null ? FieldTransition.FromMapJumpOrigin(field, firstTriangle) : null;
     }
 
     internal static IReadOnlyList<int>? FieldParty(LaunchOptions options, FieldEditorTestState? test)

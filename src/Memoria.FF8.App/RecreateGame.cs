@@ -3,6 +3,7 @@ using Memoria.FF8.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Platform.FieldEditing;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.TitleScene;
 using Microsoft.Xna.Framework;
@@ -125,6 +126,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     protected override void LoadGameContent()
     {
+        fieldEditor?.ReportLoadStage(FieldEditorLoadStage.OpeningResources);
         Memoria.FF7.Runtime.CombinedSessionSave? initialWorlds = ReadInitialCrossover();
         BattleDifficulty? startupDifficulty = initialWorlds is { ActiveGame: Memoria.FF7.Runtime.SessionGame.Ff7 } ? Ff7Scene.ReadOriginGameplayDifficulty(initialWorlds) : null;
         startupDifficulty ??= session.State.Scene == SceneKind.Title ? null : session.State.GameplayPreferences.Difficulty;
@@ -132,6 +134,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         Console.WriteLine(resourceHost.DescribeStartupLanguage());
         resourceHost.ConfigureGlobalSceneClock(globalSettings);
         movieClock.ResolveGameFile = resourceHost.ResolveGameFile;
+        fieldEditor?.ReportLoadStage(FieldEditorLoadStage.PreparingGraphics);
         controller = new ControllerDevice();
         controllerFeedback = options.AcceptsPhysicalInput ? new ControllerFeedback(controller.SetVibration) : null;
         batch = GraphicsHostReadiness.Initialize(() => new SpriteBatch(GraphicsDevice));
@@ -866,6 +869,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         try
         {
+            fieldEditor?.ReportLoadStage(FieldEditorLoadStage.LoadingField);
             world ??= CreateWorld();
             if (world.EnsureField())
             {
@@ -876,6 +880,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 fieldRenderFaulted = false;
                 Console.WriteLine($"loaded={field!.Id}:{field.Name} models={field.Models.Count} tiles={field.Background.Count}");
             }
+            fieldEditor?.ReportLoadStage(FieldEditorLoadStage.InitializingField);
             locationMovement.Observe(events!.Scene, realElapsed, events.FieldFade?.Physical.Mode is not (null or 0));
             if (!options.ControlStep)
             {
@@ -961,7 +966,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             error = exception.Message;
             fieldFaulted = true;
-            CaptureErrorIncident(exception, "game runtime");
+            if (!CanOpenEditorLayout)
+            {
+                CaptureErrorIncident(exception, "game runtime");
+            }
             Console.Error.WriteLine(exception);
         }
     }
@@ -1943,7 +1951,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 error = exception.Message;
                 fieldFaulted = true;
                 fieldRenderFaulted = true;
-                CaptureErrorIncident(exception, "field/world renderer");
+                if (!CanOpenEditorLayout)
+                {
+                    CaptureErrorIncident(exception, "field/world renderer");
+                }
                 fieldGpu?.Abort();
                 ReportAutoPlayHostFailure(exception);
                 Console.Error.WriteLine(exception);

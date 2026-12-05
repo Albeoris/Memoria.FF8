@@ -13,9 +13,16 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
-    private sealed record FieldChoice(int Id, string Name)
+    private sealed record FieldChoice(int Id, string Name, string? EnglishDisplayName)
     {
-        public override string ToString() => $"{Id} · {Name}";
+        public string Label => EnglishDisplayName is null ? Name : $"{Name} · {EnglishDisplayName}";
+
+        public bool Matches(string query)
+        {
+            return Name.Contains(query, StringComparison.OrdinalIgnoreCase) || EnglishDisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true || Id.ToString(CultureInfo.InvariantCulture).StartsWith(query, StringComparison.Ordinal);
+        }
+
+        public override string ToString() => $"{Id} · {Label}";
     }
 
     private sealed record NavigationChoice(string Display, EditorHandler Handler, string? SceneId = null)
@@ -66,7 +73,15 @@ internal sealed partial class EditorWindow
 
     private async Task OpenGameAsync(string directory)
     {
+        ShowLoading(T("Reading the field catalog…", "Читаем каталог полей…"));
         string path = Path.GetFullPath(directory);
+        Progress<(int Read, int Total)> progress = new(count =>
+        {
+            if (loadingOverlay.IsVisible && count.Total > 0)
+            {
+                ShowLoading(T($"Reading the field catalog… {count.Read} / {count.Total}", $"Читаем каталог полей… {count.Read} / {count.Total}"), loadingProgress.Maximum * count.Read / count.Total);
+            }
+        });
         (IResourceSource selectedSource, GameAssets selectedAssets, IReadOnlyList<FieldChoice> catalog) = await Task.Run(() =>
         {
             IResourceSource resources = GameDataSourceFactory.Open(path, options.ModelSourceDirectory, options.ResourceLanguage);
@@ -78,7 +93,7 @@ internal sealed partial class EditorWindow
                     throw new NotSupportedException(T("Select a Classic FFVIII installation to author field scripts.", "Для редактирования сценариев выберите FFVIII Classic."));
                 }
                 opened = new(path, resources: new ResourceService(resources));
-                return (resources, opened, opened.ReadFieldCatalog().Select(field => new FieldChoice(field.Id, field.Name)).ToArray());
+                return (resources, opened, opened.ReadEditableFieldCatalog(progress, lifetime.Token).Select(field => new FieldChoice(field.Id, field.Name, field.EnglishDisplayName)).ToArray());
             }
             catch
             {
@@ -119,6 +134,7 @@ internal sealed partial class EditorWindow
         }
         if (!documents.TryGetValue(entry.Id, out EditorDocument? opened))
         {
+            ShowLoading(T("Reading the field scripts…", "Читаем сценарии поля…"), 0);
             EditorMod? target = mod;
             opened = await Task.Run(() => new EditorDocument(new EditorField(selected, entry.Id), target), lifetime.Token);
             documents.Add(entry.Id, opened);
@@ -165,7 +181,7 @@ internal sealed partial class EditorWindow
         FieldChoice[] recentChoices = recent.Select(id => fieldCatalog.FirstOrDefault(field => field.Id == id)).OfType<FieldChoice>().ToArray();
         FieldChoice[] matches = query.Length == 0
             ? [.. recentChoices, .. fieldCatalog.Except(recentChoices)]
-            : fieldCatalog.Where(field => field.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || field.Id.ToString(CultureInfo.InvariantCulture).StartsWith(query, StringComparison.Ordinal)).ToArray();
+            : fieldCatalog.Where(field => field.Matches(query)).ToArray();
         recentFieldHeading.IsVisible = recentChoices.Length > 0;
         FieldChoice? current = fields.SelectedItem as FieldChoice;
         refreshing = true;
@@ -260,7 +276,8 @@ internal sealed partial class EditorWindow
             return;
         }
         EditorField field = document.Field;
-        currentTitle.Text = $"{field.Name} · {field.Id}";
+        string label = fieldCatalog.FirstOrDefault(entry => entry.Id == field.Id)?.Label ?? field.Name;
+        currentTitle.Text = $"{label} · {field.Id}";
     }
 
     private void RefreshNavigation()

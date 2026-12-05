@@ -1,6 +1,27 @@
+using System.Text.Json;
 using Memoria.FF8.Resources;
 
 namespace Memoria.FF8;
+
+internal sealed record SaveBankPreferences(string? OriginalDirectory)
+{
+    internal static string? ReadOriginalDirectory(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+        try
+        {
+            string? directory = JsonSerializer.Deserialize<SaveBankPreferences>(File.ReadAllText(path))?.OriginalDirectory;
+            return directory is not null && Directory.Exists(directory) ? directory : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}
 
 internal static class OriginalSaveLocation
 {

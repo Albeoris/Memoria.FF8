@@ -35,6 +35,11 @@ public sealed partial class EventEngine
         Scene.MusicPlaying = source.MusicPlaying;
         Scene.MusicVolume = source.MusicVolume;
         Scene.WorldMusicSelection = source.WorldMusicSelection;
+        Scene.NativeLayerZeroScrollCurrent = source.NativeLayerZeroScrollCurrent;
+        Scene.NativeBackgroundScrollCurrents = CaptureNativeBackgroundScrollCurrents(source, false);
+        Scene.DrawPointIndex = source.DrawPointIndex;
+        Scene.NativeDrawPointDisplayMask = source.NativeDrawPointDisplayMask;
+        Scene.NativeDrawPointParticles = source.NativeDrawPointParticles;
         // A new allocation builds its own PMD pool from its field. The phase belongs to the field process.
         Scene.NativeFieldParticleRandomPhase = source.NativeFieldParticles?.RandomPhase ?? source.NativeFieldParticleRandomPhase ?? 0;
         Scene.UnlockedTutorials.UnionWith(source.UnlockedTutorials);

@@ -91,6 +91,7 @@ internal sealed partial class EditorWindow
         workView.Children.Add(fieldView);
         workView.Children.Add(cutsceneView);
         workView.Children.Add(codeView);
+        workView.Children.Add(loadingOverlay);
         workView.Children.Add(statusOverlay);
         DockPanel shell = new() { LastChildFill = true };
         DockPanel.SetDock(chrome, Dock.Top);
@@ -215,7 +216,12 @@ internal sealed partial class EditorWindow
         zoom.Margin = new Thickness(10);
         zoom.HorizontalAlignment = HorizontalAlignment.Right;
         zoom.VerticalAlignment = VerticalAlignment.Bottom;
-        fieldTools = new Grid { Children = { overlays, tools, zoom } };
+        sourceLayoutOverlay = Panel(Copy(T("Field layout preview", "Компоновка поля")), new Thickness(10));
+        sourceLayoutOverlay.Padding = new Thickness(8, 4);
+        sourceLayoutOverlay.HorizontalAlignment = HorizontalAlignment.Left;
+        sourceLayoutOverlay.VerticalAlignment = VerticalAlignment.Bottom;
+        sourceLayoutOverlay.IsVisible = false;
+        fieldTools = new Grid { Children = { overlays, tools, zoom, sourceLayoutOverlay } };
         Grid canvas = new() { Children = { viewport, frameMessage, fieldTools } };
         fieldSplit = new Grid { ColumnDefinitions = new("*,246") };
         AddToGrid(fieldSplit, canvas, 0, 0);

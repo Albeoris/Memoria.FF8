@@ -203,6 +203,11 @@ public sealed partial class EventEngine
             {
                 loadedMemory = loadedMemory.Write(211, 1, NativeScalarValue.Exact(0));
             }
+            if (coldNativeCamera)
+            {
+                // New Game 52CA90 clears the 248-byte bank before any field initialization script can consume B88.
+                loadedMemory = loadedMemory.Write(88, 1, NativeScalarValue.Exact(0));
+            }
             SetEventMemory(loadedMemory);
         }
         SceneEventState previousScene = Scene;

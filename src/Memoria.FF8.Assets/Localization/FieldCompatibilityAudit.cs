@@ -215,7 +215,9 @@ public static class FieldCompatibilityAudit
         };
     }
 
-    private static string Parse(byte[] data, int? bankCount, ImmutableArray<FieldCompatibilityRow> bank, List<FieldCompatibilityInstruction> instructions, List<FieldCompatibilityContext> contexts, List<string> problems)
+    internal sealed record ScriptLayout(ushort[] Groups, ushort[] Pointers, IReadOnlyList<JsmOperation> Operations, List<(int Object, int Label, int Script, int Start, int End)> Ranges, HashSet<int> BranchTargets);
+
+    internal static ScriptLayout ReadLayout(byte[] data, IReadOnlyList<JsmOperation>? operations = null)
     {
         if (data.Length < 8)
         {
@@ -239,7 +241,7 @@ public static class FieldCompatibilityAudit
             throw new InvalidDataException("Incomplete script pointer table.");
         }
         ushort[] pointers = Enumerable.Range(0, scriptCount + 1).Select(index => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(scriptsOffset + index * 2))).ToArray();
-        IReadOnlyList<JsmOperation> operations = JsmDocument.ReadOperations(data);
+        operations ??= JsmDocument.ReadOperations(data);
         HashSet<int> branchTargets = [];
         foreach (JsmOperation operation in operations.Where(operation => operation.Opcode is Jsm.Opcode.JMP or Jsm.Opcode.JPF))
         {
@@ -276,16 +278,23 @@ public static class FieldCompatibilityAudit
             }
             objectIndex++;
         }
+        return new(rawGroups, pointers, operations, ranges, branchTargets);
+    }
+
+    private static string Parse(byte[] data, int? bankCount, ImmutableArray<FieldCompatibilityRow> bank, List<FieldCompatibilityInstruction> instructions, List<FieldCompatibilityContext> contexts, List<string> problems)
+    {
+        ScriptLayout layout = ReadLayout(data);
+        IReadOnlyList<JsmOperation> operations = layout.Operations;
         Dictionary<(int Object, int Script), SortedDictionary<string, string>> observedStates = [];
         FieldCompatibilityOperandState operandState = new();
         (int Object, int Script) priorOwner = (-1, -1);
         for (int index = 0; index < operations.Count; index++)
         {
             JsmOperation operation = operations[index];
-            var owners = ranges.Where(range => range.Start <= index && index < range.End).ToArray();
+            var owners = layout.Ranges.Where(range => range.Start <= index && index < range.End).ToArray();
             var owner = owners.Length == 1 ? owners[0] : (-1, -1, -1, 0, 0);
             var currentOwner = (owner.Item1, owner.Item3);
-            if (currentOwner != priorOwner || branchTargets.Contains(index) || owners.Length != 1)
+            if (currentOwner != priorOwner || layout.BranchTargets.Contains(index) || owners.Length != 1)
             {
                 operandState.Reset();
             }
@@ -333,7 +342,7 @@ public static class FieldCompatibilityAudit
             contexts.Add(new(position, operation.Opcode.ToString(), operands.ToImmutableArray(), messageId, message, dynamic, bound, messageId is int id ? bank.FirstOrDefault(row => row.Ordinal == id) : null, state));
             operandState.Observe(operation);
         }
-        return Convert.ToHexString(data.AsSpan(0, 4)) + ":" + string.Join(',', rawGroups) + ":" + string.Join(',', pointers);
+        return Convert.ToHexString(data.AsSpan(0, 4)) + ":" + string.Join(',', layout.Groups) + ":" + string.Join(',', layout.Pointers);
     }
 
     private static (int Count, bool Message) ContextOperands(Jsm.Opcode opcode) => opcode switch

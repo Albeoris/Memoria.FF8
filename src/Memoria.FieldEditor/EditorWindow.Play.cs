@@ -191,6 +191,7 @@ internal sealed partial class EditorWindow
 
     private async Task StartHostAsync(bool testPlay, TestStart? launch = null)
     {
+        ShowLoading(T("Closing the previous viewport…", "Закрываем предыдущий игровой кадр…"), 1);
         await StopHostAsync();
         if (document is not { } selected || gameDirectory is null)
         {
@@ -202,10 +203,12 @@ internal sealed partial class EditorWindow
             FrameMessage(T("Open the editor from the Memoria launcher to connect the game viewport.", "Откройте редактор из лаунчера Memoria, чтобы подключить игровой кадр."));
             return;
         }
-        FrameMessage(T("Opening selected field…", "Открывается выбранное поле…"));
+        frameMessage.Text = "";
         EditorTestProfile? profile = launch is not null ? launch.Profile : ActiveProfile;
+        bool reportHostProgress = true;
         try
         {
+            ShowLoading(T("Preparing resources for the isolated session…", "Готовим ресурсы для отдельной сессии…"), 2);
             string? modsDirectory = options.ModsDirectory;
             bool staged = (testPlay || previewMode.SelectedIndex == 0) && (mod is not null || documents.Values.Any(item => item.IsDirty || item.HasPayload));
             if (staged)
@@ -223,7 +226,14 @@ internal sealed partial class EditorWindow
             {
                 IsAuthoringPreview = !testPlay
             };
-            host = await FieldEditorPlayHost.StartAsync(start, lifetime.Token);
+            Progress<FieldEditorLoadStage> progress = new(stage =>
+            {
+                if (reportHostProgress)
+                {
+                    ShowHostLoadStage(stage);
+                }
+            });
+            host = await Task.Run(() => FieldEditorPlayHost.StartAsync(start, progress, lifetime.Token), lifetime.Token);
             playing = testPlay;
             viewport.Playing = testPlay;
             lastViewport = default;
@@ -246,6 +256,8 @@ internal sealed partial class EditorWindow
         }
         finally
         {
+            reportHostProgress = false;
+            loadingOverlay.IsVisible = false;
             RefreshInspector();
             RefreshWorkspaceVisibility();
             RefreshToolbar();
@@ -271,6 +283,7 @@ internal sealed partial class EditorWindow
             // Some authored fields remain dark. Give the entry presentation time to finish before freezing a structurally ready field.
             if (result.ReadyForInitialPreview || attempt == 74 && result.CanInspect)
             {
+                ShowLoading(T("Preparing field inspection…", "Готовим поле к редактированию…"), 11);
                 current.SetPaused(true);
                 inspected = await current.InspectAsync(lifetime.Token);
                 RefreshDecorations();
@@ -278,6 +291,8 @@ internal sealed partial class EditorWindow
                 {
                     throw new InvalidOperationException(T("The profile resumes a different field. Edit the profile to enter the selected field from the save.", "Профиль продолжает другое поле. Настройте вход в выбранное поле из сохранения."));
                 }
+                sourceLayoutOverlay.IsVisible = result.SourceLayoutReason is not null;
+                ToolTip.SetTip(sourceLayoutOverlay, result.SourceLayoutReason);
                 await ProjectSiteAsync();
                 await ProjectWalkmeshAsync();
                 return;
@@ -367,6 +382,8 @@ internal sealed partial class EditorWindow
         playing = false;
         viewport.Playing = false;
         inspected = null;
+        sourceLayoutOverlay.IsVisible = false;
+        ToolTip.SetTip(sourceLayoutOverlay, null);
         ResetMove();
         try
         {
@@ -459,6 +476,34 @@ internal sealed partial class EditorWindow
     {
         frameMessage.Text = value;
         frameMessage.IsVisible = playing || CurrentWorkspace == EditorWorkspaceMode.Field;
+    }
+
+    private void ShowLoading(string message, double? stage = null)
+    {
+        loadingMessage.Text = message;
+        loadingProgress.IsIndeterminate = stage is null;
+        loadingProgress.Value = stage ?? 0;
+        loadingOverlay.IsVisible = true;
+    }
+
+    private void ShowHostLoadStage(FieldEditorLoadStage stage)
+    {
+        (int step, string message) = stage switch
+        {
+            FieldEditorLoadStage.StartingHost => (3, T("Starting the game host…", "Запускаем игровой процесс…")),
+            FieldEditorLoadStage.PreparingSession => (4, T("Preparing the starting game state…", "Готовим начальное состояние игры…")),
+            FieldEditorLoadStage.OpeningResources => (5, T("Opening game resources and mods…", "Открываем ресурсы игры и моды…")),
+            FieldEditorLoadStage.PreparingGraphics => (6, T("Preparing graphics and audio…", "Настраиваем графику и звук…")),
+            FieldEditorLoadStage.LoadingField => (7, T("Loading the field geometry, textures and models…", "Загружаем геометрию, текстуры и модели поля…")),
+            FieldEditorLoadStage.InitializingField => (8, T("Initializing the field scripts…", "Запускаем сценарии поля…")),
+            FieldEditorLoadStage.RenderingFrame => (9, T("Rendering the field preview…", "Рисуем предпросмотр поля…")),
+            FieldEditorLoadStage.OpeningLayout => (10, T("Preparing the field layout…", "Готовим компоновку поля…")),
+            _ => throw new ArgumentOutOfRangeException(nameof(stage))
+        };
+        if (step > loadingProgress.Value)
+        {
+            ShowLoading(message, step);
+        }
     }
 
     private async Task PickActorAsync(int x, int y)

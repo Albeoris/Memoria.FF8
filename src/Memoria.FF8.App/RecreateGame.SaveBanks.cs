@@ -11,19 +11,7 @@ internal sealed partial class RecreateGame
     private string? ReadOriginalSaveDirectory(bool ff7 = false)
     {
         string preferencesPath = ff7 ? Path.Combine(globalSettings.DirectoryPath, "ff7-save-banks.json") : globalSettings.SaveBanksPath;
-        if (!File.Exists(preferencesPath))
-        {
-            return null;
-        }
-        try
-        {
-            string? directory = JsonSerializer.Deserialize<SaveBankPreferences>(File.ReadAllText(preferencesPath))?.OriginalDirectory;
-            return directory is not null && Directory.Exists(directory) ? directory : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        return SaveBankPreferences.ReadOriginalDirectory(preferencesPath);
     }
 
     private bool EnsurePlayerSaveBank(int bank)
@@ -120,6 +108,4 @@ internal sealed partial class RecreateGame
         }
         previousSaveMousePressed = pressed;
     }
-
-    private sealed record SaveBankPreferences(string? OriginalDirectory);
 }
