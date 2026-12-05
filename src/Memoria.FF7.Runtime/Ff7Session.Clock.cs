@@ -10,8 +10,13 @@ public sealed partial class Ff7Session
 
     public void AdvanceClock(TimeSpan elapsed, bool paused = false)
     {
-        Progress = Progress with { Clock = Ff7NativeClock.Advance(Clock, elapsed, CountUp, paused) };
-        AdvanceAudioClock(elapsed, paused);
+        AdvanceClock(elapsed, elapsed, paused);
+    }
+
+    public void AdvanceClock(TimeSpan realElapsed, TimeSpan gameElapsed, bool paused = false)
+    {
+        Progress = Progress with { Clock = Ff7NativeClock.Advance(Clock, gameElapsed, CountUp, paused) };
+        AdvanceAudioClock(realElapsed, paused);
     }
 
     private void AdvanceNominalClockCallbacks()

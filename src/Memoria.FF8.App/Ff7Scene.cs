@@ -344,7 +344,7 @@ internal sealed partial class Ff7Scene : IDisposable
                 return;
             }
             ObserveLocationMovement(gameTime.ElapsedGameTime);
-            Session.AdvanceClock(gameTime.ElapsedGameTime);
+            AdvanceFieldClock(gameTime.ElapsedGameTime);
             UpdateAudio();
             if (autoPlay?.Running != true || autoPlay.Paused)
             {

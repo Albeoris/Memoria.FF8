@@ -15,7 +15,7 @@ internal sealed partial class Ff7Scene
 
     private void AdvanceMinigameCallbacks<T>(GameTime time, Ff7Session session, T owner, Func<Ff7Session, T?> readOwner, Action submitInput, Action? consumePressed = null, bool ensureMixedBattle = false, bool stopOnAutoPlayPause = false) where T : class
     {
-        session.AdvanceClock(time.ElapsedGameTime);
+        AdvanceFieldClock(time.ElapsedGameTime);
         Ff7FieldTiming.Advance(sharedClock, TimeSpan.FromSeconds(Math.Min(time.ElapsedGameTime.TotalSeconds, 0.25)), TimingScene, RequiresRealTimeFieldInput, Advance, ref tickRemainder);
         UpdateAudio();
 

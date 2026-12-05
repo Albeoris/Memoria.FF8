@@ -1,10 +1,14 @@
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -16,30 +20,27 @@ public sealed class Ff7LadderTimingTests
         0x95, 0x05, 1, 0x5F,
         0xC2, 0, 0, 0, 0, 0, 0, 16, 0, 1, 0, 0, 3, 64, 1,
         0x95, 0x05, 2, 0x5F,
-        0x12, 1
+        0x12, 0
     ], [new ushort[32]]);
 
     [Fact]
-    public void Held_sequence_matches_at_fast_forward_after_a_cold_ladder_restore()
+    public void Fast_forward_replays_each_held_direction_over_multiple_callbacks_after_ladder_restore()
     {
         LadderFixture normal = new();
         normal.Advance(OneCallback * 2, 0);
         normal.Advance(OneCallback, 0x4000);
         LadderFixture accelerated = new(accelerated: true, saved: normal.Capture());
-        Assert.True(accelerated.Host.RequiresRealTimeFieldInput);
-        Assert.Equal(1, accelerated.Tempo);
+        Assert.False(accelerated.Session.RequiresRealTimeFieldInput);
+        Assert.Equal(3, accelerated.Tempo);
 
-        ushort[] sequence = [0, 0x1000, 0x4000, 0x5000, 0x4000, 0x4000, 0x4000, 0x4000, 0];
-        int?[] steps = [1, 0, 1, 1, 2, 3, 4, 4, null];
-        bool?[] completions = [false, false, false, false, false, false, false, true, null];
+        ushort[] sequence = [0, 0x5000, 0x4000, 0x1000, 0x4000, 0x4000];
+        int?[] steps = [1, 1, 4, 1, 4, null];
         for (int index = 0; index < sequence.Length; index++)
         {
-            normal.Advance(OneCallback, sequence[index]);
+            normal.Advance(OneCallback * 3, sequence[index]);
             accelerated.Advance(OneCallback, sequence[index]);
             Assert.Equal(steps[index], accelerated.Host.GetActor(0).Ladder?.Step);
-            Assert.Equal(normal.Host.GetActor(0).AnimationFrame16, accelerated.Host.GetActor(0).AnimationFrame16);
             Assert.Equal(normal.Capture(), accelerated.Capture());
-            Assert.Equal(completions[index], accelerated.Host.GetActor(0).Ladder?.Completed);
         }
 
         Assert.Equal(1, accelerated.Host.GetActor(0).Triangle);
@@ -51,20 +52,36 @@ public sealed class Ff7LadderTimingTests
     }
 
     [Fact]
-    public void Entering_discards_accelerated_catch_up_and_leaving_finishes_at_real_time()
+    public void Fast_forward_budget_carries_through_ladder_entry_and_exit()
     {
         LadderFixture fixture = new(accelerated: true);
         fixture.Advance(TimeSpan.FromMilliseconds(100), 0x4000);
-        Assert.Equal(2, fixture.Machine.Tick);
-        Assert.Equal(0, fixture.Host.GetActor(0).Ladder!.Step);
-        Assert.Equal(1, fixture.Tempo);
-        fixture.Advance(TimeSpan.FromMilliseconds(200), 0x4000);
-        Assert.Equal(8, fixture.Machine.Tick);
+        Assert.Equal(9, fixture.Machine.Tick);
         Assert.Null(fixture.Host.GetActor(0).Ladder);
+        Assert.Equal(1, fixture.Host.GetActor(0).Triangle);
         Assert.Equal(24, fixture.Machine.Capture().Entities[0].ProgramCounter);
-        Assert.Equal(3, fixture.Tempo);
-        fixture.Advance(TimeSpan.FromMilliseconds(100), 0);
-        Assert.Equal(17, fixture.Machine.Tick);
+    }
+
+    [Fact]
+    public void F1_scales_countdown_while_audio_uses_wall_time()
+    {
+        LadderFixture fixture = new();
+        Ff7Scene scene = fixture.CreateScene();
+        TimeSpan audioElapsed = TimeSpan.Zero;
+        fixture.Host.NativeSoundClockAdvanced = (elapsed, _) => audioElapsed += elapsed;
+
+        TimeSpan normalFrame = TimeSpan.FromMilliseconds(4);
+        scene.Update(new(normalFrame, normalFrame), new KeyboardState());
+        Assert.Null(scene.Error);
+        Assert.Equal(1u, fixture.Session.Clock.CountdownSeconds);
+        Assert.Equal(normalFrame.Ticks, fixture.Session.Clock.CallbackRemainderTicks);
+
+        TimeSpan acceleratedFrame = TimeSpan.FromMilliseconds(5);
+        scene.Update(new(normalFrame + acceleratedFrame, acceleratedFrame), new KeyboardState(Keys.F1));
+        Assert.Null(scene.Error);
+        Assert.Equal(0u, fixture.Session.Clock.CountdownSeconds);
+        Assert.Equal(TimeSpan.FromMilliseconds(2).Ticks, fixture.Session.Clock.CallbackRemainderTicks);
+        Assert.Equal(normalFrame + acceleratedFrame, audioElapsed);
     }
 
     [Theory]
@@ -107,6 +124,19 @@ public sealed class Ff7LadderTimingTests
             }
             Machine = FieldMachine.Restore(Program, vm, Host);
             Host.ReadInputHeld = () => Machine.Input.Held;
+            Session = (Ff7Session)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Session));
+            Set(Session, "<Host>k__BackingField", Host);
+            Set(Session, "<Machine>k__BackingField", Machine);
+            Set(Session, "<Field>k__BackingField", field);
+            Set(Session, "<Progress>k__BackingField", new Ff7Progress
+            {
+                InitialKernelData = [],
+                Characters = [],
+                Party = [],
+                Inventory = [],
+                Materia = [],
+                Clock = new(CountdownSeconds: 1, CountdownPhase: 65520)
+            });
             if (accelerated)
             {
                 clock.ToggleSpeed();
@@ -115,11 +145,24 @@ public sealed class Ff7LadderTimingTests
 
         public Ff7FieldHost Host { get; }
         public FieldMachine Machine { get; }
-        public double Tempo => clock.EffectiveSpeed(SceneKind.Field, Host.RequiresRealTimeFieldInput);
+        public Ff7Session Session { get; }
+        public double Tempo => clock.EffectiveSpeed(SceneKind.Field, Session.RequiresRealTimeFieldInput);
+
+        public Ff7Scene CreateScene()
+        {
+            Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
+            Set(scene, "<Session>k__BackingField", Session);
+            Set(scene, "sharedInput", new KeyboardInput());
+            Set(scene, "sharedClock", clock);
+            Set(scene, "soundChannels", new Ff7SoundChannels());
+            Set(scene, "noticeWindow", new NoticeWindow());
+            Set(scene, "locationMovement", new LocationMovementGate());
+            return scene;
+        }
 
         public void Advance(TimeSpan elapsed, ushort keys)
         {
-            Ff7FieldTiming.Advance(clock, elapsed, SceneKind.Field, () => Host.RequiresRealTimeFieldInput, AdvanceCallback, ref remainder);
+            Ff7FieldTiming.Advance(clock, elapsed, SceneKind.Field, () => Session.RequiresRealTimeFieldInput, AdvanceCallback, ref remainder);
 
             bool AdvanceCallback()
             {
@@ -132,6 +175,11 @@ public sealed class Ff7LadderTimingTests
         }
 
         public string Capture() => JsonSerializer.Serialize(new LadderSnapshot(Machine.Capture(), Host.Capture()));
+
+        private static void Set(object target, string name, object value)
+        {
+            target.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(target, value);
+        }
     }
 
     private sealed record LadderSnapshot(FieldVmSnapshot Vm, Ff7FieldProcess Process);

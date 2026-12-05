@@ -263,7 +263,7 @@ internal sealed partial class Ff7Scene
     private void AdvanceBattleTime(GameTime gameTime, Ff7BattleSession battle, bool escapeHeld)
     {
         Ff7Session session = Session!;
-        session.AdvanceClock(gameTime.ElapsedGameTime);
+        session.AdvanceClock(gameTime.ElapsedGameTime, gameElapsed: gameTime.ElapsedGameTime * sharedClock.SpeedMultiplier);
         tickRemainder += sharedClock.Advance(TimeSpan.FromSeconds(Math.Min(gameTime.ElapsedGameTime.TotalSeconds, 0.25)), SceneKind.Field, battle: true).TotalSeconds;
         bool turnBased = CurrentBattleAtbMode == BattleAtbMode.TurnBased;
         const double tickDuration = 1d / Ff7BattleSession.LogicUpdatesPerSecond;

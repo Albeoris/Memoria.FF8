@@ -4,8 +4,6 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7FieldHost
 {
-    public bool RequiresRealTimeFieldInput => !Process.PlayerLocked && Process.Actors.Any(actor => actor.PlayerControlled && actor.Ladder is not null);
-
     private FieldHostReply Ladder(long requestId, int entity, FieldActorLadder command)
     {
         Ff7Actor actor = GetActor(entity);

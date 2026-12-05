@@ -7,6 +7,12 @@ internal sealed partial class Ff7Scene
     private SceneKind TimingScene => Session!.World is not null ? SceneKind.WorldMap : Session.Host.Process.Movie is { Playing: true } ? SceneKind.Movie : SceneKind.Field;
 
     private bool RequiresRealTimeFieldInput() => Session!.RequiresRealTimeFieldInput;
+
+    private void AdvanceFieldClock(TimeSpan elapsed)
+    {
+        double speed = sharedClock.EffectiveSpeed(TimingScene, RequiresRealTimeFieldInput());
+        Session!.AdvanceClock(elapsed, gameElapsed: elapsed * speed);
+    }
 }
 
 internal static class Ff7FieldTiming
@@ -24,7 +30,7 @@ internal static class Ff7FieldTiming
             bool keepAdvancing = advanceCallback();
             if (simulationElapsed > elapsed && requiresRealTimeInput())
             {
-                // The next host update samples held input before running any more ladder callbacks.
+                // The next host update samples input for the real-time minigame.
                 remainder = 0;
                 return;
             }
