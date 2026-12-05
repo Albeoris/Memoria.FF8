@@ -16,6 +16,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
     private const long MaximumEdenFirstScrollEncodedBytes = 32L * 1024 * 1024;
     private const long MaximumEdenSecondScrollEncodedBytes = 52L * 1024 * 1024;
     private const long MaximumEdenLaterScrollEncodedBytes = 88L * 1024 * 1024;
+    private const long MaximumEdenArchiveEncodedBytes = 58L * 1024 * 1024;
     private const long MaximumOpeningMaterializationBytes = 24L * 1024 * 1024;
     private const int MaximumGilgameshOpeningImages = 2;
     private const long MaximumGilgameshOpeningBytes = 32L * 1024 * 1024;
@@ -49,6 +50,10 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             if (HasCurrentCatalog && retention.IsActive)
             {
                 PrepareUploads(NativeBattlePcTextureUploadSource.EdenLaterScrollPages(binding), MaximumEdenLaterScrollEncodedBytes, prepareCompressed: true);
+            }
+            if (HasCurrentCatalog && retention.IsActive)
+            {
+                PrepareUploads(NativeBattlePcTextureUploadSource.EdenCompleteArchivePages(binding), MaximumEdenArchiveEncodedBytes, prepareCompressed: true);
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentOutOfRangeException or OverflowException)

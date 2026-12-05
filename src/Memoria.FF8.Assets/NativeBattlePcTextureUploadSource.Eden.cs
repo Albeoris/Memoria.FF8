@@ -32,38 +32,6 @@ internal static partial class NativeBattlePcTextureUploadSource
         {
             return [];
         }
-        // The opening B8 command in the initializer selects the animated patch on the composed page.
-        const int openingCopyCommand = 0x1338;
-        ReadOnlySpan<byte> original = initial[0].Data.AsSpan();
-        if (original.Length < openingCopyCommand + 8 || (Word(original, openingCopyCommand) & 0x1FF) != 0xB8)
-        {
-            return [];
-        }
-        int selector = Word(original, openingCopyCommand + 2);
-        int index = Word(original, openingCopyCommand + 4);
-        int period = Word(original, openingCopyCommand + 6);
-        if (selector != 1 || index != 2 || period != 14 || resources.ReadStatic(resources.TextureProfile.InitializationAddress + resources.InitializationOffset(0x10) + (uint)selector, 1)[0] != 0)
-        {
-            return [];
-        }
-
-        int shapes = Dword(original, 12);
-        int shape = checked(shapes + Dword(original, checked(shapes + 4 + selector * 4)));
-        int directory = checked(shape + Dword(original, checked(shape + 0x10)));
-        int record = checked(directory + original.Slice(checked(directory + index), 1)[0]);
-        ReadOnlySpan<byte> animation = original.Slice(record, 5 + period * 2);
-        int kind = animation[0];
-        if (kind != 5)
-        {
-            return [];
-        }
-        int anchorX = Word(resources.ReadStatic((uint)(0x1870FC0 + kind * 2), 2), 0);
-        int anchorY = Word(resources.ReadStatic((uint)(0x1870FCC + kind * 2), 2), 0);
-        short destX = checked((short)(anchorX + animation[1]));
-        short destY = checked((short)(anchorY + animation[2]));
-        short copyWidth = animation[3];
-        short copyHeight = animation[4];
-
         int[] pixels = [5, 6, 18, 19, 20];
         int[] cluts = [18, 19, 20];
         NativeBattleEffectTextureRectangle[] rectangles = [new(EdenPageX + 64, EdenPageY, 64, 128), new(EdenPageX + 64, EdenPageY + 128, 64, 128), new(EdenPageX, EdenPageY, 64, 85), new(EdenPageX, EdenPageY + 85, 64, 85), new(EdenPageX, EdenPageY + 170, 64, 85)];
@@ -75,8 +43,8 @@ internal static partial class NativeBattlePcTextureUploadSource
                 return [];
             }
         }
-        NativeBattleEffectTextureRectangle patchOwner = rectangles[1];
-        if (copyWidth <= 0 || copyHeight <= 0 || !Contains(patchOwner, destX, destY, copyWidth, copyHeight))
+        ImmutableArray<NativeBattleEffectVramCopy> copies = ReadEdenAnimatedCopies(initial[0].Data.AsSpan(), resources, rectangles[1]);
+        if (copies.IsEmpty)
         {
             return [];
         }
@@ -101,21 +69,10 @@ internal static partial class NativeBattlePcTextureUploadSource
         state = state.Drain505D20().State;
 
         List<TextureSourceUpload> uploads = [];
-        HashSet<(short X, short Y)> copies = [];
         const ushort page = (EdenPageX >> 6) | ((EdenPageY & 256) >> 4) | 128;
-        for (int frame = 0; frame < period; frame++)
+        foreach (NativeBattleEffectVramCopy copy in copies)
         {
-            short x = checked((short)(anchorX + animation[5 + frame * 2]));
-            short y = checked((short)(anchorY + animation[6 + frame * 2]));
-            if (!Contains(patchOwner, x, y, copyWidth, copyHeight) || x < destX + copyWidth && destX < x + copyWidth && y < destY + copyHeight && destY < y + copyHeight)
-            {
-                return [];
-            }
-            if (!copies.Add((x, y)))
-            {
-                continue;
-            }
-            state = state.EnqueueCopy505EB0(x, y, copyWidth, copyHeight, destX, destY).Drain505D20().State;
+            state = state.EnqueueCopy505EB0(copy.SourceX, copy.SourceY, copy.Width, copy.Height, copy.DestinationX, copy.DestinationY).Drain505D20().State;
             foreach (int member in cluts)
             {
                 NativeBattleEffectTextureRectangle palette = resources.Rectangle(member, clut: true);
@@ -124,6 +81,58 @@ internal static partial class NativeBattlePcTextureUploadSource
             }
         }
         return uploads;
+    }
+
+    private static ImmutableArray<NativeBattleEffectVramCopy> ReadEdenAnimatedCopies(ReadOnlySpan<byte> original, NativeBattleCinematicResources resources, NativeBattleEffectTextureRectangle patchOwner)
+    {
+        const int copyCommand = 0x1338;
+        if (original.Length < copyCommand + 8 || (Word(original, copyCommand) & 0x1FF) != 0xB8)
+        {
+            return [];
+        }
+        int selector = Word(original, copyCommand + 2);
+        int index = Word(original, copyCommand + 4);
+        int period = Word(original, copyCommand + 6);
+        if (selector != 1 || index != 2 || period != 14 || resources.ReadStatic(resources.TextureProfile.InitializationAddress + resources.InitializationOffset(0x10) + (uint)selector, 1)[0] != 0)
+        {
+            return [];
+        }
+        int shapes = Dword(original, 12);
+        int shape = checked(shapes + Dword(original, checked(shapes + 4 + selector * 4)));
+        int directory = checked(shape + Dword(original, checked(shape + 0x10)));
+        int record = checked(directory + original.Slice(checked(directory + index), 1)[0]);
+        ReadOnlySpan<byte> animation = original.Slice(record, 5 + period * 2);
+        int kind = animation[0];
+        if (kind != 5)
+        {
+            return [];
+        }
+        int anchorX = Word(resources.ReadStatic((uint)(0x1870FC0 + kind * 2), 2), 0);
+        int anchorY = Word(resources.ReadStatic((uint)(0x1870FCC + kind * 2), 2), 0);
+        short destX = checked((short)(anchorX + animation[1]));
+        short destY = checked((short)(anchorY + animation[2]));
+        short width = animation[3];
+        short height = animation[4];
+        if (width <= 0 || height <= 0 || !Contains(patchOwner, destX, destY, width, height))
+        {
+            return [];
+        }
+        HashSet<(short X, short Y)> copies = [];
+        ImmutableArray<NativeBattleEffectVramCopy>.Builder selected = ImmutableArray.CreateBuilder<NativeBattleEffectVramCopy>();
+        for (int frame = 0; frame < period; frame++)
+        {
+            short x = checked((short)(anchorX + animation[5 + frame * 2]));
+            short y = checked((short)(anchorY + animation[6 + frame * 2]));
+            if (!Contains(patchOwner, x, y, width, height) || x < destX + width && destX < x + width && y < destY + height && destY < y + height)
+            {
+                return [];
+            }
+            if (copies.Add((x, y)))
+            {
+                selected.Add(new(x, y, width, height, destX, destY));
+            }
+        }
+        return selected.ToImmutable();
     }
 
     internal static IEnumerable<TextureSourceUpload> EdenFirstScrollPages(NativeBattleEffectBinding binding)
