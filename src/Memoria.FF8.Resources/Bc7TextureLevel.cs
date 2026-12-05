@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
@@ -35,11 +36,58 @@ public sealed class Bc7TextureLevel
             var key = (source.sampleIdentity, block);
             if (keys[slot] != key)
             {
-                decoder.DecodeBlock(source.blocks.Span.Slice(block * 16, 16), CompressionFormat.Bc7, new Span2D<ColorRgba32>(colors, first, 4, 4, 0));
+                ReadOnlySpan<byte> original = source.blocks.Span.Slice(block * 16, 16);
+                if ((original[0] & 0x7F) == 0x40)
+                {
+                    DecodeMode6(original, colors.AsSpan(first, 16));
+                }
+                else
+                {
+                    decoder.DecodeBlock(original, CompressionFormat.Bc7, new Span2D<ColorRgba32>(colors, first, 4, 4, 0));
+                }
                 keys[slot] = key;
             }
             ColorRgba32 texel = colors[first + (y & 3) * 4 + (x & 3)];
             return new(texel.r, texel.g, texel.b, texel.a);
+        }
+    }
+
+    private static void DecodeMode6(ReadOnlySpan<byte> original, Span<ColorRgba32> destination)
+    {
+        // Mode 6 pairs seven-bit RGBA endpoints with one extra bit per endpoint.
+        ulong endpoints = BinaryPrimitives.ReadUInt64LittleEndian(original);
+        ulong indices = BinaryPrimitives.ReadUInt64LittleEndian(original[8..]);
+        int p0 = (int)(endpoints >> 63);
+        int p1 = (int)(indices & 1);
+        int red0 = Expand(endpoints >> 7, p0);
+        int red1 = Expand(endpoints >> 14, p1);
+        int green0 = Expand(endpoints >> 21, p0);
+        int green1 = Expand(endpoints >> 28, p1);
+        int blue0 = Expand(endpoints >> 35, p0);
+        int blue1 = Expand(endpoints >> 42, p1);
+        int alpha0 = Expand(endpoints >> 49, p0);
+        int alpha1 = Expand(endpoints >> 56, p1);
+        ReadOnlySpan<byte> weights = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+
+        // The first texel's fix-up index has only three bits. Each subsequent index has four.
+        int weight = weights[(int)(indices >> 1) & 7];
+        destination[0] = new(Interpolate(red0, red1, weight), Interpolate(green0, green1, weight), Interpolate(blue0, blue1, weight), Interpolate(alpha0, alpha1, weight));
+        indices >>= 4;
+        for (int texel = 1; texel < 16; texel++)
+        {
+            weight = weights[(int)indices & 15];
+            destination[texel] = new(Interpolate(red0, red1, weight), Interpolate(green0, green1, weight), Interpolate(blue0, blue1, weight), Interpolate(alpha0, alpha1, weight));
+            indices >>= 4;
+        }
+
+        static int Expand(ulong value, int pBit)
+        {
+            return ((int)value & 127) * 2 + pBit;
+        }
+
+        static byte Interpolate(int first, int last, int weight)
+        {
+            return (byte)((first * (64 - weight) + last * weight + 32) >> 6);
         }
     }
 

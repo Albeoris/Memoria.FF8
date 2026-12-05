@@ -52,6 +52,47 @@ public sealed class DemasterContentUploadTests
     }
 
     [Fact]
+    public void MixedBc7ModesMatchTheWholeDecoderWhileAlternatingTextureVersions()
+    {
+        TextureBuildContext context = Context();
+        string path = Target(context) + ".dds";
+        Random random = new(39201);
+        var frames = new List<(IReadOnlyList<PixelImage> Sampled, IReadOnlyList<PixelImage> Expected)>();
+        foreach (uint format in new uint[] { 98, 99 })
+        {
+            byte[] bytes = Bc7Dds(format);
+            for (int offset = 148, index = 0; offset < bytes.Length; offset += 16, index++)
+            {
+                random.NextBytes(bytes.AsSpan(offset, 16));
+                int mode = 1 << (index & 7);
+                bytes[offset] = (byte)((bytes[offset] & ~(mode * 2 - 1)) | mode);
+            }
+            ModFile file = new("Demaster/Test", ModFormat.Demaster, path, format, () => bytes);
+            TextureReplacement replacement = Assert.IsType<TextureReplacement>(Resolver(file).Resolve(context));
+            IReadOnlyList<PixelImage> levels = Assert.IsAssignableFrom<IReadOnlyList<PixelImage>>(replacement.MipLevels);
+            frames.Add((levels, TextureImageDecoder.Decode(bytes, path).MipLevels));
+        }
+
+        for (int level = 0; level < frames[0].Sampled.Count; level++)
+        {
+            int width = frames[0].Sampled[level].Width;
+            int height = frames[0].Sampled[level].Height;
+            Bc7TextureLevel[] samplers = frames.Select(frame => Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(frame.Sampled[level]))).ToArray();
+            for (int y = height - 1; y >= 0; y--)
+            {
+                for (int x = width - 1; x >= 0; x--)
+                {
+                    for (int frame = 0; frame < frames.Count; frame++)
+                    {
+                        Assert.Equal(frames[frame].Expected[level][x, y], samplers[frame].ReadTexel(x, y));
+                    }
+                }
+            }
+            Assert.All(frames, frame => Assert.False(frame.Sampled[level].HasExposedPixels));
+        }
+    }
+
+    [Fact]
     public void PartialBc7ContentUsesExactWritableCropOfEveryRepresentableLevel()
     {
         TextureBuildContext wholeContext = Context();
