@@ -16,6 +16,10 @@
 </p>
 
 <p align="center">
+  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Albeoris/Memoria.FF8/releases">Download</a> ·
   <a href="#about">About</a> ·
   <a href="#build">Build</a> ·
@@ -70,6 +74,8 @@ Watch the [gameplay video](https://youtu.be/QnqDSBLkN58).
 ## Play
 
 Download the archive for your system and follow its setup guide. See [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases) and [installation and first launch](docs/players/getting-started.md#choose-your-platform).
+
+RecompLauncher can start Memoria directly from separate FFVIII and experimental FFVII entries. Choose your English Steam 2013 or English Remastered FFVIII installation in Easy Setup. The FFVII entry also needs your English FFVII PC installation. See the [RecompLauncher setup guide](docs/players/getting-started.md#recomplauncher) for the matching archives and local build setup.
 
 FFmpeg setup shows download progress and keeps waiting if the connection pauses. After 60 seconds without response headers or download data, it reports that the transfer may be stalled. Use **Cancel setup** to stop; closing the launcher cancels setup and waits for temporary files to be removed.
 
