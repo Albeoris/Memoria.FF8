@@ -1,5 +1,6 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -29,11 +30,16 @@ public static class BattleTextureSampling
 
     public static Vector4 Sample(PixelImage image, Vector2 uv, TriangleSampler sampler)
     {
+        return Sample(image, uv, sampler, null);
+    }
+
+    internal static Vector4 Sample(PixelImage image, Vector2 uv, TriangleSampler sampler, Bc7TextureLevel? blocks)
+    {
         if (sampler is TriangleSampler.PointWrap or TriangleSampler.PointClamp)
         {
             int x = (int)MathF.Floor(uv.X * image.Width);
             int y = (int)MathF.Floor(uv.Y * image.Height);
-            return Read(image, x, y, sampler);
+            return Read(image, x, y, sampler, blocks);
         }
         if (sampler is not (TriangleSampler.LinearWrap or TriangleSampler.LinearClamp or TriangleSampler.LinearLegacyClamp))
         {
@@ -48,12 +54,12 @@ public static class BattleTextureSampling
         int top = (int)MathF.Floor(cell.Y);
         float u = cell.X - left;
         float v = cell.Y - top;
-        Vector4 upper = Vector4.Lerp(Read(image, left, top, sampler), Read(image, left + 1, top, sampler), u);
-        Vector4 lower = Vector4.Lerp(Read(image, left, top + 1, sampler), Read(image, left + 1, top + 1, sampler), u);
+        Vector4 upper = Vector4.Lerp(Read(image, left, top, sampler, blocks), Read(image, left + 1, top, sampler, blocks), u);
+        Vector4 lower = Vector4.Lerp(Read(image, left, top + 1, sampler, blocks), Read(image, left + 1, top + 1, sampler, blocks), u);
         return Vector4.Lerp(upper, lower, v);
     }
 
-    private static Vector4 Read(PixelImage image, int x, int y, TriangleSampler sampler)
+    private static Vector4 Read(PixelImage image, int x, int y, TriangleSampler sampler, Bc7TextureLevel? blocks)
     {
         switch (sampler)
         {
@@ -75,7 +81,7 @@ public static class BattleTextureSampling
                 y = Math.Clamp(y, 0, image.Height - 1);
                 break;
         }
-        Rgba32 texel = image[x, y];
+        Rgba32 texel = blocks is null ? image[x, y] : blocks.ReadTexel(x, y);
         return new Vector4(texel.R, texel.G, texel.B, texel.A) / 255f;
     }
 }

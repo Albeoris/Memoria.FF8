@@ -33,6 +33,15 @@ public sealed class DemasterContentUploadTests
             Bc7TextureLevel retained = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(image));
             Assert.Equal(image.Width * 4, retained.RowPitch);
             Assert.Equal(image.Width * image.Height, retained.Blocks.Length);
+            for (int y = 0; y < image.Height; y++)
+            {
+                for (int x = 0; x < image.Width; x++)
+                {
+                    Assert.Equal(reference.MipLevels[level][x, y], retained.ReadTexel(x, y));
+                }
+            }
+            Assert.False(image.HasExposedPixels);
+            Assert.Same(retained, Bc7TextureLevel.Find(image));
             Assert.Equal(reference.MipLevels[level].Pixels, image.Pixels);
             Assert.Null(Bc7TextureLevel.Find(image));
         }

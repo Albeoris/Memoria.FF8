@@ -1285,6 +1285,7 @@ public sealed partial class BattleRenderer
         PrimitiveVertex b = triangle.B;
         PrimitiveVertex c = triangle.C;
         PixelImage? texture = triangle.Texture;
+        Bc7TextureLevel? blocks = isSceneReplay && texture is not null ? Bc7TextureLevel.Find(texture) : null;
         int blend = triangle.Blend;
         byte pass = triangle.Pass;
         float area = triangle.Area;
@@ -1342,7 +1343,7 @@ public sealed partial class BattleRenderer
                         continue;
                     }
                     Vector2 uv = (a.Uv * (a.ReciprocalW * wa) + b.Uv * (b.ReciprocalW * wb) + c.Uv * (c.ReciprocalW * wc)) / rhw;
-                    Vector4 texel = BattleTextureSampling.Sample(texture, uv, triangle.Sampler);
+                    Vector4 texel = BattleTextureSampling.Sample(texture, uv, triangle.Sampler, blocks);
                     if (texel.W < (pass == 1 ? 112f / 255 : pass == 2 && blend == 0 ? 122f / 255 : 1f / 255))
                     {
                         continue;
