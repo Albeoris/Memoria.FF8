@@ -3,7 +3,6 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Albeoris.Games.FF8.Imaging;
 using Albeoris.Games.FF8.Imaging.Tex;
-using Memoria.FF8.Assets.Remastered;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -13,22 +12,25 @@ public sealed class NativeMenuArtwork
 {
     public const int CharacterCount = 11;
     public const int GuardianForceCount = 16;
-    private readonly ResourceService? resources;
-    private readonly PixelImage[] characters;
-    private readonly PixelImage[] guardianForces;
+    private readonly ResourceService resources;
+    private readonly Lazy<PixelImage>[] characters;
+    private readonly Lazy<PixelImage>[] guardianForces;
+    private readonly Lazy<PixelImage> angeloPortrait;
+    private readonly Lazy<PixelImage> chocoboPortrait;
+    private readonly Lazy<PixelImage> grieverPortrait;
     private readonly Lazy<IconPaletteBank> iconPalettes;
     private readonly bool hasControllerLayout;
     private readonly byte[] iconIndex;
     private readonly Dictionary<(int Index, int PaletteOffset), PixelImage> icons = [];
 
-    private NativeMenuArtwork(PixelImage[] characters, PixelImage[] guardianForces, PixelImage angeloPortrait, PixelImage chocoboPortrait, PixelImage grieverPortrait, Lazy<IconPaletteBank> iconPalettes, byte[] iconIndex, ResourceService resources)
+    private NativeMenuArtwork(Lazy<PixelImage>[] characters, Lazy<PixelImage>[] guardianForces, Lazy<PixelImage> angeloPortrait, Lazy<PixelImage> chocoboPortrait, Lazy<PixelImage> grieverPortrait, Lazy<IconPaletteBank> iconPalettes, byte[] iconIndex, ResourceService resources)
     {
         this.resources = resources;
         this.characters = characters;
         this.guardianForces = guardianForces;
-        AngeloPortrait = angeloPortrait;
-        ChocoboPortrait = chocoboPortrait;
-        GrieverPortrait = grieverPortrait;
+        this.angeloPortrait = angeloPortrait;
+        this.chocoboPortrait = chocoboPortrait;
+        this.grieverPortrait = grieverPortrait;
         this.iconPalettes = iconPalettes;
         hasControllerLayout = resources.Source.Layouts.Contains("classic-ffnx", StringComparer.Ordinal);
         this.iconIndex = iconIndex;
@@ -39,11 +41,16 @@ public sealed class NativeMenuArtwork
 
     public bool HasControllerArtwork => hasControllerLayout && iconPalettes.Value.HasReplacementControllerPalette;
 
-    public PixelImage AngeloPortrait { get; }
+    public NativeMenuPointer ReadPointer()
+    {
+        return NativeMenuPointer.ReadAtlas(iconPalettes.Value.GetPalette(NativeMenuPointer.Palette), iconIndex, resources);
+    }
 
-    public PixelImage ChocoboPortrait { get; }
+    public PixelImage AngeloPortrait => angeloPortrait.Value;
 
-    public PixelImage GrieverPortrait { get; }
+    public PixelImage ChocoboPortrait => chocoboPortrait.Value;
+
+    public PixelImage GrieverPortrait => grieverPortrait.Value;
 
     /// <summary>Original controller symbols used in printed Duel combinations, independent of current key bindings.</summary>
     public PixelImage GetOriginalButtonIcon(int buttonBit)
@@ -70,7 +77,7 @@ public sealed class NativeMenuArtwork
     {
         ArgumentOutOfRangeException.ThrowIfNegative(characterId);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(characterId, CharacterCount);
-        return characters[characterId];
+        return characters[characterId].Value;
     }
 
     /// <summary>Native junctionable GF ID order, from Quezacotl (0) through Eden (15).</summary>
@@ -78,7 +85,7 @@ public sealed class NativeMenuArtwork
     {
         ArgumentOutOfRangeException.ThrowIfNegative(guardianForceId);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(guardianForceId, GuardianForceCount);
-        return guardianForces[guardianForceId];
+        return guardianForces[guardianForceId].Value;
     }
 
     /// <summary>Composes an icon.sp1 sprite with its original per-part palettes and optional native CLUT offset.</summary>
@@ -123,74 +130,82 @@ public sealed class NativeMenuArtwork
     private static NativeMenuArtwork Read(ResourceService resources, bool eagerPaletteBank)
     {
         IResourceSource provider = resources.GetSource<IResourceSource>()!;
-        byte[] faces = resources.Read(new ResourceKey("menu/face.sp2"));
-        NativeMenuArtworkDataReader.ValidateFaceDirectory(faces);
+        Lazy<byte[]> faceIndex = new(() =>
+        {
+            byte[] faces = resources.Read(new ResourceKey("menu/face.sp2"));
+            NativeMenuArtworkDataReader.ValidateFaceDirectory(faces);
+            return faces;
+        });
         byte[] icons = resources.Read(new ResourceKey("menu/icon.sp1"));
         NativeMenuArtworkDataReader.ValidateIconDirectory(icons);
-        PixelImage[] characterAtlases = [ReadPortraitAtlas(provider, resources, "Face_b00.TEX"), ReadPortraitAtlas(provider, resources, "Face_b01.TEX")];
-        PixelImage[] guardianForceAtlases = [ReadPortraitAtlas(provider, resources, "Gf_big00.TEX"), ReadPortraitAtlas(provider, resources, "Gf_big01.TEX")];
-        PixelImage[] characters = Enumerable.Range(0, CharacterCount).Select(id => DecodePortrait(characterAtlases, faces, id, resources)).ToArray();
-        PixelImage[] guardianForces = Enumerable.Range(0, GuardianForceCount).Select(id => DecodePortrait(guardianForceAtlases, faces, 32 + id, resources)).ToArray();
-        Lazy<IconPaletteBank> iconPalettes = new(() => ReadIconPaletteBank(provider, resources, eagerPaletteBank));
+        Lazy<PixelImage>[] characterAtlases = [Atlas("Face_b00.TEX"), Atlas("Face_b01.TEX")];
+        Lazy<PixelImage>[] guardianForceAtlases = [Atlas("Gf_big00.TEX"), Atlas("Gf_big01.TEX")];
+        Lazy<PixelImage>[] characters = Enumerable.Range(0, CharacterCount).Select(id => Portrait(characterAtlases, id)).ToArray();
+        Lazy<PixelImage>[] guardianForces = Enumerable.Range(0, GuardianForceCount).Select(id => Portrait(guardianForceAtlases, 32 + id)).ToArray();
+        Lazy<PixelImage> angelo = Portrait(characterAtlases, 15);
+        Lazy<PixelImage> chocobo = Portrait(characterAtlases, 14);
+        Lazy<PixelImage> griever = Portrait(characterAtlases, 12);
+        Lazy<IconPaletteBank> iconPalettes = new(() => ReadIconPaletteBank(resources, eagerPaletteBank));
         if (eagerPaletteBank)
         {
             _ = iconPalettes.Value;
+            foreach (Lazy<PixelImage> portrait in characters.Concat(guardianForces).Concat([angelo, chocobo, griever]))
+            {
+                _ = portrait.Value;
+            }
         }
-        PixelImage angelo = DecodePortrait(characterAtlases, faces, 15, resources);
-        PixelImage chocobo = DecodePortrait(characterAtlases, faces, 14, resources);
-        PixelImage griever = DecodePortrait(characterAtlases, faces, 12, resources);
         return new NativeMenuArtwork(characters, guardianForces, angelo, chocobo, griever, iconPalettes, icons, resources);
+
+        Lazy<PixelImage> Atlas(string name) => new(() => ReadPortraitAtlas(provider, resources, name));
+        Lazy<PixelImage> Portrait(Lazy<PixelImage>[] atlases, int id) => new(() => DecodePortrait(atlases, faceIndex.Value, id, resources));
     }
 
-    private static IconPaletteBank ReadIconPaletteBank(IResourceSource provider, ResourceService resources, bool eager)
+    private static IconPaletteBank ReadIconPaletteBank(ResourceService resources, bool eager)
     {
         ResourceKey key = new("menu/icon.tex");
-        PixelImage[] originals = NativeMenuArtworkDataReader.DecodeIconPalettes(TexFile.Read(resources.Read(key)));
-        int? uniformScale = !eager && provider is RemasteredGameDataSource remastered && resources.UsesSourceArtworkOnly(key) ? remastered.ReadUniformStockSplitIconScale(originals.Length) : null;
-        IconPaletteBank bank = new(originals, palette => NativeArtworkTexture.Resolve(provider, key, originals[palette], palette, resources: resources), uniformScale);
-        if (uniformScale is null)
+        TexFile original = TexFile.Read(resources.Read(key));
+        NativeMenuArtworkDataReader.ValidateIconTexture(original);
+        IconPaletteBank bank = new(original, (palette, image) => NativeArtworkTexture.ResolveValue(resources, key, image, palette));
+        if (eager)
         {
             bank.PrepareAll();
         }
         return bank;
     }
 
-    private sealed class IconPaletteBank(PixelImage[] originals, Func<int, PixelImage> resolve, int? uniformScale)
+    private sealed class IconPaletteBank(TexFile original, Func<int, PixelImage, TextureValue> resolve)
     {
-        private PixelImage?[] atlases = new PixelImage?[originals.Length];
-        private int? stockScale = uniformScale;
+        private readonly (PixelImage Image, bool IsReplacement)?[] atlases = new (PixelImage, bool)?[original.Palettes.Count];
 
         public int Count => atlases.Length;
-        public bool HasReplacementControllerPalette => !ReferenceEquals(originals[4], GetPalette(4));
-
-        // Even a single-palette sprite uses the largest resolved atlas scale across the bank.
-        public int Scale => stockScale ?? atlases.Max(atlas => NativeArtworkTexture.Scale(atlas!, 256, 256));
+        public int MinimumScale { get; private set; } = 1;
+        public bool HasReplacementControllerPalette
+        {
+            get
+            {
+                _ = GetPalette(4);
+                return atlases[4]!.Value.IsReplacement;
+            }
+        }
 
         public PixelImage GetPalette(int palette)
         {
             if (atlases[palette] is { } cached)
             {
-                return cached;
+                return cached.Image;
             }
-            PixelImage atlas = resolve(palette);
-            if (stockScale is int expected && NativeArtworkTexture.Scale(atlas, 256, 256) != expected)
-            {
-                PrepareAll();
-                return atlases[palette]!;
-            }
-            atlases[palette] = atlas;
-            return atlas;
+            PixelImage native = original.Decode(palette);
+            TextureValue value = resolve(palette, native);
+            atlases[palette] = (value.Image, value.IsReplacement);
+            return value.Image;
         }
 
         public void PrepareAll()
         {
-            PixelImage?[] prepared = new PixelImage?[atlases.Length];
-            for (int palette = 0; palette < prepared.Length; palette++)
+            for (int palette = 0; palette < atlases.Length; palette++)
             {
-                prepared[palette] = atlases[palette] ?? resolve(palette);
+                MinimumScale = Math.Max(MinimumScale, NativeArtworkTexture.Scale(GetPalette(palette), 256, 256));
             }
-            atlases = prepared;
-            stockScale = null;
         }
     }
 
@@ -206,7 +221,7 @@ public sealed class NativeMenuArtwork
         return NativeMenuIconPackets.Encode4B76A0(ReadIconParts(iconIndex, index), x, y, color, paletteOffset);
     }
 
-    private static PixelImage DecodePortrait(PixelImage[] atlases, ReadOnlySpan<byte> index, int id, ResourceService? resources)
+    private static PixelImage DecodePortrait(Lazy<PixelImage>[] atlases, ReadOnlySpan<byte> index, int id, ResourceService? resources)
     {
         int count = ReadCount(index);
         if (id >= count)
@@ -228,7 +243,7 @@ public sealed class NativeMenuArtwork
             throw new InvalidDataException("Original portrait does not follow the face.sp2 32x48 cell contract.");
         }
         // Original loader 0x4B3D00 cases 9/10 splits each logical 256x128 sheet into two PC 256x256 textures, at twice the sprite resolution.
-        PixelImage atlas = atlases[x / 128];
+        PixelImage atlas = atlases[x / 128].Value;
         int scale = NativeArtworkTexture.Scale(atlas, 256, 256);
         PixelImage result = Crop(atlas, x % 128 * 2 * scale, y * 2 * scale, width * 2 * scale, height * 2 * scale);
         return resources?.RegisterTextureImageDependencies(result, [atlas]) ?? result;
@@ -239,11 +254,12 @@ public sealed class NativeMenuArtwork
         ReadOnlySpan<byte> parts = ReadIconParts(index, id);
         int count = parts.Length / 8;
         var (left, top, logicalWidth, logicalHeight) = ReadIconBounds(parts);
+        int scale = palettes.MinimumScale;
         for (int i = 0; i < count; i++)
         {
-            _ = palettes.GetPalette(ReadPaletteIndex(parts.Slice(i * 8, 8), paletteOffset, palettes.Count));
+            PixelImage atlas = palettes.GetPalette(ReadPaletteIndex(parts.Slice(i * 8, 8), paletteOffset, palettes.Count));
+            scale = Math.Max(scale, NativeArtworkTexture.Scale(atlas, 256, 256));
         }
-        int scale = palettes.Scale;
         PixelImage result = new(logicalWidth * scale, logicalHeight * scale);
         HashSet<PixelImage> sources = new(ReferenceEqualityComparer.Instance);
         for (int i = 0; i < count; i++)

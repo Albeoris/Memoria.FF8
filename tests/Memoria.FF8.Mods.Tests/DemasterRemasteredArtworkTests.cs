@@ -30,6 +30,30 @@ public sealed class DemasterRemasteredArtworkTests
         Assert.DoesNotContain(wrongPalette.RelativePath, replacement.Provenance);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompleteIconPagesKeepEachQuadrantAndPreserveAlpha(bool mixedScale)
+    {
+        ModFile[] pages = [
+            File("textures/hires/iconfl00.tex/en/2.png", 256, MagickColors.Red),
+            File("textures/hires/iconfl01.tex/en/2.png", mixedScale ? 128u : 256u, MagickColors.Blue),
+            File("textures/hires/iconfl02.tex/en/2.png", 256, MagickColors.Yellow),
+            File("textures/hires/iconfl03.tex/en/2.png", 256, new MagickColor(80, 60, 40, 127))
+        ];
+        ResourceSourceDescriptor source = new("test", GameDataEdition.Remastered, [RemasteredArtworkPaths.Layout], "en");
+        TextureBuildContext context = new(new(new("menu/icon.tex"), "atlas", 2), source, 1, "native-artwork", 256, 256, () => throw new InvalidOperationException());
+
+        TextureReplacement replacement = Assert.IsType<TextureReplacement>(new DemasterTextureResolver(new(1, [], pages)).Resolve(context));
+
+        Assert.Equal((512, 512), (replacement.Image.Width, replacement.Image.Height));
+        Assert.Equal(new Rgba32(255, 0, 0), replacement.Image[255, 255]);
+        Assert.Equal(new Rgba32(0, 0, 255), replacement.Image[256, 255]);
+        Assert.Equal(new Rgba32(255, 255, 0), replacement.Image[255, 256]);
+        Assert.Equal(new Rgba32(80, 60, 40, 127), replacement.Image[256, 256]);
+        Assert.All(pages, file => Assert.Contains(file.RelativePath, replacement.Provenance));
+    }
+
     [Fact]
     public void CloudPageRequiresThePublishedNativeCrop()
     {

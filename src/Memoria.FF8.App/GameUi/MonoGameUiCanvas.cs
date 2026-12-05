@@ -395,6 +395,11 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
     }
 
+    internal void AdoptBattleArtwork(long generation, NativeMenuArtwork battleArtwork)
+    {
+        artwork.AdoptBattleArtwork(generation, battleArtwork);
+    }
+
     public void Fill(UiRect bounds, UiColor color)
     {
         Rectangle rectangle = Rectangle.Intersect(FillRectangleFor(bounds), CurrentClip);

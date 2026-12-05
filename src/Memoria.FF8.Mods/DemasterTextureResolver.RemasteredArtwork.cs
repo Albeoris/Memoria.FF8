@@ -59,6 +59,10 @@ public sealed partial class DemasterTextureResolver
             ModFile first = pages.OfType<ModFile>().First();
             throw new ModTextureLoadException(first.PackageId, first.RelativePath, new InvalidDataException("Split menu icons require a 256 by 256 logical atlas."));
         }
+        if (TryDecodeUniformIconPages(pages) is { } uniform)
+        {
+            return new(uniform, string.Join(';', pages.OfType<ModFile>().Select(ArtworkProvenance)), 256, 256);
+        }
 
         PixelImage?[] images = pages.Select(file => file is null ? null : DecodeArtwork(file, 128, 128).Image).ToArray();
         PixelImage? fallback = null;
@@ -90,6 +94,41 @@ public sealed partial class DemasterTextureResolver
             used = used.Append(whole);
         }
         return new(atlas, string.Join(';', used.Select(ArtworkProvenance)), 256, 256);
+    }
+
+    private static PixelImage? TryDecodeUniformIconPages(ModFile?[] pages)
+    {
+        if (pages.Any(file => file is null || !file.RelativePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        // Uniform complete pages can decode directly to the final atlas without retaining four
+        // decoded copies. Mixed scales, DDS and stock-backed quadrants use the regular composition.
+        PixelImage? atlas = null;
+        for (int page = 0; page < pages.Length; page++)
+        {
+            ModFile file = pages[page]!;
+            ValidateExplicitTextureLayout(file);
+            try
+            {
+                byte[] source = file.ReadBytes();
+                (int width, int height) = TextureImageDecoder.ReadPngDimensions(source, file.RelativePath);
+                if (width < 128 || width % 128 != 0 || height != width || (atlas is not null && width * 2 != atlas.Width))
+                {
+                    return null;
+                }
+                atlas ??= new(2 * width, 2 * height);
+                int x = page % 2 * width;
+                int y = page / 2 * height;
+                TextureImageDecoder.DecodePng(source, file.RelativePath, (_, _) => (atlas, x, y));
+            }
+            catch (Exception exception) when (exception is not (ModTextureLoadException or OutOfMemoryException or OperationCanceledException))
+            {
+                throw new ModTextureLoadException(file.PackageId, file.RelativePath, exception);
+            }
+        }
+        return atlas;
     }
 
     private ModFile? FindArtwork(string stem) => WithExtensions(stem).SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();

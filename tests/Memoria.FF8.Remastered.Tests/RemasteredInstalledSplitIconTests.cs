@@ -98,6 +98,46 @@ public sealed class RemasteredInstalledSplitIconTests
         IEnumerable<TextureBuildContext> PaletteContexts() => resources.CaptureTextureContextsForPreparation().Where(context => context.Key.Owner.Path == "menu/icon.tex" && context.Key.Subresource == "atlas");
     }
 
+    [Fact]
+    public void Live_replacement_palettes_and_portrait_atlases_are_resolved_only_when_their_sprite_is_used()
+    {
+        using RemasteredGameDataSource source = new(InstalledDirectory(), "en");
+        ResourceService resources = new(source);
+        RecordingMenuResolver resolver = new();
+        resources.Prepare(resolver).Commit();
+        NativeMenuArtwork demand = NativeMenuArtwork.LoadForCurrentPublication(resources);
+        Assert.Empty(resolver.Reads);
+
+        PixelImage first = demand.GetIcon(0);
+        Assert.Equal(new TextureKey(new("menu/icon.tex"), "atlas", NativeMenuPointer.Palette), Assert.Single(resolver.Reads));
+        Assert.Same(first, demand.GetIcon(0));
+        Assert.Equal(first.Pixels, demand.ReadPointer().Image.Pixels);
+
+        PixelImage other = demand.GetIcon(0, paletteOffset: 1);
+        Assert.NotEqual(first[0, 0], other[0, 0]);
+        Assert.Equal(new TextureKey(new("menu/icon.tex"), "atlas", NativeMenuPointer.Palette + 1), resolver.Reads[1]);
+        Assert.NotEmpty(demand.GetCharacterPortrait(0).Pixels);
+        Assert.Equal(3, resolver.Reads.Count);
+        Assert.Equal("menu/face_b00.tex", resolver.Reads[2].Owner.Path);
+    }
+
+    private sealed class RecordingMenuResolver : ITextureReplacementResolver
+    {
+        public List<TextureKey> Reads { get; } = [];
+
+        public TextureReplacement? Resolve(TextureBuildContext context)
+        {
+            Reads.Add(context.Key);
+            if (context.Key.Owner.Path != "menu/icon.tex")
+            {
+                return null;
+            }
+            PixelImage image = new(512, 512);
+            Array.Fill(image.Pixels, new Rgba32(100, (byte)context.Key.Palette, 50, 255));
+            return new(image, "test", 256, 256);
+        }
+    }
+
     private static string InstalledDirectory()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");

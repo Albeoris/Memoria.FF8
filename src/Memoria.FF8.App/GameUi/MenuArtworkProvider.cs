@@ -30,6 +30,15 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     public long Generation => resources?.Generation ?? 0;
     private NativeMenuArtwork Portraits => portraits ??= resources is null ? NativeMenuArtwork.Load(gameDirectory) : NativeMenuArtwork.LoadForCurrentPublication(resources);
 
+    internal void AdoptBattleArtwork(long generation, NativeMenuArtwork battleArtwork)
+    {
+        if (generation == Generation)
+        {
+            Refresh();
+            portraits ??= battleArtwork;
+        }
+    }
+
     internal static bool IsCardImage(UiImageSource source) => source.Kind is UiImageKind.TripleTriadCapture or UiImageKind.TripleTriadOutcome or UiImageKind.Card or UiImageKind.CardElement or UiImageKind.CardFace or UiImageKind.CardFaceGrayscale or UiImageKind.CardBack or UiImageKind.TripleTriadBackground or UiImageKind.TripleTriadBoardBackground;
 
     internal static bool IsResourceImage(UiImageSource source) => IsCardImage(source) || source.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale or UiImageKind.GuardianForcePortrait or UiImageKind.GuardianForcePortraitGrayscale or UiImageKind.AngeloPortrait or UiImageKind.ChocoboPortrait or UiImageKind.GrieverPortrait or UiImageKind.Icon or UiImageKind.NativeTutorialPage or UiImageKind.Magazine or UiImageKind.MagazineButton or UiImageKind.ControllerButton or UiImageKind.ItemUseImage;

@@ -12,8 +12,9 @@ namespace Memoria.FF8;
 internal sealed partial class RecreateGame
 {
     private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images);
-    private sealed record BattleEntryPointerRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long Generation);
-    private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryPointerRequest? PointerRequest, NativeMenuPointer? Pointer, double PreparationMilliseconds);
+    private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long Generation, bool PreparePointer);
+    private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
+    private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, double PreparationMilliseconds);
 
     private NativeBattleEntryTransition? battleEntryTransition;
     private Task<PreparedBattlePresentation>? battleEntryPreparation;
@@ -65,35 +66,35 @@ internal sealed partial class RecreateGame
         GameWorld entryWorld = world;
         bool filtering = uiPreferences.Graphics.TextureFiltering;
         bool useGpu = battleGpu is not null;
-        BattleEntryPointerRequest? pointer = CaptureBattleEntryPointerRequest();
+        BattleEntryArtworkRequest? artwork = CaptureBattleEntryArtworkRequest();
         TaskCompletionSource<BattleEntryTextures> textures = new(TaskCreationOptions.RunContinuationsAsynchronously);
         battleEntryTexturePreparation = textures.Task;
-        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music), filtering, useGpu, pointer, textures.SetResult));
+        battleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareCommittedBattleEntry(formation, flags, seed, mode, music), filtering, useGpu, artwork, textures.SetResult));
         battleEntryTransition = transition;
     }
 
-    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryPointerRequest? pointerRequest, Action<BattleEntryTextures>? publishTextures = null)
+    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, Action<BattleEntryTextures>? publishTextures = null)
     {
         long start = Stopwatch.GetTimestamp();
         GameWorld.PreparedBattleEntry entry = prepare();
         BattleDefinition definition = entry.Battle.ReadDefinition();
         BattleAssets assets = entryWorld.BattleResources;
+        InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
         BattleScenePresentation scene = new(assets, definition);
         IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu);
         BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images);
         publishTextures?.Invoke(textures);
         EnsureLiveMenuCatalog();
-        NativeMenuPointer? pointer = PrepareBattleEntryPointer(pointerRequest);
-        InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
-        return new(entry, scene, textures, pointerRequest, pointer, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
+        return new(entry, scene, textures, artwork, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
     }
 
-    private BattleEntryPointerRequest? CaptureBattleEntryPointerRequest()
+    private BattleEntryArtworkRequest? CaptureBattleEntryArtworkRequest()
     {
-        return uiCanvas is { NeedsBattlePointer: true } canvas && resourceHost?.Resources is { } resources ? new(canvas, resources, resources.Generation) : null;
+        return uiCanvas is { } canvas && resourceHost?.Resources is { } resources ? new(canvas, resources, resources.Generation, canvas.NeedsBattlePointer) : null;
     }
 
-    private static NativeMenuPointer? PrepareBattleEntryPointer(BattleEntryPointerRequest? request)
+    private static BattleEntryArtwork? PrepareBattleEntryArtwork(BattleEntryArtworkRequest? request, BattleDefinition definition)
     {
         if (request is null || request.Resources.Generation != request.Generation)
         {
@@ -101,7 +102,21 @@ internal sealed partial class RecreateGame
         }
         try
         {
-            return NativeMenuPointer.Read(request.Resources);
+            NativeMenuArtwork artwork = NativeMenuArtwork.LoadForCurrentPublication(request.Resources);
+            BattleHudElement.PrepareBattleStatusArtwork(artwork);
+            _ = artwork.GetIcon(6);
+            _ = artwork.GetIcon(6, 5);
+            if (definition.MagicVitals is { } vitals)
+            {
+                foreach (BattleCombatantDefinition player in definition.Combatants)
+                {
+                    if (player.IsPlayer && player.InitialActive && player.MagicRecordId is int row && (uint)row < vitals.Records.Length && vitals.Records[row].CharacterId < NativeMenuArtwork.CharacterCount)
+                    {
+                        _ = artwork.GetCharacterPortrait(vitals.Records[row].CharacterId);
+                    }
+                }
+            }
+            return new(request, artwork, request.PreparePointer ? artwork.ReadPointer() : null);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -109,11 +124,16 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void PublishBattleEntryPointer(PreparedBattlePresentation prepared)
+    private void PublishBattleEntryArtwork(PreparedBattlePresentation prepared)
     {
-        if (prepared.PointerRequest is { } request && prepared.Pointer is { } pointer && ReferenceEquals(request.Canvas, uiCanvas))
+        if (prepared.Artwork is { } artwork && ReferenceEquals(artwork.Request.Canvas, uiCanvas))
         {
-            request.Canvas.AdoptBattlePointer(request.Generation, pointer);
+            BattleEntryArtworkRequest request = artwork.Request;
+            request.Canvas.AdoptBattleArtwork(request.Generation, artwork.Artwork);
+            if (artwork.Pointer is { } pointer)
+            {
+                request.Canvas.AdoptBattlePointer(request.Generation, pointer);
+            }
         }
     }
 
@@ -128,8 +148,8 @@ internal sealed partial class RecreateGame
         autoPlayBattleEntrySurface = PresentedFieldTexture;
         bool filtering = uiPreferences.Graphics.TextureFiltering;
         bool useGpu = battleGpu is not null;
-        BattleEntryPointerRequest? pointer = CaptureBattleEntryPointerRequest();
-        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), filtering, useGpu, pointer));
+        BattleEntryArtworkRequest? artwork = CaptureBattleEntryArtworkRequest();
+        autoPlayBattleEntryPreparation = Task.Run(() => PrepareBattlePresentation(entryWorld, () => entryWorld.PrepareBattleEntry(admission.Occurrence.Formation, admission.Flags, seed, mode), filtering, useGpu, artwork));
         try
         {
             PreparedBattlePresentation prepared = await autoPlayBattleEntryPreparation;
@@ -139,7 +159,7 @@ internal sealed partial class RecreateGame
             }
             using DiagnosticHostPhaseTiming.Scope publication = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.AutoPlayBattleAdmissionForeground);
             entryWorld.PublishAutoPlayBattleAdmission(admission, prepared.Entry);
-            PublishBattleEntryPointer(prepared);
+            PublishBattleEntryArtwork(prepared);
             lastAutoPlayBattleAdmissionMilliseconds = prepared.PreparationMilliseconds;
             EnsureBattleHud(prepared.Entry.Battle, prepared.Scene);
             BeginBattleEntryTexturePreload(prepared.Textures);
@@ -194,7 +214,7 @@ internal sealed partial class RecreateGame
         {
             PreparedBattlePresentation prepared = battleEntryPreparation!.GetAwaiter().GetResult();
             world!.PublishPreparedBattleEntry(prepared.Entry);
-            PublishBattleEntryPointer(prepared);
+            PublishBattleEntryArtwork(prepared);
             EnsureBattleHud(world.Battle!, prepared.Scene);
             if (battleEntryTexturePreparation is not null)
             {

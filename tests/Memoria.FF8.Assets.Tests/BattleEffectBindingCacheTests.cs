@@ -45,7 +45,7 @@ public sealed class BattleEffectBindingCacheTests
     }
 
     [Fact]
-    public void SpeculationLeavesLaterChoicesForTheCommandDeadlineWhenResidencyIsFull()
+    public void ForecastKeepsLaterChoicesReadyAndRetiresThemAtBattleEnd()
     {
         ConcurrentQueue<ushort> loaded = new();
         using BattleEffectBindingCache cache = new(() => 0, effect =>
@@ -54,14 +54,34 @@ public sealed class BattleEffectBindingCacheTests
             return new NativeBattleEffectBinding(effect, effect, 0);
         });
         cache.Prepare(Enumerable.Range(1, 32).Select(value => (ushort)value));
-        Assert.True(SpinWait.SpinUntil(() => cache.Observation.ResidentCount == 16, Timeout));
-        Assert.Equal(Enumerable.Range(1, 16).Select(value => (ushort)value), loaded);
-        cache.Prioritize(32);
+        Assert.True(SpinWait.SpinUntil(() => cache.Observation.ResidentCount == 32, Timeout));
+        Assert.Equal(Enumerable.Range(1, 32).Select(value => (ushort)value), loaded);
         NativeBattleEffectBinding selected = cache.Read(32);
         Assert.Equal((ushort)32, selected.Effect);
+        Assert.Equal((1L, 0L, 32), cache.Observation);
+
+        cache.CancelSpeculation();
         Assert.Equal(16, cache.Observation.ResidentCount);
-        Assert.Equal(1, loaded.Count(effect => effect == 32));
         Assert.Same(selected, cache.Read(32));
+    }
+
+    [Fact]
+    public void ActualCommandCanReplaceAResidentForecastBindingWithinThePayloadBudget()
+    {
+        using BattleEffectBindingCache cache = new(() => 0, effect => new NativeBattleEffectBinding(effect, effect, 0)
+        {
+            InitializerAsset = new("source", [.. new byte[64]])
+        }, maximumPayloadBytes: 128);
+        cache.Prepare([1, 2]);
+        Assert.True(SpinWait.SpinUntil(() => cache.Observation.ResidentCount == 2, Timeout));
+        NativeBattleEffectBinding second = cache.Read(2);
+
+        NativeBattleEffectBinding actual = cache.Read(3);
+
+        Assert.Equal((ushort)3, actual.Effect);
+        Assert.Same(actual, cache.Read(3));
+        Assert.Same(second, cache.Read(2));
+        Assert.Equal((3L, 1L, 2), cache.Observation);
     }
 
     [Fact]

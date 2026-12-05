@@ -174,10 +174,10 @@ public sealed partial class GameAssets
             {
                 throw new InvalidDataException("Native Fire resource loader differs from its original571B80/global-store contract.");
             }
-            using IFlArchive? ownedMagic = selectedMagic is null ? OpenArchive("magic") : null;
+            using IFlArchive? ownedMagic = selectedMagic is null && overrides is not null ? OpenArchive("magic") : null;
             //6298A0 passes DED5FC to5099A0; its next static object is the first Fire sprite at DEDC2C.
             NativeBattleEffectProgramResources program = new(new("FF8_EN:DED5FC", NativeBattleEffectStaticResourcesReader.Read(memory, 0xDED5FC, 0x630)), [NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDC2C), NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDDD8), NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDF84)], BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(memory, 0xDEE130, 4).AsSpan()));
-            nativeEffectCatalog = catalog.SetItem(1, fire with { InitializerAsset = new("mag001.tim", NativeBattleTelemetry.Immutable(1153, Read(selectedMagic ?? ownedMagic!, "mag001.tim"))), ProgramResources = program });
+            nativeEffectCatalog = catalog.SetItem(1, fire with { InitializerAsset = new("mag001.tim", NativeBattleTelemetry.Immutable(1153, ReadNativeEffectResource(selectedMagic ?? ownedMagic, "mag001.tim"))), ProgramResources = program });
         }
         return nativeEffectCatalog;
     }
@@ -195,7 +195,7 @@ public sealed partial class GameAssets
         {
             throw new ArgumentOutOfRangeException(nameof(effects), "Native effect materialization requires original effect IDs1..400.");
         }
-        using IFlArchive magic = OpenArchive("magic");
+        using IFlArchive? magic = overrides is not null ? OpenArchive("magic") : null;
         ImmutableArray<NativeBattleEffectBinding> catalog = ReadNativeEffectCatalog(originalPlan, magic);
         foreach (ushort requestedEffect in requested)
         {
@@ -1931,10 +1931,10 @@ public sealed partial class GameAssets
                 _ => null
             };
             ImmutableArray<NativeBattleEffectTextureRoute> textureRoutes = NativeEffectPresentationPolicies.TextureRoutes(this.resources, binding.Effect)
-                .Select(selector => new NativeBattleEffectTextureRoute(selector, new(selector.Texture, NativeBattleTelemetry.Immutable(1154, Read(magic, selector.Texture))))).ToImmutableArray();
+                .Select(selector => new NativeBattleEffectTextureRoute(selector, new(selector.Texture, NativeBattleTelemetry.Immutable(1154, ReadNativeEffectResource(magic, selector.Texture))))).ToImmutableArray();
             if (selectedTexture is not null || camera is not null || !textureRoutes.IsEmpty)
             {
-                NativeBattleEffectInitializerAsset? alternate = selectedTexture is { } texture ? new(texture.Texture, NativeBattleTelemetry.Immutable(1154, Read(magic, texture.Texture))) : null;
+                NativeBattleEffectInitializerAsset? alternate = selectedTexture is { } texture ? new(texture.Texture, NativeBattleTelemetry.Immutable(1154, ReadNativeEffectResource(magic, texture.Texture))) : null;
                 binding = binding with { PresentationVariant = new(alternate, selectedTexture?.Element, camera, selectedCamera == "zombie" ? (byte)64 : null) { TextureRoutes = textureRoutes } };
                 catalog = catalog.SetItem(index, binding);
             }
@@ -1948,9 +1948,14 @@ public sealed partial class GameAssets
             {
                 continue;
             }
-            ImmutableArray<NativeBattleEffectInitializerAsset> assets = resources.Select(resource => new NativeBattleEffectInitializerAsset(resource.Name, NativeBattleTelemetry.Immutable(1154, Read(magic, resource.Name)))).ToImmutableArray();
+            ImmutableArray<NativeBattleEffectInitializerAsset> assets = resources.Select(resource => new NativeBattleEffectInitializerAsset(resource.Name, NativeBattleTelemetry.Immutable(1154, ReadNativeEffectResource(magic, resource.Name)))).ToImmutableArray();
             catalog = catalog.SetItem(index, binding.InitializerResources is null ? binding with { InitializerAsset = assets[0] } : binding with { InitializerAssets = assets });
         }
         return catalog;
+    }
+
+    private byte[] ReadNativeEffectResource(IFlArchive? magic, string name)
+    {
+        return magic is null ? Read("magic", name) : Read(magic, name);
     }
 }

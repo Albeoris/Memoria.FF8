@@ -29,26 +29,31 @@ public sealed partial class GameAssets
     internal void CancelSpeculativeBattleEffectBindings() => battleEffectBindingCache?.CancelSpeculation();
 }
 
-internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<ushort, NativeBattleEffectBinding> load) : IDisposable
+internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<ushort, NativeBattleEffectBinding> load, long maximumPayloadBytes = 32L * 1024 * 1024) : IDisposable
 {
-    private const int Capacity = 16;
+    private const int MaximumRecentCommands = 16;
 
     private sealed record Request(ushort Effect, long Generation)
     {
         internal TaskCompletionSource<NativeBattleEffectBinding> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool Required { get; set; }
     }
 
+    private sealed record ResidentBinding(NativeBattleEffectBinding Binding, long PayloadBytes);
+
     private readonly object gate = new();
-    private readonly Dictionary<ushort, LinkedListNode<NativeBattleEffectBinding>> ready = [];
-    private readonly LinkedList<NativeBattleEffectBinding> recent = [];
+    private readonly Dictionary<ushort, LinkedListNode<ResidentBinding>> ready = [];
+    private readonly LinkedList<ResidentBinding> recent = [];
     private readonly Dictionary<ushort, Request> pending = [];
     private readonly LinkedList<Request> prioritized = [];
     private readonly Queue<ushort> candidates = [];
+    private readonly HashSet<ushort> forecast = [];
     private Task? worker;
     private bool disposed;
     private long generation = -1;
     private long hits;
     private long misses;
+    private long residentPayloadBytes;
 
     internal (long Hits, long Misses, int ResidentCount) Observation
     {
@@ -68,24 +73,15 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
         {
             RequireCurrentPublication();
             candidates.Clear();
+            forecast.Clear();
             foreach (ushort effect in effects)
             {
                 ValidateEffect(effect);
                 candidates.Enqueue(effect);
+                forecast.Add(effect);
             }
-            HashSet<ushort> firstChoices = effects.Take(Capacity).ToHashSet();
-            int needed = firstChoices.Count(effect => !ready.ContainsKey(effect));
-            for (LinkedListNode<NativeBattleEffectBinding>? node = recent.First; node is not null && ready.Count + needed > Capacity;)
-            {
-                LinkedListNode<NativeBattleEffectBinding>? next = node.Next;
-                if (!firstChoices.Contains(node.Value.Effect))
-                {
-                    ready.Remove(node.Value.Effect);
-                    recent.Remove(node);
-                }
-                node = next;
-            }
-            if (ready.Count < Capacity && candidates.Count > 0)
+            TrimRecentCommands();
+            if (candidates.Count > 0)
             {
                 StartWorker();
             }
@@ -114,6 +110,8 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
         lock (gate)
         {
             candidates.Clear();
+            forecast.Clear();
+            TrimRecentCommands();
         }
     }
 
@@ -126,12 +124,12 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
             lock (gate)
             {
                 RequireCurrentPublication();
-                if (ready.TryGetValue(effect, out LinkedListNode<NativeBattleEffectBinding>? existing))
+                if (ready.TryGetValue(effect, out LinkedListNode<ResidentBinding>? existing))
                 {
                     recent.Remove(existing);
                     recent.AddLast(existing);
                     hits++;
-                    return existing.Value;
+                    return existing.Value.Binding;
                 }
                 misses++;
                 if (!pending.TryGetValue(effect, out Request? existingRequest))
@@ -141,6 +139,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
                 else
                 {
                     request = existingRequest;
+                    request.Required = true;
                     if (prioritized.Remove(request))
                     {
                         prioritized.AddFirst(request);
@@ -164,7 +163,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
 
     private Request EnqueueRequired(ushort effect, bool immediate)
     {
-        Request request = new(effect, generation);
+        Request request = new(effect, generation) { Required = true };
         pending.Add(effect, request);
         if (immediate)
         {
@@ -199,6 +198,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
             }
             NativeBattleEffectBinding? binding = null;
             Exception? failure = null;
+            long payloadBytes = 0;
             try
             {
                 binding = load(request.Effect);
@@ -206,6 +206,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
                 {
                     throw new InvalidDataException("A prepared native binding identifies a different effect.");
                 }
+                payloadBytes = GetPayloadBytes(binding);
             }
             catch (Exception error)
             {
@@ -226,12 +227,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
                     _ = request.Completion.Task.Exception;
                     continue;
                 }
-                if (recent.Count == Capacity)
-                {
-                    ready.Remove(recent.First!.Value.Effect);
-                    recent.RemoveFirst();
-                }
-                ready.Add(request.Effect, recent.AddLast(binding!));
+                Remember(binding!, payloadBytes, request.Required);
                 request.Completion.SetResult(binding!);
             }
         }
@@ -245,7 +241,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
             prioritized.RemoveFirst();
             return first.Value;
         }
-        while (ready.Count < Capacity && candidates.TryDequeue(out ushort effect))
+        while (candidates.TryDequeue(out ushort effect))
         {
             if (!ready.ContainsKey(effect) && !pending.ContainsKey(effect))
             {
@@ -257,6 +253,77 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
         return null;
     }
 
+    private void Remember(NativeBattleEffectBinding binding, long bytes, bool required)
+    {
+        if (bytes > maximumPayloadBytes)
+        {
+            return;
+        }
+        while (residentPayloadBytes > maximumPayloadBytes - bytes)
+        {
+            LinkedListNode<ResidentBinding>? oldest = recent.First;
+            while (oldest is not null && forecast.Contains(oldest.Value.Binding.Effect))
+            {
+                oldest = oldest.Next;
+            }
+            if (oldest is null && !required)
+            {
+                return;
+            }
+            Remove(oldest ?? recent.First!);
+        }
+        residentPayloadBytes += bytes;
+        ready.Add(binding.Effect, recent.AddLast(new ResidentBinding(binding, bytes)));
+        TrimRecentCommands();
+    }
+
+    private void TrimRecentCommands()
+    {
+        int kept = 0;
+        for (LinkedListNode<ResidentBinding>? node = recent.Last; node is not null;)
+        {
+            LinkedListNode<ResidentBinding>? previous = node.Previous;
+            if (!forecast.Contains(node.Value.Binding.Effect) && ++kept > MaximumRecentCommands)
+            {
+                Remove(node);
+            }
+            node = previous;
+        }
+    }
+
+    private void Remove(LinkedListNode<ResidentBinding> node)
+    {
+        ready.Remove(node.Value.Binding.Effect);
+        recent.Remove(node);
+        residentPayloadBytes -= node.Value.PayloadBytes;
+    }
+
+    private static long GetPayloadBytes(NativeBattleEffectBinding binding)
+    {
+        // The native readers own their shared decoded resources. Charge the archive and
+        // presentation payloads held by prepared bindings, including aliases conservatively.
+        long bytes = binding.InitializerAsset?.Data.Length ?? 0;
+        if (binding.InitializerAssets is { IsDefaultOrEmpty: false } initializers)
+        {
+            foreach (NativeBattleEffectInitializerAsset asset in initializers)
+            {
+                bytes += asset.Data.Length;
+            }
+        }
+        if (binding.PresentationVariant is { } variant)
+        {
+            bytes += (long)(variant.Texture?.Data.Length ?? 0) + (variant.Camera?.Data.Length ?? 0);
+            if (!variant.TextureRoutes.IsDefaultOrEmpty)
+            {
+                foreach (NativeBattleEffectTextureRoute route in variant.TextureRoutes)
+                {
+                    bytes += route.Asset.Data.Length;
+                }
+            }
+        }
+        return bytes;
+    }
+
     private void RequireCurrentPublication()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -266,6 +333,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
             CancelPendingRequests();
             ready.Clear();
             recent.Clear();
+            residentPayloadBytes = 0;
             generation = current;
         }
     }
@@ -279,6 +347,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
         pending.Clear();
         prioritized.Clear();
         candidates.Clear();
+        forecast.Clear();
     }
 
     private static void ValidateEffect(ushort effect)
@@ -298,6 +367,7 @@ internal sealed class BattleEffectBindingCache(Func<long> readGeneration, Func<u
             CancelPendingRequests();
             ready.Clear();
             recent.Clear();
+            residentPayloadBytes = 0;
             pendingWorker = worker;
         }
         pendingWorker?.GetAwaiter().GetResult();

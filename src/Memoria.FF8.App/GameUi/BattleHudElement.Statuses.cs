@@ -1,3 +1,4 @@
+using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -52,6 +53,17 @@ internal sealed partial class BattleHudElement
     private string StatusName(StatusLabel label)
     {
         return StatusStatRules.TryGetStatusId(label.Saved, label.Mask, out NativeStatusId status) ? controller.SystemText(BattleStatusLocalization.SemanticId(status), label.Name) : label.Name;
+    }
+
+    internal static void PrepareBattleStatusArtwork(NativeMenuArtwork artwork)
+    {
+        foreach (StatusLabel status in StatusLabels)
+        {
+            if (status.Icon is int icon && icon < artwork.IconCount)
+            {
+                _ = artwork.GetIcon(icon);
+            }
+        }
     }
 
     private void DrawStatuses(IUiCanvas canvas, UiTheme theme, BattleStatusPresentation statuses, float x, float y, float width, float? textScale = null)

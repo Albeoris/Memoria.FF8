@@ -43,11 +43,16 @@ public static class NativeMenuArtworkDataReader
 
     internal static PixelImage[] DecodeIconPalettes(TexFile texture)
     {
+        ValidateIconTexture(texture);
+        return Enumerable.Range(0, texture.Palettes.Count).Select(texture.Decode).ToArray();
+    }
+
+    internal static void ValidateIconTexture(TexFile texture)
+    {
         if (texture.Header.Width != 256 || texture.Header.Height != 256 || texture.Header.BytesPerPixel != 1 || texture.Palettes.Count != 16)
         {
             throw new InvalidDataException("Native menu icons require an indexed 256 by 256 texture with sixteen palettes.");
         }
-        return Enumerable.Range(0, texture.Palettes.Count).Select(texture.Decode).ToArray();
     }
 
     internal static bool IsPortraitAtlas(ResourceKey key) => key.Path is "menu/face_b00.tex" or "menu/face_b01.tex" or "menu/gf_big00.tex" or "menu/gf_big01.tex";

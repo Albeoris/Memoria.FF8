@@ -29,10 +29,16 @@ public sealed record NativeMenuPointer(PixelImage Image, int SourceX, int Source
     {
         byte[] texture = resources.Read(new ResourceKey("menu/icon.tex"));
         byte[] index = resources.Read(new ResourceKey("menu/icon.sp1"));
-        NativeMenuArtworkDataReader.ValidateTexture(new ResourceKey("menu/icon.tex"), texture);
+        TexFile native = TexFile.Read(texture);
+        NativeMenuArtworkDataReader.ValidateIconTexture(native);
         NativeMenuArtworkDataReader.ValidateIconDirectory(index);
-        PixelImage original = TexFile.Read(texture).Decode(Palette);
+        PixelImage original = native.Decode(Palette);
         PixelImage atlas = NativeArtworkTexture.Resolve(provider, new ResourceKey("menu/icon.tex"), original, Palette, resources: resources);
+        return ReadAtlas(atlas, index, resources);
+    }
+
+    internal static NativeMenuPointer ReadAtlas(PixelImage atlas, ReadOnlySpan<byte> index, ResourceService resources)
+    {
         NativeMenuPointer pointer = DecodeAtlas(atlas, index);
         resources.RegisterTextureImageDependencies(pointer.Image, [atlas]);
         return pointer;
