@@ -101,7 +101,7 @@ public sealed record NativeBattleWaterTemporaryFrame : INativeBattleStorageNode,
         }
         Span<byte> bytes = stackalloc byte[destination.Length];
         Span<bool> known = stackalloc bool[destination.Length];
-        ReadWithKnownness(offset, bytes, known);
+        privateWrite.ReadWithKnownness(offset, bytes, known);
         if (known.Contains(false))
         {
             throw new NotSupportedException("Native temporary read intersects unresolved physical bytes.");
@@ -277,6 +277,13 @@ public sealed record NativeBattleWaterTemporaryFrame : INativeBattleStorageNode,
 
         internal void ReadWithKnownness(int offset, Span<byte> destination, Span<bool> known)
         {
+            // The overlay already resolves private stores against the current parent. The read
+            // windows only need to merge bytes once a parent has retained an earlier value.
+            if (!HasCapturedBase())
+            {
+                transaction.ReadWithKnownness(offset, destination, known);
+                return;
+            }
             baseline.ReadWithKnownness(offset, destination, known);
             for (int index = 0; index < destination.Length;)
             {
@@ -292,6 +299,11 @@ public sealed record NativeBattleWaterTemporaryFrame : INativeBattleStorageNode,
                 }
                 transaction.ReadWithKnownness(offset + first, destination[first..index], known[first..index]);
             }
+        }
+
+        private bool HasCapturedBase()
+        {
+            return baseline.RetainedByteCount != 0 || source.privateWrite?.HasCapturedBase() == true;
         }
 
         public void Dispose()

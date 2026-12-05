@@ -6,6 +6,34 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleWaterTemporaryFrameTests
 {
     [Fact]
+    public void NestedReadRetainsTheOriginalKnownnessWhenItsLiveAncestorChanges()
+    {
+        NativeBattleWaterTemporaryFrame live = Create();
+        live.WriteWithKnownness(0, [1, 2, 3, 4], [true, false, true, true]);
+        using NativeBattleWaterTemporaryFrame.PrivateWrite outer = live.BeginPrivateWrite();
+        outer.View.WriteByte(1, 20);
+        using NativeBattleWaterTemporaryFrame.PrivateWrite child = outer.View.BeginPrivateWrite();
+        child.View.MarkUnknown(2, 1);
+
+        byte[] bytes = new byte[4];
+        bool[] known = new bool[4];
+        child.View.ReadWithKnownness(0, bytes, known);
+        Assert.Equal(new byte[] { 1, 20, 3, 4 }, bytes);
+        Assert.Equal(new bool[] { true, true, false, true }, known);
+
+        live.WriteUInt32(0, 0x44332211);
+        child.View.ReadWithKnownness(0, bytes, known);
+        Assert.Equal(new byte[] { 1, 20, 3, 4 }, bytes);
+        Assert.Equal(new bool[] { true, true, false, true }, known);
+
+        Assert.Same(outer.View, child.Publish());
+        Assert.Same(live, outer.Publish());
+        live.ReadWithKnownness(0, bytes, known);
+        Assert.Equal(new byte[] { 1, 20, 3, 4 }, bytes);
+        Assert.Equal(new bool[] { true, true, false, true }, known);
+    }
+
+    [Fact]
     public void BulkPrivateReadsPreserveCapturedParentLanesHiddenBackingAndNestedPublication()
     {
         NativeBattleWaterTemporaryFrame live = Create();
