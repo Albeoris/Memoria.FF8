@@ -48,9 +48,14 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<MenuEntry> BattleSettingsEntries()
     {
-        return [new MenuEntry("weapons-limits", LoadoutText("title", "Weapons & Limit Breaks"), BattleLoadoutEditorEntryHelp, Action: new("loadout-open"), Enabled: BattleLoadoutEditorAvailable), new MenuEntry("battle-laboratory", SystemText("ui.battlesettingsentries.entry.label.battle.laboratory", "Battle laboratory…"), SystemText("ui.battlesettingsentries.entry.help.edit.an.isolated.scenario.start.launches.it.explicitly", "Edit an isolated scenario; Start launches it explicitly."), Action: new("open-battle-debug"), Enabled: BattleDebugAvailable),
-            new MenuEntry("gameplay-rules", SystemText("debug.battle.game-rules", "Current game rules"), SystemText("debug.battle.game-rules.help", "Adjust Draw, rewards, magic, damage, Rare Item and Scan rules."), Action: new("gameplay-rule-open"), Enabled: GameplayTuningAvailable),
-            .. HostSettingsEntries("Battle policy", "Random encounters")];
+        return
+        [
+            .. DebugEntries(
+                (new("weapons-limits", LoadoutText("title", "Weapons & Limit Breaks"), BattleLoadoutEditorEntryHelp, Action: new("loadout-open"), Enabled: BattleLoadoutEditorAvailable), BattleLoadoutEditorAvailable),
+                (new("battle-laboratory", SystemText("ui.battlesettingsentries.entry.label.battle.laboratory", "Battle laboratory…"), SystemText("ui.battlesettingsentries.entry.help.edit.an.isolated.scenario.start.launches.it.explicitly", "Edit an isolated scenario; Start launches it explicitly."), Action: new("open-battle-debug"), Enabled: BattleDebugAvailable), BattleDebugAvailable),
+                (new("gameplay-rules", SystemText("debug.battle.game-rules", "Current game rules"), SystemText("debug.battle.game-rules.help", "Adjust Draw, rewards, magic, damage, Rare Item and Scan rules."), Action: new("gameplay-rule-open"), Enabled: GameplayTuningAvailable), GameplayTuningAvailable)),
+            .. (ConnectedDebugToolsOnly && _writePreferences is null ? [] : HostSettingsEntries("Battle policy", "Random encounters"))
+        ];
     }
 
     private static int MinimumAdditionalEnemies(UiPreferences preferences)

@@ -16,15 +16,19 @@ public sealed partial class MenuController
     private bool guardianResetAll;
     private Func<NativeCharacterVitals?>? readGuardianResetVitals;
     private Func<int, string>? readGuardianResetName;
+    private Func<bool>? canResetGuardianProgress;
+    private Func<string>? guardianResetUnavailable;
     private Action<IReadOnlyCollection<int>>? applyGuardianReset;
 
     private bool IsGuardianForceResetScreen => ScreenId is GuardianForceResetScreen or GuardianForceResetReview;
 
-    internal void ConnectGuardianForceReset(Func<NativeCharacterVitals?> readVitals, Func<int, string> readName, Action<IReadOnlyCollection<int>> apply)
+    internal void ConnectGuardianForceReset(Func<NativeCharacterVitals?> readVitals, Func<int, string> readName, Action<IReadOnlyCollection<int>> apply, Func<bool>? available = null, Func<string>? unavailable = null)
     {
         readGuardianResetVitals = readVitals;
         readGuardianResetName = readName;
         applyGuardianReset = apply;
+        canResetGuardianProgress = available;
+        guardianResetUnavailable = unavailable;
 
         foreach (string screen in new[] { GuardianForceResetScreen, GuardianForceResetReview })
         {
@@ -40,7 +44,10 @@ public sealed partial class MenuController
     }
 
     internal MenuEntry GuardianForceResetEntry() => new(GuardianForceResetScreen, GfResetText("title", GuardianForceResetTitle),
-        GfResetText("help", GuardianForceResetHelp), Action: new("gf-reset-open"), Enabled: readGuardianResetVitals?.Invoke() is not null);
+        GfResetText("help", GuardianForceResetHelp), Action: new("gf-reset-open"), Enabled: canResetGuardianProgress?.Invoke() ?? readGuardianResetVitals?.Invoke() is not null)
+    {
+        DisabledReason = guardianResetUnavailable?.Invoke()
+    };
 
     private string GfResetText(string key, string fallback) => SystemText("debug.gf-reset." + key, fallback);
 
@@ -74,6 +81,8 @@ public sealed partial class MenuController
     private UiElement BuildGuardianForceReset()
     {
         UiList commands = SecondaryCommands(40, 20);
+        commands.AutoRowHeight = true;
+        commands.TextFlow = UiTextFlow.Wrap;
         string title = SelectedEntry?.Label ?? CurrentScreen.Title;
         string details = SelectedEntry?.Help ?? GfResetText("help", GuardianForceResetHelp);
         if (ScreenId == GuardianForceResetReview)
@@ -100,10 +109,14 @@ public sealed partial class MenuController
 
     private bool ExecuteGuardianForceReset(MenuAction action)
     {
-        if (action.Kind == "gf-reset-open" && readGuardianResetVitals?.Invoke() is not null)
+        if (action.Kind == "gf-reset-open")
         {
-            guardianResetSelected.Clear();
-            Push(GuardianForceResetScreen);
+            if (IsOpen && ScreenId == "debug-session" && readGuardianResetVitals?.Invoke() is not null)
+            {
+                guardianResetSelected.Clear();
+                guardianResetPending = [];
+                Push(GuardianForceResetScreen);
+            }
             return true;
         }
         if (!IsGuardianForceResetScreen || readGuardianResetVitals?.Invoke() is not { } vitals)

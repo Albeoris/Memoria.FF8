@@ -2,6 +2,7 @@ using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Media;
 using Memoria.FF8.Rendering;
 using Microsoft.Xna.Framework;
@@ -82,23 +83,34 @@ public sealed class Ff7BattleGpuTests
         }
         Ff7BattleSession battle = Assert.IsType<Ff7BattleSession>(session.Battle);
         Assert.Equal(300, battle.Formation.FormationId);
+        Draw();
+        for (int frame = 0; frame < 240 && scene.IsBattleEntryTransitionActive; frame++)
+        {
+            scene.Update(new GameTime(TimeSpan.FromSeconds((frame + 1) / 60d), TimeSpan.FromSeconds(1d / 60)), default);
+            Assert.Null(scene.Error);
+        }
+        Assert.False(scene.IsBattleEntryTransitionActive);
         Color[] first = Draw();
-        Assert.True(first.Take(320 * 150).Select(pixel => pixel.PackedValue).Distinct().Count() > 16);
+        int arenaColors = first.Take(320 * 150).Select(pixel => pixel.PackedValue).Distinct().Count();
+        Assert.True(arenaColors > 16, $"The original arena drew only {arenaColors} distinct colors.");
         for (int tick = 0; tick < 7; tick++)
         {
             session.AdvanceTick();
         }
         Color[] next = Draw();
-        Assert.True(first.Take(320 * 150).Zip(next).Count(pair => pair.First.PackedValue != pair.Second.PackedValue) > 16);
+        int changedPixels = first.Take(320 * 150).Zip(next).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
+        Assert.True(changedPixels > 16, $"Seven battle callbacks changed only {changedPixels} native scene pixels.");
 
         long beforeDebug = battle.Tick;
         Press(Keys.F2);
-        Assert.True(scene.IsDebugMenuOpen);
-        Press(Keys.Up);
+        MenuController room = Assert.IsType<MenuController>(scene.ActiveDebugRoom);
+        room.SelectEntry("debug-room", "debug-battle");
+        Press(Keys.Enter);
+        room.SelectEntry("debug-battle", "Random encounters");
         Press(Keys.Enter);
         Assert.False(session.Progress.RandomEncountersEnabled);
-        Press(Keys.Up);
-        Press(Keys.Enter);
+        room.SelectEntry("debug-battle", "Battle policy");
+        Press(Keys.Right);
         Assert.False(session.Progress.FullCombatEnabled);
         Ff7SessionSave saved = session.Capture();
         Assert.False(saved.Progress.RandomEncountersEnabled);
@@ -106,6 +118,8 @@ public sealed class Ff7BattleGpuTests
         Assert.NotNull(saved.Battle);
         Assert.Same(battle, session.Battle);
         Assert.Equal(beforeDebug, battle.Tick);
+        Press(Keys.F2);
+        Assert.Equal("debug-room", room.ScreenId);
         Press(Keys.F2);
         Assert.False(scene.IsDebugMenuOpen);
         Assert.Same(battle, session.Battle);

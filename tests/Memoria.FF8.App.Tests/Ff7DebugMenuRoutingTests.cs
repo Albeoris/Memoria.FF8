@@ -18,6 +18,7 @@ public sealed class Ff7DebugMenuRoutingTests
         Ff7Scene scene = CreateTitle();
         int continued = 0;
         scene.ContinueRequested += () => continued++;
+        scene.WorldSwitchRequested += _ => throw new InvalidOperationException("The title cannot switch worlds.");
         Sample(scene);
         Sample(scene, Keys.F2);
         Assert.True(scene.IsDebugMenuOpen);
@@ -31,26 +32,6 @@ public sealed class Ff7DebugMenuRoutingTests
         Sample(scene);
         Sample(scene, Keys.F2);
         Assert.False(scene.IsDebugMenuOpen);
-    }
-
-    [Fact]
-    public void HostDebugRequestOwnsTheOpeningCallbackAndDrainsConfirm()
-    {
-        Ff7Scene scene = CreateTitle();
-        scene.UseHostDebugMenu = true;
-        int opened = 0;
-        int continued = 0;
-        scene.DebugMenuRequested += () => opened++;
-        scene.ContinueRequested += () => continued++;
-        Sample(scene);
-        Sample(scene, Keys.Down);
-        Sample(scene);
-        Sample(scene, Keys.F2, Keys.J);
-        Assert.Equal(1, opened);
-        Assert.Equal(0, continued);
-        Assert.False(scene.IsDebugMenuOpen);
-        Sample(scene, Keys.J);
-        Assert.Equal(0, continued);
     }
 
     [Fact]
@@ -60,17 +41,14 @@ public sealed class Ff7DebugMenuRoutingTests
         int traces = 0;
         scene.PerformanceTraceRequested += () => traces++;
         Sample(scene);
-        Sample(scene, Keys.F2);
-        Sample(scene);
-        Sample(scene, Keys.J);
+        Sample(scene, Keys.F2, Keys.J);
         Assert.Equal(0, traces);
-        Assert.True(scene.IsDebugMenuOpen);
-        Sample(scene);
-        Sample(scene, Keys.Left);
-        Sample(scene);
-        Sample(scene, Keys.Down);
-        Sample(scene);
-        Sample(scene, Keys.Down);
+        MenuController menu = Assert.IsType<MenuController>(scene.ActiveDebugRoom);
+        Assert.Equal("debug-room", menu.ScreenId);
+        menu.SelectEntry("debug-room", "debug-diagnostics");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("debug-diagnostics", menu.ScreenId);
+        menu.SelectEntry("debug-diagnostics", "start-fps-trace");
         Sample(scene);
         Sample(scene, Keys.J);
         Assert.Equal(1, traces);
@@ -79,32 +57,26 @@ public sealed class Ff7DebugMenuRoutingTests
     }
 
     [Fact]
-    public void CompactDrawersCloseBeforeTheTraceCommandCanStartTheHost()
+    public void CompactInspectorClosesBeforeTheRoom()
     {
         Ff7Scene scene = CreateTitle();
         UiPreferences appearance = new() { TextScale = 150, UiFontSize = 32 };
-        int traces = 0;
-        scene.PerformanceTraceRequested += () => traces++;
+        Set(scene, "dialoguePreferences", (Func<UiPreferences>)(() => appearance));
+        scene.PerformanceTraceRequested += () => { };
         Sample(scene);
         Sample(scene, Keys.F2);
-        UiView view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-sections");
-        view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-navigation-back");
-        view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-sections");
-        view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-family-3");
-        view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-details");
-        view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-command-6");
-        Assert.Equal(0, traces);
-        view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-inspector-back");
-        view = scene.BuildDebugMenuView(1280, 720, appearance);
-        Click(view, "ff7-debug-command-6");
-        Assert.Equal(1, traces);
+        MenuController menu = Assert.IsType<MenuController>(scene.ActiveDebugRoom);
+        menu.PrepareViewport(1280, 720);
+        UiView view = menu.BuildView();
+        Click(view, "settings-details");
+        UiSettingsWorkspace workspace = Assert.IsType<UiSettingsWorkspace>(Find(view.Root, "settings-workspace"));
+        Assert.True(workspace.InspectorOpen);
+        Sample(scene);
+        Sample(scene, Keys.F2);
+        Assert.True(scene.IsDebugMenuOpen);
+        Assert.False(workspace.InspectorOpen);
+        Sample(scene);
+        Sample(scene, Keys.F2);
         Assert.False(scene.IsDebugMenuOpen);
     }
 
@@ -116,16 +88,22 @@ public sealed class Ff7DebugMenuRoutingTests
     {
         Ff7Scene scene = CreateTitle();
         UiPreferences appearance = new() { TextScale = textScale };
-        UiView view = scene.BuildDebugMenuView(width, height, appearance);
-        UiElement save = Assert.IsAssignableFrom<UiElement>(Find(view.Root, "ff7-debug-command-0"));
+        Set(scene, "dialoguePreferences", (Func<UiPreferences>)(() => appearance));
+        scene.PerformanceTraceRequested += () => { };
+        Sample(scene);
+        Sample(scene, Keys.F2);
+        MenuController menu = Assert.IsType<MenuController>(scene.ActiveDebugRoom);
+        menu.PrepareViewport(width, height);
+        UiView view = menu.BuildView();
+        UiElement diagnostics = Assert.IsAssignableFrom<UiElement>(Find(view.Root, "debug-diagnostics"));
         float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
         VectorUiTheme theme = new() { PanelBackgroundAlpha = 160 };
         using SKBitmap first = new(width, height);
         using SKBitmap second = new(width, height);
         Draw(first, SKColors.Magenta);
         Draw(second, SKColors.Lime);
-        int commandX = (int)(save.Bounds.Right * scale) - 5;
-        int commandY = (int)((save.Bounds.Y + save.Bounds.Height / 2) * scale);
+        int commandX = (int)(diagnostics.Bounds.Right * scale) - 5;
+        int commandY = (int)((diagnostics.Bounds.Y + diagnostics.Bounds.Height / 2) * scale);
         (int X, int Y)[] points = [(2, 2), (width / 2, 36 * height / 720), (commandX, commandY), (width / 2, height - 10)];
         Assert.All(points, point => Assert.Equal(first.GetPixel(point.X, point.Y), second.GetPixel(point.X, point.Y)));
         Assert.Equal(SKColors.Black, first.GetPixel(2, 2));
@@ -135,7 +113,7 @@ public sealed class Ff7DebugMenuRoutingTests
         {
             using BattlePreviewCanvas canvas = new(bitmap);
             canvas.Fill(new UiRect(0, 0, width, height), new UiColor(titleArtwork.Red, titleArtwork.Green, titleArtwork.Blue));
-            view.Draw(canvas, theme);
+            scene.DrawDebugRoom(canvas, theme, width, height);
         }
     }
 

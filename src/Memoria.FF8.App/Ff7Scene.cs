@@ -46,8 +46,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private static readonly string[] TitleChoices = ["New Game", "Continue", "Config"];
     private static readonly string[] TitleChoicesWithReturn = ["New Game", "Continue", "Config", "Return to FFVIII"];
     private int titleSelection;
-    private bool debugMenu;
-    private int debugSelection;
+    private bool debugMenu => debugRoom?.IsOpen == true;
     private readonly NoticeWindow noticeWindow = new();
     private string? error;
     private bool focusPaused;
@@ -78,7 +77,6 @@ internal sealed partial class Ff7Scene : IDisposable
     public bool CanSave => error is null && Session?.CanSave == true;
     internal bool CanSaveMemoria => error is null && Session?.CanSaveMemoria == true;
     public bool IsTitle => Session is null;
-    public bool UseHostDebugMenu { get; set; }
     public int RenderLimit { get; set; } = 2048;
     public bool IsDebugMenuOpen => debugMenu;
     internal void InvalidateGraphicsPresentation()
@@ -91,7 +89,6 @@ internal sealed partial class Ff7Scene : IDisposable
     public event Action<InputFrame>? PlayerSaveRequested;
     public event Action<CombinedSessionSave>? WorldSwitchRequested;
     public event Action? ContinueRequested;
-    public event Action? DebugMenuRequested;
 
     public void SuppressInitialPresses()
     {
@@ -236,46 +233,36 @@ internal sealed partial class Ff7Scene : IDisposable
                 PlayerSaveRequested.Invoke(semanticInput);
                 return;
             }
-            if (sharedInput.DebugRoomRequested && ActivePlayerMenu?.IsCapturingControls != true)
+            if (sharedInput.DebugRoomRequested && ActivePlayerMenu?.IsCapturingControls != true && debugRoom?.IsCapturingControls != true && debugRoom?.IsSettingsModalOpen != true)
             {
-                if (IsPlayerMenuOpen)
+                if (debugRoom is { IsOpen: true } room)
                 {
-                    ClosePlayerMenu();
-                }
-                pendingPressedKeys = 0;
-                sharedInput.SuppressHeldUiInput();
-                if (UseHostDebugMenu)
-                {
-                    DebugMenuRequested?.Invoke();
-                    return;
-                }
-                debugMenu = !debugMenu;
-                guardianForceResetMenu = null;
-                debugView = null;
-                debugNavigationOpen = false;
-                debugInspectorOpen = false;
-                SelectDebugFamily(0);
-                debugPointerPressed = true;
-                SetAudioPaused(debugMenu);
-                noticeWindow.Clear();
-                if (debugMenu)
-                {
-                    movie?.Suspend();
+                    room.Navigate(MenuInput.Cancel);
+                    if (!room.IsOpen)
+                    {
+                        EndDebugRoomPresentation();
+                    }
                 }
                 else
                 {
-                    movie?.Resume();
+                    if (IsPlayerMenuOpen)
+                    {
+                        ClosePlayerMenu();
+                    }
+                    pendingPressedKeys = 0;
+                    sharedInput.SuppressHeldUiInput();
+                    OpenDebugRoom();
                 }
-                return;
-            }
-            if (error is not null)
-            {
-                UpdateErrorPresentation();
                 return;
             }
             if (debugMenu)
             {
                 UpdateDebugMenu(keys, pad);
+                return;
+            }
+            if (error is not null)
+            {
+                UpdateErrorPresentation();
                 return;
             }
             if (Session is null)
@@ -554,7 +541,7 @@ internal sealed partial class Ff7Scene : IDisposable
             DrawMovieSkipHint(windowBounds);
             if (debugMenu)
             {
-                DrawDebugMenu(batch, windowBounds);
+                DrawSharedDebugMenu(windowBounds);
             }
             if (!battleEntrySource && !debugMenu && dialogueCanvas is not null && noticeWindow.Text is { } notice)
             {
@@ -641,8 +628,8 @@ internal sealed partial class Ff7Scene : IDisposable
         reportCheckpoint = null;
         error = null;
         noticeWindow.Clear();
-        debugMenu = false;
-        guardianForceResetMenu = null;
+        debugRoom?.Close();
+        debugRoom = null;
         tickRemainder = 0;
         RememberReportCheckpoint();
     }
@@ -800,122 +787,6 @@ internal sealed partial class Ff7Scene : IDisposable
         }
     }
 
-    private void UpdateDebugMenu(KeyboardState keys, GamePadState pad)
-    {
-        if (guardianForceResetMenu is { IsOpen: true } menu)
-        {
-            UpdateSharedMenuInput(menu, keys, pad, ref debugPointerPressed);
-            if (!menu.IsOpen)
-            {
-                guardianForceResetMenu = null;
-                sharedInput.SuppressHeldUiInput();
-            }
-            return;
-        }
-        if (semanticInput.Cancel)
-        {
-            if (debugNavigationOpen || debugInspectorOpen)
-            {
-                debugNavigationOpen = false;
-                debugInspectorOpen = false;
-                return;
-            }
-            debugMenu = false;
-            movie?.Resume();
-            SetAudioPaused(false);
-            return;
-        }
-        if (semanticInput.MenuHorizontal != 0)
-        {
-            SelectDebugFamily(debugFamily + Math.Sign(semanticInput.MenuHorizontal));
-            debugNavigationOpen = false;
-            debugInspectorOpen = false;
-        }
-        if (debugInspectorOpen && (semanticInput.MenuVertical != 0 || semanticInput.MenuPage != 0))
-        {
-            float scroll = semanticInput.MenuPage != 0 ? semanticInput.MenuPage * 250 : semanticInput.MenuVertical * 46;
-            debugInspectorScroll?.ScrollBy(scroll);
-        }
-        else if (semanticInput.MenuVertical != 0)
-        {
-            int[] visible = DebugCommands.ToArray();
-            int direction = Math.Sign(semanticInput.MenuVertical);
-            int current = Array.IndexOf(visible, debugSelection);
-            int next = current < 0 ? direction > 0 ? 0 : visible.Length - 1 : (current + direction + visible.Length) % visible.Length;
-            debugSelection = visible[next];
-            debugInspectorOffset = 0;
-        }
-        if (semanticInput.Confirm && !debugNavigationOpen && !debugInspectorOpen)
-        {
-            ActivateDebugSelection();
-        }
-        if (debugMenu)
-        {
-            UpdateDebugPointer();
-        }
-    }
-
-    private void ActivateDebugSelection()
-    {
-        if (!DebugCommandEnabled(debugSelection))
-        {
-            return;
-        }
-        if (debugSelection == GuardianForceResetDebugCommand)
-        {
-            OpenGuestGuardianForceReset();
-            return;
-        }
-        if (debugSelection == PerformanceTraceDebugCommand && PerformanceTraceRequested is not null)
-        {
-            debugMenu = false;
-            SetAudioPaused(false);
-            movie?.Resume();
-            sharedInput.SuppressHeldUiInput();
-            PerformanceTraceRequested.Invoke();
-            return;
-        }
-        if (debugSelection == BattlePolicyDebugCommand)
-        {
-            if (Session is { } session)
-            {
-                session.SetFullCombatEnabled(!session.Progress.FullCombatEnabled);
-                ShowNotice(session.Progress.FullCombatEnabled ? DebugText("debug.ff7.battle.full.notice", "Full combat is enabled for the next battle.") : DebugText("debug.ff7.battle.automatic.notice", "Instant victory is enabled for the next battle."));
-            }
-            return;
-        }
-        if (debugSelection == RandomEncountersDebugCommand)
-        {
-            if (Session is { } session)
-            {
-                session.SetRandomEncountersEnabled(!session.Progress.RandomEncountersEnabled);
-                ShowNotice(session.Progress.RandomEncountersEnabled ? DebugText("debug.ff7.battle.encounters.enabled", "Native random encounters are enabled.") : DebugText("debug.ff7.battle.encounters.disabled", "Random encounters are disabled. Scripted battles remain enabled."));
-            }
-            return;
-        }
-        if (debugSelection == 3)
-        {
-            ApplyAutoPlayCommand(autoPlay?.Running == true && !autoPlay.Paused ? "pause" : "start");
-            debugMenu = false;
-            SetAudioPaused(false);
-            movie?.Resume();
-            return;
-        }
-        if (debugSelection == 2)
-        {
-            ToggleDialoguePresentation();
-            return;
-        }
-        if (debugSelection == 0)
-        {
-            SaveRequested?.Invoke(Capture());
-        }
-        else
-        {
-            WorldSwitchRequested?.Invoke(Capture());
-        }
-    }
-
     private void DrawTitle(SpriteBatch batch, Rectangle windowBounds)
     {
         SystemTextRenderer text = dialogueText ?? throw new InvalidOperationException("FFVII title requires shared text presentation.");
@@ -937,11 +808,6 @@ internal sealed partial class Ff7Scene : IDisposable
                 dialogueCanvas?.MenuPointer(new UiRect(windowBounds.Center.X - measured.X / 2 - pointerHeight * 1.8f, y + (measured.Y - pointerHeight) / 2, pointerHeight * 1.5f, pointerHeight));
             }
         }
-    }
-
-    private void DrawDebugMenu(SpriteBatch batch, Rectangle bounds)
-    {
-        DrawSharedDebugMenu(bounds);
     }
 
     private void DrawPlain(SpriteBatch batch, string value, int x, int y, Rectangle bounds, int color = 7)
@@ -1083,6 +949,7 @@ internal sealed partial class Ff7Scene : IDisposable
         reportClipboard.Dispose();
         DisposeBattleArchives();
         arenaSurfaceCapture?.Dispose();
+        battleCopyRenderer?.Dispose();
         ReleaseHighwayVisuals();
         if (ownsAudioOutput)
         {

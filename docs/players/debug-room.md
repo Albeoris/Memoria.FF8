@@ -2,19 +2,19 @@
 
 [Documentation](../README.md) / Players
 
-Press **F2** to open Debug Room, or change its binding in [Controls](controls.md). Some tools are available only while a session has the state they need. Distinguish settings for the current game from isolated previews and laboratory scenarios.
+Press **F2** to open Debug Room, or change its binding in [Controls](controls.md). FFVII and FFVIII share the same Debug Room. Its sections show the tools that the current game supports. Tools can be unavailable at specific points in a session.
 
 ## Sections
 
 | Section | Purpose |
 | --- | --- |
-| Session | Rename characters in the current game. |
+| Session | Edit supported character names or reset Guardian Force progress. |
 | Battle | Set encounter rules, edit party weapons and Limit Breaks, adjust current-game rules or launch an isolated laboratory scenario. |
 | Scene and resources | Inspect the current field, textures and [models](../modding/model-mods.md). Open the 3D field, lighting or mod tools. |
 | Interface and translation | Try the menu gallery or open the translation workbench. Gallery changes stay in the example. |
 | Diagnostics | Record frame timings, control automated play and edit developer shortcuts. |
 
-The first command on the main page switches worlds, and **Quit** at the bottom returns to the title screen. The main page also offers frame timing capture and outcome commands for the active battle or card match. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
+**Switch world** opens world switching where the game allows it. **Quit** returns to the title screen in FFVIII. The main page also offers frame timing capture and outcome commands on hosts that support them. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
 
 ## Recording low FPS
 
@@ -55,6 +55,12 @@ Choose **Textures** for current-scene, installation-wide or selected texture exp
 The Session name list edits characters, Guardian Forces and other supported named subjects. Select a name, enter a draft using the keyboard or character grid, then Save. Cancel discards the draft; it does not revert earlier saved changes. Names support 1–20 Unicode text elements, with blank names, invalid Unicode and control characters rejected.
 
 This edits the running session without advancing simulation frames. Save the game to retain the changes in a game snapshot. Naming is available in an eligible field or world session, and is disabled during active battles, title/movie sessions and faulted fields.
+
+## Reset Guardian Force progress
+
+Choose **Session / Reset Guardian Force progress**, select the Guardian Forces, then choose **Reset selected**. **Reset all** includes the entire roster. Review and confirm to reset EXP and level and restore each character’s starting compatibility. Learned abilities and AP are retained.
+
+In FFVIII, the editor updates the current session. In FFVII, it updates the suspended FFVIII playthrough when FFVIII guests are in the party. An active or pending encounter blocks edits. Field scripts may disable the normal party menu while this Debug Room tool remains available. Save normally to keep changes.
 
 ## Weapons & Limit Breaks
 

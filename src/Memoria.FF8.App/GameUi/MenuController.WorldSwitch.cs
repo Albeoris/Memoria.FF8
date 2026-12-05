@@ -4,16 +4,20 @@ public sealed partial class MenuController
 {
     private Func<string?>? worldSwitchUnavailable;
     private Action? switchWorld;
+    private Func<string>? worldSwitchLabel;
+    private Func<string>? worldSwitchDescription;
 
     public bool WorldSwitchAvailable => worldSwitchUnavailable is not null && worldSwitchUnavailable() is null;
     public string WorldSwitchHelp => worldSwitchUnavailable is null
         ? "World switching is unavailable in this menu."
-        : worldSwitchUnavailable() ?? "Continue the FFVII story. Each world retains its own progress.";
+        : worldSwitchUnavailable() ?? worldSwitchDescription?.Invoke() ?? "Continue the FFVII story. Each world retains its own progress.";
 
-    public void ConnectWorldSwitch(Func<string?> unavailable, Action open)
+    public void ConnectWorldSwitch(Func<string?> unavailable, Action open, Func<string>? label = null, Func<string>? description = null)
     {
         worldSwitchUnavailable = unavailable;
         switchWorld = open;
+        worldSwitchLabel = label;
+        worldSwitchDescription = description;
         _view = null;
     }
 

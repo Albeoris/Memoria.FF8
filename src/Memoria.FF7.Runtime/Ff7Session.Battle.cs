@@ -26,6 +26,7 @@ public sealed partial class Ff7Session
     private readonly HashSet<ushort> scannedEnemies = [];
 
     public Ff7BattleSession? Battle { get; private set; }
+    public bool HasPendingOrActiveBattle => Battle is not null || Host.HasUnfinishedBattle || World?.PendingBattle is not null;
     public Func<IReadOnlyList<Ff7BattleGuestSlotState>>? PrepareOpeningBattleGuests { get; set; }
     public Action? CancelOpeningBattleGuests { get; set; }
     private Ff7EnemyExtensionCatalog? enemyExtensions;
