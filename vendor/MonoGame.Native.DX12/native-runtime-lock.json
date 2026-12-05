@@ -29,5 +29,7 @@
     "profile": "DirectX_12"
   },
   "patchSha256": "906d94bcbecaf4255935a9e5fad578a68ab6a84d3172aea831a468defa006c62",
+  "texturePatchSha256": "36c7b3d14e54209d29e95aa59f5e473eabdbb44f6d4085ab37999c4e71ed201e",
+  "additionalExports": ["MGG_Texture_GetBc7SurfaceFormat"],
   "referencePackageSha512": "KpgsYp1OQQqojrBpD+pAN2AeZ54l4/3Q0C9UrTAvC8SUCCJjaNcon6AuxKceR2xzYfzbSbv7gVAYq0Emu8Vexg=="
 }

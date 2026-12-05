@@ -45,7 +45,10 @@ if ($env:MEMORIA_NUGET_FEED) {
 }
 $source = Join-Path $BuildDirectory 'source'
 $nativeBuild = Join-Path $BuildDirectory 'build'
-$patch = Join-Path $recipe 'RenderTargetMSAA.patch'
+$patches = @(
+    @{ File = 'RenderTargetMSAA.patch'; Sha256 = $lock.patchSha256 },
+    @{ File = 'Bc7Textures.patch'; Sha256 = $lock.texturePatchSha256 }
+)
 function Invoke-Checked([string]$Command, [string[]]$Arguments) {
     & $Command @Arguments
     if ($LASTEXITCODE -ne 0) {
@@ -61,10 +64,12 @@ function Assert-Revision([string]$Directory, [string]$Revision) {
         throw "Unexpected source revision; expected $Revision."
     }
 }
-$patchText = [IO.File]::ReadAllText($patch).Replace("`r`n", "`n")
-$patchHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($patchText))).ToLowerInvariant()
-if ($patchHash -cne $lock.patchSha256) {
-    throw 'The native patch does not match its locked hash.'
+foreach ($patch in $patches) {
+    $patch.Text = [IO.File]::ReadAllText((Join-Path $recipe $patch.File)).Replace("`r`n", "`n")
+    $patchHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($patch.Text))).ToLowerInvariant()
+    if ($patchHash -cne $patch.Sha256) {
+        throw "The native patch $($patch.File) does not match its locked hash."
+    }
 }
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 if (!(Test-Path -LiteralPath $vswhere)) {
@@ -96,8 +101,6 @@ if (!(Test-Path -LiteralPath (Join-Path $source '.git'))) {
     Invoke-Checked git @('-C', $source, 'checkout', '--detach', $lock.upstream.commit)
 }
 Assert-Revision $source $lock.upstream.commit
-$patch = Join-Path $BuildDirectory 'render-target-msaa.patch'
-[IO.File]::WriteAllText($patch, $patchText, [Text.UTF8Encoding]::new($false))
 Invoke-Checked git @('-C', $source, 'submodule', 'update', '--init', '--depth', '1', 'native/monogame/external/sdl2', 'external/stb')
 Invoke-Checked git @('-C', (Join-Path $source 'native/monogame/external/sdl2'), 'submodule', 'update', '--init', '--depth', '1', 'sdl')
 foreach ($dependency in $lock.dependencies) {
@@ -105,17 +108,21 @@ foreach ($dependency in $lock.dependencies) {
     Assert-Revision $directory $dependency.commit
     Invoke-Checked git @('-C', $directory, 'diff', '--exit-code')
 }
-& git -C $source apply --check $patch 2>$null
-if ($LASTEXITCODE -eq 0) {
-    Invoke-Checked git @('-C', $source, 'apply', $patch)
-}
-else {
-    & git -C $source apply --reverse --check $patch 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw 'The native source cache differs from the pinned source and patch.'
+foreach ($patch in $patches) {
+    $path = Join-Path $BuildDirectory $patch.File
+    [IO.File]::WriteAllText($path, $patch.Text, [Text.UTF8Encoding]::new($false))
+    & git -C $source apply --check $path 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Invoke-Checked git @('-C', $source, 'apply', $path)
+    }
+    else {
+        & git -C $source apply --reverse --check $path 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw "The native source cache differs from the pinned patch $($patch.File)."
+        }
     }
 }
-$expectedChanges = @('native/monogame/directx12/CommandContext.cpp', 'native/monogame/directx12/CommandContext.h', 'native/monogame/directx12/MGG_DX12.cpp')
+$expectedChanges = @('native/monogame/directx12/CommandContext.cpp', 'native/monogame/directx12/CommandContext.h', 'native/monogame/directx12/MGG_DX12.cpp', 'native/monogame/directx12/GraphicsEnums.cpp', 'native/monogame/include/api_enums.h')
 $changed = @(& git -C $source diff --name-only)
 if ($LASTEXITCODE -ne 0 -or @($changed | Where-Object { $_ -notin $expectedChanges }).Count -ne 0) {
     throw 'Unexpected modified upstream source files.'
@@ -179,8 +186,9 @@ function Get-Exports([string]$Path) {
 }
 $exports = @(Get-Exports $dll)
 $referenceExports = @(Get-Exports (Join-Path $referenceDirectory 'runtimes/win-x64/native/mgruntime.dll'))
-if ($exports.Count -eq 0 -or (Compare-Object $exports $referenceExports)) {
-    throw 'The native ABI differs from MonoGame 3.8.5.1.'
+$expectedExports = @($referenceExports + @($lock.additionalExports) | Sort-Object)
+if ($exports.Count -eq 0 -or (Compare-Object $exports $expectedExports)) {
+    throw 'The native ABI differs from MonoGame 3.8.5.1 and its locked extensions.'
 }
 $imports = @(& $dumpbin /dependents $dll | ForEach-Object {
     if ($_ -match '^\s*(\S+\.dll)\s*$') {
@@ -201,6 +209,7 @@ $receipt = [ordered]@{
     dependencies = $lock.dependencies
     shaderCompiler = $lock.shaderCompiler
     patchSha256 = $lock.patchSha256
+    texturePatchSha256 = $lock.texturePatchSha256
     recipeSha256 = Get-Hash (Join-Path $recipe 'CMakeLists.txt')
     buildScriptSha256 = Get-Hash $PSCommandPath
     toolchain = [ordered]@{
@@ -211,6 +220,7 @@ $receipt = [ordered]@{
     }
     configuration = 'Release'
     exportedSymbols = $exports.Count
+    additionalExports = $lock.additionalExports
     nativeImports = $imports
     files = @([ordered]@{ path = 'mgruntime.dll'; sha256 = Get-Hash $dll })
 }

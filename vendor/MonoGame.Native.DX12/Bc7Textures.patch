@@ -1,0 +1,54 @@
+diff --git a/native/monogame/include/api_enums.h b/native/monogame/include/api_enums.h
+--- a/native/monogame/include/api_enums.h
++++ b/native/monogame/include/api_enums.h
+@@ -73,6 +73,7 @@
+     Astc8X8Rgba = 99,
+     Astc10X10Rgba = 100,
+     Astc12X12Rgba = 101,
++    Bc7Unorm = 102,
+ };
+ 
+ enum class MGDepthFormat : mgint
+diff --git a/native/monogame/directx12/GraphicsEnums.cpp b/native/monogame/directx12/GraphicsEnums.cpp
+--- a/native/monogame/directx12/GraphicsEnums.cpp
++++ b/native/monogame/directx12/GraphicsEnums.cpp
+@@ -26,6 +26,8 @@
+         return DXGI_FORMAT_BC2_UNORM;
+     case MGSurfaceFormat::Dxt5:
+         return DXGI_FORMAT_BC3_UNORM;
++    case MGSurfaceFormat::Bc7Unorm:
++        return DXGI_FORMAT_BC7_UNORM;
+     case MGSurfaceFormat::Dxt1SRgb:
+         return DXGI_FORMAT_BC1_UNORM_SRGB;
+     case MGSurfaceFormat::Dxt3SRgb:
+diff --git a/native/monogame/directx12/MGG_DX12.cpp b/native/monogame/directx12/MGG_DX12.cpp
+--- a/native/monogame/directx12/MGG_DX12.cpp
++++ b/native/monogame/directx12/MGG_DX12.cpp
+@@ -1836,6 +1836,11 @@
+ 		}
+ 	}
+ 	readback->Unmap(0, nullptr);
++}
++
++MG_EXPORT mgint MGG_Texture_GetBc7SurfaceFormat()
++{
++	return static_cast<mgint>(MGSurfaceFormat::Bc7Unorm);
+ }
+ 
+ MGG_Texture* MGG_Texture_Create(
+@@ -1983,6 +1988,7 @@
+ 	case MGSurfaceFormat::Dxt3SRgb:
+ 	case MGSurfaceFormat::Dxt5:
+ 	case MGSurfaceFormat::Dxt5SRgb:
++	case MGSurfaceFormat::Bc7Unorm:
+ 	case MGSurfaceFormat::RgbaAtcExplicitAlpha:
+ 	case MGSurfaceFormat::RgbaAtcInterpolatedAlpha:
+ 	case MGSurfaceFormat::Rgba8Etc2:
+@@ -2043,6 +2049,7 @@
+ 	case MGSurfaceFormat::Dxt3SRgb:
+ 	case MGSurfaceFormat::Dxt5:
+ 	case MGSurfaceFormat::Dxt5SRgb:
++	case MGSurfaceFormat::Bc7Unorm:
+ 	case MGSurfaceFormat::RgbPvrtc4Bpp:
+ 	case MGSurfaceFormat::RgbaPvrtc4Bpp:
+ 		pitch = ((width + 3) / 4) * size;

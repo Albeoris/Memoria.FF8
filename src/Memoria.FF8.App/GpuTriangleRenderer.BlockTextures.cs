@@ -70,7 +70,9 @@ public sealed partial class GpuTriangleRenderer
 
     private Texture2D? CreateBlockTexture(PixelImage image, Bc7TextureLevel source)
     {
-#if MEMORIA_NATIVE
+#if MEMORIA_DX12
+        return CreateDx12BlockTexture(image, source);
+#elif MEMORIA_NATIVE
         return null;
 #else
         if ((image.Width & 3) != 0 || (image.Height & 3) != 0 || device.Handle is not Direct3DDevice native)

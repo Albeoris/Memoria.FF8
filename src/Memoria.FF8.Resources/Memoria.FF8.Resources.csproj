@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Memoria.FF8.Assets" />
+    <InternalsVisibleTo Include="Memoria.FF8" />
     <InternalsVisibleTo Include="Memoria.FF8.App.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.Mods" />
     <EmbeddedResource Include="Localization/Menu/*.tsv" />

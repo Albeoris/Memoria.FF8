@@ -60,6 +60,7 @@ public sealed class Bc7TextureLevel
     public object? FileVersion { get; }
     public int MipIndex { get; }
     public ReadOnlySpan<byte> Blocks => blocks.Span;
+    internal ReadOnlyMemory<byte> EncodedLevel => blocks;
 
     /// <summary>Decodes a private pixel copy without opening the writable image.</summary>
     public Rgba32[] DecodePixels()

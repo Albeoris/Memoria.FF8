@@ -88,7 +88,7 @@ internal sealed partial class RecreateGame
 #if MEMORIA_DX12
         if (effectImages is not null)
         {
-            decodedUploads = PreparedBc7Upload.Prepare(effectImages.Images.Select(decoded => decoded.Image));
+            decodedUploads = PreparedBc7Upload.Prepare(effectImages.Images.Select(decoded => decoded.Image).Where(image => !GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)));
         }
 #endif
         BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, effectImages, decodedUploads);
