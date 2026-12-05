@@ -18,6 +18,11 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleActionMatrix? matrix = null;
         long referencedSlotBirth = 0;
+        NativeBattleScriptedLightingMemory? lastLighting = null;
+        NativeBattleModelRendererRegisters? lastFarColor = null;
+        NativeBattleVector lastNormal = default;
+        uint lastMaterial = 0;
+        NativeBattleScriptedNormalDepthColor.PreparedColor preparedColor = default;
         NativeBattleCommonPacketTransaction? commonTransaction = null;
         NativeBattlePrimitiveProcess? acceptedCommonProcess = null;
         NativeBattleWaterExecutionFrame? acceptedCommonFrame = null;
@@ -71,26 +76,47 @@ public sealed partial class BattlePresentationProcess
             NativeBattleEffectMemory memory = RequireWaterMemory();
             NativeBattleScriptedGraphicsMemory controls = memory.ScriptedGraphics ?? throw new NotSupportedException("Native cinematic grid projection requires its current depth-cue controls.");
             NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native cinematic grid projection requires its current camera projection.");
-            byte[] position = ReadNativeGridTemporary(current, vertex, 6);
-            NativeBattleModuleDepthCueVertex projected = NativeBattleModuleProjection.ProjectWithCue45FAA0(matrix ?? throw new InvalidOperationException("Native cinematic grid basis has not been prepared."), NativeBattleScriptedMeshPreparation.Vector(position), projection, controls.Dqa, controls.Dqb);
+            NativeBattleWaterTemporaryFrame temporary = current.TemporaryFrame;
+            temporary.Validate();
+            Span<byte> position = stackalloc byte[6];
+            temporary.ReadInto(checked((int)(vertex - temporary.Address)), position);
+            NativeBattleVector point = NativeBattleScriptedMeshPreparation.Vector(position);
+            NativeBattleModuleDepthCueVertex projected = NativeBattleModuleProjection.ProjectWithCue45FAA0(matrix ?? throw new InvalidOperationException("Native cinematic grid basis has not been prepared."), point, projection, controls.Dqa, controls.Dqb);
             current = StoreNativeGridDword(current, screen, projected.Projected.Screen);
             current = StoreNativeGridDword(current, flags, projected.Projected.Flags);
-            byte[] rawNormal = ReadNativeGridTemporary(current, normal, 6);
-            int normalOffset = checked((int)(normal - current.TemporaryFrame.Address));
-            byte[] normalBytes = new byte[8];
-            bool[] normalFlags = new bool[8];
-            current.TemporaryFrame.ReadWithKnownness(normalOffset, normalBytes, normalFlags);
-            ImmutableArray<byte> packedNormal = normalBytes.ToImmutableArray();
-            ImmutableArray<bool> normalKnown = normalFlags.ToImmutableArray();
-            uint command = BinaryPrimitives.ReadUInt32LittleEndian(ReadNativeGridTemporary(current, material, 4));
+            int normalOffset = checked((int)(normal - temporary.Address));
+            Span<byte> normalBytes = stackalloc byte[8];
+            Span<bool> normalFlags = stackalloc bool[8];
+            normalBytes.Clear();
+            normalFlags.Clear();
+            temporary.ReadWithKnownness(normalOffset, normalBytes, normalFlags);
+            if (normalFlags[..6].Contains(false))
+            {
+                temporary.ReadInto(normalOffset, normalBytes[..6]);
+            }
+            NativeBattleVector normalVector = NativeBattleScriptedMeshPreparation.Vector(normalBytes);
+            uint command = temporary.ReadUInt32(checked((int)(material - temporary.Address)));
             NativeBattleScriptedLightingMemory lighting = memory.ScriptedLighting ?? throw new NotSupportedException("Native cinematic grid projection requires its current lighting controls.");
             NativeBattleScriptedColorRegisters registers = memory.ScriptedColorRegisters ?? throw new NotSupportedException("Native cinematic grid projection requires its retained normal-color registers.");
-            registers = registers with { NormalInput = packedNormal, NormalInputKnown = normalKnown, Material = command };
+            ImmutableArray<byte> packedNormal = registers.NormalInput is { } priorNormal && priorNormal.AsSpan().SequenceEqual(normalBytes) ? priorNormal : ImmutableArray.Create<byte>(normalBytes);
+            ImmutableArray<bool> normalKnown = registers.NormalInputKnown is { } priorKnown && priorKnown.AsSpan().SequenceEqual(normalFlags) ? priorKnown : ImmutableArray.Create<bool>(normalFlags);
+            if (registers.NormalInput != packedNormal || registers.NormalInputKnown != normalKnown || registers.Material != command)
+            {
+                registers = registers with { NormalInput = packedNormal, NormalInputKnown = normalKnown, Material = command };
+            }
             NativeBattleModelRendererRegisters distant = memory.PrimitiveProcess?.ModelRendererRegisters ?? throw new NotSupportedException("Native cinematic grid projection requires its current far-color controls.");
-            registers = NativeBattleScriptedNormalDepthColor.Transform45EE80(lighting, NativeBattleScriptedMeshPreparation.Vector(rawNormal), command, unchecked((short)projected.Cue), distant, registers);
+            if (!ReferenceEquals(lighting, lastLighting) || !ReferenceEquals(distant, lastFarColor) || normalVector != lastNormal || command != lastMaterial)
+            {
+                preparedColor = NativeBattleScriptedNormalDepthColor.Prepare(lighting, normalVector, command, distant);
+                lastLighting = lighting;
+                lastFarColor = distant;
+                lastNormal = normalVector;
+                lastMaterial = command;
+            }
+            registers = NativeBattleScriptedNormalDepthColor.Transform45EE80(preparedColor, unchecked((short)projected.Cue), registers);
             NativeEffectMemory = memory with { ScriptedColorRegisters = registers };
             current = StoreNativeGridDword(current, color, registers.Rgb[2] ?? throw new NotSupportedException("Native cinematic grid projection did not publish its normal color."));
-            return new(current, projected.Projected.Depth >> 2) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix!, NativeBattleScriptedMeshPreparation.Vector(position)), projection) };
+            return new(current, projected.Projected.Depth >> 2) { PilotWorld = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix!, point), projection) };
         }, (current, output, ordering, batch) =>
         {
             NativeBattleEffectMemory previousMemory = RequireWaterMemory();
@@ -227,9 +253,6 @@ public sealed partial class BattlePresentationProcess
             }
         }
     }
-
-    private static byte[] ReadNativeGridTemporary(NativeBattleWaterExecutionFrame frame, uint address, int length)
-        => frame.ReadTemporary(checked((int)(address - frame.TemporaryFrame.Address)), length);
 
     private static NativeBattleWaterExecutionFrame StoreNativeGridDword(NativeBattleWaterExecutionFrame frame, uint address, uint value)
     {

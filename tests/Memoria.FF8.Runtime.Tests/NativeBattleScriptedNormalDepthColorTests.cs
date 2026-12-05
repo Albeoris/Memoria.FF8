@@ -20,6 +20,23 @@ public sealed class NativeBattleScriptedNormalDepthColorTests
     }
 
     [Fact]
+    public void Reused_lighting_interpolates_each_vertex_and_preserves_its_fifo_and_known_input()
+    {
+        NativeBattleScriptedColorRegisters initial = NativeBattleScriptedColorRegisters.Unknown() with
+        {
+            Rgb = [1u, 2u, 3u], NormalInput = [0, 16, 0, 16, 0, 16, 0, 0], NormalInputKnown = [true, true, true, true, true, true, false, false]
+        };
+        var prepared = NativeBattleScriptedNormalDepthColor.Prepare(Lighting(0), new(4096, 4096, 4096), 0x5A808080, new(1024, 1024, 1024, null, null));
+        NativeBattleScriptedColorRegisters first = NativeBattleScriptedNormalDepthColor.Transform45EE80(prepared, 0, initial);
+        NativeBattleScriptedColorRegisters second = NativeBattleScriptedNormalDepthColor.Transform45EE80(prepared, 2048, first);
+        NativeBattleScriptedColorRegisters third = NativeBattleScriptedNormalDepthColor.Transform45EE80(prepared, 4096, second);
+        Assert.Equal(new uint?[] { 0x5A808080u, 0x5A606060u, 0x5A404040u }, third.Rgb);
+        Assert.Equal(new int?[] { 1024, 1024, 1024 }, third.Mac);
+        Assert.Equal(initial.NormalInput, third.NormalInput);
+        Assert.Equal(initial.NormalInputKnown, third.NormalInputKnown);
+    }
+
+    [Fact]
     public void Negative_float_lighting_is_zero_before_interpolation_and_negative_cue_is_signed()
     {
         NativeBattleScriptedColorRegisters result = NativeBattleScriptedNormalDepthColor.Transform45EE80(Lighting(-8192), new(0, 0, 0), 0x7F808080, -2048, new(32, 32, 32, null, null), NativeBattleScriptedColorRegisters.Unknown());
