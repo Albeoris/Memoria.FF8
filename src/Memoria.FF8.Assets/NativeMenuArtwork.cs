@@ -13,19 +13,21 @@ public sealed class NativeMenuArtwork
     public const int CharacterCount = 11;
     public const int GuardianForceCount = 16;
     private readonly ResourceService resources;
+    private readonly long generation;
     private readonly Lazy<PixelImage>[] characters;
     private readonly Lazy<PixelImage>[] guardianForces;
     private readonly Lazy<PixelImage> angeloPortrait;
     private readonly Lazy<PixelImage> chocoboPortrait;
     private readonly Lazy<PixelImage> grieverPortrait;
-    private readonly Lazy<IconPaletteBank> iconPalettes;
+    private Lazy<IconPaletteBank> iconPalettes;
     private readonly bool hasControllerLayout;
     private readonly byte[] iconIndex;
     private readonly Dictionary<(int Index, int PaletteOffset), PixelImage> icons = [];
 
-    private NativeMenuArtwork(Lazy<PixelImage>[] characters, Lazy<PixelImage>[] guardianForces, Lazy<PixelImage> angeloPortrait, Lazy<PixelImage> chocoboPortrait, Lazy<PixelImage> grieverPortrait, Lazy<IconPaletteBank> iconPalettes, byte[] iconIndex, ResourceService resources)
+    private NativeMenuArtwork(Lazy<PixelImage>[] characters, Lazy<PixelImage>[] guardianForces, Lazy<PixelImage> angeloPortrait, Lazy<PixelImage> chocoboPortrait, Lazy<PixelImage> grieverPortrait, Lazy<IconPaletteBank> iconPalettes, byte[] iconIndex, ResourceService resources, long generation)
     {
         this.resources = resources;
+        this.generation = generation;
         this.characters = characters;
         this.guardianForces = guardianForces;
         this.angeloPortrait = angeloPortrait;
@@ -38,6 +40,41 @@ public sealed class NativeMenuArtwork
     }
 
     public int IconCount { get; }
+
+    internal bool OwnsPublication(ResourceService owner, long version)
+    {
+        return ReferenceEquals(resources, owner) && generation == version && resources.Generation == version;
+    }
+
+    internal void AdoptPreparedBattleEntries(NativeMenuArtwork prepared)
+    {
+        if (!prepared.OwnsPublication(resources, generation))
+        {
+            return;
+        }
+        foreach (var (key, image) in prepared.icons)
+        {
+            icons.TryAdd(key, image);
+        }
+        for (int id = 0; id < characters.Length; id++)
+        {
+            if (!characters[id].IsValueCreated && prepared.characters[id].IsValueCreated)
+            {
+                characters[id] = prepared.characters[id];
+            }
+        }
+        if (prepared.iconPalettes.IsValueCreated)
+        {
+            if (iconPalettes.IsValueCreated)
+            {
+                iconPalettes.Value.AdoptPreparedPalettes(prepared.iconPalettes.Value);
+            }
+            else
+            {
+                iconPalettes = prepared.iconPalettes;
+            }
+        }
+    }
 
     public bool HasControllerArtwork => hasControllerLayout && iconPalettes.Value.HasReplacementControllerPalette;
 
@@ -129,6 +166,7 @@ public sealed class NativeMenuArtwork
 
     private static NativeMenuArtwork Read(ResourceService resources, bool eagerPaletteBank)
     {
+        long generation = resources.Generation;
         IResourceSource provider = resources.GetSource<IResourceSource>()!;
         Lazy<byte[]> faceIndex = new(() =>
         {
@@ -154,7 +192,7 @@ public sealed class NativeMenuArtwork
                 _ = portrait.Value;
             }
         }
-        return new NativeMenuArtwork(characters, guardianForces, angelo, chocobo, griever, iconPalettes, icons, resources);
+        return new NativeMenuArtwork(characters, guardianForces, angelo, chocobo, griever, iconPalettes, icons, resources, generation);
 
         Lazy<PixelImage> Atlas(string name) => new(() => ReadPortraitAtlas(provider, resources, name));
         Lazy<PixelImage> Portrait(Lazy<PixelImage>[] atlases, int id) => new(() => DecodePortrait(atlases, faceIndex.Value, id, resources));
@@ -179,6 +217,16 @@ public sealed class NativeMenuArtwork
 
         public int Count => atlases.Length;
         public int MinimumScale { get; private set; } = 1;
+
+        internal void AdoptPreparedPalettes(IconPaletteBank prepared)
+        {
+            for (int index = 0; index < atlases.Length; index++)
+            {
+                atlases[index] ??= prepared.atlases[index];
+            }
+            MinimumScale = Math.Max(MinimumScale, prepared.MinimumScale);
+        }
+
         public bool HasReplacementControllerPalette
         {
             get

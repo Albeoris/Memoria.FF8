@@ -32,10 +32,18 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
 
     internal void AdoptBattleArtwork(long generation, NativeMenuArtwork battleArtwork)
     {
-        if (generation == Generation)
+        if (resources is null || !battleArtwork.OwnsPublication(resources, generation))
         {
-            Refresh();
-            portraits ??= battleArtwork;
+            return;
+        }
+        Refresh();
+        if (portraits is null)
+        {
+            portraits = battleArtwork;
+        }
+        else
+        {
+            portraits.AdoptPreparedBattleEntries(battleArtwork);
         }
     }
 
