@@ -12,17 +12,20 @@ public sealed partial class GpuTriangleRenderer
     private IReadOnlyList<PixelImage> battlePreloadImages = [];
     private Dictionary<PixelImage, PreparedBc7Upload>? battlePreloadDecodedUploads;
     private int battlePreloadIndex;
+    private int battlePreloadStageImageCount;
     private Texture2D? battlePreloadTexture;
     private int battlePreloadRows;
 
     internal bool HasBattleTexturePreload => battlePreloadIndex < battlePreloadImages.Count;
+    internal bool HasBattleStageTexturePreload => battlePreloadIndex < battlePreloadStageImageCount;
     private long BattlePreloadPendingBytes => battlePreloadTexture is null ? 0 : RgbaTextureBytes(battlePreloadImages[battlePreloadIndex]);
 
-    internal void BeginBattleTexturePreload(IReadOnlyList<PixelImage> images, Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null)
+    internal void BeginBattleTexturePreload(IReadOnlyList<PixelImage> images, Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null, int stageImageCount = 0)
     {
         CancelBattleTexturePreload();
         battlePreloadImages = images;
         battlePreloadDecodedUploads = decodedUploads;
+        battlePreloadStageImageCount = stageImageCount;
     }
 
     internal void AdvanceBattleTexturePreload()
@@ -114,6 +117,7 @@ public sealed partial class GpuTriangleRenderer
         battlePreloadDecodedUploads?.Clear();
         battlePreloadDecodedUploads = null;
         battlePreloadIndex = 0;
+        battlePreloadStageImageCount = 0;
         battlePreloadRows = 0;
     }
 
@@ -129,6 +133,7 @@ public sealed partial class GpuTriangleRenderer
             battlePreloadImages = [];
             battlePreloadDecodedUploads = null;
             battlePreloadIndex = 0;
+            battlePreloadStageImageCount = 0;
         }
     }
 }

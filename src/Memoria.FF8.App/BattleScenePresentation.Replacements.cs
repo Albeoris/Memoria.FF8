@@ -21,11 +21,12 @@ internal sealed partial class BattleScenePresentation
         preparedEffectImages = prepared?.Source.IsCurrent == true ? prepared : null;
     }
 
-    internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu)
+    internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu, out int stageImageCount)
     {
         IReadOnlyList<NativeBattleTextureReplacement> stage = PrepareStageReplacements(assets.LoadStage(stageId));
         if (!useGpu)
         {
+            stageImageCount = 0;
             return [];
         }
         const long maximumBytes = 256L * 1024 * 1024;
@@ -42,6 +43,7 @@ internal sealed partial class BattleScenePresentation
                 Add(replacement.Image);
             }
         }
+        stageImageCount = result.Count;
         foreach (BattleModel? model in models.Values.Concat(weapons.Values))
         {
             if (model?.Textures is not ResourceTextureList textures)

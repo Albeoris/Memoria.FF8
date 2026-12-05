@@ -11,7 +11,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
+    private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, int StageImageCount, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
     private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long Generation, bool PreparePointer);
     private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
     private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, double PreparationMilliseconds);
@@ -82,7 +82,7 @@ internal sealed partial class RecreateGame
         BattleAssets assets = entryWorld.BattleResources;
         IReadOnlySet<int> guardianEffects = InstalledBattlePresentation.PrepareActionResources(entry.Battle, definition, entryWorld.ValidationAssets);
         BattleScenePresentation scene = new(assets, definition);
-        IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu);
+        IReadOnlyList<PixelImage> images = scene.PrepareEntryTextures(definition.StageId!.Value, filtering, useGpu, out int stageImageCount);
         PreparedBattleEffectImages? effectImages = effectSource?.Prepare(guardianEffects, definition.NativeCommonEffectTexture, entryWorld.ValidationAssets);
         Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null;
 #if MEMORIA_DX12
@@ -91,7 +91,7 @@ internal sealed partial class RecreateGame
             decodedUploads = PreparedBc7Upload.Prepare(effectImages.Images.Select(decoded => decoded.Image).Where(image => !GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)));
         }
 #endif
-        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, effectImages, decodedUploads);
+        BattleEntryTextures textures = new(entry.Battle, assets, assets.TextureGeneration, filtering, images, stageImageCount, effectImages, decodedUploads);
         publishTextures?.Invoke(textures);
         EnsureLiveMenuCatalog();
         BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
@@ -205,7 +205,10 @@ internal sealed partial class RecreateGame
                 transition.Advance();
                 battleEntryCallbackStarted = Stopwatch.GetTimestamp();
             }
-            else if (battleEntryPreparation!.IsCompleted)
+            // A worker can finish after the texture task check at the start of this update.
+            // Admit its queue before publication and finish stage pages during the wipe.
+            else if (battleEntryPreparation!.IsCompleted &&
+                (!battleEntryPreparation.IsCompletedSuccessfully || battleEntryTexturePreparation is null && battleGpu?.HasBattleStageTexturePreload != true))
             {
                 FinishBattleEntry();
             }
@@ -228,10 +231,6 @@ internal sealed partial class RecreateGame
             PublishBattleEntryArtwork(prepared);
             prepared.Scene.RetainPreparedEffectImages(prepared.Textures.EffectImages);
             EnsureBattleHud(world.Battle!, prepared.Scene);
-            if (battleEntryTexturePreparation is not null)
-            {
-                BeginBattleEntryTexturePreload(prepared.Textures);
-            }
             SynchronizeBattleAudio();
             Console.WriteLine(FormattableString.Invariant($"battle-entry preparation-ms={prepared.PreparationMilliseconds:F3} transition-ms={Stopwatch.GetElapsedTime(battleEntryStarted).TotalMilliseconds:F3}"));
         }
@@ -262,13 +261,14 @@ internal sealed partial class RecreateGame
             return;
         }
         PreparedBattleEffectImages? effectImages = prepared.EffectImages?.Source.IsCurrent == true ? prepared.EffectImages : null;
-        IReadOnlyList<PixelImage> images = effectImages is null ? prepared.Images : [.. effectImages.Images.Select(decoded => decoded.Image), .. prepared.Images];
+        IReadOnlyList<PixelImage> images = effectImages is null ? prepared.Images :
+            [.. prepared.Images.Take(prepared.StageImageCount), .. effectImages.Images.Select(decoded => decoded.Image), .. prepared.Images.Skip(prepared.StageImageCount)];
         if (images.Count == 0)
         {
             return;
         }
         battlePreload = prepared with { EffectImages = effectImages, DecodedUploads = null };
-        battleGpu.BeginBattleTexturePreload(images, effectImages is null ? null : prepared.DecodedUploads);
+        battleGpu.BeginBattleTexturePreload(images, effectImages is null ? null : prepared.DecodedUploads, prepared.StageImageCount);
     }
 
     private void AdvanceBattleEntryTexturePreload(BattleSession? active)

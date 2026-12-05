@@ -73,9 +73,29 @@ internal sealed class NativeDx12BattlePreloadProbe : Game
         Require(!gpu.HasBattleTexturePreload && !gpu.ContainsTexture(partial), "A mutable image retained a stale staged upload.");
         Require(DrawTexture(gpu, partial).All(pixel => pixel == Color.Lime), "The mutable fallback did not upload current pixels.");
         CheckUnpreparedRgba(gpu);
+        CheckStagePriority(gpu);
         GraphicsDevice.Clear(Color.Black);
         completed = true;
         Exit();
+    }
+
+    private static void CheckStagePriority(GpuTriangleRenderer gpu)
+    {
+        PixelImage stage = new(1024, 1280);
+        PixelImage optional = new(16, 16);
+        gpu.BeginBattleTexturePreload([stage, optional], stageImageCount: 1);
+        gpu.AdvanceBattleTexturePreload();
+        Require(gpu.HasBattleStageTexturePreload && !gpu.ContainsTexture(stage) && !gpu.ContainsTexture(optional), "A partial stage destination was presented as ready.");
+        gpu.AdvanceBattleTexturePreload();
+        Require(!gpu.HasBattleStageTexturePreload && gpu.HasBattleTexturePreload && gpu.ContainsTexture(stage) && !gpu.ContainsTexture(optional), "Optional images delayed readiness after the stage upload completed.");
+        gpu.CancelBattleTexturePreload();
+        Require(!gpu.HasBattleStageTexturePreload && !gpu.HasBattleTexturePreload && gpu.ContainsTexture(stage) && !gpu.ContainsTexture(optional), "Canceling optional uploads changed a completed stage binding.");
+
+        PixelImage replacedStage = new(1024, 1280);
+        gpu.BeginBattleTexturePreload([replacedStage], stageImageCount: 1);
+        gpu.AdvanceBattleTexturePreload();
+        gpu.CancelBattleTexturePreload();
+        Require(!gpu.HasBattleStageTexturePreload && !gpu.ContainsTexture(replacedStage), "Canceling the stage left a partial texture eligible to draw.");
     }
 
     private static void CheckUnpreparedRgba(GpuTriangleRenderer gpu)
