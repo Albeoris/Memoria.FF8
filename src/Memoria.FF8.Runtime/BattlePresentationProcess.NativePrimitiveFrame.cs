@@ -382,19 +382,45 @@ public sealed partial class BattlePresentationProcess
             memory = memory with { Textures = execution.Textures };
             pending = pending.ResetAfterDraw45D080(clearRoots);
         }
-        ImmutableArray<int?>.Builder blends = ImmutableArray.CreateBuilder<int?>(graphics.ModuleDraws.Length);
-        for (int index = 0; index < graphics.ModuleDraws.Length; index++)
-        {
-            int?[] modes = commands.Where(command => command.Pass > 0 && command.Command.ModuleDraw == index).Select(command => command.DrawMode.BlendMode).Distinct().ToArray();
-            blends.Add(modes.Length == 1 ? modes[0] : null);
-        }
+        ImmutableArray<int?> blends = ResolveNativeModuleBlends(commands, graphics.ModuleDraws.Length);
         NativeEffectMemory = memory with { PrimitiveProcess = process.Reset500900(graphics.Flags) };
         if (!drew && clearRoots)
         {
             pending = pending.ClearRoots45D550();
         }
         hostedModelPackets?.ResetFrame();
-        return graphics with { PrimitiveFrame = frame with { Pending = pending, LastCommands = commands, LastModuleBlendModes = blends.ToImmutable(), LastDescriptorPerspective = descriptor, LastDepthState = depth, LastColorState = color, LastTextureSnapshots = textureSnapshots } };
+        return graphics with { PrimitiveFrame = frame with { Pending = pending, LastCommands = commands, LastModuleBlendModes = blends, LastDescriptorPerspective = descriptor, LastDepthState = depth, LastColorState = color, LastTextureSnapshots = textureSnapshots } };
+    }
+
+    internal static ImmutableArray<int?> ResolveNativeModuleBlends(NativeBattleResolvedCommandList commands, int count)
+    {
+        if (count == 0)
+        {
+            return [];
+        }
+        using NativeBattlePhaseTiming.DetailScope timing = NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingModuleBlends);
+        ImmutableArray<int?>.Builder blends = ImmutableArray.CreateBuilder<int?>(count);
+        blends.Count = count;
+        Span<bool> seen = count <= 256 ? stackalloc bool[count] : new bool[count];
+        seen.Clear();
+        foreach (ref readonly NativeBattleLogicalResolvedCommand item in commands)
+        {
+            if (item.Pass == 0 || item.Command.ModuleDraw is not int module || (uint)module >= (uint)count)
+            {
+                continue;
+            }
+            int? mode = item.DrawMode.BlendMode;
+            if (!seen[module])
+            {
+                blends[module] = mode;
+                seen[module] = true;
+            }
+            else if (blends[module] != mode)
+            {
+                blends[module] = null;
+            }
+        }
+        return blends.MoveToImmutable();
     }
 
     private NativeBattleGraphicsState RetainNativeSceneReplaySource(NativeBattleGraphicsState graphics)

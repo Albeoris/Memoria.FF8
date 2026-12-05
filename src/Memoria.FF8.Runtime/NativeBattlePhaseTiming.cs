@@ -33,7 +33,8 @@ public enum NativeBattleTimedDetail
     MeteorGridExecution,
     MeteorGridPublication,
     EffectPacketAppend,
-    EffectCinematicMesh
+    EffectCinematicMesh,
+    OrderingModuleBlends
 }
 
 public interface INativeBattlePhaseTimingSink
