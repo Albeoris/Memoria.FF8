@@ -138,10 +138,15 @@ public sealed class AppSparseReplayPixelTests
 
     private static ushort[] ReplayWords(BattleRenderer renderer, ImmutableDictionary<long, NativeBattleSceneReplaySource> pool, long id)
     {
+        return ReplayWordsMemory(renderer, pool, id).ToArray();
+    }
+
+    private static ReadOnlyMemory<ushort> ReplayWordsMemory(BattleRenderer renderer, ImmutableDictionary<long, NativeBattleSceneReplaySource> pool, long id)
+    {
         typeof(BattleRenderer).GetField("sceneCopyUiTexture", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(renderer, (Func<int, int, bool, PixelImage>)ResolveUi);
         NativeBattlePreparedPrimitiveFrame frame = Frame([]) with { SceneReplaySources = pool };
         typeof(BattleRenderer).GetMethod("BeginSceneReplay", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [frame, Capabilities, null, null]);
-        return (ushort[])typeof(BattleRenderer).GetMethod("ReplaySceneWords", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [frame, id, Capabilities])!;
+        return (ReadOnlyMemory<ushort>)typeof(BattleRenderer).GetMethod("ReplaySceneWords", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [frame, id, Capabilities])!;
     }
 
     [Fact]
@@ -154,12 +159,25 @@ public sealed class AppSparseReplayPixelTests
         NativeBattleSceneReplaySource empty = new(Frame([]), Textures, BattleSceneVisibleArea.Native);
         var firstPool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, patterned);
         var secondPool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, empty);
-        ushort[] first = ReplayWords(renderer, firstPool, 1);
+        ReadOnlyMemory<ushort> first = ReplayWordsMemory(renderer, firstPool, 1);
         ushort[] original = first.ToArray();
-        Assert.Equal(FullWords(width, height, patterned, firstPool), first);
+        Assert.Equal(FullWords(width, height, patterned, firstPool), original);
         Assert.Equal(FullWords(width, height, empty, secondPool), ReplayWords(renderer, secondPool, 1));
-        Assert.Equal(original, first);
+        Assert.True(first.Span.SequenceEqual(original));
         Assert.Equal(original, ReplayWords(renderer, firstPool, 1));
+    }
+
+    [Fact]
+    public void Hosted_capture_words_are_read_from_the_retained_immutable_storage()
+    {
+        ushort[] original = new ushort[320 * 216];
+        original[100] = 1234;
+        ImmutableArray<ushort> captured = original.ToImmutableArray();
+        NativeBattleSceneReplaySource source = new(Frame([]), Textures, BattleSceneVisibleArea.Native) { CapturedWords = captured };
+        var pool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(1, source);
+        ReadOnlyMemory<ushort> replay = ReplayWordsMemory(new(320, 216), pool, 1);
+        Assert.Equal(captured.AsMemory(), replay);
+        Assert.Equal((ushort)1234, replay.Span[100]);
     }
 
     private static NativeBattlePreparedPrimitiveFrame PatternFrame()

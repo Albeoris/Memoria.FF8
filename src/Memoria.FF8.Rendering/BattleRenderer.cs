@@ -53,7 +53,7 @@ public sealed partial class BattleRenderer
     {
     }
 
-    private BattleRenderer(int width, int height, PixelBounds? projectionBounds, byte[]? replayPixels, float[]? replayDepth, bool opaqueModelPreview = false)
+    private BattleRenderer(int width, int height, PixelBounds? projectionBounds, byte[]? replayPixels, float[]? replayDepth, bool opaqueModelPreview = false, List<NativeRasterTriangle>? replayTriangles = null)
     {
         if (width < 1 || height < 1 || (!opaqueModelPreview && (width > 4096 || height > 4096)))
         {
@@ -69,6 +69,7 @@ public sealed partial class BattleRenderer
         }
         pixels = replayPixels ?? new byte[checked(width * height * 4)];
         depth = replayDepth ?? new float[width * height];
+        nativeTriangles = replayTriangles ?? [];
     }
 
     public ITriangleRenderer? TriangleRenderer { get; set; }

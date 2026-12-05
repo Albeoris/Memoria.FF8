@@ -8,11 +8,15 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class BattleRenderer
 {
     private const long SceneCopyImageBudget = 64L * 1024 * 1024;
-    private sealed record SceneReplayBuffer(byte[] Pixels, float[] Depth);
+    private const int SceneReplayRetainedTriangleLimit = 65536;
+    private sealed record SceneReplayBuffer(byte[] Pixels, float[] Depth)
+    {
+        internal readonly List<NativeRasterTriangle> Triangles = [];
+    }
 
     private sealed class SceneReplayContext
     {
-        internal readonly Dictionary<long, ushort[]> Words = [];
+        internal readonly Dictionary<long, ReadOnlyMemory<ushort>> Words = [];
         internal readonly HashSet<long> Active = [];
         internal readonly HashSet<long> Requested = [];
         internal SceneReplayMemo? Memo;
@@ -187,6 +191,7 @@ public sealed partial class BattleRenderer
         }
         Rgba32[] pixels = image.Pixels.ToArray();
         NativeBattleSceneCopyRegion? validatedRegion = null;
+        ReadOnlySpan<ushort> source = default;
         for (int y = 0; y < image.Height; y++)
         {
             int physicalY = (page & 16) * 16 + ((window.Y + y) & 255);
@@ -211,6 +216,7 @@ public sealed partial class BattleRenderer
                 {
                     selected.Validate();
                     validatedRegion = selected;
+                    source = default;
                 }
                 int sourceX = selected.SourceX + physicalX - selected.X;
                 int sourceY = selected.SourceY + physicalY - selected.Y;
@@ -219,7 +225,10 @@ public sealed partial class BattleRenderer
                 {
                     continue;
                 }
-                ushort[] source = ReplaySceneWords(frame, selected.Capture.ReplaySourceId!.Value, capabilities);
+                if (source.IsEmpty)
+                {
+                    source = ReplaySceneWords(frame, selected.Capture.ReplaySourceId!.Value, capabilities).Span;
+                }
                 int sampleX = Math.Clamp(sourceX, 0, 319);
                 int sampleY = Math.Clamp(sourceY - selected.Capture.PaddingTop, 0, 215);
                 ushort word = source[sampleY * 320 + sampleX];
@@ -251,9 +260,9 @@ public sealed partial class BattleRenderer
         return result;
     }
 
-    private ushort[] ReplaySceneWords(NativeBattlePreparedPrimitiveFrame frame, long id, NativeBattlePrimitiveCapabilities? capabilities)
+    private ReadOnlyMemory<ushort> ReplaySceneWords(NativeBattlePreparedPrimitiveFrame frame, long id, NativeBattlePrimitiveCapabilities? capabilities)
     {
-        if (sceneReplayContext.Words.TryGetValue(id, out ushort[]? cached))
+        if (sceneReplayContext.Words.TryGetValue(id, out ReadOnlyMemory<ushort> cached))
         {
             return cached;
         }
@@ -268,7 +277,7 @@ public sealed partial class BattleRenderer
             {
                 throw new InvalidDataException("A captured host draw has an invalid native scene extent.");
             }
-            ushort[] words = captured.ToArray();
+            ReadOnlyMemory<ushort> words = captured.AsMemory();
             sceneReplayContext.Words.Add(id, words);
             return words;
         }
@@ -288,6 +297,7 @@ public sealed partial class BattleRenderer
         {
             throw new InvalidDataException("Scene replay requires an acyclic bounded source graph.");
         }
+        SceneReplayBuffer? buffer = null;
         try
         {
             BattleSceneVisibleArea area = source.VisibleArea;
@@ -304,8 +314,8 @@ public sealed partial class BattleRenderer
             {
                 sceneReplayContext.Buffers.Add(new(new byte[checked(Width * Height * 4)], new float[checked(Width * Height)]));
             }
-            SceneReplayBuffer buffer = sceneReplayContext.Buffers[bufferIndex];
-            BattleRenderer renderer = new(Width, Height, new PixelBounds(projectionX, projectionY, projectionWidth, projectionHeight), buffer.Pixels, buffer.Depth)
+            buffer = sceneReplayContext.Buffers[bufferIndex];
+            BattleRenderer renderer = new(Width, Height, new PixelBounds(projectionX, projectionY, projectionWidth, projectionHeight), buffer.Pixels, buffer.Depth, replayTriangles: buffer.Triangles)
             {
                 isSceneReplay = true,
                 sceneReplayContext = sceneReplayContext,
@@ -334,6 +344,14 @@ public sealed partial class BattleRenderer
         }
         finally
         {
+            if (buffer is not null)
+            {
+                buffer.Triangles.Clear();
+                if (sceneReplayContext.Buffers.Sum(item => item.Triangles.Capacity) > SceneReplayRetainedTriangleLimit)
+                {
+                    buffer.Triangles.Capacity = 0;
+                }
+            }
             sceneReplayContext.Active.Remove(id);
         }
     }

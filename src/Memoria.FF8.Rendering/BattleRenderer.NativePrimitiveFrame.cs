@@ -129,7 +129,7 @@ public sealed partial class BattleRenderer
         internal static NativeTextureSampling PointWrap => new(TriangleSampler.PointWrap, Vector2.One, Vector2.Zero);
     }
 
-    private readonly List<NativeRasterTriangle> nativeTriangles = [];
+    private readonly List<NativeRasterTriangle> nativeTriangles;
     private readonly record struct NativeRasterTriangle(PrimitiveVertex A, PrimitiveVertex B, PrimitiveVertex C, PixelImage? Texture, int Blend, byte Pass, float Area, int Left, int Right, int Top, int Bottom, bool Line = false, float ActorOpacity = 1, SceneColorGrade Grade = default, TriangleSampler Sampler = TriangleSampler.PointWrap);
 
     /// <summary>Render the executed original battle OT into a viewport representing its320x216 draw environment.</summary>
