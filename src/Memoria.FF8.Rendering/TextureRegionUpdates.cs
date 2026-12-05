@@ -26,8 +26,13 @@ public sealed class TextureRegionUpdates
 
     internal void PublishFull(PixelImage image)
     {
+        Publish(new TexturePixelRegion(0, 0, image.Width, image.Height));
+    }
+
+    internal void Publish(TexturePixelRegion region)
+    {
         regions.Clear();
-        regions.Add(new(0, 0, image.Width, image.Height));
+        regions.Add(region);
         Revision++;
     }
 

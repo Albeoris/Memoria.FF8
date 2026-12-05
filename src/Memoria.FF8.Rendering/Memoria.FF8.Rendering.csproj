@@ -9,6 +9,8 @@
     <ProjectReference Include="../Memoria.FF7.Resources/Memoria.FF7.Resources.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Memoria.FF8" />
+    <InternalsVisibleTo Include="Memoria.FF8.App.Tests" />
     <InternalsVisibleTo Include="Memoria.FF8.Assets.Tests" />
   </ItemGroup>
 </Project>

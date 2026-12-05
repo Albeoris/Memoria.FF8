@@ -170,6 +170,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         this.height = height;
         dynamicUploads.Clear();
         presentedTextureImages.Clear();
+        nativePageUploadFrame++;
         ClearStream();
         FrameDrawCalls = 0;
         FrameTextureUploads = 0;
@@ -729,8 +730,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private void BindTexture(int slot, PixelImage image, bool dynamicTexture)
     {
-        bool refresh = dynamicTexture && dynamicUploads.Add(image);
-        effect.Parameters[TextureNames[slot]].SetValue(Texture(image, refresh));
+        effect.Parameters[TextureNames[slot]].SetValue(Texture(image, dynamicTexture));
         effect.Parameters[TextureSizeNames[slot]].SetValue(new Vector2(image.Width, image.Height));
     }
 
@@ -808,6 +808,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     {
         Flush();
         PresentationVersion++;
+        InvalidateNativePageUpload(image);
         if (textures.TryGetValue(image, out LinkedListNode<CachedTexture>? node))
         {
             RemoveCachedTexture(node);
@@ -841,9 +842,14 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private Texture2D Texture(PixelImage image, bool refresh)
+    private Texture2D Texture(PixelImage image, bool dynamicTexture)
     {
         presentedTextureImages.Add(image);
+        if (retainVersionedBlocks && !dynamicTexture)
+        {
+            image = NativePageImage(image);
+        }
+        bool refresh = dynamicTexture && dynamicUploads.Add(image);
         if (battlePreloadTexture is not null && ReferenceEquals(battlePreloadImages[battlePreloadIndex], image))
         {
             // A draw arriving before preparation completes follows the normal upload path.
@@ -1125,6 +1131,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     public void Dispose()
     {
         CancelBattleTexturePreload();
+        ClearNativePageUploads();
         DrainDiscardedPublicationTextures();
         Abort();
         DisposeNativePcTail();

@@ -72,10 +72,11 @@ public sealed partial class BattleRenderer
         internal readonly int Height;
         internal readonly ImmutableArray<byte> Data;
         internal readonly NativeBattlePcPaletteReceipt? Palette;
+        internal readonly NativeBattleTextureUploadSlot? UploadSlot;
         internal readonly int Bytes;
         internal long LastRender;
 
-        internal NativeRawTextureCandidate(NativeRawTextureKey key, PixelImage image, NativeBattlePcTextureWindowPixels pixels, NativeBattlePcPaletteReceipt? palette, int bytes, long render)
+        internal NativeRawTextureCandidate(NativeRawTextureKey key, PixelImage image, NativeBattlePcTextureWindowPixels pixels, NativeBattlePcPaletteReceipt? palette, NativeBattleTextureUploadSlot? uploadSlot, int bytes, long render)
         {
             Key = key;
             Image = image;
@@ -85,12 +86,14 @@ public sealed partial class BattleRenderer
             Height = pixels.Height;
             Data = pixels.Data;
             Palette = palette;
+            UploadSlot = uploadSlot;
             Bytes = bytes;
             LastRender = render;
         }
     }
     private readonly Dictionary<NativeRawTextureKey, LinkedListNode<NativeRawTextureCandidate>> nativeRawTexturePages = [];
     private readonly LinkedList<NativeRawTextureCandidate> nativeRawTextureRecent = [];
+    private object nativeTextureUploadOwner = new();
     private int nativeRawTextureBytes;
     private long textureDiagnosticRender;
     private long textureDiagnosticFinalCurrent;
@@ -1075,7 +1078,13 @@ public sealed partial class BattleRenderer
                 textureDiagnosticEvictions++;
             }
         }
-        NativeRawTextureCandidate candidate = new(key, image, pixels, palette, bytes, textureDiagnosticRender);
+        NativeBattleTextureUploadSlot? uploadSlot = null;
+        if (image.Width == NativeBattleTextureUploadSlot.PageSize && image.Height == NativeBattleTextureUploadSlot.PageSize)
+        {
+            uploadSlot = previous?.Value.UploadSlot ?? new(nativeTextureUploadOwner);
+            uploadSlot.Register(image);
+        }
+        NativeRawTextureCandidate candidate = new(key, image, pixels, palette, uploadSlot, bytes, textureDiagnosticRender);
         nativeRawTexturePages.Add(key, nativeRawTextureRecent.AddLast(candidate));
         nativeRawTextureBytes += bytes;
     }
@@ -1084,6 +1093,7 @@ public sealed partial class BattleRenderer
     {
         nativeRawTexturePages.Clear();
         nativeRawTextureRecent.Clear();
+        nativeTextureUploadOwner = new();
         nativeRawTextureBytes = 0;
         sceneReplayRootRenderer = null;
         pilotInterval?.ClearMaterials();
