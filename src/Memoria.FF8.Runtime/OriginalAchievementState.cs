@@ -25,30 +25,45 @@ public static class OriginalAchievementState
 {
     public static OriginalAchievementProgress Observe(GameState state, bool? nativeLanguage12 = null)
     {
+        return Observe(state, null, nativeLanguage12);
+    }
+
+    internal static OriginalAchievementProgress ObserveBattle(GameState state, BattleLiveObservation battle)
+    {
+        return Observe(state, battle, null);
+    }
+
+    private static OriginalAchievementProgress Observe(GameState state, BattleLiveObservation? battle, bool? nativeLanguage12)
+    {
         ArgumentNullException.ThrowIfNull(state);
-        NativeCharacterVitals? vitals = state.CharacterVitals;
+        NativeCharacterVitals? vitals = battle?.Vitals ?? state.CharacterVitals;
         vitals?.Validate();
-        state.CardInventory?.Validate();
-        state.Economy?.Validate();
+        ushort? guardianForceMask = vitals is null ? null : GuardianForceMask(vitals, battle);
+        NativeCardInventory? cards = battle?.Cards ?? state.CardInventory;
+        cards?.Validate();
+        NativeEconomy? economy = state.Economy;
+        ReadOnlySpan<NativeItemStock> items = battle is { Items.IsDefault: false } ? battle.Items.AsSpan() : economy?.Items;
+        economy?.Validate(items);
         state.SeeD?.Validate();
         state.LimitProgress?.Validate();
         state.SavedWorld?.WorldEventFlags116?.Validate();
+        bool? omegaProof = OmegaProof(state.EventState);
         return new OriginalAchievementProgress
         {
-            GuardianForceMask = vitals is null ? null : GuardianForceMask(vitals),
+            GuardianForceMask = guardianForceMask,
             MaximumSeeDRank = state.SeeD is null ? null : state.SeeD.RankPoints >= 3100,
             MaximumCharacterLevel = vitals is null ? null : vitals.Records.Any(character => character.Experience >= 99000),
-            AllCards = state.CardInventory is null ? null : AllCards(state.CardInventory),
-            MaximumGil = state.Economy is null ? null : state.Economy.Gil >= 99999999,
+            AllCards = cards is null ? null : AllCards(cards),
+            MaximumGil = economy is null ? null : economy.Gil >= NativeEconomy.GilCeiling,
             WeaponUpgraded = vitals is null ? null : WeaponUpgraded(vitals),
             AllBlueMagic = state.LimitProgress is null ? null : state.LimitProgress.BlueMagicFlags == ushort.MaxValue,
             AllAngeloTricks = state.LimitProgress is null ? null : state.LimitProgress.AngeloFlags == byte.MaxValue,
-            MagazineCollection = state.Economy is null ? null : Enumerable.Range(0xB1, 22).All(id => state.Economy.Items.Any(item => item.ItemId == id && item.Count > 0)),
-            CardWins = state.CardInventory?.TripleTriadStatistics?.Wins,
+            MagazineCollection = economy is null ? null : AllMagazines(items),
+            CardWins = cards?.TripleTriadStatistics?.Wins,
             Chocobo = WorldFlag(state, 1UL << 3),
             ObelLake = WorldFlag(state, 3UL << 32),
             TimberManiacs = TimberManiacs(state.EventMemory, nativeLanguage12),
-            OmegaProof = OmegaProof(state.EventState)
+            OmegaProof = battle is { OmegaProof: true } ? true : omegaProof
         };
     }
 
@@ -74,7 +89,7 @@ public static class OriginalAchievementState
         return omega;
     }
 
-    private static ushort GuardianForceMask(NativeCharacterVitals vitals)
+    private static ushort GuardianForceMask(NativeCharacterVitals vitals, BattleLiveObservation? battle)
     {
         ushort mask = 0;
         for (int id = 0; id < 16; id++)
@@ -84,7 +99,38 @@ public static class OriginalAchievementState
                 mask |= (ushort)(1 << id);
             }
         }
+        if (battle is not null)
+        {
+            foreach (BattleGuardianForceVital guardianForce in battle.GuardianForces)
+            {
+                if ((uint)guardianForce.Id >= (uint)vitals.GuardianForces.Length)
+                {
+                    throw new InvalidDataException("Live achievement observation has an invalid native guardian force owner.");
+                }
+                if (guardianForce.Acquired)
+                {
+                    mask |= (ushort)(1 << guardianForce.Id);
+                }
+            }
+        }
         return mask;
+    }
+
+    private static bool AllMagazines(ReadOnlySpan<NativeItemStock> items)
+    {
+        const int first = 0xB1;
+        const int count = 22;
+        const uint complete = (1u << count) - 1;
+        uint known = 0;
+        foreach (NativeItemStock item in items)
+        {
+            int index = item.ItemId - first;
+            if ((uint)index < count && item.Count != 0)
+            {
+                known |= 1u << index;
+            }
+        }
+        return known == complete;
     }
 
     private static bool AllCards(NativeCardInventory cards)
@@ -97,8 +143,15 @@ public static class OriginalAchievementState
 
     private static bool WeaponUpgraded(NativeCharacterVitals vitals)
     {
-        int[] initialWeapons = [0, 7, 11, 15, 19, 24];
-        return Enumerable.Range(0, initialWeapons.Length).Any(row => vitals.Records[row].Weapon > initialWeapons[row]);
+        ReadOnlySpan<byte> initialWeapons = [0, 7, 11, 15, 19, 24];
+        for (int row = 0; row < initialWeapons.Length; row++)
+        {
+            if (vitals.Records[row].Weapon > initialWeapons[row])
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool? WorldFlag(GameState state, ulong mask)

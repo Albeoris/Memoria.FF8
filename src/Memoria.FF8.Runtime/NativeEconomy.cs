@@ -32,9 +32,22 @@ public sealed record NativeEconomy
 
     public void Validate()
     {
-        if (Version != 1 || Rule != InitializationRule || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(character => !Uri.IsHexDigit(character)) || Items is not { Length: ItemSlotCount } || Items.Any(item => item is null))
+        Validate(Items);
+    }
+
+    internal void Validate(ReadOnlySpan<NativeItemStock> items)
+    {
+        const string invalidItems = "Native economy requires complete current saved pairs and its executed initialization provenance.";
+        if (Version != 1 || Rule != InitializationRule || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(character => !Uri.IsHexDigit(character)) || items.Length != ItemSlotCount)
         {
-            throw new InvalidDataException("Native economy requires complete current saved pairs and its executed initialization provenance.");
+            throw new InvalidDataException(invalidItems);
+        }
+        foreach (NativeItemStock item in items)
+        {
+            if (item is null)
+            {
+                throw new InvalidDataException(invalidItems);
+            }
         }
         if (ItemOrder is { } order && (order.Length != 32 || order.Any(rank => rank >= 32) || order.Distinct().Count() != 32))
         {

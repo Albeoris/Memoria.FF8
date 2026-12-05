@@ -51,11 +51,12 @@ public sealed partial class GameSession
         {
             return candidate;
         }
-        OriginalAchievementObservedEvent fact = OriginalAchievementObservedEvent.Create(progress, CaptureAchievementOwner?.Invoke());
-        if (candidate.LastOriginalAchievementObservation == fact)
+        AchievementOwner? owner = CaptureAchievementOwner?.Invoke();
+        if (candidate.LastOriginalAchievementObservation is { } last && last.Progress == progress && last.Owner == owner)
         {
             return candidate;
         }
+        OriginalAchievementObservedEvent fact = OriginalAchievementObservedEvent.Create(progress, owner);
         return candidate with
         {
             LastOriginalAchievementObservation = fact,

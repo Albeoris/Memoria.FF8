@@ -157,9 +157,10 @@ public sealed partial record NativeCharacterVitals
                 }
             }
         }
+        int abilityCount = MenuDefinitions is { AbilityPoints.IsDefault: false } menu ? menu.AbilityPoints.Length : 0;
         foreach (NativeGuardianForceVital gf in GuardianForces)
         {
-            if (gf.Progression is { } progression && (progression.Abilities.IsDefault || progression.Abilities.Select(entry => entry.Ability).Distinct().Count() != progression.Abilities.Length || progression.Abilities.Any(entry => entry is null || entry.Ability <= 0 || entry.Ability >= MenuDefinitions!.AbilityPoints.Length || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten)))
+            if (gf.Progression is { } progression && !IsValidGuardianForceProgression(progression, abilityCount))
             {
                 throw new InvalidDataException("GF progression requires distinct supported abilities and bounded earned AP.");
             }
@@ -194,6 +195,32 @@ public sealed partial record NativeCharacterVitals
             }
             record.Junction.Validate();
         }
+    }
+
+    private static bool IsValidGuardianForceProgression(GuardianForceProgression progression, int abilityCount)
+    {
+        if (progression.Abilities.IsDefault)
+        {
+            return false;
+        }
+        // The native learned bank addresses abilities in two 64-bit words.
+        Span<ulong> visited = stackalloc ulong[2];
+        visited.Clear();
+        foreach (GuardianForceAbilityProgress entry in progression.Abilities)
+        {
+            if (entry is null || entry.Ability <= 0 || entry.Ability >= abilityCount || entry.Ability >= 128 || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten)
+            {
+                return false;
+            }
+            ref ulong word = ref visited[entry.Ability >> 6];
+            ulong bit = 1UL << (entry.Ability & 63);
+            if ((word & bit) != 0)
+            {
+                return false;
+            }
+            word |= bit;
+        }
+        return true;
     }
 
     public NativeCharacterVitals DeepCopy()
