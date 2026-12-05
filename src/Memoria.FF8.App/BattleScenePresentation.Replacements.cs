@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
@@ -206,7 +207,12 @@ internal sealed partial class BattleScenePresentation
             }
         }
         animatedStageSlots = Enumerable.Range(0, stageSlots).Where(index => result[index].Animation is not null).ToArray();
-        boundReplacements = result.ToArray();
+        // A texture publication can leave every bound material unchanged. Keep its sampler cache identity.
+        ReadOnlySpan<NativeBattleTextureReplacement> next = CollectionsMarshal.AsSpan(result);
+        if (!next.SequenceEqual(boundReplacements, ReferenceEqualityComparer.Instance))
+        {
+            boundReplacements = result.ToArray();
+        }
 
         void Add(BattleModel model, NativeBattleModelTextureBinding binding, bool weapon)
         {
