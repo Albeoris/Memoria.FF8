@@ -580,6 +580,11 @@ internal sealed partial class GameWorld : IDisposable
             Events.InitializeEditorEntryScene(editorScene);
             EditorInitialScene = null;
         }
+        if (preparedRestore is null && snapshot is System.Text.Json.JsonElement source && !legacyGameplayProjection && session.WorldConfiguration is not null)
+        {
+            // Field allocation and VM restore consume the same checkpoint, including the dormant native memory.
+            preparedRestore = EventEngine.PrepareFieldRestore(source);
+        }
         Events.LoadField(next.Id, next.Jsm, next.Messages, arrival, previousFieldId: snapshot is null ? session.State.PreviousFieldId : null, nativeRuntimeProfile: SelectFieldRuntimeProfile(snapshot), worldEntityAllocationContext: snapshot, inheritedPlaceId: inheritedPlaceId, restoringCheckpoint: snapshot is not null, fieldLoadReason: loadContext?.Reason, preparedRestore: preparedRestore, scriptBindings: next.ScriptBindings, scriptActors: next.ScriptActors);
         if (snapshot is null && EditorInitialParty is { } editorParty)
         {
