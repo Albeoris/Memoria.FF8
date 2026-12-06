@@ -11,6 +11,38 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class LocalizationBattlePresentationTests
 {
+    [Fact]
+    public void HudCommandLabelsFollowCatalogPublicationsAndLivePromptsWithoutMergingNativeRows()
+    {
+        using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, [], "en"));
+        ResourceService resources = new(source);
+        BattleSession battle = new(new BattleDefinition
+        {
+            Combatants =
+            [
+                new() { Id = "party", Name = "Player", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Attack], NativeCommands = [new(1, "First{End}", 0, 0), new(1, "Second{End}", 0, 0)] },
+                new() { Id = "enemy", Name = "Enemy" }
+            ]
+        }, BattleAtbMode.TurnBased);
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        hud.ConfigureLocalization(new(resources));
+        Assert.Equal(new[] { "First", "Second" }, hud.ChoiceLabels);
+        Assert.Equal(new[] { "First", "Second" }, hud.ChoiceLabels);
+
+        string key = LocalizationSourceExporter.IndexedKey("en", "kernel_battlecommands_name", 1);
+        resources.Prepare(null, localization: new(new Dictionary<string, LocalizationValue> { [key] = new("Localized{End}", "test", "test") })).Commit();
+        Assert.Equal(new[] { "Localized", "Localized" }, hud.ChoiceLabels);
+        resources.Prepare(null, localization: new(new Dictionary<string, LocalizationValue> { [key] = new("{Key Circle}{End}", "test", "test") })).Commit();
+        hud.NativeButtonBindingHint = _ => "A";
+        Assert.Equal(new[] { ButtonPromptText.Mark("A"), ButtonPromptText.Mark("A") }, hud.ChoiceLabels);
+        hud.NativeButtonBindingHint = _ => "B";
+        Assert.Equal(new[] { ButtonPromptText.Mark("B"), ButtonPromptText.Mark("B") }, hud.ChoiceLabels);
+
+        resources.Prepare(null, localization: LocalizationCatalog.Empty).Commit();
+        Assert.Equal(new[] { "First", "Second" }, hud.ChoiceLabels);
+        Assert.Empty(battle.QueuedActions);
+    }
+
     [Theory]
     [InlineData("ru", 79, 100, "Уровень: 79 -> 100 (+21)", "Green")]
     [InlineData("ru", 100, 79, "Уровень: 100 -> 79 (-21)", "Red")]

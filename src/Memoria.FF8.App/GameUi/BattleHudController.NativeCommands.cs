@@ -103,7 +103,7 @@ public sealed partial class BattleHudController
             return FormatBattleText(session.GetNativeLimitCommandName(rinoaFamily.Id));
         }
         string original = command.Ability == BattleAbility.LimitBreak && SelectedActor is { } actor ? session.GetNativeLimitCommandName(actor.Id) : command.Name;
-        string formatted = FormatBattleText(localizedCommandName?.Invoke(command.Command, original) ?? original);
+        string formatted = FormatCommandLabel(command.Command, original);
         if (command.Ability == BattleAbility.Draw && !DrawStockAvailable && DrawAvailable)
         {
             return formatted + ": " + SystemText("battle.ui.choicelabels.cast", "Cast");
