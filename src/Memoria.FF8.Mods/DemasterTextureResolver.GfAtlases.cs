@@ -83,6 +83,9 @@ public sealed partial class DemasterTextureResolver
         return source;
     }
 
+    /// <summary>Checks whether the live atlas lookup selects a mod file without opening that file.</summary>
+    public bool HasGfAtlasReplacement(TextureBuildContext context) => FindGfAtlas(context) is not null;
+
     /// <summary>Retains the selected versioned BC7 source and any requested pixel preparation within the byte budgets.</summary>
     public (DecodedModImage Image, long EncodedBytes, long MaterializationBytes)? PrepareCompressedGfAtlas(TextureBuildContext context, long encodedBytes, long materializationBytes)
     {

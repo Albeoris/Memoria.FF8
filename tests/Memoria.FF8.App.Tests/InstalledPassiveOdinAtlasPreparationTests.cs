@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using ImageMagick;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
@@ -114,6 +116,70 @@ public sealed class InstalledPassiveOdinAtlasPreparationTests
             host.Resources.Prepare(null).Commit();
             Assert.False(source.IsCurrent);
             Assert.Null(source.Prepare(new HashSet<int> { 186 }));
+        }
+        finally
+        {
+            Directory.Delete(settings, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("unrelated", 2, false)]
+    [InlineData("partial", 2, true)]
+    [InlineData("over-budget", 1, false)]
+    [InlineData("malformed", 1, false)]
+    public void MixedDemasterWarmsStockOnlyForAddressesWithoutAWinningModFile(string profile, int preparedCount, bool prepareModImage)
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_GAME_DIR");
+        Assert.SkipUnless(directory is not null && Directory.Exists(directory), "Select an installed Remastered game fixture.");
+        using MagickImage pixels = new(MagickColors.Fuchsia, 256, 256);
+        byte[] replacement = pixels.ToByteArray(MagickFormat.Png);
+        if (profile == "over-budget")
+        {
+            BinaryPrimitives.WriteInt32BigEndian(replacement.AsSpan(16), 4096);
+            BinaryPrimitives.WriteInt32BigEndian(replacement.AsSpan(20), 4096);
+        }
+        if (profile == "malformed")
+        {
+            replacement = [1, 2, 3];
+        }
+        string settings = Directory.CreateTempSubdirectory("memoria-odin-mixed-atlas-").FullName;
+        try
+        {
+            string path = profile == "unrelated" ? "textures/battle.fs/hd_new/mag089_0.png" : "textures/battle.fs/hd_new/mag325_0.png";
+            string physical = Path.Combine(settings, "Demaster/Fixture", path);
+            Directory.CreateDirectory(Path.GetDirectoryName(physical)!);
+            File.WriteAllBytes(physical, replacement);
+            using GameResourceHost host = new(directory!, watch: false, applicationBaseDirectory: settings, modLocations: new(settings, [settings], settings, settings));
+            BattleEffectTexturePreparationSource? selected = null;
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                host.Pump(force: true);
+                selected = host.CaptureBattleEffectTexturePreparation();
+                return selected?.Resolver is not null;
+            }, TimeSpan.FromSeconds(15)), string.Join(Environment.NewLine, host.Mods.Diagnostics.Take(8)));
+            Assert.Single(host.Mods.Catalog.FindAll(ModFormat.Demaster, path));
+            BattleEffectTexturePreparationSource preparation = Assert.IsType<BattleEffectTexturePreparationSource>(selected);
+            HashSet<int> forecast = [186];
+
+            PreparedBattleEffectImages images = Assert.IsType<PreparedBattleEffectImages>(preparation.Prepare(forecast));
+
+            Assert.Equal(preparedCount, images.Images.Length);
+            ResourceService resources = host.Resources;
+            foreach (TextureSourceAtlasAddress address in preparation.AtlasSource!.GetGfAtlasPreparationAddresses(forecast))
+            {
+                if (address.FirstImage == 0 && preparedCount == 1)
+                {
+                    continue;
+                }
+                TextureKey key = new(new("battle/native-gf-atlas"), $"odin-mixed-atlas-fixture/{address.FirstImage}");
+                TextureBuildContext context = new(key, resources.Source, resources.CatalogGeneration, "native-battle-gf-atlas", 64, 64, () => throw new InvalidOperationException("The selected installation supplies atlas pixels.")) { NativeAtlas = address with { X = 16, Y = 4, Width = 64, Height = 64 } };
+                TextureValue live = resources.GetTexture(context).Value;
+                Assert.True(live.IsReplacement);
+                Assert.Equal(prepareModImage && address.FirstImage == 0, live.IsModReplacement);
+                Assert.Contains(images.Images, image => ReferenceEquals(image.Image, live.NativeBattleSampling?.Image.Value));
+                resources.Release([key]);
+            }
         }
         finally
         {

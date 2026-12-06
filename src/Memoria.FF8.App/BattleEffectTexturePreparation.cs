@@ -86,23 +86,25 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
         {
             return null;
         }
-        if (Resolver is not { } resolver)
-        {
-            return PrepareStockOdin(effectIdentities);
-        }
-
+        DemasterTextureResolver? resolver = Resolver;
         ImmutableArray<DecodedModImage>.Builder images = ImmutableArray.CreateBuilder<DecodedModImage>();
         HashSet<PixelImage> seen = new(ReferenceEqualityComparer.Instance);
         long remaining = MaximumDecodedBytes;
         long gilgameshBytes = 0;
         int gilgameshImages = 0;
-        if (commonTexture is not null && resolver.CanPrepareContentUploads(Resources.Source))
+        if (commonTexture is not null && resolver is not null && resolver.CanPrepareContentUploads(Resources.Source))
         {
-            PrepareCommon(commonTexture);
+            PrepareCommon(commonTexture, resolver);
         }
-        IReadOnlyList<TextureSourceAtlasAddress> addresses = effectIdentities.Count > 0 && AtlasSource is not null ? AtlasSource.GetGfAtlasPreparationAddresses(effectIdentities) : [];
+        INativeBattleGfAtlasSource? atlas = AtlasSource;
+        ImmutableArray<TextureSourceAtlasAddress> stockOdinAddresses = atlas is not null && StockOdinAtlas.Overlaps(effectIdentities) ? atlas.GetGfAtlasPreparationAddresses(StockOdinAtlas) : [];
+        IReadOnlyList<TextureSourceAtlasAddress> addresses = stockOdinAddresses;
+        if (resolver is not null && atlas is not null && effectIdentities.Count > 0)
+        {
+            addresses = atlas.GetGfAtlasPreparationAddresses(effectIdentities);
+        }
 #if MEMORIA_DX12
-        long atlasEncodedRemaining = addresses.Count > 0 && GpuTriangleRenderer.SupportsDx12BlockTextures ? MaximumAtlasEncodedBytes : 0;
+        long atlasEncodedRemaining = resolver is not null && addresses.Count > 0 && GpuTriangleRenderer.SupportsDx12BlockTextures ? MaximumAtlasEncodedBytes : 0;
         long atlasMaterializationRemaining = MaximumAtlasMaterializationBytes;
 #endif
         foreach (TextureSourceAtlasAddress address in addresses)
@@ -120,7 +122,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             try
             {
 #if MEMORIA_DX12
-                if (resolver.PrepareCompressedGfAtlas(context, atlasEncodedRemaining, atlasMaterializationRemaining) is { } compressed && GpuTriangleRenderer.CanPreloadDx12BlockTexture(compressed.Image.Image))
+                if (resolver?.PrepareCompressedGfAtlas(context, atlasEncodedRemaining, atlasMaterializationRemaining) is { } compressed && GpuTriangleRenderer.CanPreloadDx12BlockTexture(compressed.Image.Image))
                 {
                     if (seen.Add(compressed.Image.Image))
                     {
@@ -133,25 +135,32 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
 #endif
                 if (remaining > 0)
                 {
-                    Add(resolver.PrepareGfAtlas(context, remaining));
+                    if (resolver?.PrepareGfAtlas(context, remaining) is { } prepared)
+                    {
+                        Add(prepared);
+                    }
+                    else if (stockOdinAddresses.Contains(address) && resolver?.HasGfAtlasReplacement(context) != true && atlas?.PrepareInstalledGfAtlas(address, remaining) is { } stock)
+                    {
+                        Add(new(stock, [stock]));
+                    }
                 }
             }
-            catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+            catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ObjectDisposedException)
             {
                 // Live texture resolution retains its ordinary validation and fallback.
             }
         }
-        if (game is not null && effectIdentities.Contains(NativeBattleEffectIdentity.IndexFromBindingEffect(NativeBattlePcTextureUploadSource.BahamutEffect)) && resolver.CanPrepareContentUploads(Resources.Source))
+        if (game is not null && resolver is not null && effectIdentities.Contains(NativeBattleEffectIdentity.IndexFromBindingEffect(NativeBattlePcTextureUploadSource.BahamutEffect)) && resolver.CanPrepareContentUploads(Resources.Source))
         {
-            PrepareCompressedOpening(game);
+            PrepareCompressedOpening(game, resolver);
         }
-        if (hasNativeGilgameshSupport && game is not null && resolver.CanPrepareContentUploads(Resources.Source))
+        if (hasNativeGilgameshSupport && game is not null && resolver is not null && resolver.CanPrepareContentUploads(Resources.Source))
         {
-            PrepareGilgameshOpening(game);
+            PrepareGilgameshOpening(game, resolver);
         }
         return images.Count == 0 || !IsCurrent ? null : new(this, images.ToImmutable(), gilgameshBytes, gilgameshImages);
 
-        void PrepareCommon(NativeBattleEffectInitializerAsset texture)
+        void PrepareCommon(NativeBattleEffectInitializerAsset texture, DemasterTextureResolver resolver)
         {
             try
             {
@@ -179,7 +188,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             }
         }
 
-        void PrepareGilgameshOpening(GameAssets selectedGame)
+        void PrepareGilgameshOpening(GameAssets selectedGame, DemasterTextureResolver resolver)
         {
             try
             {
@@ -204,7 +213,7 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
             }
         }
 
-        void PrepareCompressedOpening(GameAssets selectedGame)
+        void PrepareCompressedOpening(GameAssets selectedGame, DemasterTextureResolver resolver)
         {
             if (!IsCurrent)
             {
@@ -235,40 +244,6 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
                 // Live texture resolution retains its ordinary validation and fallback.
             }
         }
-    }
-
-    private PreparedBattleEffectImages? PrepareStockOdin(IReadOnlySet<int> effectIdentities)
-    {
-        if (AtlasSource is not { } atlas || !StockOdinAtlas.Overlaps(effectIdentities))
-        {
-            return null;
-        }
-        ImmutableArray<DecodedModImage>.Builder images = ImmutableArray.CreateBuilder<DecodedModImage>();
-        long remaining = MaximumDecodedBytes;
-        foreach (TextureSourceAtlasAddress address in atlas.GetGfAtlasPreparationAddresses(StockOdinAtlas))
-        {
-            if (!IsCurrent)
-            {
-                return null;
-            }
-            if (images.Count == MaximumImages || remaining <= 0)
-            {
-                break;
-            }
-            try
-            {
-                if (atlas.PrepareInstalledGfAtlas(address, remaining) is { } image && !images.Any(prepared => ReferenceEquals(prepared.Image, image)))
-                {
-                    images.Add(new(image, [image]));
-                    remaining -= (long)image.Width * image.Height * 4;
-                }
-            }
-            catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ObjectDisposedException)
-            {
-                // Live lookup can still use the original game texture.
-            }
-        }
-        return images.Count == 0 || !IsCurrent ? null : new(this, images.ToImmutable(), 0, 0);
     }
 }
 
