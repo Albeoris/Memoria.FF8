@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -27,7 +28,7 @@ public static partial class NativeBattleEffect167BodyDrawing
         // A live geometry reader can observe or mutate addressed storage between
         // faces. Only an immutable source permits batching this detached view.
         bool detached = geometrySource.HasImmutableCpuView && temporary464.IsDetachedInitializedView(464, scratch);
-        BodyTemporary temporary = new(temporary464, detached);
+        using BodyTemporary temporary = new(temporary464, detached);
         NativeBattleScriptedGraphicsMemory controls = memory.ScriptedGraphics ?? throw new NotSupportedException("Body drawing requires current projection controls.");
         BodyRegisters registers = new(memory.GeometryRegisters ?? throw new NotSupportedException("Body drawing requires current geometry registers."), memory.ScriptedColorRegisters ?? throw new NotSupportedException("Body drawing requires current arithmetic registers."), projection, controls, pilotIdentity.HasValue);
         NativeBattleScriptedLightingMemory lighting = memory.ScriptedLighting ?? throw new NotSupportedException("Body drawing requires current plane controls.");
@@ -164,7 +165,7 @@ public static partial class NativeBattleEffect167BodyDrawing
                 }
             }
         }
-        return new(registers.Publish(memory), temporary.Publish(), scratch, new(attempts.ToImmutable(), allocated));
+        return new(registers.Publish(memory), temporary464, scratch, new(attempts.ToImmutable(), allocated));
 
         void CopyCorner(NativeBattleModelGeometryRead source, int indexOffset, int slot)
         {
@@ -254,27 +255,27 @@ public static partial class NativeBattleEffect167BodyDrawing
             {
                 Project(rows[0], rows[1], rows[2]);
             }
-            SkinWrites packet = new(quad ? 40 : 32, allocated);
-            packet.Word(0, quad ? 0x09000000u : 0x07000000u);
-            packet.Word(4, temporary.Dword(0x18) | (temporary.Dword(0x20) & 0x02000000) | (quad ? 0x2C000000u : 0x24000000u));
-            packet.Word(12, temporary.Dword(0x1C));
-            packet.Word(20, temporary.Dword(0x20) & 0x01FFFFFF);
-            for (int corner = 0; corner < 3; corner++)
-            {
-                packet.Word(8 + corner * 8, registers.Screen(corner));
-                packet.Word16(12 + corner * 8, temporary.Word(rows[corner] + 6));
-            }
+            uint page = temporary.Dword(0x20);
+            uint[] words = new uint[quad ? 10 : 8];
+            words[0] = quad ? 0x09000000u : 0x07000000u;
+            words[1] = temporary.Dword(0x18) | (page & 0x02000000) | (quad ? 0x2C000000u : 0x24000000u);
+            words[2] = registers.Screen(0);
+            words[3] = (temporary.Dword(0x1C) & 0xFFFF0000u) | temporary.Word(rows[0] + 6);
+            words[4] = registers.Screen(1);
+            words[5] = (page & 0x01FF0000u) | temporary.Word(rows[1] + 6);
+            words[6] = registers.Screen(2);
+            words[7] = temporary.Word(rows[2] + 6);
             if (quad)
             {
                 registers.ProjectFourth(temporary, rows[3], pilotWorld);
-                packet.Word(32, registers.Screen(2));
-                packet.Word16(36, temporary.Word(rows[3] + 6));
+                words[8] = registers.Screen(2);
+                words[9] = temporary.Word(rows[3] + 6);
             }
             short scale = (quad ? controls.Zsf4 : controls.Zsf3) ?? throw new NotSupportedException("Body drawing requires its current depth-average scale.");
             uint depth = registers.Average(quad, scale);
             temporary.Put(0x38, depth);
             ImmutableArray<int> sidecars = [unchecked((int)registers.Depth(0)), unchecked((int)registers.Depth(1)), unchecked((int)registers.Depth(2)), unchecked((int)registers.Depth(3))];
-            NativeBattleGeometryPrimitive primitive = new(unchecked(tableBaseBucket + ((int)depth >> (depthShift & 31))), packet.Words(), sidecars);
+            NativeBattlePilotVisualGeometry? visual = null;
             if (pilotIdentity is { } identity && pilotWorld is not null)
             {
                 int role = unchecked(((identity.Primitive * 397 + pilotObject) * 397 + (int)pilotFace) * 397 + pilotHalf);
@@ -283,13 +284,29 @@ public static partial class NativeBattleEffect167BodyDrawing
                 {
                     role = unchecked(role * 397 + row);
                 }
-                primitive = primitive with { PilotGeometry = new(identity with { Primitive = role }, pilotWorld[0], pilotWorld[1], pilotWorld[2], quad ? pilotWorld[3] : default, checked((byte)rows.Length)) { SourceDepths = new(sidecars[0], sidecars[1], sidecars[2], sidecars[3]), UseSourceDepths = true } };
+                visual = new(identity with { Primitive = role }, pilotWorld[0], pilotWorld[1], pilotWorld[2], quad ? pilotWorld[3] : default, checked((byte)rows.Length)) { SourceDepths = new(sidecars[0], sidecars[1], sidecars[2], sidecars[3]), UseSourceDepths = true };
             }
-            attempts.Add(packet.Attempt(primitive));
-            allocated += quad ? 40 : 32;
+            NativeBattleGeometryPrimitive primitive = new(unchecked(tableBaseBucket + ((int)depth >> (depthShift & 31))), ImmutableCollectionsMarshal.AsImmutableArray(words), sidecars) { PilotGeometry = visual };
+            ImmutableArray<byte> bytes = CapturePacketBytes(words.AsSpan());
+            attempts.Add(new(allocated, bytes, NativeBattleGeometryPackets.RawPhysicalWriteMask(quad), primitive));
+            allocated += bytes.Length;
             temporary.MarkUnknown(0x2C, 4);
         }
 
+    }
+
+    private static ImmutableArray<byte> CapturePacketBytes(ReadOnlySpan<uint> words)
+    {
+        if (BitConverter.IsLittleEndian)
+        {
+            return ImmutableArray.Create(MemoryMarshal.AsBytes(words));
+        }
+        byte[] bytes = new byte[words.Length * sizeof(uint)];
+        for (int index = 0; index < words.Length; index++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(index * sizeof(uint)), words[index]);
+        }
+        return ImmutableCollectionsMarshal.AsImmutableArray(bytes);
     }
 
     public static NativeBattleEffectArena Intersect(NativeBattleEffectArena context, int first, int second, int plane, int output)

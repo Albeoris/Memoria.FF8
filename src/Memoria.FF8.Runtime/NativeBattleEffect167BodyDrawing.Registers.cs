@@ -7,6 +7,48 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattleEffect167BodyDrawing
 {
+    // Projection needs the first six bytes. The two padding lanes can still be
+    // unknown and must survive the final GTE input publication as such.
+    private readonly record struct BodyPoint(ulong Packed, bool LowPaddingKnown, bool HighPaddingKnown)
+    {
+        internal NativeBattleVector Vector => new(unchecked((short)Packed), unchecked((short)(Packed >> 16)), unchecked((short)(Packed >> 32)));
+        internal ImmutableArray<bool> Known => [true, true, true, true, true, true, LowPaddingKnown, HighPaddingKnown];
+
+        internal static BodyPoint Read(ReadOnlySpan<byte> data, ReadOnlySpan<bool> known)
+        {
+            if (known[..6].Contains(false))
+            {
+                throw new NotSupportedException("Body drawing requires its current transformed point.");
+            }
+            return new(BinaryPrimitives.ReadUInt64LittleEndian(data), known[6], known[7]);
+        }
+
+        internal static BodyPoint FromBone(NativeBattleVector value)
+        {
+            ulong packed = (ulong)unchecked((ushort)value.X) | ((ulong)unchecked((ushort)value.Y) << 16) | ((ulong)unchecked((ushort)value.Z) << 32);
+            return new(packed, true, true);
+        }
+
+        internal ImmutableArray<byte> CaptureNormal()
+        {
+            byte[] data = new byte[8];
+            BinaryPrimitives.WriteUInt64LittleEndian(data, Packed);
+            return ImmutableCollectionsMarshal.AsImmutableArray(data);
+        }
+
+        internal ImmutableArray<byte?> CaptureVector()
+        {
+            byte?[] data = new byte?[8];
+            for (int index = 0; index < 6; index++)
+            {
+                data[index] = unchecked((byte)(Packed >> (index * 8)));
+            }
+            data[6] = LowPaddingKnown ? unchecked((byte)(Packed >> 48)) : null;
+            data[7] = HighPaddingKnown ? unchecked((byte)(Packed >> 56)) : null;
+            return ImmutableCollectionsMarshal.AsImmutableArray(data);
+        }
+    }
+
     // At this call boundary the three vertex slots and GTE results are local to the
     // draw. Keep the FIFO and argument bytes live, then publish the final register image.
     private sealed class BodyRegisters
@@ -18,11 +60,9 @@ public static partial class NativeBattleEffect167BodyDrawing
         private readonly bool capturePilot;
         private readonly uint?[] sxy;
         private readonly uint?[] sz;
-        private readonly NativeBattleVector[] vectors = new NativeBattleVector[3];
-        private readonly byte[] normal = new byte[8];
-        private readonly bool[] normalKnown = new bool[8];
-        private readonly byte?[] v1 = new byte?[8];
-        private readonly byte?[] v2 = new byte?[8];
+        private BodyPoint v0;
+        private BodyPoint v1;
+        private BodyPoint v2;
         private byte?[]? rotation20;
         private ImmutableArray<short> rotation;
         private (int X, int Y, int Z)? translation;
@@ -131,11 +171,7 @@ public static partial class NativeBattleEffect167BodyDrawing
 
         internal void SetBoneResult(NativeBattleVector last, NativeBattleFullMacVertex result)
         {
-            BinaryPrimitives.WriteInt16LittleEndian(normal, last.X);
-            BinaryPrimitives.WriteInt16LittleEndian(normal.AsSpan(2), last.Y);
-            BinaryPrimitives.WriteInt16LittleEndian(normal.AsSpan(4), last.Z);
-            normal.AsSpan(6).Clear();
-            normalKnown.AsSpan().Fill(true);
+            v0 = BodyPoint.FromBone(last);
             loadedNormal = true;
             WriteMac(result.X, result.Y, result.Z, result.Flags);
         }
@@ -143,9 +179,9 @@ public static partial class NativeBattleEffect167BodyDrawing
         internal void ProjectTriple(in BodyTemporary temporary, int first, int second, int third, Vector3[]? pilot)
         {
             ProjectionCache prepared = Projection();
-            NativeBattleModuleProjectionObservation a = ProjectPoint(temporary, first, 0, prepared, pilot);
-            NativeBattleModuleProjectionObservation b = ProjectPoint(temporary, second, 1, prepared, pilot);
-            NativeBattleModuleProjectionObservation c = ProjectPoint(temporary, third, 2, prepared, pilot);
+            ProjectedPoint a = ProjectPoint(temporary, first, ref v0, prepared, pilot, 0);
+            ProjectedPoint b = ProjectPoint(temporary, second, ref v1, prepared, pilot, 1);
+            ProjectedPoint c = ProjectPoint(temporary, third, ref v2, prepared, pilot, 2);
             sxy[0] = a.Projected.Screen;
             sxy[1] = b.Projected.Screen;
             sxy[2] = c.Projected.Screen;
@@ -153,13 +189,14 @@ public static partial class NativeBattleEffect167BodyDrawing
             sz[1] = a.Projected.Depth;
             sz[2] = b.Projected.Depth;
             sz[3] = c.Projected.Depth;
+            loadedNormal = true;
             loadedTriple = true;
-            SetProjection(c, a.Projected.Flags | b.Projected.Flags | c.Projected.Flags);
+            SetProjection(c, a.Projected.Flags | b.Projected.Flags);
         }
 
         internal void ProjectFourth(in BodyTemporary temporary, int row, Vector3[]? pilot)
         {
-            NativeBattleModuleProjectionObservation d = ProjectPoint(temporary, row, 0, Projection(), pilot, pilotCorner: 3);
+            ProjectedPoint d = ProjectPoint(temporary, row, ref v0, Projection(), pilot, 3);
             sxy[0] = sxy[1];
             sxy[1] = sxy[2];
             sxy[2] = d.Projected.Screen;
@@ -167,48 +204,26 @@ public static partial class NativeBattleEffect167BodyDrawing
             sz[1] = sz[2];
             sz[2] = sz[3];
             sz[3] = d.Projected.Depth;
-            SetProjection(d, d.Projected.Flags);
+            loadedNormal = true;
+            SetProjection(d, 0);
         }
 
-        private void SetProjection(NativeBattleModuleProjectionObservation result, uint flags)
+        private void SetProjection(ProjectedPoint result, uint earlierFlags)
         {
-            NativeBattleGeometry.ProjectionControls projected = NativeBattleGeometry.CalculateProjectionControls(result, flags, controls.Dqa, controls.Dqb);
-            mac0 = projected.Mac0;
-            ir0 = projected.Ir0;
-            WriteMac(result.X, result.Y, result.Z, projected.Flags);
+            mac0 = result.Controls.Mac0;
+            ir0 = result.Controls.Ir0;
+            WriteMac(result.X, result.Y, result.Z, result.Controls.Flags | earlierFlags);
         }
 
-        private NativeBattleModuleProjectionObservation ProjectPoint(in BodyTemporary temporary, int offset, int slot, ProjectionCache prepared, Vector3[]? pilot, int? pilotCorner = null)
+        private static ProjectedPoint ProjectPoint(in BodyTemporary temporary, int offset, ref BodyPoint vertex, ProjectionCache prepared, Vector3[]? pilot, int corner)
         {
-            Span<byte> bytes = stackalloc byte[8];
-            Span<bool> known = stackalloc bool[8];
-            temporary.ReadWithKnownness(offset, bytes, known);
-            if (known[..6].Contains(false))
-            {
-                throw new NotSupportedException("Body drawing requires its current transformed point.");
-            }
-            if (slot == 0)
-            {
-                bytes.CopyTo(normal);
-                known.CopyTo(normalKnown);
-                loadedNormal = true;
-            }
-            else
-            {
-                byte?[] destination = slot == 1 ? v1 : v2;
-                for (int index = 0; index < destination.Length; index++)
-                {
-                    destination[index] = known[index] ? bytes[index] : null;
-                }
-            }
-            NativeBattleVector point = new(BinaryPrimitives.ReadInt16LittleEndian(bytes), BinaryPrimitives.ReadInt16LittleEndian(bytes[2..]), BinaryPrimitives.ReadInt16LittleEndian(bytes[4..]));
-            vectors[slot] = point;
-            ProjectedPoint result = prepared.Get(point);
+            vertex = temporary.ReadPoint(offset);
+            ProjectedPoint result = prepared.Get(vertex.Vector);
             if (pilot is not null)
             {
-                pilot[pilotCorner ?? slot] = result.World;
+                pilot[corner] = result.World;
             }
-            return result.Observation;
+            return result;
         }
 
         private ProjectionCache Projection()
@@ -217,12 +232,18 @@ public static partial class NativeBattleEffect167BodyDrawing
             ref ProjectionCache? cached = ref (alternateMatrix ? ref alternate : ref main);
             if (cached is null || !ReferenceEquals(cached.Matrix, current))
             {
-                cached = new(current, projection, capturePilot);
+                cached = new(current, projection, controls.Dqa, controls.Dqb, capturePilot);
             }
             return cached;
         }
 
-        internal NativeBattleVector Vector(int slot) => vectors[slot];
+        internal NativeBattleVector Vector(int slot) => slot switch
+        {
+            0 => v0.Vector,
+            1 => v1.Vector,
+            2 => v2.Vector,
+            _ => throw new ArgumentOutOfRangeException(nameof(slot))
+        };
         internal uint Screen(int slot) => Required(sxy[slot]);
         internal uint Depth(int slot) => Required(sz[slot]);
 
@@ -265,8 +286,8 @@ public static partial class NativeBattleEffect167BodyDrawing
             {
                 Rotation20 = rotation20 is null ? geometry.Rotation20 : ImmutableCollectionsMarshal.AsImmutableArray(rotation20),
                 Translation = translation is { } position ? [position.X, position.Y, position.Z] : geometry.Translation,
-                V1 = loadedTriple ? ImmutableCollectionsMarshal.AsImmutableArray(v1) : geometry.V1,
-                V2 = loadedTriple ? ImmutableCollectionsMarshal.AsImmutableArray(v2) : geometry.V2,
+                V1 = loadedTriple ? v1.CaptureVector() : geometry.V1,
+                V2 = loadedTriple ? v2.CaptureVector() : geometry.V2,
                 Sxy = ImmutableCollectionsMarshal.AsImmutableArray(sxy),
                 Sz = ImmutableCollectionsMarshal.AsImmutableArray(sz),
                 Mac0 = mac0,
@@ -274,8 +295,8 @@ public static partial class NativeBattleEffect167BodyDrawing
             };
             NativeBattleScriptedColorRegisters outputColors = colors with
             {
-                NormalInput = loadedNormal ? ImmutableCollectionsMarshal.AsImmutableArray(normal) : colors.NormalInput,
-                NormalInputKnown = loadedNormal ? ImmutableCollectionsMarshal.AsImmutableArray(normalKnown) : colors.NormalInputKnown,
+                NormalInput = loadedNormal ? v0.CaptureNormal() : colors.NormalInput,
+                NormalInputKnown = loadedNormal ? v0.Known : colors.NormalInputKnown,
                 Mac = wroteMac ? [macX, macY, macZ] : colors.Mac,
                 Ir = wroteMac ? [Saturate(macX), Saturate(macY), Saturate(macZ)] : colors.Ir,
                 Flags = Flags,
@@ -284,9 +305,9 @@ public static partial class NativeBattleEffect167BodyDrawing
             return memory with { GeometryRegisters = outputGeometry, ScriptedColorRegisters = outputColors };
         }
 
-        private readonly record struct ProjectedPoint(NativeBattleModuleProjectionObservation Observation, Vector3 World);
+        private readonly record struct ProjectedPoint(NativeBattleModuleProjectedVertex Projected, int X, int Y, int Z, NativeBattleGeometry.ProjectionControls Controls, Vector3 World);
 
-        private sealed class ProjectionCache(NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, bool capturePilot)
+        private sealed class ProjectionCache(NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, short dqa, int dqb, bool capturePilot)
         {
             private readonly Dictionary<NativeBattleVector, ProjectedPoint> points = [];
             internal NativeBattleActionMatrix Matrix { get; } = matrix;
@@ -302,8 +323,9 @@ public static partial class NativeBattleEffect167BodyDrawing
                     return result;
                 }
                 NativeBattleModuleProjectionObservation value = NativeBattleModuleProjection.Observe45FE10(Matrix, point, projection);
+                NativeBattleGeometry.ProjectionControls projected = NativeBattleGeometry.CalculateProjectionControls(value, value.Projected.Flags, dqa, dqb);
                 Vector3 world = capturePilot ? NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(Matrix, point), projection) : default;
-                result = new(value, world);
+                result = new(value.Projected, value.X, value.Y, value.Z, projected, world);
                 if (points.Count < 4096)
                 {
                     points.Add(point, result);

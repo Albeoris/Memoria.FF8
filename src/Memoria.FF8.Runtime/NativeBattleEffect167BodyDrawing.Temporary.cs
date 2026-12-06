@@ -4,7 +4,7 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattleEffect167BodyDrawing
 {
-    private readonly struct BodyTemporary
+    private readonly struct BodyTemporary : IDisposable
     {
         private const int Length = 464;
         private readonly NativeBattleEffectArena arena;
@@ -51,6 +51,18 @@ public static partial class NativeBattleEffect167BodyDrawing
                 data.AsSpan(offset, destination.Length).CopyTo(destination);
                 known.AsSpan(offset, destination.Length).CopyTo(destinationKnown);
             }
+        }
+
+        internal BodyPoint ReadPoint(int offset)
+        {
+            if (data is not null)
+            {
+                return BodyPoint.Read(data.AsSpan(offset, 8), known.AsSpan(offset, 8));
+            }
+            Span<byte> bytes = stackalloc byte[8];
+            Span<bool> flags = stackalloc bool[8];
+            arena.ReadWithKnownness(offset, bytes, flags);
+            return BodyPoint.Read(bytes, flags);
         }
 
         internal void Put(int offset, uint value)
@@ -107,12 +119,12 @@ public static partial class NativeBattleEffect167BodyDrawing
             }
         }
 
-        internal NativeBattleEffectArena Publish()
+        public void Dispose()
         {
             if (written is not null)
             {
-                // This copy's data footprint was already fully initialized. Reapply just
-                // the ranges actually written, retaining absent bytes and typed pointers.
+                // Publish even when native decoding fails: direct callers can still
+                // observe reached writes through the supplied temporary arena.
                 for (int first = 0; first < written.Length;)
                 {
                     if (!written[first])
@@ -130,7 +142,6 @@ public static partial class NativeBattleEffect167BodyDrawing
                     first = end;
                 }
             }
-            return arena;
         }
 
         private ReadOnlySpan<byte> RequireKnown(int offset, int count)
