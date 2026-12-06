@@ -53,9 +53,15 @@ if (args.Length == 4 && args[0] == "--set-version")
     return;
 }
 
-if (args.Length == 4 && args[0] == "--validate-archive")
+if (args.Length is 4 or 5 && args[0] == "--validate-archive")
 {
-    PackagedDistribution.ValidateArchive(args[1], args[2], args[3]);
+    PackagedDistribution.ValidateArchive(args[1], args[2], args[3], args.Length == 5 ? args[4] : null);
+    return;
+}
+
+if (args.Length == 4 && args[0] == "--create-zip")
+{
+    DistributionArchives.CreateZip(args[1], args[2], args[3]);
     return;
 }
 
@@ -73,8 +79,7 @@ if (args.Length == 3 && args[0] == "--create-tar")
         }
         string relative = Path.GetRelativePath(root, path).Replace('\\', '/');
         using FileStream tarContent = File.OpenRead(path);
-        bool executable = Path.GetFileName(path) is "Memoria.Launcher" or "Memoria.FF8" or "Memoria.FF8.Music" or "Memoria.PsfDecoder";
-        PaxTarEntry entry = new(TarEntryType.RegularFile, relative) { DataStream = tarContent, Mode = (UnixFileMode)(executable ? 493 : 420) };
+        PaxTarEntry entry = new(TarEntryType.RegularFile, relative) { DataStream = tarContent, Mode = (UnixFileMode)PackagedDistribution.ExpectedUnixMode(relative) };
         writer.WriteEntry(entry);
     }
     return;

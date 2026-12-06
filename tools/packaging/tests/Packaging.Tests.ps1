@@ -121,11 +121,22 @@ try {
     Set-Content -LiteralPath (Join-Path $windowsData 'Memoria.FF8.exe') -Value 'Windows game fixture.'
     $windowsArchive = Join-Path $temporary 'Memoria-FF8-win-x64.zip'
     Compress-Archive -LiteralPath $windowsData -DestinationPath $windowsArchive
-    $windowsHash = (Get-FileHash -LiteralPath $windowsArchive -Algorithm SHA256).Hash
-    $recompLauncherWindows = Join-Path $temporary 'Memoria-FF8-RecompLauncher-windows-x64.zip'
-    & (Join-Path $product 'tools/packaging/New-RecompLauncherDistribution.ps1') -RuntimeIdentifier win-x64 -PackageRoot $windowsPackage -NativeArchive $windowsArchive -ArchivePath $recompLauncherWindows
-    if ((Get-FileHash -LiteralPath $windowsArchive -Algorithm SHA256).Hash -cne $windowsHash) {
-        throw 'Creating the RecompLauncher Windows ZIP changed the updater archive.'
+    $profile = Join-Path $product 'recomplauncher.json'
+    Copy-Item -LiteralPath $profile -Destination $windowsPackage
+    New-Item -ItemType Directory -Force -Path (Join-Path $windowsPackage 'Mods/Tonberry') | Out-Null
+    $modernWindows = Join-Path $temporary 'Memoria-FF8-windows-x64.zip'
+    Invoke-Checker @('--create-zip', $windowsPackage, $modernWindows, 'win-x64')
+    $legacyZip = [IO.Compression.ZipFile]::OpenRead($windowsArchive)
+    $modernZip = [IO.Compression.ZipFile]::OpenRead($modernWindows)
+    try {
+        if ($legacyZip.GetEntry('recomplauncher.json') -or !$modernZip.GetEntry('recomplauncher.json') -or
+            !$modernZip.GetEntry('Data/Memoria.FF8.exe') -or !$modernZip.GetEntry('Mods/Tonberry/')) {
+            throw 'The Windows archives have incorrect profile, game program or mod scaffolding paths.'
+        }
+    }
+    finally {
+        $modernZip.Dispose()
+        $legacyZip.Dispose()
     }
 
     $package = Join-Path $temporary 'package'
@@ -140,8 +151,6 @@ try {
     New-Item -ItemType Directory -Force -Path $desktop | Out-Null
     Copy-Item -LiteralPath (Join-Path $product 'tools/packaging/install-desktop.sh') -Destination $desktop
     Copy-Item -LiteralPath (Join-Path $product 'Artwork/Application/application.png') -Destination $desktop
-    $profile = Join-Path $product 'recomplauncher.json'
-    Copy-Item -LiteralPath $profile -Destination $package
     $archive = Join-Path $temporary 'Memoria-FF8-linux-x64.tar.gz'
     & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
     Invoke-Checker @('--create-tar', $package, $archive)
@@ -149,7 +158,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $product 'vendor/EvilForest/LICENSE') -Destination (Join-Path $package 'Data/EvilForest.LICENSE')
     & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
     $manifest = Get-Content -LiteralPath (Join-Path $package 'Data/distribution.json') -Raw | ConvertFrom-Json
-    if ($manifest.SchemaVersion -ne 2 -or $manifest.RuntimeIdentifier -cne 'linux-x64' -or $manifest.Files.Count -ne 11 -or @($manifest.Files | Where-Object UnixMode -eq 493).Count -ne 6 -or @($manifest.Files | Where-Object { $_.Path.StartsWith('Data/Desktop/') -and $_.UnixMode -eq 420 }).Count -ne 2) {
+    if ($manifest.SchemaVersion -ne 2 -or $manifest.RuntimeIdentifier -cne 'linux-x64' -or $manifest.Files.Count -ne 10 -or @($manifest.Files | Where-Object UnixMode -eq 493).Count -ne 6 -or @($manifest.Files | Where-Object { $_.Path.StartsWith('Data/Desktop/') -and $_.UnixMode -eq 420 }).Count -ne 2) {
         throw 'Linux descriptor identity, inventory or executable modes are incorrect.'
     }
     $editor = @($manifest.Files | Where-Object Path -ceq 'Data/FieldEditor/Memoria.FF8')
@@ -157,11 +166,30 @@ try {
         throw 'The packaged Linux field editor must be executable.'
     }
     Invoke-Checker @('--create-tar', $package, $archive)
-    Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'extracted'))
-    $linuxProfile = Get-Content -LiteralPath (Join-Path $temporary 'extracted/recomplauncher.json') -Raw | ConvertFrom-Json
-    if ($linuxProfile.format -ne 1 -or $linuxProfile.start.program -cnotcontains 'Data/Memoria.FF8') {
-        throw 'The inventoried Linux tarball must include a RecompLauncher profile for its game program.'
+    Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'bridge-extracted'), 'Bridge')
+    Copy-Item -LiteralPath $profile -Destination $package
+    & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
+    $modernLinux = Join-Path $temporary 'Memoria-FF8-linux-x64.zip'
+    Invoke-Checker @('--create-zip', $package, $modernLinux, 'linux-x64')
+    Invoke-Checker @('--validate-archive', $modernLinux, 'linux-x64', (Join-Path $temporary 'modern-extracted'), 'Modern')
+    $zip = [IO.Compression.ZipFile]::OpenRead($modernLinux)
+    try {
+        if ((($zip.GetEntry('Data/Memoria.FF8').ExternalAttributes -shr 16) -band 0x1ff) -ne 493 -or
+            (($zip.GetEntry('recomplauncher.json').ExternalAttributes -shr 16) -band 0x1ff) -ne 420) {
+            throw 'The modern Linux ZIP is missing its executable or profile permission bits.'
+        }
     }
+    finally {
+        $zip.Dispose()
+    }
+    if ([OperatingSystem]::IsWindows()) {
+        $entries = @(& tar -tvf $modernLinux)
+        if ($LASTEXITCODE -ne 0 -or !($entries -cmatch '^-rwxr-xr-x\s.*\sData/Memoria\.FF8$')) {
+            throw 'The Windows cross-packaged ZIP does not advertise Unix executable permissions.'
+        }
+    }
+    Remove-Item -LiteralPath (Join-Path $package 'recomplauncher.json')
+    & (Join-Path $product 'tools/New-DistributionManifest.ps1') -PackageRoot $package -RuntimeIdentifier linux-x64
     Invoke-Checker @('--set-version', $archive, 'v1.2.3', $manifest.BuildId)
     Invoke-Checker @('--validate-archive', $archive, 'linux-x64', (Join-Path $temporary 'versioned'))
     $versioned = Get-Content -LiteralPath (Join-Path $temporary 'versioned/Data/distribution.json') -Raw | ConvertFrom-Json
@@ -264,7 +292,7 @@ try {
             throw 'A signed-version check or refused mutation changed archive bytes.'
         }
     }
-    Write-Output 'Packaging descriptor, tar modes, Linux/Mac source-preserving tag metadata and foreign-native rejection passed.'
+    Write-Output 'Bridge and modern packaging, ZIP and tar modes, source-preserving tag metadata and foreign-native rejection passed.'
 }
 finally {
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($temporary)) -ne [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar)) {

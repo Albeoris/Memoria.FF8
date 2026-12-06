@@ -38,20 +38,30 @@ Open **Maintenance** in the launcher to see how much space Memoria uses. Expand 
 - [Steam Deck](#steam-deck)
 - [macOS Intel and Apple Silicon](#macos-first-launch)
 
-The one-line installer for Linux, Steam Deck and macOS uses the latest stable release. If that release predates `install.sh`, follow the manual archive instructions below. For manual installation you can choose a versioned release or the `nightly` prerelease from [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases).
+For manual installation, choose a versioned release or the `nightly` prerelease from [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases).
+
+### Install or update from a terminal
+
+Close Memoria and its launcher before updating. Open a terminal in your Linux desktop session, Konsole in Steam Deck Desktop Mode, or Terminal on macOS 26 or later, and run the installer.
+
+```sh
+sh -c 'installer=$(curl --disable -fsSL --proto "=https" --proto-redir "=https" https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
+```
+
+GitHub's **Latest** release supplies the installer and the update manifest pointer. The installer uses the stable version selected by that pointer, which can be newer than the GitHub **Latest** release. It verifies the download before installing or updating Memoria, then opens the launcher. Run the same command again when you want to check for and install a newer stable build. The Unix ZIP packages use `unzip`.
 
 ### RecompLauncher
 
-When Memoria appears in the RecompLauncher Catalog, install it there for launcher-managed updates. If RecompLauncher offers multiple Windows downloads, choose the ZIP with `RecompLauncher` in its name.
+RecompLauncher support begins with Memoria 1.0.0. When Memoria appears in the RecompLauncher Catalog, install it there for launcher-managed updates.
 
 To try a local build, download the archive for your platform from [Memoria Releases](https://github.com/Albeoris/Memoria.FF8/releases) and extract it to a writable folder.
 
 | Platform | Archive |
 | --- | --- |
-| Windows x64 | `Memoria-FF8-RecompLauncher-windows-x64.zip` |
-| Linux x64 | `Memoria-FF8-linux-x64.tar.gz` |
-| macOS Apple Silicon | `Memoria-FF8-RecompLauncher-macos-arm64.zip` |
-| macOS Intel | `Memoria-FF8-RecompLauncher-macos-x64.zip` |
+| Windows x64 | `Memoria-FF8-windows-x64.zip` |
+| Linux x64 | `Memoria-FF8-linux-x64.zip` |
+| macOS Apple Silicon | `Memoria-FF8-macos-arm64.zip` |
+| macOS Intel | `Memoria-FF8-macos-x64.zip` |
 
 RecompLauncher currently distributes its macOS launcher for Apple Silicon. Memoria itself requires macOS 26 or later. See [macOS first launch](#macos-first-launch) for standalone instructions.
 
@@ -74,7 +84,7 @@ The in-game save and transfer menus use separate original-format banks in a Reco
 
 ## Windows x64
 
-1. On Windows 10 or later, extract `Memoria-FF8-win-x64.zip` into a new writable folder. Keep `Data/` beside `Memoria.Launcher.exe`.
+1. On Windows 10 or later, extract `Memoria-FF8-windows-x64.zip` into a new writable folder. The 0.10.3 bridge release uses `Memoria-FF8-win-x64.zip`. Keep `Data/` beside `Memoria.Launcher.exe`.
 2. Open `Memoria.Launcher.exe`.
 3. Select **FINAL FANTASY VIII** in the game selector, then choose your installation on the **Play** page or use **Browse** to select its folder.
 4. Approve [FFmpeg setup](#ffmpeg-setup) when prompted, wait for validation, then press **Play**.
@@ -84,29 +94,23 @@ Under **Settings → Graphics backend**, **Auto** starts with Direct3D 12 on com
 
 ## Linux x64
 
-Paste this command into a terminal in your desktop session:
-
-```sh
-sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
-```
-
-It installs the stable Linux release in `~/Games/Memoria-FF8`, adds **Memoria FF8** to the applications menu and opens the launcher. It also creates a shortcut in your configured desktop folder when available. On subsequent runs it opens the installed copy. Use the launcher's **Updates** page for newer versions.
+The [terminal installer](#install-or-update-from-a-terminal) installs or updates Memoria in `~/Games/Memoria-FF8`, adds **Memoria FF8** to the applications menu and opens the launcher. It also creates a shortcut in your configured desktop folder when available. You can also use the launcher's **Updates** page to switch releases.
 
 If the launcher finds one compatible FFVIII installation, it selects it for you. If it finds several, choose the one you want. If it finds none, use **Browse**. Press **Play** and approve FFmpeg setup if prompted. The Linux package requires Vulkan graphics and working desktop and audio libraries.
 
 ### Manual Linux installation
 
 1. Use an x64 desktop session with working Vulkan graphics, fonts and fontconfig, X11 or Wayland libraries, and audio. Ubuntu 24.04 x64 is the project's Linux CI baseline. Dependency package names may differ on other distributions.
-2. Extract `Memoria-FF8-linux-x64.tar.gz` into a new writable folder with an archive tool that preserves executable permissions. From the download directory, for example:
+2. Extract `Memoria-FF8-linux-x64.zip` into a new writable folder with an archive tool that preserves executable permissions. Run these commands from the download directory.
 
    ```bash
    mkdir -p "$HOME/Games/Memoria-FF8" &&
-   tar -xzf Memoria-FF8-linux-x64.tar.gz -C "$HOME/Games/Memoria-FF8" &&
+   unzip Memoria-FF8-linux-x64.zip -d "$HOME/Games/Memoria-FF8" &&
    cd "$HOME/Games/Memoria-FF8" &&
    ./Memoria.Launcher
    ```
 
-   Use a fresh destination for each manual installation and keep `Data/` intact. If only the launcher's execute bit was lost, run `chmod +x ./Memoria.Launcher`. If other files also lost their modes, re-extract with `tar` to a filesystem that supports executable permissions.
+   The 0.10.3 bridge release ships `Memoria-FF8-linux-x64.tar.gz`. For that archive, use `tar -xzf Memoria-FF8-linux-x64.tar.gz -C "$HOME/Games/Memoria-FF8"`. Use a fresh destination for each manual installation and keep `Data/` intact. If a file lost its executable permissions, re-extract with a tool and filesystem that preserve them.
 
 3. Select **FINAL FANTASY VIII** in the game selector, then use **Browse** to select your installed game. This also works for Steam libraries or Wine/Proton installations that the launcher does not find automatically.
 4. Approve [FFmpeg setup](#ffmpeg-setup) for native Linux `ffmpeg` and `ffprobe`, wait for validation, then press **Play**.
@@ -117,11 +121,7 @@ If startup reports a missing shared library, install the matching Linux runtime 
 
 ## Steam Deck
 
-Install your copy of FFVIII through Steam. Select **Steam → Power → Switch to Desktop** and make sure Steam is running with the account you want to use. Open **Konsole** and paste:
-
-```sh
-sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
-```
+Install your copy of FFVIII through Steam. Select **Steam → Power → Switch to Desktop** and make sure Steam is running with the account you want to use. Open **Konsole** and run the [terminal installer](#install-or-update-from-a-terminal).
 
 The installer opens the native Linux launcher and registers **Memoria FF8** in the KDE application menu and your configured desktop folder, if available. When Steam is running and the SteamOS helper is available, the installer also asks Steam to add **Memoria FF8** as a non-Steam game. If Steam was closed, open it and run `sh Data/Desktop/install-desktop.sh` from the package folder.
 
@@ -140,17 +140,11 @@ In the game, try **Borderless** window mode and choose frame rate limits that su
 
 ## macOS first launch
 
-On macOS 26 or later, paste this command into Terminal:
-
-```sh
-sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
-```
-
-The installer selects the stable Intel or Apple Silicon package, verifies its checksum and app signature, and opens `~/Applications/Memoria.FF8.app`. On subsequent runs it opens the installed app. In the launcher, select your local FFVIII PC installation, approve FFmpeg setup if prompted, then press **Play**. If macOS asks for approval, follow step 3 below.
+The [terminal installer](#install-or-update-from-a-terminal) selects the stable Intel or Apple Silicon build, verifies its checksum and app signature, and installs or updates `~/Applications/Memoria.FF8.app`. In the launcher, select your local FFVIII PC installation, approve FFmpeg setup if prompted, then press **Play**. If macOS asks for approval, follow step 3 below.
 
 ### Manual macOS installation
 
-1. Use macOS 26 or later on a Metal-capable Mac. Download `Memoria-FF8-osx-x64.tar.gz` for Intel or `Memoria-FF8-osx-arm64.tar.gz` for Apple Silicon.
+1. Use macOS 26 or later on a Metal-capable Mac. Download `Memoria-FF8-macos-x64.zip` for Intel or `Memoria-FF8-macos-arm64.zip` for Apple Silicon. The 0.10.3 bridge release uses `Memoria-FF8-osx-x64.tar.gz` and `Memoria-FF8-osx-arm64.tar.gz`.
 2. Extract the archive, move the complete `Memoria.FF8.app` to a writable location such as `~/Applications`, and open it.
 3. The app has an ad hoc integrity signature and ships without Apple Developer ID notarization. If macOS blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, if offered. See [Apple's instructions](https://support.apple.com/en-us/102445).
 4. Select **FINAL FANTASY VIII** in the game selector, then use **Browse** to select your complete local FFVIII PC installation. Keep **Model resources** on **Same as game** for the first launch.
@@ -164,8 +158,6 @@ xattr -dr com.apple.quarantine "$HOME/Applications/Memoria.FF8.app"
 ```
 
 If the app still fails, keep the error and check the signature with `codesign --verify --deep --strict --verbose=4 "$HOME/Applications/Memoria.FF8.app"`. Keep the bundle intact and store saves and user mods outside it.
-
-If upgrading from an older launcher that only supports distribution schema 2, download the new package and replace the complete `.app` once.
 
 ## After the first launch
 

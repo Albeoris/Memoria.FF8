@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const find = require('./find-distribution.cjs');
+const findBridgeValidation = require('./find-bridge-validation.cjs');
 
 const source = 'a'.repeat(40);
 const rids = ['win-x64', 'linux-x64', 'osx-x64', 'osx-arm64'];
@@ -58,6 +59,52 @@ test('main and tag builds reuse the same immutable payload in both directions fo
             assert.equal(input.outputs.reuse, 'true');
             assert.equal(input.outputs['run-id'], '7');
         }
+    }
+});
+
+test('only the bridge tag and its validation branch automatically select the bridge format', async () => {
+    const rid = 'win-x64';
+    const modern = await identity(rid);
+    for (const [ref, requestedFormat] of [
+        ['refs/tags/v0.10.3', 'Auto'],
+        ['refs/heads/codex/distribution-validation/bridge', 'Auto'],
+        ['refs/heads/local-validation', 'Bridge']
+    ]) {
+        const input = fixture({ runs: [trustedRun()], artifacts: { 7: [{ name: modern, expired: false }] } });
+        input.context.ref = ref;
+        await find({ ...input, rid, requestedFormat });
+        assert.equal(input.outputs.format, 'Bridge');
+        assert.equal(input.outputs.reuse, 'false');
+        assert.notEqual(input.outputs['artifact-name'], modern);
+    }
+});
+
+test('the modern validation baseline comes from a distinct, successful bridge workflow', async () => {
+    const local = fixture();
+    const rid = 'linux-x64';
+    const bridgeSource = 'b'.repeat(40);
+    const run = trustedRun(7, {
+        path: '.github/workflows/build.yml', head_sha: bridgeSource, conclusion: 'success',
+        head_branch: 'codex/distribution-validation/bridge', head_repository: { full_name: 'owner/repo' }
+    });
+    const artifact = { name: 'Memoria-FF8-linux-x64-' + 'e'.repeat(16), expired: false };
+    local.github.rest.actions.getWorkflowRun = async () => ({ data: run });
+    local.github.rest.actions.listWorkflowRuns = async () => ({ data: { workflow_runs: [run] } });
+    local.github.paginate = async () => [artifact];
+
+    await findBridgeValidation({ ...local, rid });
+    assert.equal(local.outputs['artifact-name'], artifact.name);
+    assert.equal(local.outputs.source, bridgeSource);
+    assert.equal(local.outputs['run-id'], '7');
+
+    for (const overrides of [
+        { head_sha: source },
+        { conclusion: 'failure' },
+        { path: '.github/workflows/other.yml' },
+        { head_repository: { full_name: 'fork/repo' } }
+    ]) {
+        local.github.rest.actions.getWorkflowRun = async () => ({ data: { ...run, ...overrides } });
+        await assert.rejects(findBridgeValidation({ ...local, rid, requestedRun: '7' }), /no verified bridge artifact/);
     }
 });
 
@@ -170,6 +217,10 @@ test('source and RID packaging queues feed a publication job without compilation
     assert.match(publishJob, /^      queue: max\r?$/m);
     assert.doesNotMatch(publishJob, /setup-dotnet|Test-InstalledSdk|\bdotnet\b|Build\.ps1|Set-DistributionVersion|--set-version/);
     assert.match(publishJob, /Publish-Distributions\.ps1/);
+    assert.match(publishJob, /inputs\.distribution_format == 'Auto'/);
+    assert.match(workflow, /codex\/distribution-validation\/bridge/);
+    assert.match(workflow, /codex\/distribution-validation\/modern/);
+    assert.match(packageJob, /Test-DistributionTransition\.ps1/);
     assert.match(packageJob, /\$version = 'source'/);
     assert.match(packageJob, /name: Validated package receipt \$\{\{ steps\.distribution\.outputs\.artifact-name \}\}/);
 });

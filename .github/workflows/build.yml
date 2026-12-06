@@ -3,9 +3,18 @@ name: Desktop validation and distributions
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'codex/distribution-validation/bridge', 'codex/distribution-validation/modern']
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      distribution_format:
+        description: Distribution format. Explicit formats validate without publishing.
+        type: choice
+        options: [Auto, Bridge, Modern]
+        default: Auto
+      bridge_run_id:
+        description: Optional bridge validation workflow run ID for a modern upgrade check.
+        type: string
 
 permissions:
   actions: read
@@ -102,11 +111,13 @@ jobs:
       - name: Find a tested payload for this source and RID
         id: distribution
         uses: actions/github-script@v9
+        env:
+          DISTRIBUTION_FORMAT_INPUT: ${{ inputs.distribution_format || 'Auto' }}
         with:
           retries: 3
           script: |
             const findDistribution = require('./.github/scripts/find-distribution.cjs');
-            await findDistribution({ github, context, core, rid: '${{ matrix.rid }}', buildDirect3D12FromSource: process.env.MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE === 'true' });
+            await findDistribution({ github, context, core, rid: '${{ matrix.rid }}', buildDirect3D12FromSource: process.env.MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE === 'true', requestedFormat: process.env.DISTRIBUTION_FORMAT_INPUT });
       - name: Download the existing tested payload
         if: steps.distribution.outputs.reuse == 'true'
         uses: actions/download-artifact@v8
@@ -232,8 +243,10 @@ jobs:
       - name: Compile complete distribution
         if: steps.distribution.outputs.reuse != 'true'
         shell: pwsh
+        env:
+          DISTRIBUTION_FORMAT: ${{ steps.distribution.outputs.format }}
         run: |
-          $buildArguments = @{ RuntimeIdentifier = '${{ matrix.rid }}' }
+          $buildArguments = @{ RuntimeIdentifier = '${{ matrix.rid }}'; DistributionFormat = $env:DISTRIBUTION_FORMAT }
           if ($env:MEMORIA_BUILD_DIRECT3D12_FROM_SOURCE -eq 'true') {
             $buildArguments.BuildDirect3D12FromSource = $true
           }
@@ -261,28 +274,54 @@ jobs:
           $checker = dotnet msbuild tools/Memoria.FF8.Distribution.Check -p:Configuration=Release -getProperty:TargetPath -nologo
           if ($LASTEXITCODE -ne 0) { throw 'Could not locate the built distribution checker.' }
           ./tools/Test-GraphicsPayload.ps1 -CheckerAssembly $checker
+      - name: Find a verified bridge artifact for prepublication validation
+        if: steps.distribution.outputs.format == 'Modern' && (github.ref == 'refs/heads/codex/distribution-validation/modern' || inputs.distribution_format == 'Modern')
+        id: bridge-validation
+        uses: actions/github-script@v9
+        env:
+          BRIDGE_RUN_ID: ${{ inputs.bridge_run_id }}
+        with:
+          retries: 3
+          script: |
+            const findBridgeValidation = require('./.github/scripts/find-bridge-validation.cjs');
+            await findBridgeValidation({ github, context, core, rid: '${{ matrix.rid }}', requestedRun: process.env.BRIDGE_RUN_ID });
+      - name: Download the tested bridge baseline
+        if: steps.bridge-validation.outputs.artifact-name != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.bridge-validation.outputs.artifact-name }}
+          path: artifacts/transition-baseline
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.bridge-validation.outputs.run-id }}
+      - name: Validate the staged desktop update
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 18
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISTRIBUTION_FORMAT: ${{ steps.distribution.outputs.format }}
+          BRIDGE_SOURCE: ${{ steps.bridge-validation.outputs.source }}
+          REQUIRE_BRIDGE: ${{ (startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v0.10.3') || github.ref == 'refs/heads/codex/distribution-validation/modern' || inputs.distribution_format == 'Modern' }}
+        run: |
+          ./.github/scripts/Test-DistributionTransition.ps1 -RuntimeIdentifier ${{ matrix.rid }} -DistributionFormat $env:DISTRIBUTION_FORMAT -PreviousSource $env:BRIDGE_SOURCE -RequireBridge:($env:REQUIRE_BRIDGE -eq 'true')
       - name: Validated package receipt ${{ steps.distribution.outputs.artifact-name }}
         if: steps.distribution.outputs.reuse != 'true'
         shell: pwsh
         env:
           RECIPE: ${{ steps.distribution.outputs.recipe }}
+          DISTRIBUTION_FORMAT: ${{ steps.distribution.outputs.format }}
         run: |
-          $archives = @(Get-ChildItem artifacts/Memoria-FF8-${{ matrix.rid }}.*)
-          if ($archives.Count -ne 1) { throw 'Expected one RID archive.' }
+          $layout = ./tools/packaging/Get-DistributionLayout.ps1 -RuntimeIdentifier ${{ matrix.rid }} -DistributionFormat $env:DISTRIBUTION_FORMAT
+          $archives = @(Get-ChildItem -LiteralPath artifacts -File -Filter 'Memoria-FF8-*')
+          if ($archives.Count -ne 1 -or $archives[0].Name -cne $layout.Archive) { throw 'Expected one RID archive with the validated layout.' }
           $archive = $archives[0]
-          $recompLauncherName = ./tools/packaging/Get-RecompLauncherArchiveName.ps1 -RuntimeIdentifier ${{ matrix.rid }}
-          $recompLauncher = $null
-          if ($recompLauncherName) {
-            $recompLauncherArchive = Join-Path artifacts $recompLauncherName
-            $recompLauncher = @{ archive = $recompLauncherName; sha256 = (Get-FileHash -LiteralPath $recompLauncherArchive -Algorithm SHA256).Hash.ToLowerInvariant() }
-          }
           $version = 'source'
           $payload = 'artifacts/package/${{ matrix.rid }}'
           if ('${{ matrix.rid }}' -like 'osx-*') { $payload = Join-Path $payload 'Memoria.FF8.app/Contents/Resources' }
           $engineCompatibilityVersion = (Get-Content -LiteralPath (Join-Path $payload 'Data/engine-version.json') -Raw | ConvertFrom-Json).engineCompatibilityVersion
           if ([string]::IsNullOrWhiteSpace($engineCompatibilityVersion)) { throw 'The verified package has no engine compatibility version.' }
           $signature = if ('${{ matrix.rid }}' -like 'osx-*') { 'adhoc-v1' } else { 'none' }
-          @{ source = $env:GITHUB_SHA; rid = '${{ matrix.rid }}'; recipe = $env:RECIPE; sdk = (dotnet --version); version = $version; engineCompatibilityVersion = $engineCompatibilityVersion; macSignature = $signature; archive = $archive.Name; sha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant(); recomplauncher = $recompLauncher; run = $env:GITHUB_RUN_ID } | ConvertTo-Json | Set-Content artifacts/receipt-${{ matrix.rid }}.json -Encoding utf8NoBOM
+          @{ source = $env:GITHUB_SHA; rid = '${{ matrix.rid }}'; recipe = $env:RECIPE; sdk = (dotnet --version); version = $version; engineCompatibilityVersion = $engineCompatibilityVersion; macSignature = $signature; distributionFormat = $env:DISTRIBUTION_FORMAT; archive = $archive.Name; updater = $layout.Updater; sha256 = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); run = $env:GITHUB_RUN_ID } | ConvertTo-Json | Set-Content artifacts/receipt-${{ matrix.rid }}.json -Encoding utf8NoBOM
       # Re-upload reused payloads into this run: publication collects a complete
       # RID set without an overwritten matrix-job output or a cross-run race.
       - uses: actions/upload-artifact@v7
@@ -290,8 +329,8 @@ jobs:
         with:
           name: ${{ steps.distribution.outputs.artifact-name }}
           path: |
-            artifacts/Memoria-FF8-${{ matrix.rid }}.*
-            artifacts/Memoria-FF8-RecompLauncher-*
+            artifacts/Memoria-FF8-*.zip
+            artifacts/Memoria-FF8-*.tar.gz
             artifacts/receipt-${{ matrix.rid }}.json
           if-no-files-found: error
           compression-level: 0
@@ -300,7 +339,7 @@ jobs:
   publish:
     name: Publish nightly or tagged release
     needs: package
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name != 'pull_request' && (!inputs.distribution_format || inputs.distribution_format == 'Auto') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
       actions: read
       contents: write
