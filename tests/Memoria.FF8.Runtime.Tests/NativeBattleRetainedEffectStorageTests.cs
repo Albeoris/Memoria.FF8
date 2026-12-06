@@ -1,10 +1,38 @@
 ﻿using System.Collections.Immutable;
 using System.Text.Json;
+using System.Collections;
 
 namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleRetainedEffectStorageTests
 {
+    [Fact]
+    public void Empty_dictionaries_skip_enumeration_and_populated_dictionaries_admit_their_owners()
+    {
+        ObservedDictionary dictionary = new();
+        NativeBattleRetainedStorageAuthority authority = new();
+
+        NativeBattleRetainedEffectStorage.AdmitStorage(dictionary, authority);
+        Assert.Equal(0, dictionary.Enumerations);
+
+        NativeBattleEffectArena arena = NativeBattleEffectArena.Clear();
+        dictionary.Add("arena", arena);
+        NativeBattleRetainedEffectStorage.AdmitStorage(dictionary, authority);
+        Assert.Equal(1, dictionary.Enumerations);
+        Assert.Same(authority, arena.Working.RetainedAuthority);
+    }
+
+    private sealed class ObservedDictionary : Hashtable, IEnumerable
+    {
+        public int Enumerations { get; private set; }
+
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            Enumerations++;
+            return base.GetEnumerator();
+        }
+    }
+
     [Fact]
     public void Failed_effect_operation_restores_independent_retained_globals_and_particle_bytes()
     {

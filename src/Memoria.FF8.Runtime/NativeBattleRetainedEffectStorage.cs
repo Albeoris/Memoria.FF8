@@ -115,7 +115,7 @@ internal static class NativeBattleRetainedEffectStorage
             {
                 return;
             }
-            if (type.IsGenericType && type.GenericTypeArguments.All(IsLeaf))
+            if (value is IDictionary { Count: 0 } || type.IsGenericType && type.GenericTypeArguments.All(IsLeaf))
             {
                 return;
             }
