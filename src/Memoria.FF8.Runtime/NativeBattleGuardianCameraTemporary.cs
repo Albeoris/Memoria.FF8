@@ -33,7 +33,7 @@ public static partial class NativeBattleGuardianCameraProgram
     private static NativeBattleEffectArena TemporarySlice(NativeBattleEffectArena memory, int offset, int length)
     {
         (byte[] bytes, bool[] known) = memory.ReadSnapshot(offset, length);
-        return TemporaryWriteKnown(NativeBattleEffectArena.Clear().MarkUnknown(0, NativeBattleEffectArena.Length), 0, bytes, known);
+        return TemporaryWriteKnown(NativeBattleEffectArena.CreateUnknown(length), 0, bytes, known);
     }
 
     private static NativeBattleEffectArena TemporaryPublish(NativeBattleEffectArena destination, int offset, NativeBattleEffectArena source, int length)

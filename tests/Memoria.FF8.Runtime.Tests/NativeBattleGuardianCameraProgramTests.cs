@@ -269,6 +269,51 @@ public sealed class NativeBattleGuardianCameraProgramTests
     }
 
     [Fact]
+    public void Paired_polynomial_camera_retains_workspace_padding_and_rolls_back_its_stores()
+    {
+        NativeBattleGuardianCameraTask task = NativeBattleGuardianCameraProgram.Begin63E960(Process(), Words(0x41, 5, 0, 0, 0x81, 10, 20, 30, 0x44, 2, 1, 100, 10, 20, 0x84, 2, 1, 60, 30, 40, 0x8000), 0);
+        NativeBattleEffectArena temporary = NativeBattleEffectArena.CreateUnknown(432);
+        temporary.WriteUInt16(28, 0xCCDD);
+        temporary.Write(44, [0xA1, 0xB2]);
+        temporary.MarkUnknown(44, 2);
+        temporary.Write(415, [0xE1, 0xE2]);
+        (byte[] before, bool[] beforeKnown) = temporary.ReadSnapshot(0, 432);
+
+        using NativeBattleEffectArenaTransaction transaction = new(temporary);
+        transaction.BeginCheckpoint();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattleGuardianCameraStep step = NativeBattleGuardianCameraProgram.Advance63E9C0(task, Identity, Pose, false, temporary432: transaction.View);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+
+        Assert.True(allocated < NativeBattleEffectArena.Length, $"The paired 400-byte camera workspaces allocated {allocated} bytes.");
+        Assert.Equal(new NativeBattleCameraPoint(52, 5, 10), step.Pose.Eye);
+        Assert.Equal(new NativeBattleCameraPoint(35, 25, 35), step.Pose.Target);
+        Assert.Same(transaction.View, step.Temporary432);
+        Assert.Equal(10u, transaction.View.ReadUInt32(16));
+        Assert.Equal(60u, transaction.View.ReadUInt32(32));
+        Assert.Equal((ushort)0xCCDD, transaction.View.ReadUInt16(28));
+        Assert.Throws<NotSupportedException>(() => transaction.View.Read(44, 2));
+        Assert.Equal(new byte[] { 0xA1, 0xB2 }, transaction.View.ReadSnapshot(44, 2).Data);
+        Assert.Equal(new byte[] { 0xE1, 0xE2 }, transaction.View.Read(415, 2));
+
+        transaction.RollbackCheckpoint();
+        (byte[] after, bool[] afterKnown) = transaction.View.ReadSnapshot(0, 432);
+        Assert.Equal(before, after);
+        Assert.Equal(beforeKnown, afterKnown);
+    }
+
+    [Fact]
+    public void Polynomial_camera_requires_the_physical_four_hundred_byte_workspace()
+    {
+        NativeBattleGuardianCameraTask task = NativeBattleGuardianCameraProgram.Begin63E960(Process(), Words(0x84, 2, 1, 100, 0, 0, 0x40, 2, 0x8000), 0);
+        NativeBattleEffectArena temporary = NativeBattleEffectArena.CreateUnknown(415);
+        temporary.WriteByte(414, 0xE1);
+
+        Assert.Throws<InvalidDataException>(() => NativeBattleGuardianCameraProgram.Advance63E9C0(task, Identity, Pose, false, temporary432: temporary));
+        Assert.Equal((byte)0xE1, temporary.ReadByte(414));
+    }
+
+    [Fact]
     public void Following_camera_predicts_the_polynomial_bank_final_control_point_and_rejects_zero_duration()
     {
         NativeBattleGuardianCameraTask task = NativeBattleGuardianCameraProgram.Begin63E960(Process(), Words(0x81, 0, 0, 0, 0x41, 0, 0, -100, 0x84, 2, 2, 50, 0, 0, 100, 0, 0, 0x45, 2, 100, 0, -100), 0);
