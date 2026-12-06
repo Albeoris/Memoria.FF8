@@ -94,6 +94,14 @@ public sealed partial class BattlePresentationProcess
                 case NativeBattleEffect187Queue508480 queue:
                     NativeBattleEffectFileAsset file = resources.File(queue.FileId);
                     current = WriteBytes(current, queue.DestinationAddress, NativeBattleEffectArena.Clear().Write(0, file.Data.AsSpan()), file.Data.Length);
+                    if (queue.DestinationAddress == checked(CommonAddress + (uint)resources.TextureArenaOffset))
+                    {
+                        // The model load can follow a queued TIM upload before that upload drains.
+                        // Keep the filename on its verified arena range rather than in the global file context.
+                        NativeBattleEffectArena arena = current.Memory.Arena ?? throw new NotSupportedException("Effect187 requires its loaded TIM arena.");
+                        arena = arena.RememberTextureFile(resources.TextureArenaOffset, file.Data.AsSpan(), new(file.Name, NativeBattleTextureDomain.Battle));
+                        current = current with { Memory = current.Memory with { Arena = arena } };
+                    }
                     NativeEffectIoResult = -1;
                     QueueNativeFileIo482610(file.Data.Length, 0x508470);
                     return current;
