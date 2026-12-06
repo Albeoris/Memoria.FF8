@@ -35,18 +35,24 @@ public sealed partial class MenuController
         {
             return [new("red", AppearanceText("red", "Red"), ""), new("green", AppearanceText("green", "Green"), ""), new("blue", AppearanceText("blue", "Blue"), "")];
         }
-        return [
+        List<MenuEntry> entries = [
             new("Appearance preset", AppearanceText("preset", "Preset"), ""),
-            new("Appearance window color", AppearanceText("window-color", "Window color"), "", Action: new("appearance-color", "Appearance window color")),
-            new("Appearance focus color", AppearanceText("focus-color", "Focus color"), "", Action: new("appearance-color", "Appearance focus color")),
+            AppearanceColorEntry("Appearance window color"),
+            AppearanceColorEntry("Appearance focus color"),
             new("Appearance texture", AppearanceText("texture", "Window texture"), ""),
             new("Appearance border", AppearanceText("border", "Border thickness"), ""),
             new("Appearance spacing", AppearanceText("spacing", "Row spacing"), ""),
             new("Appearance navigation", AppearanceText("navigation", "Navigation side"), ""),
             new(UiPreferences.JunctionLayoutSetting, AppearanceText("junction-layout", "Junction layout"), ""),
-            new(UiPreferences.SaveLoadLayoutSetting, AppearanceText("save-load-layout", "Save/Load layout"), ""),
-            new("appearance-save", AppearanceText("save-as", "Save as new preset…"), "", Action: new("appearance-name"))
+            new(UiPreferences.SaveLoadLayoutSetting, AppearanceText("save-load-layout", "Save/Load layout"), "")
         ];
+        if (FontPreferences.SaveLoadLayout != SaveLoadMenuLayout.Memoria)
+        {
+            entries.Add(AppearanceColorEntry(UiPreferences.AutosaveSlotColorSetting));
+            entries.Add(AppearanceColorEntry(UiPreferences.QuickSaveSlotColorSetting));
+        }
+        entries.Add(new("appearance-save", AppearanceText("save-as", "Save as new preset…"), "", Action: new("appearance-name")));
+        return entries;
     }
 
     private bool ExecuteAppearanceAction(MenuAction action)
@@ -56,7 +62,7 @@ public sealed partial class MenuController
             case "appearance-open":
                 SelectInterfaceStyle(false);
                 return true;
-            case "appearance-color" when ScreenId == AppearanceEditor && action.SubjectId is "Appearance window color" or "Appearance focus color":
+            case "appearance-color" when ScreenId == AppearanceEditor && Entries.Any(entry => entry.Action == action):
                 appearanceColorKey = action.SubjectId;
                 Push(AppearanceColorEditor);
                 return true;
@@ -68,6 +74,26 @@ public sealed partial class MenuController
                 return false;
         }
     }
+
+    private MenuEntry AppearanceColorEntry(string key) => new(key, AppearanceColorLabel(key), "", Action: new("appearance-color", key));
+
+    private string AppearanceColorLabel(string key) => key switch
+    {
+        UiPreferences.AutosaveSlotColorSetting => AppearanceText("autosave-slot-color", "Autosave slot color"),
+        UiPreferences.QuickSaveSlotColorSetting => AppearanceText("quick-save-slot-color", "Quick save slot color"),
+        "Appearance window color" => AppearanceText("window-color", "Window color"),
+        "Appearance focus color" => AppearanceText("focus-color", "Focus color"),
+        _ => throw new ArgumentOutOfRangeException(nameof(key))
+    };
+
+    private static string AppearanceColor(UiPreferences preferences, string key) => key switch
+    {
+        UiPreferences.AutosaveSlotColorSetting => preferences.AutosaveSlotColor,
+        UiPreferences.QuickSaveSlotColorSetting => preferences.QuickSaveSlotColor,
+        "Appearance window color" => preferences.ActiveAppearanceStyle.WindowColor,
+        "Appearance focus color" => preferences.ActiveAppearanceStyle.FocusColor,
+        _ => throw new ArgumentOutOfRangeException(nameof(key))
+    };
 
     private void SelectInterfaceStyle(bool vector)
     {
@@ -130,7 +156,7 @@ public sealed partial class MenuController
         {
             content.Children.Add(Label(Message, 18, UiTextFlow.Wrap));
         }
-        string color = appearanceColorKey == "Appearance window color" ? style.WindowColor : style.FocusColor;
+        string color = AppearanceColor(preferences, appearanceColorKey);
         IReadOnlyList<MenuEntry> entries = Entries;
         for (int index = 0; index < entries.Count; index++)
         {
@@ -156,15 +182,14 @@ public sealed partial class MenuController
                     "Appearance spacing" => AppearanceChoice(entry, index, [("Compact", AppearanceText("compact", "Compact")), ("Comfortable", AppearanceText("comfortable", "Comfortable"))], style.ComfortableRows ? "Comfortable" : "Compact"),
                     "Appearance navigation" => AppearanceChoice(entry, index, [("Left", AppearanceText("left", "Left")), ("Right", AppearanceText("right", "Right"))], style.NavigationLeft ? "Left" : "Right"),
                     UiPreferences.JunctionLayoutSetting => AppearanceChoice(entry, index, [("Dashboard", AppearanceText("junction-dashboard", "Dashboard")), ("Classic", AppearanceText("junction-classic", "Classic"))], preferences.CustomJunctionLayout.ToString()),
-                    UiPreferences.SaveLoadLayoutSetting => AppearanceChoice(entry, index, [("List", AppearanceText("save-load-list", "List")), ("Classic", AppearanceText("junction-classic", "Classic"))], preferences.CustomSaveLoadLayout.ToString()),
-                    "Appearance window color" => AppearanceSwatch(entry, index, style.WindowColor),
-                    "Appearance focus color" => AppearanceSwatch(entry, index, style.FocusColor),
+                    UiPreferences.SaveLoadLayoutSetting => AppearanceChoice(entry, index, [(nameof(SaveLoadMenuLayout.Memoria), "Memoria"), (nameof(SaveLoadMenuLayout.ClassicSlots), AppearanceText("save-load-classic-slots", "Classic (slots)")), (nameof(SaveLoadMenuLayout.ClassicFull), AppearanceText("save-load-classic-full", "Classic (full)"))], preferences.CustomSaveLoadLayout.ToString()),
+                    "Appearance window color" or "Appearance focus color" or UiPreferences.AutosaveSlotColorSetting or UiPreferences.QuickSaveSlotColorSetting => AppearanceSwatch(entry, index, AppearanceColor(preferences, entry.Id)),
                     _ => BuildSettingsActionRow(entry, index, "›")
                 };
             }
             content.Children.Add(control);
         }
-        string title = ScreenId == AppearanceColorEditor ? (appearanceColorKey == "Appearance window color" ? AppearanceText("window-color", "Window color") : AppearanceText("focus-color", "Focus color")) + "  " + color : CurrentScreen.Title;
+        string title = ScreenId == AppearanceColorEditor ? AppearanceColorLabel(appearanceColorKey) + "  " + color : CurrentScreen.Title;
         string summary = preferences.AppearanceDraft is null ? AppearanceText("edit-help", "Edits apply immediately. Save a copy to add a named preset.") : AppearanceText("draft-help", "Working copy. Choosing a preset replaces these edits. Save a copy to keep them.");
         UiElement preview = BuildAppearancePartyPreview(style);
         var inspector = BuildSettingsInspector(AppearanceText("party-preview", "Party menu preview"), summary, null, preview);

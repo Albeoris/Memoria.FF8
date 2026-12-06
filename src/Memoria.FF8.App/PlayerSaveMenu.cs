@@ -157,7 +157,7 @@ internal sealed partial class PlayerSaveMenu
         };
     }
 
-    public void Open(PlayerSaveMenuMode mode, SaveLoadMenuLayout layout = SaveLoadMenuLayout.List)
+    public void Open(PlayerSaveMenuMode mode, SaveLoadMenuLayout layout = SaveLoadMenuLayout.Memoria)
     {
         if (IsOpen)
         {
@@ -172,7 +172,7 @@ internal sealed partial class PlayerSaveMenu
         cancelRequested = false;
         Bank = IsQuick || IsCompletedMode ? 0 : rememberedBanks.GetValueOrDefault(mode);
         Page = 0;
-        if (UsesClassicLayout && ClassicStage == ClassicSaveStage.Folders)
+        if (UsesClassicFullLayout && ClassicStage == ClassicSaveStage.Folders)
         {
             SetEntries([]);
             Selection = 0;
@@ -214,7 +214,7 @@ internal sealed partial class PlayerSaveMenu
 
     public bool SelectBank(int bank)
     {
-        if (UsesClassicLayout && ClassicStage == ClassicSaveStage.Folders)
+        if (UsesClassicFullLayout && ClassicStage == ClassicSaveStage.Folders)
         {
             return ChooseClassicFolder(bank);
         }
@@ -266,7 +266,7 @@ internal sealed partial class PlayerSaveMenu
 
     public void RequestPage(int direction)
     {
-        if (IsOpen && (!UsesClassicLayout || ClassicCanPage))
+        if (IsOpen && (!UsesClassicFullLayout || ClassicCanPage))
         {
             Navigate(new InputFrame(0, 0, false, false, false, false, MenuPage: Math.Sign(direction)));
         }
@@ -337,7 +337,7 @@ internal sealed partial class PlayerSaveMenu
             confirm = true;
             cancel = false;
         }
-        else if (UsesClassicLayout && HandleClassicInput(ref input, ref confirm, ref cancel))
+        else if (UsesClassicFullLayout && HandleClassicInput(ref input, ref confirm, ref cancel))
         {
             return;
         }
@@ -354,7 +354,7 @@ internal sealed partial class PlayerSaveMenu
             {
                 if (input.QuickLoad)
                 {
-                    if (UsesClassicLayout && !IsQuick)
+                    if (UsesClassicFullLayout && !IsQuick)
                     {
                         OpenClassicQuickLoad();
                     }
@@ -407,7 +407,7 @@ internal sealed partial class PlayerSaveMenu
         {
             Navigate(input);
         }
-        if (!confirm || UsesClassicLayout && ClassicPageMoving)
+        if (!confirm || UsesClassicFullLayout && ClassicPageMoving)
         {
             return;
         }
@@ -434,13 +434,13 @@ internal sealed partial class PlayerSaveMenu
                 return;
             }
             bool transferring = IsTransferring;
-            if (!preparedClassicWrite && UsesClassicLayout && Mode == PlayerSaveMenuMode.Save && !transferring)
+            if (!preparedClassicWrite && UsesClassicFullLayout && Mode == PlayerSaveMenuMode.Save && !transferring)
             {
                 classicWrite = 0;
                 SoundRequested?.Invoke(MenuSound.Confirm);
                 return;
             }
-            classicOperationPending = UsesClassicLayout;
+            classicOperationPending = UsesClassicFullLayout;
             if (transferring)
             {
                 int source = TransferSource!.Value;
@@ -465,7 +465,7 @@ internal sealed partial class PlayerSaveMenu
                 {
                     await load(entry.Slot);
                 }
-                if (UsesClassicLayout && Mode == PlayerSaveMenuMode.Save && IsOpen)
+                if (UsesClassicFullLayout && Mode == PlayerSaveMenuMode.Save && IsOpen)
                 {
                     ShowClassicSaveComplete(entry.Slot);
                 }
@@ -502,7 +502,7 @@ internal sealed partial class PlayerSaveMenu
 
     private void Navigate(InputFrame input)
     {
-        if (UsesClassicLayout)
+        if (UsesClassicFullLayout)
         {
             NavigateClassicSlots(input);
             return;
@@ -569,7 +569,7 @@ internal sealed partial class PlayerSaveMenu
             }
             int row = Selection % PageCapacity;
             int page = Math.Min(Page, (store.BankSize(bank) - 1) / PageCapacity);
-            IReadOnlyList<PlayerSaveEntry> nextEntries = store.ReadEntries(bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring && !UsesClassicLayout);
+            IReadOnlyList<PlayerSaveEntry> nextEntries = store.ReadEntries(bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring && !UsesClassicFullLayout);
             int fallback = classicFolder ? ClassicInitialSlot(nextEntries, bank) : store.FirstSlot(bank) + page * PageCapacity + row;
             int slot = classicFolder && Entries.Count > 0 && bank == Bank ? SelectedSlot : rememberedSlots.GetValueOrDefault((Mode, bank), fallback);
             RememberCursor();
@@ -604,7 +604,7 @@ internal sealed partial class PlayerSaveMenu
     private void RejectSource(PlayerSaveEntry entry)
     {
         SetSystemMessage(() => entry.DetailsSystemId == "save.slot.empty" ? SystemText("save.rejectsource.this.slot.is.empty", "This slot is empty.") : LocalizeEntry(entry).Details);
-        SoundRequested?.Invoke(UsesClassicLayout ? MenuSound.Error : MenuSound.Cancel);
+        SoundRequested?.Invoke(UsesClassicFullLayout ? MenuSound.Error : MenuSound.Cancel);
     }
 
     private string ModeLabel() => Mode switch
@@ -634,7 +634,7 @@ internal sealed partial class PlayerSaveMenu
             PlayerSaveMenuMode.SaveCompleted => store.ReadEntries(0, false),
             PlayerSaveMenuMode.QuickLoad => store.ReadRecentEntries(),
             PlayerSaveMenuMode.QuickSave => [new PlayerSaveEntry(0, "New Quick Save", null, "Create a rotating quick save.", false) { DetailsSystemId = "save.slot.create-quick" }],
-            _ => store.ReadEntries(Bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring && !UsesClassicLayout)
+            _ => store.ReadEntries(Bank, Mode == PlayerSaveMenuMode.Load && !IsTransferring && !UsesClassicFullLayout)
         });
         Selection = Math.Clamp(Selection, 0, Math.Max(0, Entries.Count - 1));
         Page = Selection / PageCapacity;
@@ -663,7 +663,7 @@ internal sealed partial class PlayerSaveMenu
 
     private void RememberCursor()
     {
-        if (!IsQuick && !IsTransferring && (!UsesClassicLayout || Entries.Count > 0))
+        if (!IsQuick && !IsTransferring && (!UsesClassicFullLayout || Entries.Count > 0))
         {
             rememberedSlots[(Mode, Bank)] = SelectedSlot;
             rememberedBanks[Mode] = Bank;

@@ -22,7 +22,7 @@ internal sealed partial class RecreateGame
             return;
         }
 
-        Task firstFrame = playerLoadTransition.Begin(saveMenu.UsesClassicLayout);
+        Task firstFrame = playerLoadTransition.Begin(saveMenu.UsesClassicFullLayout);
         GameResourceHost live = resourceHost!;
         GameResourceHost? candidate = null;
         bool succeeded = false;

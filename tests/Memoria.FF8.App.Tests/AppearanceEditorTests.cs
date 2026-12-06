@@ -102,29 +102,73 @@ public sealed class AppearanceEditorTests
         MenuController menu = CreateMenu(() => preferences, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
         menu.Navigate(MenuInput.Right);
         menu.SelectEntry(menu.ScreenId, UiPreferences.SaveLoadLayoutSetting);
-        Assert.Equal(0, Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement).SelectedIndex);
+        UiChoiceRow choices = Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement);
+        Assert.Equal(new[] { "Memoria", "Classic (slots)", "Classic (full)" }, choices.Items);
+        Assert.Equal(0, choices.SelectedIndex);
+        Assert.DoesNotContain(menu.Entries, entry => entry.Id == UiPreferences.AutosaveSlotColorSetting || entry.Id == UiPreferences.QuickSaveSlotColorSetting);
         menu.Navigate(MenuInput.Right);
-        Assert.Equal(SaveLoadMenuLayout.Classic, preferences.SaveLoadLayout);
+        Assert.Equal(SaveLoadMenuLayout.ClassicSlots, preferences.SaveLoadLayout);
+        Assert.Contains(menu.Entries, entry => entry.Id == UiPreferences.AutosaveSlotColorSetting);
+        menu.SelectEntry(menu.ScreenId, UiPreferences.AutosaveSlotColorSetting);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("appearance-color", menu.ScreenId);
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("#6F2525", preferences.AutosaveSlotColor);
+        Assert.Equal(ClassicSaveSlotColors.DefaultQuickSave, preferences.QuickSaveSlotColor);
+        menu.Navigate(MenuInput.Cancel);
+        menu.SelectEntry(menu.ScreenId, UiPreferences.SaveLoadLayoutSetting);
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal(SaveLoadMenuLayout.ClassicFull, preferences.SaveLoadLayout);
+        Assert.Contains(menu.Entries, entry => entry.Id == UiPreferences.QuickSaveSlotColorSetting);
+        menu.SelectEntry(menu.ScreenId, UiPreferences.QuickSaveSlotColorSetting);
+        menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("#2A465F", preferences.QuickSaveSlotColor);
+        menu.Navigate(MenuInput.Cancel);
         Assert.Equal(JunctionMenuLayout.Dashboard, preferences.CustomJunctionLayout);
         menu.Navigate(MenuInput.Cancel);
         menu.Navigate(MenuInput.Left);
-        Assert.Equal(SaveLoadMenuLayout.List, preferences.SaveLoadLayout);
+        Assert.Equal(SaveLoadMenuLayout.Memoria, preferences.SaveLoadLayout);
         string path = Path.GetTempFileName();
         try
         {
             preferences.Save(path);
             preferences = UiPreferences.Load(path);
-            Assert.Equal(SaveLoadMenuLayout.List, preferences.SaveLoadLayout);
-            Assert.Equal(SaveLoadMenuLayout.Classic, preferences.CustomSaveLoadLayout);
+            Assert.Equal(SaveLoadMenuLayout.Memoria, preferences.SaveLoadLayout);
+            Assert.Equal(SaveLoadMenuLayout.ClassicFull, preferences.CustomSaveLoadLayout);
+            Assert.Equal(new ClassicSaveSlotColors("#6F2525", "#2A465F"), preferences.SaveSlotColors);
         }
         finally
         {
             File.Delete(path);
         }
         menu.Navigate(MenuInput.Right);
-        Assert.Equal(SaveLoadMenuLayout.Classic, preferences.SaveLoadLayout);
+        Assert.Equal(SaveLoadMenuLayout.ClassicFull, preferences.SaveLoadLayout);
         menu.SelectEntry(menu.ScreenId, UiPreferences.SaveLoadLayoutSetting);
-        Assert.Equal(1, Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement).SelectedIndex);
+        Assert.Equal(2, Assert.IsType<UiChoiceRow>(menu.BuildView().FocusedElement).SelectedIndex);
+        menu.Navigate(MenuInput.Left);
+        menu.Navigate(MenuInput.Left);
+        Assert.DoesNotContain(menu.Entries, entry => entry.Id == UiPreferences.AutosaveSlotColorSetting || entry.Id == UiPreferences.QuickSaveSlotColorSetting);
+        Assert.Equal(new ClassicSaveSlotColors("#6F2525", "#2A465F"), preferences.SaveSlotColors);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void Existing_save_layout_values_keep_their_meaning(int value, bool classic)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, $$"""{"MenuPresentation":1,"CustomSaveLoadLayout":{{value}}}""");
+            UiPreferences preferences = UiPreferences.Load(path);
+            Assert.Equal(classic ? SaveLoadMenuLayout.ClassicFull : SaveLoadMenuLayout.Memoria, preferences.SaveLoadLayout);
+            Assert.Equal(ClassicSaveSlotColors.Default, preferences.SaveSlotColors);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static bool PreviewRailIsOnLeft(MenuController menu)

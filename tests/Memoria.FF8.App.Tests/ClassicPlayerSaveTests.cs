@@ -18,7 +18,7 @@ public sealed class ClassicPlayerSaveTests : IDisposable
     public void FoldersAndPagesAdmitInputAtTheirPresentationBoundaries(int displayRate)
     {
         PlayerSaveMenu menu = Create(out _);
-        menu.Open(PlayerSaveMenuMode.Save, SaveLoadMenuLayout.Classic);
+        menu.Open(PlayerSaveMenuMode.Save, SaveLoadMenuLayout.ClassicFull);
         Assert.Equal(ClassicSaveStage.Folders, menu.ClassicStage);
         Assert.True(menu.ClassicDrawParent);
         Assert.Equal(0f, menu.ClassicParentDarkness);
@@ -169,22 +169,95 @@ public sealed class ClassicPlayerSaveTests : IDisposable
     }
 
     [Fact]
-    public void SwitchingBetweenClassicAndListPreservesTheCurrentBlock()
+    public void SwitchingBetweenLayoutsPreservesTheCurrentBlock()
     {
         PlayerSaveMenu menu = Create(out _);
         OpenBlocks(menu, PlayerSaveMenuMode.Save);
         menu.RequestPage(1);
         Advance(menu, PlayerSaveMenu.ClassicPageFrames);
         menu.SelectClassicBlock(5);
-        Assert.True(menu.SwitchLayout(SaveLoadMenuLayout.List));
-        Assert.False(menu.UsesClassicLayout);
+        Assert.True(menu.SwitchLayout(SaveLoadMenuLayout.Memoria));
+        Assert.False(menu.UsesClassicFullLayout);
         Assert.Equal(5, menu.SelectedSlot);
         Assert.Equal(PlayerSaveMenu.EntriesPerPage, menu.PageCapacity);
-        Assert.True(menu.SwitchLayout(SaveLoadMenuLayout.Classic));
+        Assert.True(menu.SwitchLayout(SaveLoadMenuLayout.ClassicSlots));
+        Assert.False(menu.UsesClassicFullLayout);
+        Assert.Equal(5, menu.SelectedSlot);
+        Assert.True(menu.SwitchLayout(SaveLoadMenuLayout.ClassicFull));
         Assert.Equal(5, menu.SelectedSlot);
         Assert.Equal(3, menu.PageCapacity);
         Assert.Equal(1, menu.Page);
         Assert.Equal(ClassicSaveStage.Blocks, menu.ClassicStage);
+    }
+
+    [Fact]
+    public void ClassicSlotsUsesMemoriaBankTabsAndKeepsRecentSavesInTheBank()
+    {
+        PlayerSaveMenu menu = Create(out PlayerSaveStore store);
+        StorePreviewSlot(store);
+        StoreSlot(store, 0);
+        int autosave = StoreAutosave(store);
+        menu.Open(PlayerSaveMenuMode.Load, SaveLoadMenuLayout.ClassicSlots);
+        Assert.Equal(PlayerSaveMenuMode.Load, menu.Mode);
+        Assert.False(menu.ClassicDrawParent);
+        Assert.Equal(ClassicSaveStage.Blocks, menu.ClassicStage);
+        UiView view = PlayerSaveView.Build(menu, "", "");
+        RenderPreview(view, 960, 672, "classic-slots");
+        RecordingCanvas canvas = new();
+        view.Draw(canvas, new UiTheme());
+        Assert.True(Assert.Single(canvas.Pointers).X >= 0);
+        Find(view, "save-bank-0");
+        UiButton original = Assert.IsType<UiButton>(Find(view, "save-bank-1"));
+        UiElement manual = Find(view, "classic-save-block-1");
+        if (Directory.Exists(Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR")))
+        {
+            UiImage portrait = Descendants(manual).OfType<UiImage>().First();
+            UiLabel location = Assert.Single(Descendants(manual).OfType<UiLabel>(), label => label.Text == "Garden");
+            Assert.True(portrait.Bounds.Right < location.Bounds.X);
+        }
+        Find(view, "classic-save-block-0");
+        UiElement auto = Find(view, $"classic-save-block-{autosave}");
+        view.Pointer(auto.Bounds.X + 100, auto.Bounds.Y + 20, true);
+        Assert.Equal(autosave, menu.SelectedSlot);
+
+        Assert.True(menu.SwitchLayout(SaveLoadMenuLayout.ClassicFull));
+        Assert.Equal(PlayerSaveMenuMode.QuickLoad, menu.Mode);
+        Assert.Equal(autosave, menu.SelectedSlot);
+        Assert.True(menu.SwitchLayout(SaveLoadMenuLayout.ClassicSlots));
+        Assert.Equal(PlayerSaveMenuMode.Load, menu.Mode);
+        Assert.Equal(autosave, menu.SelectedSlot);
+        original.Key(UiKey.Confirm);
+        Assert.Equal(1, menu.Bank);
+        Assert.Equal(ClassicSaveStage.Blocks, menu.ClassicStage);
+        Send(menu, Cancel());
+        Assert.False(menu.IsOpen);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecentSaveCardsUseIndependentColorsInBothClassicLayouts(bool full)
+    {
+        PlayerSaveMenu menu = Create(out PlayerSaveStore store);
+        StoreSlot(store, 0);
+        int autosave = StoreAutosave(store);
+        menu.Open(PlayerSaveMenuMode.QuickLoad, full ? SaveLoadMenuLayout.ClassicFull : SaveLoadMenuLayout.ClassicSlots);
+        Advance(menu, PlayerSaveMenu.ClassicBoundaryFrames);
+        ClassicSaveSlotColors colors = new("#7F3311", "#2468AF");
+        UiView view = full ? ClassicPlayerSaveView.Build(menu, 1, slotColors: colors) : PlayerSaveView.Build(menu, "", "", slotColors: colors);
+        RenderPreview(view, 960, full ? 720 : 672, full ? "full-colors" : "slots-colors");
+        RecordingCanvas canvas = new();
+        UiTheme theme = new();
+        view.Draw(canvas, theme);
+        Check(autosave, colors.Autosave);
+        Check(0, colors.QuickSave);
+
+        void Check(int slot, string color)
+        {
+            UiElement card = Find(view, $"classic-save-block-{slot}");
+            UiColor border = theme.WithWindowColor(color).BorderLight;
+            Assert.Contains(canvas.Fills, fill => fill.Color == border && Math.Abs(fill.Bounds.Y - card.Bounds.Y) < .01f && Math.Abs(fill.Bounds.Width - card.Bounds.Width) < .01f);
+        }
     }
 
     [Theory]
@@ -194,31 +267,16 @@ public sealed class ClassicPlayerSaveTests : IDisposable
     public void ClassicGeometryAndPointerFitWithoutStretching(int width, int height, float textScale)
     {
         PlayerSaveMenu menu = Create(out PlayerSaveStore store);
-        string? renderDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_CLASSIC_SAVE_RENDER_DIR");
-        string? gameDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
-        if (Directory.Exists(gameDirectory))
-        {
-            using GameAssets assets = new(gameDirectory!);
-            NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
-            store.Save(1, new GameSession(new GameState
-            {
-                Scene = SceneKind.Field,
-                FieldId = 165,
-                CharacterVitals = vitals,
-                Playtime = new NativePlaytimeState(3723, 0, 0),
-                ExamTimer = NativeExamTimerState.FromColdProcess()
-            }));
-        }
-        else
-        {
-            StoreSlot(store, 1);
-        }
-        menu.Open(PlayerSaveMenuMode.Save, SaveLoadMenuLayout.Classic);
+        StorePreviewSlot(store);
+        menu.Open(PlayerSaveMenuMode.Save, SaveLoadMenuLayout.ClassicFull);
         Advance(menu, PlayerSaveMenu.ClassicBoundaryFrames);
         UiView folders = Build("folders");
         Assert.All(PlayerSaveView.FindButtons(folders.Root), button => Assert.True(button.SuppressSelection));
         Match(new UiRect(60, 42, 610, 66), Find(folders, "classic-save-info").Bounds);
         Match(new UiRect(675, 42, 225, 66), Find(folders, "classic-save-title").Bounds);
+        folders.Draw(new RecordingCanvas(), new UiTheme());
+        CheckCentered("classic-save-info", "Save folders");
+        CheckCentered("classic-save-help", "Choose a save folder.");
         float scale = Math.Min(width / 960f, height / 720f);
         float left = (width - 960 * scale) / 2;
         float top = (height - 720 * scale) / 2;
@@ -257,6 +315,14 @@ public sealed class ClassicPlayerSaveTests : IDisposable
         UiView next = Build("page-32");
         Match(new UiRect(60, 192, 840, 158), Find(next, "classic-save-block-4").Bounds);
 
+        void CheckCentered(string panelId, string text)
+        {
+            UiElement panel = Find(folders, panelId);
+            UiLabel label = Assert.Single(Descendants(panel).OfType<UiLabel>(), label => label.Text == text);
+            Assert.Equal(UiAlignment.Center, label.VerticalTextAlignment);
+            Assert.InRange(Math.Abs(label.Bounds.Y + label.Bounds.Height / 2 - (panel.Bounds.Y + panel.Bounds.Height / 2)), 0, .01f);
+        }
+
         void Click(UiView view, UiRect target)
         {
             view.Pointer(left + (target.X + target.Width / 2) * scale, top + (target.Y + target.Height / 2) * scale, true);
@@ -267,16 +333,22 @@ public sealed class ClassicPlayerSaveTests : IDisposable
             UiView view = ClassicPlayerSaveView.Build(menu, textScale);
             view.Resize(width, height);
             view.ToDesignPoint(0, 0);
-            if (Directory.Exists(renderDirectory))
-            {
-                using SKBitmap bitmap = new(width, height);
-                using BattlePreviewCanvas preview = new(bitmap, gameDirectory ?? "");
-                view.Draw(preview, new UiTheme { FontFamily = "Arial" });
-                using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-                using FileStream output = File.Create(Path.Combine(renderDirectory!, $"{width}x{height}-{stage}.png"));
-                encoded.SaveTo(output);
-            }
+            RenderPreview(view, width, height, stage);
             return view;
+        }
+    }
+
+    private static void RenderPreview(UiView view, int width, int height, string stage)
+    {
+        string? renderDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_CLASSIC_SAVE_RENDER_DIR");
+        if (Directory.Exists(renderDirectory))
+        {
+            using SKBitmap bitmap = new(width, height);
+            using BattlePreviewCanvas preview = new(bitmap, Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") ?? "");
+            view.Draw(preview, new UiTheme { FontFamily = "Arial" });
+            using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            using FileStream output = File.Create(Path.Combine(renderDirectory!, $"{width}x{height}-{stage}.png"));
+            encoded.SaveTo(output);
         }
     }
 
@@ -290,9 +362,40 @@ public sealed class ClassicPlayerSaveTests : IDisposable
 
     private static void StoreSlot(PlayerSaveStore store, int slot) => store.Save(slot, new GameSession(new GameState { Scene = SceneKind.Field, FieldId = 165, Playtime = new NativePlaytimeState(3723, 0, 0), ExamTimer = NativeExamTimerState.FromColdProcess() }));
 
+    private static void StorePreviewSlot(PlayerSaveStore store)
+    {
+        string? gameDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        if (!Directory.Exists(gameDirectory))
+        {
+            StoreSlot(store, 1);
+            return;
+        }
+
+        using GameAssets assets = new(gameDirectory);
+        store.Save(1, new GameSession(new GameState
+        {
+            Scene = SceneKind.Field,
+            FieldId = 165,
+            CharacterVitals = assets.ReadNewGameCharacterVitals(),
+            Playtime = new NativePlaytimeState(3723, 0, 0),
+            ExamTimer = NativeExamTimerState.FromColdProcess()
+        }));
+    }
+
+    private static int StoreAutosave(PlayerSaveStore store)
+    {
+        GameSession session = new(new GameState { Scene = SceneKind.Field, FieldId = 165 });
+        store.SaveAuto(AutoSaveKind.Location, 1, session, null, (path, validate, savedAt) =>
+        {
+            session.Save(path, compact: true, validate, savedAt);
+            return session.State;
+        });
+        return store.ReadRecentEntries().Single(entry => PlayerSaveStore.GetAutoSaveKind(entry.Slot) == AutoSaveKind.Location).Slot;
+    }
+
     private static void OpenBlocks(PlayerSaveMenu menu, PlayerSaveMenuMode mode)
     {
-        menu.Open(mode, SaveLoadMenuLayout.Classic);
+        menu.Open(mode, SaveLoadMenuLayout.ClassicFull);
         Advance(menu, PlayerSaveMenu.ClassicBoundaryFrames);
         Send(menu, Confirm());
         Advance(menu, PlayerSaveMenu.ClassicCheckFrames);
@@ -337,9 +440,10 @@ public sealed class ClassicPlayerSaveTests : IDisposable
     private sealed class RecordingCanvas : IUiCanvas
     {
         public List<UiRect> Pointers { get; } = [];
+        public List<(UiRect Bounds, UiColor Color)> Fills { get; } = [];
         public void MenuPointer(UiRect bounds) => Pointers.Add(bounds);
         public UiSize MeasureText(string text, float fontSize, float maximumWidth) => new(Math.Min(text.Length * fontSize / 2, maximumWidth), fontSize);
-        public void Fill(UiRect bounds, UiColor color) { }
+        public void Fill(UiRect bounds, UiColor color) => Fills.Add((bounds, color));
         public void Text(string text, float fontSize, UiRect bounds, UiColor color) { }
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment verticalAlignment) { }
         public void Image(UiImageSource source, UiRect bounds) { }

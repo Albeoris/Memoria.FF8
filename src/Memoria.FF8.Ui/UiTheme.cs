@@ -50,6 +50,13 @@ public class UiTheme
         return .2126 * ChannelLuminance[color.R] + .7152 * ChannelLuminance[color.G] + .0722 * ChannelLuminance[color.B];
     }
 
+    public UiTheme WithWindowColor(string color) => new(style with { WindowColor = color })
+    {
+        FontFamily = FontFamily,
+        FontSize = FontSize,
+        PanelBackgroundAlpha = PanelBackgroundAlpha
+    };
+
     /// <summary>Keeps semantic accent text legible on a light window or its selected row.</summary>
     public UiColor ReadableAccent(UiColor color)
     {

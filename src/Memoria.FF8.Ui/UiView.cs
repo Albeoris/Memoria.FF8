@@ -173,7 +173,7 @@ public sealed class UiView
         }
         if (element is UiPanel panel)
         {
-            float required = panel.DrawBackground && !string.IsNullOrEmpty(panel.Caption) ? theme.CaptionContentHeight(panel.CaptionFontSize) : 0;
+            float required = panel.DrawBackground && !panel.OverlayCaption && !string.IsNullOrEmpty(panel.Caption) ? theme.CaptionContentHeight(panel.CaptionFontSize) : 0;
             if (panel.ThemeCaptionHeight != required)
             {
                 panel.ThemeCaptionHeight = required;

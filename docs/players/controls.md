@@ -12,7 +12,9 @@ Open **Settings → Interface & Language → Interface style → Custom** to cho
 
 In **Custom**, set **Junction layout** to **Classic** for the step-by-step Junction menus. **Dashboard** is the default layout for Custom and the layout used by Vector. Your Custom choice is saved separately from appearance presets and is restored when you switch back to Custom.
 
-In **Custom**, set **Save/Load layout** to **Classic** for the folder chooser and three-block pages. Up and Down select a folder or block. Left and Right turn pages. Back returns from the blocks to the folder chooser. Quick saves are available from the Load folder chooser. **List** is the default for Custom and the layout used by Vector. Save/Load and Junction remember their choices independently.
+In **Custom**, choose one of three **Save/Load layouts**. **Memoria** uses bank tabs and the standard save rows. It is the default for Custom and the layout used by Vector. **Classic (slots)** uses the classic save cards with Memoria's bank tabs and navigation. **Classic (full)** opens the folder chooser and shows three cards per page. Up and Down select a folder or card, Left and Right turn pages, and Back returns to the folder chooser. Quick saves are available from the Load folder chooser.
+
+Both Classic layouts let you set **Autosave slot color** and **Quick save slot color** independently. Autosaves start red and quick saves start blue. Save/Load and Junction remember their layout choices independently.
 
 Language and text scale are also under **Interface & Language**. **UI font** changes the current style only. Vector defaults to Georgia and Custom to Arial. Both remember their own font choice. Dialogue font has a separate setting.
 

@@ -52,19 +52,19 @@ internal sealed partial class RecreateGame
             return;
         }
         batch.Draw(pixel, bounds, Color.Black);
-        if (saveMenu.UsesClassicLayout)
+        if (saveMenu.UsesClassicFullLayout)
         {
             DrawClassicPlayerSavesUi(bounds);
             return;
         }
         PlayerSaveView.ConfigureTextScale(saveMenu, WindowTextScale);
         IEnumerable<PlayerSaveEntry> displayedEntries = saveMenu.VisibleEntries;
-        string key = string.Join("|", saveMenu.Layout, WindowTextScale, uiPreferences.UiFontFamily, saveMenu.Mode, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.TransferSource, saveMenu.Message, string.Join(";", displayedEntries.Select(entry => $"{entry}:{string.Join(",", entry.PartyPortraits)}")), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice);
+        string key = string.Join("|", saveMenu.Layout, uiPreferences.SaveSlotColors, WindowTextScale, uiPreferences.UiFontFamily, saveMenu.Mode, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.TransferSource, saveMenu.Message, string.Join(";", displayedEntries.Select(entry => $"{entry}:{string.Join(",", entry.PartyPortraits)}")), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice);
         if (savesWindowUi is null || savesWindowKey != key)
         {
             string transferHint = $"{keyboard.BindingPrompt(ControlAction.Card)}: Transfer";
             string navigationHint = $"{keyboard.BindingPrompt(ControlAction.MoveLeft)} / {keyboard.BindingPrompt(ControlAction.MoveRight)}: Bank    {keyboard.BindingPrompt(ControlAction.UiPageUp)} / {keyboard.BindingPrompt(ControlAction.UiPageDown)}: Page";
-            savesWindowUi = PlayerSaveView.Build(saveMenu, transferHint, navigationHint, keyboard.BindingPrompt(ControlAction.Confirm), keyboard.BindingPrompt(ControlAction.Cancel), WindowTextScale);
+            savesWindowUi = PlayerSaveView.Build(saveMenu, transferHint, navigationHint, keyboard.BindingPrompt(ControlAction.Confirm), keyboard.BindingPrompt(ControlAction.Cancel), WindowTextScale, uiPreferences.SaveSlotColors, ResolveClassicSaveLevel, ResolveClassicSaveName);
             savesWindowKey = key;
         }
         DrawWindowView(savesWindowUi, bounds);
@@ -76,7 +76,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        string? key = loadProgress.HasValue ? null : string.Join("|", saveMenu.Layout, WindowTextScale, uiPreferences.UiFontFamily, saveMenu.Mode, saveMenu.ClassicStage, saveMenu.ClassicFadeFrame, saveMenu.ClassicPageDirection, saveMenu.ClassicPageFrame, saveMenu.ClassicCheckFrame, saveMenu.ClassicWriteFrame, saveMenu.ClassicWriting, saveMenu.ClassicSavedFrame > 0, saveMenu.ClassicBankSelection, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.ClassicOverwriteYes, saveMenu.TransferSource, saveMenu.Message, saveMenu.EntriesRevision);
+        string? key = loadProgress.HasValue ? null : string.Join("|", saveMenu.Layout, uiPreferences.SaveSlotColors, WindowTextScale, uiPreferences.UiFontFamily, saveMenu.Mode, saveMenu.ClassicStage, saveMenu.ClassicFadeFrame, saveMenu.ClassicPageDirection, saveMenu.ClassicPageFrame, saveMenu.ClassicCheckFrame, saveMenu.ClassicWriteFrame, saveMenu.ClassicWriting, saveMenu.ClassicSavedFrame > 0, saveMenu.ClassicBankSelection, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.ClassicOverwriteYes, saveMenu.TransferSource, saveMenu.Message, saveMenu.EntriesRevision);
         UiView view;
         if (loadProgress.HasValue)
         {
@@ -86,7 +86,7 @@ internal sealed partial class RecreateGame
         {
             if (savesWindowUi is null || savesWindowKey != key)
             {
-                savesWindowUi = ClassicPlayerSaveView.Build(saveMenu, WindowTextScale, resolveLevel: ResolveClassicSaveLevel, resolveName: ResolveClassicSaveName);
+                savesWindowUi = ClassicPlayerSaveView.Build(saveMenu, WindowTextScale, resolveLevel: ResolveClassicSaveLevel, resolveName: ResolveClassicSaveName, slotColors: uiPreferences.SaveSlotColors);
                 savesWindowKey = key;
             }
             view = savesWindowUi;

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -15,17 +16,17 @@ internal static class ClassicPlayerSaveView
     private const float CursorWidth = 54;
     private const float CursorHeight = 35;
 
-    internal static UiView Build(PlayerSaveMenu menu, float textScale, float? loadProgress = null, Func<byte, uint, int, int?>? resolveLevel = null, Func<byte, string?>? resolveName = null)
+    internal static UiView Build(PlayerSaveMenu menu, float textScale, float? loadProgress = null, Func<byte, uint, int, int?>? resolveLevel = null, Func<byte, string?>? resolveName = null, ClassicSaveSlotColors? slotColors = null)
     {
         UiAnchorPanel root = new() { Id = "classic-save" };
         bool folders = menu.ClassicStage == ClassicSaveStage.Folders && !loadProgress.HasValue;
-        UiAnchorPanel info = Panel(root, "classic-save-info", 60, 42, 610, 66, menu.SystemText("save.view.info", "INFO."), textScale);
+        UiAnchorPanel info = Panel(root, "classic-save-info", 60, 42, 610, 66, menu.SystemText("save.view.info", "INFO."), textScale, overlayCaption: true);
         string infoText = menu.TransferSource is int source ? $"{menu.SlotLabel(source)}  →  {menu.SlotLabel(menu.SelectedSlot)}" : folders ? menu.SystemText("save.classic.folders", "Save folders") : menu.IsQuick || menu.IsCompletedMode ? menu.FormatSystemText("save.view.page", "Page {0} / {1}", menu.Page + 1, menu.PageCount) : menu.BankLabel(menu.Bank);
-        AddLabel(info, infoText, 62, 3, 532, 47, 28, textScale);
+        AddLabel(info, infoText, 62, 0, 532, 66, 28, textScale);
         UiAnchorPanel title = Panel(root, "classic-save-title", 675, 42, 225, 66, null, textScale);
         AddLabel(title, menu.ViewTitle, 14, 0, 196, 66, menu.IsCompletedMode ? 22 : 29, textScale, wrap: menu.IsCompletedMode);
-        UiAnchorPanel help = Panel(root, "classic-save-help", 75, 112, 810, 76, menu.SystemText("save.view.help", "HELP"), textScale);
-        AddLabel(help, HelpText(menu, loadProgress), 22, 4, 766, 56, 27, textScale, wrap: true);
+        UiAnchorPanel help = Panel(root, "classic-save-help", 75, 112, 810, 76, menu.SystemText("save.view.help", "HELP"), textScale, overlayCaption: true);
+        AddLabel(help, HelpText(menu, loadProgress), 22, 0, 766, 76, 27, textScale, wrap: true);
 
         UiRect? cursor = null;
         if (loadProgress is float progress)
@@ -50,7 +51,7 @@ internal static class ClassicPlayerSaveView
         }
         else
         {
-            cursor = AddBlocks(root, menu, textScale, resolveLevel, resolveName);
+            cursor = AddBlocks(root, menu, textScale, resolveLevel, resolveName, slotColors ?? ClassicSaveSlotColors.Default);
             if (menu.ConfirmOverwrite)
             {
                 cursor = AddOverwrite(root, menu, textScale);
@@ -117,7 +118,7 @@ internal static class ClassicPlayerSaveView
         return new UiRect(270, top + menu.ClassicBankSelection * step + 78, CursorWidth, CursorHeight);
     }
 
-    private static UiRect? AddBlocks(UiAnchorPanel root, PlayerSaveMenu menu, float textScale, Func<byte, uint, int, int?>? resolveLevel, Func<byte, string?>? resolveName)
+    private static UiRect? AddBlocks(UiAnchorPanel root, PlayerSaveMenu menu, float textScale, Func<byte, uint, int, int?>? resolveLevel, Func<byte, string?>? resolveName, ClassicSaveSlotColors slotColors)
     {
         float offset = 0;
         if (menu.ClassicPageMoving)
@@ -125,9 +126,9 @@ internal static class ClassicPlayerSaveView
             int frame = Math.Min(PlayerSaveMenu.ClassicPageFrames, menu.ClassicPageFrame + 1);
             int scroll = (int)(384 * (MathF.Pow(.9f, frame * 2 - 1) - MathF.Pow(.9f, 64)));
             offset = 2.5f * scroll * menu.ClassicPageDirection;
-            AddPage(root, menu, menu.ClassicOutgoingPage, offset - DesignWidth * menu.ClassicPageDirection, false, textScale, resolveLevel, resolveName);
+            AddPage(root, menu, menu.ClassicOutgoingPage, offset - DesignWidth * menu.ClassicPageDirection, false, textScale, resolveLevel, resolveName, slotColors);
         }
-        AddPage(root, menu, menu.VisibleEntries, offset, menu.ClassicCanPage && !menu.ClassicPageMoving, textScale, resolveLevel, resolveName);
+        AddPage(root, menu, menu.VisibleEntries, offset, menu.ClassicCanPage && !menu.ClassicPageMoving, textScale, resolveLevel, resolveName, slotColors);
         if (menu.PageCount > 1 && !menu.ConfirmOverwrite)
         {
             if (menu.Page > 0)
@@ -142,29 +143,39 @@ internal static class ClassicPlayerSaveView
         return menu.Entries.Count == 0 ? null : new UiRect(20, BlockTop + 19 + menu.Selection % menu.PageCapacity * BlockHeight, CursorWidth, CursorHeight);
     }
 
-    private static void AddPage(UiAnchorPanel root, PlayerSaveMenu menu, IReadOnlyList<PlayerSaveEntry> entries, float offset, bool interactive, float textScale, Func<byte, uint, int, int?>? resolveLevel, Func<byte, string?>? resolveName)
+    private static void AddPage(UiAnchorPanel root, PlayerSaveMenu menu, IReadOnlyList<PlayerSaveEntry> entries, float offset, bool interactive, float textScale, Func<byte, uint, int, int?>? resolveLevel, Func<byte, string?>? resolveName, ClassicSaveSlotColors slotColors)
     {
         for (int row = 0; row < entries.Count; row++)
         {
             PlayerSaveEntry entry = entries[row];
-            UiAnchorPanel block = Panel(root, $"classic-save-block-{entry.Slot}", BlockLeft + offset, BlockTop + row * BlockHeight, BlockWidth, BlockHeight, null, textScale);
-            string number = menu.ClassicBlockNumber(entry.Slot);
-            string title = menu.IsQuick || menu.IsCompletedMode ? entry.Label : number;
-            AddLabel(block, title, 8, 0, menu.IsQuick || menu.IsCompletedMode ? 304 : 60, 39, 28, textScale);
-            if (!entry.CanLoad && entry.PartyPortraits.Count == 0)
-            {
-                AddLabel(block, entry.Details, 59, 40, 750, 77, 29, textScale, wrap: true);
-            }
-            else
-            {
-                AddPortraits(block, entry, menu.IsQuick || menu.IsCompletedMode);
-                AddSaveDetails(block, menu, entry, textScale, resolveLevel, resolveName);
-            }
+            UiElement block = BuildBlock(menu, entry, textScale, slotColors, resolveLevel, resolveName);
+            float left = BlockLeft + offset;
+            float top = BlockTop + row * BlockHeight;
+            Add(root, block, left, top, BlockWidth, BlockHeight);
             if (interactive)
             {
-                Add(block, Hit($"save-slot-{entry.Slot}", () => menu.SelectClassicBlock(entry.Slot), true), 0, 0, BlockWidth, BlockHeight, BlockWidth, BlockHeight);
+                Add(root, Hit($"save-slot-{entry.Slot}", () => menu.SelectClassicBlock(entry.Slot), true), left, top, BlockWidth, BlockHeight);
             }
         }
+    }
+
+    internal static UiElement BuildBlock(PlayerSaveMenu menu, PlayerSaveEntry entry, float textScale, ClassicSaveSlotColors slotColors, Func<byte, uint, int, int?>? resolveLevel, Func<byte, string?>? resolveName)
+    {
+        UiAnchorPanel content = new() { Width = BlockWidth, Height = BlockHeight };
+        string? windowColor = slotColors.ColorFor(entry.Slot);
+        bool hasCaption = menu.IsCompletedMode || windowColor is not null;
+        string title = hasCaption ? entry.Label : menu.ClassicBlockNumber(entry.Slot);
+        AddLabel(content, title, 8, 0, hasCaption ? 304 : 60, 39, 28, textScale);
+        if (!entry.CanLoad && entry.PartyPortraits.Count == 0)
+        {
+            AddLabel(content, entry.Details, 59, 40, 750, 77, 29, textScale, wrap: true);
+        }
+        else
+        {
+            AddPortraits(content, entry, hasCaption);
+            AddSaveDetails(content, menu, entry, textScale, resolveLevel, resolveName);
+        }
+        return new SaveBlock(content, windowColor) { Id = $"classic-save-block-{entry.Slot}" };
     }
 
     private static void AddPortraits(UiAnchorPanel block, PlayerSaveEntry entry, bool hasCaption)
@@ -264,15 +275,14 @@ internal static class ClassicPlayerSaveView
         Add(root, Action("save-confirm", confirm, menu.RequestConfirm, menu.ClassicCanPage && !menu.ClassicPageMoving && canConfirm, 18, textScale), 752, 680, 148, 33);
     }
 
-    private static UiAnchorPanel Panel(UiAnchorPanel parent, string? id, float x, float y, float width, float height, string? caption, float textScale, float parentWidth = DesignWidth, float parentHeight = DesignHeight)
+    private static UiAnchorPanel Panel(UiAnchorPanel parent, string? id, float x, float y, float width, float height, string? caption, float textScale, float parentWidth = DesignWidth, float parentHeight = DesignHeight, bool overlayCaption = false)
     {
-        UiPanel panel = new() { Id = id, Caption = caption, CaptionFontSize = 15 * Math.Min(textScale, 1.33f), CaptionHeight = 19, Padding = 0 };
+        UiPanel panel = new() { Id = id, Caption = caption, CaptionFontSize = 15 * Math.Min(textScale, 1.33f), CaptionHeight = 19, OverlayCaption = overlayCaption, Padding = 0 };
         UiAnchorPanel content = new();
         panel.Children.Add(content);
         Add(parent, panel, x, y, width, height, parentWidth, parentHeight);
-        // Child anchors use design units and continue to fit when captions take their inset.
         content.Width = width;
-        content.Height = height - (caption is null ? 0 : 19);
+        content.Height = height - (caption is null || overlayCaption ? 0 : 19);
         return content;
     }
 
@@ -296,6 +306,42 @@ internal static class ClassicPlayerSaveView
     {
         element.Anchors = new UiAnchors(x / parentWidth, y / parentHeight, (x + width) / parentWidth, (y + height) / parentHeight);
         parent.Children.Add(element);
+    }
+
+    private sealed class SaveBlock : UiElement
+    {
+        private readonly UiAnchorPanel content;
+        private readonly string? windowColor;
+        private UiTheme? baseTheme;
+        private UiTheme? slotTheme;
+
+        internal SaveBlock(UiAnchorPanel content, string? windowColor)
+        {
+            this.content = content;
+            this.windowColor = windowColor;
+            Children.Add(content);
+        }
+
+        public override void Arrange(UiRect bounds)
+        {
+            Bounds = bounds;
+            content.Arrange(bounds);
+        }
+
+        public override void Draw(IUiCanvas canvas, UiTheme theme)
+        {
+            if (windowColor is not null && !ReferenceEquals(baseTheme, theme))
+            {
+                baseTheme = theme;
+                slotTheme = theme.WithWindowColor(windowColor);
+            }
+            base.Draw(canvas, slotTheme ?? theme);
+        }
+
+        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
+        {
+            theme.Panel(canvas, Bounds);
+        }
     }
 
     private sealed class AlignedLabel(string value, float size, UiAlignment alignment) : UiElement

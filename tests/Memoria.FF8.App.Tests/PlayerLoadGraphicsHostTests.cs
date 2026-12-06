@@ -82,7 +82,7 @@ public sealed class PlayerLoadGraphicsHostTests
                 VSync = false,
                 ShowFps = true,
                 MenuPresentation = classic ? MenuPresentation.Classic : MenuPresentation.Vector,
-                CustomSaveLoadLayout = classic ? SaveLoadMenuLayout.Classic : SaveLoadMenuLayout.List
+                CustomSaveLoadLayout = classic ? SaveLoadMenuLayout.ClassicFull : SaveLoadMenuLayout.Memoria
             }.Save(new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory).UiPreferencesPath);
             KeyboardState keys = default;
             HostPhysicalInput input = new(true, () => true, () => keys, () => default, () => default);
@@ -140,7 +140,7 @@ public sealed class PlayerLoadGraphicsHostTests
 
             void EnterFolder()
             {
-                Assert.Equal(classic, menu.UsesClassicLayout);
+                Assert.Equal(classic, menu.UsesClassicFullLayout);
                 if (!classic)
                 {
                     return;

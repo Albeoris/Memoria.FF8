@@ -11,11 +11,16 @@ internal sealed partial class PlayerSaveView : UiElement
     private const float PortraitRowHeight = 40;
     private const float PortraitGap = 4;
     private const float BlockGap = 3;
+    private const float ClassicSlotHeight = 122;
     private static readonly UiThickness PortraitMargin = new(4);
     private static readonly UiThickness MetadataMargin = new(35, 3, 8, 3);
 
     private readonly PlayerSaveMenu menu;
     private readonly float textScale;
+    private readonly ClassicSaveSlotColors slotColors;
+    private readonly Func<byte, uint, int, int?>? resolveLevel;
+    private readonly Func<byte, string?>? resolveName;
+    private bool UsesClassicSlots => menu.Layout == SaveLoadMenuLayout.ClassicSlots;
     private readonly UiGrid content;
     private readonly UiGrid information;
     private readonly UiGrid header;
@@ -25,10 +30,13 @@ internal sealed partial class PlayerSaveView : UiElement
     private readonly UiGrid actions;
     private UiGrid blocks;
 
-    private PlayerSaveView(PlayerSaveMenu menu, string transferHint, string navigationHint, string confirmHint, string cancelHint, float textScale)
+    private PlayerSaveView(PlayerSaveMenu menu, string transferHint, string navigationHint, string confirmHint, string cancelHint, float textScale, ClassicSaveSlotColors slotColors, Func<byte, uint, int, int?>? resolveLevel, Func<byte, string?>? resolveName)
     {
         this.menu = menu;
         this.textScale = textScale;
+        this.slotColors = slotColors;
+        this.resolveLevel = resolveLevel;
+        this.resolveName = resolveName;
         navigationSuffix = menu.IsQuick || menu.IsCompletedMode ? "" : "    " + navigationHint;
         UiAnchorPanel root = new();
         content = new() { Anchors = new UiAnchors(0.02f, 0.02f, 0.98f, 0.98f), Gap = 5 };
@@ -52,7 +60,7 @@ internal sealed partial class PlayerSaveView : UiElement
         header.RowDefinitions.Add(UiGridLength.Star());
         header.ColumnDefinitions.Add(UiGridLength.Star(menu.IsCompletedMode ? 1.8f : 3.7f));
         header.ColumnDefinitions.Add(UiGridLength.Star(menu.IsCompletedMode ? 3.2f : 1.3f));
-        UiPanel info = new() { Caption = menu.SystemText("save.view.info", "INFO."), CaptionFontSize = UiTheme.DefaultCaptionFontSize * textScale, CaptionHeight = 13 * textScale, Padding = new UiThickness(8, 0) };
+        UiPanel info = new() { Caption = menu.SystemText("save.view.info", "INFO."), CaptionFontSize = UiTheme.DefaultCaptionFontSize * textScale, OverlayCaption = true, Padding = new UiThickness(8, 0) };
         pageLabel = new UiLabel { Text = menu.FormatSystemText("save.view.page", "Page {0} / {1}", menu.Page + 1, menu.PageCount) + navigationSuffix, FontSize = 16 * textScale, TextFlow = UiTextFlow.SingleLine, VerticalTextAlignment = UiAlignment.Center };
         info.Children.Add(pageLabel);
         header.Children.Add(info);
@@ -116,8 +124,12 @@ internal sealed partial class PlayerSaveView : UiElement
         float width = bounds.Width * 0.96f;
         float height = bounds.Height * 0.96f;
         bool twoPortraitRows = menu.LargestPortraitCount > SinglePortraitRowLimit;
-        float textHeight = twoPortraitRows ? EstimatedSlotTextHeight(textScale) : blocks.Children.OfType<UiButton>().Select(button => button.Children[0].Measure(new UiSize(width, height)).Height).DefaultIfEmpty(EstimatedSlotTextHeight(textScale)).Max();
-        float blockHeight = RequiredSlotHeight(textHeight, twoPortraitRows);
+        float blockHeight = ClassicSlotHeight * Math.Clamp(textScale, 1, 1.33f);
+        if (!UsesClassicSlots)
+        {
+            float textHeight = twoPortraitRows ? EstimatedSlotTextHeight(textScale) : blocks.Children.OfType<UiButton>().Select(button => button.Children[0].Measure(new UiSize(width, height)).Height).DefaultIfEmpty(EstimatedSlotTextHeight(textScale)).Max();
+            blockHeight = RequiredSlotHeight(textHeight, twoPortraitRows);
+        }
         float controlsHeight = BankHeight(textScale) + ActionHeight(textScale) + content.Gap * 3;
         UiSize available = new(width, height);
         float stackedHeight = header.Measure(available).Height + help.Measure(available).Height + information.Gap;
@@ -140,7 +152,7 @@ internal sealed partial class PlayerSaveView : UiElement
         }
         float informationHeight = information.Measure(available).Height;
         float remaining = Math.Max(0, height - controlsHeight - informationHeight);
-        int capacity = Math.Clamp((int)((remaining + BlockGap) / (blockHeight + BlockGap)), 1, PlayerSaveMenu.EntriesPerPage);
+        int capacity = SlotCapacity(remaining, blockHeight, UsesClassicSlots);
         if (capacity != menu.PageCapacity)
         {
             menu.SetPageCapacity(capacity);
@@ -177,7 +189,7 @@ internal sealed partial class PlayerSaveView : UiElement
 
     private UiGrid CreateVisibleBlocks()
     {
-        UiGrid result = BuildBlocks(menu.VisibleEntries, !menu.IsSaving && !menu.IsTransferring, textScale, menu.PageCapacity);
+        UiGrid result = UsesClassicSlots ? BuildClassicBlocks() : BuildBlocks(menu.VisibleEntries, !menu.IsSaving && !menu.IsTransferring, textScale, menu.PageCapacity);
         result.GridRow = 2;
         foreach (UiButton block in result.Children.OfType<UiButton>())
         {
@@ -187,11 +199,29 @@ internal sealed partial class PlayerSaveView : UiElement
         return result;
     }
 
+    private UiGrid BuildClassicBlocks()
+    {
+        UiGrid result = new() { Columns = 1, Rows = menu.PageCapacity, Gap = BlockGap };
+        IReadOnlyList<PlayerSaveEntry> entries = menu.VisibleEntries;
+        for (int index = 0; index < entries.Count; index++)
+        {
+            PlayerSaveEntry entry = entries[index];
+            UiButton block = new() { GridRow = index, Id = $"save-slot-{entry.Slot}", DrawBackground = false, SuppressSelection = true, PointerSize = 20 };
+            UiElement card = ClassicPlayerSaveView.BuildBlock(menu, entry, textScale, slotColors, resolveLevel, resolveName);
+            card.Margin = new UiThickness(24, 0, 0, 0);
+            block.Children.Add(card);
+            result.Children.Add(block);
+        }
+        return result;
+    }
+
     private static float BankHeight(float scale) => Math.Max(72, 36 * scale);
     private static float HeaderHeight(float scale) => Math.Max(40, 37 * scale);
     private static float HelpHeight(float scale) => Math.Max(70, 46 * scale);
     private static float ActionHeight(float scale) => Math.Max(34, 27 * scale);
     private static float EstimatedSlotTextHeight(float scale) => 60 * scale;
+
+    private static int SlotCapacity(float available, float blockHeight, bool classicSlots) => Math.Clamp((int)((available + BlockGap) / (blockHeight + BlockGap)), 1, classicSlots ? PlayerSaveMenu.ClassicBlocksPerPage : PlayerSaveMenu.EntriesPerPage);
 
     private static float RequiredSlotHeight(float textHeight, bool twoPortraitRows)
     {
@@ -212,8 +242,9 @@ internal sealed partial class PlayerSaveView : UiElement
         }
         menu.ConfiguredSlotLayout = (textScale, twoPortraitRows);
         float available = 672 * 0.96f - BankHeight(textScale) - HeaderHeight(textScale) - HelpHeight(textScale) - ActionHeight(textScale) - 20;
-        float blockHeight = RequiredSlotHeight(EstimatedSlotTextHeight(textScale), twoPortraitRows);
-        int capacity = Math.Clamp((int)(available / (blockHeight + BlockGap)), 1, PlayerSaveMenu.EntriesPerPage);
+        bool classicSlots = menu.Layout == SaveLoadMenuLayout.ClassicSlots;
+        float blockHeight = classicSlots ? ClassicSlotHeight * Math.Clamp(textScale, 1, 1.33f) : RequiredSlotHeight(EstimatedSlotTextHeight(textScale), twoPortraitRows);
+        int capacity = SlotCapacity(available - BlockGap, blockHeight, classicSlots);
         menu.SetPageCapacity(capacity);
     }
 
@@ -232,10 +263,10 @@ internal sealed partial class PlayerSaveView : UiElement
         }
     }
 
-    internal static UiView Build(PlayerSaveMenu menu, string transferHint, string navigationHint, string? confirmHint = null, string? cancelHint = null, float textScale = 1)
+    internal static UiView Build(PlayerSaveMenu menu, string transferHint, string navigationHint, string? confirmHint = null, string? cancelHint = null, float textScale = 1, ClassicSaveSlotColors? slotColors = null, Func<byte, uint, int, int?>? resolveLevel = null, Func<byte, string?>? resolveName = null)
     {
         ConfigureTextScale(menu, textScale);
-        UiView view = new(new PlayerSaveView(menu, transferHint, navigationHint, confirmHint ?? new KeyboardInput().BindingPrompt(ControlAction.Confirm), cancelHint ?? new KeyboardInput().BindingPrompt(ControlAction.Cancel), textScale)) { DesignWidth = 960, DesignHeight = 672 };
+        UiView view = new(new PlayerSaveView(menu, transferHint, navigationHint, confirmHint ?? new KeyboardInput().BindingPrompt(ControlAction.Confirm), cancelHint ?? new KeyboardInput().BindingPrompt(ControlAction.Cancel), textScale, slotColors ?? ClassicSaveSlotColors.Default, resolveLevel, resolveName)) { DesignWidth = 960, DesignHeight = 672 };
         view.Resize(960, 672);
         foreach (UiButton bank in FindButtons(view.Root).Where(button => button.Id?.StartsWith("save-bank-", StringComparison.Ordinal) == true))
         {

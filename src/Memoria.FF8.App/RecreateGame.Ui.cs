@@ -764,6 +764,8 @@ internal sealed partial class RecreateGame
                 SelectedAppearancePresetId = uiPreferences.SelectedAppearancePresetId,
                 CustomJunctionLayout = uiPreferences.CustomJunctionLayout,
                 CustomSaveLoadLayout = uiPreferences.CustomSaveLoadLayout,
+                AutosaveSlotColor = uiPreferences.AutosaveSlotColor,
+                QuickSaveSlotColor = uiPreferences.QuickSaveSlotColor,
                 AppearanceLibrary = uiPreferences.AppearanceLibrary,
                 PackageAppearancePresets = uiPreferences.PackageAppearancePresets,
                 AppearanceDraft = uiPreferences.AppearanceDraft

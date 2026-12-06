@@ -33,12 +33,12 @@ internal sealed partial class PlayerSaveMenu
     private bool classicOperationPending;
 
     internal SaveLoadMenuLayout Layout { get; private set; }
-    internal bool UsesClassicLayout => Layout == SaveLoadMenuLayout.Classic;
+    internal bool UsesClassicFullLayout => Layout == SaveLoadMenuLayout.ClassicFull;
     internal ClassicSaveStage ClassicStage { get; private set; }
     internal int ClassicBankSelection { get; private set; }
     internal bool ClassicOverwriteYes { get; private set; }
     internal int ClassicFadeFrame => Math.Max(0, classicClosing ? ClassicFadeFrames - PresentationFrame(classicClosingTime) : PresentationFrame(classicFade));
-    internal bool ClassicDrawParent => IsOpen && UsesClassicLayout && (classicClosing ? PresentationFrame(classicClosingTime) >= ClassicFadeFrames : classicFade < -FramePrecision);
+    internal bool ClassicDrawParent => IsOpen && UsesClassicFullLayout && (classicClosing ? PresentationFrame(classicClosingTime) >= ClassicFadeFrames : classicFade < -FramePrecision);
     internal float ClassicParentDarkness => classicClosing
         ? 1 - FadeIntensity(PresentationFrame(classicClosingTime) - ClassicFadeFrames)
         : FadeIntensity(PresentationFrame(ClassicFadeFrames + classicFade));
@@ -71,7 +71,7 @@ internal sealed partial class PlayerSaveMenu
 
     internal void AdvanceClassicPresentation(TimeSpan elapsed)
     {
-        if (!IsOpen || !UsesClassicLayout || elapsed <= TimeSpan.Zero)
+        if (!IsOpen || !UsesClassicFullLayout || elapsed <= TimeSpan.Zero)
         {
             return;
         }
@@ -116,11 +116,19 @@ internal sealed partial class PlayerSaveMenu
             return false;
         }
         int slot = SelectedSlot;
-        if (layout == SaveLoadMenuLayout.Classic && Mode == PlayerSaveMenuMode.Load && slot <= 0)
+        if (layout == SaveLoadMenuLayout.ClassicFull && Mode == PlayerSaveMenuMode.Load && IsRecentSlot(slot))
         {
             Open(PlayerSaveMenuMode.QuickLoad, layout);
             SetSelectedSlot(slot);
             classicQuickReturnMode = PlayerSaveMenuMode.Load;
+        }
+        else if (IsQuick && classicQuickReturnMode is { } previous)
+        {
+            Open(previous, layout);
+            if (Entries.Any(entry => entry.Slot == slot))
+            {
+                SetSelectedSlot(slot);
+            }
         }
         else
         {
@@ -134,9 +142,11 @@ internal sealed partial class PlayerSaveMenu
         return true;
     }
 
+    internal static bool IsRecentSlot(int slot) => slot <= 0 || PlayerSaveStore.GetAutoSaveKind(slot).HasValue;
+
     internal bool ChooseClassicFolder(int bank)
     {
-        if (!IsOpen || !UsesClassicLayout || !ClassicInputReady || ClassicStage != ClassicSaveStage.Folders)
+        if (!IsOpen || !UsesClassicFullLayout || !ClassicInputReady || ClassicStage != ClassicSaveStage.Folders)
         {
             return false;
         }
@@ -159,7 +169,7 @@ internal sealed partial class PlayerSaveMenu
     internal void OpenClassicQuickLoad()
     {
         PlayerSaveMenuMode previous = Mode;
-        Open(PlayerSaveMenuMode.QuickLoad, SaveLoadMenuLayout.Classic);
+        Open(PlayerSaveMenuMode.QuickLoad, SaveLoadMenuLayout.ClassicFull);
         classicQuickReturnMode = previous;
     }
 
@@ -192,15 +202,15 @@ internal sealed partial class PlayerSaveMenu
 
     private void ResetLayout(SaveLoadMenuLayout layout, bool openFromParent = false)
     {
-        SaveLoadMenuLayout next = IsFf7 ? SaveLoadMenuLayout.List : layout;
+        SaveLoadMenuLayout next = IsFf7 ? SaveLoadMenuLayout.Memoria : layout;
         if (Layout != next)
         {
             ConfiguredSlotLayout = null;
-            SetPageCapacity(next == SaveLoadMenuLayout.Classic ? ClassicBlocksPerPage : EntriesPerPage);
+            SetPageCapacity(next == SaveLoadMenuLayout.Memoria ? EntriesPerPage : ClassicBlocksPerPage);
         }
         Layout = next;
-        ClassicStage = UsesClassicLayout && !IsQuick && !IsCompletedMode ? ClassicSaveStage.Folders : ClassicSaveStage.Blocks;
-        classicFade = openFromParent && UsesClassicLayout ? -ClassicFadeFrames : 0;
+        ClassicStage = UsesClassicFullLayout && !IsQuick && !IsCompletedMode ? ClassicSaveStage.Folders : ClassicSaveStage.Blocks;
+        classicFade = openFromParent && UsesClassicFullLayout ? -ClassicFadeFrames : 0;
         classicCheck = 0;
         classicSaved = 0;
         classicWrite = -1;
@@ -270,7 +280,7 @@ internal sealed partial class PlayerSaveMenu
         {
             if (IsQuick && classicQuickReturnMode is { } previous)
             {
-                Open(previous, SaveLoadMenuLayout.Classic);
+                Open(previous, SaveLoadMenuLayout.ClassicFull);
                 SoundRequested?.Invoke(MenuSound.Cancel);
             }
             else if (IsQuick || IsCompletedMode)

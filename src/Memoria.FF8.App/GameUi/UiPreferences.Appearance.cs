@@ -12,8 +12,20 @@ internal enum JunctionMenuLayout
 
 internal enum SaveLoadMenuLayout
 {
-    List,
-    Classic
+    // Keep the serialized values used by existing UI preferences.
+    Memoria = 0,
+    ClassicFull = 1,
+    ClassicSlots = 2
+}
+
+internal readonly record struct ClassicSaveSlotColors(string Autosave, string QuickSave)
+{
+    internal const string DefaultAutosave = "#6E2525";
+    internal const string DefaultQuickSave = "#29465F";
+
+    internal static ClassicSaveSlotColors Default => new(DefaultAutosave, DefaultQuickSave);
+
+    internal string? ColorFor(int slot) => PlayerSaveStore.GetAutoSaveKind(slot).HasValue ? Autosave : slot <= 0 ? QuickSave : null;
 }
 
 internal sealed record UiAppearancePreset(string Id, string Name, UiAppearanceStyle Style);
@@ -38,6 +50,8 @@ internal sealed partial record UiPreferences
     internal const string GraphiteId = "graphite";
     internal const string JunctionLayoutSetting = "Appearance Junction layout";
     internal const string SaveLoadLayoutSetting = "Appearance Save/Load layout";
+    internal const string AutosaveSlotColorSetting = "Appearance autosave slot color";
+    internal const string QuickSaveSlotColorSetting = "Appearance quick save slot color";
     internal const int MaximumAppearanceNameLength = 48;
     private static readonly UiAppearancePreset[] BuiltInAppearancePresets = [new(GraphiteId, "Graphite", UiAppearanceStyle.Graphite), new("midnight", "Midnight", UiAppearanceStyle.Midnight), new("slate-blue", "Slate Blue", UiAppearanceStyle.SlateBlue)];
 
@@ -45,10 +59,15 @@ internal sealed partial record UiPreferences
     public UiAppearanceLibrary AppearanceLibrary { get; init; } = new([]);
     public UiAppearanceStyle? AppearanceDraft { get; init; }
     public JunctionMenuLayout CustomJunctionLayout { get; init; } = JunctionMenuLayout.Dashboard;
-    public SaveLoadMenuLayout CustomSaveLoadLayout { get; init; } = SaveLoadMenuLayout.List;
+    public SaveLoadMenuLayout CustomSaveLoadLayout { get; init; } = SaveLoadMenuLayout.Memoria;
+    public string AutosaveSlotColor { get; init; } = ClassicSaveSlotColors.DefaultAutosave;
+    public string QuickSaveSlotColor { get; init; } = ClassicSaveSlotColors.DefaultQuickSave;
 
     [JsonIgnore]
-    public SaveLoadMenuLayout SaveLoadLayout => MenuPresentation == MenuPresentation.Vector ? SaveLoadMenuLayout.List : CustomSaveLoadLayout;
+    public SaveLoadMenuLayout SaveLoadLayout => MenuPresentation == MenuPresentation.Vector ? SaveLoadMenuLayout.Memoria : CustomSaveLoadLayout;
+
+    [JsonIgnore]
+    internal ClassicSaveSlotColors SaveSlotColors => new(AutosaveSlotColor, QuickSaveSlotColor);
 
     [JsonIgnore]
     internal UiAppearancePreset[] SavedAppearancePresets => AppearanceLibrary.Presets;
@@ -105,10 +124,20 @@ internal sealed partial record UiPreferences
         {
             return value switch
             {
-                "List" => this with { CustomSaveLoadLayout = SaveLoadMenuLayout.List },
-                "Classic" => this with { CustomSaveLoadLayout = SaveLoadMenuLayout.Classic },
-                _ => throw new ArgumentException("Save/Load layout requires List or Classic.")
+                nameof(SaveLoadMenuLayout.Memoria) => this with { CustomSaveLoadLayout = SaveLoadMenuLayout.Memoria },
+                nameof(SaveLoadMenuLayout.ClassicSlots) => this with { CustomSaveLoadLayout = SaveLoadMenuLayout.ClassicSlots },
+                nameof(SaveLoadMenuLayout.ClassicFull) => this with { CustomSaveLoadLayout = SaveLoadMenuLayout.ClassicFull },
+                _ => throw new ArgumentException("Save/Load layout requires Memoria, Classic (slots), or Classic (full).")
             };
+        }
+        if (key is AutosaveSlotColorSetting or QuickSaveSlotColorSetting)
+        {
+            if (!UiAppearanceStyle.TryParseColor(value, out _))
+            {
+                throw new ArgumentException("Save slot color requires an RGB hex value.");
+            }
+            string color = value.ToUpperInvariant();
+            return key == AutosaveSlotColorSetting ? this with { AutosaveSlotColor = color } : this with { QuickSaveSlotColor = color };
         }
         if (key == "Appearance preset")
         {
@@ -146,7 +175,7 @@ internal sealed partial record UiPreferences
 
     private void ValidateAppearance()
     {
-        if (!Enum.IsDefined(CustomJunctionLayout) || !Enum.IsDefined(CustomSaveLoadLayout) || string.IsNullOrWhiteSpace(SelectedAppearancePresetId) || AppearanceLibrary?.Presets is null || AppearanceDraft is not null && !ValidAppearanceStyle(AppearanceDraft))
+        if (!Enum.IsDefined(CustomJunctionLayout) || !Enum.IsDefined(CustomSaveLoadLayout) || !UiAppearanceStyle.TryParseColor(AutosaveSlotColor, out _) || !UiAppearanceStyle.TryParseColor(QuickSaveSlotColor, out _) || string.IsNullOrWhiteSpace(SelectedAppearancePresetId) || AppearanceLibrary?.Presets is null || AppearanceDraft is not null && !ValidAppearanceStyle(AppearanceDraft))
         {
             throw new InvalidDataException("Invalid custom appearance preferences.");
         }
