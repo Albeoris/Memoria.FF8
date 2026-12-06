@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
@@ -23,10 +24,26 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     private (ImmutableDictionary<string, NativeBattlePresentationTextureBank>? Banks, string? ActorId, NativeBattlePresentationTextureBank? Bank) lastModelTexture;
     private NativeBattlePcTextureWindowCache? validatedGlobalCache;
 
-    private const int MaximumRetainedModelModes = 256;
+    private const int MaximumRetainedModelEntries = 256;
+    private Dictionary<RetainedModelPixels, int>? retainedModelPixels;
+    private RetainedModelPixels lastModelPixels;
+    private int lastModelPixelIndex = -1;
     private Dictionary<RetainedModelMode, NativeBattlePrimitiveDrawMode>? retainedModelModes;
     private RetainedModelMode lastModelMode;
     private NativeBattlePrimitiveDrawMode? lastPublishedModelMode;
+
+    private readonly record struct RetainedModelPixels(NativeBattlePresentationTextureBank Bank, NativeBattlePcTextureWindowSelection Selection)
+    {
+        public bool Equals(RetainedModelPixels other)
+        {
+            return ReferenceEquals(Bank, other.Bank) && (ReferenceEquals(Selection, other.Selection) || Selection == other.Selection);
+        }
+
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(RuntimeHelpers.GetHashCode(Bank), Selection.Row, Selection.Slot);
+        }
+    }
 
     private readonly record struct RetainedModelMode(
         int TextureIndex, ushort? Page, uint? WindowBits, NativeBattlePcTextureWindowSelection Selection,
@@ -69,6 +86,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     {
         lastModelTexture = default;
         validatedGlobalCache = null;
+        ResetRetainedModelPixels();
         State = State with { DispatchFlags1CA8880 = 0 };
     }
 
@@ -354,33 +372,23 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         NativeBattlePcTextureWindowCache global = RequireGlobalCache();
         NativeBattlePcTextureWindowCache cache = bank?.Cache ?? global;
         NativeBattleEffectTextureState textureSource = bank?.Textures ?? Textures;
-        NativeBattlePcTextureWindowPixels? retainedPixels = cache.PixelWords(selection, out NativeBattlePrimitiveTextureWindow validatedRectangle);
-        NativeBattlePcTextureWindowPixels pixels = retainedPixels ?? NativeBattlePcTextureWindowPixels.Capture(selection.Row, validatedRectangle, textureSource);
-        if (!textureSnapshotIndices.TryGetValue(pixels, out int index))
+        // A bank replacement changes the identity of its VRAM source or region cache.
+        // Selection alone cannot distinguish new pixels at the same native address.
+        RetainedModelPixels? modelPixels = bank is not null && command.SceneCapture is null && mode.SceneCaptureSample is null && mode.SceneCopyPalette is null
+            ? new(bank, selection)
+            : null;
+        int index = modelPixels is { } selected ? FindRetainedModelPixels(selected) : -1;
+        if (index < 0)
         {
-            var region = (pixels.X, pixels.Y, pixels.Width, pixels.Height);
-            if (!textureSnapshotRegions.TryGetValue(region, out List<int>? versions))
+            NativeBattlePcTextureWindowPixels? retainedPixels = cache.PixelWords(selection, out NativeBattlePrimitiveTextureWindow validatedRectangle);
+            NativeBattlePcTextureWindowPixels captured = retainedPixels ?? NativeBattlePcTextureWindowPixels.Capture(selection.Row, validatedRectangle, textureSource);
+            index = RetainTexturePixelIndex(captured);
+            if (modelPixels is { } key && captured.SceneCopies is null)
             {
-                versions = [];
-                textureSnapshotRegions.Add(region, versions);
+                RememberRetainedModelPixels(key, index);
             }
-            index = -1;
-            foreach (int existing in versions)
-            {
-                if (SameTexturePixels(pixels, textureSnapshots[existing]))
-                {
-                    index = existing;
-                    break;
-                }
-            }
-            if (index < 0)
-            {
-                index = textureSnapshots.Count;
-                textureSnapshots.Add(pixels);
-                versions.Add(index);
-            }
-            textureSnapshotIndices.Add(pixels, index);
         }
+        NativeBattlePcTextureWindowPixels pixels = textureSnapshots[index];
         NativeBattleSceneCaptureSample? captureSample = command.SceneCapture is { Kind: NativeBattleSceneCaptureKind.ScreenSample } capture && (command.Opcode & 0xE4) == 0x24 ? RetainSceneCapture(capture, command, mode.TexturePage) : mode.SceneCaptureSample;
         ImmutableArray<ushort>? copyPalette = pixels.SceneCopies is not null ? RetainScenePalette(command, mode.TexturePage, textureSource) : mode.SceneCopyPalette;
         NativeSoftwareNormalViewportDerived? retainedViewport = normal ?? mode.NormalViewport;
@@ -397,7 +405,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
             if (!retainedModelModes.TryGetValue(key, out NativeBattlePrimitiveDrawMode? retained))
             {
                 retained = PublishMode();
-                if (retainedModelModes.Count < MaximumRetainedModelModes)
+                if (retainedModelModes.Count < MaximumRetainedModelEntries)
                 {
                     retainedModelModes.Add(key, retained);
                 }
@@ -422,6 +430,66 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
                 SceneCopyPalette = copyPalette
             };
         }
+    }
+
+    private int FindRetainedModelPixels(RetainedModelPixels selected)
+    {
+        if (lastModelPixelIndex >= 0 && lastModelPixels == selected)
+        {
+            return lastModelPixelIndex;
+        }
+        if (retainedModelPixels is null || !retainedModelPixels.TryGetValue(selected, out int index))
+        {
+            return -1;
+        }
+        lastModelPixels = selected;
+        lastModelPixelIndex = index;
+        return index;
+    }
+
+    private void RememberRetainedModelPixels(RetainedModelPixels selected, int index)
+    {
+        retainedModelPixels ??= [];
+        if (retainedModelPixels.Count < MaximumRetainedModelEntries)
+        {
+            retainedModelPixels.Add(selected, index);
+        }
+        lastModelPixels = selected;
+        lastModelPixelIndex = index;
+    }
+
+    private int RetainTexturePixelIndex(NativeBattlePcTextureWindowPixels pixels)
+    {
+        if (textureSnapshotIndices.TryGetValue(pixels, out int index))
+        {
+            return index;
+        }
+        var region = (pixels.X, pixels.Y, pixels.Width, pixels.Height);
+        if (!textureSnapshotRegions.TryGetValue(region, out List<int>? versions))
+        {
+            versions = [];
+            textureSnapshotRegions.Add(region, versions);
+        }
+        foreach (int existing in versions)
+        {
+            if (SameTexturePixels(pixels, textureSnapshots[existing]))
+            {
+                textureSnapshotIndices.Add(pixels, existing);
+                return existing;
+            }
+        }
+        index = textureSnapshots.Count;
+        textureSnapshots.Add(pixels);
+        versions.Add(index);
+        textureSnapshotIndices.Add(pixels, index);
+        return index;
+    }
+
+    private void ResetRetainedModelPixels()
+    {
+        retainedModelPixels?.Clear();
+        lastModelPixels = default;
+        lastModelPixelIndex = -1;
     }
 
     private static bool SameTexturePixels(NativeBattlePcTextureWindowPixels first, NativeBattlePcTextureWindowPixels second)
@@ -529,6 +597,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     {
         lastModelTexture = default;
         validatedGlobalCache = null;
+        ResetRetainedModelPixels();
         PublishImage();
         State = State with { Environment = NativeSoftwareDrawingEnvironment.EndBatch45D080(State.Environment), SceneCapture = null };
     }

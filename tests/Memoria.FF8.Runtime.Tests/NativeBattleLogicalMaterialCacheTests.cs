@@ -126,6 +126,63 @@ public sealed class NativeBattleLogicalMaterialCacheTests
     }
 
     [Fact]
+    public void Executor_revalidates_current_and_retained_model_pixels_after_cache_region_changes()
+    {
+        NativeBattlePcTextureWindowCache prepared = ResetCache(1).Preprocess462F90(0, 0).Prepare464BD0().Cache;
+        NativeBattleEffectTextureState leaf = NativeBattleEffectTextureState.FromColdProcess().PublishVramSpan(0, [0x34, 0x12]);
+        NativeBattleEffectTextureState textures = NativeBattleEffectTextureState.FromColdProcess().WithPresentationTexture("ally", new(leaf, prepared));
+        NativeBattleSoftwarePrimitiveExecution execution = CreateExecution(textures, prepared);
+        NativeBattleLogicalCommand command = Assert.Single(Ordering(Owner).Traverse(Tables().WordLengths));
+        NativeBattlePrimitiveDrawMode mode = new(0) { TextureWindowBits = 0 };
+        NativeBattlePcTextureWindowSelection current = prepared.Resolve465CE0(0, 0, 0).Selection;
+        execution.BeginOrdering();
+        NativeBattleLogicalResolvedCommand original = execution.RetainTexturePixels(command, mode, 1, current);
+        Assert.Same(original.DrawMode, execution.RetainTexturePixels(command, mode, 1, current).DrawMode);
+        Assert.Throws<InvalidDataException>(() => execution.RetainTexturePixels(command, mode, 1, current with { Width = 128 }));
+
+        NativeBattlePcTextureWindowCache stale = prepared.Invalidate464850(0, 0, 63, 255, leaf);
+        execution.SetTextureCache(command, stale);
+        Assert.Throws<InvalidDataException>(() => execution.RetainTexturePixels(command, mode, 1, current));
+        NativeBattlePcTextureWindowSelection retained = stale.Resolve465CE0(0, 0, 0).Selection;
+        NativeBattleLogicalResolvedCommand after = execution.RetainTexturePixels(command, mode, 1, retained);
+        Assert.True(after.DrawMode.TextureSelection!.UsesRetainedPixelWords);
+        Assert.Equal(0x1234, execution.TextureSnapshots[after.DrawMode.TexturePixelSnapshot!.Value].ReadWord(0, 0));
+    }
+
+    [Fact]
+    public void Rebound_model_vram_and_palette_provenance_use_their_own_snapshot_after_restore()
+    {
+        NativeBattlePcTextureWindowCache cache = ResetCache(1).Preprocess462F90(0, 0).Prepare464BD0().Cache;
+        NativeBattleTextureOrigin palette = new("sample.tex", 1, NativeBattleTextureRole.Clut, 4, 8, 8);
+        NativeBattleEffectTextureState leaf = NativeBattleEffectTextureState.FromColdProcess().PublishVramSpan(0, [0x11, 0x11]) with { LiveTextureSources = [new(palette, 0, 0, 8, 8)] };
+        NativeBattleEffectTextureState otherLeaf = leaf.PublishVramSpan(0, [0x22, 0x22]) with { LiveTextureSources = [new(palette with { Member = 2 }, 0, 0, 8, 8)] };
+        NativeBattleEffectTextureState initial = NativeBattleEffectTextureState.FromColdProcess()
+            .WithPresentationTexture("ally", new(leaf, cache))
+            .WithPresentationTexture("other", new(otherLeaf, cache));
+        NativeBattleSoftwarePrimitiveExecution first = CreateExecution(initial, cache);
+        NativeBattleLogicalCommand command = Assert.Single(Ordering(Owner).Traverse(Tables().WordLengths));
+        NativeBattlePrimitiveDrawMode mode = new(0) { TextureWindowBits = 0 };
+        NativeBattlePcTextureWindowSelection selection = cache.Resolve465CE0(0, 0, 0).Selection;
+        first.BeginOrdering();
+        NativeBattleLogicalResolvedCommand before = first.RetainTexturePixels(command, mode, 1, selection);
+        Assert.Same(before.DrawMode, first.RetainTexturePixels(command, mode, 1, selection).DrawMode);
+        NativeBattleLogicalResolvedCommand interleaved = first.RetainTexturePixels(command with { ModelTextureOwner = new("other") }, mode, 1, selection);
+        Assert.NotEqual(before.DrawMode.TexturePixelSnapshot, interleaved.DrawMode.TexturePixelSnapshot);
+        Assert.Same(before.DrawMode, first.RetainTexturePixels(command, mode, 1, selection).DrawMode);
+
+        NativeBattleEffectTextureState restored = NativeBattleStorageSnapshots.Restore(NativeBattleStorageSnapshots.Capture(first.Textures));
+        NativeBattleSoftwarePrimitiveExecution next = CreateExecution(restored.WithPresentationTexture("ally", restored.RequirePresentationTexture("other")), cache);
+        next.BeginOrdering();
+        NativeBattleLogicalResolvedCommand after = next.RetainTexturePixels(command, mode, 1, selection);
+        NativeBattlePcTextureWindowPixels original = first.TextureSnapshots[before.DrawMode.TexturePixelSnapshot!.Value];
+        NativeBattlePcTextureWindowPixels updated = next.TextureSnapshots[after.DrawMode.TexturePixelSnapshot!.Value];
+        Assert.Equal(0x1111, original.ReadWord(0, 0));
+        Assert.Equal(0x2222, updated.ReadWord(0, 0));
+        Assert.Equal(1, Assert.Single(original.LiveTextureSources!.Value).Origin.Member);
+        Assert.Equal(2, Assert.Single(updated.LiveTextureSources!.Value).Origin.Member);
+    }
+
+    [Fact]
     public void Executor_keeps_global_uv_controls_when_an_interleaved_model_uses_full_page_fallback()
     {
         NativeBattlePcTextureWindowCache full = ResetCache(1).Preprocess462F90(0, 0).Prepare464BD0().Cache;
