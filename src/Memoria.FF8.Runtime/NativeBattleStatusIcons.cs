@@ -58,6 +58,11 @@ public static class NativeBattleStatusIcons
 
     public static NativeBattleStatusIconStep Advance50A165(NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleStatusIconResources? resources, Func<NativeBattleGraphicsModel, NativeBattleVector> readAnchor)
     {
+        return Advance50A165(model, graphicsFlags, resources, readAnchor, null);
+    }
+
+    internal static NativeBattleStatusIconStep Advance50A165(NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleStatusIconResources? resources, Func<NativeBattleGraphicsModel, NativeBattleVector> readAnchor, NativeBattlePilotVisualIdentity? pilotIdentity)
+    {
         if ((model.Flags0 & 2) == 0)
         {
             return new(model, []);
@@ -89,6 +94,11 @@ public static class NativeBattleStatusIcons
             NativeBattleStatusIconResult result = Advance5711C0(model, bit, timer, graphicsFlags, original, readAnchor);
             if (result.Draw is { } draw)
             {
+                if (pilotIdentity is { } owner)
+                {
+                    // The atlas frame remains native. Only the same actor's status attachment can move between callbacks.
+                    draw = draw with { PilotIdentity = owner with { Primitive = bit, ResourceGeneration = draw.Resource!.Address } };
+                }
                 draws.Add(draw);
             }
             model = model with { StatusTimers = model.StatusTimers.SetItem(bit, result.TimerAfter) };

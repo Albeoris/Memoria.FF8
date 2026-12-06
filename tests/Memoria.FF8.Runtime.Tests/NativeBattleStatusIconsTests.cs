@@ -159,6 +159,43 @@ public sealed class NativeBattleStatusIconsTests
         Assert.Equal((byte?)1, clone.Model.StatusTimers[6]);
     }
 
+    [Fact]
+    public void Status_sprite_keeps_its_authored_frames_and_tracks_its_actor_between_callbacks()
+    {
+        NativeBattleStatusIconResources icons = Resources;
+        icons = icons with { Entries = icons.Entries.SetItem(1, icons.Entries[1] with { Sprite = icons.Entries[0].Sprite }) };
+        NativeBattleGraphicsModel model = Model with { Flags8 = 0x60, StatusTimers = Model.StatusTimers.SetItem(5, 0).SetItem(6, 0) };
+        NativeBattlePilotVisualIdentity owner = new(0, 0x5711C0, 2, 1, 0);
+        NativeBattleCameraProjection projection = new(NativeBattleCuragaMatrices.Identity8DD770(), 100, 160, 108);
+        NativeBattleStatusIconStep exact = NativeBattleStatusIcons.Advance50A165(model, 0, icons, _ => new(0, 0, 4096));
+        NativeBattleStatusIconStep first = NativeBattleStatusIcons.Advance50A165(model, 0, icons, _ => new(0, 0, 4096), owner);
+        NativeBattleStatusIconStep next = NativeBattleStatusIcons.Advance50A165(first.Model, 0, icons, _ => new(128, 0, 4096), owner);
+        Assert.Equal(exact.Model.StatusTimers.ToArray(), first.Model.StatusTimers.ToArray());
+        Assert.NotEqual(first.Draws[0].PilotIdentity, first.Draws[1].PilotIdentity);
+        Assert.Equal(first.Draws[0].PilotIdentity, next.Draws[0].PilotIdentity);
+        Assert.NotEqual(first.Draws[0].Phase, next.Draws[0].Phase);
+
+        NativeBattleGeometryPrimitive native = Emit(exact.Draws[0]);
+        NativeBattleGeometryPrimitive earlier = Emit(first.Draws[0]);
+        NativeBattleGeometryPrimitive later = Emit(next.Draws[0]);
+        Assert.Equal(native.Words.ToArray(), earlier.Words.ToArray());
+        Assert.Equal(native.VertexPayload4.ToArray(), earlier.VertexPayload4.ToArray());
+        Assert.Equal(native.Bucket, earlier.Bucket);
+        Assert.NotEqual(earlier.Words[3], later.Words[3]);
+        NativeBattlePilotVisualGeometry start = Assert.IsType<NativeBattlePilotVisualGeometry>(earlier.PilotGeometry);
+        NativeBattlePilotVisualGeometry end = Assert.IsType<NativeBattlePilotVisualGeometry>(later.PilotGeometry);
+        Assert.Equal(start.Identity, end.Identity);
+        NativeBattlePilotVisualGeometry sampled = NativeBattlePilotVisualGeometry.Sample(start, end, 0.5f);
+        Assert.InRange(sampled.A.X, start.A.X + 1, end.A.X - 1);
+        Assert.Equal(start.Sprite!.LocalA, sampled.Sprite!.LocalA);
+
+        NativeBattleGeometryPrimitive Emit(NativeBattleModuleDraw draw)
+        {
+            NativeBattleModulePacketBatch batch = NativeBattleModulePackets.EmitSprite571DC0(draw, projection, 0, 17, 2);
+            return Assert.Single(batch.Primitives).Primitive;
+        }
+    }
+
     private static NativeBattleStatusIconResource Entry(byte bit, short x, short y, short scale)
     {
         int count = bit == 7 ? 4 : 8;
