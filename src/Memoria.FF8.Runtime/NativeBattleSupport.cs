@@ -23,6 +23,32 @@ public sealed partial class BattleSession
         (definition.NativeSavedBattleFlagsKnownMask & NativeBattleSupportPolicy.GilgameshUnlock) != 0 &&
         NativeBattleSupportPolicy.HasGilgameshUnlock(CurrentNativeSavedBattleFlags(), HasAcquiredGuardianForce);
 
+    /// <summary>Finds the installed Odin effect for an eligible entry or an already selected automatic summon.</summary>
+    public ushort? FindOdinEffectForPreparation()
+    {
+        if (nativeSupport is null || Outcome != BattleOutcome.Active)
+        {
+            return null;
+        }
+        if (nativeSupport.EntryInitialized)
+        {
+            if (ActiveAction is { NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian, NativeAction: { Command: 245, ActionId: 0 } active })
+            {
+                return active.MagicId;
+            }
+            return actions.FirstOrDefault(command => command is { NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian, NativeAction: { Command: 245, ActionId: 0 } })?.NativeAction?.MagicId;
+        }
+        const byte entryFlags = NativeBattleSupportPolicy.OdinUnlock | NativeBattleSupportPolicy.GilgameshUnlock;
+        if ((definition.NativeSavedBattleFlagsKnownMask & entryFlags) != entryFlags || definition.NativeSavedBattleFlags is null ||
+            !NativeBattleSupportPolicy.HasOdinUnlock(CurrentNativeSavedBattleFlags(), HasAcquiredGuardianForce) || IsGuardianSummonOccupied ||
+            !allies.Any(actor => actor.IsActive && actor.Slot.HasValue) || !enemies.Any(actor => actor.IsAlive && !actor.Untargetable) || CheckNativeOdinTargets() != true)
+        {
+            return null;
+        }
+        BattleNativeAction? action = installedActions.FindNative(245, 0, crisis: null);
+        return IsExpandedAutomaticGuardianAction(action) ? action!.MagicId : null;
+    }
+
     private void InitializeNativeSupportState()
     {
         nativeSupport = definition.NativeSupportRules is null ? null : new(false, 0, 0);
@@ -81,7 +107,9 @@ public sealed partial class BattleSession
         nativeSupport = nativeSupport! with { EntryInitialized = true, Cooldown = definition.NativeSupportRules!.Cooldown, GilgameshUsed = gilgameshUsed };
     }
 
-    private bool NativeOdinTargetsEligible()
+    private bool NativeOdinTargetsEligible() => CheckNativeOdinTargets() ?? throw new NotSupportedException("Native Odin admission requires the monster's actual40-byte resistance bank.");
+
+    private bool? CheckNativeOdinTargets()
     {
         IEnumerable<BattleCombatant> candidates = enemies.Where(actor => actor.IsActive);
         foreach (BattleCombatant actor in candidates)
@@ -93,7 +121,7 @@ public sealed partial class BattleSession
             }
             if (actor.MutableNativeStatusResistances is not { Length: 40 } resistances)
             {
-                throw new NotSupportedException("Native Odin admission requires the monster's actual40-byte resistance bank.");
+                return null;
             }
             //1D27E28 is enemy0 actor+168, resistance bank+24 (base+144).
             if (resistances[24] >= 200)

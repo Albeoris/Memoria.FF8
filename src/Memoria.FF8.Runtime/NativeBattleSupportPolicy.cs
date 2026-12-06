@@ -29,8 +29,12 @@ public static class NativeBattleSupportPolicy
 
     public static bool RollOdin(byte flags, bool hasGuardianLevel, bool summonOccupied, Func<bool> eligibleTargets, Func<int> nextRandomByte)
     {
-        return hasGuardianLevel && (flags & 2) != 0 && !summonOccupied && eligibleTargets() && nextRandomByte() <= 32;
+        return HasOdinUnlock(flags, hasGuardianLevel) && !summonOccupied && eligibleTargets() && nextRandomByte() <= 32;
     }
+
+    internal const byte OdinUnlock = 2;
+
+    internal static bool HasOdinUnlock(byte flags, bool hasGuardianLevel) => hasGuardianLevel && (flags & OdinUnlock) != 0;
 
     public static byte? RollGilgamesh(byte flags, bool hasGuardianLevel, bool summonOccupied, bool alreadyUsed, bool entry, Func<int> nextRandomByte)
     {

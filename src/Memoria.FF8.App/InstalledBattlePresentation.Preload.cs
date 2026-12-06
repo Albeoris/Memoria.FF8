@@ -10,10 +10,30 @@ internal sealed partial class InstalledBattlePresentation
         (ushort Binding, bool PrepareGuardianAtlas)[] effects = SelectEntryEffects(battle, definition).Where(entry => entry.Effect != 0)
             .Select(entry => (NativeBattleOriginalEffects.Select(entry.Effect, definition.NativeEffectCatalog).Binding.Effect, entry.PrepareGuardianAtlas)).ToArray();
         game.PrepareBattleEffectBindings(effects.Select(entry => entry.Binding));
-        return effects.Where(entry => entry.PrepareGuardianAtlas).Select(entry => NativeBattleEffectIdentity.IndexFromBindingEffect(entry.Binding)).ToHashSet();
+        HashSet<int> guardianAtlases = effects.Where(entry => entry.PrepareGuardianAtlas).Select(entry => NativeBattleEffectIdentity.IndexFromBindingEffect(entry.Binding)).ToHashSet();
+        if (SelectOdinEntryAtlas(battle, definition) is int odin)
+        {
+            guardianAtlases.Add(odin);
+        }
+        return guardianAtlases;
     }
 
-    internal static bool HasEligibleGuardianTextureActions(BattleSession battle) => SelectEntryEffects(battle, battle.ReadDefinition()).Any(entry => entry.Effect != 0 && entry.PrepareGuardianAtlas);
+    internal static bool HasEligibleGuardianTextureActions(BattleSession battle)
+    {
+        BattleDefinition definition = battle.ReadDefinition();
+        return SelectOdinEntryAtlas(battle, definition).HasValue || SelectEntryEffects(battle, definition).Any(entry => entry.Effect != 0 && entry.PrepareGuardianAtlas);
+    }
+
+    private static int? SelectOdinEntryAtlas(BattleSession battle, BattleDefinition definition)
+    {
+        if (battle.FindOdinEffectForPreparation() != NativeBattleEffect187Profile.Effect || definition.NativeEffectCatalog.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+        NativeBattleEffectBinding binding = NativeBattleOriginalEffects.Select(NativeBattleEffect187Profile.Effect, definition.NativeEffectCatalog).Binding;
+        return binding is { Effect: NativeBattleEffect187Profile.Effect, Entry: NativeBattleEffect187Profile.Entry, Initializer: NativeBattleEffect187Profile.Initializer }
+            ? NativeBattleEffectIdentity.IndexFromBindingEffect(binding.Effect) : null;
+    }
 
     private static IEnumerable<(ushort Effect, bool PrepareGuardianAtlas)> SelectEntryEffects(BattleSession battle, BattleDefinition definition)
     {
