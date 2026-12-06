@@ -9,26 +9,29 @@ public sealed record NativeBattlePackedMatrix32([property: JsonRequired] Immutab
 {
     public static NativeBattlePackedMatrix32 FromMatrix(NativeBattleActionMatrix matrix, ushort? padding)
     {
-        matrix.Validate();
         byte[] bytes = new byte[32];
-        bool[] known = Enumerable.Repeat(true, 32).ToArray();
+        bool[] known = new bool[32];
+        WriteMatrix(matrix, padding, bytes, known);
+        return new(ImmutableCollectionsMarshal.AsImmutableArray(bytes), ImmutableCollectionsMarshal.AsImmutableArray(known));
+    }
+
+    internal static void WriteMatrix(NativeBattleActionMatrix matrix, ushort? padding, Span<byte> bytes, Span<bool> known)
+    {
+        matrix.Validate();
+        known.Fill(true);
         for (int index = 0; index < 9; index++)
         {
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(index * 2), matrix.Rotation[index]);
+            BinaryPrimitives.WriteInt16LittleEndian(bytes[(index * 2)..], matrix.Rotation[index]);
         }
-        if (padding is { } word)
-        {
-            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(18), word);
-        }
-        else
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes[18..], padding.GetValueOrDefault());
+        if (padding is null)
         {
             known[18] = false;
             known[19] = false;
         }
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(20), matrix.X);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(24), matrix.Y);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(28), matrix.Z);
-        return new(bytes.ToImmutableArray(), known.ToImmutableArray());
+        BinaryPrimitives.WriteInt32LittleEndian(bytes[20..], matrix.X);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes[24..], matrix.Y);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes[28..], matrix.Z);
     }
 
     public NativeBattleActionMatrix ReadMatrix()

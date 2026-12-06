@@ -44,8 +44,10 @@ public static partial class NativeBattleEffect187Controller
 
     private static short? Padding(NativeBattleEffectArena source, int offset)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(offset, 2);
-        return known.All(value => value) ? BinaryPrimitives.ReadInt16LittleEndian(bytes) : null;
+        Span<byte> bytes = stackalloc byte[2];
+        Span<bool> known = stackalloc bool[2];
+        source.ReadWithKnownness(offset, bytes, known);
+        return known[0] && known[1] ? BinaryPrimitives.ReadInt16LittleEndian(bytes) : null;
     }
 
     private static NativeBattlePackedMatrix32 ReadPacked(NativeBattleEffect187Frame frame, uint address)

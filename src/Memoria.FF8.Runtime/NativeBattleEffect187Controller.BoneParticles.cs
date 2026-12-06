@@ -191,7 +191,12 @@ public static partial class NativeBattleEffect187Controller
     }
 
     private static NativeBattleEffectArena ParticleSlice(NativeBattleEffectArena source, int offset, int length) => CopyBytes(source, offset, NativeBattleEffectArena.Clear().MarkUnknown(0, length), 0, length);
-    private static NativeBattleEffectArena ParticleWord(NativeBattleEffectArena source, int offset, int value) => source.Write(offset, BitConverter.GetBytes(unchecked((ushort)value)));
-    private static short ParticleSigned(NativeBattleEffectArena source, int offset) => BinaryPrimitives.ReadInt16LittleEndian(source.Read(offset, 2));
-    private static uint ParticleDword(NativeBattleEffectArena source, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(source.Read(offset, 4));
+    private static NativeBattleEffectArena ParticleWord(NativeBattleEffectArena source, int offset, int value)
+    {
+        source.WriteUInt16(offset, unchecked((ushort)value));
+        return source;
+    }
+
+    private static short ParticleSigned(NativeBattleEffectArena source, int offset) => source.ReadInt16(offset);
+    private static uint ParticleDword(NativeBattleEffectArena source, int offset) => source.ReadUInt32(offset);
 }

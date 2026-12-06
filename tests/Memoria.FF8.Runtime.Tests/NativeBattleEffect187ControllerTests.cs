@@ -7,6 +7,101 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleEffect187ControllerTests
 {
+    [Fact]
+    public void FallingParticleRowCopyRetainsUnknownBytesAndReusesNoPriorPointer()
+    {
+        NativeBattleEffect187Frame frame = Frame();
+        NativeBattleEffectArena common = frame.Memory.Arena!;
+        const int offset = 0x30000;
+        common.Write(offset, Enumerable.Range(1, 24).Select(value => (byte)value).ToArray());
+        common.MarkUnknown(offset + 14, 2);
+        NativeBattleResourcePointer resource = new(null, 0x12345678);
+        common.WriteResourcePointer(offset + 16, resource);
+        NativeBattleEffectArena detached = NativeBattleEffectArena.CreateUnknown(24);
+
+        NativeBattleEffectArena row = ReadFallingParticleRow(frame, CommonAddress + offset, detached);
+        Assert.Same(detached, row);
+        Assert.Equal(common.ReadSnapshot(offset, 24).Data, row.ReadSnapshot(0, 24).Data);
+        Assert.Equal(common.ReadSnapshot(offset, 24).Known, row.ReadSnapshot(0, 24).Known);
+        Assert.True(row.TryGetResourcePointer(16, out NativeBattleResourcePointer? actual));
+        Assert.Equal(resource, actual);
+        row.WriteUInt16(8, 0xABCD);
+        Assert.Equal((ushort)0x0A09, common.ReadUInt16(offset + 8));
+
+        row = ReadFallingParticleRow(frame, CommonAddress + offset + 24, detached);
+        Assert.Same(detached, row);
+        Assert.False(row.TryGetResourcePointer(16, out _));
+        Assert.Equal((ushort)0, row.ReadUInt16(14));
+        Assert.Equal((ushort)0, row.ReadUInt16(8));
+    }
+
+    [Fact]
+    public void FallingParticleRowCrossingTaskBankBoundaryUsesBothLiveOwners()
+    {
+        NativeBattleEffect187Frame frame = Frame();
+        NativeBattleEffectArena common = frame.Memory.Arena!;
+        uint address = CommonAddress + 0x30000;
+        NativeBattleEffectTaskPool child = NativeBattleEffectTaskPool.Initialize(ChildDescriptor, address + 4, 36, 100);
+        frame = frame with { Effect = frame.Effect with { Pools = frame.Effect.Pools.SetItem(1, child) } };
+        common.WriteUInt32(checked((int)(address - CommonAddress)), 0x12345678);
+        (frame, uint task) = Spawn647900(frame, 0x647F80);
+        Assert.Equal(address + 4, task);
+        frame = Write(frame, task, Read(frame, task).WriteWord(12, 0xABCD));
+        NativeBattleEffectArena detached = NativeBattleEffectArena.CreateUnknown(24);
+
+        NativeBattleEffectArena row = ReadFallingParticleRow(frame, address, detached);
+
+        Assert.Equal(0x12345678u, row.ReadUInt32(0));
+        Assert.Equal((ushort)0xABCD, row.ReadUInt16(16));
+        Assert.Equal(ReadBytes(frame, address, 24).ReadSnapshot(0, 24).Known, row.ReadSnapshot(0, 24).Known);
+    }
+
+    [Fact]
+    public void FallingParticleFirstFreeUsesFullFlagWordAndLiveAliasedBanks()
+    {
+        NativeBattleEffect187Frame frame = Frame();
+        NativeBattleEffectArena common = frame.Memory.Arena!;
+        const int offset = 0x30000;
+        const uint address = CommonAddress + offset;
+        frame = frame with { State = frame.State.WriteDword(0xE41E50, address).WriteDword(0xE41E54, address) };
+        common.WriteUInt32(offset, 2);
+        common.WriteUInt32(offset + 24, 0x10000);
+        common.MarkUnknown(offset + 72, 4);
+        Assert.Equal(address + 48, FindFreeParticle(frame, 0xE41E50));
+
+        common.WriteUInt32(offset + 48, 1);
+        Assert.Throws<NotSupportedException>(() => FindFreeParticle(frame, 0xE41E54));
+
+        common.WriteUInt32(offset + 24, 0);
+        Assert.Equal(address + 24, FindFreeParticle(frame, 0xE41E54));
+    }
+
+    [Fact]
+    public void FallingRippleMatrixRetainsNativeRotationTranslationAndUnknownPadding()
+    {
+        NativeBattleActionMatrix matrix = new([-13, 0, 0x1234, 278, -501, 87, 487, -1000, 1], -10, -129000, 70000, 4096);
+        Span<byte> data = stackalloc byte[32];
+        Span<bool> known = stackalloc bool[32];
+        NativeBattlePackedMatrix32.WriteMatrix(matrix, 0xABCD, data, known);
+        Assert.True(known[18] && known[19]);
+        Assert.Equal((byte)0xCD, data[18]);
+        Assert.Equal((byte)0xAB, data[19]);
+
+        NativeBattlePackedMatrix32.WriteMatrix(matrix, null, data, known);
+
+        Assert.False(known[18] || known[19]);
+        Assert.Equal((byte)0, data[18]);
+        Assert.Equal((byte)0, data[19]);
+        Assert.Equal(matrix.Rotation.ToArray(), NativeBattlePackedMatrix32.ReadMatrix(data, known).Rotation.ToArray());
+        NativeBattleEffect187Frame frame = Frame();
+        NativeBattleGeometryRegisters registers = NativeBattleGeometryRegisters.Unknown();
+        frame = frame with { Memory = frame.Memory with { GeometryRegisters = registers, ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown() } };
+        NativeBattleGeometryRegisters decoded = LoadMatrix(frame, new(data.ToArray().ToImmutableArray(), known.ToArray().ToImmutableArray())).Memory.GeometryRegisters!;
+        NativeBattleGeometryRegisters direct = NativeBattleGeometry.LoadMatrix(registers, matrix, true, true, null);
+        Assert.Equal(decoded.Rotation20.ToArray(), direct.Rotation20.ToArray());
+        Assert.Equal(decoded.Translation.ToArray(), direct.Translation.ToArray());
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, false)]

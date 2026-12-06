@@ -41,6 +41,9 @@ public sealed record NativeBattleEffect187State([property: JsonRequired] NativeB
     }
 
     public uint ReadDword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(Read(address, 4));
+
+    internal uint ReadParticleBankAddress(uint address) => Storage.ReadUInt32(Require(address, sizeof(uint)));
+
     public NativeBattleEffect187State Write(uint address, ReadOnlySpan<byte> bytes)
     {
         if (InRange(address, bytes.Length, NativeBattleEffect187Model.Address, 0x90))
