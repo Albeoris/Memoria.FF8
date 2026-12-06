@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
@@ -9,6 +10,7 @@ public sealed record NativeBattleCommonPacketWrite(NativeBattlePrimitiveProcess 
 /// <summary>Apply exact ordered common-heap stores, rejected attempts and accepted native OT links.</summary>
 public static partial class NativeBattleCommonPacketArena
 {
+    internal const uint UnlinkedPhysicalHeader = uint.MaxValue;
     internal static readonly ImmutableArray<NativeBattleGfPacketByteState> KnownLinkMask = [NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known];
     private static readonly ImmutableArray<NativeBattleGfPacketByteState> UnknownLinkMask = [NativeBattleGfPacketByteState.Unknown, NativeBattleGfPacketByteState.Unknown, NativeBattleGfPacketByteState.Unknown];
     private static readonly ImmutableArray<byte> UnknownLinkBytes = [0, 0, 0];
@@ -74,58 +76,59 @@ public static partial class NativeBattleCommonPacketArena
         {
             throw new InvalidDataException("Native common packet receipts require their bounded aligned final allocation.");
         }
-        int acceptedEnd = 0;
-        using NativeBattleLogicalOrdering.Builder links = new(ordering);
-        NativeBattleCommonPacketTransaction? singlePacketTransaction = batch.Attempts.Length == 1 ? process.CommonTransaction : null;
-        ImmutableArray<NativeBattleCommonPacketStore>.Builder? stores = singlePacketTransaction is null ? ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>() : null;
-        uint? singleLink = null;
-        foreach (NativeBattleGfGeometryAttempt attempt in batch.Attempts)
+        uint[]? rented = null;
+        Span<uint> headers = batch.Attempts.Length <= 128 ? stackalloc uint[batch.Attempts.Length] : (rented = ArrayPool<uint>.Shared.Rent(batch.Attempts.Length)).AsSpan(0, batch.Attempts.Length);
+        try
         {
-            if (attempt is null || attempt.Data.IsDefaultOrEmpty || attempt.WriteMask.IsDefault || attempt.WriteMask.Length != attempt.Data.Length || attempt.ByteOffsetRelative < 0 || (attempt.ByteOffsetRelative & 3) != 0 || (attempt.PacketLength & 3) != 0)
+            using NativeBattleLogicalOrdering.Builder links = new(ordering);
+            int acceptedEnd = 0;
+            int writeEnd = start;
+            // Validate every store and provision its ordering link before mutating any COMMON bytes.
+            for (int index = 0; index < batch.Attempts.Length; index++)
             {
-                throw new InvalidDataException("Native common packet receipt lacks its original aligned stores and mask.");
-            }
-            int address = checked(start + attempt.ByteOffsetRelative);
-            InvalidatePacketStores(links, bank, process.PacketBuffer, address, attempt.WriteMask.AsSpan());
-            stores?.Add(new(address, attempt.Data, attempt.WriteMask));
-            if (attempt.Primitive is not { } primitive)
-            {
-                continue;
-            }
-            int end = checked(attempt.ByteOffsetRelative + attempt.PacketLength);
-            if (primitive.Words.IsDefaultOrEmpty || primitive.Words.Length < 1 + (primitive.Words[0] >> 24) || primitive.Words.Length * 4 > attempt.PacketLength || end > batch.AllocationBytes)
-            {
-                throw new InvalidDataException("Native linked common packet leaves its accepted allocation.");
-            }
-            bool linked = links.ProxyCount < NativeBattlePrimitiveOrdering.ProxyCapacity;
-            links.Prepend(orderingBucket ?? primitive.Bucket, new(bank, process.PacketBuffer, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, pilotGeometry: primitive.PilotGeometry, screenCoverage: primitive.ScreenCoverage, sceneCapture: primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
-            if (linked)
-            {
-                if (stores is null)
+                NativeBattleGfGeometryAttempt attempt = batch.Attempts[index];
+                if (attempt is null || attempt.Data.IsDefaultOrEmpty || attempt.WriteMask.IsDefault || attempt.WriteMask.Length != attempt.Data.Length || attempt.ByteOffsetRelative < 0 || (attempt.ByteOffsetRelative & 3) != 0 || (attempt.PacketLength & 3) != 0)
                 {
-                    singleLink = links.LastHeaderLink;
+                    throw new InvalidDataException("Native common packet receipt lacks its original aligned stores and mask.");
                 }
-                else
+                int address = checked(start + attempt.ByteOffsetRelative);
+                int end = checked(attempt.ByteOffsetRelative + attempt.PacketLength);
+                ReadOnlySpan<NativeBattleGfPacketByteState> mask = attempt.WriteMask.AsSpan();
+                NativeBattleCommonPacketTransaction.ValidateMask(mask);
+                _ = process.CommonSlices(address, attempt.PacketLength);
+                writeEnd = Math.Max(writeEnd, checked(address + attempt.PacketLength));
+                InvalidatePacketStores(links, bank, process.PacketBuffer, address, mask);
+                headers[index] = UnlinkedPhysicalHeader;
+                if (attempt.Primitive is not { } primitive)
                 {
-                    stores.Add(new(address, ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleLogicalOrdering.LinkBytes(links.LastHeaderLink)), KnownLinkMask));
+                    continue;
                 }
+                if (primitive.Words.IsDefaultOrEmpty || primitive.Words.Length < 1 + (primitive.Words[0] >> 24) || primitive.Words.Length * 4 > attempt.PacketLength || end > batch.AllocationBytes)
+                {
+                    throw new InvalidDataException("Native linked common packet leaves its accepted allocation.");
+                }
+                bool linked = links.ProxyCount < NativeBattlePrimitiveOrdering.ProxyCapacity;
+                links.Prepend(orderingBucket ?? primitive.Bucket, new(bank, process.PacketBuffer, address), primitive.Words, flags20, primitive.VertexPayload4, moduleDraw, pilotGeometry: primitive.PilotGeometry, screenCoverage: primitive.ScreenCoverage, sceneCapture: primitive.SceneCapture, modelTextureOwner: primitive.ModelTextureOwner);
+                if (linked)
+                {
+                    headers[index] = links.LastHeaderLink & 0xFFFFFFu;
+                }
+                acceptedEnd = Math.Max(acceptedEnd, end);
             }
-            acceptedEnd = Math.Max(acceptedEnd, end);
+            if (acceptedEnd != batch.AllocationBytes && !batch.NativeUnlinkedAllocation)
+            {
+                throw new InvalidDataException("Native common packet accepted extent differs from its final physical cursor.");
+            }
+            process = process.ApplyCommonPacketAttempts(start, writeEnd, batch.Attempts, headers);
+            return (process with { ByteCursor = checked(start + batch.AllocationBytes) }, links.Commit());
         }
-        if (acceptedEnd != batch.AllocationBytes && !batch.NativeUnlinkedAllocation)
+        finally
         {
-            throw new InvalidDataException("Native common packet accepted extent differs from its final physical cursor.");
+            if (rented is not null)
+            {
+                ArrayPool<uint>.Shared.Return(rented);
+            }
         }
-        if (singlePacketTransaction is not null)
-        {
-            NativeBattleGfGeometryAttempt attempt = batch.Attempts[0];
-            singlePacketTransaction.AppendPacket(process, checked(start + attempt.ByteOffsetRelative), attempt.Data.AsSpan(), attempt.WriteMask.AsSpan(), singleLink);
-        }
-        else
-        {
-            process = process.ApplyCommonWrites(stores!.ToImmutable());
-        }
-        return (process with { ByteCursor = checked(start + batch.AllocationBytes) }, links.Commit());
     }
 
     private static void InvalidatePacketStores(NativeBattleLogicalOrdering.Builder links, string bank, byte buffer, int address, ReadOnlySpan<NativeBattleGfPacketByteState> mask)

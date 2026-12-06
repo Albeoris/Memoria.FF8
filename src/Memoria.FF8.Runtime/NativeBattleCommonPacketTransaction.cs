@@ -65,7 +65,7 @@ internal sealed class NativeBattleCommonPacketTransaction : IDisposable
         }
     }
 
-    private static void ValidateMask(ReadOnlySpan<NativeBattleGfPacketByteState> masks)
+    internal static void ValidateMask(ReadOnlySpan<NativeBattleGfPacketByteState> masks)
     {
         foreach (NativeBattleGfPacketByteState mask in masks)
         {

@@ -77,49 +77,97 @@ public sealed partial record NativeBattlePrimitiveProcess
 
     private NativeBattlePrimitiveProcess ApplyCommonSliceWrites(int bank, int capacity, ImmutableArray<NativeBattleCommonPacketStore> writes)
     {
-        bool changed = false;
-        foreach (NativeBattleCommonPacketStore write in writes.AsSpan())
+        NativeBattleEffectArenaWriter? writer = null;
+        try
         {
-            foreach (NativeBattleGfPacketByteState value in write.Mask.AsSpan())
+            foreach (NativeBattleCommonPacketStore write in writes.AsSpan())
             {
-                if (value != NativeBattleGfPacketByteState.Untouched)
-                {
-                    changed = true;
-                    break;
-                }
+                StageCommonSlice(ref writer, bank, capacity, 0, write.Offset, write.Data.AsSpan(), write.Mask.AsSpan());
             }
-            if (changed)
-            {
-                break;
-            }
+            return writer is null ? this : StoreCommonArena(bank, writer.Freeze());
         }
-        if (!changed)
+        finally
         {
+            writer?.Dispose();
+        }
+    }
+
+    internal NativeBattlePrimitiveProcess ApplyCommonPacketAttempts(int start, int writeEnd, ImmutableArray<NativeBattleGfGeometryAttempt> attempts, ReadOnlySpan<uint> headers)
+    {
+        if (CommonTransaction is { } transaction)
+        {
+            for (int index = 0; index < attempts.Length; index++)
+            {
+                NativeBattleGfGeometryAttempt attempt = attempts[index];
+                uint? header = headers[index] == NativeBattleCommonPacketArena.UnlinkedPhysicalHeader ? null : headers[index];
+                transaction.AppendPacket(this, checked(start + attempt.ByteOffsetRelative), attempt.Data.AsSpan(), attempt.WriteMask.AsSpan(), header);
+            }
             return this;
         }
-        NativeBattleEffectArena original = CommonArena(bank) ?? UnknownCommonArena(capacity);
-        using NativeBattleEffectArenaWriter writer = new(original);
-        foreach (NativeBattleCommonPacketStore write in writes)
+        int bank = CommonBank(out int stride);
+        int pairEnd = (2 - PacketBuffer) * stride;
+        NativeBattlePrimitiveProcess result = ApplyCommonPacketAttemptSlice(bank, stride, 0, start, attempts, headers);
+        if (PacketBuffer == 0 && writeEnd > stride)
         {
-            for (int offset = 0; offset < write.Mask.Length;)
+            result = result.ApplyCommonPacketAttemptSlice(bank + 1, stride, stride, start, attempts, headers);
+        }
+        return writeEnd > pairEnd ? result.ApplyCommonPacketAttemptSlice(RemasteredExtensionIndex, CommonSliceCapacity(RemasteredExtensionIndex), pairEnd, start, attempts, headers) : result;
+    }
+
+    private NativeBattlePrimitiveProcess ApplyCommonPacketAttemptSlice(int bank, int capacity, int sliceStart, int start, ImmutableArray<NativeBattleGfGeometryAttempt> attempts, ReadOnlySpan<uint> headers)
+    {
+        NativeBattleEffectArenaWriter? writer = null;
+        Span<byte> link = stackalloc byte[3];
+        try
+        {
+            for (int index = 0; index < attempts.Length; index++)
             {
-                NativeBattleGfPacketByteState state = write.Mask[offset];
-                int end = offset + 1;
-                while (end < write.Mask.Length && write.Mask[end] == state)
+                NativeBattleGfGeometryAttempt attempt = attempts[index];
+                int offset = checked(start + attempt.ByteOffsetRelative);
+                StageCommonSlice(ref writer, bank, capacity, sliceStart, offset, attempt.Data.AsSpan(), attempt.WriteMask.AsSpan());
+                uint header = headers[index];
+                if (header != NativeBattleCommonPacketArena.UnlinkedPhysicalHeader)
                 {
-                    end++;
+                    link[0] = (byte)header;
+                    link[1] = (byte)(header >> 8);
+                    link[2] = (byte)(header >> 16);
+                    StageCommonSlice(ref writer, bank, capacity, sliceStart, offset, link, NativeBattleCommonPacketArena.KnownLinkMask.AsSpan());
                 }
+            }
+            return writer is null ? this : StoreCommonArena(bank, writer.Freeze());
+        }
+        finally
+        {
+            writer?.Dispose();
+        }
+    }
+
+    private void StageCommonSlice(ref NativeBattleEffectArenaWriter? writer, int bank, int capacity, int sliceStart, int offset, ReadOnlySpan<byte> data, ReadOnlySpan<NativeBattleGfPacketByteState> mask)
+    {
+        int first = Math.Max(0, sliceStart - offset);
+        int end = Math.Min(data.Length, checked(sliceStart + capacity - offset));
+        for (int cursor = first; cursor < end;)
+        {
+            NativeBattleGfPacketByteState state = mask[cursor];
+            int runEnd = cursor + 1;
+            while (runEnd < end && mask[runEnd] == state)
+            {
+                runEnd++;
+            }
+            if (state != NativeBattleGfPacketByteState.Untouched)
+            {
+                writer ??= new(CommonArena(bank) ?? UnknownCommonArena(capacity));
+                int destination = checked(offset + cursor - sliceStart);
                 if (state == NativeBattleGfPacketByteState.Known)
                 {
-                    writer.Write(checked(write.Offset + offset), write.Data.AsSpan().Slice(offset, end - offset));
+                    writer.Write(destination, data.Slice(cursor, runEnd - cursor));
                 }
-                else if (state == NativeBattleGfPacketByteState.Unknown)
+                else
                 {
-                    writer.MarkUnknown(checked(write.Offset + offset), end - offset);
+                    writer.MarkUnknown(destination, runEnd - cursor);
                 }
-                offset = end;
             }
+            cursor = runEnd;
         }
-        return StoreCommonArena(bank, writer.Freeze());
     }
 }

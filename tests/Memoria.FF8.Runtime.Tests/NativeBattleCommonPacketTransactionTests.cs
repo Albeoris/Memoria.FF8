@@ -44,6 +44,34 @@ public sealed class NativeBattleCommonPacketTransactionTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Packet_batch_preserves_rejected_overlap_and_checks_its_tail_before_any_common_store(bool borrowed)
+    {
+        const int offset = 0x38000 - 4;
+        NativeBattlePrimitiveProcess source = (NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400() with { ByteCursor = offset, UsesRemasteredCommonLayout = true }).ApplyCommonWrite(offset, [11, 12, 13, 14, 15, 16, 17, 18], Known(8));
+        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+        NativeBattleGfGeometryAttempt linked = new(0, [0, 0, 0, 1, 0x20, 0x02, 0, 0xE1], Known(8), new(17, [0x01000000, 0xE1000220], []));
+        NativeBattleGfGeometryAttempt rejected = new(4, [101, 102, 103, 104], [NativeBattleGfPacketByteState.Untouched, NativeBattleGfPacketByteState.Unknown, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Untouched], null);
+        NativeBattleGfGeometryAttempt tail = new(8, [21, 22, 23, 24], Known(4), null);
+        using NativeBattleCommonPacketTransaction? transaction = borrowed ? new(source) : null;
+        NativeBattlePrimitiveProcess target = transaction?.View ?? source;
+        NativeBattleGfGeometryBatch invalid = new([linked, rejected, tail with { WriteMask = [(NativeBattleGfPacketByteState)255, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known, NativeBattleGfPacketByteState.Known] }], 8);
+        Assert.Throws<InvalidDataException>(() => NativeBattleCommonPacketArena.Append(target, ordering, invalid));
+        Assert.Equal(new byte[] { 11, 12, 13, 14, 15, 16, 17, 18 }, target.ReadCommonPacket(offset, 8));
+        Assert.Throws<NotSupportedException>(() => target.ReadCommonPacket(offset + 8, 1));
+        Assert.Empty(ordering.Packets);
+
+        NativeBattleCommonPacketWrite written = NativeBattleCommonPacketArena.Append(target, ordering, new([linked, rejected, tail], 8));
+        NativeBattlePrimitiveProcess published = transaction?.Freeze(written.Process) ?? written.Process;
+        var physical = published.ReadCommonPacketSnapshot(offset, 12);
+        Assert.Equal(new byte[] { 1, 0x20, 0x02, 103, 0xE1, 21, 22, 23, 24 }, physical.Bytes.AsSpan(3).ToArray());
+        Assert.False(physical.Known[5]);
+        Assert.Equal(offset + 8, published.ByteCursor);
+        Assert.Single(written.Ordering.Packets);
+    }
+
     [Fact]
     public void Late_selected_existing_spill_banks_enlist_in_current_pass_before_public_overlays()
     {
