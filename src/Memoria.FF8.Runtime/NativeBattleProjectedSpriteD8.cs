@@ -93,8 +93,10 @@ public static class NativeBattleProjectedSpriteD8
             temporary = Word(temporary, offset, 0);
         }
         NativeBattleGeometryRegisterStep step = new(head.Memory.GeometryRegisters ?? throw new NotSupportedException("Projected sprite requires its actual geometry register owner."), head.Memory.ScriptedColorRegisters ?? throw new NotSupportedException("Projected sprite requires its actual data register owner."));
-        NativeBattlePackedMatrix32 captured = NativeBattleModuleSpriteSetup.CaptureCurrentMatrix(step.Geometry);
-        temporary = temporary.WriteWithKnownness(0x84, captured.Bytes.AsSpan(), captured.Known.AsSpan());
+        Span<byte> captured = stackalloc byte[32];
+        Span<bool> capturedKnown = stackalloc bool[32];
+        NativeBattleModuleSpriteSetup.CopyCurrentMatrix(step.Geometry, captured, capturedKnown);
+        temporary = temporary.WriteWithKnownness(0x84, captured, capturedKnown);
         int callerAngle = (flags & 1) != 0 ? unchecked(ReadInt(temporary, 8) - cameraRoll) : -(int)cameraRoll;
         NativeBattleActionMatrix main = ReadMatrix(temporary, 0x84);
         if (callerAngle != 0)
@@ -105,13 +107,13 @@ public static class NativeBattleProjectedSpriteD8
         {
             temporary = Dword(temporary, 0x14, 4096);
             ReadOnlySpan<int> scales = [ReadInt(temporary, 0x0C), ReadInt(temporary, 0x10), 4096];
-            short[] rotation = main.Rotation.ToArray();
+            short[] rotation = new short[9];
             for (int row = 0; row < 3; row++)
             {
                 for (int column = 0; column < 3; column++)
                 {
                     int index = row * 3 + column;
-                    rotation[index] = unchecked((short)(unchecked(rotation[index] * scales[row]) >> 12));
+                    rotation[index] = unchecked((short)(unchecked(main.Rotation[index] * scales[row]) >> 12));
                 }
             }
             main = main with { Rotation = ImmutableCollectionsMarshal.AsImmutableArray(rotation) };
@@ -144,6 +146,7 @@ public static class NativeBattleProjectedSpriteD8
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>(attemptCapacity);
         Span<NativeBattleVector> corners = stackalloc NativeBattleVector[4];
         Span<NativeBattleModuleProjectedVertex> vertices = stackalloc NativeBattleModuleProjectedVertex[4];
+        Span<NativeBattleGeometry.LoadedProjectionVertex> projected = stackalloc NativeBattleGeometry.LoadedProjectionVertex[3];
         int cursor = 0;
         for (int offset = 0; offset < quads.Length; offset += 20)
         {
@@ -177,12 +180,19 @@ public static class NativeBattleProjectedSpriteD8
             WriteRotation(temporary, 0x64, matrix.Rotation.AsSpan());
             temporary = Dword(Dword(Dword(temporary, 0x78, unchecked((uint)matrix.X)), 0x7C, unchecked((uint)matrix.Y)), 0x80, unchecked((uint)matrix.Z));
             step = step with { Geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, matrix, true, true, Padding(temporary, 0x76)) };
-            for (int index = 0; index < 3; index++)
+            short? firstPadding = Padding(temporary, 0x4A);
+            step.Colors.Validate();
+            projected[0] = new(corners[0], firstPadding, default);
+            for (int index = 1; index < 3; index++)
             {
-                step = NativeBattleGeometry.LoadVector(step, index, corners[index], Padding(temporary, 0x4A + index * 8));
+                projected[index] = new(corners[index], Padding(temporary, 0x4A + index * 8), default);
             }
             NativeBattleScriptedGraphicsMemory controls = head.Memory.ScriptedGraphics ?? throw new NotSupportedException("Projected sprite requires its actual projection controls.");
-            step = NativeBattleGeometry.ProjectTriple(step, projection, controls.Dqa, controls.Dqb);
+            for (int index = 0; index < 3; index++)
+            {
+                projected[index] = projected[index] with { Observation = NativeBattleModuleProjection.Observe45FE10(matrix, corners[index], projection) };
+            }
+            step = NativeBattleGeometry.ProjectLoadedTriple(step, projected, controls.Dqa, controls.Dqb);
             uint projectedFlags = step.Colors.Flags!.Value;
             temporary = Dword(temporary, 0x40, projectedFlags);
             byte[] candidate = new byte[40];
@@ -208,8 +218,8 @@ public static class NativeBattleProjectedSpriteD8
             {
                 vertices[index] = new(step.Geometry.Sxy[index]!.Value, (ushort)step.Geometry.Sz[index + 1]!.Value, 0);
             }
-            step = NativeBattleGeometry.LoadVector(step, 0, corners[3], Padding(temporary, 0x62));
-            step = NativeBattleGeometry.ProjectSingle(step, projection, controls.Dqa, controls.Dqb);
+            NativeBattleGeometry.LoadedProjectionVertex fourth = new(corners[3], Padding(temporary, 0x62), NativeBattleModuleProjection.Observe45FE10(matrix, corners[3], projection));
+            step = NativeBattleGeometry.ProjectLoadedSingle(step, fourth, controls.Dqa, controls.Dqb);
             vertices[3] = new(step.Geometry.Sxy[2]!.Value, (ushort)step.Geometry.Sz[3]!.Value, 0);
             int depth = ReadInt(temporary, 0x3C);
             bool first = depth < 0;

@@ -264,6 +264,58 @@ public sealed class NativeBattleModuleSpriteDrawingTests
     }
 
     [Fact]
+    public void Missing_loaded_gte_controls_are_reported_before_missing_camera_words()
+    {
+        var fixture = Fixture(2000, false);
+        NativeBattleCameraProjection absentDepth = Projection with { FocalLength = null };
+        NativeBattleEffectMemory noControls = fixture.Memory with { ScriptedGraphics = null };
+        NotSupportedException missing = Assert.Throws<NotSupportedException>(() => NativeBattleModuleSpriteDrawing.Draw571C80(noControls, fixture.Temporary, _ => fixture.Resource, absentDepth, 0));
+        Assert.Equal("Projected sprite requires its actual projection controls.", missing.Message);
+        NativeBattleEffectMemory badInput = noControls with { ScriptedColorRegisters = noControls.ScriptedColorRegisters! with { Mac = [0] } };
+        Assert.Throws<InvalidDataException>(() => NativeBattleModuleSpriteDrawing.Draw571C80(badInput, fixture.Temporary, _ => fixture.Resource, absentDepth, 0));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2000)]
+    public void Loaded_quad_projection_retains_the_sequential_native_fifo_and_padding(int depth)
+    {
+        var fixture = Fixture(depth, false);
+        NativeBattleEffectArena temporary = fixture.Temporary.Write(0x4A, [0x34, 0x12]).Write(0x5A, [0x45, 0x23]).Write(0x62, [0x56, 0x34]).Write(0x76, [0xEF, 0xC2]);
+        temporary.WriteByte(0x52, 0x87);
+        NativeBattleModuleSpriteDraw actual = Draw(fixture.Memory, temporary, fixture.Resource);
+        NativeBattleGeometryRegisterStep expected = new(fixture.Memory.GeometryRegisters!, fixture.Memory.ScriptedColorRegisters!);
+        NativeBattleActionMatrix main = NativeBattleGeometry.CaptureMatrix(expected.Geometry);
+        NativeBattleScriptedGraphicsMemory controls = fixture.Memory.ScriptedGraphics!;
+        ReadOnlySpan<byte> quads = fixture.Resource.ReadProjectedFrame571C80(0, out _, out _, out _);
+        NativeBattleVector[] corners = [new(-16, -16, 0), new(16, -16, 0), new(-16, 16, 0), new(16, 16, 0)];
+        short?[] pads = [0x1234, null, 0x2345, 0x3456];
+        bool averaged = false;
+        for (int offset = 0; offset < quads.Length; offset += 20)
+        {
+            NativeBattleActionMatrix matrix = NativeBattlePoseMatrices.ModuleSpriteQuadCamera(main, quads.Slice(offset, 20));
+            expected = expected with { Geometry = NativeBattleGeometry.LoadMatrix(expected.Geometry, matrix, true, true, unchecked((short)0xC2EF)) };
+            for (int slot = 0; slot < 3; slot++)
+            {
+                expected = NativeBattleGeometry.LoadVector(expected, slot, corners[slot], pads[slot]);
+            }
+            expected = NativeBattleGeometry.ProjectTriple(expected, Projection, controls.Dqa, controls.Dqb);
+            if ((expected.Colors.Flags!.Value & 0x60000) != 0)
+            {
+                continue;
+            }
+            expected = NativeBattleGeometry.LoadVector(expected, 0, corners[3], pads[3]);
+            expected = NativeBattleGeometry.ProjectSingle(expected, Projection, controls.Dqa, controls.Dqb);
+            if (!averaged)
+            {
+                expected = NativeBattleGeometry.Average45E610(expected, controls.Zsf4!.Value);
+                averaged = true;
+            }
+        }
+        Assert.Equal(NativeBattleTestSnapshots.Json(expected), NativeBattleTestSnapshots.Json(new NativeBattleGeometryRegisterStep(actual.Memory.GeometryRegisters!, actual.Memory.ScriptedColorRegisters!)));
+    }
+
+    [Fact]
     public void JSON_next_preserves_GTE_temporary_knownness_and_packet_byte_order()
     {
         var fixture = Fixture(2000, true);

@@ -88,6 +88,13 @@ public sealed class NativeBattleModuleSpriteSetupTests
         Assert.Equal(-1, BinaryPrimitives.ReadInt32LittleEndian(actual.Bytes.AsSpan().Slice(20)));
         Assert.Equal(int.MinValue, BinaryPrimitives.ReadInt32LittleEndian(actual.Bytes.AsSpan().Slice(28)));
         Assert.Throws<NotSupportedException>(() => actual.ReadMatrix());
+        Span<byte> data = stackalloc byte[32];
+        Span<bool> known = stackalloc bool[32];
+        data.Fill(0xFF);
+        known.Fill(true);
+        NativeBattleModuleSpriteSetup.CopyCurrentMatrix(geometry, data, known);
+        Assert.Equal(actual.Bytes.ToArray(), data.ToArray());
+        Assert.Equal(actual.Known.ToArray(), known.ToArray());
     }
 
     [Fact]

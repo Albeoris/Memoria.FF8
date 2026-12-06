@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -55,9 +56,21 @@ public static class NativeBattleModuleSpriteSetup
 
     public static NativeBattlePackedMatrix32 CaptureCurrentMatrix(NativeBattleGeometryRegisters geometry)
     {
-        geometry.Validate();
         byte[] bytes = new byte[32];
         bool[] known = new bool[32];
+        CopyCurrentMatrix(geometry, bytes, known);
+        return new(ImmutableCollectionsMarshal.AsImmutableArray(bytes), ImmutableCollectionsMarshal.AsImmutableArray(known));
+    }
+
+    internal static void CopyCurrentMatrix(NativeBattleGeometryRegisters geometry, Span<byte> bytes, Span<bool> known)
+    {
+        geometry.Validate();
+        if (bytes.Length != 32 || known.Length != 32)
+        {
+            throw new ArgumentException("Native sprite matrix capture requires its complete data and knownness widths.");
+        }
+        bytes.Clear();
+        known.Clear();
         for (int index = 0; index < 20; index++)
         {
             if (geometry.Rotation20[index] is { } value)
@@ -71,14 +84,10 @@ public static class NativeBattleModuleSpriteSetup
             if (geometry.Translation[component] is { } value)
             {
                 int offset = 20 + component * 4;
-                BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset), value);
-                for (int index = offset; index < offset + 4; index++)
-                {
-                    known[index] = true;
-                }
+                BinaryPrimitives.WriteInt32LittleEndian(bytes[offset..], value);
+                known.Slice(offset, 4).Fill(true);
             }
         }
-        return new(bytes.ToImmutableArray(), known.ToImmutableArray());
     }
 
     private static NativeBattleGeometryRegisters LoadPackedMatrix(NativeBattleGeometryRegisters geometry, NativeBattlePackedMatrix32 packed)
