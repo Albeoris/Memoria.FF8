@@ -160,8 +160,9 @@ public static partial class NativeBattlePoseMatrices
         {
             throw new InvalidDataException("Native571DC0 requires its original twenty-byte quad.");
         }
+        main.Validate();
         ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(quad[14..]);
-        short[] local = [4096, 0, 0, 0, 4096, 0, 0, 0, 4096];
+        ImmutableArray<short> rotation = main.Rotation;
         if ((flags & 0xC00) != 0)
         {
             short angle = BinaryPrimitives.ReadInt16LittleEndian(quad[12..]);
@@ -169,16 +170,16 @@ public static partial class NativeBattlePoseMatrices
             int sine = NativeBattleCameraMath.Sine(angle);
             short scaleX = BinaryPrimitives.ReadInt16LittleEndian(quad[16..]);
             short scaleY = BinaryPrimitives.ReadInt16LittleEndian(quad[18..]);
-            local[0] = unchecked((short)(scaleX * cosine >> 12));
-            local[3] = unchecked((short)(scaleX * sine >> 12));
-            local[1] = unchecked((short)(-scaleY * sine >> 12));
-            local[4] = unchecked((short)(scaleY * cosine >> 12));
+            ImmutableArray<short> local = [
+                unchecked((short)(scaleX * cosine >> 12)), unchecked((short)(-scaleY * sine >> 12)), 0,
+                unchecked((short)(scaleX * sine >> 12)), unchecked((short)(scaleY * cosine >> 12)), 0,
+                0, 0, 4096];
+            rotation = MultiplyGteRotation45E470(main, new(local, 0, 0, 0, 4096)).Rotation;
         }
-        NativeBattleActionMatrix multiplied = MultiplyGteRotation45E470(main, new(local.ToImmutableArray(), 0, 0, 0, 4096));
         short dx = unchecked((short)(8 * quad[0] + 16 * BinaryPrimitives.ReadInt16LittleEndian(quad[8..])));
         short dy = unchecked((short)(8 * quad[2] + 16 * BinaryPrimitives.ReadInt16LittleEndian(quad[10..])));
-        (int x, int y, int z) = ApplyRounded(new(NativeBattleTelemetry.Materialize(1137, main.Rotation.AsSpan())), dx, dy, 0);
-        return new(multiplied.Rotation, unchecked(main.X + x), unchecked(main.Y + y), unchecked(main.Z + z), 4096);
+        (int x, int y, int z) = ApplyRoundedRotation(main.Rotation.AsSpan(), dx, dy, 0);
+        return new(rotation, unchecked(main.X + x), unchecked(main.Y + y), unchecked(main.Z + z), 4096);
     }
 
     /// <summary>45DE00/45E180/460820/45E470 multiply rotation columns with PC rounding and saturated IR stores; translation is retained.</summary>

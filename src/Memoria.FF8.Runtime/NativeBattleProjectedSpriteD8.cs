@@ -11,6 +11,10 @@ public sealed record NativeBattleProjectedSpriteDraw(NativeBattleEffectMemory Me
 public static class NativeBattleProjectedSpriteD8
 {
     public const int TemporaryLength = 0xD8;
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> PartialQuadWrites = MakePartialQuadMask();
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> CompleteQuadWrites = Enumerable.Range(0, 40).Select(index => index is 30 or 31 or 38 or 39 ? NativeBattleGfPacketByteState.Untouched : NativeBattleGfPacketByteState.Known).ToImmutableArray();
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> QuadLinkWrites = Enumerable.Repeat(NativeBattleGfPacketByteState.Untouched, 40).ToImmutableArray();
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> EnvironmentWrites = Enumerable.Range(0, 12).Select(index => index < 8 ? NativeBattleGfPacketByteState.Known : NativeBattleGfPacketByteState.Untouched).ToImmutableArray();
 
     public static NativeBattleProjectedSpriteHead PrepareHead(NativeBattleEffectMemory memory, NativeBattleModulePoolTask task, NativeBattlePackedMatrix32 packedCamera, NativeBattleEffectArena temporaryD8)
     {
@@ -92,7 +96,11 @@ public static class NativeBattleProjectedSpriteD8
         NativeBattlePackedMatrix32 captured = NativeBattleModuleSpriteSetup.CaptureCurrentMatrix(step.Geometry);
         temporary = temporary.WriteWithKnownness(0x84, captured.Bytes.AsSpan(), captured.Known.AsSpan());
         int callerAngle = (flags & 1) != 0 ? unchecked(ReadInt(temporary, 8) - cameraRoll) : -(int)cameraRoll;
-        NativeBattleActionMatrix main = NativeBattleGfMatrices.RotateZ56D090(ReadMatrix(temporary, 0x84), callerAngle);
+        NativeBattleActionMatrix main = ReadMatrix(temporary, 0x84);
+        if (callerAngle != 0)
+        {
+            main = NativeBattleGfMatrices.RotateZ56D090(main, callerAngle);
+        }
         if (!readD8DepthBias && allowCallerScale && (flags & 2) != 0)
         {
             temporary = Dword(temporary, 0x14, 4096);
@@ -132,7 +140,8 @@ public static class NativeBattleProjectedSpriteD8
         {
             throw new InvalidDataException("Native571DC0 requires its original depth shift.");
         }
-        ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
+        int attemptCapacity = Math.Min(8, quads.Length / 20 * 2 + ((flags & 0x100) != 0 ? 1 : 0));
+        ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>(attemptCapacity);
         Span<NativeBattleVector> corners = stackalloc NativeBattleVector[4];
         Span<NativeBattleModuleProjectedVertex> vertices = stackalloc NativeBattleModuleProjectedVertex[4];
         int cursor = 0;
@@ -152,8 +161,6 @@ public static class NativeBattleProjectedSpriteD8
                     temporary = Dword(Dword(Dword(temporary, 0xA4, unchecked((uint)NativeBattleCameraMath.Cosine(angle))), 0xA8, unchecked((uint)NativeBattleCameraMath.Sine(angle))), 0xAC, unchecked((uint)(int)angle));
                 }
             }
-            NativeBattleActionMatrix local = NativeBattlePoseMatrices.ModuleSpriteQuadCamera(NativeBattleCuragaMatrices.Identity8DD770(), quad);
-            WriteRotation(temporary, 0x64, local.Rotation.AsSpan());
             short width = (short)(8 * quad[0]);
             short height = (short)(8 * quad[2]);
             corners[0] = new(unchecked((short)-width), unchecked((short)-height), 0);
@@ -164,26 +171,11 @@ public static class NativeBattleProjectedSpriteD8
             {
                 temporary = Word(Word(temporary, 0x44 + index * 8, unchecked((ushort)corners[index].X)), 0x46 + index * 8, unchecked((ushort)corners[index].Y));
             }
-            temporary = Dword(Dword(Dword(temporary, 0x78, unchecked((uint)(8 * quad[0] + 16 * BinaryPrimitives.ReadInt16LittleEndian(quad.Slice(8))))), 0x7C, unchecked((uint)(8 * quad[2] + 16 * BinaryPrimitives.ReadInt16LittleEndian(quad.Slice(10))))), 0x80, 0);
-            step = step with { Geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, main, true, false, Padding(temporary, 0x96)) };
-            for (int column = 0; column < 3; column++)
-            {
-                step = NativeBattleGeometry.LoadIrColumn(step, ReadWord(temporary, 0x64 + column * 2), ReadWord(temporary, 0x6A + column * 2), ReadWord(temporary, 0x70 + column * 2));
-                step = NativeBattleGeometry.Transform(step, false, true);
-                for (int row = 0; row < 3; row++)
-                {
-                    temporary = Word(temporary, 0x64 + row * 6 + column * 2, unchecked((ushort)step.Colors.Ir[row]!.Value));
-                }
-            }
-            step = step with { Geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, main, false, true, null) };
-            NativeBattleVector displacement = new(unchecked((short)ReadInt(temporary, 0x78)), unchecked((short)ReadInt(temporary, 0x7C)), 0);
-            step = NativeBattleGeometry.LoadVector(step, 0, displacement, 0);
-            step = NativeBattleGeometry.Transform(step);
-            for (int axis = 0; axis < 3; axis++)
-            {
-                temporary = Dword(temporary, 0x78 + axis * 4, unchecked((uint)step.Colors.Mac[axis]!.Value));
-            }
-            NativeBattleActionMatrix matrix = ReadMatrix(temporary, 0x64);
+            // The column products are consumed only by this matrix, and RTPT overwrites
+            // their MAC, IR and FLAG outputs before any external register read.
+            NativeBattleActionMatrix matrix = NativeBattlePoseMatrices.ModuleSpriteQuadCamera(main, quad);
+            WriteRotation(temporary, 0x64, matrix.Rotation.AsSpan());
+            temporary = Dword(Dword(Dword(temporary, 0x78, unchecked((uint)matrix.X)), 0x7C, unchecked((uint)matrix.Y)), 0x80, unchecked((uint)matrix.Z));
             step = step with { Geometry = NativeBattleGeometry.LoadMatrix(step.Geometry, matrix, true, true, Padding(temporary, 0x76)) };
             for (int index = 0; index < 3; index++)
             {
@@ -194,27 +186,22 @@ public static class NativeBattleProjectedSpriteD8
             uint projectedFlags = step.Colors.Flags!.Value;
             temporary = Dword(temporary, 0x40, projectedFlags);
             byte[] candidate = new byte[40];
-            NativeBattleGfPacketByteState[] mask = Enumerable.Repeat(NativeBattleGfPacketByteState.Untouched, 40).ToArray();
-            BinaryPrimitives.WriteUInt32LittleEndian(candidate, 0x9000000);
-            for (int channel = 0; channel < 3; channel++)
-            {
-                candidate[4 + channel] = unchecked((byte)((quad[1] * ((tint!.Value >> (channel * 8)) & 255)) >> 7));
-            }
-            candidate[7] = quad[3];
-            quad.Slice(4, 4).CopyTo(candidate.AsSpan(12));
             int palette = unchecked((sbyte)temporary.ReadByte(0x20 + (quadFlags >> 12)));
             ushort clut = unchecked((ushort)(BinaryPrimitives.ReadUInt16LittleEndian(quad.Slice(6)) + (palette << 6)));
-            BinaryPrimitives.WriteUInt16LittleEndian(candidate.AsSpan(14), clut);
-            candidate[20] = candidate[36] = unchecked((byte)Math.Min(quad[4] + quad[0] - ((flags & 8) != 0 ? 1 : 0), 255));
-            candidate[21] = quad[5];
-            candidate[28] = quad[4];
-            foreach (int index in (ReadOnlySpan<int>)[0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 28, 36])
-            {
-                mask[index] = NativeBattleGfPacketByteState.Known;
-            }
             if ((projectedFlags & 0x60000) != 0)
             {
-                attempts.Add(new(cursor, candidate.ToImmutableArray(), mask.ToImmutableArray(), null));
+                BinaryPrimitives.WriteUInt32LittleEndian(candidate, 0x9000000);
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    candidate[4 + channel] = unchecked((byte)((quad[1] * ((tint!.Value >> (channel * 8)) & 255)) >> 7));
+                }
+                candidate[7] = quad[3];
+                quad.Slice(4, 4).CopyTo(candidate.AsSpan(12));
+                BinaryPrimitives.WriteUInt16LittleEndian(candidate.AsSpan(14), clut);
+                candidate[20] = candidate[36] = unchecked((byte)Math.Min(quad[4] + quad[0] - ((flags & 8) != 0 ? 1 : 0), 255));
+                candidate[21] = quad[5];
+                candidate[28] = quad[4];
+                attempts.Add(new(cursor, ImmutableCollectionsMarshal.AsImmutableArray(candidate), PartialQuadWrites, null));
                 continue;
             }
             for (int index = 0; index < 3; index++)
@@ -247,14 +234,8 @@ public static class NativeBattleProjectedSpriteD8
             {
                 BinaryPrimitives.WriteUInt32LittleEndian(candidate.AsSpan(index * 4), primitive.Words[index]);
             }
-            for (int index = 0; index < 40; index++)
-            {
-                if (index is not (30 or 31 or 38 or 39))
-                {
-                    mask[index] = NativeBattleGfPacketByteState.Known;
-                }
-            }
-            attempts.Add(new(cursor, candidate.ToImmutableArray(), mask.ToImmutableArray(), null));
+            ImmutableArray<byte> quadBytes = ImmutableCollectionsMarshal.AsImmutableArray(candidate);
+            attempts.Add(new(cursor, quadBytes, CompleteQuadWrites, null));
             bool extended = first && (flags & 0x100) != 0;
             if (extended)
             {
@@ -262,13 +243,23 @@ public static class NativeBattleProjectedSpriteD8
                 BinaryPrimitives.WriteUInt32LittleEndian(environment, 0x1000000);
                 BinaryPrimitives.WriteUInt32LittleEndian(environment.AsSpan(4), 0xE1000220);
                 NativeBattleGeometryPrimitive command = new(bucket, [0x1000000, 0xE1000220], [0, 0, 0, 0]);
-                attempts.Add(new(cursor + 40, environment.ToImmutableArray(), Enumerable.Range(0, 12).Select(index => index < 8 ? NativeBattleGfPacketByteState.Known : NativeBattleGfPacketByteState.Untouched).ToImmutableArray(), command));
+                attempts.Add(new(cursor + 40, ImmutableCollectionsMarshal.AsImmutableArray(environment), EnvironmentWrites, command));
             }
-            attempts.Add(new(cursor, candidate.ToImmutableArray(), Enumerable.Repeat(NativeBattleGfPacketByteState.Untouched, 40).ToImmutableArray(), primitive));
+            attempts.Add(new(cursor, quadBytes, QuadLinkWrites, primitive));
             cursor += extended ? 52 : 40;
         }
         NativeBattleEffectMemory memory = head.Memory with { GeometryRegisters = step.Geometry, ScriptedColorRegisters = step.Colors };
-        return new(memory, temporary, new(attempts.ToImmutable(), cursor));
+        return new(memory, temporary, new(attempts.DrainToImmutable(), cursor));
+    }
+
+    private static ImmutableArray<NativeBattleGfPacketByteState> MakePartialQuadMask()
+    {
+        NativeBattleGfPacketByteState[] mask = new NativeBattleGfPacketByteState[40];
+        foreach (int index in (ReadOnlySpan<int>)[0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 28, 36])
+        {
+            mask[index] = NativeBattleGfPacketByteState.Known;
+        }
+        return ImmutableCollectionsMarshal.AsImmutableArray(mask);
     }
 
     private static short? Padding(NativeBattleEffectArena memory, int offset)
