@@ -151,14 +151,19 @@ try {
     Invoke-Checker @('--validate-mac-inventory', (Join-Path $extracted 'Memoria.FF8.app'))
     Invoke-Checker @('--validate-mac-signatures', (Join-Path $extracted 'Memoria.FF8.app'))
 
-    $recompLauncherName = & (Join-Path $product 'tools/packaging/Get-RecompLauncherArchiveName.ps1') -RuntimeIdentifier $rid
-    $recompLauncherArchive = Join-Path $temporary $recompLauncherName
-    & (Join-Path $product 'tools/packaging/New-RecompLauncherDistribution.ps1') -RuntimeIdentifier $rid -PackageRoot $parent -NativeArchive $archive -ArchivePath $recompLauncherArchive
+    $modernLayout = & (Join-Path $product 'tools/packaging/Get-DistributionLayout.ps1') -RuntimeIdentifier $rid -DistributionFormat Modern
+    $modernArchive = Join-Path $temporary $modernLayout.Archive
+    Copy-Item -LiteralPath (Join-Path $product 'recomplauncher.json') -Destination $parent
+    Invoke-Checker @('--create-zip', $parent, $modernArchive, $rid)
     $extractedZip = Join-Path $temporary 'extracted-zip'
     New-Item -ItemType Directory -Path $extractedZip | Out-Null
-    & /usr/bin/tar -xf $recompLauncherArchive -C $extractedZip
+    & /usr/bin/tar -xf $modernArchive -C $extractedZip
     if ($LASTEXITCODE -ne 0) {
-        throw 'Could not extract the signed RecompLauncher ZIP.'
+        throw 'Could not extract the signed modern ZIP.'
+    }
+    if (![IO.File]::Exists((Join-Path $extractedZip 'recomplauncher.json')) -or
+        [int][IO.File]::GetUnixFileMode((Join-Path $extractedZip $modernLayout.Updater)) -ne 493) {
+        throw 'The modern ZIP is missing the root profile or executable updater mode.'
     }
     Invoke-Checker @('--validate-mac-inventory', (Join-Path $extractedZip 'Memoria.FF8.app'))
     Invoke-Checker @('--validate-mac-signatures', (Join-Path $extractedZip 'Memoria.FF8.app'))

@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$ArchivePath,
     [Parameter(Mandatory)][ValidateSet('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')][string]$RuntimeIdentifier,
+    [ValidateSet('Bridge', 'Modern')][string]$DistributionFormat,
     [string]$Configuration = 'Release',
     [string[]]$BuildArguments = @()
 )
@@ -13,6 +14,9 @@ if ($BuildArguments.Count -gt 0) {
     $arguments += @('--no-build') + $BuildArguments
 }
 $arguments += @('--', '--validate-archive', [IO.Path]::GetFullPath($ArchivePath), $RuntimeIdentifier, $extracted)
+if ($DistributionFormat) {
+    $arguments += $DistributionFormat
+}
 & dotnet @arguments
 if ($LASTEXITCODE -ne 0) {
     throw "Extracted $RuntimeIdentifier package validation failed; retained at $extracted."

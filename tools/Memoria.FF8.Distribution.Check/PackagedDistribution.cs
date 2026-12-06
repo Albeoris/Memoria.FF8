@@ -1,12 +1,21 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Text.Json;
 using Memoria.FF8.Platform;
 using Memoria.Launcher;
 
 static class PackagedDistribution
 {
-    public static void ValidateArchive(string archive, string rid, string destination)
+    internal static int ExpectedUnixMode(string path) => Path.GetFileName(path) is "Memoria.Launcher" or "Memoria.FF8" or "Memoria.FF8.Music" or "Memoria.PsfDecoder" ? 493 : 420;
+
+    public static void ValidateArchive(string archive, string rid, string destination, string? format = null)
     {
+        bool mac = HostPlatforms.IsMacRuntime(rid);
+        bool packagedAsZip = Path.GetExtension(archive).Equals(".zip", StringComparison.OrdinalIgnoreCase);
+        if (format is not (null or "Bridge" or "Modern") || (format is not null && packagedAsZip != (format == "Modern" || rid == "win-x64")))
+        {
+            throw new InvalidDataException("The distribution does not match the selected archive format.");
+        }
         if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
         {
             throw new InvalidDataException("Archive validation needs an empty extraction destination.");
@@ -33,6 +42,10 @@ static class PackagedDistribution
             if (parts.Any(part => part.Equals("Girl Next Door", StringComparison.OrdinalIgnoreCase) || part.Equals("GirlNextDoor.png", StringComparison.OrdinalIgnoreCase)))
             {
                 throw new InvalidDataException("The engine archive contains an external component: " + name);
+            }
+            if (mac && name != "recomplauncher.json" && !(directory && name == "Memoria.FF8.app") && !name.StartsWith("Memoria.FF8.app/", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("The macOS archive must contain the fixed application bundle: " + name);
             }
             if (rid == "win-x64" && !directory && parts.Length >= 4 &&
                 parts[0].Equals("Data", StringComparison.OrdinalIgnoreCase) && parts[1].Equals("Game", StringComparison.OrdinalIgnoreCase) &&
@@ -81,8 +94,7 @@ static class PackagedDistribution
             }
             if (rid != "win-x64")
             {
-                bool executable = Path.GetFileName(target) is "Memoria.Launcher" or "Memoria.FF8" or "Memoria.FF8.Music" or "Memoria.PsfDecoder";
-                if (mode != (executable ? 493 : 420))
+                if (mode != ExpectedUnixMode(target))
                 {
                     throw new InvalidDataException("Unexpected Unix package mode: " + name);
                 }
@@ -92,7 +104,7 @@ static class PackagedDistribution
                 }
             }
         }
-        if (rid == "win-x64")
+        if (packagedAsZip)
         {
             using ZipArchive zip = ZipFile.OpenRead(archive);
             foreach (ZipArchiveEntry entry in zip.Entries)
@@ -104,7 +116,7 @@ static class PackagedDistribution
                     throw new InvalidDataException("Package contains a link or special entry.");
                 }
                 using Stream content = entry.Open();
-                Extract(entry.FullName, content, entry.Length, directory, 0);
+                Extract(entry.FullName, content, entry.Length, directory, (entry.ExternalAttributes >> 16) & 0x1ff);
             }
         }
         else
@@ -123,8 +135,12 @@ static class PackagedDistribution
                 Extract(entry.Name, entry.DataStream, entry.Length, directory, (int)entry.Mode);
             }
         }
-        string root = HostPlatforms.IsMacRuntime(rid) ? Path.Combine(destination, "Memoria.FF8.app") : destination;
-        if (HostPlatforms.IsMacRuntime(rid))
+        if (format is not null)
+        {
+            ValidateProfile(destination, rid, format);
+        }
+        string root = mac ? Path.Combine(destination, "Memoria.FF8.app") : destination;
+        if (mac)
         {
             string plist = File.ReadAllText(Path.Combine(destination, "Memoria.FF8.app", "Contents", "Info.plist"));
             if (!plist.Contains("<string>26.0</string>", StringComparison.Ordinal) || !plist.Contains("<string>Memoria.Launcher</string>", StringComparison.Ordinal))
@@ -147,6 +163,35 @@ static class PackagedDistribution
             }
         }
         PayloadImages.Validate(destination, rid);
+    }
+
+    private static void ValidateProfile(string destination, string rid, string format)
+    {
+        string path = Path.Combine(destination, "recomplauncher.json");
+        if (format == "Bridge")
+        {
+            if (File.Exists(path) || Directory.Exists(path))
+            {
+                throw new InvalidDataException("The bridge archive must keep the original updater layout.");
+            }
+            return;
+        }
+        string game = rid switch
+        {
+            "win-x64" => "Data/Memoria.FF8.exe",
+            "linux-x64" => "Data/Memoria.FF8",
+            _ => "Memoria.FF8.app/Contents/Resources/Data/Memoria.FF8",
+        };
+        FileInfo profileFile = new(path);
+        if (!profileFile.Exists || profileFile.Length is <= 0 or > 1024 * 1024)
+        {
+            throw new InvalidDataException("The modern archive must contain a bounded RecompLauncher profile.");
+        }
+        using JsonDocument profile = JsonDocument.Parse(File.ReadAllBytes(path));
+        if (profile.RootElement.GetProperty("format").GetInt32() != 1 || !profile.RootElement.GetProperty("start").GetProperty("program").EnumerateArray().Any(program => program.GetString() == game) || !File.Exists(Path.Combine(destination, game)))
+        {
+            throw new InvalidDataException("The RecompLauncher profile does not select the packaged game: " + game);
+        }
     }
 
     public static void Validate(string root, string rid)
