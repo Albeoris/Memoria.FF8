@@ -167,6 +167,10 @@ public sealed partial class RemasteredGameDataSource
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (context.Layout == "native-battle-gf-atlas")
+        {
+            return ResolveStockGfAtlas(context);
+        }
         if (UseAuthoredBattleTexture(context))
         {
             return null;

@@ -98,7 +98,7 @@ public sealed class GameDataSourceLanguageTests : IDisposable
         return (listing.ToArray(), metrics.ToArray(), content.ToArray());
     }
 
-    private static void WriteZzz(string path, params (string Name, byte[] Data)[] entries)
+    internal static void WriteZzz(string path, params (string Name, byte[] Data)[] entries)
     {
         using FileStream file = File.Create(path);
         using BinaryWriter writer = new(file, Encoding.UTF8);
