@@ -14,6 +14,8 @@ internal sealed record DiagnosticBattleDriverRecipe([property: JsonRequired] Bat
     public double OverallTimeoutSeconds { get; init; } = 300;
     public int TailFrames { get; init; } = 2;
     public string? ProgressPath { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SuppressProgressHeartbeat { get; init; }
     public DiagnosticPresentationDeclaration? Presentation { get; init; }
     public bool RequiresCapabilityAdapter { get; init; }
     public bool RequiresCombatRepairs { get; init; }

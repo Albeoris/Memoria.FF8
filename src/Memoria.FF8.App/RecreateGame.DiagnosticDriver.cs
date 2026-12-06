@@ -26,6 +26,8 @@ internal sealed partial class RecreateGame
     private bool diagnosticHostWasActive = true;
     private long diagnosticPresentedFrames;
     private int diagnosticProgressSequence;
+    private int diagnosticProgressHeartbeatAttempts;
+    private int diagnosticProgressTransitionAttempts;
     private string? diagnosticLastStage;
     private DiagnosticDriverStage? diagnosticLastDriverStage;
     private long diagnosticProgressTimestamp;
@@ -55,6 +57,8 @@ internal sealed partial class RecreateGame
         diagnosticPresentation = recipe.Presentation is { } presentation ? new(presentation, recipe.ExpectedEffect) : null;
         diagnosticPresentationAtbPrepared = false;
         diagnosticFreshEntryInitializationPublished = false;
+        diagnosticProgressHeartbeatAttempts = 0;
+        diagnosticProgressTransitionAttempts = 0;
         diagnosticDriverBattle = world?.Battle ?? throw new InvalidOperationException("Diagnostic driver requires its published live battle.");
         diagnosticVisualDispatch = null;
         diagnosticVisualDispatchUtc = null;
@@ -448,15 +452,15 @@ internal sealed partial class RecreateGame
     private void PublishDiagnosticDriverProgress()
     {
         DiagnosticBattleDriver driver = diagnosticDriver!;
+        DiagnosticBattleDriverRecipe recipe = diagnosticDriverRecipe!;
         string stage = driver.CampaignStage;
         long callback = diagnosticDriverBattle?.NativeHostCallbacks ?? -1;
-        long timestamp = Stopwatch.GetTimestamp();
-        bool progressHeartbeat = callback > diagnosticProgressCallback && Stopwatch.GetElapsedTime(diagnosticProgressTimestamp).TotalSeconds >= 1;
-        bool driverStageChanged = diagnosticLastDriverStage != driver.Stage;
-        if (stage == diagnosticLastStage && !driverStageChanged && !driver.Finished && !progressHeartbeat)
+        bool publishTransition = stage != diagnosticLastStage || diagnosticLastDriverStage != driver.Stage || driver.Finished;
+        if (!publishTransition && (recipe.SuppressProgressHeartbeat || callback <= diagnosticProgressCallback || Stopwatch.GetElapsedTime(diagnosticProgressTimestamp).TotalSeconds < 1))
         {
             return;
         }
+        long timestamp = Stopwatch.GetTimestamp();
         int position = Array.IndexOf(DiagnosticCampaignStages, stage);
         diagnosticCompletedStages.Clear();
         diagnosticCompletedStages.AddRange(DiagnosticCampaignStages.Take(position));
@@ -467,6 +471,14 @@ internal sealed partial class RecreateGame
         diagnosticProgressSequence++;
         if (options.ControlDirectory is { } control)
         {
+            if (publishTransition)
+            {
+                diagnosticProgressTransitionAttempts++;
+            }
+            else
+            {
+                diagnosticProgressHeartbeatAttempts++;
+            }
             NativeBattleGraphicsState? graphics = diagnosticDriverBattle?.Presentation?.Graphics;
             if (Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_COMPLETION_GATES") == "1")
             {
@@ -487,7 +499,7 @@ internal sealed partial class RecreateGame
             }
         }
         string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_OUTPUT_DIRECTORY");
-        string? receipt = diagnosticDriverRecipe!.ProgressPath ?? (string.IsNullOrWhiteSpace(output) ? null : Path.Combine(output, "diagnostic-driver.json"));
+        string? receipt = recipe.ProgressPath ?? (string.IsNullOrWhiteSpace(output) ? null : Path.Combine(output, "diagnostic-driver.json"));
         if (receipt is not null && (stage != diagnosticLastReceiptStage || driver.Stage != diagnosticLastReceiptDriverStage || driver.Finished))
         {
             if (WriteDiagnosticJson(receipt, new { Status = driver.Stage == DiagnosticDriverStage.Completed ? "CANDIDATE_COMPLETED" : driver.Finished ? "BLOCKED" : "RUNNING", Coverage = "LIVE_DIAGNOSTIC", Stage = driver.Stage.ToString(), driver.Execution, driver.Blocker, driver.LastDrainBlockers, Dispatches = driver.Dispatches, Initialization = world?.DiagnosticReceipt, Callback = callback, Frame = diagnosticDriverBattle?.Frame }))
@@ -554,6 +566,7 @@ internal sealed partial class RecreateGame
                 initialization_verified = world?.DiagnosticReceipt is not null,
                 fixture_verified = fixtureVerified,
                 fixture_blockers = fixtureVerified ? Array.Empty<string>() : new[] { "DECLARED_TARGET_NOT_VERIFIED" },
+                diagnostic_progress = new { heartbeat_suppressed = diagnosticDriverRecipe.SuppressProgressHeartbeat, heartbeat_attempts = diagnosticProgressHeartbeatAttempts, transition_attempts = diagnosticProgressTransitionAttempts },
                 environment = new { renderer = GraphicsDevice.Adapter.Description, width = GraphicsDevice.Viewport.Width, height = GraphicsDevice.Viewport.Height, gpu = diagnosticRenderer is not null, real_time = !options.ControlStep, active = diagnosticHostWasActive },
                 audio = new { entry_receipts = world?.Events.Scene.NativeBattleMusicEntry is null ? 0 : 1, dispatch_receipts = telemetry.Executions.Sum(execution => execution.Events.Count(entry => entry.NativeModuleSound is not null || entry.NativeMusicCommand is not null)), enabled = options.AudioEnabled, audibility_verified = false },
                 blocker = diagnosticDriver!.Blocker,
