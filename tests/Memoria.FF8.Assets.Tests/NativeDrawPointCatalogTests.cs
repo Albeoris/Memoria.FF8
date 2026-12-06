@@ -110,7 +110,7 @@ public sealed class NativeDrawPointCatalogTests
         Assert.Equal("Who will draw?{Line}Don’t draw{Line}{Color White}{Char Quistis} {Key 65}   {Line}{Color Disabled}{Char Squall}      {Line}{Color Disabled}{Char Zell}      ", selection);
         Assert.Equal("Who will draw?{Line}Don’t draw{Line}{Color White}{Char Quistis} {Key 65}   ", catalog.FormatSelection([3, 255, 0], vitals, 6, 4));
         Assert.Equal("Who will draw?{Line}Don’t draw", catalog.FormatSelection([255, 3, 0], vitals, 6, 4));
-        Assert.Throws<NotSupportedException>(() => catalog.FormatSelection([2, 255, 255], vitals, 6, 7));
+        Assert.Equal("Who will draw?{Line}Don’t draw{Line}{Color Disabled}{Char Irvine}      ", catalog.FormatSelection([2, 255, 255], vitals, 6, 7));
         Assert.Equal(new NativeMagicStock(6, 100), vitals.Records[0].MagicInventory[0]);
     }
     [Fact]

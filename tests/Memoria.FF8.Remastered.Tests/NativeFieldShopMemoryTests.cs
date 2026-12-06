@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
@@ -36,6 +37,38 @@ public sealed class NativeFieldShopMemoryTests
         Assert.Throws<InvalidDataException>(() => (shop with { ExecutableHash = new string('0', 64) }).Validate());
     }
 
+    [Theory]
+    [InlineData("de", 352, 36)]
+    [InlineData("en", 320, 36)]
+    [InlineData("es", 432, 36)]
+    [InlineData("fr", 400, 40)]
+    [InlineData("it", 348, 36)]
+    public void RemasteredDrawPointsUseTheSelectedLanguageBank(string language, int bankLength, int headerLength)
+    {
+        string directory = InstalledDirectory("MEMORIA_FF8_REMASTERED_DIR");
+        using IResourceSource source = GameDataSourceFactory.Open(directory, modelSourceDirectory: null, resourceLanguage: language);
+        ResourceService resources = new(source);
+        Assert.Equal(language, resources.Source.Language);
+        byte[] bank = resources.Read(new ResourceKey("text/draw-points"));
+        Assert.Equal(bankLength, bank.Length);
+        Assert.Equal(headerLength, BinaryPrimitives.ReadInt32LittleEndian(bank));
+
+        NativeDrawPointCatalog draw = NativeDrawPointCatalogReader.Read(resources);
+        draw.ValidateInteractionResources();
+        int start = headerLength;
+        for (int id = 0; id < draw.CommonMessages.Length; id++)
+        {
+            int end = BinaryPrimitives.ReadInt32LittleEndian(bank.AsSpan((id + 1) * sizeof(uint)));
+            ReadOnlySpan<byte> original = bank.AsSpan(start, end - start);
+            Assert.Equal(original.ToArray(), draw.CommonMessageBytes[id].ToArray());
+            Assert.Equal(Hash(original), draw.MessageHash(id));
+            start = end;
+        }
+        string found = draw.FormatMessage(2, 6);
+        Assert.NotEmpty(draw.MagicNames[6]);
+        Assert.Contains(draw.MagicNames[6], found);
+    }
+
     [Fact]
     public void ClassicByteAdaptersAndMemoryReadersReturnEquivalentResources()
     {
@@ -50,13 +83,21 @@ public sealed class NativeFieldShopMemoryTests
         Assert.Equal(encounters.WorldRandom.ToArray(), memoryEncounters.WorldRandom.ToArray());
         Assert.Equal(encounters.WorldWeights.ToArray(), memoryEncounters.WorldWeights.ToArray());
 
+        byte[] bank = assets.ReadResource(new ResourceKey("text/draw-points"));
         NativeDrawPointCatalog draw = NativeDrawPointCatalogReader.Read(executable, kernel);
-        NativeDrawPointCatalog memoryDraw = NativeDrawPointCatalogReader.Read(memory, kernel, assets.ReadResource(new ResourceKey("text/draw-points")), language: "en");
+        NativeDrawPointCatalog memoryDraw = NativeDrawPointCatalogReader.Read(memory, kernel, bank, language: "en");
         Assert.Equal(NativeFieldRuntimeProfile.FF8EnExecutableHash, memoryDraw.ExecutableHash);
         Assert.Equal(draw.PointBytes.ToArray(), memoryDraw.PointBytes.ToArray());
         Assert.Equal(draw.CommonMessages.ToArray(), memoryDraw.CommonMessages.ToArray());
         Assert.Equal(draw.MagicNames.ToArray(), memoryDraw.MagicNames.ToArray());
+        Assert.Throws<InvalidDataException>(() => NativeDrawPointCatalogReader.Read(memory, kernel, bank[..3], language: "en"));
         Assert.Throws<InvalidDataException>(() => NativeDrawPointCatalogReader.Read(memory, kernel, new byte[320], language: "en"));
+        byte[] invalidBank = (byte[])bank.Clone();
+        int firstEnd = BinaryPrimitives.ReadInt32LittleEndian(invalidBank.AsSpan(sizeof(int)));
+        invalidBank[firstEnd - 1] = 0xFF;
+        Assert.Throws<InvalidDataException>(() => NativeDrawPointCatalogReader.Read(memory, kernel, invalidBank, language: "en"));
+        BinaryPrimitives.WriteInt32LittleEndian(invalidBank.AsSpan(sizeof(int)), invalidBank.Length + 1);
+        Assert.Throws<InvalidDataException>(() => NativeDrawPointCatalogReader.Read(memory, kernel, invalidBank, language: "en"));
 
         byte[] shops = assets.ReadResource(new ResourceKey("menu/shop.bin"));
         byte[] prices = assets.ReadResource(new ResourceKey("menu/price.bin"));

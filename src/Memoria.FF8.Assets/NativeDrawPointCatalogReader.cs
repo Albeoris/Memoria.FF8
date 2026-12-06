@@ -9,6 +9,8 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeDrawPointCatalogReader
 {
+    private const int CommonMessageCount = 8;
+
     public static ResourceKey DefinitionsKey { get; } = new("tables/draw-point-definitions");
 
     public static NativeDrawPointCatalog Read(ResourceService resources)
@@ -32,20 +34,26 @@ public static class NativeDrawPointCatalogReader
             throw new NotSupportedException("Draw-point catalog requires authenticated native memory and a complete kernel.");
         }
         uint commonAddress = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB92324, 4));
+        if (commonAddress != 0xB921E4)
+        {
+            throw new InvalidDataException("Original draw-point common message bank address is invalid.");
+        }
         ReadOnlySpan<byte> common = commonMessages ?? memory.Read(commonAddress, 320);
-        if (commonAddress != 0xB921E4 || common.Length != 320 || BinaryPrimitives.ReadUInt32LittleEndian(common) != 36)
+        // The first offset gives the directory size. Localized banks can have more entries than the interaction uses.
+        int headerSize = common.Length >= sizeof(int) ? BinaryPrimitives.ReadInt32LittleEndian(common) : 0;
+        if (headerSize < (CommonMessageCount + 1) * sizeof(int) || headerSize > common.Length || headerSize % sizeof(int) != 0)
         {
             throw new InvalidDataException("Original draw-point common message bank header is invalid.");
         }
         FF8Encoding encoding = NativeTextEncoding.Create(language ?? throw new InvalidOperationException("Draw-point text decoding requires its native language."));
-        ImmutableArray<string>.Builder messages = ImmutableArray.CreateBuilder<string>(8);
-        ImmutableArray<string>.Builder messageHashes = ImmutableArray.CreateBuilder<string>(8);
-        ImmutableArray<ImmutableArray<byte>>.Builder messageBytes = ImmutableArray.CreateBuilder<ImmutableArray<byte>>(8);
-        for (int id = 0; id < 8; id++)
+        ImmutableArray<string>.Builder messages = ImmutableArray.CreateBuilder<string>(CommonMessageCount);
+        ImmutableArray<string>.Builder messageHashes = ImmutableArray.CreateBuilder<string>(CommonMessageCount);
+        ImmutableArray<ImmutableArray<byte>>.Builder messageBytes = ImmutableArray.CreateBuilder<ImmutableArray<byte>>(CommonMessageCount);
+        int start = headerSize;
+        for (int id = 0; id < CommonMessageCount; id++)
         {
-            int start = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(common.Slice(id * 4, 4)));
-            int end = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(common.Slice((id + 1) * 4, 4)));
-            if (start < 36 || end <= start || end > common.Length || common[end - 1] != 0)
+            int end = BinaryPrimitives.ReadInt32LittleEndian(common.Slice((id + 1) * sizeof(int)));
+            if (end <= start || end > common.Length || common[end - 1] != 0)
             {
                 throw new InvalidDataException($"Original draw-point common message{id} bounds are invalid.");
             }
@@ -53,6 +61,7 @@ public static class NativeDrawPointCatalogReader
             messages.Add(encoding.GetString(bytes[..^1]));
             messageHashes.Add(Convert.ToHexString(SHA256.HashData(bytes)));
             messageBytes.Add(ImmutableArray.CreateRange(bytes.ToArray()));
+            start = end;
         }
         int magicStart = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * 1)));
         int magicEnd = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * 2)));
@@ -109,7 +118,7 @@ public static class NativeDrawPointCatalogReader
             throw new InvalidDataException("Draw-point text requires its complete nine-entry source bank.");
         }
         FF8Encoding encoding = FF8Encoding.CreateEuropean(FF8TextLanguage.EN);
-        ImmutableArray<string> messages = selected.Texts.Take(8).ToImmutableArray();
+        ImmutableArray<string> messages = selected.Texts.Take(CommonMessageCount).ToImmutableArray();
         ImmutableArray<ImmutableArray<byte>> bytes = messages.Select(text =>
         {
             byte[] encoded = encoding.GetBytes(text);
