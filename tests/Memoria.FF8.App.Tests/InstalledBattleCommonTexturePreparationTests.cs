@@ -18,7 +18,7 @@ public sealed class InstalledBattleCommonTexturePreparationTests
         {
             host.Pump(force: true);
             published = host.CaptureBattleEffectTexturePreparation();
-            return published?.Resolver.CanPrepareContentUploads(host.Resources.Source) == true;
+            return published?.Resolver?.CanPrepareContentUploads(host.Resources.Source) == true;
         }, TimeSpan.FromSeconds(15)));
 
         BattleEffectTexturePreparationSource source = Assert.IsType<BattleEffectTexturePreparationSource>(published);
@@ -61,7 +61,7 @@ public sealed class InstalledBattleCommonTexturePreparationTests
         {
             host.Pump(force: true);
             published = host.CaptureBattleEffectTexturePreparation();
-            return published?.Resolver.CanPrepareContentUploads(host.Resources.Source) == true;
+            return published?.Resolver?.CanPrepareContentUploads(host.Resources.Source) == true;
         }, TimeSpan.FromSeconds(15)));
 
         BattleEffectTexturePreparationSource source = Assert.IsType<BattleEffectTexturePreparationSource>(published);
@@ -125,7 +125,7 @@ public sealed class InstalledBattleCommonTexturePreparationTests
         {
             host.Pump(force: true);
             published = host.CaptureBattleEffectTexturePreparation();
-            return published?.Resolver.CanPrepareContentUploads(host.Resources.Source) == true;
+            return published?.Resolver?.CanPrepareContentUploads(host.Resources.Source) == true;
         }, TimeSpan.FromSeconds(15)));
 
         BattleEffectTexturePreparationSource source = Assert.IsType<BattleEffectTexturePreparationSource>(published);

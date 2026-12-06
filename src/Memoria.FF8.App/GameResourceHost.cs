@@ -33,12 +33,9 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
 
     internal BattleEffectTexturePreparationSource? CaptureBattleEffectTexturePreparation()
     {
-        if (battleTextureResolver is not { } resolver)
-        {
-            return null;
-        }
         INativeBattleGfAtlasSource? atlas = Resources.GetSource<INativeBattleGfAtlasSource>();
-        return atlas is not null || resolver.CanPrepareContentUploads(Resources.Source) ? new(Resources, Resources.CatalogGeneration, atlas, resolver) : null;
+        DemasterTextureResolver? resolver = battleTextureResolver;
+        return atlas is not null || resolver?.CanPrepareContentUploads(Resources.Source) == true ? new(Resources, Resources.CatalogGeneration, atlas, resolver) : null;
     }
 
     internal static GameResourceHost OpenForPlayerLoad(LaunchOptions options, BattleDifficulty? startupDifficulty = null)

@@ -1,4 +1,5 @@
 using Memoria.FF8.Assets;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -77,6 +78,47 @@ public sealed class InstalledPassiveOdinAtlasPreparationTests
         host.Resources.Prepare(null).Commit();
         Assert.False(source.IsCurrent);
         Assert.Null(source.Prepare(forecast));
+    }
+
+    [Fact]
+    public void CleanRemasteredEntryPreparesOnlyTheEligibleStockOdinAtlases()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_GAME_DIR");
+        Assert.SkipUnless(directory is not null && Directory.Exists(directory), "Select an installed Remastered game fixture.");
+        string settings = Directory.CreateTempSubdirectory("memoria-odin-stock-atlas-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(settings, "DEMASTER_EXP.ini"), "enabled = 0\n");
+            using GameResourceHost host = new(directory!, watch: false, applicationBaseDirectory: settings, modLocations: new(settings, [settings], settings, settings));
+            host.Pump(force: true);
+            BattleEffectTexturePreparationSource source = Assert.IsType<BattleEffectTexturePreparationSource>(host.CaptureBattleEffectTexturePreparation());
+            Assert.Null(source.Resolver);
+            Assert.Null(source.CreateBattleContentRetention());
+            Assert.Null(source.Prepare(new HashSet<int> { 89 }));
+
+            PreparedBattleEffectImages images = Assert.IsType<PreparedBattleEffectImages>(source.Prepare(new HashSet<int> { 89, 186 }));
+
+            Assert.Equal(2, images.Images.Length);
+            TextureSourceAtlasAddress[] addresses = source.AtlasSource!.GetGfAtlasPreparationAddresses(new HashSet<int> { 186 }).OrderBy(address => address.FirstImage).ToArray();
+            Assert.Equal(new[] { ("mag325", 0), ("mag325", 2) }, addresses.Select(address => (address.Name, address.FirstImage)));
+            foreach (TextureSourceAtlasAddress address in addresses)
+            {
+                TextureKey key = new(new("battle/native-gf-atlas"), $"odin-stock-atlas-fixture/{address.FirstImage}");
+                TextureBuildContext context = new(key, host.Resources.Source, host.Resources.CatalogGeneration, "native-battle-gf-atlas", 64, 64, () => throw new InvalidOperationException("The selected installation supplies stock pixels.")) { NativeAtlas = address with { X = 16, Y = 4, Width = 64, Height = 64 } };
+                TextureValue live = host.Resources.GetTexture(context).Value;
+                Assert.True(live.IsReplacement);
+                Assert.False(live.IsModReplacement);
+                Assert.Contains(images.Images, image => ReferenceEquals(image.Image, live.NativeBattleSampling?.Image.Value));
+                host.Resources.Release([key]);
+            }
+            host.Resources.Prepare(null).Commit();
+            Assert.False(source.IsCurrent);
+            Assert.Null(source.Prepare(new HashSet<int> { 186 }));
+        }
+        finally
+        {
+            Directory.Delete(settings, recursive: true);
+        }
     }
 
     private static GameState PrepareField(string directory, byte supportFlags, ResourceService? resources = null)
