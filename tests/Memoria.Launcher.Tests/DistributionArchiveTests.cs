@@ -87,6 +87,10 @@ public sealed class DistributionArchiveTests
             {
                 VerifyLinuxHelperWaitsForLauncher(temporary, destination);
             }
+            if (rid == "win-x64" && OperatingSystem.IsWindows())
+            {
+                WindowsUpdaterHandoffFixture.Verify(temporary, destination, manifest);
+            }
         }
         finally
         {
