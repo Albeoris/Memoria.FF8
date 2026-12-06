@@ -532,14 +532,22 @@ public sealed partial class BattleRenderer
                 PreparePilotPrimitiveSample(command, state, perspective, ref pilot, commandIndex);
             }
             NativeBattlePrimitiveViewportProjector viewport = default;
+            int blend = (foreignSurface is null || capturedSurface is not null) && semi && resolved.Pass == 2 ? drawMode.BlendMode ?? throw new NotSupportedException("Native semi-transparent polygon requires its inherited ABR.") : -1;
+            bool foreignMaterial = foreignSurface is not null && capturedSurface is null;
+            int diffuseBlend = foreignMaterial && !semi ? 0 : drawMode.BlendMode ?? throw new NotSupportedException("Native polygon diffuse color requires its executed ABR.");
+            bool rawTexture = (command.Opcode & 1) != 0;
+            NativeBattlePrimitiveColor flatDiffuse = gouraud ? default : ShadePolygonDiffuse(words[0]);
+
+            NativeBattlePrimitiveColor ShadePolygonDiffuse(uint color)
+            {
+                return foreignMaterial ? colorState.Textured(color, semi, diffuseBlend, false) : textured ? colorState.Textured(color, semi, diffuseBlend, rawTexture) : colorState.Untextured(color, semi, diffuseBlend);
+            }
+
             PrimitiveVertex At(in NativeBattleLogicalCommandView command, in NativeBattlePilotPrimitiveSample pilot, int corner, NativeBattlePrimitiveDepthVertex selectedDepth, ReadOnlySpan<uint> words, ReadOnlySpan<BattleSceneScreenPoint> points)
             {
                 int coordinateWord = 1 + corner * stride;
                 uint coordinate = words[coordinateWord];
-                uint color = words[gouraud ? corner * stride : 0];
-                bool foreignMaterial = foreignSurface is not null && capturedSurface is null;
-                int mode = foreignMaterial && !semi ? 0 : drawMode.BlendMode ?? throw new NotSupportedException("Native polygon diffuse color requires its executed ABR.");
-                NativeBattlePrimitiveColor diffuse = foreignMaterial ? colorState.Textured(color, semi, mode, false) : textured ? colorState.Textured(color, semi, mode, (command.Opcode & 1) != 0) : colorState.Untextured(color, semi, mode);
+                NativeBattlePrimitiveColor diffuse = gouraud ? ShadePolygonDiffuse(words[corner * stride]) : flatDiffuse;
                 uint uv = textured ? words[coordinateWord + 1] : 0;
                 Vector2 coordinates = new((byte)uv, (byte)(uv >> 8));
                 if (capturedSurface is not null)
@@ -579,7 +587,6 @@ public sealed partial class BattleRenderer
                 }
                 return new(position.X, position.Y, selectedDepth.Depth, selectedDepth.ReciprocalW, coordinates, diffuse.Rgb, diffuse.Alpha);
             }
-            int blend = (foreignSurface is null || capturedSurface is not null) && semi && resolved.Pass == 2 ? drawMode.BlendMode ?? throw new NotSupportedException("Native semi-transparent polygon requires its inherited ABR.") : -1;
             PrimitiveVertex a = At(command, pilot, 0, projected[0], words, projectedPoints);
             PrimitiveVertex b = At(command, pilot, 1, projected[1], words, projectedPoints);
             PrimitiveVertex c = At(command, pilot, 2, projected[2], words, projectedPoints);
