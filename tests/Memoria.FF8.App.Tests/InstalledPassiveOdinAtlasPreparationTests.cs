@@ -43,8 +43,10 @@ public sealed class InstalledPassiveOdinAtlasPreparationTests
         Assert.Equal(before.QueuedActions, after.QueuedActions);
     }
 
-    [Fact]
-    public void EligibleOdinPreparesOnlyTheTwoLiveInstalledAtlasImages()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EligibleOdinPreparesTheTwoLiveInstalledAtlasImagesFirst(bool withOtherSummons)
     {
         string? mods = Environment.GetEnvironmentVariable("MEMORIA_FF8_PRELOAD_MODS_DIRECTORY");
         Assert.SkipUnless(mods is not null && Directory.Exists(mods), "Select an isolated installed guardian atlas package fixture.");
@@ -65,16 +67,22 @@ public sealed class InstalledPassiveOdinAtlasPreparationTests
         TextureSourceAtlasAddress[] addresses = source.AtlasSource!.GetGfAtlasPreparationAddresses(forecast).OrderBy(address => address.FirstImage).ToArray();
         Assert.Equal(new[] { ("mag325", 0), ("mag325", 2) }, addresses.Select(address => (address.Name, address.FirstImage)));
 
-        PreparedBattleEffectImages images = Assert.IsType<PreparedBattleEffectImages>(source.Prepare(forecast));
+        IReadOnlySet<int> selected = withOtherSummons ? new HashSet<int> { 115, 204, 324, 186 } : forecast;
+        PreparedBattleEffectImages images = Assert.IsType<PreparedBattleEffectImages>(source.Prepare(selected));
 
-        Assert.Equal(2, images.Images.Length);
-        Assert.False(battle.NativeEntryReady);
-        foreach (TextureSourceAtlasAddress address in addresses)
+        Assert.True(images.Images.Length >= 2);
+        if (!withOtherSummons)
         {
+            Assert.Equal(2, images.Images.Length);
+        }
+        Assert.False(battle.NativeEntryReady);
+        for (int index = 0; index < addresses.Length; index++)
+        {
+            TextureSourceAtlasAddress address = addresses[index];
             TextureKey key = new(new("battle/native-gf-atlas"), $"odin-atlas-fixture/{address.FirstImage}");
-            TextureBuildContext context = new(key, host.Resources.Source, host.Resources.CatalogGeneration, "native-battle-gf-atlas", 64, 64, () => throw new InvalidOperationException("The selected fixture supplies replacement pixels.")) { NativeAtlas = address with { X = 16, Y = 4, Width = 64, Height = 64 } };
+            TextureBuildContext context = new(key, host.Resources.Source, host.Resources.CatalogGeneration, "native-battle-gf-atlas", address.CanvasWidth, address.CanvasHeight, () => throw new InvalidOperationException("The selected fixture supplies replacement pixels.")) { NativeAtlas = address };
             AssetHandle<TextureValue> live = Assert.IsType<AssetHandle<TextureValue>>(host.Resources.GetTextureReplacement(context));
-            Assert.Contains(images.Images, image => ReferenceEquals(image.Image, live.Value.NativeBattleSampling?.Image.Value));
+            Assert.Same(images.Images[index].Image, live.Value.NativeBattleSampling?.Image.Value);
             host.Resources.Release([key]);
         }
         host.Resources.Prepare(null).Commit();

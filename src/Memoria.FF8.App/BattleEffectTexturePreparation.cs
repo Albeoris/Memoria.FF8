@@ -98,13 +98,15 @@ internal sealed record BattleEffectTexturePreparationSource(ResourceService Reso
         }
         INativeBattleGfAtlasSource? atlas = AtlasSource;
         ImmutableArray<TextureSourceAtlasAddress> stockOdinAddresses = atlas is not null && StockOdinAtlas.Overlaps(effectIdentities) ? atlas.GetGfAtlasPreparationAddresses(StockOdinAtlas) : [];
-        IReadOnlyList<TextureSourceAtlasAddress> addresses = stockOdinAddresses;
+        ImmutableArray<TextureSourceAtlasAddress> addresses = stockOdinAddresses;
         if (resolver is not null && atlas is not null && effectIdentities.Count > 0)
         {
-            addresses = atlas.GetGfAtlasPreparationAddresses(effectIdentities);
+            ImmutableArray<TextureSourceAtlasAddress> selected = atlas.GetGfAtlasPreparationAddresses(effectIdentities);
+            // Passive Odin can start before the player selects any of the other prepared summons.
+            addresses = stockOdinAddresses.IsEmpty ? selected : [.. stockOdinAddresses, .. selected.Where(address => !stockOdinAddresses.Contains(address))];
         }
 #if MEMORIA_DX12
-        long atlasEncodedRemaining = resolver is not null && addresses.Count > 0 && GpuTriangleRenderer.SupportsDx12BlockTextures ? MaximumAtlasEncodedBytes : 0;
+        long atlasEncodedRemaining = resolver is not null && !addresses.IsEmpty && GpuTriangleRenderer.SupportsDx12BlockTextures ? MaximumAtlasEncodedBytes : 0;
         long atlasMaterializationRemaining = MaximumAtlasMaterializationBytes;
 #endif
         foreach (TextureSourceAtlasAddress address in addresses)
