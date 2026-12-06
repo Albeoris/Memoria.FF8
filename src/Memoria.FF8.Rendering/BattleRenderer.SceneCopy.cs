@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -319,7 +320,7 @@ public sealed partial class BattleRenderer
             sceneCopyImageBytes += imageBytes;
             return retainedImage;
         }
-        Rgba32[] pixels = image.Pixels.ToArray();
+        Rgba32[] pixels = Bc7TextureLevel.Find(image) is { } blocks ? blocks.CopyPixelsForEditing() : image.Pixels.ToArray();
         NativeBattleSceneCopyRegion? validatedRegion = null;
         ReadOnlySpan<ushort> source = default;
         for (int y = 0; y < image.Height; y++)

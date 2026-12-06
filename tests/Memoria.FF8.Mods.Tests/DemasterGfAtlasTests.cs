@@ -121,19 +121,25 @@ public sealed class DemasterGfAtlasTests
         try
         {
             File.WriteAllBytes(physical, bytes);
-            ModFile file = new("Demaster/Fixture", ModFormat.Demaster, relativePath, 1, () => throw new InvalidOperationException("The selected file version owns the atlas.")) { OpenTextureVersion = () => File.OpenRead(physical) };
+            ModFile file = OpenVersion(1);
             DemasterTextureResolver resolver = Resolver(file);
             TextureSourceAtlasAddress address = new("mag777", 0, 1, size, size, 0, 0, size, size);
             Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length - 1, size * size * 4));
             Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length, size * size * 4 - 1));
 
-            var prepared = resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length, size * size * 4);
+            var prepared = resolver.PrepareCompressedGfAtlas(Context(address with { PrepareSceneCopyPixels = true }), bytes.Length, size * size * 4);
             Assert.True(prepared.HasValue);
             PixelImage source = prepared.Value.Image.Image;
             Bc7TextureLevel encoding = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(source));
             Assert.NotNull(encoding.FileVersion);
             Assert.Equal((bytes.Length, size * size * 4), ((int)prepared.Value.EncodedBytes, (int)prepared.Value.MaterializationBytes));
             Assert.Same(source, resolver.Resolve(Context(address))!.Image);
+            Rgba32[] sceneCopy = encoding.CopyPixelsForEditing();
+            Assert.Equal(expected.Pixels, sceneCopy);
+            sceneCopy[0] = new(7, 9, 13, 17);
+            Assert.Equal(expected.Pixels, encoding.CopyPixelsForEditing());
+            Assert.False(source.HasExposedPixels);
+            Assert.Same(encoding, Bc7TextureLevel.Find(source));
 
             TextureSourceAtlasAddress shifted = address with { X = 5, Y = 6, Width = 8, Height = 6, SampleXOffset = 7 };
             TextureReplacement crop = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(shifted)));
@@ -152,10 +158,24 @@ public sealed class DemasterGfAtlasTests
                 }
             }
             Assert.Same(encoding, Bc7TextureLevel.Find(source));
+
+            PixelImage coldSource = Assert.IsType<TextureReplacement>(Resolver(OpenVersion(2)).Resolve(Context(address))).Image;
+            Bc7TextureLevel coldEncoding = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(coldSource));
+            Assert.NotSame(encoding.FileVersion, coldEncoding.FileVersion);
+            Assert.Equal(expected.Pixels, coldEncoding.CopyPixelsForEditing());
+            Assert.Equal(expected.Pixels, coldEncoding.CopyPixelsForEditing());
+            Assert.False(coldSource.HasExposedPixels);
+            Assert.Equal(expected.Pixels, coldSource.Pixels);
+            Assert.Null(Bc7TextureLevel.Find(coldSource));
         }
         finally
         {
             File.Delete(physical);
+        }
+
+        ModFile OpenVersion(long revision)
+        {
+            return new("Demaster/Fixture", ModFormat.Demaster, relativePath, revision, () => throw new InvalidOperationException("The selected file version owns the atlas.")) { OpenTextureVersion = () => File.OpenRead(physical) };
         }
     }
 

@@ -103,7 +103,11 @@ public static class RemasteredBattleGfAtlasAddressing
                 {
                     continue;
                 }
-                TextureSourceAtlasAddress address = Address(row, component, language, 0, 0, RemasteredBattleGfAtlasBanks.CanvasWidth(row.Identity, component), 256);
+                TextureSourceAtlasAddress address = Address(row, component, language, 0, 0, RemasteredBattleGfAtlasBanks.CanvasWidth(row.Identity, component), 256) with
+                {
+                    // This component receives the native scene projection over its original pixels.
+                    PrepareSceneCopyPixels = row.Identity == 202 && component == 1
+                };
                 if (seen.Add(address))
                 {
                     addresses.Add(address);

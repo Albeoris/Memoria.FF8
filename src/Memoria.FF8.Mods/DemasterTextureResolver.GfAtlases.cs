@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Resources;
@@ -15,7 +14,6 @@ public sealed partial class DemasterTextureResolver
     private static readonly Regex gfAtlasImageTarget = new(@"\Atextures/battle\.fs/hd_new/mag[0-9]{3}_[0246](?:_jp)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private readonly Dictionary<GfAtlasCropKey, LinkedListNode<GfAtlasPixels>> gfAtlasCrops = [];
     private readonly LinkedList<GfAtlasPixels> recentGfAtlasCrops = [];
-    private readonly ConditionalWeakTable<Bc7TextureLevel, Lazy<Rgba32[]>> gfAtlasCropSources = new();
     private long retainedGfAtlasBytes;
 
     private readonly record struct GfAtlasCropKey(ModFile File, int CanvasWidth, int CanvasHeight, int X, int Y, int Width, int Height, int SampleXOffset);
@@ -96,6 +94,10 @@ public sealed partial class DemasterTextureResolver
         if (prepared is { } compressed)
         {
             _ = GfAtlasScale(file, compressed.Image.Image, address.CanvasWidth, address.CanvasHeight);
+            if (address.PrepareSceneCopyPixels && Bc7TextureLevel.Find(compressed.Image.Image) is { } blocks)
+            {
+                _ = blocks.ReadPixels();
+            }
         }
         return prepared;
     }
@@ -166,7 +168,7 @@ public sealed partial class DemasterTextureResolver
             PixelImage crop = new(width, height);
             int sourceX = checked(x + (int)((long)address.SampleXOffset * image.Width / address.CanvasWidth));
             int copyWidth = Math.Clamp(image.Width - sourceX, 0, width);
-            ReadOnlySpan<Rgba32> sourcePixels = Bc7TextureLevel.Find(image) is { } blocks ? gfAtlasCropSources.GetValue(blocks, static source => new(source.DecodePixels)).Value : image.Pixels;
+            ReadOnlySpan<Rgba32> sourcePixels = Bc7TextureLevel.Find(image) is { } blocks ? blocks.ReadPixels() : image.Pixels;
             for (int row = 0; row < height; row++)
             {
                 Span<Rgba32> target = crop.Pixels.AsSpan(row * width, width);

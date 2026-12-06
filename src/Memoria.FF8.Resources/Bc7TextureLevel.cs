@@ -18,6 +18,7 @@ public sealed class Bc7TextureLevel
     private readonly int width;
     private readonly int height;
     private readonly long sampleIdentity = Interlocked.Increment(ref nextSampleIdentity);
+    private Lazy<Rgba32[]>? readOnlyPixels;
 
     // The portable raster stripes have independent caches that hold decoded blocks, never image owners.
     private sealed class SampleCache
@@ -115,6 +116,23 @@ public sealed class Bc7TextureLevel
         return TextureImageDecoder.DecodeBlocks(new BcDecoder(), blocks.Span, width, height, CompressionFormat.Bc7);
     }
 
+    internal ReadOnlySpan<Rgba32> ReadPixels()
+    {
+        Lazy<Rgba32[]>? pixels = Volatile.Read(ref readOnlyPixels);
+        if (pixels is null)
+        {
+            Lazy<Rgba32[]> candidate = new(DecodePixels);
+            pixels = Interlocked.CompareExchange(ref readOnlyPixels, candidate, null) ?? candidate;
+        }
+        return pixels.Value;
+    }
+
+    /// <summary>Copies the shared decoded colors into an editable image without opening the original image's writable pixels.</summary>
+    public Rgba32[] CopyPixelsForEditing()
+    {
+        return ReadPixels().ToArray();
+    }
+
     /// <summary>Reads one raster texel from the original blocks without opening the writable image.</summary>
     public Rgba32 ReadTexel(int x, int y)
     {
@@ -129,7 +147,7 @@ public sealed class Bc7TextureLevel
         }
         if (image.HasExposedPixels)
         {
-            Levels.Remove(image);
+            Release(image);
             return null;
         }
         return level;
@@ -142,6 +160,10 @@ public sealed class Bc7TextureLevel
 
     internal static void Release(PixelImage image)
     {
+        if (Levels.TryGetValue(image, out Bc7TextureLevel? level))
+        {
+            Volatile.Write(ref level.readOnlyPixels, null);
+        }
         Levels.Remove(image);
     }
 }
