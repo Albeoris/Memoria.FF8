@@ -43,7 +43,6 @@ public sealed partial class BattlePresentationProcess
         {
             NativeBattlePrimitiveFrame primitive = value.Graphics.PrimitiveFrame ?? throw new NotSupportedException("Effect187 body requires its current ordering table.");
             NativeBattlePrimitiveProcess process = value.Memory.PrimitiveProcess ?? throw new NotSupportedException("Effect187 body requires its ordinary packet cursor.");
-            frame = frame with { Effect = frame.Effect with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(frame.Effect.PresentationPackets, process.PacketBank!, process.PacketBuffer, process.ByteCursor!.Value, batch) } };
             NativeBattleCommonPacketWrite written = NativeBattleCommonPacketDelivery.Deliver(process, primitive.Pending, batch);
             return value with { Memory = value.Memory with { PrimitiveProcess = written.Process }, Graphics = value.Graphics with { PrimitiveFrame = primitive with { Pending = written.Ordering } } };
         }
