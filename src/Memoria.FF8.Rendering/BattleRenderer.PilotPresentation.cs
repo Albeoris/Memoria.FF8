@@ -108,7 +108,7 @@ public sealed partial class BattleRenderer
 
     private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount, int earlierMissing, int laterMissing)
     {
-        private const int MaximumCachedCommands = 16384;
+        internal const int MaximumCachedCommands = 16384;
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
         private NativeBattlePilotGeometryRanges? geometryRanges;
         private NativeBattlePilotCornerSampler[] polygonSamplers = [];
@@ -123,6 +123,7 @@ public sealed partial class BattleRenderer
         private bool geometryPrepared;
         private NativeBattlePilotStageCommands? stage;
         private bool stagePrepared;
+        private int? firstVisibleRow;
         internal NativeBattlePilotStageCommands? SampledStage { get; private set; }
         internal NativeBattlePreparedPresentation Earlier { get; } = earlier;
         internal NativeBattlePreparedPresentation Later { get; } = later;
@@ -130,6 +131,28 @@ public sealed partial class BattleRenderer
         internal int FallbackCount { get; } = fallbackCount;
         internal int EarlierMissing { get; } = earlierMissing;
         internal int LaterMissing { get; } = laterMissing;
+
+        internal (int FirstSourceIndex, int AvailableOverflowRows) PrepareVisibleRows()
+        {
+            NativeBattleResolvedCommandList commands = Earlier.Primitives.LastCommands;
+            if (commands.Length <= MaximumCachedCommands)
+            {
+                return default;
+            }
+            if (firstVisibleRow is int prepared)
+            {
+                // The verified pass-zero prefix never uses polygon cache slots.
+                // Keep the original slots untouched and fill spare slots only on retained presentations.
+                return (prepared, Math.Min(prepared, commands.Length - MaximumCachedCommands));
+            }
+            int first = 0;
+            while (first < MaximumCachedCommands && commands[first].Pass == 0)
+            {
+                first++;
+            }
+            firstVisibleRow = first;
+            return (first, 0);
+        }
 
         internal void SampleStage(float alpha, NativeBattleCameraProjection projection, NativeBattlePilotProjector projector)
         {
@@ -270,7 +293,7 @@ public sealed partial class BattleRenderer
 
         internal NativeBattlePilotCornerSampler PrepareCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha, int commandIndex)
         {
-            // Both caches use the original ordered row, including rows skipped before drawing.
+            // Both caches use the original ordered row or a spare pass-zero prefix slot.
             // Every interior phase reads the same earlier command and the same later geometry.
             if (commandIndex >= 0 && commandIndex < MaximumCachedCommands)
             {

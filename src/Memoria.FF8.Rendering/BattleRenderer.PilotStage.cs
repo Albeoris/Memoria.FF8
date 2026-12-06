@@ -156,9 +156,9 @@ public sealed partial class BattleRenderer
             return !NativeBattlePilotStageGroup.IsStagePolygon(source.Command) || sampled.Command.Packet.ByteOffset > source.Command.Pilot.Identity.Primitive * sizeof(uint);
         }
 
-        internal struct Enumerator(NativeBattleResolvedCommandList source, NativeBattlePilotStageCommands? sampled)
+        internal struct Enumerator(NativeBattleResolvedCommandList source, NativeBattlePilotStageCommands? sampled, int firstSourceIndex)
         {
-            private int sourceIndex = 0;
+            private int sourceIndex = firstSourceIndex;
             private int sampledIndex = 0;
             private bool useSampled = false;
 

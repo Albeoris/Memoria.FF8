@@ -244,6 +244,68 @@ public sealed class BattleCompactPilotPresentationTests
         return bytes;
     }
 
+    [Fact]
+    public void Pilot_rows_keep_command_order_and_visibility_across_intervals_with_offscreen_rows()
+    {
+        NativeBattlePreparedPresentation first = OrderedFrame(1, 0, hidden: "first", reverse: false);
+        NativeBattlePreparedPresentation second = OrderedFrame(2, 10, hidden: null, reverse: true);
+        NativeBattlePreparedPresentation third = OrderedFrame(3, 30, hidden: null, reverse: false);
+        Capture capture = new();
+        BattleRenderer renderer = new(320, 216) { TriangleRenderer = capture };
+
+        renderer.RenderNativePilotPrimitiveFrame(first, second, 0.25f);
+        Assert.Equal(3, capture.Vertices.Count);
+        TriangleVertex initial = capture.Vertices[0];
+        Assert.Equal(1, initial.Color.Y);
+        renderer.RenderNativePilotPrimitiveFrame(first, second, 0.75f);
+        Assert.Equal(3, capture.Vertices.Count);
+        Assert.True(capture.Vertices[0].Position.X > initial.Position.X);
+
+        renderer.RenderNativePilotPrimitiveFrame(second, third, 0.5f);
+        Assert.Equal(6, capture.Vertices.Count);
+        Assert.Equal(1, capture.Vertices[0].Color.Y);
+        Assert.Equal(1, capture.Vertices[3].Color.X);
+        Capture independent = new();
+        new BattleRenderer(320, 216) { TriangleRenderer = independent }.RenderNativePilotPrimitiveFrame(second, third, 0.5f);
+        Assert.Equal(independent.Vertices.ToArray(), capture.Vertices.ToArray());
+        renderer.RenderNativePilotPrimitiveFrame(second, third, 0.75f);
+        new BattleRenderer(320, 216) { TriangleRenderer = independent }.RenderNativePilotPrimitiveFrame(second, third, 0.75f);
+        Assert.Equal(independent.Vertices.ToArray(), capture.Vertices.ToArray());
+
+        static NativeBattlePreparedPresentation OrderedFrame(long callback, float x, string? hidden, bool reverse)
+        {
+            NativeBattlePreparedPresentation frame = Frame(callback, x, false, true, false, false);
+            NativeBattleLogicalResolvedCommand source = frame.Primitives.LastCommands[0];
+            NativeBattleLogicalCommand offscreen = source.Command.ToCommand() with { Pilot = default };
+            NativeBattleLogicalResolvedCommand prepass = new(offscreen, source.DrawMode, 0);
+            NativeBattleLogicalResolvedCommand first = Polygon("first", 0, 0x200000FF);
+            NativeBattleLogicalResolvedCommand second = Polygon("second", 1, 0x2000FF00);
+            NativeBattleLogicalResolvedCommand[] raster = reverse ? [second, prepass, first] : [first, prepass, second];
+            NativeBattleResolvedCommandList commands = NativeBattleResolvedCommandList.From(Enumerable.Repeat(prepass, 16384).Concat(raster));
+            return frame with
+            {
+                Primitives = frame.Primitives with
+                {
+                    LastCommands = commands,
+                    ActorOpacities = hidden is null ? ImmutableDictionary<string, float>.Empty : ImmutableDictionary<string, float>.Empty.Add(hidden, 0)
+                }
+            };
+
+            NativeBattleLogicalResolvedCommand Polygon(string actor, int index, uint color)
+            {
+                Vector3 a = new(160 + x + index * 10, 108, 100);
+                NativeBattlePilotVisualGeometry pilot = new(new(2, 0x502D40, 11, 3, index), a, a + new Vector3(10, 0, 0), a + new Vector3(0, 10, 0), default, 3, true) { ScreenSpace = true };
+                NativeBattleLogicalCommand command = source.Command.ToCommand() with
+                {
+                    PresentationActorId = actor,
+                    Pilot = pilot,
+                    Words = [color, Point((int)a.X, (int)a.Y), Point((int)a.X + 10, (int)a.Y), Point((int)a.X, (int)a.Y + 10)]
+                };
+                return new(command, source.DrawMode, 1);
+            }
+        }
+    }
+
     private static NativeBattlePreparedPresentation Frame(long callback, float x, bool compact, bool screenSpace, bool discrete, bool replacement)
     {
         NativeBattlePilotVisualIdentity identity = new(2, 0x502D40, 11, 3, 0) { ResourceGeneration = replacement ? 8 : 7 };

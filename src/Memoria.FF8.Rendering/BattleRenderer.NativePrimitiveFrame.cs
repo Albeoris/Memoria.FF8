@@ -355,7 +355,8 @@ public sealed partial class BattleRenderer
         NativeBattlePilotTextureMaterial[]? pilotMaterials = selectedPilot?.PrepareMaterials(capabilities, replacements, nativeEffectTextureSource, replacementReuse.SameModels, TextureFiltering, TriangleRenderer?.SupportsNativePointAlternatePalette == true, PilotDiagnosticsEnabled);
         // Each selection still uses its ordered texture window and UV coverage as the lookup key.
         BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
-        NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage);
+        (int firstSourceIndex, int availableOverflowRows) = selectedPilot?.PrepareVisibleRows() ?? default;
+        NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage, firstSourceIndex);
         NativeBattleLogicalCommandView command = default;
         NativeBattlePilotPrimitiveSample pilot = default;
         while (commands.MoveNext())
@@ -479,6 +480,15 @@ public sealed partial class BattleRenderer
             NativeBattlePrimitiveDepthState state = frame.LastDepthState ?? throw new NotSupportedException("Native polygon rendering requires its retained460B60 depth owner.");
             NativeBattlePrimitiveColorState colorState = frame.LastColorState ?? throw new NotSupportedException("Native polygon rendering requires its retained PC diffuse-color dispatch owner.");
             state.Project461220(command.OrderingBucket ?? throw new InvalidDataException("Native polygon lacks its original OT bucket."), perspective, command.Flags20, depths, projected);
+            int pilotRow = commandIndex;
+            if (availableOverflowRows != 0)
+            {
+                int overflowIndex = commandIndex - NativeBattlePilotInterval.MaximumCachedCommands;
+                if ((uint)overflowIndex < (uint)availableOverflowRows)
+                {
+                    pilotRow = overflowIndex;
+                }
+            }
             PixelImage? texture = null;
             NativeTextureSampling textureSampling = NativeTextureSampling.PointWrap;
             if (capturedSurface is not null)
@@ -495,12 +505,12 @@ public sealed partial class BattleRenderer
             }
             if (textured && foreignSurface is null)
             {
-                bool cacheMaterial = pilotMaterials is not null && (uint)commandIndex < (uint)pilotMaterials.Length && drawMode.SceneCopyPalette is null;
+                bool cacheMaterial = pilotMaterials is not null && (uint)pilotRow < (uint)pilotMaterials.Length && drawMode.SceneCopyPalette is null;
                 if (drawMode.SceneCaptureSample is not null)
                 {
                     texture = ResolveSceneCaptureTexture(frame, drawMode, capabilities, colorState);
                 }
-                else if (cacheMaterial && pilotMaterials![commandIndex] is { Image: { } image } material)
+                else if (cacheMaterial && pilotMaterials![pilotRow] is { Image: { } image } material)
                 {
                     texture = image;
                     textureSampling = material.Sampling;
@@ -519,7 +529,7 @@ public sealed partial class BattleRenderer
                     }
                     if (cacheMaterial)
                     {
-                        pilotMaterials![commandIndex] = new(texture, textureSampling);
+                        pilotMaterials![pilotRow] = new(texture, textureSampling);
                     }
                 }
             }
@@ -529,7 +539,7 @@ public sealed partial class BattleRenderer
             }
             else
             {
-                PreparePilotPrimitiveSample(command, state, perspective, ref pilot, commandIndex);
+                PreparePilotPrimitiveSample(command, state, perspective, ref pilot, pilotRow);
             }
             NativeBattlePrimitiveViewportProjector viewport = default;
             int blend = (foreignSurface is null || capturedSurface is not null) && semi && resolved.Pass == 2 ? drawMode.BlendMode ?? throw new NotSupportedException("Native semi-transparent polygon requires its inherited ABR.") : -1;
