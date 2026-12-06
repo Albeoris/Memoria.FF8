@@ -9,6 +9,7 @@ namespace Memoria.FF8.Runtime;
 public readonly record struct NativeBattleLogicalCommandReference
 {
     private const int RowMask = 0x00FFFFFF;
+    private const int BucketMask = 0x00FFFFFF;
     private readonly object? owner;
     private readonly int row;
     private readonly int bucket;
@@ -20,12 +21,14 @@ public readonly record struct NativeBattleLogicalCommandReference
         bucket = 0;
     }
 
-    internal NativeBattleLogicalCommandReference(NativeBattlePlacedModelPrimitives placement, int row, int bucket)
+    internal NativeBattleLogicalCommandReference(NativeBattlePlacedModelPrimitives placement, int row, int bucket, byte opcode)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)row, (uint)RowMask);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)bucket, (uint)BucketMask);
         owner = placement;
         this.row = row;
-        this.bucket = bucket;
+        // The native table bucket fits in the low bits. The admitted immutable row already supplied the opcode.
+        this.bucket = bucket | opcode << 24;
     }
 
     private NativeBattleLogicalCommandReference(object? owner, int row, int bucket)
@@ -44,10 +47,10 @@ public readonly record struct NativeBattleLogicalCommandReference
     internal bool HasModelPlacement => owner is NativeBattlePlacedModelPrimitives;
     public NativeBattlePrimitiveReference Packet => owner is NativeBattlePlacedModelPrimitives model ? model.ReadPacket(row) : Authored.Packet;
     public int WordOffset => owner is NativeBattlePlacedModelPrimitives ? 1 : Authored.WordOffset;
-    public byte Opcode => owner is NativeBattlePlacedModelPrimitives model ? (byte)(model.Batch.ReadWords(row)[1] >> 24) : Authored.Opcode;
+    public byte Opcode => owner is NativeBattlePlacedModelPrimitives ? (byte)((uint)bucket >> 24) : Authored.Opcode;
     public ushort Flags20 => owner is NativeBattlePlacedModelPrimitives model ? model.ReadFlags(row) : Authored.Flags20;
     public int? ModuleDraw => owner is NativeBattlePlacedModelPrimitives model ? model.ModuleDraw : Authored.ModuleDraw;
-    public int? OrderingBucket => owner is NativeBattlePlacedModelPrimitives ? bucket : Authored.OrderingBucket;
+    public int? OrderingBucket => owner is NativeBattlePlacedModelPrimitives ? bucket & BucketMask : Authored.OrderingBucket;
     public string? TextureSourceOwner => owner is NativeBattlePlacedModelPrimitives model ? model.TextureSourceOwner : Authored.TextureSourceOwner;
     public string? PresentationActorId => owner is NativeBattlePlacedModelPrimitives model ? model.Batch.ReadPresentationActorId(row) : Authored.PresentationActorId;
     public NativeBattleModelTextureOwner? ModelTextureOwner => owner is NativeBattlePlacedModelPrimitives model ? model.Batch.ReadModelTextureOwner(row) : Authored.ModelTextureOwner;
@@ -55,6 +58,8 @@ public readonly record struct NativeBattleLogicalCommandReference
     public NativeBattleSceneCapture? SceneCapture => owner is NativeBattlePlacedModelPrimitives model ? model.Batch.ReadSceneCapture(row) : Authored.SceneCapture;
     public NativeBattlePilotGeometryReference Pilot => owner is NativeBattlePlacedModelPrimitives model ? model.Batch.ReadPilot(row) : Authored.Pilot;
     public NativeBattlePilotVisualGeometry? PilotGeometry => Pilot.ToGeometry();
+    // Raw model storage admits posed polygons and pilot pages. Foreign surfaces belong to authored commands.
+    internal NativeBattleForeignSurface? ForeignSurface => owner is NativeBattlePlacedModelPrimitives ? null : Authored.Pilot.ForeignSurface;
 
     public ReadOnlySpan<uint> WordSpan => owner is NativeBattlePlacedModelPrimitives model ? model.Batch.ReadWords(row).AsSpan()[1..] : Authored.WordSpan;
     public ImmutableArray<uint> Words => owner is NativeBattlePlacedModelPrimitives model ? ReadModelCommandWords(model).ToImmutableArray() : Authored.Words;
@@ -78,7 +83,7 @@ public readonly record struct NativeBattleLogicalCommandReference
         switch (owner)
         {
             case NativeBattlePlacedModelPrimitives placement:
-                view.Read(placement, row, bucket);
+                view.Read(placement, row, bucket & BucketMask);
                 break;
             case NativeBattleLogicalCommand command:
                 view.Read(command);
@@ -103,7 +108,7 @@ public readonly record struct NativeBattleLogicalCommandReference
         NativeBattleImmutableSlice<uint> words = model.Batch.ReadWords(row);
         return new(model.ReadPacket(row), 1, (byte)(words[1] >> 24), words, words.Length - 1, model.ReadFlags(row), model.Batch.ReadVertexPayload4(row), model.ModuleDraw)
         {
-            OrderingBucket = bucket,
+            OrderingBucket = bucket & BucketMask,
             ProjectedCoordinateSlice = model.Batch.ReadProjectedCoordinates(row),
             TextureSourceOwner = model.TextureSourceOwner,
             ModelTextureOwner = model.Batch.ReadModelTextureOwner(row),

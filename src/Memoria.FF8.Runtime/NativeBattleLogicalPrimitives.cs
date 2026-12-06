@@ -1709,7 +1709,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                         packet.Placement is { } placement && ReferenceEquals(proxy.Placement, placement) && proxy.PlacementRow == packet.PlacementRow &&
                         coordinates.HasValue == packet.ProjectedCoordinates.HasValue)
                     {
-                        commands.Add(new(placement, packet.PlacementRow, bucket));
+                        commands.Add(new(placement, packet.PlacementRow, bucket, opcode));
                     }
                     else
                     {
@@ -1858,6 +1858,7 @@ public static class NativeBattleLogicalPasses
         NativeBattlePrimitiveDrawMode mode = context?.SynchronizeDrawMode(initial) ?? initial;
         NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder executed = new();
         ImmutableArray<uint>[] passes = [tables.PreprocessingHandlers, tables.FirstHandlers, tables.SecondHandlers];
+        NativeBattleSoftwarePrimitiveExecution? software = context as NativeBattleSoftwarePrimitiveExecution;
         for (byte pass = 0; pass < passes.Length; pass++)
         {
             if (pass == 1 && context?.HardwareEnabled == false)
@@ -1867,18 +1868,24 @@ public static class NativeBattleLogicalPasses
             using NativeBattlePhaseTiming.DetailScope passTiming = NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingPass0 + pass);
             context?.BeginPass(pass);
             SetCache(BeginTexturePass(GetCache(), pass));
+            ImmutableArray<uint> handlers = passes[pass];
             foreach (ref readonly NativeBattleLogicalCommandReference command in commands)
             {
                 // Captured pixels keep native consumer state while their image remains owned by the host renderer.
                 byte opcode = command.Opcode;
-                NativeBattleForeignSurface? foreignSurface = command.Pilot.ForeignSurface;
+                bool hasNormalHandler = handlers[opcode] != 0;
+                if (!hasNormalHandler && pass != 0 && (software is not null || context is null))
+                {
+                    continue;
+                }
+                NativeBattleForeignSurface? foreignSurface = command.ForeignSurface;
                 bool capturedSurface = foreignSurface?.Material is NativeBattleArenaCaptureMaterial;
                 if (foreignSurface is not null && !capturedSurface)
                 {
                     // A host material participates in ordering and depth, but owns no native page, palette or software command.
                     bool enabled = tables.FlaggedCommands[opcode] == 0 || ((context?.LiveMode ?? drawFlags) & 1) != 0;
                     byte materialPass = (opcode & 2) != 0 ? (byte)2 : (byte)1;
-                    if (pass == materialPass && enabled && passes[pass][opcode] != 0 && context?.HardwareEnabled != false)
+                    if (pass == materialPass && enabled && hasNormalHandler && context?.HardwareEnabled != false)
                     {
                         NativeBattlePrimitiveDrawMode materialMode = ClearTextureSelection(mode);
                         if (materialPass == 2 && (opcode & 0xE4) == 0x24)
@@ -1898,7 +1905,7 @@ public static class NativeBattleLogicalPasses
                 bool category = tables.FlaggedCommands[opcode] != 0;
                 uint liveMode = context?.LiveMode ?? drawFlags;
                 bool hardware = pass != 0 || context?.HardwareEnabled != false;
-                if (passes[pass][opcode] != 0 && (!category || (liveMode & 1) != 0 && hardware))
+                if (hasNormalHandler && (!category || (liveMode & 1) != 0 && hardware))
                 {
                     mode = mode.ExecuteWordSpan(opcode, command.WordSpan);
                     mode = ClearTextureSelection(mode);
@@ -1908,7 +1915,11 @@ public static class NativeBattleLogicalPasses
                         mode = ClearTextureSelection(context.SynchronizeDrawMode(mode));
                     }
                     NativeBattlePcTextureWindowSelection? selection = null;
-                    if ((context is null ? cache : context.GetTextureCache(command)) is { } currentCache)
+                    if (software is not null)
+                    {
+                        selection = software.SelectAndSetTextureCache(command, mode, pass);
+                    }
+                    else if ((context is null ? cache : context.GetTextureCache(command)) is { } currentCache)
                     {
                         (selection, currentCache) = SelectTexture(command, mode, pass, currentCache);
                         if (context is null)
@@ -2004,9 +2015,9 @@ public static class NativeBattleLogicalPasses
     private static NativeBattlePcTextureWindowCache? BeginTexturePass(NativeBattlePcTextureWindowCache? cache, byte pass) => pass == 1 ? cache?.Prepare464BD0().Cache : cache;
     private static NativeBattlePcTextureWindowCache? EndTexturePass(NativeBattlePcTextureWindowCache? cache, byte pass) => pass == 1 ? cache?.Flush465930() : cache;
 
-    private static (NativeBattlePcTextureWindowSelection? Selection, NativeBattlePcTextureWindowCache Cache) SelectTexture(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass, NativeBattlePcTextureWindowCache cache)
+    internal static (NativeBattlePcTextureWindowSelection? Selection, NativeBattlePcTextureWindowCache Cache) SelectTexture(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass, NativeBattlePcTextureWindowCache cache)
     {
-        if (command.Pilot.ForeignSurface is not null)
+        if (command.ForeignSurface is not null)
         {
             return (null, cache);
         }

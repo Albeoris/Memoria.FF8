@@ -125,12 +125,38 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         string actorId = owner.RequireActorId();
         NativeBattlePresentationTextureBank bank = RequireModelTexture(actorId);
         NativeBattlePcTextureWindowCache actorCache = cache ?? throw new InvalidDataException("A model texture command requires its selected actor cache.");
-        NativeBattlePcTextureWindowCache global = WithCacheControls(RequireGlobalCache(), actorCache);
+        PublishModelTextureCache(actorId, bank, RequireGlobalCache(), actorCache);
+    }
+
+    internal NativeBattlePcTextureWindowSelection? SelectAndSetTextureCache(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass)
+    {
+        if (command.ModelTextureOwner is not { } owner)
+        {
+            if (Cache is not { } globalCache)
+            {
+                return null;
+            }
+            var chosen = NativeBattleLogicalPasses.SelectTexture(command, mode, pass, globalCache);
+            Cache = chosen.Cache;
+            return chosen.Selection;
+        }
+
+        string actorId = owner.RequireActorId();
+        NativeBattlePresentationTextureBank bank = RequireModelTexture(actorId);
+        NativeBattlePcTextureWindowCache global = RequireGlobalCache();
+        var selected = NativeBattleLogicalPasses.SelectTexture(command, mode, pass, WithCacheControls(bank.Cache, global));
+        PublishModelTextureCache(actorId, bank, global, selected.Cache);
+        return selected.Selection;
+    }
+
+    private void PublishModelTextureCache(string actorId, NativeBattlePresentationTextureBank bank, NativeBattlePcTextureWindowCache global, NativeBattlePcTextureWindowCache actorCache)
+    {
+        NativeBattlePcTextureWindowCache controls = WithCacheControls(global, actorCache);
         if (!ReferenceEquals(bank.Cache, actorCache))
         {
             Textures = Textures.WithPresentationTextureCache(actorId, actorCache);
         }
-        Cache = global;
+        Cache = controls;
     }
 
     public void BeginPass(byte pass)

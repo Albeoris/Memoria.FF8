@@ -86,7 +86,7 @@ public sealed class NativeBattleLogicalCommandViewTests
         int emission = batch.BeginEmission(new("ally", null, null, default, false, false));
         batch.AddRaw(30, [0x04000000, 0x200000FF, 0, 8, 8 << 16], [80, 90, 100, 0], [], [], default, emission);
         NativeBattlePlacedModelPrimitives placement = new(batch.Freeze(), [new("off_B6D070", 0, 0)], 19, "replacement");
-        NativeBattleLogicalCommandReference raw = new(placement, 0, 30);
+        NativeBattleLogicalCommandReference raw = new(placement, 0, 30, 0x20);
         NativeBattleLogicalCommandReference authored = raw.ToCommand();
         _ = ResolveMany(raw, authored);
         long start = GC.GetAllocatedBytesForCurrentThread();
