@@ -7,6 +7,8 @@ public sealed partial class BattlePresentationProcess
 {
     // Submit the representable eighth-pixel canvas so resizing can reveal existing scene geometry.
     private static readonly NativeBattleGeometryViewport SceneGeometryViewport = new(short.MinValue / 8, short.MinValue / 8, ushort.MaxValue / 8, ushort.MaxValue / 8);
+    private static ReadOnlySpan<int> StageTableBases => [4126, 4122, NativeBattleGeometryPackets.MainSceneTableBase, 4382];
+    private static ReadOnlySpan<byte> StageDepthShifts => [8, 14, NativeBattleGeometryPackets.MainSceneDepthShift, 16];
     private ImmutableArray<NativeBattlePilotStageGroup> nativePilotStageGroups = [];
     private NativeBattlePrimitiveDrawMode? nativePilotStageDrawMode;
     private NativeBattleBodyPacketCycles? nativeBodyPacketCycles;
@@ -109,8 +111,8 @@ public sealed partial class BattlePresentationProcess
             nativeStageModelPackets = null;
         }
         ImmutableArray<NativeBattlePilotStageGroup>.Builder? stageGroups = null;
-        int[] bases = [4126, 4122, NativeBattleGeometryPackets.MainSceneTableBase, 4382];
-        byte[] shifts = [8, 14, NativeBattleGeometryPackets.MainSceneDepthShift, 16];
+        ReadOnlySpan<int> bases = StageTableBases;
+        ReadOnlySpan<byte> shifts = StageDepthShifts;
         for (int index = 0; index < 4; index++)
         {
             NativeBattleStageGroup group = stage.Groups[index];
