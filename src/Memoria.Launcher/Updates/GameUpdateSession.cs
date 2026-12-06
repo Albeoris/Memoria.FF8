@@ -25,6 +25,7 @@ internal sealed record UpdateResume(string GameDirectory, string SavePath, bool 
     {
         string path = IntentPath(root);
         UpdateInstaller.RejectLinks(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

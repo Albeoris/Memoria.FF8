@@ -492,6 +492,12 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Mantieni aggiornato il motore. I giochi installati restano utilizzabili offline.</value>
   </data>
+  <data name="Updates.ManualDownload" xml:space="preserve">
+    <value>Apri i download della versione</value>
+  </data>
+  <data name="Updates.ManualDownloadRequired" xml:space="preserve">
+    <value>Installa questa versione dalla pagina dei download.</value>
+  </data>
   <data name="Updates.RecompLauncherManaged" xml:space="preserve">
     <value>RecompLauncher gestisce gli aggiornamenti di Memoria.</value>
   </data>

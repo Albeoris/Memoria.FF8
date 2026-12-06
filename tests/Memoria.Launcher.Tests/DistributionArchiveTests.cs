@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 
 namespace Memoria.Launcher.Tests;
 
@@ -11,9 +12,9 @@ public sealed class DistributionArchiveTests
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(archive), "Set MEMORIA_FF8_DISTRIBUTION_PATH to validate a published distribution archive.");
         string rid = Environment.GetEnvironmentVariable("MEMORIA_FF8_DISTRIBUTION_RID") ?? Path.GetFileName(archive) switch
         {
-            "Memoria-FF8-linux-x64.tar.gz" => "linux-x64",
-            "Memoria-FF8-osx-x64.tar.gz" => "osx-x64",
-            "Memoria-FF8-osx-arm64.tar.gz" => "osx-arm64",
+            "Memoria-FF8-linux-x64.tar.gz" or "Memoria-FF8-linux-x64.zip" => "linux-x64",
+            "Memoria-FF8-osx-x64.tar.gz" or "Memoria-FF8-macos-x64.zip" => "osx-x64",
+            "Memoria-FF8-osx-arm64.tar.gz" or "Memoria-FF8-macos-arm64.zip" => "osx-arm64",
             _ => "win-x64"
         };
         string temporary = Path.Combine(Path.GetTempPath(), "Memoria.Distribution.Tests", Guid.NewGuid().ToString("N"));
@@ -22,8 +23,29 @@ public sealed class DistributionArchiveTests
         string prefix = mac ? "Contents/Resources/" : "";
         try
         {
-            PackageManifest.Extract(archive!, destination, rid);
+            if (archive!.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                string entry = rid switch
+                {
+                    "win-x64" => PackageManifest.LauncherPath,
+                    "linux-x64" => "Memoria.Launcher",
+                    _ => "Memoria.FF8.app/Contents/MacOS/Memoria.Launcher"
+                };
+                using FileStream input = File.OpenRead(archive);
+                UpdateRelease release = new(UpdateChannel.Release, "fixture", "fixture", DateTimeOffset.UtcNow, 0, input.Length, Convert.ToHexStringLower(SHA256.HashData(input)), null)
+                {
+                    RuntimeIdentifier = rid,
+                    UpdaterEntry = entry
+                };
+                UpdateBootstrapZip.Extract(archive, mac ? temporary : destination, release, TestContext.Current.CancellationToken);
+            }
+            else
+            {
+                PackageManifest.Extract(archive, destination, rid);
+            }
             PackageManifest manifest = PackageManifest.Read(destination);
+            manifest.ValidateTarget(rid);
+            PackageManifest.Verify(destination, manifest);
             Assert.NotEmpty(manifest.Files);
             PackageFile[] legacyWorkerFiles = manifest.Files.Where(file => file.Path.StartsWith(prefix + "Data/audio-host/", StringComparison.Ordinal)).ToArray();
             if (mac)

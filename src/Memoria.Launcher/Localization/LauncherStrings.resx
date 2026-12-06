@@ -492,6 +492,12 @@ If update recovery failed, keep the .memoria-update folder and its backups, clos
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Keep the engine up to date. Installed games remain playable offline.</value>
   </data>
+  <data name="Updates.ManualDownload" xml:space="preserve">
+    <value>Open release downloads</value>
+  </data>
+  <data name="Updates.ManualDownloadRequired" xml:space="preserve">
+    <value>Install this release from its download page.</value>
+  </data>
   <data name="Updates.RecompLauncherManaged" xml:space="preserve">
     <value>RecompLauncher manages Memoria updates.</value>
   </data>

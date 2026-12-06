@@ -22,6 +22,75 @@ public sealed class UpdateInstallerTests : IDisposable
     }
 
     [Fact]
+    public void OptionalLaunchUsesTheInstalledPackageWithOriginalArguments()
+    {
+        string[] original = ["--game-dir", "folder with spaces", "--other"];
+        PackageManifest manifest = PackageManifest.Read(root);
+        var loose = TargetVersionUpdate.CreateInstalledStartInfo(root, manifest, original);
+        Assert.Equal(Path.Combine(root, PackageManifest.LauncherPath), loose.FileName);
+        Assert.Equal(root, loose.WorkingDirectory);
+        Assert.Equal(original, loose.ArgumentList);
+
+        string destination = Path.Combine(root, "A different bundle.app");
+        var bundle = TargetVersionUpdate.CreateInstalledStartInfo(destination, manifest, original);
+        Assert.Equal("/usr/bin/open", bundle.FileName);
+        Assert.Equal(destination, bundle.WorkingDirectory);
+        Assert.Equal(new[] { "-a", destination, "--args" }.Concat(original), bundle.ArgumentList);
+    }
+
+    [Fact]
+    public void TargetVersionInstallsFreshAndRefusesAnUninventoriedDestination()
+    {
+        string source = Path.Combine(root, "verified package");
+        string destination = Path.Combine(root, "fresh install");
+        WritePackage(source, "verified", "Data/new.dll");
+        PackageManifest incoming = PackageManifest.Read(source);
+        TargetVersionUpdate.Install(source, destination, incoming);
+        Assert.Equal("verified", PackageManifest.Read(destination).BuildId);
+        PackageManifest.Verify(destination, incoming);
+        TargetVersionUpdate.Install(source, destination, incoming);
+        Assert.False(Directory.Exists(MacBundleUpdate.WorkPath(destination)));
+
+        string unowned = Path.Combine(root, "unrelated");
+        Write(unowned, "Data/valuable.txt", "keep");
+        string work = MacBundleUpdate.WorkPath(unowned);
+        Write(work, "journal.json", JsonSerializer.Serialize(new UpdateJournal([new("Data/valuable.txt", false)])));
+        Assert.Throws<IOException>(() => TargetVersionUpdate.Install(source, unowned, incoming));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(unowned, "Data/valuable.txt")));
+        Assert.False(File.Exists(Path.Combine(work, "rolled-back")));
+        Assert.Null(PackageManifest.LoadOptional(unowned));
+    }
+
+    [Fact]
+    public void TargetVersionRollsBackAFailedUpdateAndRetainsTheResumeSave()
+    {
+        string source = Path.Combine(root, "verified package");
+        WritePackage(source, "verified", "Data/new.dll");
+        PackageManifest incoming = PackageManifest.Read(source);
+        string save = Path.Combine(root, "preserved.ffsave");
+        File.WriteAllText(save, "retained state");
+        UpdateResume resume = new(Path.Combine(root, "Game"), save);
+        resume.Write(root);
+
+        Assert.Throws<IOException>(() => TargetVersionUpdate.Install(source, root, incoming, path =>
+        {
+            if (path == PackageManifest.ManifestPath)
+            {
+                throw new IOException("injected update interruption");
+            }
+        }));
+        AssertOriginalPackage();
+        Assert.Equal(resume, UpdateResume.Read(root));
+        Assert.Equal("retained state", File.ReadAllText(save));
+
+        TargetVersionUpdate.Install(source, root, incoming);
+        Assert.Equal("verified", PackageManifest.Read(root).BuildId);
+        AssertUnknownFiles();
+        Assert.Equal(resume, UpdateResume.Read(root));
+        PackageManifest.Verify(source, incoming);
+    }
+
+    [Fact]
     public void SuccessfulInstallationCarriesStandaloneSaveIntoAutomaticRestart()
     {
         string save = Path.Combine(root, "auto-update-unique.json");

@@ -81,7 +81,7 @@ internal static class UpdateInstaller
         return work;
     }
 
-    private static void ValidateCleanupTree(string directory)
+    internal static void ValidateCleanupTree(string directory)
     {
         RejectLinks(directory);
         foreach (string path in Directory.EnumerateFileSystemEntries(directory))

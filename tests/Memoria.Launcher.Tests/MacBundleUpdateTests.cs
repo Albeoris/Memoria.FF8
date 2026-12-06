@@ -63,6 +63,25 @@ public sealed class MacBundleUpdateTests : IDisposable
     }
 
     [Fact]
+    public void TargetVersionBundleSwapKeepsThePendingResumeIntentOutsideTheSignedBundle()
+    {
+        WriteBundle(Root, "old");
+        string source = Path.Combine(directory, "Downloaded.app");
+        WriteBundle(source, "new");
+        string save = Path.Combine(directory, "pending.ff8save");
+        File.WriteAllText(save, "pending standalone state");
+        UpdateResume resume = new(Path.Combine(directory, "Original Game"), save);
+        resume.Write(Root);
+
+        TargetVersionUpdate.Install(source, Root, PackageManifest.Read(source));
+
+        Assert.Equal("new", PackageManifest.Read(Root).BuildId);
+        Assert.Equal(resume, UpdateResume.Read(Root));
+        Assert.Equal("pending standalone state", File.ReadAllText(save));
+        Assert.Equal(["--resume-update"], UpdateInstaller.CreateRestartInfo(Root, recovery: false).ArgumentList);
+    }
+
+    [Fact]
     public void DirectGameAdoptsArtworkFromTheCommittedBackupBundle()
     {
         const string artwork = "Contents/Resources/Data/BundledMods/Memoria/Girl Next Door/GirlNextDoor.png";

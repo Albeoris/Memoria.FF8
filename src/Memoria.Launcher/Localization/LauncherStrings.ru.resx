@@ -492,6 +492,12 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Обновляйте движок. Установленные игры доступны без интернета.</value>
   </data>
+  <data name="Updates.ManualDownload" xml:space="preserve">
+    <value>Открыть загрузки выпуска</value>
+  </data>
+  <data name="Updates.ManualDownloadRequired" xml:space="preserve">
+    <value>Установите этот выпуск со страницы загрузок.</value>
+  </data>
   <data name="Updates.RecompLauncherManaged" xml:space="preserve">
     <value>Обновлениями Memoria управляет RecompLauncher.</value>
   </data>
