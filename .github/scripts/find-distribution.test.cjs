@@ -225,6 +225,19 @@ test('source and RID packaging queues feed a publication job without compilation
     assert.match(packageJob, /name: Validated package receipt \$\{\{ steps\.distribution\.outputs\.artifact-name \}\}/);
 });
 
+test('packaging and staged update checks can both use the pinned SDK', () => {
+    const workflow = require('node:fs').readFileSync('.github/workflows/build.yml', 'utf8');
+    const steps = workflow.split(/^      - /m).slice(1);
+    const probe = steps.findIndex(step => step.includes('Test-InstalledSdk.ps1'));
+    const setup = steps.findIndex(step => step.startsWith('uses: actions/setup-dotnet@'));
+    const transition = steps.findIndex(step => step.startsWith('name: Validate the staged desktop update'));
+    assert.ok(probe >= 0 && probe < setup && setup < transition);
+    assert.match(steps[probe], /^        if: steps\.distribution\.outputs\.reuse != 'true' \|\| github\.event_name != 'pull_request'\r?$/m);
+    assert.match(steps[setup], /^        if: steps\.sdk\.outputs\.available == 'false'\r?$/m);
+    assert.match(steps[setup], /^          global-json-file: global\.json\r?$/m);
+    assert.match(steps[transition], /^        if: github\.event_name != 'pull_request'\r?$/m);
+});
+
 test('pre-build validations run in dedicated bounded steps and respect artifact reuse', () => {
     const workflow = require('node:fs').readFileSync('.github/workflows/build.yml', 'utf8');
     const steps = workflow.split(/^      - /m).slice(1);
