@@ -242,6 +242,40 @@ public sealed class NativeBattleChoco100ActorPacketTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Hosted_body_attaches_material_once_without_changing_captured_packets(bool sceneCaptured)
+    {
+        NativeBattleModelTextureOwner material = new("enemy-6");
+        NativeBattleCureActorGeometry geometry = new(Mesh(), new(new byte?[16].ToImmutableArray()), AlreadyRelocated: true) { MaterialOwner = material };
+        NativeBattleActionMatrix camera = Identity with { Z = 1024 };
+        NativeBattleCameraProjection projection = Projection with { View = Identity };
+        NativeBattleChoco100Wave wave = new(512, 2048, 1024, 32, 1024);
+        NativeBattlePilotVisualIdentity identity = new(100, 17, 2, 3, 4);
+        using IDisposable? capture = sceneCaptured ? NativeBattleSceneCapture.Begin(NativeBattleSceneCaptureKind.Image) : null;
+        NativeBattleChoco100ActorDraw unbound = NativeBattleChoco100ActorPackets.Emit716DD0(geometry, [Identity], camera, projection, 0xFF102030, wave, NativeBattleEffectArena.Clear(), 0x20000, identity);
+        NativeBattleChoco100ActorDraw hosted = NativeBattleChoco100ActorPackets.Emit716DD0(geometry, [Identity], camera, projection, 0xFF102030, wave, NativeBattleEffectArena.Clear(), 0x20000, false, identity);
+
+        Assert.Equal(2, hosted.Packets.Attempts.Length);
+        Assert.Equal(unbound.Packets.AllocationBytes, hosted.Packets.AllocationBytes);
+        Assert.Equal(NativeBattleTestSnapshots.Json(unbound.Arena), NativeBattleTestSnapshots.Json(hosted.Arena));
+        for (int index = 0; index < hosted.Packets.Attempts.Length; index++)
+        {
+            NativeBattleGfGeometryAttempt expected = unbound.Packets.Attempts[index];
+            NativeBattleGfGeometryAttempt actual = hosted.Packets.Attempts[index];
+            Assert.Equal(expected.ByteOffsetRelative, actual.ByteOffsetRelative);
+            Assert.Equal(expected.Data.AsSpan(), actual.Data.AsSpan());
+            Assert.Equal(expected.WriteMask.AsEnumerable(), actual.WriteMask.AsEnumerable());
+            NativeBattleGeometryPrimitive packet = Assert.IsType<NativeBattleGeometryPrimitive>(actual.Primitive);
+            Assert.Same(sceneCaptured ? null : material, packet.ModelTextureOwner);
+            Assert.Same(NativeBattleSceneCapture.Current, packet.SceneCapture);
+            Assert.Equal(expected.Primitive!.PilotGeometry, packet.PilotGeometry);
+            Assert.Equal(expected.Primitive.Words.AsSpan(), packet.Words.AsSpan());
+            Assert.Equal(expected.Primitive.VertexPayload4.AsSpan(), packet.VertexPayload4.AsSpan());
+        }
+    }
+
     private static NativeBattleOriginalEffectState Effect(int baseOffset) => new(100, 99, new(100, 0x70D390, 0x70D370), null, null) { ResourcePointers = [new(0x255EAC8, baseOffset)] };
     private static NativeBattleChoco100ActorDraw Emit(NativeBattleRawMesh mesh, NativeBattleEffectArena arena) => NativeBattleChoco100ActorPackets.Emit716DD0(mesh, [Identity], Identity with { Z = 1024 }, Projection, 0xFF102030, new(0, 0, 0, 0, 0), arena, 0x20000);
     private static NativeBattleRawMesh Mesh() => new([new(new(0, 0, 0), 0), new(new(64, 0, 0), 0), new(new(0, 64, 0), 0), new(new(64, 64, 0), 0)], [Face(true), Face(false)]);

@@ -169,7 +169,7 @@ public sealed partial class BattlePresentationProcess
                 {
                     NativeBattleChoco100ActorDraw drawn = NativeBattleChoco100ActorPackets.Emit716DD0(geometry, bones, camera, projection, actor.Color40 ?? throw new NotSupportedException("Native Choco actor drawing requires its actual body color."), wave, current.Memory.Arena ?? throw new NotSupportedException("Native Choco actor drawing requires its current TIM work arena."), offset, wideProjection, NativeBattlePilotVisualLifetimes.Identity(100, task, checked(2 + geometry.AuthoredMesh)) with { ModelOwner = owner, ResourceGeneration = unchecked(NativeBattlePilotVisualLifetimes.EpochFor(resource) * 397 + geometry.AuthoredMesh) });
                     current = current with { Memory = current.Memory with { Arena = drawn.Arena } };
-                    current = AppendCommon(current, BindNativeModelMaterial(drawn.Packets, geometry.MaterialOwner));
+                    current = AppendCommon(current, drawn.Packets);
                 }
                 return secondary with { Task = drawnTask };
 

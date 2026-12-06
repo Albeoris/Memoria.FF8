@@ -15,7 +15,7 @@ public static class NativeBattleChoco100ActorPackets
 
     internal static NativeBattleChoco100ActorDraw Emit716DD0(NativeBattleCureActorGeometry geometry, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix contextCamera, NativeBattleCameraProjection projection, uint actorColor, NativeBattleChoco100Wave wave, NativeBattleEffectArena arena, int workArenaOffset, bool wideProjection, NativeBattlePilotVisualIdentity? pilotIdentity)
     {
-        return Emit(geometry.Mesh, bodyBones, contextCamera, projection, actorColor, wave, arena, workArenaOffset, wideProjection, geometry.AlreadyRelocated ? null : geometry.Binding, pilotIdentity);
+        return Emit(geometry.Mesh, bodyBones, contextCamera, projection, actorColor, wave, arena, workArenaOffset, wideProjection, geometry.AlreadyRelocated ? null : geometry.Binding, pilotIdentity, geometry.MaterialOwner);
     }
 
     public static NativeBattleVector DeformVertex(NativeBattleVector vertex, NativeBattleChoco100Wave wave)
@@ -29,10 +29,10 @@ public static class NativeBattleChoco100ActorPackets
 
     public static NativeBattleChoco100ActorDraw Emit716DD0(NativeBattleRawMesh mesh, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix contextCamera, NativeBattleCameraProjection projection, uint actorColor, NativeBattleChoco100Wave wave, NativeBattleEffectArena arena, int workArenaOffset, NativeBattleModelTextureBinding? textureBinding = null, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
-        return Emit(mesh, bodyBones, contextCamera, projection, actorColor, wave, arena, workArenaOffset, false, textureBinding, pilotIdentity);
+        return Emit(mesh, bodyBones, contextCamera, projection, actorColor, wave, arena, workArenaOffset, false, textureBinding, pilotIdentity, null);
     }
 
-    private static NativeBattleChoco100ActorDraw Emit(NativeBattleRawMesh mesh, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix contextCamera, NativeBattleCameraProjection projection, uint actorColor, NativeBattleChoco100Wave wave, NativeBattleEffectArena arena, int workArenaOffset, bool wideProjection, NativeBattleModelTextureBinding? textureBinding, NativeBattlePilotVisualIdentity? pilotIdentity)
+    private static NativeBattleChoco100ActorDraw Emit(NativeBattleRawMesh mesh, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix contextCamera, NativeBattleCameraProjection projection, uint actorColor, NativeBattleChoco100Wave wave, NativeBattleEffectArena arena, int workArenaOffset, bool wideProjection, NativeBattleModelTextureBinding? textureBinding, NativeBattlePilotVisualIdentity? pilotIdentity, NativeBattleModelTextureOwner? material)
     {
         mesh.Validate();
         arena.Validate();
@@ -72,6 +72,9 @@ public static class NativeBattleChoco100ActorPackets
             }
         }
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
+        Span<NativeBattleModuleProjectedVertex> corners = stackalloc NativeBattleModuleProjectedVertex[4];
+        Span<uint> words = stackalloc uint[10];
+        Span<byte> packetBytes = stackalloc byte[40];
         int allocation = 0;
         int polygonIdentity = -1;
         //Only the original plain FT3 and FT4 directories are visited, in that order.
@@ -80,7 +83,6 @@ public static class NativeBattleChoco100ActorPackets
             polygonIdentity++;
             ImmutableArray<byte> source = textureBinding is null ? polygon.Bytes : NativeBattleRawGeometryPackets.Relocate507550(polygon, textureBinding);
             int count = polygon.Quad ? 4 : 3;
-            NativeBattleModuleProjectedVertex[] corners = new NativeBattleModuleProjectedVertex[count];
             for (int corner = 0; corner < count; corner++)
             {
                 int index = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan().Slice(corner * 2)) & 0xFFF;
@@ -91,29 +93,37 @@ public static class NativeBattleChoco100ActorPackets
                 continue;
             }
             int length = polygon.Quad ? 40 : 32;
-            SkinWrites packet = new(length, allocation);
-            packet.Word(0, polygon.Quad ? 0x09000000u : 0x07000000u);
+            words[0] = polygon.Quad ? 0x09000000u : 0x07000000u;
             uint color = (polygon.Quad ? 0x2C000000u : 0x24000000u) | (actorColor & 0xFFFFFF);
             if ((source[15] & 2) != 0)
             {
                 color |= 0x02000000;
             }
-            packet.Word(4, color);
-            packet.Word(8, corners[0].Screen);
-            packet.Word(12, BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan().Slice(8)));
-            packet.Word(16, corners[1].Screen);
-            packet.Word(20, BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan().Slice(12)));
-            packet.Word(24, corners[2].Screen);
-            packet.Word16(28, BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan().Slice(polygon.Quad ? 16 : 6)));
+            words[1] = color;
+            words[2] = corners[0].Screen;
+            words[3] = BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan()[8..]);
+            words[4] = corners[1].Screen;
+            words[5] = BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan()[12..]);
+            words[6] = corners[2].Screen;
+            words[7] = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan()[(polygon.Quad ? 16 : 6)..]);
             if (polygon.Quad)
             {
-                packet.Word(32, corners[3].Screen);
-                packet.Word16(36, BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan().Slice(18)));
+                words[8] = corners[3].Screen;
+                words[9] = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan()[18..]);
             }
-            int depthSum = unchecked(corners.Sum(vertex => (int)vertex.Depth));
+            ReadOnlySpan<uint> packetWords = words[..(length / sizeof(uint))];
+            for (int word = 0; word < packetWords.Length; word++)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(packetBytes[(word * sizeof(uint))..], packetWords[word]);
+            }
+            int depth0 = corners[0].Depth;
+            int depth1 = corners[1].Depth;
+            int depth2 = corners[2].Depth;
+            int depth3 = polygon.Quad ? corners[3].Depth : 0;
+            int depthSum = depth0 + depth1 + depth2 + depth3;
             int bucket = 17 + (polygon.Quad ? depthSum >> 6 : (depthSum / 3) >> 4);
-            ImmutableArray<int> depths = corners.Select(vertex => (int)vertex.Depth).ToImmutableArray();
-            NativeBattleGeometryPrimitive primitive = new(bucket, packet.Words(), polygon.Quad ? depths : depths.Add(0));
+            NativeBattleSceneCapture? sceneCapture = NativeBattleSceneCapture.Current;
+            NativeBattlePilotVisualGeometry? visual = null;
             if (pilotIdentity is { } identity)
             {
                 System.Numerics.Vector3 World(int corner)
@@ -121,9 +131,19 @@ public static class NativeBattleChoco100ActorPackets
                     int vertex = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan().Slice(corner * 2)) & 0xFFF;
                     return NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(contextCamera, reached![vertex]), projection);
                 }
-                primitive = primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 397 + polygonIdentity) }, World(0), World(1), World(2), polygon.Quad ? World(3) : default, checked((byte)count)) { SourceDepths = new(depths[0], depths[1], depths[2], polygon.Quad ? depths[3] : 0), UseSourceDepths = true } };
+                visual = new(identity with { Primitive = unchecked(identity.Primitive * 397 + polygonIdentity) }, World(0), World(1), World(2), polygon.Quad ? World(3) : default, checked((byte)count))
+                {
+                    SourceDepths = new(depth0, depth1, depth2, depth3),
+                    UseSourceDepths = true
+                };
             }
-            attempts.Add(packet.Attempt(primitive));
+            NativeBattleGeometryPrimitive primitive = new(bucket, ImmutableArray.Create(packetWords), ImmutableArray.Create(depth0, depth1, depth2, depth3))
+            {
+                PilotGeometry = visual,
+                SceneCapture = sceneCapture,
+                ModelTextureOwner = sceneCapture is null && visual?.ForeignSurface is null ? material : null
+            };
+            attempts.Add(new(allocation, ImmutableArray.Create((ReadOnlySpan<byte>)packetBytes[..length]), NativeBattleGeometryPackets.RawPhysicalWriteMask(polygon.Quad), primitive));
             allocation = checked(allocation + length);
         }
         return new(arena, new(attempts.ToImmutable(), allocation));
