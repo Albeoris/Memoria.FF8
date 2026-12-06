@@ -435,6 +435,9 @@ internal sealed partial class RecreateGame
                 Console.Error.WriteLine(exception);
             }
         }
+        battleEntryTransition = null;
+        battleEntryPreparation = null;
+        autoPlayBattleEntryPreparation = null;
         battleEntryGradient?.Dispose();
         battleEntryPrevious?.Dispose();
         battleEntryNext?.Dispose();

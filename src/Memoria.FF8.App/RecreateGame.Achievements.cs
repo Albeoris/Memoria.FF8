@@ -108,9 +108,12 @@ internal sealed partial class RecreateGame
         }
         try
         {
-            bool writeComplete = CompleteAchievementWrite(force);
-            bool deliveryReady = achievements.PumpDelivery(deferWrites: !force);
-            if (observeOriginalAchievements && (force || DateTime.UtcNow >= nextOriginalAchievementObservation))
+            // Battle preparation reads the suspended session until the game thread publishes it.
+            // Keep pumping the platform while leaving gameplay receipts in the session.
+            bool preparingBattleEntry = battleEntryTransition is not null || autoPlayBattleEntryPreparation is not null;
+            bool writeComplete = !preparingBattleEntry && CompleteAchievementWrite(force);
+            bool deliveryReady = achievements.PumpDelivery(deferWrites: preparingBattleEntry || !force);
+            if (!preparingBattleEntry && observeOriginalAchievements && (force || DateTime.UtcNow >= nextOriginalAchievementObservation))
             {
                 session.ObserveOriginalAchievements(nativeLanguage12: false);
                 nextOriginalAchievementObservation = DateTime.UtcNow.AddSeconds(1);

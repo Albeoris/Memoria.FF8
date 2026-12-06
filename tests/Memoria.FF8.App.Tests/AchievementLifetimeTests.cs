@@ -148,6 +148,50 @@ public sealed class AchievementLifetimeTests
     }
 
     [Fact]
+    public void BattleEntryKeepsItsSuspendedStateUntilThePreviousVictoryCanBeAcknowledged()
+    {
+        BattleKillTotalObservedEvent victory = new(new("kills/3"), new("battle-results/previous-encounter"), 3, BattleOutcome.Victory, BattleRewardPolicy.NativeCombat, 0);
+        GameSession session = new(new GameState { PendingAchievementObservations = [victory] });
+        using RecreateGame game = new(new LaunchOptions { MuteAudio = true, AchievementsLocalOnly = true }, session);
+        DelayedRepository repository = new();
+        CountingBackend backend = new();
+        AchievementService service = InstallDrawService(game, repository, backend);
+        try
+        {
+            Update(game);
+            Assert.True(repository.Started.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            BattleEncounterOccurrence nextEncounter = new("next-encounter", 0, new string('A', 64), SceneKind.WorldMap, 512, 0, new string('B', 64), null);
+            session.SetPendingBattleEncounter(nextEncounter);
+            GameState suspended = session.State;
+            NativeBattleEntryTransitionConstants constants = new(0.5f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            Set(game, "battleEntryTransition", new NativeBattleEntryTransition(new([512], constants), 512, 1, 2));
+
+            repository.Release.Set();
+            ForceUpdate(game);
+
+            Assert.Same(suspended, session.State);
+            Assert.Equal(victory, Assert.Single(session.State.PendingAchievementObservations));
+            Assert.True(service.HasPendingProfileWrite);
+            Assert.Equal(2, backend.Pumps);
+
+            Set(game, "battleEntryTransition", null);
+            ForceUpdate(game);
+
+            Assert.Same(nextEncounter, session.State.PendingBattleEncounter);
+            Assert.Empty(session.State.PendingAchievementObservations);
+            Assert.False(service.HasPendingProfileWrite);
+            Assert.Equal(3, service.Get(AchievementRegistry.EnemiesDefeated100).Counter);
+            AchievementProfile written = Assert.Single(repository.Writes);
+            Assert.Contains(victory.EventId.Value, written.Receipts[victory.ContextId.Value]);
+        }
+        finally
+        {
+            Set(game, "battleEntryTransition", null);
+            repository.Release.Set();
+        }
+    }
+
+    [Fact]
     public void FailedStockDrawWriteKeepsTheReceiptAndRetriesOnceBeforeProfileSwitch()
     {
         GameSession session = new(new GameState());
