@@ -1,11 +1,22 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using static Memoria.FF8.Runtime.NativeBattleEffect187Profile;
 
 namespace Memoria.FF8.Runtime;
 
+internal readonly record struct NativeBattleEffect187ModelObject(ImmutableArray<ushort> Counts, int First, int End);
+internal sealed record NativeBattleEffect187ModelGeometry(ImmutableArray<NativeBattleRawMesh> Meshes, ImmutableArray<NativeBattleEffect187ModelObject> Objects);
+
 public static partial class NativeBattleEffect187Controller
 {
+    internal static NativeBattleEffect187ModelGeometry DecodeOwnedModelGeometry(NativeBattleRawGeometryRead read, int boneCount)
+    {
+        ImmutableArray<NativeBattleEffect187ModelObject>.Builder objects = ImmutableArray.CreateBuilder<NativeBattleEffect187ModelObject>();
+        ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read(read, boneCount, (_, counts, first, end) => objects.Add(new(counts, first, end)));
+        return new(meshes, objects.ToImmutable());
+    }
+
     public static NativeBattleEffect187Frame DrawOwnedModel64A2A0(NativeBattleEffect187Frame frame, NativeBattleEffect187Resources resources, NativeBattleEffect187Inputs inputs, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
         NativeBattleCactuarRawModelState model = RequireModel(frame);
@@ -37,38 +48,43 @@ public static partial class NativeBattleEffect187Controller
         if (gate.Draw)
         {
             process = process.PublishModelColor(color);
-            Dictionary<int, (ImmutableArray<ushort> Counts, int First, int End)> metadata = [];
             int geometryLength = resource.Section(2) - resource.Section(1);
-            NativeBattleEffectArena geometry = ReadBytes(frame, geometryAddress, geometryLength);
-            ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read((offset, count) =>
+            NativeBattleEffectArena geometry;
+            int geometryOffset;
+            if (IsSingleCommonRange(frame, geometryAddress, geometryLength))
             {
-                if (offset < 0 || count < 0 || offset > geometryLength - count)
-                {
-                    throw new InvalidDataException("Effect187 model drawing leaves its actual geometry owner.");
-                }
-                return geometry.Read(offset, count);
-            }, resource.PoseSource.BoneCount, (index, counts, first, end) => metadata.Add(index, (counts, first, end)));
-            uint firstPacket = BinaryPrimitives.ReadUInt32LittleEndian(RequireStaging(frame).Read(0x1D8E054, 4));
-            for (int objectIndex = 0; objectIndex < meshes.Length; objectIndex++)
+                geometry = frame.Memory.Arena ?? throw new NotSupportedException("Effect187 requires its current COMMON owner.");
+                geometryOffset = checked((int)(geometryAddress - CommonAddress));
+            }
+            else
+            {
+                geometry = ReadBytes(frame, geometryAddress, geometryLength);
+                geometryOffset = 0;
+            }
+            NativeBattleEffect187ModelGeometry decoded = inputs.ModelGeometry?.Read(geometryAddress, resource.PoseSource.BoneCount, ReadGeometry) ?? DecodeOwnedModelGeometry(ReadGeometry, resource.PoseSource.BoneCount);
+            uint firstPacket = RequireStaging(frame).ReadUInt32(0x1D8E054);
+            for (int objectIndex = 0; objectIndex < decoded.Meshes.Length; objectIndex++)
             {
                 if ((mask & (1u << (objectIndex & 31))) == 0)
                 {
                     continue;
                 }
-                NativeBattleRawMesh mesh = meshes[objectIndex];
+                NativeBattleRawMesh mesh = decoded.Meshes[objectIndex];
                 foreach (NativeBattleRawVertexGroup group in mesh.PackedVertexGroups ?? throw new NotSupportedException("Effect187 model requires its actual packed vertex groups."))
                 {
                     frame = LoadMatrix(frame, ReadPacked(frame, checked(skeleton + 32u + (uint)(group.Bone * 48))));
                 }
-                var layout = metadata[objectIndex];
+                NativeBattleEffect187ModelObject layout = decoded.Objects[objectIndex];
                 context = context.Write(0x20, BitConverter.GetBytes(checked(geometryAddress + (uint)layout.First)));
                 for (int group = 0; group < 4; group++)
                 {
                     context = context.Write(0x28 + group * 2, BitConverter.GetBytes(layout.Counts[group]));
                 }
                 int length = checked(mesh.Vertices.Length * 8);
-                (byte[] previous, _) = ReadBytes(frame, scratchAddress, length).ReadSnapshot(0, length);
-                NativeBattleRawModelBodyDraw drawn = NativeBattleRawModelBodyDrawing.Draw5099D0(mesh, bones, inputs.ReadProjection(frame), color, 1, previous.ToImmutableArray(), inputs.Colors, 4, pilotIdentity: pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + objectIndex), ResourceGeneration = geometryAddress } : null);
+                (byte[] previous, _) = IsSingleCommonRange(frame, scratchAddress, length)
+                    ? (frame.Memory.Arena ?? throw new NotSupportedException("Effect187 requires its current COMMON owner.")).ReadSnapshot(checked((int)(scratchAddress - CommonAddress)), length)
+                    : ReadBytes(frame, scratchAddress, length).ReadSnapshot(0, length);
+                NativeBattleRawModelBodyDraw drawn = NativeBattleRawModelBodyDrawing.Draw5099D0(mesh, bones, inputs.ReadProjection(frame), color, 1, ImmutableCollectionsMarshal.AsImmutableArray(previous), inputs.Colors, 4, pilotIdentity: pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + objectIndex), ResourceGeneration = geometryAddress } : null);
                 if (drawn.ProjectedBytesWritten != 0)
                 {
                     frame = WriteBytes(frame, scratchAddress, NativeBattleEffectArena.Clear().Write(0, drawn.ProjectedScratch.AsSpan().Slice(0, drawn.ProjectedBytesWritten)), drawn.ProjectedBytesWritten);
@@ -77,6 +93,15 @@ public static partial class NativeBattleEffect187Controller
                 allocated = checked(allocated + drawn.Packets.AllocationBytes);
                 process = process.Publish50FDF0(checked(firstPacket + (uint)allocated), checked(geometryAddress + (uint)layout.End));
             }
+
+            void ReadGeometry(int offset, Span<byte> destination)
+            {
+                if (offset < 0 || offset > geometryLength - destination.Length)
+                {
+                    throw new InvalidDataException("Effect187 model drawing leaves its actual geometry owner.");
+                }
+                geometry.ReadInto(checked(geometryOffset + offset), destination);
+            }
         }
         frame = frame with { Memory = frame.Memory with { PrimitiveProcess = process } };
         frame = PublishContext(frame, temporary, context, 76);
@@ -84,4 +109,7 @@ public static partial class NativeBattleEffect187Controller
         frame = PublishModelPose(frame, resources);
         return Release(frame, 76);
     }
+
+    private static bool IsSingleCommonRange(NativeBattleEffect187Frame frame, uint address, int length) =>
+        RegionLength(frame, address, length, out int pool, out int stateKind) == length && pool == -1 && stateKind == 1;
 }

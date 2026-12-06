@@ -9,7 +9,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Effect187 body requires its current camera.");
         NativeBattleCameraProjection projection = camera.Projection ?? throw new NotSupportedException("Effect187 body requires its current projection.");
         NativeBattleFileStaging staging = frame.Staging ?? throw new NotSupportedException("Effect187 body requires its current addressed memory.");
-        NativeDeformedBodyBridge current = new(frame.Memory, frame.Effect, frame.Random, graphics, graphics.ActorModels.Get(actor), staging, NativeDeformedBodyView(staging, temporaryAddress, 464), temporaryAddress);
+        NativeDeformedBodyBridge current = new(frame.Memory, frame.Effect, frame.Random, graphics, graphics.ActorModels.Get(actor), staging, NativeBattleTemporaryMemory.ReadView(staging, temporaryAddress, 464), temporaryAddress);
         NativeBattleActionMatrix world = current.Model.GeometryWorldMatrix ?? throw new NotSupportedException("Effect187 body requires its current world matrix.");
         if (ReadNativeGraphicsForeignModel(graphics, actor) is { } foreign)
         {
@@ -34,40 +34,50 @@ public sealed partial class BattlePresentationProcess
         NativeBattleEffectArena context = PutMatrix(current.Temporary, 0x190, NativeBattleGfMatrices.Compose56C2F0(view, world));
         context = PutMatrix(context, 0x1B0, NativeBattleGfMatrices.Compose56C2F0(view, offsetWorld.ReadMatrix()));
         context = context.Write(4, BitConverter.GetBytes(scratchAddress)).Write(0x10, BitConverter.GetBytes((current.Model.SequenceState ?? throw new NotSupportedException("Effect187 body requires its current object mask.")).MeshMask124)).Write(0x18, BitConverter.GetBytes(current.Model.Color40 ?? throw new NotSupportedException("Effect187 body requires its current packed color.")));
-        current = Draw(current with { Temporary = context }, false, NativeBattleBodyBoneMatrices.Require(current.Model, source));
-        current = RestoreNativeDeformedBody(current, source, false);
+        NativeBattleResourcePointer pointer = NativeDeformedGeometryPointer(current, false);
+        NativeDeformedBodyBridge retainedGeometry = current;
+        NativeBattleModelGeometrySource geometrySource = NativeBattleModelGeometrySource.Open(NativeModelCpuResources ?? throw new NotSupportedException("Model drawing requires its current CPU owner."), current.Staging, pointer, (offset, length) => ReadNativeDeformedGeometry(retainedGeometry, pointer, offset, length));
+        int start = current.Memory.PrimitiveProcess?.ByteCursor ?? throw new NotSupportedException("Effect187 body requires its actual ordinary COMMON cursor.");
+        ImmutableArray<NativeBattleActionMatrix> matrices = NativeBattleBodyBoneMatrices.Require(current.Model, source);
+        ImmutableArray<NativeBattlePackedMatrix32>.Builder packedBones = ImmutableArray.CreateBuilder<NativeBattlePackedMatrix32>(matrices.Length);
+        foreach (NativeBattleActionMatrix matrix in matrices)
+        {
+            packedBones.Add(NativeBattlePackedMatrix32.FromMatrix(matrix, null));
+        }
+        NativeBattleEffect167BodyStep drawn = NativeBattleEffect167BodyDrawing.Draw(current.Memory, context, temporaryAddress, geometrySource, packedBones.MoveToImmutable(), NativeBattleTemporaryMemory.ReadView(current.Staging, scratchAddress, scratchLength), scratchLength, projection, resources.BodyClipMapping, start, 17, 2, pilotIdentity: pilotIdentity is { } identity ? identity with { ResourceGeneration = geometrySource.PresentationIdentity } : null);
+        current = current with { Memory = drawn.Memory, Temporary = drawn.Temporary464, Staging = NativeBattleTemporaryMemory.PublishView(current.Staging, scratchAddress, drawn.Scratch, scratchLength) };
+        // A rejected attempt writes at the current cursor and never advances it. The next
+        // attempt can observe those stores, but cannot read the OT header of an earlier accepted packet.
+        int allocated = 0;
+        foreach (NativeBattleGfGeometryAttempt attempt in drawn.Batch.Attempts)
+        {
+            if (attempt.ByteOffsetRelative != allocated)
+            {
+                throw new InvalidDataException("Effect187 clipped packet order lost its current ordinary cursor.");
+            }
+            if (attempt.Primitive is not null)
+            {
+                allocated = checked(allocated + attempt.PacketLength);
+            }
+        }
+        if (allocated != drawn.Batch.AllocationBytes)
+        {
+            throw new InvalidDataException("Effect187 body packet allocation differs from its ordinary cursor advance.");
+        }
+        if (!drawn.Batch.Attempts.IsEmpty)
+        {
+            current = Deliver(current, drawn.Batch);
+        }
         current = current with { Staging = NativeBattleTemporaryMemory.PublishResourceView(current.Staging, temporaryAddress, current.Temporary, 464) };
+        current = RestoreNativeDeformedBody(current, source, false);
         return (current.Graphics with { ActorModels = current.Graphics.ActorModels.Set(actor, current.Model) }, frame with { Memory = current.Memory, Staging = current.Staging });
 
-        NativeDeformedBodyBridge Deliver(NativeDeformedBodyBridge value, NativeBattleGfGeometryBatch batch)
+        static NativeDeformedBodyBridge Deliver(NativeDeformedBodyBridge value, NativeBattleGfGeometryBatch batch)
         {
             NativeBattlePrimitiveFrame primitive = value.Graphics.PrimitiveFrame ?? throw new NotSupportedException("Effect187 body requires its current ordering table.");
             NativeBattlePrimitiveProcess process = value.Memory.PrimitiveProcess ?? throw new NotSupportedException("Effect187 body requires its ordinary packet cursor.");
             NativeBattleCommonPacketWrite written = NativeBattleCommonPacketDelivery.Deliver(process, primitive.Pending, batch);
             return value with { Memory = value.Memory with { PrimitiveProcess = written.Process }, Graphics = value.Graphics with { PrimitiveFrame = primitive with { Pending = written.Ordering } } };
-        }
-
-        NativeDeformedBodyBridge Draw(NativeDeformedBodyBridge value, bool linked, ImmutableArray<NativeBattleActionMatrix> matrices)
-        {
-            NativeBattleResourcePointer pointer = NativeDeformedGeometryPointer(value, linked);
-            NativeBattleModelGeometrySource geometrySource = NativeBattleModelGeometrySource.Open(NativeModelCpuResources ?? throw new NotSupportedException("Model drawing requires its current CPU owner."), value.Staging, pointer, (offset, length) => ReadNativeDeformedGeometry(value, pointer, offset, length));
-            int start = value.Memory.PrimitiveProcess?.ByteCursor ?? throw new NotSupportedException("Effect187 body requires its actual ordinary COMMON cursor.");
-            NativeBattleEffect167BodyStep drawn = NativeBattleEffect167BodyDrawing.Draw(value.Memory, value.Temporary, temporaryAddress, geometrySource, matrices.Select(matrix => NativeBattlePackedMatrix32.FromMatrix(matrix, null)).ToImmutableArray(), NativeDeformedBodyView(value.Staging, scratchAddress, scratchLength), scratchLength, projection, Enumerable.Range(0, 56).Select(index => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(resources.ReadStatic(0xE4206C + (uint)(index * 4), 4))).ToImmutableArray(), start, 17, 2, pilotIdentity: pilotIdentity is { } identity ? identity with { ResourceGeneration = geometrySource.PresentationIdentity } : null);
-            value = value with { Memory = drawn.Memory, Temporary = drawn.Temporary464, Staging = NativeBattleTemporaryMemory.PublishView(value.Staging, scratchAddress, drawn.Scratch, scratchLength) };
-            foreach (NativeBattleGfGeometryAttempt attempt in drawn.Batch.Attempts)
-            {
-                if (value.Memory.PrimitiveProcess!.ByteCursor != start + attempt.ByteOffsetRelative)
-                {
-                    throw new InvalidDataException("Effect187 clipped packet order lost its current ordinary cursor.");
-                }
-                value = Deliver(value, new([attempt with { ByteOffsetRelative = 0 }], attempt.Primitive is null ? 0 : attempt.PacketLength));
-            }
-            if (value.Memory.PrimitiveProcess!.ByteCursor != start + drawn.Batch.AllocationBytes)
-            {
-                throw new InvalidDataException("Effect187 body packet allocation differs from its ordinary cursor advance.");
-            }
-            return value with { Staging = NativeBattleTemporaryMemory.PublishResourceView(value.Staging, temporaryAddress, value.Temporary, 464) };
-
         }
 
         static NativeBattleEffectArena PutMatrix(NativeBattleEffectArena destination, int offset, NativeBattleActionMatrix matrix)
@@ -76,7 +86,5 @@ public sealed partial class BattlePresentationProcess
             destination = destination.Write(offset, packed.Bytes.AsSpan(0, 18));
             return destination.Write(offset + 20, packed.Bytes.AsSpan(20, 12));
         }
-
-
     }
 }

@@ -12,6 +12,7 @@ public sealed record NativeBattleEffect187Inputs(NativeBattleSummonColors Colors
     public bool CapturePresentation { get; init; }
     public NativeBattlePrimitiveCapabilities? PrimitiveCapabilities { get; init; }
     public Func<NativeBattleEffect187Frame, uint, uint>? ReadColor { get; init; }
+    internal NativeBattleDecodedGeometryCache<NativeBattleEffect187ModelGeometry>? ModelGeometry { get; init; }
 }
 
 public abstract record NativeBattleEffect187Operation

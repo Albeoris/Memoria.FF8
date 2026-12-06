@@ -7,11 +7,17 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private NativeBattleDecodedGeometryCache<NativeBattleEffect187ModelGeometry>? odinModelGeometry;
+
     private NativeBattleGraphicsState EnterNativeEffect187(NativeBattleGraphicsState graphics) => RunNativeEffect187(graphics, true);
     private NativeBattleGraphicsState AdvanceNativeEffect187(NativeBattleGraphicsState graphics) => RunNativeEffect187(graphics, false);
 
     private NativeBattleGraphicsState RunNativeEffect187(NativeBattleGraphicsState graphics, bool initialize)
     {
+        if (initialize)
+        {
+            odinModelGeometry = null;
+        }
         NativeBattleOriginalEffectState effect = (graphics.OriginalEffect ?? throw new NotSupportedException("Effect187 requires its selected original effect.")) with { PresentationPackets = [] };
         NativeBattleEffect187Resources resources = effect.Binding.Effect187Resources ?? throw new NotSupportedException("Effect187 requires its original resources.");
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Effect187 requires its current process memory.");
@@ -23,9 +29,14 @@ public sealed partial class BattlePresentationProcess
         {
             CapturePresentation = true,
             PrimitiveCapabilities = this.resources.NativeGraphics?.PrimitiveCapabilities ?? throw new NotSupportedException("Effect187 requires its actual primitive capabilities."),
-            ReadColor = (_, address) => address == 0xB8B7D8 ? (NativeStage?.ModelColors ?? throw new NotSupportedException("Effect187 requires its current stage model colors.")).Color40 : throw new NotSupportedException("Effect187 selected an unsupported color owner.")
+            ReadColor = (_, address) => address == 0xB8B7D8 ? (NativeStage?.ModelColors ?? throw new NotSupportedException("Effect187 requires its current stage model colors.")).Color40 : throw new NotSupportedException("Effect187 selected an unsupported color owner."),
+            ModelGeometry = odinModelGeometry ??= new(1, DecodeOwnedModelGeometry)
         };
         frame = initialize ? Initialize(frame, resources, inputs) : NativeBattleEffect187Controller.Advance(frame, resources, inputs);
+        if (frame.Effect.ReturnedDescriptor == 0)
+        {
+            odinModelGeometry = null;
+        }
         int commonEnd = frame.Memory.PrimitiveProcess?.ByteCursor ?? throw new NotSupportedException("Effect187 lost its actual callback COMMON cursor.");
         frame = frame with { State = frame.State with { CommonPacketStart = commonStart, CommonPacketEnd = commonEnd }, Effect = frame.Effect with { PresentationPackets = presentationPackets.Capture() } };
         Publish(frame);

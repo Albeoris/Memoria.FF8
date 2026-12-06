@@ -1,17 +1,31 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using static Memoria.FF8.Runtime.NativeBattleEffect187Profile;
 
 namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleEffect187Resources(NativeBattleEffectHeapAllocation Texture, NativeBattleEffectHeapAllocation Camera, NativeBattleEffectHeapAllocation Vibration, ImmutableArray<NativeBattleEffectFileAsset> Files, ImmutableDictionary<uint, NativeBattleStaticMeshResource> Meshes, ImmutableDictionary<uint, NativeBattleModuleResource> Sprites, ImmutableArray<uint> Sounds, uint StreamNumber)
 {
+    private sealed record ClipMapping(ImmutableArray<uint> Entries);
+    private static readonly ConditionalWeakTable<NativeBattleEffect187Resources, ClipMapping> BodyClipMappings = new();
     public required NativeBattleEffectOwnedModelResource OwnedModel { get; init; }
     public required ImmutableArray<byte> ScrollPixels { get; init; }
     public required ImmutableArray<byte> ScrollRectangle { get; init; }
     public required ImmutableDictionary<uint, ImmutableArray<byte>> StaticFronts { get; init; }
     public bool RemasteredTextureLayout { get; init; }
     internal int TextureArenaOffset => RemasteredTextureLayout ? RemasteredTextureArenaOffset : ClassicTextureArenaOffset;
+    internal ImmutableArray<uint> BodyClipMapping => BodyClipMappings.GetValue(this, static resources =>
+    {
+        const int entries = 56;
+        ReadOnlySpan<byte> bytes = resources.ReadStatic(0xE4206C, entries * sizeof(uint));
+        ImmutableArray<uint>.Builder mapping = ImmutableArray.CreateBuilder<uint>(entries);
+        for (int index = 0; index < entries; index++)
+        {
+            mapping.Add(BinaryPrimitives.ReadUInt32LittleEndian(bytes[(index * sizeof(uint))..]));
+        }
+        return new(mapping.MoveToImmutable());
+    }).Entries;
 
     public NativeBattleStaticMeshResource Mesh(uint address) => Meshes.TryGetValue(address, out NativeBattleStaticMeshResource? resource) ? resource : throw new NotSupportedException("Effect187 selected an unsupported original mesh.");
 

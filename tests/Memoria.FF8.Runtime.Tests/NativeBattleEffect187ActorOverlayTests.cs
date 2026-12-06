@@ -9,6 +9,52 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleEffect187ActorOverlayTests
 {
     [Fact]
+    public void ClippedBodyBatchKeepsPhysicalLinksAndOverlappingRejectedStores()
+    {
+        NativeBattlePrimitiveProcess cold = NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400();
+        int start = cold.CommonPacketNominalCapacity - 32;
+        NativeBattlePrimitiveProcess process = cold with { ByteCursor = start };
+        NativeBattleGfPacketByteState[] rejectedMask = Enumerable.Repeat(NativeBattleGfPacketByteState.Known, 40).ToArray();
+        rejectedMask[33] = NativeBattleGfPacketByteState.Unknown;
+        byte[] rejectedData = new byte[40];
+        rejectedData[4] = 0x7F;
+        rejectedData[34] = 0x53;
+        NativeBattleGfGeometryAttempt rejected = new(32, rejectedData.ToImmutableArray(), rejectedMask.ToImmutableArray(), null);
+        NativeBattleGfGeometryAttempt first = Triangle(0, 0x24ABCDEF);
+        NativeBattleGfGeometryAttempt second = Triangle(32, 0x24561234);
+        second = second with { WriteMask = second.WriteMask.SetItem(4, NativeBattleGfPacketByteState.Untouched) };
+        NativeBattleGfGeometryBatch batch = new([first, rejected, second], 64);
+
+        NativeBattleCommonPacketWrite scalar = new(process, NativeBattleLogicalOrdering.Clear());
+        foreach (NativeBattleGfGeometryAttempt attempt in batch.Attempts)
+        {
+            scalar = NativeBattleCommonPacketDelivery.Deliver(scalar.Process, scalar.Ordering, new([attempt with { ByteOffsetRelative = 0 }], attempt.Primitive is null ? 0 : attempt.PacketLength));
+        }
+        NativeBattleCommonPacketWrite combined = NativeBattleCommonPacketDelivery.Deliver(process, NativeBattleLogicalOrdering.Clear(), batch);
+
+        Assert.Equal(start + 64, combined.Process.ByteCursor);
+        Assert.Equal(0x2456127Fu, combined.Ordering.Packets.Last().Words[1]);
+        Assert.Equal(NativeBattleTestSnapshots.Json(scalar.Ordering), NativeBattleTestSnapshots.Json(combined.Ordering));
+        (byte[] bytes, bool[] known) = combined.Process.ReadCommonPacketSnapshot(start, 72);
+        (byte[] scalarBytes, bool[] scalarKnown) = scalar.Process.ReadCommonPacketSnapshot(start, 72);
+        Assert.Equal(scalarBytes, bytes);
+        Assert.Equal(scalarKnown, known);
+        Assert.False(known[65]);
+        Assert.Equal(0x53, bytes[66]);
+
+        static NativeBattleGfGeometryAttempt Triangle(int offset, uint color)
+        {
+            ImmutableArray<uint> words = [0x07000000u, color, 0u, 0u, 0u, 0u, 0u, 0u];
+            byte[] data = new byte[32];
+            for (int index = 0; index < words.Length; index++)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(index * 4), words[index]);
+            }
+            return new(offset, data.ToImmutableArray(), Enumerable.Repeat(NativeBattleGfPacketByteState.Known, data.Length).ToImmutableArray(), new(17, words, []));
+        }
+    }
+
+    [Fact]
     public void PausedWarmupPublishesOnlyTheNativeByteFlagAndKeepsItsClock()
     {
         NativeBattleEffect187Frame frame = Frame(29);
