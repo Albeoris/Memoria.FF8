@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -11,4 +12,7 @@ public interface INativeBattleGfAtlasSource
     bool HasStableAddresses => false;
     TextureSourceAtlasAddress? TryGetGfAtlasAddress(ImmutableArray<NativeBattleTextureRegistration> registrations, ushort page, ushort clut, int x, int y, int width, int height, TexturePrimitiveSample? sample = null);
     ImmutableArray<TextureSourceAtlasAddress> GetGfAtlasPreparationAddresses(IReadOnlySet<int> effectIdentities) => [];
+
+    /// <summary>Prepares the installed allocation used later by live material resolution within the decoded byte budget.</summary>
+    PixelImage? PrepareInstalledGfAtlas(TextureSourceAtlasAddress address, long byteBudget) => null;
 }

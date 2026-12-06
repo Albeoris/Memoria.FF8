@@ -7,14 +7,21 @@ public sealed partial class RemasteredGameDataSource
 {
     private const int StockGfScale = 3;
     private const int StockGfRowHeight = 128 * StockGfScale;
-    // At most twelve 1536 by 768 RGBA atlases fit within the retained pixel budget.
-    private const int StockGfAtlasLimit = 12;
-    private readonly Dictionary<StockGfAtlasKey, StockGfAtlas?> stockGfAtlases = [];
-    private readonly Queue<StockGfAtlasKey> stockGfAtlasOrder = [];
+    private const int StockGfAtlasLimit = 16;
+    private const long StockGfAtlasByteLimit = 64L * 1024 * 1024;
+    private readonly Dictionary<StockGfAtlasKey, LinkedListNode<StockGfAtlasEntry>> stockGfAtlases = [];
+    private readonly LinkedList<StockGfAtlasEntry> stockGfAtlasOrder = [];
+    private long stockGfAtlasBytes;
 
     private readonly record struct StockGfAtlasKey(string Name, string Variant, int FirstImage, int ImageCount, int CanvasWidth)
     {
         internal string Path(int row) => $"textures/battle.fs/hd_new/{Name}_{FirstImage + row}{Variant}.png";
+        internal long ByteLength => (long)CanvasWidth * StockGfScale * StockGfRowHeight * 2 * 4;
+    }
+
+    private sealed record StockGfAtlasEntry(StockGfAtlasKey Key, StockGfAtlas? Atlas)
+    {
+        internal long Bytes => Atlas is null ? 0 : Key.ByteLength;
     }
 
     private sealed record StockGfAtlas(PixelImage Image, string Origin)
@@ -24,12 +31,10 @@ public sealed partial class RemasteredGameDataSource
 
     private TextureReplacement? ResolveStockGfAtlas(TextureBuildContext context)
     {
-        if (context.Source.Edition != GameDataEdition.Remastered || context.NativeAtlas is not { UnsupportedReason: null, CanvasHeight: 256 } address || address.CanvasWidth is not (256 or 384 or 512) || address.FirstImage is < 0 or > 6 || address.Name is not { Length: 6 } || !address.Name.StartsWith("mag", StringComparison.OrdinalIgnoreCase) || address.Name.AsSpan(3).IndexOfAnyExceptInRange('0', '9') >= 0)
+        if (context.Source.Edition != GameDataEdition.Remastered || context.NativeAtlas is not { } address || !TryStockGfAtlasKey(address, out StockGfAtlasKey key))
         {
             return null;
         }
-        address.Validate();
-        StockGfAtlasKey key = new(address.Name, address.Variant, address.FirstImage, address.ImageCount, address.CanvasWidth);
         if (GetStockGfAtlas(key) is not { } atlas)
         {
             return null;
@@ -46,22 +51,44 @@ public sealed partial class RemasteredGameDataSource
         };
     }
 
+    public PixelImage? PrepareInstalledGfAtlas(TextureSourceAtlasAddress address, long byteBudget)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return TryStockGfAtlasKey(address, out StockGfAtlasKey key) && key.ByteLength <= byteBudget ? GetStockGfAtlas(key)?.Image : null;
+    }
+
+    private static bool TryStockGfAtlasKey(TextureSourceAtlasAddress address, out StockGfAtlasKey key)
+    {
+        key = default;
+        if (address is not { UnsupportedReason: null, CanvasHeight: 256 } || address.CanvasWidth is not (256 or 384 or 512) || address.FirstImage is < 0 or > 6 || address.Name is not { Length: 6 } || !address.Name.StartsWith("mag", StringComparison.OrdinalIgnoreCase) || address.Name.AsSpan(3).IndexOfAnyExceptInRange('0', '9') >= 0)
+        {
+            return false;
+        }
+        address.Validate();
+        key = new(address.Name, address.Variant, address.FirstImage, address.ImageCount, address.CanvasWidth);
+        return true;
+    }
+
     private StockGfAtlas? GetStockGfAtlas(StockGfAtlasKey key)
     {
         lock (stockGfAtlases)
         {
-            if (stockGfAtlases.TryGetValue(key, out StockGfAtlas? atlas))
+            if (stockGfAtlases.TryGetValue(key, out LinkedListNode<StockGfAtlasEntry>? cached))
             {
-                return atlas;
+                stockGfAtlasOrder.Remove(cached);
+                stockGfAtlasOrder.AddFirst(cached);
+                return cached.Value.Atlas;
             }
-            atlas = ReadStockGfAtlas(key);
-            if (stockGfAtlases.Count == StockGfAtlasLimit)
+            StockGfAtlasEntry entry = new(key, ReadStockGfAtlas(key));
+            while (stockGfAtlasOrder.Last is { } oldest && (stockGfAtlases.Count >= StockGfAtlasLimit || stockGfAtlasBytes > StockGfAtlasByteLimit - entry.Bytes))
             {
-                stockGfAtlases.Remove(stockGfAtlasOrder.Dequeue());
+                stockGfAtlases.Remove(oldest.Value.Key);
+                stockGfAtlasBytes -= oldest.Value.Bytes;
+                stockGfAtlasOrder.RemoveLast();
             }
-            stockGfAtlases.Add(key, atlas);
-            stockGfAtlasOrder.Enqueue(key);
-            return atlas;
+            stockGfAtlases.Add(key, stockGfAtlasOrder.AddFirst(entry));
+            stockGfAtlasBytes += entry.Bytes;
+            return entry.Atlas;
         }
     }
 
@@ -126,6 +153,7 @@ public sealed partial class RemasteredGameDataSource
         {
             stockGfAtlases.Clear();
             stockGfAtlasOrder.Clear();
+            stockGfAtlasBytes = 0;
         }
     }
 }

@@ -35,6 +35,21 @@ public sealed class RemasteredStockGfAtlasTests : IDisposable
     }
 
     [Fact]
+    public void StockPrewarmingReturnsTheExactLiveAllocationWithinItsByteBudget()
+    {
+        using RemasteredGameDataSource source = Stock(("mag325_0.png", Solid(384, 384, Upper)), ("mag325_1.png", Solid(384, 384, Lower)));
+        INativeBattleGfAtlasSource provider = source;
+        TextureSourceAtlasAddress full = new("mag325", 0, 2, 256, 256, 0, 0, 256, 256);
+        const long bytes = 768L * 768 * 4;
+        Assert.Null(provider.PrepareInstalledGfAtlas(full, bytes - 1));
+        PixelImage warm = Assert.IsType<PixelImage>(provider.PrepareInstalledGfAtlas(full, bytes));
+        Assert.Equal(Lower, warm[0, 384]);
+        TextureReplacement live = Assert.IsType<TextureReplacement>(source.Resolve(Context(source.Descriptor, full with { Y = 128, Width = 4, Height = 4 }, 16)));
+        Assert.Same(warm, live.NativeBattleSampling!.Image.Value);
+        Assert.Equal(Lower, live.Image[0, 0]);
+    }
+
+    [Fact]
     public void ActiveModHasPriorityAndAnUnresolvedModCanUseTheStockSource()
     {
         using RemasteredGameDataSource source = Stock(("mag325_0.png", Solid(384, 384, Upper)));
