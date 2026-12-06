@@ -676,7 +676,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                     int index = Packets.Count;
                     PhysicalPacketAddress address = PhysicalPacketAddress.From(packet.Reference);
                     duplicateIdentity |= !bank.Indices.TryAdd(address, index);
-                    RegisterPacketRange(in packet, index, address);
+                    RegisterPacketRange(in packet, index, address, FindPacketRange(address));
                     Packets.Add(in packet);
                 }
             }
@@ -849,7 +849,18 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         }
         private bool InvalidatePacketRangeCore(PhysicalPacketAddress reference, int length)
         {
-            if (length == 0 || !bank.Ranges.TryGetValue((reference.Bank, reference.Buffer), out PacketRangeIndex? ranges) || reference.ByteOffset >= ranges.MaximumEnd)
+            return length != 0 && FindPacketRange(reference) is { } ranges && InvalidatePacketRangeCore(reference, length, ranges);
+        }
+
+        private PacketRangeIndex? FindPacketRange(PhysicalPacketAddress reference)
+        {
+            bank.Ranges.TryGetValue((reference.Bank, reference.Buffer), out PacketRangeIndex? ranges);
+            return ranges;
+        }
+
+        private bool InvalidatePacketRangeCore(PhysicalPacketAddress reference, int length, PacketRangeIndex ranges)
+        {
+            if (length == 0 || reference.ByteOffset >= ranges.MaximumEnd)
             {
                 return false;
             }
@@ -878,24 +889,24 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             return changed;
         }
 
-        private void RegisterPacketRange(in PacketSlot packet, int index, PhysicalPacketAddress reference)
+        private void RegisterPacketRange(in PacketSlot packet, int index, PhysicalPacketAddress reference, PacketRangeIndex? ranges)
         {
             if (packet.RequiresPhysicalRead && packet.ProjectedCoordinates is null && packet.TextureSourceOwner is null && packet.ModelTextureOwner is null && packet.Pilot.IsEmpty && packet.PresentationActorId is null && packet.ScreenCoverage is null && packet.SceneCapture is null)
             {
                 return;
             }
-            var key = (reference.Bank, reference.Buffer);
-            if (!bank.Ranges.TryGetValue(key, out PacketRangeIndex? ranges))
+            if (ranges is null)
             {
                 ranges = bank.RentRangeIndex();
-                bank.Ranges.Add(key, ranges);
+                bank.Ranges.Add((reference.Bank, reference.Buffer), ranges);
             }
-            ranges.IncludeRange(reference.ByteOffset, checked(packet.Words.Length * 4));
+            int packetBytes = checked(packet.Words.Length * sizeof(uint));
+            ranges.IncludeRange(reference.ByteOffset, packetBytes);
             if (ranges.Add((reference.ByteOffset, index)) && HasMarks)
             {
                 rangeUndo.Add((ranges, (reference.ByteOffset, index)));
             }
-            maximumPacketBytes = Math.Max(maximumPacketBytes, checked(packet.Words.Length * 4));
+            maximumPacketBytes = Math.Max(maximumPacketBytes, packetBytes);
         }
 
         private void PrependCore(int bucket, NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw = null, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0)
@@ -955,7 +966,11 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         private void AppendProxy(NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw, NativeBattlePrimitiveLink next, byte nextBuffer, uint previousAddress, bool physicalRead, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, uint? addressedNextAddress = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0, bool hosted = false)
         {
             PhysicalPacketAddress identity = PhysicalPacketAddress.From(reference);
-            InvalidatePacketRangeCore(identity, words.Length * 4);
+            PacketRangeIndex? ranges = FindPacketRange(identity);
+            if (ranges is not null)
+            {
+                InvalidatePacketRangeCore(identity, words.Length * sizeof(uint), ranges);
+            }
             lastHeaderLink = previousAddress;
             OrderingPages<PacketSlot> packetRows = Packets;
             ref int rowIndex = ref CollectionsMarshal.GetValueRefOrAddDefault(bank.Indices, identity, out bool existing);
@@ -996,7 +1011,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             packet.Placement = placement;
             packet.PlacementRow = placementRow;
             packet.Observation = null;
-            RegisterPacketRange(in packet, index, identity);
+            RegisterPacketRange(in packet, index, identity, ranges);
             ProxySlot proxy = new(reference, flags20, vertexPayload4, moduleDraw, (byte)(LastHeaderLink >> 24)) { Placement = placement, PlacementRow = placementRow };
             OrderingPages<ProxySlot> rows = hosted ? hostedProxies : proxies;
             int row = hosted ? hostedProxyCursor : ProxyCount;
